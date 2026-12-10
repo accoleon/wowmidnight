@@ -1035,6 +1035,8 @@ def test_encounters_without_ref_is_unchanged(ref_db, ref_env):
 def test_difficulty_words_pick_the_wcl_difficulty(enc_db, wcl_env):
     for word in ("raid-finder", "raid finder", "lfr"):
         assert ereport(enc_db, wcl_env, "--wcl", "--offline", "--difficulty", word)["reference"]["wcl_difficulty"] == 1
+    p = erun(enc_db, wcl_env, "encounter", "1", "--wcl", "--offline", "--difficulty", "heroic", rc=2)
+    assert "ambiguous difficulty 'heroic': say raid-heroic or dungeon-heroic" in p.stderr
     p = erun(enc_db, wcl_env, "encounter", "1", "--wcl", "--offline", "--difficulty", "easy", rc=2)
     assert "difficulty easy is unknown" in p.stderr
 

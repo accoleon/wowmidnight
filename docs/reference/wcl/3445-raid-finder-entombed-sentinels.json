@@ -578,7 +578,7 @@
     },
     "12294": {
      "name": "Mortal Strike",
-     "n": 41
+     "n": 39
     },
     "20572": {
      "name": "Blood Fury",
@@ -642,8 +642,8 @@
      "12294": {
       "name": "Mortal Strike",
       "amount": 4369753,
-      "casts": 41,
-      "per_cast": 106579.34146341463
+      "casts": 39,
+      "per_cast": 112044.94871794872
      },
      "5308": {
       "name": "Execute",
@@ -1427,7 +1427,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 13
+     "n": 10
     }
    },
    "abilities": {
@@ -1757,7 +1757,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 45
+     "n": 15
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -1785,8 +1785,8 @@
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 1854010,
-      "casts": 45,
-      "per_cast": 41200.22222222222
+      "casts": 15,
+      "per_cast": 123600.66666666667
      },
      "427453": {
       "name": "Hammer of Light",
@@ -1930,7 +1930,7 @@
     },
     "452538": {
      "name": "Fatebound Coin (Tails)",
-     "n": 22
+     "n": 20
     },
     "1247227": {
      "name": "Crimson Tempest",
@@ -2124,7 +2124,7 @@
     },
     "1244918": {
      "name": "Lake of Fire",
-     "n": 2
+     "n": 1
     },
     "1293316": {
      "name": "Empowering Venom",
@@ -2268,7 +2268,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 6
+     "n": 3
     }
    },
    "abilities": {
@@ -2551,7 +2551,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 40
+     "n": 12
     },
     "454351": {
      "name": "Avenging Wrath",
@@ -2589,8 +2589,8 @@
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 1002353,
-      "casts": 40,
-      "per_cast": 25058.825
+      "casts": 12,
+      "per_cast": 83529.41666666667
      },
      "408385": {
       "name": "Crusading Strikes",
@@ -2704,7 +2704,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 20
+     "n": 5
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -2752,8 +2752,8 @@
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 768618,
-      "casts": 20,
-      "per_cast": 38430.9
+      "casts": 5,
+      "per_cast": 153723.6
      }
     },
     "healing": {
@@ -3062,7 +3062,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 35
+     "n": 11
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -3090,8 +3090,8 @@
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 737506,
-      "casts": 35,
-      "per_cast": 21071.6
+      "casts": 11,
+      "per_cast": 67046.0
      },
      "427453": {
       "name": "Hammer of Light",
@@ -3209,7 +3209,7 @@
     },
     "431044": {
      "name": "Frostfire Bolt",
-     "n": 13
+     "n": 12
     }
    },
    "abilities": {
@@ -3472,7 +3472,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 129
+     "n": 63
     },
     "1226019": {
      "name": "Reap",
@@ -3635,7 +3635,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2
+     "n": 1
     },
     "14914": {
      "name": "Holy Fire",
@@ -3753,7 +3753,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2,
+     "n": 1,
      "cooldown_s": 120.0
     },
     "88625": {
@@ -3955,7 +3955,7 @@
     },
     "155777": {
      "name": "Rejuvenation (Germination)",
-     "n": 16
+     "n": 14
     },
     "391528": {
      "name": "Convoke the Spirits",
@@ -4076,7 +4076,7 @@
     },
     "1262763": {
      "name": "Benediction",
-     "n": 26
+     "n": 25
     }
    },
    "abilities": {
@@ -4163,11 +4163,11 @@
     },
     "2061": {
      "name": "Flash Heal",
-     "n": 33
+     "n": 32
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2
+     "n": 1
     },
     "33076": {
      "name": "Prayer of Mending",
@@ -4234,7 +4234,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2,
+     "n": 1,
      "cooldown_s": 120.0
     }
    }

@@ -662,7 +662,7 @@
     },
     "282449": {
      "name": "Secret Technique",
-     "n": 16
+     "n": 13
     },
     "319175": {
      "name": "Black Powder",
@@ -696,8 +696,8 @@
      "280720": {
       "name": "Secret Technique",
       "amount": 7011463,
-      "casts": 24,
-      "per_cast": 292144.2916666667
+      "casts": 21,
+      "per_cast": 333879.1904761905
      },
      "185438": {
       "name": "Shadowstrike",
@@ -834,7 +834,7 @@
     },
     "185763": {
      "name": "Pistol Shot",
-     "n": 86
+     "n": 30
     },
     "193315": {
      "name": "Sinister Strike",
@@ -902,8 +902,8 @@
      "185763": {
       "name": "Pistol Shot",
       "amount": 3643456,
-      "casts": 86,
-      "per_cast": 42365.767441860466
+      "casts": 30,
+      "per_cast": 121448.53333333334
      }
     },
     "healing": {
@@ -1220,7 +1220,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 8
+     "n": 4
     }
    },
    "abilities": {
@@ -1350,7 +1350,7 @@
     },
     "282449": {
      "name": "Secret Technique",
-     "n": 18
+     "n": 17
     },
     "319175": {
      "name": "Black Powder",
@@ -1384,8 +1384,8 @@
      "280720": {
       "name": "Secret Technique",
       "amount": 5074384,
-      "casts": 27,
-      "per_cast": 187940.14814814815
+      "casts": 26,
+      "per_cast": 195168.61538461538
      },
      "185438": {
       "name": "Shadowstrike",
@@ -2251,7 +2251,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 22
+     "n": 17
     }
    },
    "abilities": {
@@ -2675,7 +2675,7 @@
     },
     "452538": {
      "name": "Fatebound Coin (Tails)",
-     "n": 13
+     "n": 10
     },
     "1297761": {
      "name": "Voracious Heart of Ula'tek",
@@ -3298,7 +3298,7 @@
     },
     "204255": {
      "name": "Soul Fragment",
-     "n": 135
+     "n": 73
     },
     "204596": {
      "name": "Sigil of Flame",
@@ -3666,7 +3666,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 18
+     "n": 17
     },
     "114050": {
      "name": "Ascendance",
@@ -3694,8 +3694,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 1897811,
-      "casts": 18,
-      "per_cast": 105433.94444444444
+      "casts": 17,
+      "per_cast": 111635.94117647059
      },
      "188196": {
       "name": "Lightning Bolt",
@@ -3718,8 +3718,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 653582,
-      "casts": 18,
-      "per_cast": 36310.11111111111
+      "casts": 17,
+      "per_cast": 38446.0
      }
     },
     "healing": {
@@ -3785,7 +3785,7 @@
     },
     "355941": {
      "name": "Dream Breath",
-     "n": 4
+     "n": 2
     },
     "356995": {
      "name": "Disintegrate",
@@ -3837,7 +3837,7 @@
     },
     "1265991": {
      "name": "Twin Flame",
-     "n": 41
+     "n": 38
     }
    },
    "abilities": {
@@ -3959,7 +3959,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 19
+     "n": 18
     },
     "61295": {
      "name": "Riptide",
@@ -3999,8 +3999,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 2768515,
-      "casts": 19,
-      "per_cast": 145711.31578947368
+      "casts": 18,
+      "per_cast": 153806.38888888888
      },
      "188389": {
       "name": "Flame Shock",
@@ -4011,8 +4011,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 134887,
-      "casts": 19,
-      "per_cast": 7099.315789473684
+      "casts": 18,
+      "per_cast": 7493.722222222223
      },
      "1302265": {
       "name": "Omnium Folio",
@@ -4141,7 +4141,7 @@
     },
     "155777": {
      "name": "Rejuvenation (Germination)",
-     "n": 8
+     "n": 7
     },
     "157982": {
      "name": "Tranquility",

@@ -253,6 +253,16 @@ def buffs_of(d, labels):
     return out
 
 
+
+CAST_DEDUPE_MS = 500   # one cast logged on its target and again on its caster (Power Infusion) lands within this window
+
+
+def same_cast(last, key, ts):
+    """True when key's previous cast event is within CAST_DEDUPE_MS of ts (the same cast logged twice); records ts."""
+    prev = last.get(key)
+    last[key] = ts
+    return prev is not None and ts - prev <= CAST_DEDUPE_MS
+
 def players_of(d, cooldowns):
     """(duration s, players): per player the label, spec, role, item level, stats, active time, damage done, healing done
     and damage taken (amount and per second over the tables' totalTime), the damage and healing per ability with its
@@ -270,8 +280,10 @@ def players_of(d, cooldowns):
                 i["ilvl"] = i["ilvl"] or e.get("itemLevel")
     ability = {a["guid"]: a["name"] for dt in TABLES for e in t[dt]["entries"] for a in e.get("abilities", []) if a.get("name")}
     casts = {}
-    for ev in d["cast_events"]:
-        if ev.get("type") == "cast" and ev.get("sourceID") in ident:
+    last = {}   # one cast per source and ability within CAST_DEDUPE_MS: an ability that also logs a cast on its caster counts once
+    for ev in sorted(d["cast_events"], key=lambda e: e.get("timestamp", 0)):
+        key = (ev.get("sourceID"), ev.get("abilityGameID"))
+        if ev.get("type") == "cast" and ev.get("sourceID") in ident and not same_cast(last, key, ev.get("timestamp", 0)):
             c = casts.setdefault(ev["sourceID"], {})
             c[ev["abilityGameID"]] = c.get(ev["abilityGameID"], 0) + 1
     totals = {dt: {e["id"]: e["total"] for e in t[dt]["entries"]} for dt in TABLES[:3]}
@@ -480,7 +492,7 @@ def difficulty_word(ctx, param, value):
 
 def difficulty_option(required=False):
     return click.option("--difficulty", "difficulty", metavar="D", callback=difficulty_word, required=required,
-                        help=wcllib.DIFFICULTY_WORDS + " (also raid finder, lfr, mythic+)")
+                        help=wcllib.DIFFICULTY_WORDS + " (also raid finder, lfr, mythic+, m+)")
 
 
 # ---------------------------------------------------------------- events: abilities in a kill
@@ -600,7 +612,10 @@ def summarize(events, t0):
     types = {}
     for e in ordered:
         types[e["type"]] = types.get(e["type"], 0) + 1
-    casts = [e for e in ordered if e["type"] == "cast"]
+    casts, last = [], {}   # one cast per source and ability within CAST_DEDUPE_MS: a cast also logged on the caster counts once
+    for e in ordered:
+        if e["type"] == "cast" and not same_cast(last, (e.get("sourceID"), e.get("abilityGameID")), e["timestamp"]):
+            casts.append(e)
     effect = [e for e in ordered if e["type"] not in SETUP_TYPES]
     series = casts or effect
     per_source = {}

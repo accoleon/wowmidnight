@@ -1736,7 +1736,7 @@ def _shown(path):
 # ---------------------------------------------------------------------------
 
 def raid_difficulty_id(word):
-    """The Warcraft Logs fight.difficulty of a raid difficulty word (raid-finder, lfr, normal, heroic, mythic or 1, 3, 4, 5)."""
+    """The Warcraft Logs fight.difficulty of a raid difficulty word (raid-finder, lfr, raid-normal, raid-heroic, raid-mythic or 1, 3, 4, 5)."""
     name = _wcl.difficulty_name(word, StageError, numeric=True)
     if not _wcl.DIFFICULTIES[name]["raid"]:
         raise StageError("difficulty %s is a dungeon difficulty; the library is built from raids" % word)
@@ -1796,8 +1796,8 @@ def main():
 
     @cli.command("build")
     @click.option("--zone", type=int, required=True, help="Warcraft Logs zone id (53 The Venomous Abyss)")
-    @click.option("--difficulty", default="raid-finder,normal,heroic,mythic", show_default=True,
-                  help="raid difficulties, comma-separated: raid-finder (lfr), normal, heroic, mythic; a Warcraft Logs "
+    @click.option("--difficulty", default="raid-finder,raid-normal,raid-heroic,raid-mythic", show_default=True,
+                  help="raid difficulties, comma-separated: raid-finder (lfr), raid-normal, raid-heroic, raid-mythic; a Warcraft Logs "
                        "difficulty id (1, 3, 4, 5) is accepted too")
     @click.option("--fights", type=int, default=30, show_default=True,
                   help="fights to read beyond the ones already cached, per difficulty")

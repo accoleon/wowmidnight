@@ -825,7 +825,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     }
    },
    "abilities": {
@@ -964,7 +964,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 91
+     "n": 76
     },
     "1236994": {
      "name": "Potion of Recklessness",
@@ -1405,7 +1405,7 @@
    "cast_counts": {
     "51505": {
      "name": "Lava Burst",
-     "n": 23
+     "n": 22
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -1453,8 +1453,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 5587443,
-      "casts": 23,
-      "per_cast": 242932.30434782608
+      "casts": 22,
+      "per_cast": 253974.68181818182
      },
      "188443": {
       "name": "Chain Lightning",
@@ -1477,8 +1477,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 2057922,
-      "casts": 23,
-      "per_cast": 89474.86956521739
+      "casts": 22,
+      "per_cast": 93541.90909090909
      }
     },
     "healing": {
@@ -1762,7 +1762,7 @@
     },
     "385061": {
      "name": "Odyn's Fury Off-Hand",
-     "n": 4
+     "n": 2
     },
     "385062": {
      "name": "Odyn's Fury",
@@ -1914,7 +1914,7 @@
     },
     "341263": {
      "name": "Shadowy Apparition",
-     "n": 84
+     "n": 51
     },
     "391403": {
      "name": "Mind Flay: Insanity",
@@ -1944,8 +1944,8 @@
      "147193": {
       "name": "Shadowy Apparition",
       "amount": 3342514,
-      "casts": 84,
-      "per_cast": 39791.833333333336
+      "casts": 51,
+      "per_cast": 65539.49019607843
      },
      "1242189": {
       "name": "Void Volley",
@@ -2086,7 +2086,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     }
    },
    "abilities": {
@@ -2193,7 +2193,7 @@
     },
     "12294": {
      "name": "Mortal Strike",
-     "n": 36
+     "n": 35
     },
     "52174": {
      "name": "Heroic Leap",
@@ -2229,8 +2229,8 @@
      "12294": {
       "name": "Mortal Strike",
       "amount": 4738999,
-      "casts": 36,
-      "per_cast": 131638.86111111112
+      "casts": 35,
+      "per_cast": 135399.9714285714
      },
      "5308": {
       "name": "Execute",
@@ -2369,7 +2369,7 @@
     },
     "452538": {
      "name": "Fatebound Coin (Tails)",
-     "n": 18
+     "n": 17
     },
     "1247227": {
      "name": "Crimson Tempest",
@@ -2532,7 +2532,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 6
+     "n": 3
     }
    },
    "abilities": {
@@ -2678,7 +2678,7 @@
     },
     "434144": {
      "name": "Infliction of Sorrow",
-     "n": 27
+     "n": 16
     },
     "1297761": {
      "name": "Voracious Heart of Ula'tek",
@@ -2868,7 +2868,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 72
+     "n": 58
     }
    },
    "abilities": {
@@ -3824,7 +3824,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 77
+     "n": 31
     },
     "1241413": {
      "name": "Hammer of Wrath",
@@ -4111,7 +4111,7 @@
    "cast_counts": {
     "1064": {
      "name": "Chain Heal",
-     "n": 24
+     "n": 23
     },
     "2645": {
      "name": "Ghost Wolf",
@@ -4219,8 +4219,8 @@
      "1064": {
       "name": "Chain Heal",
       "amount": 2680040,
-      "casts": 24,
-      "per_cast": 111668.33333333333
+      "casts": 23,
+      "per_cast": 116523.47826086957
      },
      "1305921": {
       "name": "Preternatural Antivenom",
@@ -4318,7 +4318,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2
+     "n": 1
     },
     "14914": {
      "name": "Holy Fire",
@@ -4442,7 +4442,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2,
+     "n": 1,
      "cooldown_s": 120.0
     },
     "19236": {

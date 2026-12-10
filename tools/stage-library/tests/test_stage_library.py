@@ -451,11 +451,13 @@ class Library(unittest.TestCase):
 
 class DifficultyWords(unittest.TestCase):
     def test_every_word_and_the_numeric_alias(self):
-        ids = [sl.raid_difficulty_id(w) for w in ("raid-finder", "normal", "heroic", "mythic")]
+        ids = [sl.raid_difficulty_id(w) for w in ("raid-finder", "raid-normal", "raid-heroic", "raid-mythic")]
         self.assertEqual(ids, [1, 3, 4, 5])
         for word in ("raid finder", "lfr", "1"):
             self.assertEqual(sl.raid_difficulty_id(word), 1, word)
         self.assertEqual([sl.raid_difficulty_id(w) for w in "3,4,5".split(",")], [3, 4, 5])
+        with self.assertRaisesRegex(sl.StageError, "ambiguous difficulty 'heroic': say raid-heroic or dungeon-heroic"):
+            sl.raid_difficulty_id("heroic")
         with self.assertRaisesRegex(sl.StageError, "dungeon difficulty"):
             sl.raid_difficulty_id("dungeon-mythic")
         with self.assertRaisesRegex(sl.StageError, "is unknown"):

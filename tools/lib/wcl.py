@@ -30,17 +30,19 @@ RATE_SQL = "{ rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn } }
 # fight reports 23 or 8); a dungeon's normal and heroic follow the game's ids (1, 2).
 DIFFICULTIES = {
     "raid-finder": dict(raid=True, wcl=(1,), game=17, size=25),
-    "normal": dict(raid=True, wcl=(3,), game=14, size=25),
-    "heroic": dict(raid=True, wcl=(4,), game=15, size=25),
-    "mythic": dict(raid=True, wcl=(5,), game=16, size=20),
+    "raid-normal": dict(raid=True, wcl=(3,), game=14, size=25),
+    "raid-heroic": dict(raid=True, wcl=(4,), game=15, size=25),
+    "raid-mythic": dict(raid=True, wcl=(5,), game=16, size=20),
     "dungeon-normal": dict(raid=False, wcl=(1,), game=1, size=5),
     "dungeon-heroic": dict(raid=False, wcl=(2,), game=2, size=5),
     "dungeon-mythic": dict(raid=False, wcl=(10,), game=23, size=5),
     "dungeon-mythic-plus": dict(raid=False, wcl=(10,), game=8, size=5),
 }
 DIFFICULTY_WORDS = "|".join(DIFFICULTIES)   # for a --difficulty help text
-DIFFICULTY_ALIASES = {"lfr": "raid-finder", "mythic-plus": "dungeon-mythic-plus"}
-NUMERIC_RAID_DIFFICULTY = {"1": "raid-finder", "3": "normal", "4": "heroic", "5": "mythic"}   # a raid's fight.difficulty
+DIFFICULTY_ALIASES = {"lfr": "raid-finder", "mythic-plus": "dungeon-mythic-plus", "m-plus": "dungeon-mythic-plus"}
+# A bare normal, heroic or mythic names a raid and a dungeon difficulty alike: refused.
+AMBIGUOUS_DIFFICULTIES = ("normal", "heroic", "mythic")
+NUMERIC_RAID_DIFFICULTY = {"1": "raid-finder", "3": "raid-normal", "4": "raid-heroic", "5": "raid-mythic"}   # a raid's fight.difficulty
 # The game's DifficultyID -> Warcraft Logs fight.difficulty, and -> the difficulty name.
 GAME_TO_WCL_DIFFICULTY = {d["game"]: d["wcl"][0] for d in DIFFICULTIES.values()}
 GAME_TO_DIFFICULTY = {d["game"]: n for n, d in DIFFICULTIES.items()}
@@ -67,23 +69,24 @@ class BudgetExhausted(WclError):
 
 
 def difficulty_name(text, error=WclError, numeric=False):
-    """The canonical name of a difficulty word: `raid finder`, `raid_finder` and `lfr` -> raid-finder, `mythic+` and
-    `dungeon mythic+` -> dungeon-mythic-plus. `numeric` also accepts a raid's Warcraft Logs fight.difficulty (1, 3, 4, 5)."""
+    """The canonical name of a difficulty word: `raid finder`, `raid_finder` and `lfr` -> raid-finder, `mythic+`, `m+`
+    and `dungeon mythic+` -> dungeon-mythic-plus. A bare normal, heroic or mythic is refused (raid or dungeon?).
+    `numeric` also accepts a raid's Warcraft Logs fight.difficulty (1, 3, 4, 5)."""
     word = str(text).strip().lower().replace("+", "-plus").replace(" ", "-").replace("_", "-")
     if numeric and word in NUMERIC_RAID_DIFFICULTY:
         return NUMERIC_RAID_DIFFICULTY[word]
+    if word in AMBIGUOUS_DIFFICULTIES:
+        raise error("ambiguous difficulty '%s': say raid-%s or dungeon-%s" % (str(text).strip(), word, word))
     word = DIFFICULTY_ALIASES.get(word, word)
     if word in DIFFICULTIES:
         return word
-    raise error("difficulty %s is unknown (one of %s; also lfr, raid finder, mythic+)" % (text, ", ".join(DIFFICULTIES)))
+    raise error("difficulty %s is unknown (one of %s; also lfr, raid finder, mythic+, m+)" % (text, ", ".join(DIFFICULTIES)))
 
 
 def resolve_difficulty(text, raid, error=WclError):
-    """The canonical name of a difficulty word for a raid or a dungeon: `normal`, `heroic` and `mythic` name the
-    instance's own difficulty (dungeon-normal for a dungeon); raid-finder is raids only, dungeon-* dungeons only."""
+    """The canonical name of a difficulty word for a raid or a dungeon: raid-finder and raid-* are raids only, dungeon-*
+    dungeons only."""
     name = difficulty_name(text, error)
-    if not raid and name in ("normal", "heroic", "mythic"):
-        name = "dungeon-" + name
     if DIFFICULTIES[name]["raid"] != bool(raid):
         raise error("difficulty %s does not exist for a %s (one of %s)" % (
             text, "raid" if raid else "dungeon", ", ".join(n for n, d in DIFFICULTIES.items() if d["raid"] == bool(raid))))

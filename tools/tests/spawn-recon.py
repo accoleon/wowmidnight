@@ -865,7 +865,7 @@ class RaidTest(unittest.TestCase):
                          [(1,), (3,), (4,), (5,)])
         self.assertEqual([sr.game_difficulty(True, d) for d in ("lfr", "normal", "heroic", "mythic")],
                          ["17", "14", "15", "16"])
-        self.assertEqual(sr.wcl_difficulty(False, "normal"), (1,))           # a dungeon keeps its codes
+        self.assertEqual(sr.wcl_difficulty(False, "normal"), (1,))           # a dungeon keeps its codes (short names in)
         self.assertEqual(sr.game_difficulty(False, "mythic+"), "8")
         with self.assertRaisesRegex(sr.ReconError, "lfr does not exist for a dungeon"):
             sr.wcl_difficulty(False, "lfr")
@@ -879,9 +879,12 @@ class RaidTest(unittest.TestCase):
         self.assertEqual(sr.game_difficulty(False, "mythic"), "23")
         for word, short in (("raid-finder", "lfr"), ("raid finder", "lfr"), ("lfr", "lfr"), ("dungeon-mythic-plus", "mythic+"),
                             ("dungeon mythic+", "mythic+"), ("mythic+", "mythic+"), ("dungeon-mythic", "mythic"),
-                            ("dungeon-normal", "normal"), ("heroic", "heroic")):
+                            ("dungeon-normal", "normal"), ("raid-heroic", "heroic"), ("raid mythic", "mythic"), ("m+", "mythic+")):
             self.assertEqual(sr.short_difficulty(word), short, word)
         self.assertEqual(sr.wcl_difficulty(False, "dungeon-heroic"), (2,))
+        for bare in ("normal", "heroic", "mythic"):
+            with self.assertRaisesRegex(sr.ReconError, "ambiguous difficulty '%s': say raid-%s or dungeon-%s" % ((bare,) * 3)):
+                sr.short_difficulty(bare)
         with self.assertRaisesRegex(sr.ReconError, "is unknown"):
             sr.short_difficulty("easy")
         with self.assertRaisesRegex(sr.ReconError, "dungeon-normal does not exist for a raid"):

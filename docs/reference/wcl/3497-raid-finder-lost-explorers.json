@@ -439,7 +439,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 84
+     "n": 57
     },
     "1236994": {
      "name": "Potion of Recklessness",
@@ -479,8 +479,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 4226854,
-      "casts": 84,
-      "per_cast": 50319.69047619047
+      "casts": 57,
+      "per_cast": 74155.33333333333
      }
     },
     "healing": {
@@ -756,7 +756,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 66
+     "n": 47
     },
     "1236994": {
      "name": "Potion of Recklessness",
@@ -786,8 +786,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 3239491,
-      "casts": 66,
-      "per_cast": 49083.19696969697
+      "casts": 47,
+      "per_cast": 68925.34042553192
      },
      "343527": {
       "name": "Execution Sentence",
@@ -912,7 +912,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 65
+     "n": 50
     }
    },
    "abilities": {
@@ -1367,7 +1367,7 @@
     },
     "219199": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     },
     "264735": {
      "name": "Survival of the Fittest",
@@ -1478,7 +1478,7 @@
     },
     "8092": {
      "name": "Mind Blast",
-     "n": 9
+     "n": 8
     },
     "10060": {
      "name": "Power Infusion",
@@ -1510,11 +1510,11 @@
     },
     "341263": {
      "name": "Shadowy Apparition",
-     "n": 69
+     "n": 46
     },
     "450983": {
      "name": "Void Blast",
-     "n": 12
+     "n": 11
     },
     "1227280": {
      "name": "Tentacle Slam",
@@ -1530,8 +1530,8 @@
      "147193": {
       "name": "Shadowy Apparition",
       "amount": 3403032,
-      "casts": 69,
-      "per_cast": 49319.30434782609
+      "casts": 46,
+      "per_cast": 73978.95652173914
      },
      "199486": {
       "name": "Psychic Link",
@@ -1542,8 +1542,8 @@
      "8092": {
       "name": "Mind Blast",
       "amount": 2528587,
-      "casts": 9,
-      "per_cast": 280954.1111111111
+      "casts": 8,
+      "per_cast": 316073.375
      },
      "335467": {
       "name": "Shadow Word: Madness",
@@ -1684,7 +1684,7 @@
     },
     "452538": {
      "name": "Fatebound Coin (Tails)",
-     "n": 15
+     "n": 12
     },
     "1247227": {
      "name": "Crimson Tempest",
@@ -1837,7 +1837,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 151
+     "n": 58
     },
     "1226019": {
      "name": "Reap",
@@ -1997,7 +1997,7 @@
     },
     "1263768": {
      "name": "Light's Blessing",
-     "n": 5
+     "n": 4
     },
     "1295924": {
      "name": "Prismatic Bolt",
@@ -2134,7 +2134,7 @@
     },
     "192081": {
      "name": "Ironfur",
-     "n": 50
+     "n": 49
     },
     "204066": {
      "name": "Lunar Beam",
@@ -2483,7 +2483,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 68
+     "n": 56
     },
     "427453": {
      "name": "Hammer of Light",
@@ -2491,7 +2491,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 25
+     "n": 9
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -2499,7 +2499,7 @@
     },
     "1236942": {
      "name": "Divine Hammer",
-     "n": 6
+     "n": 2
     }
    },
    "abilities": {
@@ -2531,8 +2531,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 1157385,
-      "casts": 68,
-      "per_cast": 17020.367647058825
+      "casts": 56,
+      "per_cast": 20667.589285714286
      }
     },
     "healing": {
@@ -2599,7 +2599,7 @@
    "cast_counts": {
     "51505": {
      "name": "Lava Burst",
-     "n": 14
+     "n": 13
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -2647,8 +2647,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 2807859,
-      "casts": 14,
-      "per_cast": 200561.35714285713
+      "casts": 13,
+      "per_cast": 215989.15384615384
      },
      "77478": {
       "name": "Earthquake",
@@ -3103,7 +3103,7 @@
     },
     "219199": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     },
     "264735": {
      "name": "Survival of the Fittest",
@@ -3245,7 +3245,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 12
+     "n": 9
     },
     "1308559": {
      "name": "Shadow Shard Sliver",
@@ -3371,7 +3371,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 2
+     "n": 1
     },
     "32379": {
      "name": "Shadow Word: Death",
@@ -3488,7 +3488,7 @@
    "cooldown_casts": {
     "10060": {
      "name": "Power Infusion",
-     "n": 2,
+     "n": 1,
      "cooldown_s": 120.0
     },
     "421453": {
@@ -3531,7 +3531,7 @@
     },
     "355941": {
      "name": "Dream Breath",
-     "n": 2
+     "n": 1
     },
     "356995": {
      "name": "Disintegrate",

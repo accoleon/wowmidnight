@@ -2115,7 +2115,7 @@ def run_compare(ctx, arg, top):
               help="--players: the stage file(s) the bots were staged from (default: the slice's stage folder).")
 @click.option("--difficulty", metavar="D",
               help="--wcl and --ref use this difficulty instead of the pull's own: " + wcllib.DIFFICULTY_WORDS +
-                   " (also lfr, raid finder, mythic+).")
+                   " (also lfr, raid finder, mythic+, m+).")
 @click.option("--compare", is_flag=True,
               help="ID is A,B[,C]: pulls of this target (ID) or another (SLICE:ID), side by side per spec and ability.")
 @click.pass_context
