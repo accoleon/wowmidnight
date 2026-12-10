@@ -19,6 +19,10 @@
 #   rename-collision (pending hash == applied hash) -> WARNING, exit 0
 #   unguarded guide DDL (ADD COLUMN / CREATE TABLE on a stack.sh GUIDE_TABLES table) -> exit 1;
 #     the information_schema- and IF NOT EXISTS-guarded forms, ADD KEY, and an applied file -> exit 0
+#   reapply-reverts: a drifted file's range/list DELETE + a later applied tree or local file that
+#     UPDATEs, DELETEs or INSERTs (first tuple value) a key inside it -> exit 1, both names, json entry;
+#     a later file outside the range, a non-first INSERT value, an earlier file, a pending later file,
+#     no drift, archived drift, a drifted file with no range DELETE -> exit 0
 #   next: max+1 across tree+local+applied, same date, independent per db
 #   next: a future date in the streams wins over --date
 #   next: NN 99 -> exit 3 ("_100_" sorts before "_99_")
@@ -368,6 +372,80 @@ printf '%s\t%s\t%s\n' "2026_01_01_00_characters_col.sql" "$(sha1 "$C/2026_01_01_
 run "${CHK[@]}" --db characters
 check "17 an applied unguarded file -> exit 0" 0 "$RC"
 }
+
+# --- 18. reapply-reverts: a drifted range DELETE undoes the later applied files' rows ----
+W="$TREE/sql/updates/world/master"
+RR_PACK="2026_10_03_03_world_pack.sql"
+rr_fixture() { # later-file-content [stream] -> a drifted pack and one applied later file
+    fixture
+    sqlfile "$W/$RR_PACK" "-- pack
+DELETE FROM \`creature\` WHERE \`guid\` BETWEEN 100 AND 200; /* c */
+DELETE FROM creature_addon WHERE guid IN (300, 301);
+INSERT INTO creature (guid, id) VALUES (100, 1), (101, 2);"
+    local dir="$W"
+    [ "${2:-tree}" = local ] && dir="$LOCAL/world"
+    sqlfile "$dir/2026_10_18_05_world_later.sql" "$1"
+    printf '%s\t%s\tA\n%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" \
+        "2026_10_18_05_world_later.sql" "$(sha1 "$dir/2026_10_18_05_world_later.sql")" > "$LEDGER"
+}
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
+run "${CHK[@]}" --db world
+check "18 later tree UPDATE in range -> exit 1" 1 "$RC"
+contains "18 names both files" "BLOCKER reapply-reverts $RR_PACK -> 2026_10_18_05_world_later.sql" "$OUT"
+run "${CHK[@]}" --db world --json
+run_ok "18 json carries the entry and a blocker string" \
+'import json,sys
+d = json.load(sys.stdin)
+db = d["dbs"][0]
+assert db["reapplyReverts"] == [{"name": "2026_10_03_03_world_pack.sql", "later": "2026_10_18_05_world_later.sql", "table": "creature"}], db
+assert any("re-applying 2026_10_03_03_world_pack.sql alone undoes 2026_10_18_05_world_later.sql" in b and "wow-sql-migration next" in b for b in d["blockers"]), d["blockers"]
+assert db["drift"], db'
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;' local
+run "${CHK[@]}" --db world
+check "18 later local UPDATE in range -> exit 1" 1 "$RC"
+rr_fixture 'DELETE FROM creature_addon WHERE guid IN (5, 301);'
+run "${CHK[@]}" --db world
+check "18 later DELETE hitting a list member -> exit 1" 1 "$RC"
+rr_fixture 'DELETE FROM creature WHERE guid BETWEEN 150 AND 400;'
+run "${CHK[@]}" --db world
+check "18 later overlapping BETWEEN -> exit 1" 1 "$RC"
+rr_fixture "INSERT IGNORE INTO \`creature\` (guid, id) VALUES (1, 5), (199, 6);"
+run "${CHK[@]}" --db world
+check "18 later INSERT first value in range -> exit 1" 1 "$RC"
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 250;'
+run "${CHK[@]}" --db world
+check "18 later UPDATE outside the range -> exit 0" 0 "$RC"
+contains "18 outside range is still a drift warning" "WARNING drift $RR_PACK" "$OUT"
+rr_fixture "INSERT INTO creature (guid, id, note) VALUES (1, 150, 'x;150'), (2, 160, 150);"
+run "${CHK[@]}" --db world
+check "18 later INSERT with only a non-first value in range -> exit 0" 0 "$RC"
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
+mv "$W/2026_10_18_05_world_later.sql" "$W/2026_10_01_00_world_earlier.sql"
+printf '%s\t%s\tA\n%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" \
+    "2026_10_01_00_world_earlier.sql" "$(sha1 "$W/2026_10_01_00_world_earlier.sql")" > "$LEDGER"
+run "${CHK[@]}" --db world
+check "18 an earlier-sorted file touching the range -> exit 0" 0 "$RC"
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
+printf '%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" > "$LEDGER"
+run "${CHK[@]}" --db world
+check "18 a pending later file -> exit 0" 0 "$RC"
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
+printf '%s\t%s\tA\n%s\t%s\tA\n' "$RR_PACK" "$(sha1 "$W/$RR_PACK")" \
+    "2026_10_18_05_world_later.sql" "$(sha1 "$W/2026_10_18_05_world_later.sql")" > "$LEDGER"
+run "${CHK[@]}" --db world
+check "18 not drifted -> exit 0" 0 "$RC"
+absent "18 not drifted has no finding" "reapply-reverts" "$OUT"
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
+sqlfile "$W/$RR_PACK" 'DELETE FROM creature; INSERT INTO creature (guid) VALUES (150);'
+run "${CHK[@]}" --db world
+check "18 a drifted file with no range DELETE -> exit 0" 0 "$RC"
+rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
+mv "$W/$RR_PACK" "$TREE/sql/old/3.3.5a/world/$RR_PACK"
+printf '%s\t%s\tARCHIVED\n%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" \
+    "2026_10_18_05_world_later.sql" "$(sha1 "$W/2026_10_18_05_world_later.sql")" > "$LEDGER"
+run "${CHK[@]}" --db world
+check "18 archived drift -> exit 0" 0 "$RC"
+absent "18 archived drift has no reapply-reverts" "reapply-reverts" "$OUT"
 
 if [ "$FAILED" != 0 ]; then
     echo

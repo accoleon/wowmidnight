@@ -436,6 +436,145 @@ def unguarded_guide_ddl(path, tables):
     return sorted(hits)
 
 
+_SQL_TOKEN_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*|/\*.*?\*/", re.S)
+_SQL_STMT_RE = re.compile(r"(?:'(?:[^'\\]|\\.|'')*'|[^;'])+", re.S)
+_STMT_HEAD_RE = re.compile(
+    r"^\s*(?:(DELETE)\s+FROM|(UPDATE)(?:\s+(?:LOW_PRIORITY|IGNORE))*|"
+    r"(INSERT)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s+INTO|(REPLACE)\s+INTO)"
+    r"\s+(?:`?\w+`?\.)?`?(\w+)`?", re.I)
+_WHERE_RE = re.compile(r"\bWHERE\b(.*)$", re.I | re.S)
+_BETWEEN_RE = re.compile(r"\bBETWEEN\s+(-?\d+)\s+AND\s+(-?\d+)", re.I)
+_IN_RE = re.compile(r"(?<!\bNOT)\s+IN\s*\(([^()]*)\)", re.I)
+_EQ_RE = re.compile(r"(?<![<>!=\w])(?:`?\w+`?\s*)=\s*(-?\d+)(?![\w.])")
+_INT_RE = re.compile(r"(?<![\w.`])-?\d+(?![\w.`])")
+_VALUES_RE = re.compile(r"\bVALUES?\b", re.I)
+_VTOKEN_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'|[()]|[^()']+", re.S)
+_FIRST_INT_RE = re.compile(r"\s*(-?\d+)\s*(?:,|$)")
+
+
+def sql_statements(text):
+    """The statements of a SQL file with ``--`` and ``/* */`` comments removed.
+
+    String literals stay intact, so a ``;`` or ``--`` inside one neither splits nor truncates.
+    """
+    text = _SQL_TOKEN_RE.sub(lambda m: m.group(0) if m.group(0)[0] == "'" else " ", text)
+    return [m.group(0).strip() for m in _SQL_STMT_RE.finditer(text) if m.group(0).strip()]
+
+
+def statement_head(stmt):
+    """(verb, lower-case table) of a DELETE / UPDATE / INSERT / REPLACE statement, else None."""
+    m = _STMT_HEAD_RE.match(stmt)
+    if not m:
+        return None
+    verb = next(v for v in m.group(1, 2, 3, 4) if v).upper()
+    return verb, m.group(5).lower()
+
+
+def where_keys(stmt):
+    """(points, ranges) of the integer keys a statement's WHERE clause names."""
+    m = _WHERE_RE.search(stmt)
+    if not m:
+        return [], []
+    clause = _SQL_TOKEN_RE.sub(" ", m.group(1))
+    ranges = [(int(a), int(b)) for a, b in _BETWEEN_RE.findall(clause)]
+    rest = _BETWEEN_RE.sub(" ", clause)
+    points = []
+    for group in _IN_RE.findall(rest):
+        points.extend(int(v) for v in _INT_RE.findall(group))
+    points.extend(int(v) for v in _EQ_RE.findall(rest))
+    return points, ranges
+
+
+def first_values(stmt):
+    """The first value of each VALUES tuple of an INSERT / REPLACE, when it is an integer."""
+    m = _VALUES_RE.search(stmt)
+    if not m:
+        return []
+    out = []
+    depth = 0
+    first = False
+    for tok in _VTOKEN_RE.finditer(stmt, m.end()):
+        t = tok.group(0)
+        if t == "(":
+            depth += 1
+            first = depth == 1
+        elif t == ")":
+            depth = max(depth - 1, 0)
+            first = False
+        elif first:
+            first = False
+            fm = _FIRST_INT_RE.match(t)
+            if fm:
+                out.append(int(fm.group(1)))
+    return out
+
+
+def deleted_keys(text):
+    """{table: [(lo, hi), ...]} key ranges the DELETE statements of a file remove."""
+    deleted = {}
+    for stmt in sql_statements(text):
+        head = statement_head(stmt)
+        if not head or head[0] != "DELETE":
+            continue
+        points, ranges = where_keys(stmt)
+        found = ranges + [(p, p) for p in points]
+        if found:
+            deleted.setdefault(head[1], []).extend(found)
+    return deleted
+
+
+def touched_tables(text, tables):
+    """The tables of ``tables`` that a later file's statements hit inside the deleted keys."""
+    low = text.lower()
+    if not any(t in low for t in tables):
+        return []
+    hit = set()
+    for stmt in sql_statements(text):
+        head = statement_head(stmt)
+        if not head or head[1] not in tables:
+            continue
+        verb, table = head
+        spans = tables[table]
+        if verb in ("INSERT", "REPLACE"):
+            points, ranges = first_values(stmt), []
+        else:
+            points, ranges = where_keys(stmt)
+        if (any(lo <= p <= hi for p in points for lo, hi in spans)
+                or any(a <= hi and lo <= b for a, b in ranges for lo, hi in spans)):
+            hit.add(table)
+    return sorted(hit)
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def reapply_reverts(drift, by_name, applied_names):
+    """Entries {name, later, table}: a drifted file's range DELETE covers rows a later applied file set.
+
+    The updater re-applies the changed file alone, so the later files that deleted, updated or
+    re-inserted rows inside the range are not re-run and their rows are lost. A later file that is
+    not applied yet runs after the re-apply and is not affected.
+    """
+    entries = []
+    later_cache = {}
+    for d in drift:
+        name = d["name"]
+        tables = deleted_keys(read_text(sorted(by_name[name])[0][1]))
+        if not tables:
+            continue
+        for later_name in sorted(n for n in by_name if n > name and n in applied_names):
+            if later_name not in later_cache:
+                later_cache[later_name] = read_text(sorted(by_name[later_name])[0][1])
+            for table in touched_tables(later_cache[later_name], tables):
+                entries.append({"name": name, "later": later_name, "table": table})
+    return entries
+
+
 def cmd_check(args):
     dbs = select_dbs(args)
     reports = []
@@ -465,6 +604,7 @@ def cmd_check(args):
             "archivedDrift": [],
             "orphans": [],
             "renameCollisions": [],
+            "reapplyReverts": [],
             "unguardedGuideDdl": [],
             "error": None,
         }
@@ -562,6 +702,18 @@ def cmd_check(args):
                 "file whose content changed at the next restart, so it must be idempotent"
                 % (db, len(report["drift"]),
                    _listed([e["name"] for e in report["drift"]])))
+        report["reapplyReverts"] = reapply_reverts(report["drift"], by_name, applied_names)
+        for entry in report["reapplyReverts"][:10]:
+            findings.append("BLOCKER reapply-reverts %s -> %s (%s)"
+                            % (entry["name"], entry["later"], entry["table"]))
+        for name in sorted({e["name"] for e in report["reapplyReverts"]}):
+            mine = [e for e in report["reapplyReverts"] if e["name"] == name]
+            db_blockers.append(
+                "%s: re-applying %s alone undoes %s's rows in %s - the updater re-runs only the "
+                "changed file, not the later migrations; leave %s as applied and put the change "
+                "in a new migration (wow-sql-migration next)"
+                % (db, name, _listed(sorted({e["later"] for e in mine})),
+                   _listed(sorted({e["table"] for e in mine})), name))
         if report["archivedDrift"]:
             say("note      : %s: %d archived file(s) differ from the recorded hash "
                 "(ARCHIVED row + archived dir): the updater skips them "

@@ -160,7 +160,9 @@ subsystem you are about to touch, and add one when you find a new class.
   slice's SQL belongs in its own tree; `local_sql_fixes/` is only for a fix no branch carries.
 - **An edit to an applied migration re-runs it** at the next restart (the updater compares the recorded
   content hash), so every file the project owns stays idempotent; upstream TrinityCore's SQL is never
-  edited.
+  edited. The updater re-applies the changed file alone: when its range `DELETE` covers keys that a
+  later migration deleted, updated or re-inserted, that migration's rows are undone, so
+  `wow-sql-migration check` blocks (`reapply-reverts`) and the change goes in a new migration.
 - **Retiring a table only local SQL defined** may go in the local stream (applies at an ordinary boot,
   no rebuild); SQL the code depends on belongs in the tree's `sql/updates/`.
 - **A rollback across a schema migration crash-loops live.** Re-tagging `:prev` leaves the batch's
