@@ -79,7 +79,8 @@ removed, `overkill` = the rest of a killing blow, `absorbed` = the part the vict
 (`amount` = effective heal, `overheal`); `absorb` is damage a shield the player cast absorbed on a friendly unit
 (`amount`, `hits`; Warcraft Logs counts it as healing); `taken` is damage the player (not its pet) took (`spell` = the
 attacker's spell, `source_entry` = the attacker's creature entry, 0 = a player; `amount`, `absorbed`, `hits`,
-`max_hit`); `cast` is the successful casts the player started (`hits` = the cast count, `amount` 0).
+`max_hit`); `cast` is the successful casts the player started (`hits` = the cast count, `amount` 0). These rows include spells another cast triggers;
+the report's cooldown counts filter them out.
 
 `telemetry <target> encounters [--since/--until] [--ref [FILE]] [--last N]` lists one line per pull: id, start (local time,
 labelled PDT or PST), map, encounter name and id, difficulty, result, duration, players (bots/humans) and raid DPS. `--ref`
@@ -151,6 +152,10 @@ reference's, `MISSING` for 0 against 1 or more; and the external buffs the refer
 like, with the source spec and uptime) against the casts of that spell by our raid (the events DB holds no buff rows).
 The ranked list of gaps over the raid puts missing cooldowns and external buffs first (larger reference count first), then
 the per-cast gaps and the `review` entries by the k/s they move; `--json` carries the pairs and the gaps under `ref.pairs`.
+Cooldown casts count the casts a player made itself. A spell another cast triggers (one with no cooldown row of its own,
+or one a SpellEffect of another spell the player cast triggers) is not a cast, in our events and in the reference alike.
+Each side is also shown as casts per player per minute of its own fight, with the ratio ours over the reference. A cooldown
+is flagged high, to review, when that ratio exceeds 1.33; the flag follows the per-minute ratio, not the raw count.
 A `review` entry is a number where our bot does better than the reference player, an unverified sandbox value to check and
 not evidence of good play: a per-ability amount per cast or cast count above 1.33 times the reference player's, a bot's
 damage or healing per second above 1.33 times, a bot's damage taken per second under 0.75 times, or cooldown casts above the
