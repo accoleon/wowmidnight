@@ -7,7 +7,8 @@
 
 `check` polls the bot once and prints the state line plus any stuck verdict. `run` polls until a verdict, builds
 a context packet and handles the stall in three stages: a triage without a model (a fix already applied, a
-restage-only rule, an open roadmap item that covers the stall); a read-only diagnosis session (Sonnet by default,
+restage-only rule, a roadmap item a session or the merge queue holds that names the stall's quest; an open item nobody
+holds goes to the diagnosis, which claims it for the fix); a read-only diagnosis session (Sonnet by default,
 on the API key through `claude-api` or on the plan as `usage pace` chooses); and, only for a code fix, one plan-billed `claude -p` session that carries the diagnosis to a
 queued fix. It then waits for the landing, replays the restage steps, resumes the bot and polls again. The poll,
 the detector, the triage, the landing wait and the restage are fixed code.
@@ -70,7 +71,11 @@ EVENT_ROWS = 60
 PAYLOAD_CHARS = 300
 RESULT_PREFIX = "BOT_WATCH_RESULT "
 DIAGNOSIS_PREFIX = "BOT_WATCH_DIAGNOSIS "
-OPEN_LIFECYCLES = ("open", "in-progress")
+OWNED_LIFECYCLES = ("in-progress", "integrating", "integrated", "promoting")   # a session or the merge queue holds the item
+COVER_LIFECYCLES = ("open",) + OWNED_LIFECYCLES
+LANDED_LIFECYCLES = ("delivered", "verifying", "waiting", "auto-verify-failed", "verified")
+ITEM_POLL_S = 300           # the wait for an owned item to leave its lifecycle polls this often
+ITEM_LOG_S = 3600           # and logs that it is still waiting this often
 LIVE_RETRIES = 10           # a live restart (any session's landing) makes observe fail for a few minutes
 LIVE_RETRY_S = 30
 PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
@@ -431,6 +436,17 @@ class Live:
             raise WatchError(f"roadmap search failed (rc {rc}): {(err or out).strip()[:300]}")
         return out
 
+    def item_lifecycle(self, item):
+        """The roadmap item's lifecycle (read-only)."""
+        rc, out, err = local[str(ROADMAP)]["--json", "show", str(item)].run(retcode=None)
+        if rc != 0:
+            raise WatchError(f"roadmap show {item} failed (rc {rc}): {(err or out).strip()[:300]}")
+        try:
+            rows = json.loads(out)
+            return str((rows[0] if isinstance(rows, list) else rows)["lifecycle"])
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise WatchError(f"roadmap show {item}: no lifecycle in the output ({e})")
+
     def claude(self, argv, prompt, logdir, tag, billing=None):
         """Run claude with cwd = the repo root and the prompt on stdin (`--add-dir` takes every argument after it,
         so a positional prompt there is read as a directory), rendering its stream live; the raw stream and stderr
@@ -783,29 +799,32 @@ def packet_quest_ids(packet):
 
 
 def open_item_for(live, qids):
-    """(item, quest id) of the first open or in-progress roadmap item whose text names one of the quest ids."""
+    """(item, quest id, lifecycle) of the first open or owned roadmap item whose text names one of the quest ids."""
     if not qids:
         return None
     out = live.roadmap_search(r"\b(?:" + "|".join(qids) + r")\b")
     for ln in out.splitlines():
         cells = [c.strip() for c in ln.strip().strip("|").split("|", 2)]
-        if len(cells) < 3 or not cells[0].isdigit() or cells[1] not in OPEN_LIFECYCLES:
+        if len(cells) < 3 or not cells[0].isdigit() or cells[1] not in COVER_LIFECYCLES:
             continue
         for q in qids:
             if re.search(rf"\b{q}\b", cells[2]):
-                return int(cells[0]), q
+                return int(cells[0]), q, cells[1]
     return None
 
 
 def triage(live, verdict, packet, rules):
-    """Stage 1, no model: a restage-only rule, or an open roadmap item that covers the stall, or neither (new)."""
+    """Stage 1, no model: a restage-only rule; an item a session or the queue holds that names the quest (item);
+    an open item nobody holds (new, carrying `open_item` for the diagnosis); or neither (new)."""
     if verdict.kind == "stopped":
         for r in rules:
             if re.search(r["reason"], verdict.reason):
                 return {"kind": "rule", "rule": r["reason"], "restage": r["restage"]}
     hit = open_item_for(live, packet_quest_ids(packet))
+    if hit and hit[2] in OWNED_LIFECYCLES:
+        return {"kind": "item", "item": hit[0], "quest": hit[1], "lifecycle": hit[2]}
     if hit:
-        return {"kind": "item", "item": hit[0], "quest": hit[1]}
+        return {"kind": "new", "open_item": hit[0], "quest": hit[1]}
     return {"kind": "new"}
 
 
@@ -813,8 +832,37 @@ def triage_line(t, ids):
     if t["kind"] == "rule":
         return f"triage: restage-only rule /{t['rule']}/ matches; applying {len(t['restage'])} step(s), no model"
     if t["kind"] == "item":
-        return f"triage: open item {t['item']} names quest {t['quest']}; no fix started, resuming once"
+        return (f"triage: item {t['item']} ({t['lifecycle']}) names quest {t['quest']}, held by a session or the "
+                f"queue; resuming once")
+    if t.get("open_item"):
+        return f"triage: open item {t['open_item']} names quest {t['quest']}; no session holds it; diagnosis next"
     return f"triage: a new stall (quest ids {','.join(ids) or '-'}); diagnosis next"
+
+
+def packet_with_triage(packet, t):
+    """The packet with a line naming the open item the triage found, so the diagnosis and fix prompts see it."""
+    if not t.get("open_item"):
+        return packet
+    return (packet.rstrip("\n") + f"\n\nroadmap: open item {t['open_item']} names quest {t['quest']}; "
+            "no session holds it, claim it if it covers the stall\n")
+
+
+def wait_item(live, item, sleep=time.sleep, log=say):
+    """Poll an owned item's lifecycle every ITEM_POLL_S, with no cap, until it leaves OWNED_LIFECYCLES; returns it.
+    Logs each change and once an hour while waiting."""
+    seen, waited = None, 0
+    while True:
+        life = with_retries(lambda: live.item_lifecycle(item), sleep, log, "roadmap show")
+        if life not in OWNED_LIFECYCLES:
+            log(f"item {item} is now {life}")
+            return life
+        if life != seen:
+            log(f"waiting for item {item} ({life}) to leave the session or the queue; polling every {ITEM_POLL_S}s")
+        elif waited and waited % ITEM_LOG_S == 0:
+            log(f"still waiting for item {item} ({life}); {waited // 3600} h so far")
+        seen = life
+        sleep(ITEM_POLL_S)
+        waited += ITEM_POLL_S
 
 
 # ---- restage --------------------------------------------------------------------------------
@@ -909,11 +957,13 @@ def run_diagnosis(live, args, bot, guid, packet, logdir, log=say):
 def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=time.sleep, state=None, rules=None):
     """One stall: packet, triage, diagnosis, then restage or a plan-billed fix session, landing, restage.
 
-    `state["covered"]` maps a signature to the open item a triage found for it. Raises Stop to end the run."""
+    `state["covered"]` maps a signature to the owned item a triage found for it. Raises Stop to end the run."""
     state = state if state is not None else {}
     packet = build_packet(live, bot, guid, verdict, row)
     (logdir / "packet.txt").write_text(packet)
     t = triage(live, verdict, packet, load_rules() if rules is None else rules)
+    packet = packet_with_triage(packet, t)
+    (logdir / "packet.txt").write_text(packet)
     log(triage_line(t, packet_quest_ids(packet)))
     if t["kind"] == "rule":
         steps = json.loads(json.dumps(t["restage"]).replace("{bot}", bot).replace("{guid}", str(guid)))
@@ -930,6 +980,8 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
     if diag["verdict"] == "restage_only":
         run_restage(live, bot, guid, diag["restage"], sleep, log)
         return
+    if t.get("open_item") and not diag.get("item"):
+        diag["item"] = t["open_item"]
     billing = args.get("fix_billing", "plan")
     argv = ["-p", "--model", args["model"], "--permission-mode", args["permission_mode"], "--output-format", "stream-json", "--verbose"]
     if billing == "api":   # before --add-dir, which takes every argument after it
@@ -978,8 +1030,19 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
             return 0
         item = state.get("covered", {}).get(verdict.signature)
         if item is not None:
-            raise Stop(f"the stall {verdict.signature} came back after the resume; open item {item} covers it "
-                       f"and a session owns it")
+            say(f"the stall {verdict.signature} came back after the resume; item {item} is held by a session or "
+                f"the queue", RED)
+            life = wait_item(live, item, sleep, say)
+            state["covered"].pop(verdict.signature)
+            if life != "open":
+                if life in LANDED_LIFECYCLES:
+                    say(f"item {item} landed; sleeping {RESTART_SLEEP_S}s for the live restart")
+                    sleep(RESTART_SLEEP_S)
+                run_restage(live, bot, guid, [], sleep, say)
+                det = Detector(args["to_level"], args["dwell_min"] * 60)
+                strikes, last_fixed = 0, None
+                say("polling again")
+                continue
         if last_fixed is not None and verdict.signature == last_fixed:
             strikes += 1
             say(f"triage: signature {verdict.signature} matches the fix applied last; strike {strikes} of 2", RED)
@@ -994,9 +1057,12 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
         logdir.mkdir(parents=True, exist_ok=True)
         say(f"{verdict.line()}; logs {logdir}", RED)
         handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep, state)
+        det = Detector(args["to_level"], args["dwell_min"] * 60)
+        if verdict.signature in state.get("covered", {}):   # a resume while a session holds the item is not a fix
+            say("resumed once; polling again")
+            continue
         fixes += 1
         last_fixed = verdict.signature
-        det = Detector(args["to_level"], args["dwell_min"] * 60)
         say(f"fix {fixes} applied; polling again")
 
 
@@ -1064,7 +1130,9 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
     """Poll BOT until DONE, handling each stuck verdict in three stages: triage, diagnosis, fix.
 
     Stops with exit 1 when the same stuck signature (kind, step, stop reason) returns right after a fix twice,
-    an open roadmap item covers the stall and it comes back, --max-fixes is reached, or a session gives up.
+    --max-fixes is reached, or a session gives up. A roadmap item that a session or the merge queue holds and that
+    names the stall's quest resumes the bot once; when the stall returns, the run waits (no cap) for the item to
+    leave its lifecycle. An open item nobody holds goes to the diagnosis, and the fix session claims it.
     """
     if not dry_run:
         for b in {diagnosis_billing, fix_billing}:
@@ -1076,8 +1144,10 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
         row = poll_once(live, bot, guid)
         v = Detector(to_level, dwell_min * 60).poll(row, time.time()) or Verdict("none", row.step, row.reason)
         packet = build_packet(live, bot, guid, v, row)
+        t = triage(live, v, packet, load_rules())
+        packet = packet_with_triage(packet, t)
         click.echo(packet)
-        click.echo(triage_line(triage(live, v, packet, load_rules()), packet_quest_ids(packet)))
+        click.echo(triage_line(t, packet_quest_ids(packet)))
         click.echo("\n=== diagnosis prompt ===")
         click.echo(build_diagnosis_prompt(bot, guid, packet))
         click.echo("=== fix prompt (the diagnosis is a placeholder) ===")
