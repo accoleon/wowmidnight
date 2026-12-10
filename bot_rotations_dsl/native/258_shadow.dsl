@@ -19,7 +19,7 @@ when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_h
 # step 2: 32379 Shadow Word: Death
 when knows(32379) and self_level >= 14 and ready(32379) and victim and in_combat and target_hp_pct <= 20 -> cast 32379 victim
 # step 3: 21562 Power Word: Fortitude
-when knows(21562) and self_level >= 6 and ready(21562) and in_combat and not own_aura_up(21562) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
+when knows(21562) and self_level >= 6 and ready(21562) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(21562)) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
 # step 4: 232698 Shadowform
 when knows(232698) and self_level >= 10 and ready(232698) and in_combat and not own_aura_up(232698) and not weapon_imbued(232698) and not poison_class_up(232698) and not heal_not_needed(232698) and not dot_still_running(232698) -> cast 232698
 # step 5: 1227280 Tentacle Slam

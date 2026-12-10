@@ -12,7 +12,7 @@ include _shared/leaving_druid.dsl
 
 # 1. Form and buff: Mark of the Wild 1126 out of combat in caster form; Bear Form 5487 in combat and in
 #    an instance (Bear Form and Mangle are learned at 8, before the spec).
-when not in_combat and knows(1126) and not has_aura(5487) and not has_aura(1126) and ready(1126) -> cast 1126 self
+when not in_combat and knows(1126) and not has_aura(5487) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1126)) and ready(1126) -> cast 1126 self
 when (in_combat or is_in_instance) and knows(5487) and not has_aura(5487) and ready(5487) -> cast 5487
 
 # 2. Taunts: own target, off target (Growl 6795 is the class taunt).

@@ -26,7 +26,7 @@ when knows(6552) and self_level >= 7 and ready(6552) and victim and in_combat an
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_deadly and not has_aura(184364) -> cast 184364 self
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
 # step 2: 6673 Battle Shout
-when knows(6673) and self_level >= 10 and ready(6673) and in_combat and not own_aura_up(6673) and not weapon_imbued(6673) and not poison_class_up(6673) and not heal_not_needed(6673) and not dot_still_running(6673) -> cast 6673
+when knows(6673) and self_level >= 10 and ready(6673) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(6673)) and not weapon_imbued(6673) and not poison_class_up(6673) and not heal_not_needed(6673) and not dot_still_running(6673) -> cast 6673
 # Single target after SimulationCraft's midnight slayer_st / slayer_execute lists: Sweeping Strikes on two or more targets,
 # Avatar, Execute at two Sudden Death 52437 stacks, Colossus Smash, Bladestorm inside Colossus Smash 208086 or Avatar,
 # Mortal Strike, Execute on Sudden Death or in the execute phase, the upgraded Slam (Master of Warfare 1269391: Heroic

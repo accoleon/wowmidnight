@@ -62,7 +62,7 @@ when knows(14914) and ready(14914) and victim and in_combat and hazard_escaping 
 when knows(589) and ready(589) and in_combat and hazard_escaping and not dot_still_running(589) and count(party_members, hp_pct < 90 or incoming_pct(lead_heal) >= 10) == 0 -> cast 589
 when knows(132157) and ready(132157) and in_combat and hazard_escaping and enemies_within(12) >= 3 and count(party_members, hp_pct < 90 or incoming_pct(lead_heal) >= 10) == 0 -> cast 132157
 # step 11: 21562 Power Word: Fortitude
-when knows(21562) and self_level >= 6 and ready(21562) and in_combat and not own_aura_up(21562) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
+when knows(21562) and self_level >= 6 and ready(21562) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(21562)) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
 # Damage (steps 12-15): only while no party member is below 90 percent or has enemy damage worth 10 percent of its
 # health landing within Bot.Heal.LeadMs, and the bot has 30 percent mana.
 # step 12: 14914 Holy Fire on cooldown (it replaces Shadow Word: Pain when talented).

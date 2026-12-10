@@ -53,7 +53,7 @@ when knows(1064) and self_level >= 10 and ready(1064) and count(party_members, h
 # step 3: 8004 Healing Surge (Healing Wave 77472 for Restoration) - item 1125: the tank under a pack is healed from 80 percent, not 60.
 when knows(8004) and self_level >= 4 and ready(8004) and target_hp_pct <= 80 -> cast 8004 party_member
 # step 4: 462854 Skyfury
-when knows(462854) and self_level >= 16 and ready(462854) and in_combat and not own_aura_up(462854) and not weapon_imbued(462854) and not poison_class_up(462854) and not heal_not_needed(462854) and not dot_still_running(462854) -> cast 462854
+when knows(462854) and self_level >= 16 and ready(462854) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(462854)) and not weapon_imbued(462854) and not poison_class_up(462854) and not heal_not_needed(462854) and not dot_still_running(462854) -> cast 462854
 # step 5: 52127 Water Shield
 when knows(52127) and self_level >= 12 and ready(52127) and in_combat and not own_aura_up(52127) and not weapon_imbued(52127) and not poison_class_up(52127) and not heal_not_needed(52127) and not dot_still_running(52127) -> cast 52127
 # step 6: 382021 Earthliving Weapon

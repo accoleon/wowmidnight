@@ -21,7 +21,7 @@ when knows(106839) and self_level >= 26 and ready(106839) and victim and in_comb
 when knows(22812) and self_level >= 10 and ready(22812) and in_combat and self_deadly and not has_aura(22812) -> cast 22812 self
 when knows(22812) and self_level >= 10 and ready(22812) and in_combat and self_hp_pct <= 35 -> cast 22812 self
 # step 2: 1126 Mark of the Wild
-when knows(1126) and self_level >= 9 and ready(1126) and in_combat and not own_aura_up(1126) and not weapon_imbued(1126) and not poison_class_up(1126) and not heal_not_needed(1126) and not dot_still_running(1126) -> cast 1126
+when knows(1126) and self_level >= 9 and ready(1126) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1126)) and not weapon_imbued(1126) and not poison_class_up(1126) and not heal_not_needed(1126) and not dot_still_running(1126) -> cast 1126
 # step 3: 768 Cat Form
 when knows(768) and self_level >= 10 and ready(768) and in_combat and not own_aura_up(768) and not weapon_imbued(768) and not poison_class_up(768) and not heal_not_needed(768) and not dot_still_running(768) -> cast 768
 # step 4: 5217 Tiger's Fury

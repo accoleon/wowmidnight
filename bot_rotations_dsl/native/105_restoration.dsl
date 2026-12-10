@@ -61,7 +61,7 @@ when knows(774) and ready(774) and in_combat and self_mana_pct >= 40 -> cast 774
 # Item 1130: Regrowth is the filler on a member projected at or below 85 percent.
 when knows(8936) and ready(8936) and target_hp_pct <= 85 -> cast 8936 party_member
 # step 6: 1126 Mark of the Wild
-when knows(1126) and self_level >= 9 and ready(1126) and in_combat and not own_aura_up(1126) and not weapon_imbued(1126) and not poison_class_up(1126) and not heal_not_needed(1126) and not dot_still_running(1126) -> cast 1126
+when knows(1126) and self_level >= 9 and ready(1126) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1126)) and not weapon_imbued(1126) and not poison_class_up(1126) and not heal_not_needed(1126) and not dot_still_running(1126) -> cast 1126
 # step 7: 1079 Rip
 when knows(1079) and self_level >= 21 and ready(1079) and in_combat and not own_aura_up(1079) and not weapon_imbued(1079) and not poison_class_up(1079) and not heal_not_needed(1079) and not dot_still_running(1079) and not any(party_members, hp_pct <= 90) -> cast 1079
 # step 8: 22568 Ferocious Bite
