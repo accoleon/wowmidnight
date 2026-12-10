@@ -1156,3 +1156,142 @@ def test_review_gap_text(ref_db, ref_env, tmp_path):
     env, ref, stage = review_pair_ref(tmp_path, ref_env)
     out = erun(pair_db(ref_db, tmp_path), env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
     assert "5 of them review" in out and "review: per-cast high" in out and "review: damage taken low" in out
+
+
+# ---------------------------------------------------------------- --stages: damage taken per encounter stage
+
+FAKE_WCL_REF = '''#!/usr/bin/env python3
+import json, sys
+ability = int(sys.argv[sys.argv.index("--ability") + 1])
+B, A = "Boss", "Add"
+def ev(t, src, tgt, amount, ab):
+    return dict(t_s=t, type="damage", source=src, target=tgt, ability=ab, ability_name="x", amount=amount)
+EVENTS = {
+    1: [ev(5.0, B, "Warrior#1", 1000, 1), ev(8.0, B, "Warrior#1", 1000, 1), ev(10.0, B, "Warrior#1", 0, 1),
+        ev(12.0, A, "Mage#2", 400, 1), ev(13.0, "Warrior#1", B, 9999, 1)],
+    600: [ev(10.0, B, "Warrior#1", 1000, 600), ev(10.0, B, "Mage#2", 1000, 600),
+          ev(60.0, B, "Warrior#1", 1000, 600), ev(60.0, B, "Mage#2", 1000, 600)],
+    800: [ev(20.0, B, f"Mage#{i}", 2000, 800) for i in range(5)],
+}
+print("points used: 0 (cached)")
+print(json.dumps(dict(kills=[dict(events=EVENTS.get(ability, []))])))
+'''
+STAGE_DOC = dict(REF_DOC, encounter_id=3471, duration_s=100.0, phases=[dict(id=1, t_s=0.0), dict(id=2, t_s=50.0)])
+
+
+@pytest.fixture(scope="module")
+def stage_db(tmp_path_factory):
+    """Encounter 1 (3471): a 100 s kill, Stage One 0-40 s, Stage Two 40-100 s. Players Botcg (guid 1) and Humecg (2) of the
+    pull, and Otherxx (3) of another roster in the same file."""
+    path = tmp_path_factory.mktemp("stg") / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA +
+                      "CREATE TABLE encounter_note (encounter INTEGER, t_ms INTEGER, key TEXT, value REAL, text TEXT);")
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    con.execute("INSERT INTO encounter VALUES (1, 1, 3004, 17, 17, 3471, 'Test Boss', 0, 2, ?, ?, 'kill')", (E0, E0 + 100_000))
+    con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, 1, 73, 'tank', 1, '', 300.0, 100000, 90000, 0)",
+                    [(1, "Botcg"), (2, "Humecg")])
+    con.executemany("INSERT INTO encounter_note VALUES (1, ?, 'stage', 0, ?)",
+                    [(0, "pull -> Stage One"), (40_000, "Stage One -> Stage Two at 50.0% health")])
+    for g, n in ((1, "Botcg"), (2, "Humecg"), (3, "Otherxx")):
+        con.execute("INSERT INTO bot VALUES (?, ?, 1, 1)", (g, n))
+
+    def hit(sec, guid, source, entry, spell, kind, damage, outcome="normal", absorbed=0):
+        con.execute("INSERT INTO event (run_id, t, guid, subsystem, feature, type, by, payload) VALUES (1, ?, ?, 'Combat', "
+                    "'damage', 'taken', 'bot', ?)", (E0 + int(sec * 1000), guid, json.dumps(
+                        dict(source=source, source_entry=entry, spell=spell, kind=kind, outcome=outcome, damage=damage,
+                             absorbed=absorbed))))
+    hit(5, 1, "Boss", 9001, 0, "melee", 1000)
+    hit(8, 1, "Boss", 9001, 0, "melee", 1000)
+    hit(10, 1, "Boss", 9001, 0, "melee", 0, "dodge")
+    hit(12, 2, "Add", 9003, 0, "melee", 500)
+    hit(10, 1, "Boss", 9001, 600, "spell", 1000)
+    hit(10, 2, "Boss", 9001, 600, "spell", 400, absorbed=600)
+    hit(20, 1, "Boss", 9001, 800, "spell", 2000)
+    hit(20, 2, "Boss", 9001, 800, "spell", 2000)
+    hit(50, 1, "Boss", 9001, 600, "spell", 2000)
+    hit(50, 2, "Boss", 9001, 600, "spell", 2000)
+    hit(11, 3, "Boss", 9001, 600, "spell", 99_999)   # another roster's player
+    hit(15, 1, "Other", 0, 600, "spell", 99_999)     # a player's own damage
+    con.commit()
+    con.close()
+    return str(path)
+
+
+@pytest.fixture
+def stage_env(ref_env, tmp_path):
+    env, _ = ref_env
+    fake = tmp_path / "fake-wcl-ref"
+    fake.write_text(FAKE_WCL_REF)
+    fake.chmod(0o755)
+    ref = tmp_path / "3471-test.json"
+    ref.write_text(json.dumps(STAGE_DOC))
+    return {**env, "TELEMETRY_WCL_REF": str(fake)}, str(ref)
+
+
+def stages_of(db, stage_env, *extra):
+    env, ref = stage_env
+    return json.loads(erun(db, env, "encounter", "1", "--json", "--ref", ref, "--stages", *extra).stdout)["ref"]["stages"]
+
+
+def stage_row(st, stage, spell, source=""):
+    return next(r for s in st["stages"] if s["stage"] == stage for r in s["rows"] if (r["spell"], r["source"]) == (spell, source))
+
+
+def test_stages_lengths_and_melee_by_source(stage_db, stage_env):
+    st = stages_of(stage_db, stage_env)
+    assert [(s["stage"], s["ours_s"], s["ref_s"]) for s in st["stages"]] == [("Stage One", 40.0, 50.0), ("Stage Two", 60.0, 50.0)]
+    boss, add = stage_row(st, "Stage One", 1, "Boss"), stage_row(st, "Stage One", 1, "Add")
+    # the boss's melee: 2 landed swings of 1000 and 1 dodge ours; the reference's 2 landed and 1 zero-amount swing
+    assert (boss["ours"]["hits"], boss["ours"]["avoided"], boss["ref"]["avoided"], boss["per_hit_vs"]) == (2, 1, 1, 1.0)
+    assert (boss["ours"]["kps"], boss["ref"]["kps"], boss["ks_vs"], boss["flag"]) == (0.05, 0.04, 1.25, "ok")
+    # the add's melee 500 against 400 is a row of its own, high; the merged row 1 would have hidden it
+    assert (add["ours"]["per_hit"], add["ref"]["per_hit"], add["flag"]) == (0.5, 0.4, "high")
+    assert not any(r["spell"] == 1 and r["source"] == "" for s in st["stages"] for r in s["rows"])
+
+
+def test_stages_unavoidable_band_and_per_hit(stage_db, stage_env):
+    st = stages_of(stage_db, stage_env)
+    spit = stage_row(st, "Stage One", 600)
+    # Venom Spit: 1000 + (400 + 600 absorbed) over 40 s = 0.05 k/s against 2000 over 50 s = 0.04
+    assert (spit["ours"]["kps"], spit["ref"]["kps"], spit["ks_vs"], spit["flag"], spit["ours"]["tgt"], spit["ref"]["tgt"]) == (
+        0.05, 0.04, 1.25, "ok", 2.0, 2.0)
+    two = stage_row(st, "Stage Two", 600)
+    assert (two["per_hit_vs"], two["flag"]) == (2.0, "high") and abs(two["ks_vs"] - 4000 / 60 / 40) < 1e-9
+    # the other roster's and the player's own damage are not pooled: 2 hits, not 3 or 4
+    assert spit["ours"]["hits"] == 2 and st["roster"] == ["Botcg", "Humecg"]
+    lash = stage_row(st, "Stage One", 800)
+    assert (lash["flag"], lash["review"], lash["avoidable"], round(lash["ks_vs"], 2)) == ("low", False, False, 0.5)
+
+
+def test_stages_avoidable_judged_per_hit_with_positioning_review(stage_db, stage_env):
+    st = stages_of(stage_db, stage_env, "--avoidable", "800")
+    lash = stage_row(st, "Stage One", 800)
+    # 2 players hit per cast against 5; 2.0 k per hit against 2.0 k: not low, a review
+    assert (lash["avoidable"], lash["per_hit_vs"], lash["tgt_vs"], lash["flag"], lash["review"]) == (True, 1.0, 0.4, "ok", True)
+    assert st["avoidable"] == [800] and not stage_row(st, "Stage One", 600)["avoidable"]
+    out = erun(stage_db, stage_env[0], "encounter", "1", "--ref", stage_env[1], "--stages", "--avoidable", "800").stdout
+    assert "Tail Lash (A)" in out and "(review: positioning)" in out and "Stage One 40.0 s / 50.0 s" in out
+
+
+def test_stages_avoidable_default_from_the_reference_document(stage_db, stage_env, tmp_path):
+    env, _ = stage_env
+    p = tmp_path / "3471-avoid.json"
+    p.write_text(json.dumps(dict(STAGE_DOC, avoidable=[800])))
+    st = json.loads(erun(stage_db, env, "encounter", "1", "--json", "--ref", str(p), "--stages").stdout)["ref"]["stages"]
+    assert st["avoidable"] == [800]
+
+
+def test_stages_roster_suffix_and_names(stage_db, stage_env):
+    only = stages_of(stage_db, stage_env, "--roster", "botcg")
+    assert only["roster"] == ["Botcg"]
+    assert stage_row(only, "Stage One", 600)["ours"]["hits"] == 1
+    assert stages_of(stage_db, stage_env, "--roster", "Humecg,Botcg")["roster"] == ["Botcg", "Humecg"]
+    erun(stage_db, stage_env[0], "encounter", "1", "--ref", stage_env[1], "--stages", "--roster", "zz", rc=2)
+
+
+def test_stages_option_dependencies(stage_db, stage_env):
+    env, ref = stage_env
+    assert "--stages needs --ref" in erun(stage_db, env, "encounter", "1", "--stages", rc=2).stderr
+    assert "need --stages" in erun(stage_db, env, "encounter", "1", "--ref", ref, "--roster", "cg", rc=2).stderr

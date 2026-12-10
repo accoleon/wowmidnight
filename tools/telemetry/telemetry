@@ -225,7 +225,7 @@ class Db:
 # ---------------------------------------------------------------- formatting
 
 
-RATIO_KEYS = ("eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs")
+RATIO_KEYS = ("eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs", "ks_vs", "hit_vs", "tgt_vs")
 
 
 def fnum(v, nd=1):
@@ -2070,6 +2070,8 @@ def print_ref(r):
     print_players(r["players"])
     if r.get("pairs"):
         print_pairs(r["pairs"])
+    if r.get("stages"):
+        print_stages(r["stages"])
     print("\nBoss casts: the reference timeline (s into the fight)")
     if r["casts"]:
         table([("spell", "spell"), ("name", "name"), ("n", "n"), ("times", "times")], r["casts"])
@@ -2092,6 +2094,215 @@ def print_ref(r):
     print(f"\nreview: {len(rv)} items where ours is better than the reference beyond {REF_HIGH} (damage taken under {REF_LOW}) "
           f"({', '.join(f'{n} {k}' for k, n in sorted(kinds.items())) or 'none'}); an unverified sandbox value, not good play; "
           "--json: ref.review")
+
+
+# ---------------------------------------------------------------- --stages: damage taken by ability per encounter stage
+
+# Abilities a player can avoid by position, per DungeonEncounter id; `--avoidable` replaces the list and a reference
+# document's `avoidable` list adds to it.
+AVOIDABLE = {3470: (1295085, 1294846, 1288554)}   # Soul Transfer, Anguished Echoes, Latent Cultist
+# Stage starts (s into the reference kill) of an encounter whose reference phases do not mark the stages: 3470 opens its
+# Intermission with the Ritual of Awakening cast and Stage Two with the reference's phase 3. Without an entry the
+# reference's phases are the stages.
+STAGE_REF_START = {3470: (0.0, 55.5, 131.9)}
+AVOIDED_OUTCOMES = ("dodge", "parry", "miss")
+VOLLEY_GAP_S = 1.0       # hits of one ability within this long are one cast
+WCL_REF = HERE.parent / "wcl-ref" / "wcl-ref"
+
+
+def volleys(events):
+    """Groups of (t_s, amount) landed hits: a new group when a hit comes more than VOLLEY_GAP_S after the previous one."""
+    out, last = [], None
+    for t, a in sorted(events):
+        if last is None or t - last > VOLLEY_GAP_S:
+            out.append([])
+        out[-1].append(a)
+        last = t
+    return out
+
+
+def stage_stats(cell, dur):
+    """Rates of one ability in one stage over its landed hits (cell = ([(t_s, amount)], avoided swings)): k/s, casts per
+    minute, hits per cast (players hit), amount per hit and per cast in k; avoided swings are counted apart."""
+    landed, avoided = cell
+    v = volleys(landed)
+    hits = sum(len(x) for x in v)
+    tot = sum(sum(x) for x in v)
+    return dict(n=len(v), hits=hits, avoided=avoided[0], kps=tot / dur / 1000 if dur else 0.0,
+                cpm=len(v) / dur * 60 if dur else 0.0, tgt=hits / len(v) if v else 0.0,
+                per_hit=tot / hits / 1000 if hits else 0.0, per_cast=tot / len(v) / 1000 if v else 0.0)
+
+
+def stage_flag(avoidable, o, r):
+    """(flag, review) of one row: an unavoidable ability keeps the REF_LOW .. REF_HIGH band on k/s; an avoidable one is
+    judged on the amount per hit, and fewer players hit per cast than REF_LOW of the reference's is a review (positioning),
+    not low."""
+    if not o["n"] and not r["n"]:
+        return "", False
+    if not r["n"]:
+        return "new", False
+    if not o["n"]:
+        return "missing", False
+    if not avoidable:
+        return ref_flag(o["kps"], r["kps"]), False
+    return ref_flag(o["per_hit"], r["per_hit"]), bool(r["tgt"]) and o["tgt"] < REF_LOW * r["tgt"]
+
+
+def roster_guids(db, eid, roster):
+    """{guid: name} of the pull's players, narrowed to --roster: comma-separated names or name suffixes (case-insensitive)."""
+    players = {p["guid"]: p["name"] for p in db.q("SELECT guid, name FROM encounter_player WHERE encounter = ?", (eid,))}
+    if not roster:
+        return players
+    tokens = [t.strip().lower() for t in roster.split(",") if t.strip()]
+    got = {g: n for g, n in players.items() if any(n.lower().endswith(t) for t in tokens)}
+    if not got:
+        raise Fail(f"--roster {roster!r} matches none of the pull's players ({', '.join(sorted(players.values()))})")
+    return got
+
+
+def our_stage_bounds(db, enc):
+    """[(stage, lo_s, hi_s)] of the pull from its `stage` notes ("<from> -> <to> at ..."; a note's t_ms is relative to the
+    pull, or absolute epoch ms); one stage `Fight` without notes."""
+    have = db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'encounter_note'") is not None
+    notes = db.q("SELECT t_ms, text FROM encounter_note WHERE encounter = ? AND key = 'stage' ORDER BY t_ms", (enc["id"],)) \
+        if have else []
+    stages, cur, start = [], None, 0.0
+    for n in notes:
+        to = n["text"].split("->")[-1].split(" at ")[0].strip()
+        t = (n["t_ms"] - enc["opened_ms"]) / 1000 if n["t_ms"] > 1e9 else n["t_ms"] / 1000
+        if cur is not None and to != cur and t > start:
+            stages.append((cur, start, t))
+            start = t
+        cur = to
+    stages.append((cur or "Fight", start, (enc["ended_ms"] - enc["opened_ms"]) / 1000))
+    return stages
+
+
+def ref_stage_bounds(ref, count, enc_id):
+    """[(lo_s, hi_s) or None] of the reference kill, one per stage of ours by position."""
+    starts = list(STAGE_REF_START.get(enc_id) or [p["t_s"] for p in ref.get("phases") or []] or [0.0])
+    ends = starts[1:] + [ref["duration_s"]]
+    return [(starts[i], ends[i]) if i < len(starts) else None for i in range(count)]
+
+
+def fetch_ref_events(ref, difficulty, abilities, offline):
+    """({ability: [event]}, [ability left out]) of the stored reference kill's damage events, one wcl-ref query per ability (a
+    query of several abilities returns a truncated list); with --offline an ability whose response is not cached is left
+    out. TELEMETRY_WCL_REF names another wcl-ref executable (a test's stand-in)."""
+    exe = os.environ.get("TELEMETRY_WCL_REF") or str(WCL_REF)
+    out, skipped = {}, []
+    for a in sorted(abilities):
+        cmd = [exe, "events", str(ref["encounter_id"]), "--difficulty", difficulty, "--ability", str(a), "--type", "damage",
+               "--json"] + (["--offline"] if offline else [])
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        if p.returncode != 0 and offline and "not cached" in p.stderr:
+            skipped.append(a)
+            continue
+        if p.returncode != 0:
+            raise Fail(f"wcl-ref events for ability {a} failed: {(p.stderr or p.stdout).strip()}")
+        try:
+            out[a] = json.loads(p.stdout[p.stdout.index("{"):])["kills"][0]["events"]
+        except (ValueError, KeyError, IndexError):
+            raise Fail(f"wcl-ref events for ability {a}: no JSON kill in the output")
+    return out, skipped
+
+
+def stages_vs_ref(db, rep, ref, names, roster, avoidable_opt, offline, difficulty):
+    """Damage taken by ability per encounter stage, ours against the reference kill (amount + absorbed). A boss's melee and
+    each add's melee are separate rows; avoided swings count apart from landed hits."""
+    enc = db.one("SELECT * FROM encounter WHERE id = ?", (rep["encounter"]["id"],))
+    enc_id = enc["encounter_id"]
+    stages = our_stage_bounds(db, enc)
+    ref_bounds = ref_stage_bounds(ref, len(stages), enc_id)
+    avoidable = set(avoidable_opt) if avoidable_opt else set(AVOIDABLE.get(enc_id, ())) | {int(a) for a in ref.get("avoidable") or []}
+    guids = roster_guids(db, enc["id"], roster)
+    marks = ",".join("?" * len(guids))
+    ours = {}   # (stage index, ability, melee source) -> ([(t_s, amount)] landed, avoided count)
+    for r in db.q("SELECT t, payload FROM event WHERE subsystem = 'Combat' AND feature = 'damage' AND type = 'taken' "
+                  f"AND t BETWEEN ? AND ? AND guid IN ({marks})", (enc["opened_ms"], enc["ended_ms"], *guids)):
+        j = json.loads(r["payload"])
+        if not j.get("source_entry"):
+            continue   # a player's or the environment's damage
+        spell = j.get("spell") or 0
+        ability = WCL_MELEE if j.get("kind") == "melee" or spell == 0 else spell
+        t = (r["t"] - enc["opened_ms"]) / 1000
+        idx = next((i for i, (_, lo, hi) in enumerate(stages) if lo <= t < hi), None)
+        if idx is None:
+            continue
+        cell = ours.setdefault((idx, ability, (j.get("source") or "") if ability == WCL_MELEE else ""), ([], [0]))
+        if j.get("outcome") in AVOIDED_OUTCOMES:
+            cell[1][0] += 1
+        else:
+            cell[0].append((t, (j.get("damage") or 0) + (j.get("absorbed") or 0)))
+    by_spell = {int(k): v for k, v in ref["damage_taken"]["by_spell"].items()}
+    ref_names = {int(k): v for k, v in (ref.get("ability_names") or {}).items()}
+    ref_names.update({k: v["name"] for k, v in by_spell.items()})
+    theirs = {}
+    ref_events, skipped = fetch_ref_events(ref, difficulty, set(by_spell), offline)
+    for a, evs in ref_events.items():
+        for e in evs:
+            if "#" not in e["target"] or "#" in e["source"]:
+                continue   # damage taken: a player target, a source that is no player
+            idx = next((i for i, b in enumerate(ref_bounds) if b and b[0] <= e["t_s"] < b[1]), None)
+            if idx is None:
+                continue
+            cell = theirs.setdefault((idx, a, e["source"] if a == WCL_MELEE else ""), ([], [0]))
+            amount = (e.get("amount") or 0) + (e.get("absorbed") or 0)
+            if amount:
+                cell[0].append((e["t_s"], amount))
+            else:
+                cell[1][0] += 1
+    out = []
+    for i, (name, lo, hi) in enumerate(stages):
+        dur, rb = hi - lo, ref_bounds[i]
+        rdur = rb[1] - rb[0] if rb else 0.0
+        rows = []
+        for key in sorted({k for k in ours if k[0] == i} | {k for k in theirs if k[0] == i}):
+            _, ability, source = key
+            o = stage_stats(ours.get(key, ([], [0])), dur)
+            f = stage_stats(theirs.get(key, ([], [0])), rdur)
+            flag, review = stage_flag(ability in avoidable, o, f)
+            rows.append(dict(spell=ability, ability="Melee" if ability == WCL_MELEE else ref_names.get(ability) or names.lookup(ability),
+                             source=source, avoidable=ability in avoidable, ours=o, ref=f,
+                             ks_vs=ratio(o["kps"], f["kps"]), per_hit_vs=ratio(o["per_hit"], f["per_hit"]),
+                             per_cast_vs=ratio(o["per_cast"], f["per_cast"]), tgt_vs=ratio(o["tgt"], f["tgt"]),
+                             flag=flag, review=review))
+        rows.sort(key=lambda x: (-max(x["ours"]["kps"], x["ref"]["kps"]), x["spell"], x["source"]))
+        out.append(dict(stage=name, ours_lo_s=lo, ours_hi_s=hi, ours_s=dur, ref_s=rdur,
+                        ref_lo_s=rb[0] if rb else None, ref_hi_s=rb[1] if rb else None, rows=rows))
+    return dict(stages=out, roster=sorted(guids.values()), avoidable=sorted(avoidable), not_cached=skipped)
+
+
+def print_stages(s):
+    print("\nDamage taken per encounter stage against the reference kill (amount + absorbed over landed hits; avoided = dodge, "
+          "parry, miss, ours/reference, counted apart; a cast = the hits of one ability within 1 s; tgt = players hit per cast; "
+          f"unavoidable abilities are flagged low < {REF_LOW} / high > {REF_HIGH} on k/s; an avoidable one (A) on the amount per "
+          "hit, and fewer players hit per cast than the reference is a review: positioning)")
+    print("stage lengths (ours / reference): " + ", ".join(
+        f"{x['stage']} {x['ours_s']:.1f} s / {x['ref_s']:.1f} s" for x in s["stages"]))
+    print(f"roster: {', '.join(s['roster'])}")
+    if s["not_cached"]:
+        print("reference abilities left out (--offline, response not cached): " + ", ".join(str(a) for a in s["not_cached"]))
+    for x in s["stages"]:
+        print(f"\n== {x['stage']}: ours {x['ours_lo_s']:.1f}-{x['ours_hi_s']:.1f} s ({x['ours_s']:.1f} s), reference "
+              + (f"{x['ref_lo_s']:.1f}-{x['ref_hi_s']:.1f} s ({x['ref_s']:.1f} s)" if x["ref_s"] else "none"))
+        rows = []
+        for r in x["rows"]:
+            o, f = r["ours"], r["ref"]
+            rows.append(dict(
+                spell=r["spell"], ability=r["ability"] + (" (A)" if r["avoidable"] else ""), source=r["source"],
+                ks=o["kps"], ref_ks=f["kps"], ks_vs=r["ks_vs"], hit=o["per_hit"], ref_hit=f["per_hit"], hit_vs=r["per_hit_vs"],
+                cast=o["per_cast"], ref_cast=f["per_cast"], tgt=o["tgt"], ref_tgt=f["tgt"], tgt_vs=r["tgt_vs"],
+                cpm=o["cpm"], ref_cpm=f["cpm"], avoided=f"{o['avoided']}/{f['avoided']}",
+                flag=r["flag"] + (" (review: positioning)" if r["review"] else "")))
+        if rows:
+            table([("spell", "spell"), ("ability", "ability"), ("source", "source"), ("k/s", "ks"), ("ref_k/s", "ref_ks"),
+                   ("ratio", "ks_vs"), ("hit_k", "hit"), ("ref_hit_k", "ref_hit"), ("hit_ratio", "hit_vs"),
+                   ("cast_k", "cast"), ("ref_cast_k", "ref_cast"), ("tgt", "tgt"), ("ref_tgt", "ref_tgt"),
+                   ("tgt_ratio", "tgt_vs"), ("cpm", "cpm"), ("ref_cpm", "ref_cpm"), ("avoided", "avoided"), ("flag", "flag")],
+                  rows)
+        else:
+            print("no rows")
 
 
 # ---------------------------------------------------------------- --compare: pull against pull
@@ -2240,6 +2451,12 @@ def run_compare(ctx, arg, top):
               help="--ref: pair each bot with its own reference player (by the label in its stage file) and list the biggest gaps.")
 @click.option("--stage", "stage_files", multiple=True, type=click.Path(dir_okay=False),
               help="--players: the stage file(s) the bots were staged from (default: the slice's stage folder).")
+@click.option("--stages", is_flag=True,
+              help="--ref: damage taken by ability per encounter stage, ours against the reference (boss and add melee in rows of their own).")
+@click.option("--roster", metavar="SUFFIX|NAMES",
+              help="--stages: count only the events of the players whose name ends with one of these (comma-separated; a full name works).")
+@click.option("--avoidable", metavar="SPELL,...",
+              help="--stages: the spell ids a player can avoid by position (default: the encounter's list in the tool, and the reference's `avoidable`).")
 @click.option("--difficulty", metavar="D",
               help="--wcl and --ref use this difficulty instead of the pull's own: " + wcllib.DIFFICULTY_WORDS +
                    " (also lfr, raid finder, mythic+, m+).")
@@ -2247,7 +2464,7 @@ def run_compare(ctx, arg, top):
               help="ID is A,B[,C]: pulls of this target (ID) or another (SLICE:ID), side by side per spec and ability.")
 @click.pass_context
 def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file, players, stage_files,
-              difficulty, compare):
+              stages, roster, avoidable, difficulty, compare):
     """Warcraft-Logs-style tables of one pull (ID = the `id` of `encounters`).
 
     \b
@@ -2270,6 +2487,13 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     --compare     ID is A,B[,C], pulls of this target (ID) or another (SLICE:ID): per spec the players and damage,
                   healing and damage taken per player and second; per spec and spell the casts, amount per cast and
                   amount (every pull in its own column group); damage taken by ability per second
+    --stages      with --ref: damage taken by ability per encounter stage (our `stage` notes against the reference's stage
+                  starts), ours against the reference: k/s, amount per hit, players hit per cast (hits within 1 s), a
+                  boss's melee and each add's melee in rows of their own, avoided swings (dodge, parry, miss) counted
+                  apart from landed hits, stage lengths at the top; the reference's events come from `wcl-ref events`
+                  (--offline: the response cache only). An avoidable ability (--avoidable, else the encounter's list)
+                  is judged on the amount per hit and a `review` when fewer players are hit per cast; any other keeps
+                  the low / high band on k/s. --roster narrows the events to players whose name ends with the suffix
     --players     with --ref: each bot against its own reference player, found by the `# reference-player:` label
                   above its `bot` line in the stage file (the `--stage` files, else the slice's stage folder files
                   whose `# reference:` header names the reference); per pair item level, stats, active time, damage
@@ -2291,6 +2515,14 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     dname = wcllib.difficulty_name(difficulty, Fail) if difficulty else None
     if (players or stage_files) and ref_file is None:
         raise click.UsageError("--players and --stage need --ref")
+    if stages and ref_file is None:
+        raise click.UsageError("--stages needs --ref")
+    if (roster or avoidable) and not stages:
+        raise click.UsageError("--roster and --avoidable need --stages")
+    try:
+        avoidable_ids = [int(a) for a in avoidable.split(",") if a.strip()] if avoidable else []
+    except ValueError:
+        raise click.UsageError(f"--avoidable: {avoidable!r} is not a comma-separated list of spell ids")
     names = SpellNames()
     rep = build_report(db, encounter_id, names, player, top)
     names.save()
@@ -2303,6 +2535,9 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
         ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], dname or rep["encounter"]["difficulty"], ref_file)
         cds = SpellCooldowns()
         rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds, players, stage_files, top)
+        if stages:
+            token = dname or REF_DIFFICULTY.get(rep["encounter"]["difficulty"]) or ref_doc.get("difficulty")
+            rep["ref"]["stages"] = stages_vs_ref(db, rep, ref_doc, names, roster, avoidable_ids, offline, token)
         names.save()
         cds.save()
     rep.pop("_specs")
