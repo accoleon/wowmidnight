@@ -449,5 +449,20 @@ class Library(unittest.TestCase):
         self.assertIn("# sample: n 12 characters, item level p25 300 / p50 312.5 / p90 325", text)
 
 
+class DifficultyWords(unittest.TestCase):
+    def test_every_word_and_the_numeric_alias(self):
+        ids = [sl.raid_difficulty_id(w) for w in ("raid-finder", "normal", "heroic", "mythic")]
+        self.assertEqual(ids, [1, 3, 4, 5])
+        for word in ("raid finder", "lfr", "1"):
+            self.assertEqual(sl.raid_difficulty_id(word), 1, word)
+        self.assertEqual([sl.raid_difficulty_id(w) for w in "3,4,5".split(",")], [3, 4, 5])
+        with self.assertRaisesRegex(sl.StageError, "dungeon difficulty"):
+            sl.raid_difficulty_id("dungeon-mythic")
+        with self.assertRaisesRegex(sl.StageError, "is unknown"):
+            sl.raid_difficulty_id("2")
+        # the directory of raid finder stays lfr
+        self.assertEqual(sl.DIFFICULTIES[1], ("Raid Finder", "lfr"))
+
+
 if __name__ == "__main__":
     unittest.main()

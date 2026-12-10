@@ -1,7 +1,7 @@
 {
  "encounter_id": 3421,
  "encounter_name": "The Twin Fangs",
- "difficulty": "raid finder",
+ "difficulty": "raid-finder",
  "wcl_difficulty": 1,
  "game_difficulty": 17,
  "size": 25,
@@ -1181,6 +1181,11 @@
     "per_s": 25283.957678009723
    },
    "cooldown_casts": {
+    "102560": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 2,
+     "cooldown_s": 180.0
+    },
     "202770": {
      "name": "Fury of Elune",
      "n": 6,
@@ -1681,6 +1686,11 @@
     "84714": {
      "name": "Frozen Orb",
      "n": 6,
+     "cooldown_s": 60.0
+    },
+    "205021": {
+     "name": "Ray of Frost",
+     "n": 4,
      "cooldown_s": 60.0
     }
    }
@@ -2444,6 +2454,11 @@
     "per_s": 28392.38530985743
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "31224": {
      "name": "Cloak of Shadows",
      "n": 1,
@@ -3409,6 +3424,11 @@
      "n": 1,
      "cooldown_s": 90.0
     },
+    "86659": {
+     "name": "Guardian of Ancient Kings",
+     "n": 2,
+     "cooldown_s": 180.0
+    },
     "375576": {
      "name": "Divine Toll",
      "n": 2,
@@ -3418,6 +3438,11 @@
      "name": "Sentinel",
      "n": 2,
      "cooldown_s": 120.0
+    },
+    "432459": {
+     "name": "Holy Bulwark",
+     "n": 1,
+     "cooldown_s": 60.0
     },
     "1293311": {
      "name": "Coiled Fangstone",
@@ -4410,6 +4435,11 @@
     "per_s": 23123.125944687283
    },
    "cooldown_casts": {
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 10,
+     "cooldown_s": 60.0
+    },
     "10060": {
      "name": "Power Infusion",
      "n": 2,

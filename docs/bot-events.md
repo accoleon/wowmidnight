@@ -87,7 +87,7 @@ adds each pull's band verdict against the stored retail kill of its encounter an
 wipes, pass|fail`: pass = the last N pulls (`--last`, default 3) are all kills in band. A file written under a
 schema before 5 has no encounter tables: both subcommands then fail with one line naming the file and its schema.
 
-`telemetry <target> encounter ID [--player NAME] [--top N] [--wcl [--kills N]] [--ref [FILE] [--players] [--stage FILE]...] [--json]` prints, for the pull with
+`telemetry <target> encounter ID [--player NAME] [--top N] [--difficulty D] [--wcl [--kills N]] [--ref [FILE] [--players] [--stage FILE]...] [--json]` prints, for the pull with
 `encounter.id` = ID, the tables Warcraft Logs shows, each value computed from the rows:
 
 - Damage done: per player the spec ("Class-Spec" in Warcraft Logs' icon spelling, from the ChrSpecialization id), role,
@@ -106,8 +106,14 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
 - Targets: entry, name, max health, health lost (`health_start - health_end`), `damage_all` and `damage_players`; the
   footer sums them against the players' `damage` rows, so a total that does not match a boss's health lost shows.
 
+`--difficulty D` replaces the pull's own difficulty; D is one of raid-finder, normal, heroic, mythic, dungeon-normal,
+dungeon-heroic, dungeon-mythic, dungeon-mythic-plus (lfr, raid finder and mythic+ are aliases).
+`telemetry <target> encounter A,B[,C] --compare` takes pulls of one encounter, each `ID` of this target or `SLICE:ID` of
+another, and prints per spec the players and the damage, healing and damage taken per player and second; per spec and
+spell the casts, amount per cast and amount; and damage taken by ability per second.
+
 `--wcl` adds the Warcraft Logs reference for the same DungeonEncounter id and difficulty (Difficulty 17 -> 1 raid finder,
-14 -> 3, 15 -> 4, 16 -> 5; five-player 1 -> 1, 2 -> 2, 8 and 23 -> 10): `--kills` (default 30) distinct kill fights, drawn
+14 -> 3, 15 -> 4, 16 -> 5; five-player 1 -> 1, 2 -> 2, 8 and 23 -> 10 (a dungeon's Mythic and Mythic+ fights both carry 10)): `--kills` (default 30) distinct kill fights, drawn
 by a seeded shuffle of the report codes of `worldData.encounter(id).characterRankings(difficulty, metric: dps)` pages
 (`--wcl-pages`, `--wcl-seed`; `--wcl-fights code:id,...` names the fights), each fight's `table(dataType: DamageDone)` and
 `Healing` without a `sourceID` (one query each; the entries carry per-ability totals, so the per-spell reference costs
@@ -123,7 +129,9 @@ cache. The client is `tools/lib/wcl.py`, shared with `tools/spawn-recon`. The co
 game difficulty (17 `raid-finder`, 14 `normal`, 15 `heroic`, 16 `mythic`; dungeon 1 `dungeon-normal`, 2 `dungeon-heroic`,
 23 `dungeon-mythic`, 8 `dungeon-mythic-plus`). `tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D` writes the JSON, a
 text and the `.stage` of the same kill from Warcraft Logs' tables and events (`wcl-ref rebuild` rewrites every reference from
-the cached responses alone and sends no query; `tools/wcl-ref/README.md`). `--ref` prints, and `--json` carries under
+the cached responses alone and sends no query; `tools/wcl-ref/README.md`). `wcl-ref events ENCOUNTER --ability ID[,ID]` prints the events of abilities in the stored kill or the first N
+ranked kills; `wcl-ref players ENCOUNTER` prints a census of stats, talents and item level per spec over the first N ranked
+kills. `--ref` prints, and `--json` carries under
 `ref`:
 
 `--ref --players` pairs each bot with its own reference player. The label of the reference player (`<spec> <rank by

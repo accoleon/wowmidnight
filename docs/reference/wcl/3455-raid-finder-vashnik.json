@@ -1,7 +1,7 @@
 {
  "encounter_id": 3455,
  "encounter_name": "Vashnik the Malignant",
- "difficulty": "raid finder",
+ "difficulty": "raid-finder",
  "wcl_difficulty": 1,
  "game_difficulty": 17,
  "size": 25,
@@ -637,6 +637,11 @@
     "per_s": 17519.663201485484
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
     "2983": {
      "name": "Sprint",
      "n": 1,
@@ -1460,6 +1465,11 @@
      "n": 3,
      "cooldown_s": 120.0
     },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
     "272678": {
      "name": "Primal Rage",
      "n": 1,
@@ -2074,6 +2084,11 @@
      "n": 1,
      "cooldown_s": 180.0
     },
+    "1249625": {
+     "name": "Zenith",
+     "n": 5,
+     "cooldown_s": 90.0
+    },
     "1250533": {
      "name": "Freightrunner's Flask",
      "n": 3,
@@ -2249,6 +2264,11 @@
      "name": "Healthstone",
      "n": 1,
      "cooldown_s": 60.0
+    },
+    "363916": {
+     "name": "Obsidian Scales",
+     "n": 4,
+     "cooldown_s": 90.0
     },
     "370553": {
      "name": "Tip the Scales",
@@ -2587,6 +2607,11 @@
      "name": "Deathmark",
      "n": 2,
      "cooldown_s": 120.0
+    },
+    "381623": {
+     "name": "Thistle Tea",
+     "n": 3,
+     "cooldown_s": 60.0
     },
     "385627": {
      "name": "Kingsbane",
@@ -3940,6 +3965,11 @@
     "per_s": 17637.21975010804
    },
    "cooldown_casts": {
+    "198589": {
+     "name": "Blur",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
     "370965": {
      "name": "The Hunt",
      "n": 2,
@@ -4289,7 +4319,13 @@
     "amount": 7547342,
     "per_s": 35842.266978833744
    },
-   "cooldown_casts": {}
+   "cooldown_casts": {
+    "390163": {
+     "name": "Sigil of Spite",
+     "n": 4,
+     "cooldown_s": 60.0
+    }
+   }
   },
   {
    "name": "Druid-Restoration 1",
@@ -4563,6 +4599,11 @@
     "per_s": 14210.20463406642
    },
    "cooldown_casts": {
+    "115310": {
+     "name": "Revival",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "443028": {
      "name": "Celestial Conduit",
      "n": 1,
@@ -4696,6 +4737,11 @@
     "per_s": 17065.365126251952
    },
    "cooldown_casts": {
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
     "19236": {
      "name": "Desperate Prayer",
      "n": 1,

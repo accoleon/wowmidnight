@@ -1,7 +1,7 @@
 {
  "encounter_id": 3492,
  "encounter_name": "Ula'tek",
- "difficulty": "raid finder",
+ "difficulty": "raid-finder",
  "wcl_difficulty": 1,
  "game_difficulty": 17,
  "size": 25,
@@ -776,6 +776,11 @@
     "per_s": 32589.270241648213
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "2983": {
      "name": "Sprint",
      "n": 3,
@@ -1779,6 +1784,11 @@
      "n": 2,
      "cooldown_s": 180.0
     },
+    "1249625": {
+     "name": "Zenith",
+     "n": 7,
+     "cooldown_s": 90.0
+    },
     "1308559": {
      "name": "Shadow Shard Sliver",
      "n": 2,
@@ -1976,6 +1986,11 @@
      "name": "Force of Nature",
      "n": 1,
      "cooldown_s": 60.0
+    },
+    "390414": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 2,
+     "cooldown_s": 180.0
     },
     "1237885": {
      "name": "Thorn Bloom",
@@ -2360,6 +2375,11 @@
      "n": 10,
      "cooldown_s": 60.0
     },
+    "61336": {
+     "name": "Survival Instincts",
+     "n": 4,
+     "cooldown_s": 180.0
+    },
     "77761": {
      "name": "Stampeding Roar",
      "n": 3,
@@ -2544,6 +2564,11 @@
      "name": "Aspect of the Turtle",
      "n": 2,
      "cooldown_s": 180.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 6,
+     "cooldown_s": 90.0
     },
     "336126": {
      "name": "Gladiator's Medallion",
@@ -2734,6 +2759,11 @@
     "642": {
      "name": "Divine Shield",
      "n": 2,
+     "cooldown_s": 300.0
+    },
+    "1022": {
+     "name": "Blessing of Protection",
+     "n": 1,
      "cooldown_s": 300.0
     },
     "31884": {
@@ -3163,6 +3193,11 @@
      "n": 2,
      "cooldown_s": 60.0
     },
+    "61336": {
+     "name": "Survival Instincts",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "106951": {
      "name": "Berserk",
      "n": 2,
@@ -3364,6 +3399,11 @@
      "name": "Aspect of the Turtle",
      "n": 2,
      "cooldown_s": 180.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 2,
+     "cooldown_s": 90.0
     },
     "288613": {
      "name": "Trueshot",
@@ -4229,6 +4269,16 @@
     "per_s": 44501.09752575334
    },
    "cooldown_casts": {
+    "187827": {
+     "name": "Metamorphosis",
+     "n": 4,
+     "cooldown_s": 120.0
+    },
+    "204021": {
+     "name": "Fiery Brand",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
     "207407": {
      "name": "Soul Carver",
      "n": 7,
@@ -4582,6 +4632,11 @@
     "per_s": 36150.274381438336
    },
    "cooldown_casts": {
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 16,
+     "cooldown_s": 60.0
+    },
     "64843": {
      "name": "Divine Hymn",
      "n": 2,
@@ -4962,6 +5017,11 @@
     "per_s": 34830.2036199095
    },
    "cooldown_casts": {
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 38,
+     "cooldown_s": 60.0
+    },
     "10060": {
      "name": "Power Infusion",
      "n": 8,
@@ -5334,6 +5394,21 @@
     "per_s": 36118.024935014924
    },
    "cooldown_casts": {
+    "357170": {
+     "name": "Time Dilation",
+     "n": 4,
+     "cooldown_s": 60.0
+    },
+    "363534": {
+     "name": "Rewind",
+     "n": 2,
+     "cooldown_s": 240.0
+    },
+    "363916": {
+     "name": "Obsidian Scales",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
     "370537": {
      "name": "Stasis",
      "n": 3,

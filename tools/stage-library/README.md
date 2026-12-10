@@ -5,7 +5,7 @@ Writes **stage files** (the structured format `.bots stage` runs to create and g
 ```
 tools/stage-library/stage-library from-report <code> --fight <id> [--out F] [--reference NAME.json] [--labels FILE]
 tools/stage-library/stage-library suffix FILE X [--out F]
-tools/stage-library/stage-library build --zone 53 [--difficulty 1,3,4,5] [--fights N] [--pages N] [--wait]
+tools/stage-library/stage-library build --zone 53 [--difficulty raid-finder,normal,heroic,mythic] [--fights N] [--pages N] [--wait]
 tools/stage-library/stage-library readme
 tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...]
 ```
@@ -30,7 +30,10 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   `~/.config/wcl.env`; every response cached under `$RUNTIME_ROOT/cache/warcraftlogs`, keyed by the sha256 of the
   query text, so every command resumes from the cache. The last stderr line prints the points spent. The rate
   is about 1000 points per hour (`playerDetails` about 3 per fight, a rankings page 1-3); `--wait` sleeps to the
-  hourly reset instead of stopping.
+  hourly reset instead of stopping (the guard is `GuardedWcl` in `tools/lib/wcl.py`, shared with `wcl-ref`).
+- `--difficulty` takes the words of every Warcraft Logs tool (`raid-finder`, `normal`, `heroic`, `mythic`; `lfr` and
+  `raid finder` are aliases), comma-separated, and still the Warcraft Logs ids `1,3,4,5`. The directory written for raid
+  finder stays `lfr`.
 
 ## check
 

@@ -1,7 +1,7 @@
 {
  "encounter_id": 3429,
  "encounter_name": "The Coiled Altar",
- "difficulty": "raid finder",
+ "difficulty": "raid-finder",
  "wcl_difficulty": 1,
  "game_difficulty": 17,
  "size": 25,
@@ -765,6 +765,11 @@
     "per_s": 20526.545908806995
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
     "121471": {
      "name": "Shadow Blades",
      "n": 2,
@@ -1448,6 +1453,11 @@
     "per_s": 20763.380645717116
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
     "114018": {
      "name": "Shroud of Concealment",
      "n": 1,
@@ -1873,6 +1883,11 @@
      "name": "Touch of Death",
      "n": 1,
      "cooldown_s": 180.0
+    },
+    "1249625": {
+     "name": "Zenith",
+     "n": 4,
+     "cooldown_s": 90.0
     }
    }
   },
@@ -2160,6 +2175,11 @@
     "per_s": 23106.501324603156
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "360194": {
      "name": "Deathmark",
      "n": 2,
@@ -2433,6 +2453,11 @@
      "n": 3,
      "cooldown_s": 60.0
     },
+    "205021": {
+     "name": "Ray of Frost",
+     "n": 5,
+     "cooldown_s": 60.0
+    },
     "1236616": {
      "name": "Light's Potential",
      "n": 1,
@@ -2595,6 +2620,11 @@
      "name": "Exhilaration",
      "n": 2,
      "cooldown_s": 120.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 2,
+     "cooldown_s": 90.0
     }
    }
   },
@@ -2875,6 +2905,11 @@
      "n": 1,
      "cooldown_s": 60.0
     },
+    "205021": {
+     "name": "Ray of Frost",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
     "1236616": {
      "name": "Light's Potential",
      "n": 1,
@@ -3023,6 +3058,11 @@
     "per_s": 27053.83488767796
    },
    "cooldown_casts": {
+    "102560": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "202770": {
      "name": "Fury of Elune",
      "n": 4,
@@ -3398,10 +3438,25 @@
      "n": 1,
      "cooldown_s": 60.0
     },
+    "187827": {
+     "name": "Metamorphosis",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "202719": {
      "name": "Arcane Torrent",
      "n": 1,
      "cooldown_s": 120.0
+    },
+    "204021": {
+     "name": "Fiery Brand",
+     "n": 4,
+     "cooldown_s": 60.0
+    },
+    "390163": {
+     "name": "Sigil of Spite",
+     "n": 3,
+     "cooldown_s": 60.0
     },
     "1297761": {
      "name": "Voracious Heart of Ula'tek",
@@ -4019,6 +4074,11 @@
     "per_s": 21746.796183419843
    },
    "cooldown_casts": {
+    "98008": {
+     "name": "Spirit Link Totem",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "192058": {
      "name": "Capacitor Totem",
      "n": 1,

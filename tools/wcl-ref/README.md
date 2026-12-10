@@ -7,17 +7,22 @@ is compared with it (`telemetry TARGET encounter ID --ref`) and a slice is stage
 tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no-stage] [--offline] [--replace]
 tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
+tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
+tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--entries N] [--json]
 ```
 
-`D` is `raid finder`, `normal`, `heroic`, `mythic` (a raid) or `dungeon normal`, `dungeon heroic`, `dungeon mythic`,
-`dungeon mythic+`. The size defaults to 25 (raid finder, normal, heroic), 20 (mythic) and 5 (a dungeon). The difficulty
-maps to Warcraft Logs' `fight.difficulty` and the game's DifficultyID as `telemetry --wcl` does (raid finder 1/17, normal
-3/14, heroic 4/15, mythic 5/16; dungeon normal 1/1, heroic 2/2, mythic 10/23, mythic+ 10/8).
+`D` is `raid-finder`, `normal`, `heroic`, `mythic` (a raid) or `dungeon-normal`, `dungeon-heroic`, `dungeon-mythic`,
+`dungeon-mythic-plus`: the words of `telemetry --wcl --difficulty`, `spawn-recon --difficulty` and `stage-library build
+--difficulty` too (`raid finder`, `lfr` and `mythic+` are aliases; the map is `DIFFICULTIES` in `tools/lib/wcl.py`). The size
+defaults to 25 (raid finder, normal, heroic), 20 (mythic) and 5 (a dungeon). The difficulty maps to Warcraft Logs'
+`fight.difficulty` and the game's DifficultyID (raid finder 1/17, normal 3/14, heroic 4/15, mythic 5/16; dungeon normal 1/1,
+heroic 2/2, mythic 10/23, mythic-plus 10/8). A dungeon encounter's fights carry `fight.difficulty` 10 for Mythic and Mythic+
+alike: 6596 dungeon encounter fights in the response cache hold 10, none 23 or 8, and every Mythic+ zone lists difficulty 10.
 
 ## What `fetch` writes
 
 `docs/reference/wcl/<encounter>-<difficulty token>-<slug>.{json,txt,stage}`, for example
-`3470-raid-finder-nekzali.json`. The token is the difficulty with `-` for spaces and `-plus` for `+`. A stored file of
+`3470-raid-finder-nekzali.json`. The token is the difficulty's name (`raid-finder`, `dungeon-mythic-plus`). A stored file of
 the same encounter and difficulty keeps its stem, and `fetch` refuses to replace it unless `--replace` is given
 (`rebuild --online` re-downloads the stored report and fight instead).
 
@@ -48,6 +53,36 @@ the same encounter and difficulty keeps its stem, and `fetch` refuses to replace
   gear and talents, and a raid block. A header line `# reference: <stem>.json` names the reference, and each bot's line
   is preceded by `# reference-player: <label>`, the label of its player in the `.json`. `.bots stage` runs it (the `wow-bot-staging` skill).
 
+## `events`: abilities in a kill
+
+`events ENCOUNTER --ability ID[,ID]` reads the events of those abilities (Warcraft Logs ability ids, any source and target:
+casts, damage, buffs and debuffs) in the stored reference kill, or with `--kills N` in the first N kills of the encounter's
+ranking (page 1, default order, the group size of the difficulty). Without `--difficulty` the encounter's one stored
+reference gives it (an error names the choices when it has several). `--type cast,damage,applydebuff,...` keeps only those
+event types.
+
+Per kill a timeline (`--limit` rows, default 60; 0 = all): time from the pull, type, source, target, amount (the absorbed
+part beside it), `x` and `y` when the event carries them, ability. A player is its spec (`Priest-Discipline#274`), never a
+character name. Then per ability: the first event, events per type, the casts, the interval between casts (without casts,
+between volleys; per source, then the median with min-max), targets per volley and amount per target hit. A volley is the
+events of one source within one second of each other. With `--kills` a closing block gives the median over the kills.
+`--json` prints every event and summary. One query per page of 10000 events, plus the report's actors and abilities, its
+fights and its player details (all cached, and the stored kill's fights and details are already cached).
+
+Example: `wcl-ref events 3470 --ability 1292034` (Possession Barrage) prints the 200 damage events of the two volleys of the
+stored Nek'zali kill, 25 targets each, and the summary line `first 36.8 s ... interval 146.2 s ... targets per volley 25.0 ...
+amount per target 229124`.
+
+## `players`: a census of the ranked kills
+
+`players ENCOUNTER` reads `playerDetails(includeCombatantInfo: true)` of the first `--kills N` ranked kills (default 10) and
+prints per spec: players, item level, the primary stat and the secondary stats (median, min-max), and the talents: how many
+loadouts differ, the share of the most common, and the talent entries (`TraitNodeEntry` ids with their spell names from DB2)
+that are not in every loadout with the number of players holding each (`--entries`, default 30; 0 = all). `--spec
+Class-Spec` (`Priest-Discipline`) ranks that spec instead (healer specs by healing) and counts its ranked player in each
+kill. `--json` carries every number and each player's talent entries without the character name. The loadout is the entry
+list; the client export string is `stage-library from-report`'s.
+
 ## Cache and points
 
 All Warcraft Logs access goes through `tools/lib/wcl.py`: responses are cached under
@@ -57,9 +92,10 @@ that stay; rerun the command after the hourly reset and the cache resumes it. A 
 the `.stage`; the per-player data adds one Buffs table query and one events query per external buff the fight holds (about 2
 points each; the Buffs table lists which externals exist, so a fight without one costs a single query).
 
-An earlier fetcher cached its responses under `$RUNTIME_ROOT/cache/wcl`, keyed by the sha256 of `[query, variables]`.
-A query that fetcher asked is answered from there when the new cache lacks it and is stored under the new key
-(`--legacy-cache DIR` names another directory), so nothing it fetched is queried again.
+The points guard is `GuardedWcl` in `tools/lib/wcl.py`, shared with `stage-library`: `--reserve N` stops, `--wait` sleeps to
+the hourly reset. Every command prints the points it used. The cooldown lookup (`Cooldowns` in the same file) caches its
+answers in `$RUNTIME_ROOT/cache/spell-cooldowns.json` together with the DB2 build (`data/BUILD` and the size and mtime of
+`SpellCooldowns.db2` and `SpellName.db2`); data from another build discards the cache.
 
 `rebuild` rewrites every stored `.json` and `.txt` from the cache alone (`--stage` also the `.stage`, from the
 stage-library cache); it lists the references whose responses are missing and exits 2. `--online` queries what the cache

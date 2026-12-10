@@ -1,4 +1,4 @@
-reference Zpzt2gDQGhFVwYBm#10: encounter 3445 Entombed Sentinels, raid finder, 25 players, kill 145.4 s, no wipe before it; phases at [0.0, 46.4, 68.5]; raid damage taken 462 k/s; deaths 0
+reference Zpzt2gDQGhFVwYBm#10: encounter 3445 Entombed Sentinels, raid-finder, 25 players, kill 145.4 s, no wipe before it; phases at [0.0, 46.4, 68.5]; raid damage taken 462 k/s; deaths 0
   raid damage done 2.36 M/s by target:
     258558 Blood of Ula'tek: 172.3 M
     258557 Breath of Ula'tek: 159.3 M

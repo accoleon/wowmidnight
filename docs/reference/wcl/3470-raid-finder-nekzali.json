@@ -1,7 +1,7 @@
 {
  "encounter_id": 3470,
  "encounter_name": "Nek'zali the Soulcoiler",
- "difficulty": "raid finder",
+ "difficulty": "raid-finder",
  "wcl_difficulty": 1,
  "game_difficulty": 17,
  "size": 25,
@@ -613,6 +613,11 @@
     "per_s": 13919.883330295059
    },
    "cooldown_casts": {
+    "1241937": {
+     "name": "Soul Immolation",
+     "n": 5,
+     "cooldown_s": 60.0
+    },
     "1246167": {
      "name": "The Hunt",
      "n": 2,
@@ -1499,6 +1504,11 @@
      "n": 1,
      "cooldown_s": 60.0
     },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
     "1297908": {
      "name": "Font of Venomous Rage",
      "n": 1,
@@ -1621,6 +1631,11 @@
      "name": "Aspect of the Cheetah",
      "n": 1,
      "cooldown_s": 180.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1,
+     "cooldown_s": 90.0
     }
    }
   },
@@ -1782,6 +1797,11 @@
     "375087": {
      "name": "Dragonrage",
      "n": 1,
+     "cooldown_s": 120.0
+    },
+    "433874": {
+     "name": "Deep Breath",
+     "n": 3,
      "cooldown_s": 120.0
     }
    }
@@ -2099,6 +2119,11 @@
     "per_s": 21092.12739915102
    },
    "cooldown_casts": {
+    "1022": {
+     "name": "Blessing of Protection",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
     "267402": {
      "name": "Noxious Venom Gland",
      "n": 1,
@@ -2236,6 +2261,11 @@
     "per_s": 13727.732493033673
    },
    "cooldown_casts": {
+    "102560": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 2,
+     "cooldown_s": 180.0
+    },
     "202770": {
      "name": "Fury of Elune",
      "n": 7,
@@ -3413,7 +3443,13 @@
     "amount": 2923613,
     "per_s": 15227.547592385217
    },
-   "cooldown_casts": {}
+   "cooldown_casts": {
+    "871": {
+     "name": "Shield Wall",
+     "n": 2,
+     "cooldown_s": 180.0
+    }
+   }
   },
   {
    "name": "Priest-Discipline 1",

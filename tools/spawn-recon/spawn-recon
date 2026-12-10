@@ -56,12 +56,8 @@ WCL_ENV = _wcl.WCL_ENV
 WCL_TOKEN_URL = _wcl.WCL_TOKEN_URL
 WCL_API_URL = _wcl.WCL_API_URL
 
-# smart_scripts.Difficulties for the rows drafted from a difficulty's numbers
-GAME_DIFFICULTY = {"normal": "1", "heroic": "2", "mythic": "23", "mythic+": "8"}
-# A raid: the game's DifficultyID (17 / 14 / 15 / 16) for smart_scripts.Difficulties.
-GAME_RAID_DIFFICULTY = {"lfr": "17", "normal": "14", "heroic": "15", "mythic": "16"}
-WCL_DIFFICULTY = _wcl.WCL_DIFFICULTY
-WCL_RAID_DIFFICULTY = _wcl.WCL_RAID_DIFFICULTY
+# The difficulty words are the shared vocabulary (tools/lib/wcl.py: raid-finder|normal|heroic|mythic|dungeon-normal|...);
+# the files this tool writes keep its short names (logs-<name>.json, spec.json "difficulty").
 DIFFICULTY_CHOICES = ("lfr", "normal", "heroic", "mythic", "mythic+")
 DIFFICULTY_NAMES = {1: "Normal", 2: "Heroic", 3: "10 Normal", 4: "25 Normal", 5: "10 Heroic", 6: "25 Heroic",
                     7: "LFR (old)", 8: "Mythic+", 14: "Normal", 15: "Heroic", 16: "Mythic", 17: "LFR", 23: "Mythic"}
@@ -73,12 +69,24 @@ def wcl_difficulty(raid, difficulty):
 
 
 def game_difficulty(raid, difficulty):
-    """smart_scripts.Difficulties value for a difficulty name, by instance type."""
-    table = GAME_RAID_DIFFICULTY if raid else GAME_DIFFICULTY
-    if difficulty not in table:
-        raise ReconError("difficulty %s does not exist for a %s (one of %s)" % (
-            difficulty, "raid" if raid else "dungeon", ", ".join(sorted(table))))
-    return table[difficulty]
+    """smart_scripts.Difficulties value (the game's DifficultyID) for a difficulty name, by instance type."""
+    return str(_wcl.game_difficulty(raid, difficulty, ReconError))
+
+
+def short_difficulty(word):
+    """This tool's short name of a difficulty word: lfr, normal, heroic, mythic, mythic+ (dungeon-mythic and mythic
+    name the same difficulty here; the instance type decides)."""
+    name = _wcl.difficulty_name(word, ReconError)
+    return {"raid-finder": "lfr", "dungeon-mythic-plus": "mythic+"}.get(name, name.removeprefix("dungeon-"))
+
+
+def smart_difficulties(raid, difficulty):
+    """smart_scripts.Difficulties of a drafted row: the game's DifficultyID, or "" (every difficulty) when the name is not
+    one of this instance type."""
+    try:
+        return game_difficulty(raid, difficulty)
+    except ReconError:
+        return ""
 
 
 class ReconError(Exception):
@@ -1858,7 +1866,7 @@ def smart_row(c, a, rid, diff, raid=False):
             flags |= EVENT_FLAG_NOT_REPEATABLE
     target = SMART_TARGET[t["target"]]
     tparam = 40 if target == 26 else 0  # CLOSEST_FRIENDLY: maxDist
-    difficulties = a.get("difficulties") or (GAME_RAID_DIFFICULTY if raid else GAME_DIFFICULTY).get(diff, "")
+    difficulties = a.get("difficulties") or smart_difficulties(raid, diff)
     st = a.get("logs") or {}
     when = {"timer": "In Combat", "health_pct": "Between 0-%s%% Health" % t.get("hp_max"), "aggro": "On Aggro",
             "death": "On Death"}[kind]
@@ -2023,6 +2031,15 @@ def load_logs(out_dir):
 def main():
     import click  # lazy: the offline test imports this file without click
 
+    class DifficultyType(click.ParamType):
+        name = "difficulty"
+
+        def convert(self, value, param, ctx):
+            try:
+                return short_difficulty(value)
+            except ReconError as e:
+                self.fail(str(e), param, ctx)
+
     def dungeon_opts(f):
         f = click.option("--target", help="read our world DB from this stack (tools/observe/observe T db, SELECT)")(f)
         f = click.option("--world-tsv", type=click.Path(exists=True, dir_okay=False),
@@ -2170,8 +2187,9 @@ def main():
     @cli.command()
     @click.argument("dungeon")
     @click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon or raid")
-    @click.option("--difficulty", type=click.Choice(DIFFICULTY_CHOICES), default="normal", show_default=True,
-                  help="lfr: raids only; mythic+: dungeons only")
+    @click.option("--difficulty", type=DifficultyType(), default="normal", show_default=True,
+                  help=_wcl.DIFFICULTY_WORDS + " (also lfr, raid finder, mythic+); a raid takes raid-finder, normal, heroic, "
+                       "mythic; a dungeon normal, heroic, mythic (dungeon-mythic), mythic+ (dungeon-mythic-plus)")
     @click.option("--reports", "k", type=click.IntRange(1, 200), default=20, show_default=True,
                   help="reports (runs) to analyse; a raid: per encounter")
     @click.option("--scan-pages", type=click.IntRange(0, 50), default=2, show_default=True,
@@ -2327,8 +2345,8 @@ def main():
     @cli.command()
     @click.argument("dungeon")
     @dungeon_opts
-    @click.option("--difficulty", type=click.Choice(DIFFICULTY_CHOICES), default="normal", show_default=True,
-                  help="the difficulty whose logs give the timings")
+    @click.option("--difficulty", type=DifficultyType(), default="normal", show_default=True,
+                  help="the difficulty whose logs give the timings (the words of `logs --difficulty`)")
     @click.option("--min-n", type=click.IntRange(1), default=5, show_default=True,
                   help="casts below this give confidence low")
     @click.option("--video-speech", multiple=True, type=click.Path(exists=True, dir_okay=False),

@@ -1,4 +1,4 @@
-reference McpgXA4FQndCBKh8#1: encounter 3497 The Lost Explorers, raid finder, 25 players, kill 90.4 s, no wipe before it; phases at [0.0, 45.0]; raid damage taken 450 k/s; deaths 1
+reference McpgXA4FQndCBKh8#1: encounter 3497 The Lost Explorers, raid-finder, 25 players, kill 90.4 s, no wipe before it; phases at [0.0, 45.0]; raid damage taken 450 k/s; deaths 1
   raid damage done 4.86 M/s by target:
     261843 Scrollsage Epu: 153.9 M
     261848 Trader Gebbo: 149.5 M

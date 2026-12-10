@@ -1,4 +1,4 @@
-reference tCNKL8W2hpzHYmRF#1: encounter 3420 Sszorak, raid finder, 25 players, kill 138.3 s, no wipe before it; phases at [0.0, 125.0, 138.3]; raid damage taken 733 k/s; deaths 4
+reference tCNKL8W2hpzHYmRF#1: encounter 3420 Sszorak, raid-finder, 25 players, kill 138.3 s, no wipe before it; phases at [0.0, 125.0, 138.3]; raid damage taken 733 k/s; deaths 4
   raid damage done 3.10 M/s by target:
     257347 Sszorak: 429.3 M
     cast 1277002 : n 4 [9.3, 21.8, 68.1, 80.5]

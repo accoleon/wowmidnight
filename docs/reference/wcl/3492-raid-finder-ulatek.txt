@@ -1,4 +1,4 @@
-reference TA6WaHcbQm1gdvMz#8: encounter 3492 Ula'tek, raid finder, 25 players, kill 415.5 s, no wipe before it; phases at [0.0, 153.6, 294.9, 348.3]; raid damage taken 784 k/s; deaths 17
+reference TA6WaHcbQm1gdvMz#8: encounter 3492 Ula'tek, raid-finder, 25 players, kill 415.5 s, no wipe before it; phases at [0.0, 153.6, 294.9, 348.3]; raid damage taken 784 k/s; deaths 17
   raid damage done 1.14 M/s by target:
     257758 Ula'tek: 261.7 M
     259555 Gore Rattle: 68.4 M

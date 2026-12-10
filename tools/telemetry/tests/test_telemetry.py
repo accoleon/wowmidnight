@@ -852,9 +852,22 @@ def test_cooldown_rule(tel, tmp_path, monkeypatch):
                            cd(11, rec=120000), cd(21, rec=120000), cd(22, rec=30000), cd(31, rec=60000), cd(32)])
     spells = FakeTable([FakeRow(s, Name=n) for s, n in (
         (1, "Own"), (2, "Category"), (3, "Short"), (4, "Other difficulty"), (10, "Twin"), (11, "Twin"),
-        (20, "Mixed"), (21, "Mixed"), (22, "Mixed"), (30, "Zero"), (31, "Zero"), (32, "Zero"), (40, "Alone"))])
-    monkeypatch.setattr(tel, "open_db2", lambda name: {"SpellCooldowns": cooldowns, "SpellName": spells}[name])
+        (20, "Mixed"), (21, "Mixed"), (22, "Mixed"), (30, "Zero"), (31, "Zero"), (32, "Zero"), (40, "Alone"), (5, "Charged"), (6, "Plain"))])
+    class Cat(FakeRow):
+        id = property(lambda self: self.parent_id)
+    categories = FakeTable([FakeRow(5, DifficultyID=0, ChargeCategory=77), FakeRow(6, DifficultyID=0, ChargeCategory=0)])
+    categories.records = []
+    charge = FakeTable([])
+    charge.records = [Cat(77, ChargeRecoveryTime=180000)]
+    tables = {"SpellCooldowns": cooldowns, "SpellName": spells, "SpellCategories": categories, "SpellCategory": charge}
+    monkeypatch.setattr(tel, "open_db2", lambda name: tables[name])
     monkeypatch.setattr(tel, "runtime_root", lambda: tmp_path)
+    dbc = tmp_path / "data" / "dbc" / "enUS"
+    dbc.mkdir(parents=True)
+    for t in ("SpellCooldowns", "SpellCategories", "SpellCategory", "SpellName"):
+        (dbc / (t + ".db2")).write_bytes(b"x" * 10)
+    (tmp_path / "data" / "BUILD").write_text("build=100\n")
+    monkeypatch.setenv("WOWDB2_DATA_DIR", str(dbc))
     c = tel.SpellCooldowns()
     assert c.ms(1) == 120000                          # its own row
     assert c.ms(2) == 90000                           # the larger of RecoveryTime and CategoryRecoveryTime
@@ -865,13 +878,18 @@ def test_cooldown_rule(tel, tmp_path, monkeypatch):
     assert (c.ms(21), c.ms(22)) == (120000, 30000)    # their own rows
     assert c.ms(30) == 0                              # no row; a spell named Zero has a row of 0
     assert c.ms(40) == 0                              # no row and no other spell of the name
+    assert c.ms(5) == 180000 and c.ms(6) == 0         # a charge category's recovery counts
     c.save()
-    assert json.loads((tmp_path / "cache" / "telemetry" / "spell-cooldowns.json").read_text())["10"] == 120000
+    doc = json.loads((tmp_path / "cache" / "spell-cooldowns.json").read_text())
+    assert doc["ms"]["10"] == 120000 and doc["build"].startswith("100|")
 
     def fail(name):
         raise AssertionError("DB2 read")
     monkeypatch.setattr(tel, "open_db2", fail)
     assert tel.SpellCooldowns().ms(10) == 120000      # answered from the cache file
+    # other client data (a new build): the cache is discarded and DB2 is read again
+    (tmp_path / "data" / "BUILD").write_text("build=101\n")
+    assert tel.SpellCooldowns().ms(10) == 0           # unreadable DB2 answers 0
 
 
 # ---------------------------------------------------------------- --ref --players: each bot against its own reference player
@@ -1010,3 +1028,32 @@ def test_encounters_without_ref_is_unchanged(ref_db, ref_env):
     env, _ = ref_env
     rows = json.loads(erun(ref_db, env, "encounters", "--json").stdout)
     assert isinstance(rows, list) and "band" not in rows[0]
+
+
+# ---------------------------------------------------------------- one difficulty vocabulary; --compare
+
+def test_difficulty_words_pick_the_wcl_difficulty(enc_db, wcl_env):
+    for word in ("raid-finder", "raid finder", "lfr"):
+        assert ereport(enc_db, wcl_env, "--wcl", "--offline", "--difficulty", word)["reference"]["wcl_difficulty"] == 1
+    p = erun(enc_db, wcl_env, "encounter", "1", "--wcl", "--offline", "--difficulty", "easy", rc=2)
+    assert "difficulty easy is unknown" in p.stderr
+
+
+def test_compare_pulls_side_by_side(enc_db, env):
+    other = f"{enc_db}:1"                            # SLICE:ID names another target (here the same file by path)
+    rep = json.loads(erun(enc_db, env, "encounter", "1," + other, "--compare", "--json").stdout)
+    assert [p["label"] for p in rep["pulls"]] == [f"{enc_db}:1", f"{enc_db}:1"] and rep["pulls"][0]["encounter_id"] == 3470
+    spec = {r["spec"]: r for r in rep["specs"]}
+    assert (spec["Shaman-Enhancement"]["n0"], spec["Priest-Holy"]["role"]) == (1, "healer")
+    storm = next(r for r in rep["spells"] if r["spell"] == 100 and r["spec"] == "Shaman-Enhancement")
+    assert (storm["casts0"], storm["amount0"], storm["per_cast0"]) == (20, 610000, 30500)    # amount includes absorbed
+    assert (storm["casts1"], storm["per_cast1"]) == (20, 30500)
+    assert [r["spell"] for r in rep["taken"]][0] == 600
+    out = erun(enc_db, env, "encounter", "1,1", "--compare").stdout
+    assert "casts[0]" in out and "per_cast[1]" in out and "taken/s[1]" in out and "Stormstrike" in out
+
+
+def test_compare_refuses_what_it_cannot_compare(enc_db, env):
+    assert "needs two or more" in erun(enc_db, env, "encounter", "1", "--compare", rc=2).stderr
+    assert "not ID or SLICE:ID" in erun(enc_db, env, "encounter", "1,x", "--compare", rc=2).stderr
+    assert "need --compare" in erun(enc_db, env, "encounter", "1,2", rc=2).stderr
