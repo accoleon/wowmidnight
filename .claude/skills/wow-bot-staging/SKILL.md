@@ -32,14 +32,17 @@ party TankA,Aria,Bren,Cael
 ```
 
 1. Write `<name>.stage`, or start from one of the three sources below.
-2. Stage it:
+2. After writing or editing a stage file, run `tools/stage-library/stage-library check <file>` and read every
+   finding: fix the file, or, for a bot staged wrongly on purpose (a dual wield or two-hander counter-test, a
+   wrong-stat item), add `# intended: <reason>` to that line so the check prints it as acknowledged.
+3. Stage it:
    - for a new slice, `./stack.sh new <slice> --stage <file>`: the first boot stages the set, and `new`
      returns when it is done;
    - for a running slice, `./stack.sh stage <slice> <file>`: it prints the per-bot summaries and every
      line that did not apply.
 
    A file with an error is refused whole, with every error and its line, before any bot is touched.
-3. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run
+4. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run
    converges, so the bots that already match are left as they are.
 
 ### Three sources

@@ -136,6 +136,25 @@ name. One run at a time.
   `Stage '<file>' done: <n> lines, <ok> ok, <fail> failed, <refused> refused, <timeout> timed out, <ms> ms`
   and the runner's longest world update.
 
+## Checking a stage file
+
+`tools/stage-library/stage-library check [<file-or-dir>...]` (default `stage-library/`) reads stage files as the
+runner does (`include`, `defaults`, `template`, header words, a `gear` block, a `simc` block, `.bots give ... <slot>`
+lines) and reports, one line per finding as `file:line: bot: kind: detail`, what looks wrong for the bot's spec:
+
+- `main-stat`: gear whose main stat is not the spec's (agility, strength or intellect);
+- `weapon`: an item the class cannot use, an off hand or second weapon behind a two-hander, a second one-hander for
+  a spec that cannot dual wield;
+- `role`: the spec's role against the bot's `gear provision` role, `goal` and `party`/`raid` seat;
+- `loadout`: for `p50`, `p90` and `top` library templates and raid stages, an empty slot, fewer than 4 pieces of
+  the spec's class set, an item far below the loadout's item level;
+- `unknown-id`: an item, bonus list, enchant, gem or spell the DB2 files lack.
+
+The check is a report: the exit status is 0 with findings (`--strict` exits 1 when one is not acknowledged). A
+deliberate oddity (a counter-test of dual wield, a two-hander with an off hand, a wrong-stat item) carries
+`# intended: <reason>` at the end of its line, or on the `bot` header line for all of that bot's findings; the stage
+parser ignores everything after `#`, and the check prints the finding as `acknowledged: <reason>`.
+
 ## The stage library
 
 `stage-library/<raid>/<difficulty>/<class>-<spec>.<tier>.stage` holds one `template` each
