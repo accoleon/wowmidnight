@@ -462,3 +462,16 @@ def test_summarize_counts_one_cast_per_source_and_ability_within_the_window(ref)
     evs = [dict(type="cast", sourceID=1, targetID=2, timestamp=9700), dict(type="cast", sourceID=1, targetID=1, timestamp=9717),
            dict(type="cast", sourceID=1, targetID=2, timestamp=160700), dict(type="cast", sourceID=1, targetID=1, timestamp=160717)]
     assert ref.summarize(evs, 0)["casts"] == 2
+
+
+def test_write_keeps_the_hand_set_fields(ref, tmp_path):
+    stem = tmp_path / "3470-raid-finder-x"
+    ref.write(stem, "text\n", {"report": "A"})
+    stored = json.loads(stem.with_suffix(".json").read_text())
+    assert "stage_starts" not in stored
+    stored.update(stage_starts=[0, 55.5], avoidable=[1])
+    stem.with_suffix(".json").write_text(json.dumps(stored))
+    # a rebuild or `fetch --replace` writes a fresh document: the two fields survive, the rest is replaced
+    ref.write(stem, "text2\n", {"report": "B"})
+    again = json.loads(stem.with_suffix(".json").read_text())
+    assert (again["report"], again["stage_starts"], again["avoidable"]) == ("B", [0, 55.5], [1])

@@ -410,8 +410,16 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns):
     return "\n".join(out) + "\n", doc
 
 
+HAND_FIELDS = ("stage_starts", "avoidable")   # set by hand in the .json; `telemetry encounter --ref --stages` reads them
+
+
 def write(stem, text, doc):
+    """Write the .txt and .json; the hand-set fields of a stored .json carry over into the rewrite."""
     stem.parent.mkdir(parents=True, exist_ok=True)
+    old = stem.with_suffix(".json")
+    if old.exists():
+        stored = json.loads(old.read_text())
+        doc = {**doc, **{k: stored[k] for k in HAND_FIELDS if k in stored}}
     stem.with_suffix(".txt").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
