@@ -291,6 +291,52 @@ slice_running_rev() {
     esac
 }
 
+# A build-tree binary carries a build-tree RUNPATH; if that (or anything else)
+# leaves a library unresolvable in the runtime image the process dies with
+# status 127 in a restart loop, which is exactly what must never happen
+# unnoticed. Check it before the container is restarted.
+verify_binary() {
+    local container="$1" bin="$2" out
+    if ! out=$(docker exec "$container" ldd "/usr/local/bin/$bin" 2>&1); then
+        printf 'warning: could not run ldd on %s; skipping the check\n' "$bin" >&2
+        return 0
+    fi
+
+    if printf '%s\n' "$out" | grep -q 'not found'; then
+        printf '%s\n' "$out" | grep 'not found' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+
+# restore_slice_deploy <slice> - put the slice's own deployed binaries back into recreated containers.
+# `compose up` recreates a container whose image id changed, and the recreated container runs the
+# image's binary: the one dev-loop copied into the old writable layer is gone. The deploy dir keeps
+# what dev-loop last put in (`deploy/<bin>` and `deploy/.last-<bin>.md5`), so a container whose
+# binary differs from that file gets it back, passes the same ldd check, and is restarted. A bin
+# with no deploy/<bin> (a slice that never ran dev-loop), or whose file is not the recorded one, is
+# left alone.
+restore_slice_deploy() {
+    local name="$1" dir bin container want have
+    dir="$(stack_dir "$name")/deploy"
+    for bin in worldserver bnetserver; do
+        container="wow-$name-$bin"
+        [ -f "$dir/$bin" ] && [ -f "$dir/.last-$bin.md5" ] || continue
+        container_exists "$container" || continue
+        want="$(md5sum "$dir/$bin" | awk '{ print $1 }')"
+        [ "$want" = "$(tr -d '[:space:]' < "$dir/.last-$bin.md5")" ] || continue
+        have="$(docker exec "$container" md5sum "/usr/local/bin/$bin" 2>/dev/null | awk '{ print $1 }' || true)"
+        [ "$want" != "$have" ] || continue
+        info "$container was recreated from the image: restoring the slice's deployed $bin ($want)"
+        docker cp "$dir/$bin" "$container:/usr/local/bin/$bin"
+        verify_binary "$container" "$bin" \
+            || die "the restored $bin cannot resolve its libraries in $container (see: docker exec $container ldd /usr/local/bin/$bin)"
+        docker restart "$container" >/dev/null
+    done
+}
+
 # ensure_slice_rev <slice> - return 1 (with the remedy) when the running binary is not the tree's HEAD.
 ensure_slice_rev() {
     local name="$1" want got

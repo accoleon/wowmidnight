@@ -233,7 +233,8 @@ done
 if [ -n "${STACK:-}" ]; then
     # Active slice stacks live under stacks/active/; the other stacks/<name> dirs
     # are evidence archives, not build targets (docs/dev-stacks.md).
-    STACK_DIR="$ROOT/stacks/active/$STACK"
+    ACTIVE="$ROOT/stacks/active"
+    STACK_DIR="$ACTIVE/$STACK"
     [ -f "$STACK_DIR/.env" ] || die "no active slice stack '$STACK' (create it with: ./stack.sh new $STACK; list them with: ./stack.sh list)"
     SRC="$STACK_DIR/tree"
     BUILDER="wow-$STACK-builder"
@@ -572,11 +573,15 @@ deployed_hash() {
 }
 
 # The revision the build tree stamped into its binaries: TRINITY_GIT_COMMIT_HASH in the build's own
-# genrev header, which the host reads directly (a `--version` run in the target would need the new
+# genrev header (`revision_data.h` at the build root, older trees keep it under `src/genrev/`), which the host reads directly (a `--version` run in the target would need the new
 # binary already in place and the container up). A trailing `+` marks a build from a dirty tree.
 built_rev() {
-    sed -n 's/^#define TRINITY_GIT_COMMIT_HASH "\([0-9a-f]*+\{0,1\}\)".*/\1/p' \
-        "$BUILD_DIR/src/genrev/revision_data.h" 2>/dev/null | head -1 || true
+    local header
+    for header in "$BUILD_DIR/revision_data.h" "$BUILD_DIR/src/genrev/revision_data.h"; do
+        [ -f "$header" ] || continue
+        sed -n 's/^#define TRINITY_GIT_COMMIT_HASH "\([0-9a-f]*+\{0,1\}\)".*/\1/p' "$header" 2>/dev/null | head -1 || true
+        return 0
+    done
 }
 
 # Warn when the built revision is not the source tree's HEAD (a stale build directory, or a commit
@@ -609,24 +614,8 @@ record_deployed_hash() {
     printf '%s\n' "$2" > "$DEPLOY_DIR/.last-$1.md5"
 }
 
-# A build-tree binary carries a build-tree RUNPATH; if that (or anything else)
-# leaves a library unresolvable in the runtime image the process dies with
-# status 127 in a restart loop, which is exactly what must never happen
-# unnoticed. Check it before the container is restarted.
-verify_binary() {
-    local container="$1" bin="$2" out
-    if ! out=$(docker exec "$container" ldd "/usr/local/bin/$bin" 2>&1); then
-        printf 'warning: could not run ldd on %s; skipping the check\n' "$bin" >&2
-        return 0
-    fi
-
-    if printf '%s\n' "$out" | grep -q 'not found'; then
-        printf '%s\n' "$out" | grep 'not found' >&2
-        return 1
-    fi
-
-    return 0
-}
+# verify_binary (the ldd check run before a restart) lives in tools/stack/lib.sh: `stack.sh up`
+# runs the same check on a binary it restores.
 
 # Startup marker per container: worldserver logs "World initialized ..." once the
 # maps are up, bnetserver's is its realm banner.
@@ -840,7 +829,11 @@ deploy() {
         warn_built_rev "$built_rev_now"
     done
 
-    [ "${#changed[@]}" -gt 0 ] || { printf 'nothing to deploy\n'; return 0; }
+    if [ "${#changed[@]}" -eq 0 ]; then
+        printf 'nothing to deploy\n'
+        verify_running_rev
+        return 0
+    fi
 
     # Refresh the runtime libraries too when the build tree has them (96 KB, two files). Guarded by
     # "something was actually deployed" - the copy used to run on every cycle including the no-op ones
@@ -853,12 +846,51 @@ deploy() {
 
     if [ "$RESTART" != 1 ]; then
         printf 'restart skipped (--no-restart); the new binaries are in place\n'
+        printf 'running revision not checked: the old process keeps running until the next restart\n'
         return 0
     fi
 
     for bin in "${changed[@]}"; do
         restart_container "$(target_container "$bin")"
     done
+    verify_running_rev
+}
+
+# A slice's running worldserver must report its tree's HEAD (a trailing `+` marks a dirty tree and
+# still matches): the image's own binary, or a binary from an older build, left running after a
+# "deployed"/"unchanged" report is the stale slice this refuses. Only a slice has a tree HEAD to
+# compare; the live stack is judged by `worldserver --version` against the release identity.
+verify_running_rev() {
+    [ -n "${STACK:-}" ] || return 0
+    if [ "$DEPLOY" != 1 ] || [ "$RESTART" != 1 ]; then
+        printf 'running revision not checked: the old process keeps running (--no-restart / --build-only)\n'
+        return 0
+    fi
+    local want got
+    want="$(slice_tree_rev "$STACK")"
+    got="$(slice_running_rev "$STACK")"
+    [ -n "$want" ] || die "cannot read the tree revision of stack '$STACK' ($SRC)"
+    [ -n "$got" ] || die "cannot read the running worldserver's revision on stack '$STACK' (is $WORLD_CONTAINER up?)"
+    if [ "${got%+}" != "$want" ]; then
+        die "stack $STACK runs worldserver revision $got but its tree HEAD is $want - the deployed binary is not this tree's build (re-run ./dev-loop.sh --stack $STACK --force)"
+    fi
+    printf 'running revision ok: %s runs %s (its tree HEAD)\n' "$STACK" "$got"
+}
+
+# The plain run's no-op exit: nothing newer than the last cycle's stamp, and (for a slice) the
+# running worldserver is already its tree's HEAD.
+no_cycle_needed() {
+    [ "$FORCE" != 1 ] && [ -f "$STAMP" ] && ! changed_since_stamp && ! slice_rev_stale
+}
+
+# True when a slice's running worldserver reports a revision other than its tree HEAD. An unreadable
+# revision (container down) is not stale: there is nothing running to compare.
+slice_rev_stale() {
+    [ -n "${STACK:-}" ] || return 1
+    local want got
+    want="$(slice_tree_rev "$STACK")"
+    got="$(slice_running_rev "$STACK")"
+    [ -n "$want" ] && [ -n "$got" ] && [ "${got%+}" != "$want" ]
 }
 
 deploy_sql() {
@@ -919,7 +951,7 @@ cycle() {
     # A cycle that only touched sql/updates can skip the compiler entirely: the
     # file is copied into the container and applied by the auto-updater. No
     # changed file at all (or an explicit --force) means "build".
-    if [ "$FORCE" != 1 ] && [ "${#changed[@]}" -gt 0 ]; then
+    if [ "$FORCE" != 1 ] && [ "${#changed[@]}" -gt 0 ] && ! slice_rev_stale; then
         only_sql=1
         for entry in "${changed[@]}"; do
             case "$entry" in
@@ -1040,7 +1072,7 @@ if [ "$WATCH" = 1 ]; then
     done
 fi
 
-if [ "$FORCE" != 1 ] && [ -f "$STAMP" ] && ! changed_since_stamp; then
+if no_cycle_needed; then
     printf 'no source change since the last cycle (use --watch to wait for one, --force to rebuild anyway)\n'
     exit 0
 fi

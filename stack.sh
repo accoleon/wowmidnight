@@ -1592,6 +1592,7 @@ compose_up_tolerant() {
 cmd_up() {
     local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
     if slice_client_pending "$n"; then slice_client_setup "$n"; fi
+    restore_slice_deploy "$n"
     wait_world_ready "$n"; ensure_slice_rev "$n"
 }
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
