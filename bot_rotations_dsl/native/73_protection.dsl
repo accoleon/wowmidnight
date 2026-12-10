@@ -29,6 +29,9 @@ when in_combat and knows(6552) and ready(6552) and kick_target(in_battleground o
 when in_combat and knows(871) and self_deadly and not has_aura(871) and ready(871) -> cast 871
 # 4. Defensives: Shield Wall 871; Impending Victory 202168 (10 Rage); Victory Rush 34428 on its proc 32216.
 when in_combat and knows(871) and self_hp_pct <= 35 and not has_aura(871) and ready(871) -> cast 871
+# Shield Wall on a boss-sized victim (ten times the bot's health or more) while taking its hits: at 75 percent health,
+# or with both charges banked at 85 percent so the recharge is not wasted.
+when in_combat and knows(871) and victim and attackers >= 1 and victim_max_hp >= max_hp * 10 and not has_aura(871) and not has_aura(12975) and (self_hp_pct <= 75 or (charges(871) >= 2 and self_hp_pct <= 85)) and ready(871) -> cast 871
 when victim and knows(202168) and self_hp_pct <= 60 and power(1) >= 100 and ready(202168) -> cast 202168 victim
 when victim and knows(34428) and has_aura(32216) and self_hp_pct <= 80 and ready(34428) -> cast 34428 victim
 
