@@ -1,0 +1,66 @@
+reference McpgXA4FQndCBKh8#1: encounter 3497, raid finder, 25 players, kill 90.4 s, no wipe before it; phases at [0.0, 45.0]; raid damage taken 450 k/s; deaths 1
+  raid damage done 4.86 M/s by target:
+    261843 Scrollsage Epu: 153.9 M
+    261848 Trader Gebbo: 149.5 M
+    261835 First Mate Nema: 135.8 M
+    cast 1291933 : n 4 [23.0, 27.0, 70.5, 74.5]
+    cast 1291934 : n 28 [23.0, 23.0, 23.0, 23.0, 23.0, 23.0, 23.0, 27.0, 27.0, 27.0, 27.0, 27.0, 27.0, 27.0]
+    cast 1292758 : n 56 [40.9, 40.9, 40.9, 40.9, 40.9, 40.9, 40.9, 41.5, 41.5, 41.5, 41.5, 41.5, 41.5, 41.5]
+    cast 1292796 : n 7 [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    cast 1295854 : n 2 [30.0, 77.4]
+    cast 1296021 : n 2 [17.0, 48.0]
+    cast 1296025 : n 2 [10.0, 41.0]
+    cast 1296062 : n 2 [22.0, 38.0]
+    cast 1296094 : n 1 [60.5]
+    cast 1296095 : n 3 [60.5, 62.5, 64.5]
+    cast 1296133 : n 3 [61.1, 63.0, 65.0]
+    cast 1296135 : n 3 [60.5, 62.5, 64.5]
+    cast 1296227 : n 1 [90.0]
+    cast 1296975 : n 1 [45.0]
+    cast 1297075 : n 1 [0.0]
+    cast 1306137 : n 7 [31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0]
+    cast 1306145 : n 1 [31.0]
+    cast 1310616 Shredding Shards: n 14 [30.5, 31.0, 31.5, 32.0, 32.5, 33.0, 33.5, 78.0, 78.5, 79.0, 79.5, 79.9, 80.5, 81.0]
+  damage done per player (25):
+    Paladin-Retribution           582.2 k/s
+    Mage-Frost                    430.2 k/s
+    Paladin-Retribution           384.1 k/s
+    Paladin-Retribution           357.3 k/s
+    Mage-Arcane                   325.9 k/s
+    DeathKnight-Unholy            318.7 k/s
+    Hunter-BeastMastery           287.8 k/s
+    Priest-Shadow                 268.4 k/s
+    Rogue-Assassination           252.1 k/s
+    DemonHunter-Devourer          246.8 k/s
+    Mage-Arcane                   214.7 k/s
+    Druid-Guardian                212.4 k/s
+    Warrior-Arms                  180.4 k/s
+    Paladin-Retribution           157.4 k/s
+    Shaman-Elemental              142.4 k/s
+    Druid-Balance                 134.6 k/s
+    Monk-Brewmaster               109.6 k/s
+    Hunter-BeastMastery           101.8 k/s
+    Paladin-Retribution            51.5 k/s
+    Priest-Discipline              46.1 k/s
+    Evoker-Preservation            27.9 k/s
+    Shaman-Restoration              9.2 k/s
+    Druid-Restoration               8.7 k/s
+    Paladin-Protection              7.4 k/s
+    Priest-Holy                     4.0 k/s
+
+median damage taken per second by ability over 1 kills (0 where absent)
+   1295450 Malevolent Presence                 250.1 k/s  in 1/1
+   1294334 Blink Nova                           67.0 k/s  in 1/1
+   1308853 Splinters                            48.1 k/s  in 1/1
+         1 Melee                                31.7 k/s  in 1/1
+   1291935 Throw Junk                           14.6 k/s  in 1/1
+   1292764 Evil Eyes                            10.4 k/s  in 1/1
+   1300237 Mighty Thud                           9.4 k/s  in 1/1
+   1306127 Throw Junk                            3.6 k/s  in 1/1
+   1310616 Shredding Shards                      3.4 k/s  in 1/1
+    210380 Blessing of Dawn                      3.2 k/s  in 1/1
+   1309786 Refraction                            2.6 k/s  in 1/1
+    124255 Stagger                               2.6 k/s  in 1/1
+   1292299 Seriously Sharp Seashell              1.4 k/s  in 1/1
+     32409 Shadow Word: Death                    1.3 k/s  in 1/1
+   1302265 Omnium Folio                          0.1 k/s  in 1/1

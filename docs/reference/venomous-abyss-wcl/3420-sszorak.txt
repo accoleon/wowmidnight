@@ -1,0 +1,62 @@
+reference tCNKL8W2hpzHYmRF#1: encounter 3420, raid finder, 25 players, kill 138.3 s, no wipe before it; phases at [0.0, 125.0, 138.3]; raid damage taken 733 k/s; deaths 4
+  raid damage done 3.10 M/s by target:
+    257347 Sszorak: 429.3 M
+    cast 1277002 : n 4 [9.3, 21.8, 68.1, 80.5]
+    cast 1277027 : n 4 [13.3, 25.8, 72.0, 84.5]
+    cast 1277031 : n 4 [13.3, 25.8, 72.0, 84.5]
+    cast 1277101 Ravage: n 4 [9.3, 21.8, 68.1, 80.5]
+    cast 1285419 : n 2 [48.8, 107.5]
+    cast 1285425 : n 10 [49.5, 49.6, 49.7, 49.8, 49.9, 108.2, 108.3, 108.5, 108.6, 108.7]
+    cast 1285453 : n 10 [49.5, 49.6, 49.7, 49.8, 49.9, 108.2, 108.3, 108.5, 108.6, 108.7]
+    cast 1286033 : n 1 [125.0]
+    cast 1287072 : n 2 [17.8, 76.6]
+    cast 1305959 : n 2 [36.3, 95.0]
+  damage done per player (26):
+    Rogue-Subtlety                279.9 k/s
+    Evoker-Devastation            228.1 k/s
+    Warrior-Arms                  215.4 k/s
+    Mage-Arcane                   208.6 k/s
+    Paladin-Retribution           202.8 k/s
+    Hunter-Marksmanship           198.3 k/s
+    Paladin-Retribution           197.9 k/s
+    Paladin-Retribution           192.0 k/s
+    Mage-Arcane                   191.5 k/s
+    DemonHunter-Devourer          190.2 k/s
+    Mage-Frost                    173.6 k/s
+    Warlock-Affliction            148.8 k/s
+    Shaman-Elemental              143.8 k/s
+    DeathKnight-Blood              96.2 k/s
+    Warlock-Destruction            88.6 k/s
+    Mage-Arcane                    64.9 k/s
+    Shaman-Elemental               60.6 k/s
+    Mage-Arcane                    51.8 k/s
+    DeathKnight-Blood              51.2 k/s
+    Priest-Shadow                  43.4 k/s
+    Druid-Guardian                 42.1 k/s
+    Shaman-Restoration             14.1 k/s
+    Druid-Restoration              13.8 k/s
+    Paladin-Holy                    5.7 k/s
+    Paladin-Holy                    1.3 k/s
+    abilities/spell_shadow_skull.jpg      0.1 k/s
+
+median damage taken per second by ability over 1 kills (0 where absent)
+   1285965 Ula'tek's Presence                  230.0 k/s  in 1/1
+   1285998 Mutilated Gash                      225.7 k/s  in 1/1
+   1287205 Viscous Cyst                         75.0 k/s  in 1/1
+   1287083 Tempest                              37.6 k/s  in 1/1
+   1306120 Venomous Surge                       36.5 k/s  in 1/1
+         1 Melee                                36.1 k/s  in 1/1
+   1285999 Mutilate                             35.7 k/s  in 1/1
+   1285616 Raging Crosswinds                    19.8 k/s  in 1/1
+   1309786 Refraction                            9.4 k/s  in 1/1
+   1312219 Raging Crosswinds                     7.3 k/s  in 1/1
+   1312156 Venomous Surge                        6.4 k/s  in 1/1
+   1277101 Ravage                                5.8 k/s  in 1/1
+    210380 Blessing of Dawn                      3.8 k/s  in 1/1
+    387846 Fel Armor                             1.8 k/s  in 1/1
+   1292299 Seriously Sharp Seashell              1.0 k/s  in 1/1
+     32409 Shadow Word: Death                    0.5 k/s  in 1/1
+    413924 Stretch Time                          0.5 k/s  in 1/1
+    111400 Burning Rush                          0.5 k/s  in 1/1
+    448005 Light of the Martyr                   0.0 k/s  in 1/1
+   1282873 Corroding Venom                       0.0 k/s  in 1/1

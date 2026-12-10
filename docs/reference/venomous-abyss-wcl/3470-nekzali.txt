@@ -1,0 +1,65 @@
+reference Qd8PDF6ZC7MtLWXG#22: encounter 3470, raid finder, 25 players, kill 192.0 s, no wipe before it; phases at [0.0, 78.6, 131.9]; raid damage taken 419 k/s; deaths 0
+  raid damage done 1.72 M/s by target:
+    259927 Nek'zali the Soulcoiler: 223.0 M
+    263050 Echo of Jawae: 85.9 M
+    261509 Restless Amani: 21.6 M
+    cast 1284103 : n 2 [34.0, 182.9]
+    cast 1285681 : n 1 [3.0]
+    cast 1287533 : n 12 [52.7, 52.7, 53.8, 53.8, 55.2, 55.2, 167.1, 167.1, 168.3, 168.3, 169.7, 169.7]
+    cast 1289855 Hungering Pyre: n 2 [93.1, 127.7]
+    cast 1289902 : n 2 [67.6, 67.6]
+    cast 1292248 : n 2 [82.6, 117.2]
+    cast 1293211 : n 1 [74.6]
+    cast 1293664 : n 1 [3.0]
+    cast 1294742 : n 2 [85.6, 120.2]
+    cast 1295124 : n 1 [57.1]
+    cast 1299673 : n 1 [150.0]
+  damage done per player (24):
+    DemonHunter-Devourer          288.7 k/s
+    Hunter-BeastMastery           164.9 k/s
+    Mage-Arcane                   135.1 k/s
+    Hunter-BeastMastery           125.8 k/s
+    Hunter-BeastMastery           122.6 k/s
+    Warrior-Fury                   89.5 k/s
+    Hunter-BeastMastery            87.6 k/s
+    Hunter-BeastMastery            68.8 k/s
+    Evoker-Devastation             65.4 k/s
+    Paladin-Retribution            63.9 k/s
+    Paladin-Retribution            63.1 k/s
+    Druid-Balance                  58.0 k/s
+    Paladin-Retribution            54.7 k/s
+    Druid-Guardian                 53.6 k/s
+    Hunter-BeastMastery            53.2 k/s
+    Warrior-Fury                   52.6 k/s
+    DeathKnight-Frost              52.5 k/s
+    Paladin-Retribution            49.4 k/s
+    Warrior-Protection             27.6 k/s
+    Priest-Discipline              23.7 k/s
+    Monk-Mistweaver                10.2 k/s
+    Warrior-Arms                    5.4 k/s
+    Paladin-Holy                    3.3 k/s
+    Druid-Restoration               1.9 k/s
+
+median damage taken per second by ability over 1 kills (0 where absent)
+   1288772 Soulcoil Rite                       132.9 k/s  in 1/1
+   1292034 Possession Barrage                   71.3 k/s  in 1/1
+   1288554 Latent Cultist                       58.3 k/s  in 1/1
+   1294933 Slithering Flame                     31.2 k/s  in 1/1
+   1292315 Uncoiling                            22.6 k/s  in 1/1
+   1289855 Hungering Pyre                       18.6 k/s  in 1/1
+   1295085 Soul Transfer                        15.5 k/s  in 1/1
+         1 Melee                                11.1 k/s  in 1/1
+   1294846 Anguished Echoes                     10.3 k/s  in 1/1
+   1307939 Corpse Blight                         9.1 k/s  in 1/1
+   1284109 Hollowing Strikes                     8.4 k/s  in 1/1
+   1287434 Essence Rend                          8.1 k/s  in 1/1
+   1294729 Corpse Blight                         6.7 k/s  in 1/1
+    210380 Blessing of Dawn                      6.0 k/s  in 1/1
+     32409 Shadow Word: Death                    2.6 k/s  in 1/1
+   1290390 Soulcoil Well                         2.0 k/s  in 1/1
+   1292899 Latent Cultist                        1.6 k/s  in 1/1
+   1309786 Refraction                            1.1 k/s  in 1/1
+    413924 Stretch Time                          0.6 k/s  in 1/1
+   1302265 Omnium Folio                          0.4 k/s  in 1/1
+   1292299 Seriously Sharp Seashell              0.2 k/s  in 1/1
+   1306593 [DNT] Increase Drumming               0.0 k/s  in 1/1

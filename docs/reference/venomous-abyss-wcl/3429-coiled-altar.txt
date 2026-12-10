@@ -1,0 +1,91 @@
+reference jvmKYVnT6rNxa2WD#7: encounter 3429, raid finder, 25 players, kill 185.7 s, no wipe before it; phases at [0.0, 51.6, 117.6, 155.8]; raid damage taken 591 k/s; deaths 0
+  raid damage done 2.46 M/s by target:
+    257911 Zul'jan: 312.9 M
+    259854 Hex Lord Malacrass: 144.0 M
+    183948182 Drudo: 0.3 M
+    214193157 Stuvade: 0.2 M
+    175255980 Chiëko: 0.2 M
+    178183183 Quìker: 0.2 M
+    cast 145629 : n 15 [135.1, 135.2, 135.2, 135.2, 135.2, 135.2, 135.2, 135.2, 135.2, 135.2, 137.4, 138.7, 140.3, 140.4]
+    cast 1282287 : n 1 [34.9]
+    cast 1282487 : n 1 [0.0]
+    cast 1283290 Noxious Ground: n 3 [11.4, 14.4, 19.5]
+    cast 1283485 : n 1 [49.4]
+    cast 1283832 : n 1 [16.1]
+    cast 1283841 : n 5 [17.1, 17.1, 17.2, 17.3, 17.3]
+    cast 1285017 Axegrinder: n 5 [21.9, 39.7, 40.2, 40.8, 66.2]
+    cast 1285643 : n 2 [68.0, 109.2]
+    cast 1285847 : n 8 [70.8, 71.3, 71.7, 72.2, 112.6, 113.1, 113.6, 114.1]
+    cast 1285911 : n 8 [72.2, 73.5, 73.9, 74.3, 114.8, 115.2, 115.6, 116.0]
+    cast 1286620 Soul Sever: n 1 [101.8]
+    cast 1288624 : n 1 [60.1]
+    cast 1298381 : n 1 [158.5]
+    cast 1299684 Sever: n 2 [26.5, 46.5]
+    cast 1299960 : n 2 [2.3, 160.5]
+    cast 1304028 : n 1 [117.6]
+    cast 1304032 : n 1 [120.8]
+    cast 1304033 : n 1 [121.0]
+    cast 1304498 : n 1 [121.0]
+    cast 1307184 Dread Bolt: n 37 [61.7, 65.4, 69.1, 71.1, 73.1, 75.1, 77.1, 79.1, 81.1, 83.1, 86.0, 88.0, 90.0, 92.0]
+    cast 1310882 : n 1 [85.6]
+  damage done per player (25):
+    Rogue-Subtlety                333.7 k/s
+    Rogue-Outlaw                  204.5 k/s
+    Warrior-Arms                  201.3 k/s
+    Hunter-BeastMastery           199.1 k/s
+    Rogue-Subtlety                194.9 k/s
+    Mage-Arcane                   138.1 k/s
+    Shaman-Elemental              117.9 k/s
+    Monk-Windwalker               108.9 k/s
+    Warlock-Affliction            102.3 k/s
+    Rogue-Assassination            96.8 k/s
+    Hunter-BeastMastery            88.1 k/s
+    Mage-Frost                     87.3 k/s
+    Hunter-BeastMastery            80.9 k/s
+    Rogue-Assassination            76.9 k/s
+    Mage-Frost                     76.3 k/s
+    Druid-Balance                  76.3 k/s
+    Paladin-Protection             71.3 k/s
+    DemonHunter-Vengeance          63.1 k/s
+    DeathKnight-Unholy             50.1 k/s
+    Shaman-Elemental               36.7 k/s
+    Evoker-Preservation            34.8 k/s
+    Shaman-Restoration             19.2 k/s
+    Druid-Restoration               3.4 k/s
+    Druid-Restoration               1.7 k/s
+    Paladin-Holy                    0.9 k/s
+
+median damage taken per second by ability over 1 kills (0 where absent)
+   1288635 Dreadful Presence                   200.6 k/s  in 1/1
+   1287722 Spirit Erasure                      151.4 k/s  in 1/1
+   1282408 Coalesced Venom                     103.9 k/s  in 1/1
+   1282512 Fangs of the Coiled Altar            27.8 k/s  in 1/1
+   1299838 Venom Rupture                        20.2 k/s  in 1/1
+         1 Melee                                10.9 k/s  in 1/1
+   1307184 Dread Bolt                            8.1 k/s  in 1/1
+   1306906 Venomfang                             8.0 k/s  in 1/1
+   1312630 Soul Sever                            7.6 k/s  in 1/1
+   1298795 Corrupted Toxin                       7.5 k/s  in 1/1
+   1307009 Despair                               7.3 k/s  in 1/1
+   1299684 Sever                                 7.2 k/s  in 1/1
+   1300322 Twinfang Toxin                        5.7 k/s  in 1/1
+   1282288 Volatile Venom                        5.6 k/s  in 1/1
+   1283290 Noxious Ground                        4.1 k/s  in 1/1
+   1310883 Gloombomb                             3.4 k/s  in 1/1
+   1285017 Axegrinder                            3.3 k/s  in 1/1
+    466930 Black Arrow                           2.6 k/s  in 1/1
+   1309786 Refraction                            2.0 k/s  in 1/1
+   1286620 Soul Sever                            1.4 k/s  in 1/1
+         3 Falling                               0.7 k/s  in 1/1
+    387846 Fel Armor                             0.6 k/s  in 1/1
+    471990 Bear Summon (Howl of the Pack Leader)      0.4 k/s  in 1/1
+   1292299 Seriously Sharp Seashell              0.4 k/s  in 1/1
+    357208 Fire Breath                           0.3 k/s  in 1/1
+   1264618 Sylvan Beckoning (Swiftmend)          0.2 k/s  in 1/1
+    443763 Arcane Splinter                       0.1 k/s  in 1/1
+    118459 Beast Cleave                          0.1 k/s  in 1/1
+   1302265 Omnium Folio                          0.1 k/s  in 1/1
+      7268 Arcane Missiles                       0.1 k/s  in 1/1
+    450591 Shared Fate                           0.0 k/s  in 1/1
+    459497 Nimble Flurry                         0.0 k/s  in 1/1
+    459560 Laceration                            0.0 k/s  in 1/1
