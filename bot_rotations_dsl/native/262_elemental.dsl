@@ -20,6 +20,8 @@ include _shared/leaving_shaman.dsl
 when knows(8004) and self_level >= 4 and ready(8004) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8004 self
 # step 0: 57994 Wind Shear
 when knows(57994) and self_level >= 12 and ready(57994) and victim and in_combat and interruptible_caster -> cast 57994 victim
+# An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
+when knows(196840) and ready(196840) and in_combat and victim and victim_walking_add and not victim_slowed and not target_aura(196840) -> cast 196840 victim
 # step 1: 108271 Astral Shift
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self_deadly and not has_aura(108271) -> cast 108271 self
@@ -36,8 +38,8 @@ when knows(192106) and self_level >= 9 and ready(192106) and in_combat and not o
 when knows(318038) and self_level >= 10 and ready(318038) and in_combat and not own_aura_up(318038) and not weapon_imbued(334294) and not poison_class_up(318038) and not heal_not_needed(318038) and not dot_still_running(318038) -> cast 318038
 # step 5: 462757 Thunderstrike Ward
 when knows(462757) and self_level >= 10 and ready(462757) and in_combat and not own_aura_up(462757) and not weapon_imbued(462757) and not poison_class_up(462757) and not heal_not_needed(462757) and not dot_still_running(462757) -> cast 462757
-# Flame Shock refresh, Stormkeeper, Maelstrom spenders, Lava Burst, then Lightning Bolt;
-# Chain Lightning and Earthquake only on 2+ targets.
+# Flame Shock refresh, Stormkeeper, Maelstrom spenders, Lava Burst, then Lightning Bolt. SimulationCraft's midnight list keeps
+# the single-target spenders up to two targets: Chain Lightning from 3 targets, Earthquake over Elemental Blast from 5.
 # Spiritwalker's Grace (79206) on the move: Lightning Bolt, Lava Burst and the spenders are cast while moving for 15 s.
 when knows(79206) and ready(79206) and in_combat and victim and is_moving and not has_aura(79206) -> cast 79206 self
 when knows(470411) and ready(470411) and victim and in_combat and target_aura_remaining(188389) <= 5400 -> cast 470411 victim
@@ -46,11 +48,11 @@ when knows(114050) and ready(114050) and in_combat and not own_aura_up(114050) a
 when knows(443454) and ready(443454) and in_combat and not own_aura_up(443454) and not weapon_imbued(443454) and not poison_class_up(443454) and not heal_not_needed(443454) and not dot_still_running(443454) -> cast 443454
 # The Maelstrom spenders go out under Master of the Elements (260734, the buff a Lava Burst leaves) or near the Maelstrom
 # cap; otherwise Lava Burst comes first and opens the buff (SimulationCraft's midnight single-target list).
-when knows(117014) and ready(117014) and in_combat and affordable(117014) and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 117014
-when knows(61882) and ready(61882) and in_combat and affordable(61882) and target_enemies_within(8) >= 2 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 61882
-when knows(462620) and ready(462620) and in_combat and affordable(462620) and target_enemies_within(8) >= 2 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 462620
-when knows(8042) and ready(8042) and in_combat and affordable(8042) and target_enemies_within(8) < 2 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 8042
+when knows(117014) and ready(117014) and in_combat and affordable(117014) and target_enemies_within(8) < 5 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 117014
+when knows(61882) and ready(61882) and in_combat and affordable(61882) and target_enemies_within(8) >= 5 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 61882
+when knows(462620) and ready(462620) and in_combat and affordable(462620) and target_enemies_within(8) >= 5 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 462620
+when knows(8042) and ready(8042) and in_combat and affordable(8042) and target_enemies_within(8) < 5 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 8042
 when knows(51505) and ready(51505) and in_combat and not has_aura(260734) -> cast 51505
-when knows(188443) and ready(188443) and in_combat and target_enemies_within(10) >= 2 -> cast 188443
+when knows(188443) and ready(188443) and in_combat and target_enemies_within(10) >= 3 -> cast 188443
 when knows(462757) and ready(462757) and in_combat and not own_aura_up(462757) and not weapon_imbued(462757) and not poison_class_up(462757) and not heal_not_needed(462757) and not dot_still_running(462757) -> cast 462757
 when knows(188196) and ready(188196) and in_combat -> cast 188196
