@@ -56,9 +56,10 @@ All of these are on the `bots` branch.
 
 ### Spell facts
 
-`docs/reference/venomous-abyss-wcl/nekzali_spells.py` reads the client DB2 through `dev-tools/wowdb2` and prints
-each encounter spell's name, text, cast time, duration and effects (radius, period, base points, trigger spell).
-Run it with `python3 -I docs/reference/venomous-abyss-wcl/nekzali_spells.py [--dbc DIR] [SPELL ...]`.
+`dev-tools/wowdb2/bin/wowdb2 spell --encounter 2888` (Nek'zali, JournalEncounter 2888) prints each encounter spell's
+name, text, cast time, cooldown, duration, range and effects (radius, period, base points, trigger spell) per
+difficulty; `wowdb2 spell <id...>` prints chosen spells. `docs/reference/venomous-abyss-wcl/nekzali_spells.py` is a thin
+call of it.
 
 ### Our pulls
 
