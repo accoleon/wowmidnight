@@ -39,7 +39,9 @@ when knows(527) and ready(527) and in_combat and dispel_candidate(1) -> cast 527
 when knows(33206) and ready(33206) and in_combat and target_projected_hp_pct <= 30 -> cast 33206 party_member
 # step 1c: 17 Power Word: Shield before a predicted hit
 # Item 1033: no `in_combat` guard - a healer whose tank alone is engaged is not itself in combat. Item 995: the first party member, shield not up, with enemy casts landing within Bot.Heal.LeadMs.Absorb worth 15 percent of its health - the tank about to take a Shadow Bolt, not only the lowest member.
-when knows(17) and self_level >= 10 and ready(17) -> cast 17 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(17))
+# In a raid (more than five members) only as Void Shield (Master the Darkness 1253591 up): a raid member always has a
+# hit landing, and retail raid Discipline casts the plain Power Word: Shield 0.4-2.4 times a minute.
+when knows(17) and self_level >= 10 and ready(17) and (group_members <= 5 or has_aura(1253591)) -> cast 17 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(17))
 # step 1d: 194509 Power Word: Radiance before a predicted AoE
 # Item 995: 3+ party members each with 10 percent of their health landing within Bot.Heal.LeadMs.Heal.
 when knows(194509) and self_level >= 10 and ready(194509) and in_combat and group_members <= 5 and count(party_members, incoming_pct(lead_heal) >= 10) >= 3 -> cast 194509 first(party_members, incoming_pct(lead_heal) >= 10)
@@ -52,18 +54,25 @@ when knows(47540) and ready(47540) and target_projected_hp_pct <= 59 and (group_
 # Flash Heal button (Shadow Mend) a few times a fight and heals through Atonement from its damage spells.
 when knows(2061) and ready(2061) and target_projected_hp_pct <= 59 and (self_mana_pct >= 40 or target_projected_hp_pct <= 45) and (group_members <= 5 or target_projected_hp_pct <= 35) -> cast 2061 party_member
 # Item 1128: Power Word: Shield keeps Atonement (194384) on the tank once it takes damage, so the damage spells below heal it.
-when knows(17) and ready(17) and has_aura(81749) -> cast 17 first(party_members, role == tank and not has_aura(17) and not has_aura(194384) and (hp_pct <= 95 or incoming_pct(lead_absorb) >= 1))
+# In a raid (more than five members) the plain shield goes on a tank at 85 percent or less (retail raid Discipline shields
+# a tank every 30-50 s); Void Shield takes the tank row whenever Master the Darkness is up.
+when knows(17) and ready(17) and has_aura(81749) and (group_members <= 5 or has_aura(1253591)) -> cast 17 first(party_members, role == tank and not has_aura(17) and not has_aura(194384) and (hp_pct <= 95 or incoming_pct(lead_absorb) >= 1))
+when knows(17) and ready(17) and in_combat and group_members >= 6 -> cast 17 first(party_members, role == tank and not has_aura(17) and not has_aura(194384) and hp_pct <= 85)
 # Atonement first - Power Word: Radiance on the first member without it, then Power Word: Shield on members with
 # neither Atonement nor Weakened Soul (6788) - until a few members carry it; the damage rules below then heal through it.
 # Power Word: Radiance spreads Atonement on its charges in a party and in a raid (retail raid Discipline casts it outside
 # Evangelism every 14-25 s, 3.0-4.5 a minute); Evangelism adds its two casts in the raid damage window. Power Word: Shield
 # spreads Atonement only in a party.
 when knows(194509) and ready(194509) and in_combat and has_aura(81749) and self_mana_pct >= 30 and count(party_members, has_aura(194384)) < 6 -> cast 194509 first(party_members, not has_aura(194384))
+# In a raid Void Shield (Power Word: Shield while Master the Darkness 1253591 is up) spreads Atonement: it shields three
+# allies and applies Atonement to each, so it goes out as soon as Master the Darkness is up, on a member without Atonement.
+when knows(17) and ready(17) and in_combat and has_aura(81749) and has_aura(1253591) and group_members >= 6 -> cast 17 first(party_members, not has_aura(194384))
 when knows(17) and ready(17) and in_combat and has_aura(81749) and self_mana_pct >= 25 and group_members <= 5 and count(party_members, has_aura(194384)) < 10 -> cast 17 first(party_members, not has_aura(194384) and not has_aura(6788))
 # step 2: 17 Power Word: Shield
 # Item 1128: below 40 percent mana only on a member at 60 percent (the tank's Atonement shield above stays); in a raid
-# (more than five members) from 60 percent: retail raid Discipline casts Power Word: Shield a few times a fight.
-when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 and (self_mana_pct >= 40 or target_hp_pct <= 60) and (group_members <= 5 or target_hp_pct <= 60) -> cast 17 party_member
+# (more than five members) from 60 percent and only as Void Shield (Master the Darkness 1253591 up): a raid member is
+# always at 60 percent, and retail raid Discipline casts the plain Power Word: Shield 0.4-2.4 times a minute.
+when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 and (self_mana_pct >= 40 or target_hp_pct <= 60) and (group_members <= 5 or (target_hp_pct <= 60 and has_aura(1253591))) -> cast 17 party_member
 # step 3b (item 207): Power Word: Radiance - the AoE heal, 3+ party members at <= 80%.
 # (`knows(194509)` reads the bot's own spellbook: the framework grants no spells, so the rule
 # fires only once the bot has learned Power Word: Radiance the way a player does.)
@@ -76,12 +85,14 @@ when knows(21562) and self_level >= 6 and ready(21562) and any(party_members, hp
 # In a raid (more than five members) the damage rows ignore the count of members below 40 percent: the raid's heal rows
 # answer those at projected 35 percent, and the rest heal through Atonement from these rows.
 # Item 1128: no damage spell while a member is below 70 percent; with a hurt member, damage only while Atonement (194384) is on someone (or the bot has no Atonement talent 81749, or is ungrouped). Penance on the enemy before Mind Blast and Smite. Below 40 percent mana no Shadow Word: Pain or Mind Blast: Smite and Penance cost the least.
+# In a raid Shadow Word: Pain and Mind Blast keep going down to 10 percent mana: they cost 1.8 and 1.5 percent, retail raid
+# Discipline keeps Shadow Word: Pain up the whole fight, and their damage is the Atonement healing.
 # step 6: 589 Shadow Word: Pain
-when knows(589) and self_level >= 10 and ready(589) and in_combat and not own_aura_up(589) and not weapon_imbued(589) and not poison_class_up(589) and not heal_not_needed(589) and not dot_still_running(589) and self_mana_pct >= 40 and (group_members >= 6 or count(party_members, hp_pct < 40) <= 2) and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 589
+when knows(589) and self_level >= 10 and ready(589) and in_combat and not own_aura_up(589) and not weapon_imbued(589) and not poison_class_up(589) and not heal_not_needed(589) and not dot_still_running(589) and (self_mana_pct >= 40 or (group_members >= 6 and self_mana_pct >= 10)) and (group_members >= 6 or count(party_members, hp_pct < 40) <= 2) and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 589
 # step 7: 47540 Penance
 when knows(47540) and self_level >= 11 and ready(47540) and victim and in_combat and (group_members >= 6 or count(party_members, hp_pct < 40) <= 2) and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 47540 victim
 # step 8: 8092 Mind Blast
-when knows(8092) and self_level >= 10 and ready(8092) and in_combat and not own_aura_up(8092) and not weapon_imbued(8092) and not poison_class_up(8092) and not heal_not_needed(8092) and not dot_still_running(8092) and self_mana_pct >= 40 and (group_members >= 6 or count(party_members, hp_pct < 40) <= 2) and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 8092
+when knows(8092) and self_level >= 10 and ready(8092) and in_combat and not own_aura_up(8092) and not weapon_imbued(8092) and not poison_class_up(8092) and not heal_not_needed(8092) and not dot_still_running(8092) and (self_mana_pct >= 40 or (group_members >= 6 and self_mana_pct >= 10)) and (group_members >= 6 or count(party_members, hp_pct < 40) <= 2) and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 8092
 # step 9: 585 Smite
 when knows(585) and self_level >= 1 and ready(585) and in_combat and not own_aura_up(585) and not weapon_imbued(585) and not poison_class_up(585) and not heal_not_needed(585) and not dot_still_running(585) and (group_members >= 6 or count(party_members, hp_pct < 40) <= 2) and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 585
 # step 10: 32379 Shadow Word: Death
