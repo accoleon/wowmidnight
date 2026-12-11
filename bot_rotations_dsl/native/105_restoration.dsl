@@ -31,6 +31,14 @@ when knows(740) and ready(740) and deadly_count >= group_cooldown_members and no
 # timeline's window after the event), or five or more members at 70 percent or less in a raid of ten or more
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
 when knows(740) and ready(740) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 740
+# Convoke the Spirits 391528 (2 min, 16 druid spells over 4 s: Wild Growth, Swiftmend, Regrowth and Rejuvenation on the injured,
+# Moonfire and Wrath on the enemy): the throughput cooldown on the raid's damage, once four members are at or below 85 percent in a
+# raid of ten or more, or two at or below 70 percent in a smaller group.
+when knows(391528) and ready(391528) and in_combat and ((group_members >= 10 and count(party_members, hp_pct <= 85) >= 4) or (group_members < 10 and count(party_members, hp_pct <= 70) >= 2)) -> cast 391528
+# Nature's Swiftness 132158 (1 min): the next Regrowth is instant and heals more. Pressed when a member is at or below 60 percent and
+# spent by the Regrowth row after it on the most injured member.
+when knows(132158) and ready(132158) and in_combat and not has_aura(132158) and any(party_members, hp_pct <= 60) -> cast 132158 self
+when knows(8936) and ready(8936) and has_aura(132158) and target_hp_pct <= 85 -> cast 8936 party_member
 # The healer's dispel (Nature's Cure) on a party member carrying a debuff it removes; an encounter's carried aura waits
 # for its drop spot (BotEncounter::DispelHeld).
 when knows(88423) and ready(88423) and in_combat and dispel_target -> cast 88423 dispel_target
