@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 ROADMAP = ROOT / "tools/roadmap/roadmap"
 DRAIN = ROOT / "tools/queue/drain"
+ROTATION_DSL = "contrib/bots/rotations/native/warrior_arms.dsl"
 WORK = ROOT / "framework/work"
 IMG = "trinitycore/trinitycore"
 
@@ -142,6 +143,8 @@ class Scenario:
              "what": "", "delivered": "seed", "artifact": "", "pointer": "—", "date": "2026-01-01"}) + "\n")
         self.git("init", "-q", "-b", "bots", str(self.src), cwd=t)
         (self.src / "base.txt").write_text("base\n")
+        (self.src / ROTATION_DSL).parent.mkdir(parents=True)
+        (self.src / ROTATION_DSL).write_text("rotation v1\n")
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
         self.git("branch", "base")
@@ -512,6 +515,25 @@ def promote_refused():
     Path(s.t / "watchfail").touch()
     s.drain()
     expect(hold.exists(), "a failed watch on a schema batch must still hold")
+    s.done()
+
+
+def rotation_blame():
+    """A promotion blocker naming a rotation source blames the head that modified it, not the head that added no
+    file the blocker names."""
+    s = Scenario("rotblame")
+    s.item(1, {ROTATION_DSL: "rotation v2\n"})
+    s.item(2, {"THREADS_b": "b\n"})
+    for n in (1, 2):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    Path(s.t / "bin/check").write_text(f'''#!/bin/bash
+echo "check $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+if grep -q 'rotation v2' "$SRC/{ROTATION_DSL}"; then
+    echo "verdict  : BLOCKED - 1 check(s) failed"; echo "  - rotation migrations are stale: stale: x y: {ROTATION_DSL} - no migration"; exit 78
+fi
+''')
+    s.drain()
+    expect(s.qstate(1) == "failed" and s.qstate(2) == "landed", [s.qstate(n) for n in (1, 2)])
     s.done()
 
 
@@ -909,7 +931,7 @@ def conf_gate():
 
 
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("daemon", daemon),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 

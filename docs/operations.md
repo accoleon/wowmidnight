@@ -88,7 +88,7 @@ tools/observe/observe live console "chromietime list"
 #   UPDATE character_bot_roster SET enabled = 0 WHERE guid = <guid>;   -- logged out; = 1 brings it back
 
 # --- data -----------------------------------------------------------------
-python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows
+python3 tools/tests/rotation-dsl-tree.py            # the framework tree's DSL: engine vocabulary + migrations vs the source
 tools/sql-migration/wow-sql-migration check         # migration ids/names/drift vs the live ledger (next|ledger too)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage

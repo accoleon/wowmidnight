@@ -36,7 +36,7 @@ specs for unknown ids. `--dump-spell-names` reads through `dev-tools/wowdb2`'s `
 ids) and is the only supported producer of the file item 264's answer 5 validates against.
 
 `--publish` turns the `--dsl` drafts into committed rows: one
-`bot_rotations_dsl/voidspark/<spec>_<slug>.dsl` per clean spec, with the header directives
+`<tree>/contrib/bots/rotations/voidspark/<spec>_<slug>.dsl` per clean spec, with the header directives
 `compile_dsl.py` reads. It validates every file *before* writing any (never a half-written tree) and
 never overwrites a differing row - the new text lands beside it as `<dest>.reimport`.
 """
@@ -50,10 +50,11 @@ from collections import Counter
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "..", "lib"))
-from pycommon import add_sys_path, add_wowdb2, atomic_write, class_id, parser, repo_root  # noqa: E402
+from pycommon import add_rotation_dsl, add_wowdb2, atomic_write, class_id, framework_tree, parser, repo_root, rotations_dir  # noqa: E402
 
 REPO = str(repo_root())
-add_sys_path(os.path.join("tools", "rotation-dsl"))
+TREE = str(framework_tree())   # `--tree DIR`, else $SRC, else <root>/trinitycore: --publish writes into it
+add_rotation_dsl(TREE)
 import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
 sys.path.insert(0, _HERE)
 from aplmap import (Refusal, Walker, collect_gates, drop_conflicting, render, simplify, split_args, strip_comments,  # noqa: E402
@@ -484,7 +485,7 @@ def emit_spec(out_dir, m, source, spell_names):
         f"# class={m['cls']} spec={m['spec']} rules={m['source_rules']}"
         + (f" arms={len(m['rules'])}" if len(m["rules"]) != m["source_rules"] else "")
         + (f" (harmless omitted: {len(m['harmless'])})" if m.get("harmless") else ""),
-        f"# first match wins; the grammar is tools/rotation-dsl/dslcheck.py (it parses this file)",
+        f"# first match wins; the grammar is contrib/bots/rotation-dsl/dslcheck.py (it parses this file)",
     ]
     for lbl, line, _fn, _ast in m["rules"]:
         lines.append(f"# {lbl}")
@@ -499,12 +500,12 @@ def emit_spec(out_dir, m, source, spell_names):
 
 # ---------------------------------------------------------------------------------------------
 # `--publish`: the committed tree. `emit_spec` writes a *draft* (a bare rotation, no header); a
-# published spec is the row file `bot_rotations_dsl/voidspark/<spec>_<slug>.dsl` that
-# `compile_dsl.py` reads. The slug mirrors `bot_rotations_dsl/native/` (spec 73 -> `protection`),
+# published spec is the row file `contrib/bots/rotations/voidspark/<spec>_<slug>.dsl` that
+# `compile_dsl.py` reads. The slug mirrors `contrib/bots/rotations/native/` (spec 73 -> `protection`),
 # so a Voidspark row lines up with the hand-authored native row for the same spec.
 # ---------------------------------------------------------------------------------------------
-PUBLISH_DIR = os.path.join(REPO, "bot_rotations_dsl", "voidspark")
-NATIVE_DIR = os.path.join(REPO, "bot_rotations_dsl", "native")
+PUBLISH_DIR = os.path.join(str(rotations_dir(TREE)), "voidspark")
+NATIVE_DIR = os.path.join(str(rotations_dir(TREE)), "native")
 PUBLISH_FILENAME_RE = re.compile(r"^(\d+)_(.+)\.dsl$")
 
 
@@ -633,6 +634,10 @@ def dump_spell_names(path, dbc_dir):
 def main():
     ap = parser(__doc__)
     ap.add_argument("--patch", default=DEFAULT_PATCH)
+    ap.add_argument("--tree", default=TREE,
+                    help="the framework tree whose dslcheck.py and contrib/bots/rotations/ this reads and --publish "
+                         "writes (default $SRC, else <root>/trinitycore); name a slice's stacks/active/<name>/tree, "
+                         "never the live clone")
     ap.add_argument("--out", default=os.path.join(REPO, "build", "voidspark"))
     ap.add_argument("--inventory", action="store_true",
                     help="print the family's files/rules/verbs and the totals; write nothing")

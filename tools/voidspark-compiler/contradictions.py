@@ -14,7 +14,7 @@ conjunctive-normal-form alternatives demands two literals that cannot both hold.
 has every alternative unsatisfiable (the rotation falls through it); a **partial** one keeps a live
 alternative and loses only that branch's case. Text-level only - no engine, no DB.
 
-    contradictions.py [path ...]        # default: <repo>/bot_rotations_dsl
+    contradictions.py [path ...]        # default: <tree>/contrib/bots/rotations (--tree DIR, else $SRC, else <repo>/trinitycore)
     contradictions.py --json
     contradictions.py --dead-only       # exit 1 only on a rule that can never fire
 
@@ -31,9 +31,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rotation-dsl"))
-from pycommon import repo_root  # noqa: E402
+from pycommon import add_rotation_dsl, framework_tree, rotation_dsl_dir, rotations_dir  # noqa: E402
 
+if not (rotation_dsl_dir() / "dslcheck.py").is_file():
+    print(f"skip  {rotation_dsl_dir()} is not in the framework tree ($SRC, else <root>/trinitycore; --tree DIR)")
+    sys.exit(0)
+add_rotation_dsl()
 import dslcheck  # noqa: E402  (the one lexer + the committed-document splitter)
 
 _MAX_ALTERNATIVES = 4096  # a predicate this wide is left opaque rather than expanded
@@ -163,14 +166,15 @@ def scan_file(path):
 
 
 def main(argv=None):
-    root = Path(repo_root())
+    tree = framework_tree()
     ap = argparse.ArgumentParser(description="Flag unsatisfiable predicates in a compiled rotation.")
-    ap.add_argument("paths", nargs="*", help=f".dsl files or directories (default: {root}/bot_rotations_dsl)")
+    ap.add_argument("paths", nargs="*", help=".dsl files or directories (default: <tree>/contrib/bots/rotations)")
+    ap.add_argument("--tree", default=str(tree), help="the framework tree (default $SRC, else <root>/trinitycore)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--dead-only", action="store_true", help="exit 1 only on a rule that can never fire")
     args = ap.parse_args(argv)
 
-    targets = [Path(p) for p in args.paths] or [root / "bot_rotations_dsl"]
+    targets = [Path(p) for p in args.paths] or [rotations_dir(tree)]
     files = []
     for target in targets:
         files.extend(sorted(target.rglob("*.dsl")) if target.is_dir() else [target])
@@ -187,7 +191,7 @@ def main(argv=None):
         for f, rows in findings:
             for row in rows:
                 kind = "DEAD " if row["fully_dead"] else "part "
-                print(f"{kind} {os.path.relpath(f, root)}:{row['line']}  "
+                print(f"{kind} {os.path.relpath(f, tree)}:{row['line']}  "
                       f"alts={row['alternatives']} unsat={row['unsat']}  witness={row['witness']}")
         dead = sum(1 for _f, rows in findings for r in rows if r["fully_dead"])
         some = sum(len(rows) for _f, rows in findings)

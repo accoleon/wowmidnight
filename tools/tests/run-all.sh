@@ -156,12 +156,11 @@ SH_ALL=(
     # validator's own suite. Both docker-free but slow (~33 s / ~2 s), so full tier only.
     "python3 -m unittest discover -s dev-tools/wowdb2/tests"
     "python3 -m unittest discover -s dev-tools/nav-links/tests"
-    "python3 tools/rotation-dsl/dslcheck.py --check-engine"
+    "python3 tools/tests/rotation-dsl-tree.py"
     "python3 tools/tests/dslcheck-siblings.py"
     "python3 tools/tests/dslcheck-pool.py"
-    "python3 tools/rotation-dsl/compile_dsl.py --check"
     # The rotation's *predicates*, which the two above cannot see: no rule may demand two literals
-    # that cannot both hold (roadmap item 345). Text-level, ~0.2 s, the whole `bot_rotations_dsl`.
+    # that cannot both hold (roadmap item 345). Text-level, ~0.2 s, the whole `contrib/bots/rotations` of the framework tree.
     "python3 tools/voidspark-compiler/contradictions.py"
     # dungeon-scout's pure kickable/ranking helpers on fixture rows (roadmap 429): stdlib only,
     # no DB, no DB2 - the tool's CLI frameworks are imported lazily for exactly this test.
@@ -273,10 +272,9 @@ SH_FAST=(
     framework/tests/live-health.sh
     framework/tests/patch-id-cache.sh
     framework/tests/guards-drift.sh
-    "python3 tools/rotation-dsl/dslcheck.py --check-engine"
+    "python3 tools/tests/rotation-dsl-tree.py"
     "python3 tools/tests/dslcheck-siblings.py"
     "python3 tools/tests/dslcheck-pool.py"
-    "python3 tools/rotation-dsl/compile_dsl.py --check"
     "python3 tools/voidspark-compiler/contradictions.py"
     "python3 tools/tests/dungeon-scout.py"
     "python3 tools/tests/dungeon-recon.py"

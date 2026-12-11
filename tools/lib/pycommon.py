@@ -29,6 +29,42 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def framework_tree(argv=None) -> Path:
+    """The framework (TrinityCore `bots`) tree the rotation sources and compiler live in.
+
+    `--tree DIR` / `--tree=DIR` in `argv` (default `sys.argv`) wins, then `$SRC`, then `<repo>/trinitycore`. A
+    script that imports the compiler needs the tree before its parser runs, so this scans `argv` itself.
+    """
+    args = list(sys.argv[1:] if argv is None else argv)
+    for i, a in enumerate(args):
+        if a == "--tree" and i + 1 < len(args):
+            return Path(args[i + 1]).resolve()
+        if a.startswith("--tree="):
+            return Path(a[len("--tree="):]).resolve()
+    return Path(os.environ.get("SRC") or repo_root() / "trinitycore").resolve()
+
+
+def rotation_dsl_dir(tree=None) -> Path:
+    """`<tree>/contrib/bots/rotation-dsl`, the compiler and `dslcheck.py`."""
+    return Path(tree or framework_tree()) / "contrib" / "bots" / "rotation-dsl"
+
+
+def rotations_dir(tree=None) -> Path:
+    """`<tree>/contrib/bots/rotations`, the `.dsl` sources."""
+    return Path(tree or framework_tree()) / "contrib" / "bots" / "rotations"
+
+
+def add_rotation_dsl(tree=None) -> str:
+    """Prepend the tree's rotation-dsl directory to `sys.path` (idempotent) for `import dslcheck`; exits with a
+    one-line message when the tree has none."""
+    path = rotation_dsl_dir(tree)
+    if not (path / "dslcheck.py").is_file():
+        sys.exit(f"no {path}/dslcheck.py: point --tree (or $SRC) at a framework tree whose branch carries the rotation DSL")
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+    return str(path)
+
+
 def add_sys_path(relative: str) -> str:
     """Prepend `<repo>/<relative>` to `sys.path` (idempotent); returns it as a str."""
     path = str(repo_root() / relative)

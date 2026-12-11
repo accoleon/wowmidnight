@@ -2,8 +2,16 @@
 import importlib.util, os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "lib"))
+from pycommon import rotation_dsl_dir  # noqa: E402
+
+RDIR = str(rotation_dsl_dir())
+if not os.path.isfile(os.path.join(RDIR, "dslcheck.py")):
+    print(f"skip  {RDIR} is not in the framework tree ($SRC, else <root>/trinitycore)")
+    sys.exit(0)
+sys.path.insert(0, RDIR)
 sys.path.insert(0, os.path.join(here, "..", "rotation-dsl"))
-spec = importlib.util.spec_from_file_location("dslcheck", os.path.join(here, "..", "rotation-dsl", "dslcheck.py"))
+spec = importlib.util.spec_from_file_location("dslcheck", os.path.join(RDIR, "dslcheck.py"))
 dc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dc)
 
@@ -51,12 +59,12 @@ with tempfile.TemporaryDirectory() as tmp:
         "when in_combat and ready(1752) -> cast 1752 victim pool\n"
         "when in_combat and ready(5171) -> cast 5171 self empower 2 pool\n")
     out = os.path.join(tmp, "o.sql")
-    run = subprocess.run([sys.executable, os.path.join(here, "..", "rotation-dsl", "compile_dsl.py"),
+    run = subprocess.run([sys.executable, os.path.join(RDIR, "compile_dsl.py"),
                           "--dir", tmp, "--out", out, "--write"], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     sql = open(out).read()
     assert "cast 1752 victim pool" in sql and "cast 5171 self empower 2 pool" in sql, sql
-    chk = subprocess.run([sys.executable, os.path.join(here, "..", "rotation-dsl", "compile_dsl.py"),
+    chk = subprocess.run([sys.executable, os.path.join(RDIR, "compile_dsl.py"),
                           "--dir", tmp, "--out", out, "--check"], capture_output=True, text=True)
     assert chk.returncode == 0, chk.stdout + chk.stderr
 print("ok    compile_dsl round-trips the `pool` tail")

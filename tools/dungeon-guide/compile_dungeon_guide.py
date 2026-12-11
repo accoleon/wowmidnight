@@ -4,7 +4,7 @@
 A native guide is one committed, line-based source file per dungeon. It replaces the Zygor
 dungeon guide for its instance map: `tools/guide-compiler/compile_guides.py` skips a Zygor dungeon whose map
 has a file here. The grammar is `tools/dungeon-guide/README.md`. This tool is the build step, the way
-`tools/rotation-dsl/compile_dsl.py` is for `bot_rotations_dsl/`:
+`contrib/bots/rotation-dsl/compile_dsl.py` (framework tree) is for `contrib/bots/rotations/`:
 
     compile_dungeon_guide.py [--dir dungeon_guides] [--out build/dungeon-guides/bot_dungeon_guides.sql]
                              [--write] [--check] [--offline] [--quiet]

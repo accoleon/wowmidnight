@@ -1,7 +1,7 @@
 # dungeon-guide: native dungeon guides
 
 `compile_dungeon_guide.py` compiles the committed `dungeon_guides/*.guide` files (one per dungeon or raid) into one
-characters-DB migration, the way `tools/rotation-dsl/compile_dsl.py` compiles `bot_rotations_dsl/`. A dungeon with
+characters-DB migration, the way `contrib/bots/rotation-dsl/compile_dsl.py` (in the framework tree) compiles `contrib/bots/rotations/`. A dungeon with
 a file here is walked from the file; `tools/guide-compiler/compile_guides.py` skips the Zygor guide of its
 instance map (no `bot_guide_step`, `bot_dungeon_guide`, `bot_guide_step_path` or `bot_instance_route` row for it)
 and prints the skipped guide in its summary.

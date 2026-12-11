@@ -72,7 +72,7 @@ subsystem you are about to touch, and add one when you find a new class.
   empties it (`Player::TeleportTo` stops combat; only `FindNearbyAttacker` re-takes one). A silent phase
   is not evidence; give the rotation a `start_attack nearby_enemy` rule.
 - **A scratch rotation is a row in `characters.bot_rotation_strategies`**, loaded once at bot-boot: an
-  `UPDATE` in the slice's own DB plus a restart, never a `bot_rotations_dsl/**` edit from a slice. The
+  `UPDATE` in the slice's own DB plus a restart, never a `contrib/bots/rotations/**` edit made only for that slice's run. The
   accepted-cast line needs `Bot.Rotation.Debug=1`; the `verified` line is `TC_LOG_DEBUG`.
 
 ## Container, stack and agent lifecycle
@@ -190,7 +190,7 @@ subsystem you are about to touch, and add one when you find a new class.
 - **`patch NNNN` is retired vocabulary.** A number resolves through `framework/patch-map.tsv` (its
   `subject` and `old_sha` columns); new work is cited by commit subject or sha.
 - **C++ comments that name `tools/voidspark-compiler/{dslcheck.py,aplmap.py}`** (`BotRotationDsl.h`,
-  `BotRotationMgr.cpp`) mean `tools/rotation-dsl/dslcheck.py` and `tools/rotation-dsl/dsl_vocab.py`
+  `BotRotationMgr.cpp`) mean `contrib/bots/rotation-dsl/dslcheck.py` and `contrib/bots/rotation-dsl/dsl_vocab.py`
   (`GATES`); nothing resolves them, and the old headers of applied migrations stay as they are.
 
 ## Framework config and RBAC

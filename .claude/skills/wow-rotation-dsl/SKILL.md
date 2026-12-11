@@ -1,11 +1,11 @@
 ---
 name: wow-rotation-dsl
-description: The bot rotation DSL — `bot_rotations_dsl/` is the committed source of every strategy row, one file per (strategy, spec), compiled to SQL by `tools/rotation-dsl/compile_dsl.py`. Read before tuning a bot's rotation, adding a spec/strategy, or adding a gate.
+description: The bot rotation DSL — `contrib/bots/rotations/` in the TrinityCore `bots` branch is the committed source of every strategy row, one file per (strategy, spec), compiled to SQL by `contrib/bots/rotation-dsl/compile_dsl.py`. Read before tuning a bot's rotation, adding a spec/strategy, or adding a gate.
 ---
 
 ## The rotation DSL and its source tree
 
-**`bot_rotations_dsl/` is the source of what a bot casts**. One file per
+**`contrib/bots/rotations/` (in the framework tree) is the source of what a bot casts**. One file per
 (strategy, spec) *is* one `characters.bot_rotation_strategies` row: a header of directives (the row's
 combat policy) and then the rotation. SQL is the delivery mechanism; a tuning edit is a file edit, and
 the only C++ change a behaviour edit needs is a **new gate**.
@@ -14,13 +14,14 @@ the only C++ change a behaviour edit needs is a **new gate**.
 Warcraft Logs, DB2): the `wow-roadmap` skill's "Research before design".
 
 ```
-bot_rotations_dsl/
+contrib/bots/rotations/
   <strategy>/                 # == bot_rotation_strategies.name (native, voidspark, …)
     <spec_id>_<slug>.dsl      # == spec_id (0 = the strategy's "any" row); slug is for the reader
 ```
 
-`bot_rotations_dsl/README.md` is the tree's layout; the grammar, the header directives, the pipeline and
-adding a strategy are in [`tools/rotation-dsl/README.md`](../../../tools/rotation-dsl/README.md). The directory name must equal the
+`contrib/bots/rotations/README.md` is the tree's layout; the grammar, the header directives, the pipeline and
+adding a strategy are in `contrib/bots/rotation-dsl/README.md` (paths are relative to the framework tree: a slice's
+`stacks/active/<name>/tree`, or `trinitycore/`). The directory name must equal the
 `strategy` directive and the filename's leading number the `spec` directive; the compiler refuses a
 disagreement.
 
@@ -28,7 +29,7 @@ disagreement.
 
 `dslcheck.py` is the reference parser **and** the specification the C++
 evaluator implements — the productions are written out in
-[`tools/rotation-dsl/README.md`](../../../tools/rotation-dsl/README.md) ("The grammar"), and the
+`contrib/bots/rotation-dsl/README.md` ("The grammar"), and the
 tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the header
 `DIRECTIVES`) live in the parser beside it. Do not re-derive the grammar from prose.
 
@@ -39,7 +40,7 @@ tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the h
   carrying the rule's aura-missing aura, or already the target of a heal in flight — and its gates
   filter the *candidate list*, not one picked member.
 * A gate name is checked, not assumed: the **declared** vocabulary is
-  `tools/rotation-dsl/dsl_vocab.py` (`GATES: name -> (kind, arity)` — the one place a new gate is
+  `contrib/bots/rotation-dsl/dsl_vocab.py` (`GATES: name -> (kind, arity)` — the one place a new gate is
   declared), and `dslcheck.py` carries the engine's own
   (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`) and refuses a name outside them, because the C++
   loader refuses such a rotation *all-or-nothing per (strategy, spec)*. `dslcheck.py --check-engine`
@@ -53,19 +54,21 @@ tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the h
 ### The loop
 
 ```bash
-python3 tools/rotation-dsl/compile_dsl.py --check     # validate the tree + is the built SQL current?
-python3 tools/rotation-dsl/compile_dsl.py --write     # render build/rotation/bot_rotation_strategies.sql
-python3 tools/rotation-dsl/dslcheck.py bot_rotations_dsl/native/73_protection.dsl   # one file
-python3 tools/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
-tools/rotation-dsl/dslview.py --class paladin          # each rotation as a priority list: Rebuke > Avenging Wrath > ...
-tools/rotation-dsl/dslview.py native/70 --rules         # per rule: action, target, condition (spell ids by name)
+# in the slice's tree (stacks/active/<name>/tree), edit contrib/bots/rotations/**/*.dsl, then:
+python3 contrib/bots/rotation-dsl/dslcheck.py contrib/bots/rotations/native/73_protection.dsl   # one file
+python3 contrib/bots/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
+tools/sql-migration/wow-sql-migration next             # (root repo) an id for the migration
+python3 contrib/bots/rotation-dsl/compile_dsl.py --migration sql/updates/characters/master/<id>_characters_bot_rotation_<slug>.sql
+python3 contrib/bots/rotation-dsl/compile_dsl.py --verify-migrations   # every row's latest migration equals the source
+# from the root repo:
+tools/rotation-dsl/dslview.py --tree <tree> --class paladin   # each rotation as a priority list: Rebuke > Avenging Wrath > ...
+tools/rotation-dsl/dslview.py --tree <tree> native/70 --rules # per rule: action, target, condition (spell ids by name)
 ```
 
-Ship the SQL as a new tree migration: copy `build/rotation/bot_rotation_strategies.sql` into
-`trinitycore/sql/updates/characters/master/<id>_characters_bot_rotation_<slug>.sql` with the id from
-`tools/sql-migration/wow-sql-migration next` (the pipeline in `tools/rotation-dsl/README.md`), and watch
-the worldserver's `Bot rotation manager loaded …` line at boot. The worldserver loads rows, not files: a
-tuning edit is live only after the migration is applied and the server restarts.
+Commit the `.dsl` edit and its migration together; the merge queue refuses a head whose latest migration for a
+(strategy, spec) differs from the source. Watch the worldserver's `Bot rotation manager loaded …` line at boot.
+The worldserver loads rows, not files: a tuning edit is live only after the migration is applied and the server
+restarts.
 
 ### Recipes
 
@@ -75,14 +78,14 @@ tuning edit is live only after the migration is applied and the server restarts.
   (`knows(id)`) is simply false, so a rule can lead a rotation unconditionally.
 * **Add a spec** — copy the closest sibling, set `spec <id>` and the filename's number, keep the
   rotation; the policy directives are the file's own.
-* **Add a strategy** — `tools/rotation-dsl/README.md` ("Adding a strategy or a spec"); a strategy
+* **Add a strategy** — `contrib/bots/rotation-dsl/README.md` ("Adding a strategy or a spec"); a strategy
   with no rotation for the bot's spec is *refused* rather than played.
 * **Retune the combat policy** — the directives; a `NULL` (absent) column means "inherit the
   `Bot.Assist.*` config key".
 
 ### What needs C++ (and what does not)
 
-* A **new gate** (a predicate the DSL does not have): declare it in `tools/rotation-dsl/dsl_vocab.py`'s
+* A **new gate** (a predicate the DSL does not have): declare it in `contrib/bots/rotation-dsl/dsl_vocab.py`'s
   `GATES` (name, kind, arity — the single declared vocabulary `dslcheck.py` reads), and implement one
   predicate in the evaluator's `GATES[]` with its **arity** in the same row — that engine table is the
   authority `dslcheck.py --check-engine` compares against, and the arity is what stops a short call from
@@ -98,7 +101,7 @@ tuning edit is live only after the migration is applied and the server restarts.
 * `tools/voidspark-compiler/compile_voidspark.py --dump-spell-names <tsv> --dsl …` — Voidspark's APL family
   → DSL. Rerun only when `third-party-cores/Voidspark` updates; the `--dump-spell-names` producer is the
   only supported id oracle (a raw DB2 record scan misses the WDC5 copy ids and refuses every spec).
-* `bot_rotations_dsl/native/*.dsl` are hand-maintained; there is no importer.
+* `contrib/bots/rotations/native/*.dsl` are hand-maintained; there is no importer.
 
 ### Traps
 
