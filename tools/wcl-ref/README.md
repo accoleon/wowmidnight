@@ -8,6 +8,7 @@ tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no
 tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
 tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
+tools/wcl-ref/wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--json]
 tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--entries N] [--json]
 tools/wcl-ref/wcl-ref buffs ENCOUNTER --player LABEL[,LABEL] [--difficulty D] [--offline] [--json]
 ```
@@ -83,6 +84,20 @@ that are not in every loadout with the number of players holding each (`--entrie
 Class-Spec` (`Priest-Discipline`) ranks that spec instead (healer specs by healing) and counts its ranked player in each
 kill. `--json` carries every number and each player's talent entries without the character name. The loadout is the entry
 list; the client export string is `stage-library from-report`'s.
+
+## `casts`: casts per minute over the ranked kills
+
+`casts ENCOUNTER --ability ID[,ID] [--kills N] [--difficulty D] [--json]` reads, for the first `--kills N` ranked kills (default
+10; the same kills as `events --kills`), one Warcraft Logs Casts table per ability (`table(dataType: Casts, abilityID: ...)`,
+all abilities of a kill in one request). Per kill, per player (spec and actor id, `Druid-Restoration#28`, never a character
+name) and ability it prints the table's cast count, the kill length and casts per minute. A closing block gives per ability
+and spec the number of players, the kills they are in, and the median, min and max casts per minute. A player that never cast
+the ability has no table entry and is not counted; pets are skipped. The cast count is the table's, not counted from events.
+
+`events` reads the cast events of an ability correctly: its query pages through `nextPageTimestamp`, filters only on
+`ability.id`, and returns every friendly source. In the stored Nek'zali kill `events 3470 --ability 8936 --type cast` gives 37
+casts, which is the Casts table's 27 (Druid-Restoration#28) plus 10 (Druid-Restoration#136); the table's 27 is one druid, not
+two. The `summary` line counts casts of all sources of the ability together, and the timeline prints only `--limit` rows (60).
 
 ## Cache and points
 
