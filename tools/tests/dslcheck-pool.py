@@ -5,6 +5,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "..", "lib"))
 from pycommon import rotation_dsl_dir  # noqa: E402
 
+sys.dont_write_bytecode = True   # the tree is the live framework clone: no __pycache__ there
 RDIR = str(rotation_dsl_dir())
 if not os.path.isfile(os.path.join(RDIR, "dslcheck.py")):
     print(f"skip  {RDIR} is not in the framework tree ($SRC, else <root>/trinitycore)")
@@ -59,12 +60,12 @@ with tempfile.TemporaryDirectory() as tmp:
         "when in_combat and ready(1752) -> cast 1752 victim pool\n"
         "when in_combat and ready(5171) -> cast 5171 self empower 2 pool\n")
     out = os.path.join(tmp, "o.sql")
-    run = subprocess.run([sys.executable, os.path.join(RDIR, "compile_dsl.py"),
+    run = subprocess.run([sys.executable, "-B", os.path.join(RDIR, "compile_dsl.py"),
                           "--dir", tmp, "--out", out, "--write"], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     sql = open(out).read()
     assert "cast 1752 victim pool" in sql and "cast 5171 self empower 2 pool" in sql, sql
-    chk = subprocess.run([sys.executable, os.path.join(RDIR, "compile_dsl.py"),
+    chk = subprocess.run([sys.executable, "-B", os.path.join(RDIR, "compile_dsl.py"),
                           "--dir", tmp, "--out", out, "--check"], capture_output=True, text=True)
     assert chk.returncode == 0, chk.stdout + chk.stderr
 print("ok    compile_dsl round-trips the `pool` tail")

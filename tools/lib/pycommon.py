@@ -60,6 +60,8 @@ def add_rotation_dsl(tree=None) -> str:
     path = rotation_dsl_dir(tree)
     if not (path / "dslcheck.py").is_file():
         sys.exit(f"no {path}/dslcheck.py: point --tree (or $SRC) at a framework tree whose branch carries the rotation DSL")
+    # The tree is the live framework clone: a __pycache__ there is an untracked file that refuses the next promote.
+    sys.dont_write_bytecode = True
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
     return str(path)

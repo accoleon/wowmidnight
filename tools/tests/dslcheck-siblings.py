@@ -5,6 +5,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "..", "lib"))
 from pycommon import rotation_dsl_dir  # noqa: E402
 
+sys.dont_write_bytecode = True   # the tree is the live framework clone: no __pycache__ there
 RDIR = str(rotation_dsl_dir())
 if not os.path.isfile(os.path.join(RDIR, "dslcheck.py")):
     print(f"skip  {RDIR} is not in the framework tree ($SRC, else <root>/trinitycore)")
