@@ -109,6 +109,38 @@ The heals depend on the talents:
   Restoral is the same heal without the Magic dispel, usable while stunned; take it where a Magic dispel would wipe the
   raid.
 
+## Theorycraft models
+
+- **SimulationCraft and Raidbots have no Mistweaver healing model.** SimulationCraft's monk module supports only
+  Brewmaster and Windwalker; Raidbots runs SimulationCraft.
+- **QuestionablyEpic Live** (`Voulk/QuestionablyEpic`, branch `dev`, folder
+  `src/General/Modules/Player/ClassDefaults/MistweaverMonk/`):
+  - It computes a heal as (flat + coeff x Intellect x aura) x secondary stats (`Generic/RampBase.js`).
+  - It casts Soothing Breath as the monk's own spell every 1.5 s, with no pet spell power and no +589%.
+
+| spell | id | coeff | aura | at 2,531 Intellect, before crit and versatility |
+|---|---|---|---|---|
+| Soothing Breath, per tick | 343737 | 0.7 | 0.95 | 1,683 |
+| Vivify | 116670 | 2.58 | 4.095 | 26,740 |
+| Enveloping Mist, heal over 6 s | 124682 | 1.248 | 0.95 | |
+| Enveloping Mist, instant heal | 124682 | 7.488 | 0.95 | |
+| Renewing Mist | 115151 | 0.1966 | 0.8 | |
+| Invigorating Mists | 425804 | 3.71657 | 0.95 | |
+| Rushing Wind Kick, heal | 467307 | 5.0 | 0.95 | |
+| Revival (sqrt over 20 targets, minimum 5) | 115310 | 59.8828 | 0.95 | |
+| Zen Pulse | 198487 | 1.6 | 0.95 | |
+| Soothing Mist, over 8 s | 115175 | 2.1 | 0.95 | |
+| Strength of the Black Ox (5 targets) | 443113 | 1.5 | 1 | |
+| Rising Sun Kick, damage | 107428 | 1.4955 | 2.679 | |
+
+QE's Soothing Breath (1,683 per tick) agrees with the core's 2,073 per tick, not with the reference log's 12,312, so the
+reference side of that comparison needs checking before any scaling change.
+
+QE's raid profile:
+- about 5 Enveloping Mists a minute; Vivify as the filler;
+- 60% of the Yu'lon window spent on Enveloping Mist;
+- Celestial Harmony cuts Enveloping Mist's cast time by 30% and its mana cost by half under Yu'lon.
+
 ## Measured against the reference kill (Nek'zali the Soulcoiler, raid finder)
 
 | spell | ours per heal | reference | ratio |
