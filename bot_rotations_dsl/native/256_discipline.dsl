@@ -54,9 +54,10 @@ when knows(2061) and ready(2061) and target_projected_hp_pct <= 59 and (self_man
 when knows(17) and ready(17) and has_aura(81749) -> cast 17 first(party_members, role == tank and not has_aura(17) and not has_aura(194384) and (hp_pct <= 95 or incoming_pct(lead_absorb) >= 1))
 # Atonement first - Power Word: Radiance on the first member without it, then Power Word: Shield on members with
 # neither Atonement nor Weakened Soul (6788) - until a few members carry it; the damage rules below then heal through it.
-# In a raid (more than five members) no row casts Power Word: Radiance: Evangelism casts it in the raid damage window
-# (retail raid Discipline's one Radiance a fight is Evangelism's), and Power Word: Shield spreads Atonement only in a party.
-when knows(194509) and ready(194509) and in_combat and has_aura(81749) and self_mana_pct >= 30 and group_members <= 5 and count(party_members, has_aura(194384)) < 6 -> cast 194509 first(party_members, not has_aura(194384))
+# Power Word: Radiance spreads Atonement on its charges in a party and in a raid (retail raid Discipline casts it outside
+# Evangelism every 14-25 s, 3.0-4.5 a minute); Evangelism adds its two casts in the raid damage window. Power Word: Shield
+# spreads Atonement only in a party.
+when knows(194509) and ready(194509) and in_combat and has_aura(81749) and self_mana_pct >= 30 and count(party_members, has_aura(194384)) < 6 -> cast 194509 first(party_members, not has_aura(194384))
 when knows(17) and ready(17) and in_combat and has_aura(81749) and self_mana_pct >= 25 and group_members <= 5 and count(party_members, has_aura(194384)) < 10 -> cast 17 first(party_members, not has_aura(194384) and not has_aura(6788))
 # step 2: 17 Power Word: Shield
 # Item 1128: below 40 percent mana only on a member at 60 percent (the tank's Atonement shield above stays); in a raid
