@@ -188,8 +188,8 @@ if [ "$rc" = 2 ] && grep -q "timeout at tip: src/server/game/Z.cpp" <<<"$out"; t
 out=$(gate "$BASE" "$BASE"); rc=$?
 if [ "$rc" = 0 ] && grep -q "nothing to analyze" <<<"$out"; then ok "an empty diff analyzes nothing"; else bad "empty: rc $rc $out"; fi
 
-# the configure argv: no PCH, a compile database, the build's own flags
-if grep -q -- "-DUSE_COREPCH=0" "$TMP/state/cmake-args" && grep -q -- "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" "$TMP/state/cmake-args" \
-    && grep -q -- "-DSCRIPTS=static" "$TMP/state/cmake-args" && ! grep -q "ccache" "$TMP/state/cmake-args"; then ok "cmake runs with the build's argv, no PCH, a compile database, no ccache"; else bad "cmake args: $(cat "$TMP/state/cmake-args")"; fi
+# the configure argv: the build's PCH settings, a compile database, the build's own flags
+if ! grep -q -- "-DUSE_COREPCH=0" "$TMP/state/cmake-args" && grep -q -- "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" "$TMP/state/cmake-args" \
+    && grep -q -- "-DSCRIPTS=static" "$TMP/state/cmake-args" && ! grep -q "ccache" "$TMP/state/cmake-args"; then ok "cmake runs with the build's argv, its PCH settings, a compile database, no ccache"; else bad "cmake args: $(cat "$TMP/state/cmake-args")"; fi
 
 if [ "$fails" = 0 ]; then echo "tidy: all assertions passed"; else echo "tidy: $fails failed"; exit 1; fi

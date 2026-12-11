@@ -213,7 +213,7 @@ ones). A finding at B that A lacks fails; findings are matched by file, check, e
 message, so a moved line is not new. Upstream TrinityCore code counts like `src/server/game/Bots/` code. clang-tidy-19
 runs in `trinitycore/circle-ci:debian-13-builder-tidy` (`docker/Dockerfile.tidy`: the builder image plus clang-tidy-19,
 built on first use) against a worktree and a build directory per revision under `$RUNTIME_ROOT/tidy/`, configured with
-`tools/build/cmake-common.sh`'s argv, the precompiled headers off and `compile_commands.json` on; results are cached per
+`tools/build/cmake-common.sh`'s argv, `compile_commands.json` on and the precompiled headers parsed as text (the `-include-pch` flag dropped, the `-include` of the PCH header kept); results are cached per
 revision. A TU past `--tu-timeout` is reported as `timeout`, one that does not compile as `error`; neither is a finding.
 `tidy needs --base A --tip B` says whether a diff has C++ under `src/`; `tidy baseline [--rev R]` analyzes the whole
 tree into `$RUNTIME_ROOT/tidy/baseline-<sha>.{json,txt}`. An accepted finding is a reasoned line in

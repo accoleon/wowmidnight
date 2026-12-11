@@ -24,9 +24,10 @@ TrinityCore tree): the clang static analyzer's core/C++/malloc checkers and the 
 clang-tidy must match the compiler, so it runs in a container of the builder image plus clang-tidy-19
 (docker/Dockerfile.tidy, built on first use). Per revision a git worktree of the TrinityCore repo and its own
 build directory under $RUNTIME_ROOT/tidy/ are configured with the build's own cmake arguments
-(tools/build/cmake-common.sh) plus compile_commands.json; the precompiled headers are switched off
-(USE_COREPCH=0, USE_SCRIPTPCH=0) because clang-tidy cannot read a PCH it did not build, and every TU then
-parses the headers it names, exactly as the analysis should see them. Results are cached per revision, so the
+(tools/build/cmake-common.sh) plus compile_commands.json; the precompiled headers stay on as in
+the build, so every TU sees the headers the build gives it, and the compile database's `-include-pch <file>.pch`
+is dropped (clang-tidy cannot read a PCH it did not build) while its `-include cmake_pch.hxx` stays: the PCH's
+headers are parsed as text. Results are cached per revision, so the
 tip of one gate is the base of the next.
 
 A TU that exceeds --tu-timeout is reported as `timeout` and left out of the comparison, as is one that does
@@ -280,10 +281,10 @@ def ensure_image():
 
 
 def cmake_args():
-    """The build's own configure argv (tools/build/cmake-common.sh) with the analysis changes: no PCH, no
-    ccache, warnings not errors, the compile database."""
+    """The build's own configure argv (tools/build/cmake-common.sh) with the analysis changes: no ccache,
+    warnings not errors, the compile database."""
     env = {"TRINITY_BUILD_TYPE": "Release", "TRINITY_USE_CCACHE": "0", "TRINITY_PCH_FLAGS": "",
-           "TRINITY_EXTRA_CMAKE_ARGS": f"-DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 -DWITH_WARNINGS_AS_ERRORS=0 "
+           "TRINITY_EXTRA_CMAKE_ARGS": f"-DWITH_WARNINGS_AS_ERRORS=0 "
                                        f"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_COMPILER={CC} -DCMAKE_CXX_COMPILER={CXX}"}
     with local.env(**env):
         out = local["bash"]["-c", f"source {shlex.quote(str(ROOT / 'tools/build/cmake-common.sh'))}; trinity_cmake_args"]()
@@ -314,7 +315,7 @@ class Tree:
         common = Path(git(self.repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
         uid = f"{os.getuid()}:{os.getgid()}"
         docker("rm", "-f", self.name, check=False)
-        docker("run", "-d", "--name", self.name, "--entrypoint", "sleep", "-u", uid, "-e", "HOME=/tmp",
+        docker("run", "-d", "--name", self.name, "--entrypoint", "sleep", "-u", uid, "-w", "/build", "-e", "HOME=/tmp",
                "-e", "GIT_OPTIONAL_LOCKS=0", "-v", f"{self.wt}:/src:ro", "-v", f"{common}:{common}:ro",
                "-v", f"{self.build}:/build", "-v", f"{HERE}:/tidy:ro", IMAGE, "infinity")
         self.up = True
@@ -343,8 +344,30 @@ class Tree:
         db = self.build / "compile_commands.json"
         if not db.is_file():
             raise Fail(f"cmake produced no compile_commands.json in {self.build}")
+        db.write_text(json.dumps(drop_pch(json.loads(db.read_text())), indent=1))
         return {Path(e["file"]).as_posix()[len("/src/"):] for e in json.loads(db.read_text())
                 if e["file"].startswith("/src/")}
+
+
+PCH_USE = re.compile(r"\s-Xclang\s+-include-pch\s+-Xclang\s+\S+")
+
+
+def drop_pch(entries):
+    """The compile database without `-Xclang -include-pch -Xclang <file>.pch` (the PCH binary is never built
+    here); the `-Xclang -include -Xclang cmake_pch.hxx` beside it stays, so the TU still sees those headers."""
+    for e in entries:
+        if "command" in e:
+            e["command"] = PCH_USE.sub("", e["command"])
+        if "arguments" in e:
+            a, out, i = e["arguments"], [], 0
+            while i < len(a):
+                if a[i] == "-Xclang" and i + 3 < len(a) and a[i + 1] == "-include-pch" and a[i + 2] == "-Xclang":
+                    i += 4
+                    continue
+                out.append(a[i])
+                i += 1
+            e["arguments"] = out
+    return entries
 
 
 def config_hash():
