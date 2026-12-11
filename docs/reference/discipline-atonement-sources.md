@@ -2,18 +2,18 @@
 
 Reference for judging the bot Discipline rotation and the core's Atonement implementation. Retail facts come
 from the client DB2 (`dev-tools/wowdb2/bin/wowdb2 spell <id>`) and the Wowhead Discipline guides (raid talents,
-rotation), read through `tools/lib/pageload.py`'s headless Firefox. Icy Veins served a bot challenge to the headless
-browser and is not used here.
+rotation), read through `tools/lib/pageload.py`'s headless Firefox, and Icy Veins' Discipline guides (overview, rotation,
+talents, easy mode), whose bot challenge refuses an automated browser, saved from a normal browser.
 
 ## Atonement (194384), from DB2
 
-- Lasts 15 s, 60 yd. Effect 0 (50): the share of the priest's spell damage healed to each Atonement target.
-  Effect 2 (15): the bonus outside a raid. Healing is reduced as more targets carry it (the tooltip says so; the
+- Lasts 15 s, 60 yd. The transfer share is the passive Atonement 81749's effect 0 (46%), with effect 1 (5) the count
+  past which it falls off and effect 2 (40) the bonus outside a raid (see Icy Veins below). Healing is reduced as more targets carry it (the tooltip says so; the
   curve is not in DB2's text).
 - Applied by Power Word: Shield (17), Flash Heal (2061), Shadow Mend (186263), Plea and Power Word: Radiance
   (194509).
-- Penance (47540): an ally Penance heals everyone with the priest's Atonement (tooltip); Penance itself is not a
-  listed applier.
+- Penance (47540): an ally Penance heals everyone with the priest's Atonement (tooltip); Penance does not apply
+  Atonement.
 
 ## Talents that change Atonement or its upkeep (DB2 text)
 
@@ -62,6 +62,38 @@ the Shadow, Collapsing Void). Voidweaver is the stronger hero tree for raids; Or
 - Atonement converts only the priest's own spell damage: trinkets and non-priest damage do not convert; an area
   spell converts on one enemy struck; damage-taken modifiers on the enemy do not change Atonement healing, and an
   immune enemy yields none.
+
+## Icy Veins (patch 12.1.7 guides, pages saved by the user from a normal browser)
+
+- **Atonement transfer:** the passive Atonement (81749) effect 0 is 46% in the client DB2, matching the hotfix Icy
+  Veins relays ("Atonement now transfers 46% of damage into healing (was 32%)", with Discipline damage reduced).
+  Effect 1 (5) is the count past which more Atonements are worth less: "Atonement scaling has been adjusted to fall
+  off more harshly after 5 targets"; "the effectiveness of additional Atonements past 5 active targets" is reduced.
+  The curve itself is not published. Effect 2 (40) is the bonus outside a raid.
+- **Penance no longer applies Atonement.**
+- **Atonement range:** once applied, it heals at any distance in an encounter room.
+- **Void Shield:**
+  - It applies Atonement to all three targets.
+  - It reflects 10% of the damage it absorbs (hotfixed from 15%); the reflect heals through Atonement.
+  - Penance upgrades the next Power Word: Shield on a four-card deck: one proc in every four Penance casts.
+  - Mind Blast always procs it, and the 2-piece set bonus raises Mind Blast casts.
+  - The proc buff stacks to 2.
+  - Never sit on multiple Penance charges.
+- **Upkeep:** staying at a low Atonement count is the more efficient play. Radiance on relevant damage events and the
+  Atonements from Void Shield cover the raid naturally. Extra Plea or Flash Heal applications past the occasional
+  Binding Heals cast cost more than they return. A ramp to 20 is only for coverage.
+- **Evangelism ramp (raid):** Shadow Word: Pain refresh, Power Word: Shield, Flash Heal, Evangelism, Radiance 1-2
+  times, Shadow Word: Death, Mind Blast, Penance, Void Shield, Penance, Shadow Word: Death, then Smite / Void Blast
+  until Penance or Shield is back. Radiance before or after Evangelism is nearly equal; keep Radiance charges
+  available for Evangelism.
+- **Ultimate Penitence ramp:** Power Word: Shield, Flash Heal, Radiance twice, Mind Blast, Ultimate Penitence (on an
+  enemy in a raid), then Void Shield while airborne.
+- **What converts to Atonement:**
+  - Damage modifiers on the enemy and external damage buffs do not change Atonement healing; Chaos Brand is the one
+    exception.
+  - Damage trinkets and racials do not convert.
+  - An area spell converts on its first instance of damage only.
+- **Voidweaver share:** in the raid build, 75-80% of the priest's output is Atonement healing.
 
 ## Ranked raid finder kills of Nek'zali the Soulcoiler (casts per minute)
 
