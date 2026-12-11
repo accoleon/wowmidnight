@@ -89,6 +89,9 @@ the Shadow, Collapsing Void). Voidweaver is the stronger hero tree for raids; Or
 - **Ultimate Penitence ramp:** Power Word: Shield, Flash Heal, Radiance twice, Mind Blast, Ultimate Penitence (on an
   enemy in a raid), then Void Shield while airborne.
 - **What converts to Atonement:**
+  - A modifier that raises both damage and healing (versatility) does not double dip: only its healing portion
+    applies to the Atonement heal.
+  - Atonement range is effectively unlimited inside an encounter room.
   - Damage modifiers on the enemy and external damage buffs do not change Atonement healing; Chaos Brand is the one
     exception.
   - Damage trinkets and racials do not convert.
