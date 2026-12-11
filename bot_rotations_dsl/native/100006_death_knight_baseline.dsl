@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_death_knight.dsl
 # Death Strike 49998: the Death Knight's self-heal (25% of the damage taken in the last 5 s) on any spec,
 # when hurt and the Runic Power is there.

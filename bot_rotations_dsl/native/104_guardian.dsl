@@ -8,6 +8,7 @@ out_of_melee_rotation 1
 # section order. Rage is stored x10: `power(1) >= 400` is 40 Rage.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_druid.dsl
 
 # 1. Form and buff: Mark of the Wild 1126 out of combat in caster form; Bear Form 5487 in combat and in

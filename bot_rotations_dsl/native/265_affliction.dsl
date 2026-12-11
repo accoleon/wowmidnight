@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_warlock.dsl
 #
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no healthstone in the bags,

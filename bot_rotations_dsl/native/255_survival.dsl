@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_hunter.dsl
 
 # out of combat: 982 Revive Pet when no living pet is out (2.5 s cast, 35 focus; in combat the shots spend the focus first, so the pet stayed dead). With no dead pet the core refuses it SPELL_FAILED_BAD_TARGETS and 883 below calls the living one

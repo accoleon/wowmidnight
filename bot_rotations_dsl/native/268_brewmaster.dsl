@@ -8,6 +8,7 @@ out_of_melee_rotation 1
 # section order. Energy (power 3) is not scaled.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_monk.dsl
 
 # 2. Taunts: own target, off target (Provoke 115546 is the class taunt).
