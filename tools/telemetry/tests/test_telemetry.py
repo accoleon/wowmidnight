@@ -979,6 +979,91 @@ def test_players_need_ref(ref_db, ref_env):
     assert "--players and --stage need --ref" in erun(ref_db, env, "encounter", "1", "--players", rc=2).stderr
 
 
+AURA_V6 = ("CREATE TABLE encounter_aura (encounter INTEGER NOT NULL, guid INTEGER NOT NULL, spell INTEGER NOT NULL, "
+           "source_guid INTEGER NOT NULL, source_entry INTEGER NOT NULL, source_name TEXT NOT NULL, applications INTEGER NOT NULL, "
+           "uptime_ms INTEGER NOT NULL)")
+AURA_V7 = AURA_V6[:-1] + ", self INTEGER NOT NULL DEFAULT 0, refreshes INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '')"
+
+
+def aura_db(pair_path, tmp_path, schema7):
+    """The pair_db file with Botty's auras: one external buff (Power Infusion 10060 from the shaman's priest, self 0) and,
+    in a schema 7 file, four own auras over his 100 s present."""
+    path = tmp_path / ("aura7.sqlite" if schema7 else "aura6.sqlite")
+    path.write_bytes(Path(pair_path).read_bytes())
+    con = sqlite3.connect(path)
+    con.execute(AURA_V7 if schema7 else AURA_V6)
+    con.execute("PRAGMA user_version = %d" % (7 if schema7 else 6))
+    if schema7:
+        con.execute("INSERT INTO encounter_aura VALUES (1, 1, 10060, 2, 0, 'Hume', 2, 30000, 0, 0, '')")
+        con.executemany("INSERT INTO encounter_aura VALUES (1, 1, ?, 1, 0, 'Botty', ?, ?, 1, ?, ?)", [
+            # 6 + 4 = 10 per 100 s = 6/min against the reference's 3.0 (x2.00), up 50 % against 40 %
+            (5001, 6, 50_000, 4, "proc:5001/100=5, proc:5001/swing=3, spell:5001=2, pull=1"),
+            # 2 per 100 s = 1.2/min as the reference's, but up 98 % where the reference's is up 30 %
+            (5002, 2, 98_000, 0, "spell:5002=2"),
+            # 3 per 100 s = 1.8/min and up 40 %: the reference's numbers
+            (5003, 3, 40_000, 0, "pull=3"),
+            # the reference has no such aura
+            (5004, 1, 10_000, 0, "pull=1")])
+    else:
+        con.execute("INSERT INTO encounter_aura VALUES (1, 1, 10060, 2, 0, 'Hume', 2, 30000)")
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def aura_ref(ref_path, with_buffs=True):
+    doc = json.loads(Path(ref_path).read_text())
+    if with_buffs:
+        doc["player_buffs"] = {"Shaman-Enhancement 1": dict(duration_s=200.0, auras=[
+            dict(spell=5001, name="A", applications=10, per_min=3.0, uptime_pct=40.0),
+            dict(spell=5002, name="B", applications=4, per_min=1.2, uptime_pct=30.0),
+            dict(spell=5003, name="C", applications=6, per_min=1.8, uptime_pct=40.0)])}
+    Path(ref_path).write_text(json.dumps(doc))
+
+
+def test_self_auras_against_the_reference_player(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    aura_ref(ref)
+    db = aura_db(pair_db(ref_db, tmp_path), tmp_path, True)
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]["pairs"]
+    p = pp["pairs"][0]
+    rows = {r["spell"]: r for r in p["self_auras"]}
+    assert [r["spell"] for r in p["self_auras"]] == [5001, 5003, 5002, 5004]          # by rate
+    a = rows[5001]
+    assert (a["per_min"], a["uptime_pct"], a["ref_per_min"], a["ref_uptime_pct"], a["vs_ref"]) == (6.0, 50.0, 3.0, 40.0, 2.0)
+    assert a["sources"] == ["proc:5001/100=5", "proc:5001/swing=3", "spell:5001=2"] and a["mark"] == "high (review)"
+    assert (rows[5002]["vs_ref"], rows[5002]["mark"]) == (1.0, "uptime high (review)")
+    assert rows[5003]["mark"] == "" and rows[5003]["review"] == ""
+    assert (rows[5004]["ref_per_min"], rows[5004]["mark"]) == (None, "ours only")
+    # the external buff keeps its own list: the self rows do not reach it
+    assert [(b["buff"], b["ours_n"], b["flag"]) for b in p["buffs"]] == [("Power Infusion", 2, "")]
+    review = [(g["what"], g["ability"]) for g in pp["gaps"] if g["kind"] == "review" and g["what"].startswith("self aura")]
+    assert len(review) == 2
+    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "own auras (applications + refreshes per minute" in out and "uptime high (review)" in out and "high (review)" in out
+    assert "proc:5001/100=5, proc:5001/swing=3, spell:5001=2" in out
+
+
+def test_self_auras_without_reference_buffs_show_ours_only(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    db = aura_db(pair_db(ref_db, tmp_path), tmp_path, True)
+    p = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)[
+        "ref"]["pairs"]["pairs"][0]
+    assert all(r["ref_per_min"] is None and r["review"] == "" for r in p["self_auras"]) and len(p["self_auras"]) == 4
+    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "no reference buffs stored: wcl-ref buffs" in out
+
+
+def test_schema_6_keeps_the_aura_output(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    aura_ref(ref)
+    db = aura_db(pair_db(ref_db, tmp_path), tmp_path, False)
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]["pairs"]
+    p = pp["pairs"][0]
+    assert p["self_auras"] is None and [(b["buff"], b["ours_n"]) for b in p["buffs"]] == [("Power Infusion", 2)]
+    assert "own auras" not in erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+
+
 def test_ability_flag_rules(tel):
     f = tel.ability_flag
     assert f(10, 10, 100, 200, 50) == "per-cast low" and f(10, 11, 300, 200, 50) == "per-cast high"

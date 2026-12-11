@@ -9,6 +9,7 @@ tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
 tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
 tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--entries N] [--json]
+tools/wcl-ref/wcl-ref buffs ENCOUNTER --player LABEL[,LABEL] [--difficulty D] [--offline] [--json]
 ```
 
 `D` is `raid-finder`, `raid-normal`, `raid-heroic`, `raid-mythic` (a raid) or `dungeon-normal`, `dungeon-heroic`, `dungeon-mythic`,

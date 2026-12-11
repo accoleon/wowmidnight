@@ -464,6 +464,39 @@ def test_summarize_counts_one_cast_per_source_and_ability_within_the_window(ref)
     assert ref.summarize(evs, 0)["casts"] == 2
 
 
+def test_buffs_stores_the_player_tables_and_rebuild_keeps_them(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    (tmp_path / "ref").mkdir()
+    path = tmp_path / "ref" / "3470-raid-finder-x.json"
+    path.write_text(json.dumps(dict(report="R", fight=7, encounter_name="Nek", duration_s=200.0, players=[
+        dict(name="Paladin-Retribution 1", actor_id=4, spec="Paladin-Retribution"),
+        dict(name="Priest-Holy 1", actor_id=5, spec="Priest-Holy")])))
+    cache = tmp_path / "cache"
+    put(cache, ref.q_fights("R"), {"reportData": {"report": {"fights": [
+        dict(id=7, encounterID=3470, difficulty=1, kill=True, startTime=1000, endTime=201000)]}}})
+    put(cache, ref.q_player_buffs("R", 7, 4), {"reportData": {"report": {"table": {"data": {"auras": [
+        dict(guid=10, name="Rare", totalUses=2, totalUptime=20000), dict(guid=11, name="Common", totalUses=20, totalUptime=190000)]}}}}})
+    # the credentials file is never read: the cache answers
+    monkeypatch.setenv("WCL_ENV", str(tmp_path / "missing.env"))
+    r = run_cli(ref, "buffs", "3470", "--player", "Paladin-Retribution", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    doc = json.JSONDecoder().raw_decode(r.output)[0]   # the points line follows on stderr
+    assert [(a["spell"], a["per_min"], a["uptime_pct"]) for a in doc["players"][0]["auras"]] == [(11, 6.0, 95.0), (10, 0.6, 10.0)]
+    stored = json.loads(path.read_text())["player_buffs"]["Paladin-Retribution 1"]
+    assert stored["duration_s"] == 200.0 and stored["auras"][0]["applications"] == 20
+    # --offline answers from the stored .json with no cache and no client
+    r = run_cli(ref, "buffs", "3470", "--player", "Paladin-Retribution 1", "--offline", "--cache", str(tmp_path / "none"))
+    assert r.exception is None and "Common" in r.output and "95.0" in r.output
+    r = run_cli(ref, "buffs", "3470", "--player", "Priest-Holy", "--offline")
+    assert isinstance(r.exception, ref.Fail) and "no stored buffs" in str(r.exception)
+    # a rewrite of the same report and fight keeps player_buffs; another kill drops it
+    stem = path.with_suffix("")
+    ref.write(stem, "t\n", {"report": "R", "fight": 7})
+    assert "Paladin-Retribution 1" in json.loads(path.read_text())["player_buffs"]
+    ref.write(stem, "t\n", {"report": "R2", "fight": 7})
+    assert "player_buffs" not in json.loads(path.read_text())
+
+
 def test_write_keeps_the_hand_set_fields(ref, tmp_path):
     stem = tmp_path / "3470-raid-finder-x"
     ref.write(stem, "text\n", {"report": "A"})

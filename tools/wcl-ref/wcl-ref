@@ -23,7 +23,9 @@ every number of the text, unrounded (damage taken by ability and damage done by 
 the label (spec and rank by damage done), spec, role, item level, stats, active time, damage done, healing done, damage
 taken, the damage and healing per ability with its casts, the cooldown casts and the external buffs received, the boss
 casts and the phases); `telemetry TARGET encounter ID --ref` reads it. The .stage is `stage-library from-report` of the
-same report and fight; it names the .json and gives each bot the label of its reference player. Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs,
+same report and fight; it names the .json and gives each bot the label of its reference player. `buffs ENCOUNTER --player LABEL`
+stores the Buffs table of a reference player in the .json (`player_buffs`: per aura applications, per minute, uptime %;
+`rebuild` keeps it for the same report and fight; `--offline` reads it). Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs,
 credentials come from ~/.config/wcl.env (never printed), and a command stops when fewer than --reserve points remain this
 hour (--wait sleeps to the reset instead).
 """
@@ -411,6 +413,7 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns):
 
 
 HAND_FIELDS = ("stage_starts", "avoidable")   # set by hand in the .json; `telemetry encounter --ref --stages` reads them
+STORED_FIELDS = ("player_buffs",)   # written by `wcl-ref buffs`; kept by a rewrite of the same report and fight
 
 
 def write(stem, text, doc):
@@ -420,6 +423,8 @@ def write(stem, text, doc):
     if old.exists():
         stored = json.loads(old.read_text())
         doc = {**doc, **{k: stored[k] for k in HAND_FIELDS if k in stored}}
+        if (stored.get("report"), stored.get("fight")) == (doc.get("report"), doc.get("fight")):
+            doc.update({k: stored[k] for k in STORED_FIELDS if k in stored})
     stem.with_suffix(".txt").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
@@ -903,6 +908,73 @@ def ability_ids(text):
         return [int(x) for x in re.split(r"[,\s]+", text.strip()) if x]
     except ValueError:
         raise click.BadParameter(f"{text!r}: use ability ids, comma-separated")
+
+
+def q_player_buffs(code, fid, actor):
+    """The Buffs table of one player: every aura on that player with its applications (totalUses) and uptime (ms)."""
+    return '{ reportData { report(code: "%s") { table(dataType: Buffs, fightIDs: [%d], sourceID: %d) } } }' % (code, fid, actor)
+
+
+def player_aura_rows(table, dur_s):
+    """The rows stored for one player: per aura its applications (totalUses), per minute and uptime % of the fight."""
+    rows = [dict(spell=a["guid"], name=a["name"], applications=a.get("totalUses", 0),
+                 per_min=round(a.get("totalUses", 0) * 60 / dur_s, 2),
+                 uptime_pct=round(100 * a.get("totalUptime", 0) / (dur_s * 1000), 1))
+            for a in table.get("auras", [])]
+    rows.sort(key=lambda r: (-r["per_min"], r["spell"]))
+    return rows
+
+
+@cli.command()
+@click.argument("encounter", type=int)
+@difficulty_option()
+@click.option("--player", "players", required=True, metavar="LABEL[,LABEL]",
+              help="reference players by label (Paladin-Retribution 1) or a spec (Paladin-Retribution: every player of it)")
+@click.option("--offline", is_flag=True, help="read only what an earlier run stored in the reference .json (no query)")
+@click.option("--json", "as_json", is_flag=True, help="one JSON document")
+@common_options
+def buffs(encounter, difficulty, players, offline, as_json, cache, reserve, wait):
+    """The auras on reference players of the stored reference kill of ENCOUNTER: per aura its applications (totalUses),
+    applications per minute and uptime % of the fight.
+
+    \b
+    The Buffs table of each player is stored in the reference .json (player_buffs; `rebuild` keeps it), so `telemetry
+    encounter --ref --players` compares a bot's own auras with it and --offline answers without a query."""
+    path, difficulty, ref = stored_reference(encounter, difficulty)
+    code, fid = ref["report"], ref["fight"]
+    want = [x.strip() for x in players.split(",") if x.strip()]
+    picked = [p for p in ref["players"] if p["name"] in want or p["spec"] in want]
+    if not picked:
+        raise Fail(f"no reference player matches {players}")
+    stored = ref.get("player_buffs") or {}
+    doc = dict(encounter=encounter, difficulty=difficulty, report=code, fight=fid, players=[])
+    if offline:
+        dur_s = ref.get("table_duration_s") or ref["duration_s"]
+        for p in picked:
+            if p["name"] not in stored:
+                raise Fail(f"{path.name} has no stored buffs for {p['name']}: run without --offline once")
+            doc["players"].append(dict(name=p["name"], spec=p["spec"], actor=p["actor_id"], **stored[p["name"]]))
+    else:
+        w = make_client(cache, reserve, wait, False)
+        fight = fight_of(w, code, fid)
+        dur_s = (fight["endTime"] - fight["startTime"]) / 1000
+        for p in picked:
+            table = report_of(w, q_player_buffs(code, fid, p["actor_id"]))["table"]["data"]
+            stored[p["name"]] = dict(duration_s=dur_s, auras=player_aura_rows(table, dur_s))
+            doc["players"].append(dict(name=p["name"], spec=p["spec"], actor=p["actor_id"], **stored[p["name"]]))
+        ref["player_buffs"] = stored
+        path.write_text(json.dumps(ref, indent=1, ensure_ascii=False) + "\n")
+        print(w.points_line(), file=sys.stderr)
+    doc["duration_s"] = dur_s
+    if as_json:
+        print(json.dumps(doc, indent=1, ensure_ascii=False))
+        return
+    print(f"{ref.get('encounter_name')} {difficulty}: report {code} fight {fid}, {dur_s:.1f} s")
+    for p in doc["players"]:
+        print(f"\n{p['name']} (actor {p['actor']})")
+        print(f"  {'spell':>8}  {'applications':>12}  {'/min':>6}  {'uptime%':>7}  name")
+        for a in p["auras"]:
+            print(f"  {a['spell']:>8}  {a['applications']:>12}  {a['per_min']:>6.2f}  {a['uptime_pct']:>7.1f}  {a['name']}")
 
 
 @cli.command()

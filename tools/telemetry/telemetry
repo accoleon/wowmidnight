@@ -1448,6 +1448,8 @@ REVIEW_CHECK = {
     "hps high": "healing per second high: check the healing numbers and modifiers of the abilities above",
     "damage taken low": "damage taken low: check positioning and the boss mechanics that should hit this player",
     "cooldown high": "cooldown casts high: check the spell's cooldown (wowdb2 spell ID) and the rotation's use",
+    "self aura rate high": "own aura applied more often than the reference player's: check its proc chance, trigger and refresh rule",
+    "self aura uptime high": "own aura up nearly always where the reference player's is not: check its duration, removal and refresh rule",
 }
 TAKEN_REVIEW = "(review: missing or weak mechanic, or positioning)"
 
@@ -1768,6 +1770,52 @@ def review_gap(what, bot, label, spec, ability, ours, ref, impact_ks, ratio_):
                 impact_ks=impact_ks, ratio=ratio_, note=REVIEW_CHECK[what])
 
 
+SELF_UPTIME_OURS, SELF_UPTIME_REF = 95.0, 60.0   # up this much of the time where the reference's aura is up under that
+SOURCE_SPLIT = re.compile(r"\s*[;,|]\s*|\s+(?=(?:proc:|spell:|pull=))")
+
+
+def top_sources(text, n=3):
+    """The n largest labels (`proc:<aura>/<trigger>=N`, `spell:<id>=N`, `pull=N`) of an encounter_aura.sources value."""
+    labels = [x for x in SOURCE_SPLIT.split(text or "") if x]
+
+    def count(x):
+        m = re.search(r"=(\d+)\s*$", x)
+        return int(m[1]) if m else 0
+    return sorted(labels, key=lambda x: (-count(x), x))[:n]
+
+
+def self_auras_vs_ref(rows, present_s, names, ref_player):
+    """One bot's own auras (encounter_aura self rows): per aura (applications + refreshes) per minute and uptime % of the time
+    present, the top 3 sources, and with the reference player's Buffs table (`wcl-ref buffs`) its totalUses per minute and
+    uptime %, the rate ratio and a review: the rate over REF_HIGH of the reference's, or up SELF_UPTIME_OURS % or more
+    where the reference's is under SELF_UPTIME_REF %."""
+    theirs = {}
+    for a in (ref_player or {}).get("auras", []):
+        theirs[a["spell"]] = a
+        theirs.setdefault(a["name"], a)
+    out = []
+    for a in rows:
+        n = a["applications"] + a["refreshes"]
+        name = names.lookup(a["spell"])
+        r = theirs.get(a["spell"]) or theirs.get(name)
+        row = dict(spell=a["spell"], aura=name, applications=a["applications"], refreshes=a["refreshes"],
+                   per_min=n * 60 / present_s if present_s else 0.0,
+                   uptime_pct=100.0 * a["uptime_ms"] / (present_s * 1000) if present_s else 0.0,
+                   sources=top_sources(a["sources"]), ref_per_min=None, ref_uptime_pct=None, vs_ref=None, review="", mark="")
+        if ref_player is not None:
+            if r is None:
+                row["mark"] = "ours only"
+            else:
+                row.update(ref_per_min=r["per_min"], ref_uptime_pct=r["uptime_pct"], vs_ref=ratio(row["per_min"], r["per_min"]))
+                if row["vs_ref"] is not None and row["vs_ref"] > REF_HIGH:
+                    row["review"], row["mark"] = "self aura rate high", "high (review)"
+                elif row["uptime_pct"] >= SELF_UPTIME_OURS and r["uptime_pct"] < SELF_UPTIME_REF:
+                    row["review"], row["mark"] = "self aura uptime high", "uptime high (review)"
+        out.append(row)
+    out.sort(key=lambda r: (-r["per_min"], r["spell"]))
+    return out
+
+
 def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
     """Each of our bots against the reference player its stage file names: item level, stats, active time, rates, abilities
     (casts and amount per cast), cooldown casts and the received external buffs; and the ranked gaps over the raid."""
@@ -1781,11 +1829,17 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
     # Logs folds them; their casts do not count as the owner's
     rows = db.q("SELECT guid, source_entry, spell, kind, amount, absorbed, hits FROM encounter_spell WHERE encounter = ?",
                 (eid,))
+    has_self = "self" in {c["name"] for c in db.q("PRAGMA table_info(encounter_aura)")}
     try:
-        aura_rows = db.q("SELECT guid, spell, source_name, applications, uptime_ms FROM encounter_aura WHERE encounter = ?",
-                         (eid,))
+        aura_rows = db.q("SELECT guid, spell, source_name, applications, uptime_ms FROM encounter_aura WHERE encounter = ?"
+                         + (" AND self = 0" if has_self else ""), (eid,))
     except MissingTable:
         aura_rows = None
+    self_rows = {}
+    if has_self:
+        for a in db.q("SELECT guid, spell, applications, refreshes, uptime_ms, sources FROM encounter_aura "
+                      "WHERE encounter = ? AND self = 1", (eid,)):
+            self_rows.setdefault(a["guid"], []).append(a)
     received = {}
     for a in aura_rows or []:
         b = received.setdefault(a["guid"], {}).setdefault(names.lookup(a["spell"]), dict(n=0, uptime_ms=0, sources=set()))
@@ -1874,8 +1928,16 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                     hps=got["healing"] / dur / 1000 if dur else None, ref_hps=rp["healing_done"]["per_s"] / 1000,
                     dtps=taken_by.get(p["guid"], 0) / dur / 1000 if dur else None,
                     ref_dtps=(rp.get("damage_taken") or {}).get("per_s", 0) / 1000,
-                    abilities=ab, cooldowns=cooldowns, buffs=buffs)
+                    abilities=ab, cooldowns=cooldowns, buffs=buffs,
+                    self_auras=self_auras_vs_ref(self_rows.get(p["guid"], []), (p["present_ms"] or dur * 1000) / 1000, names,
+                                                 (ref.get("player_buffs") or {}).get(label)) if has_self else None)
         pairs.append(pair)
+        for r in pair["self_auras"] or []:
+            if r["review"]:
+                gaps.append(review_gap(r["review"], p["name"], label, pair["spec"], r["aura"],
+                                       f"{r['per_min']:.2f}/min, uptime {r['uptime_pct']:.0f}%",
+                                       f"{r['ref_per_min']:.2f}/min, uptime {r['ref_uptime_pct']:.0f}%", None,
+                                       r["vs_ref"]))
         for r in ab:
             if dur and r["share"] >= PAIR_MIN_SHARE:
                 if r["per_cast_vs"] is not None and r["per_cast_vs"] > REF_HIGH:
@@ -1953,6 +2015,13 @@ def print_pairs(pp):
             print("  cooldown casts (ours / reference): " + ", ".join(
                 f"{c['ability']} {c['n']}/{c['ref_n']} ({fnum(c['per_min'], 2)}/{fnum(c['ref_per_min'], 2)} per min)"
                 f"{' MISSING' if c['flag'] else ''}" for c in p["cooldowns"]))
+        if p.get("self_auras"):
+            have_ref = any(r["ref_per_min"] is not None for r in p["self_auras"])
+            print("  own auras (applications + refreshes per minute, uptime % of the time present; reference: totalUses per "
+                  "minute, uptime %)" + ("" if have_ref else "; no reference buffs stored: wcl-ref buffs ENCOUNTER --player LABEL"))
+            table([("aura", "aura"), ("spell", "spell"), ("/min", "per_min"), ("ref/min", "ref_per_min"), ("ratio", "vs_ref"),
+                   ("up%", "uptime_pct"), ("ref_up%", "ref_uptime_pct"), ("mark", "mark"), ("top sources", "src")],
+                  [dict(r, spell=str(r["spell"]), src=", ".join(r["sources"])) for r in p["self_auras"]])
         for b in p["buffs"]:
             ours = (f"ours {b['ours_n']}x, {b['ours_uptime_s']:.0f} s from {', '.join(b['ours_from']) or '-'}"
                     if b.get("ours_n") is not None else f"our raid cast it {b['ours_raid_casts']}x")
