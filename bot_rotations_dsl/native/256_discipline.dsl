@@ -43,7 +43,9 @@ when knows(17) and self_level >= 10 and ready(17) -> cast 17 first(party_members
 # Item 995: 3+ party members each with 10 percent of their health landing within Bot.Heal.LeadMs.Heal.
 when knows(194509) and self_level >= 10 and ready(194509) and in_combat and count(party_members, incoming_pct(lead_heal) >= 10) >= 3 -> cast 194509 first(party_members, incoming_pct(lead_heal) >= 10)
 # Item 1128: Penance on the member projected below 60 percent - the ally Penance (47750) is the strongest and cheapest direct heal Discipline has while leveling, and applies Atonement.
-when knows(47540) and ready(47540) and target_projected_hp_pct <= 59 -> cast 47540 party_member
+# In a raid (more than five members) the ally Penance is the emergency heal only, at projected 35 percent: retail Discipline
+# spends Penance on the enemy (Atonement heals through it) and heals with it a few times a fight.
+when knows(47540) and ready(47540) and target_projected_hp_pct <= 59 and (group_members <= 5 or target_projected_hp_pct <= 35) -> cast 47540 party_member
 # Item 1033: top off with Flash Heal the member projected below 60 percent (item 1128: was 50; below 40 percent mana only at projected 45).
 when knows(2061) and ready(2061) and target_projected_hp_pct <= 59 and (self_mana_pct >= 40 or target_projected_hp_pct <= 45) -> cast 2061 party_member
 # Item 1128: Power Word: Shield keeps Atonement (194384) on the tank once it takes damage, so the damage spells below heal it.
