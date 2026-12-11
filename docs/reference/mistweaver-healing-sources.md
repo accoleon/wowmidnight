@@ -99,6 +99,15 @@ The heals depend on the talents:
   2. At the damage, Invoke Yu'lon and cast 3-4 Enveloping Mists; Rapid Diffusion spreads Renewing Mist.
   3. Rising Sun Kick on every cooldown (Rising Mist extends the heals).
   4. Fill with Vivify, weaving in Enveloping Mist every couple of globals.
+- **Invoke Chi-Ji, the Red Crane** (the mana-friendly alternative to Yu'lon):
+  - Blackout Kick, Rising Sun Kick and Spinning Crane Kick each trigger a Mastery: Gust of Mists proc on 2 allies.
+  - Enveloping Mist becomes instant and costs 20% less mana.
+  - Pressing Chi-Ji grants 4 stacks of Teachings of the Monastery: open with Blackout Kick, ideally on several
+    targets.
+  - Before large damage, cast a few Enveloping Mists, then extend them with Rising Mist.
+- **Revival** (3 min, 40 yd): a raid-wide heal that also removes 3 Magic, Disease or Poison effects from every target.
+  Restoral is the same heal without the Magic dispel, usable while stunned; take it where a Magic dispel would wipe the
+  raid.
 
 ## Measured against the reference kill (Nek'zali the Soulcoiler, raid finder)
 
