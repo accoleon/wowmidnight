@@ -47,6 +47,59 @@ None of these changes Soothing Breath.
 - Spiritfont (apex talent): Vivify and Rising Sun Kick make the next Enveloping Mist channel Soothing Mist on up to 5
   targets at 20%; its ranks raise Rising Sun Kick damage and Enveloping Mist healing by 10% / 20%.
 
+## Raid priority, Conduit of the Celestials (Icy Veins)
+
+1. Vivify if someone is about to die
+2. Renewing Mist if at 3 charges
+3. Mana Tea if at 20 stacks
+4. Rushing Wind Kick
+5. Vivify if at 2 Zen Pulse stacks
+6. Enveloping Mist if at 2 Spiritfont stacks
+7. Thunder Focus Tea, spent on Renewing Mist
+8. Vivify if a significant part of the raid is injured
+9. Enveloping Mist if buffed by Strength of the Black Ox
+10. Otherwise deal damage: Tiger Palm into Blackout Kick
+
+The heals depend on the talents:
+- Rapid Diffusion spreads Renewing Mist from Enveloping Mist and Rising Sun Kick.
+- Rising Mist extends the heals over time with Rising Sun Kick.
+- Vivify cleaves to every Renewing Mist target, so Renewing Mist coverage sets Vivify's output.
+
+## Rotation mechanics (Icy Veins)
+
+- **Goal:** keep Renewing Mist up across the raid without over-capping procs or ability charges.
+- **Season 2 set:**
+  - 2-piece: Rising Sun Kick deals 30% more damage and Rushing Wind Kick heals 100% more.
+  - 4-piece: Rising Sun Kick and Rushing Wind Kick can make their next cast ignore its cooldown and cost no mana.
+  - Press Rising Sun Kick / Rushing Wind Kick as often as possible.
+- **Rising Sun Kick's cooldown:**
+  - Haste shortens it in step with the global cooldown.
+  - Teachings of the Monastery lets Blackout Kick reset it; spend Blackout Kick stacks where a reset gains the most.
+  - Thunder Focus Tea takes 9 s off, before haste, so two Rising Sun Kicks are always a global cooldown apart.
+  - It drives healing through Rising Mist, Rapid Diffusion, Ancient Teachings, Crane Style and Pool of Mists.
+- **Soothing Mist:**
+  - A cheap channel with a 1 s global cooldown.
+  - Vivify and Enveloping Mist cast instantly into it without breaking the channel, so Soothing Mist then Vivify is
+    faster than Vivify alone.
+  - A cast on another target moves the channel to that target.
+- **Thunder Focus Tea:**
+  - 30 s cooldown, off the global cooldown, usable during a channel.
+  - It empowers the next Renewing Mist (+10 s duration), Enveloping Mist (a large instant heal) or Rising Sun Kick
+    (9 s off its cooldown) within 30 s.
+  - Mostly spent on Renewing Mist. With Secret Infusion, Renewing Mist gives haste and Rising Sun Kick versatility.
+- **Life Cocoon:**
+  - A 12 s absorb shield; while it holds, healing over time on the target is 50% stronger.
+  - Off the global cooldown, and it doesn't break Soothing Mist on the same target.
+- **Spiritfont versus Strength of the Black Ox:**
+  - Spiritfont triggers only on Enveloping Mist; Conduit of the Celestials wants Enveloping Mist cast on its Strength
+    of the Black Ox proc.
+  - An Enveloping Mist is sometimes held to line Spiritfont up with a damage event.
+- **Invoke Yu'lon window:**
+  1. With Secret Infusion's haste up, spend the Renewing Mist charges before the damage.
+  2. At the damage, Invoke Yu'lon and cast 3-4 Enveloping Mists; Rapid Diffusion spreads Renewing Mist.
+  3. Rising Sun Kick on every cooldown (Rising Mist extends the heals).
+  4. Fill with Vivify, weaving in Enveloping Mist every couple of globals.
+
 ## Measured against the reference kill (Nek'zali the Soulcoiler, raid finder)
 
 | spell | ours per heal | reference | ratio |
