@@ -10,7 +10,7 @@ Reference for judging the bot Mistweaver's heal amounts and rotation. Sources:
 
 | spell | id | data |
 |---|---|---|
-| Soothing Breath | 343737 | periodic heal, 1.5 s tick, 4.5 s, 8 yd, 0.7 spell power per tick; heals the target and up to 2 allies; `SPELL_ATTR2_CANT_CRIT`, `SPELL_ATTR9_IGNORE_CASTER_HEALING_MODIFIERS` |
+| Soothing Breath | 343737 | periodic heal, 1.5 s tick, 4.5 s, 8 yd, 0.7 spell power per tick; heals the target and up to 2 allies; a channel whose period haste shortens; it can crit (retail logs show 24,623 crits) |
 | Invoke Yu'lon, the Jade Serpent | 322118 | 120 s, 25 s; summons creature 165374; effects 5/6 -30% (Enveloping Mist cast time and mana), effects 7/8 +5% |
 | Mistweaver Monk | 137024 | spec aura with many percent spell modifiers: effect 9 +589%, others +242%, +193%, +121%, +56%, +41%, -5%, -17%. In this client's DB2, effect 9's class mask covers only Expel Harm |
 | Vivify | 116670 | 1.5 s cast; also heals every ally carrying the monk's Renewing Mist (425804, talent 274586) |
@@ -133,8 +133,9 @@ The heals depend on the talents:
 | Strength of the Black Ox (5 targets) | 443113 | 1.5 | 1 | |
 | Rising Sun Kick, damage | 107428 | 1.4955 | 2.679 | |
 
-QE's Soothing Breath (1,683 per tick) agrees with the core's 2,073 per tick, not with the reference log's 12,312, so the
-reference side of that comparison needs checking before any scaling change.
+QE's Soothing Breath (1,683 per tick) agrees with the core's 2,073 per tick, not with the reference log's 12,312. In the
+reference kill, Soothing Breath healed 243k per Yu'lon summon (485,689 effective over 2), against our 93k-138k. Warcraft
+Logs' "Invoke Yu'lon" healing row is the sum of the Chi Cocoon 406139 absorbs, not Soothing Breath.
 
 QE's raid profile:
 - about 5 Enveloping Mists a minute; Vivify as the filler;
