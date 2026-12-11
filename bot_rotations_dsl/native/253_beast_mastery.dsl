@@ -23,6 +23,9 @@ when knows(147362) and self_level >= 18 and ready(147362) and victim and in_comb
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_deadly and not has_aura(109304) -> cast 109304 self
 when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_hp_pct <= 45 -> cast 109304 self
+# Survival of the Fittest 264735 (damage taken reduced for 6 s): on the bot's own deadly projection, and in a raid on the encounter's
+# raid damage event (raid_cooldown_window).
+when knows(264735) and ready(264735) and in_combat and not has_aura(264735) and (self_deadly or (group_members >= 10 and raid_cooldown_window)) -> cast 264735 self
 # 136 Mend Pet on the pet at half health in combat
 when knows(136) and in_combat and has_pet and pet_hp_pct <= 50 and not find_pet_aura(136) and ready(136) -> cast 136
 # step 2: 982 Revive Pet

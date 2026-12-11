@@ -20,10 +20,12 @@ when knows(465) and ready(465) and not has_aura(465) -> cast 465 self
 # than named here, and `role == tank` is the same test the deleted switch used.
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
-# step 1: 498 Divine Protection
+# step 1: 403876 Divine Protection (Retribution's; 498 is Holy's)
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
-when knows(498) and self_level >= 26 and ready(498) and in_combat and self_deadly and not has_aura(498) -> cast 498 self
-when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self
+# In a raid also on the encounter's raid damage event (raid_cooldown_window), as retail Retribution takes its raid damage under it.
+when knows(403876) and ready(403876) and in_combat and self_deadly and not has_aura(403876) -> cast 403876 self
+when knows(403876) and ready(403876) and in_combat and group_members >= 10 and raid_cooldown_window and not has_aura(403876) -> cast 403876 self
+when knows(403876) and ready(403876) and in_combat and self_hp_pct <= 35 -> cast 403876 self
 # Solo self-heals: Lay on Hands 633 on the bot at 20% health (not under Forbearance 25771), then Word of Glory 85673 on
 # the bot at 50% health with 3 Holy Power, ahead of the Templar's Verdict 85256 / Divine Storm 53385 spenders.
 when in_combat and knows(633) and self_hp_pct <= 20 and not has_aura(25771) and ready(633) -> cast 633 self

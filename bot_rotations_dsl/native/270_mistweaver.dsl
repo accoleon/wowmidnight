@@ -67,6 +67,10 @@ when knows(388615) and ready(388615) and in_combat and count(party_members, hp_p
 # Spinning Crane Kick, so it is cast in combat with an enemy to kick once Ancient Teachings puts the monk in melee and a member is at or
 # below 80 percent.
 when knows(325197) and knows(388023) and ready(325197) and in_combat and victim and any(party_members, hp_pct <= 80) -> cast 325197
+# Invoke Yu'lon, the Jade Serpent 322118 (2 min, 25 s): Yu'lon's Soothing Breath heals three injured allies at a time and Enveloping
+# Mist costs 30 percent less while it is out. Retail raid Mistweaver opens the fight with it and casts it again on cooldown: in combat
+# once a member is at or below 90 percent.
+when knows(322118) and ready(322118) and in_combat and any(party_members, hp_pct <= 90) -> cast 322118
 # Item 1189: Celestial Conduit 443028 (Conduit of the Celestials, 90 s): a 4 s channel that heals up to 5 injured allies within 20 yd
 # every second (the engine resolves it through Unity Within's override 443592 -> 443591 while that is up), in combat when 3 members are
 # at or below 90 percent: in Den of Nalorakk that held in 11 of 14 boss fights and 2 of 417 trash pulls (3 at 80: 4 boss fights, no
@@ -114,6 +118,9 @@ when knows(115151) and ready(115151) and in_combat and self_mana_pct >= 30 -> ca
 # full (the cut above), so mana stays near full, the tea is used as often as possible and the stacks never sit at the cap;
 # never while a member is at or below 60 percent.
 when knows(115294) and ready(115294) and aura_stacks(115867) >= 1 and max_power(0) - power(0) >= effect_value(115294, 0) and not any(party_members, hp_pct <= 60) -> cast 115294 self
+# Touch of Death 322109 (3 min): on an enemy with less health than the monk's maximum health, or (Improved Touch of Death 322113) at
+# or below 15 percent: a boss's execute, ahead of the fistweaving rows (a member below 90 percent no longer holds it back).
+when knows(322109) and ready(322109) and in_combat and victim_info and victim_hp > 0 and (victim_hp < max_hp or (knows(322113) and victim_hp <= victim_max_hp / 100 * 15)) -> cast 322109 victim
 # Fistweaving with Ancient Teachings 388023 (Tiger Palm, Blackout Kick, Rising Sun Kick heal through the damage): the Maxroll
 # Midnight Mythic+ melee priority.
 # Item 1188: Blackout Kick at the 4-stack cap of Teachings of the Monastery 202090 (Celestial Harmony grants 4 on Invoke Chi-Ji) before
@@ -128,7 +135,6 @@ when knows(388023) and knows(100780) and ready(100780) and victim and in_combat 
 when knows(388023) and knows(100784) and ready(100784) and victim and in_combat -> cast 100784 victim
 # Without Ancient Teachings the damage heals nobody: only while nobody is at or below 90 percent; the mana-costing kicks at 70
 # percent mana or more.
-when knows(322109) and self_level >= 10 and ready(322109) and victim and in_combat and not any(party_members, hp_pct <= 90) -> cast 322109 victim
 when knows(107428) and ready(107428) and victim and in_combat and self_mana_pct >= 70 and not any(party_members, hp_pct <= 90) -> cast 107428 victim
 when knows(101546) and ready(101546) and in_combat and self_mana_pct >= 70 and enemies_within(8) >= 4 and not any(party_members, hp_pct <= 90) -> cast 101546
 when knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 3 and not any(party_members, hp_pct <= 90) -> cast 100784 victim
