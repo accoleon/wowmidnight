@@ -3,7 +3,7 @@
 Writes **stage files** (the structured format `.bots stage` runs to create and gear bots) from Warcraft Logs.
 
 ```
-tools/stage-library/stage-library from-report <code> --fight <id> [--out F] [--reference NAME.json] [--labels FILE]
+tools/stage-library/stage-library from-report <code> --fight <id> [--no-runes] [--out F] [--reference NAME.json] [--labels FILE]
 tools/stage-library/stage-library suffix FILE X [--out F]
 tools/stage-library/stage-library build --zone 53 [--difficulty raid-finder,raid-normal,raid-heroic,raid-mythic] [--fights N] [--pages N] [--wait]
 tools/stage-library/stage-library readme
@@ -18,6 +18,14 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   adds a `# reference: <NAME>` header line, and `--labels` (a JSON map of report actor id to label) puts a
   `# reference-player: <label>` comment above each bot's line: `tools/wcl-ref/wcl-ref` passes both, so a bot is linked to the
   reference player it was staged from.
+- `runes`: each bot gets the `runes` line of its player (`--no-runes` skips it; one extra events query). The line is read
+  from the rune events (ability ids filtered in one paged events query) the player is the source of, tier by tier: Core
+  Rune (Unleashed Fire 1286970/1263002, Void-Touched Orbs 1286716/1286721 or the orb aura 1287425), Self-Mending heal
+  1287908 or Void-Tainted Shell 1287955, Lingering ticks and heal 1287663/1287665 (3 or more), the self-applied stat buff
+  (1287772 Critical Power, 1287774 Burning Haste, 1287771 Masterful Cunning, 1287770 Versatile Warrior), Echoes 1289063,
+  else Overload when the Core Rune hit is above 4500 unmitigated (the heal half above 9500 when no hit is logged; a `# runes:`
+  comment says so). A player with no rune event gets `runes none`; a fight with no rune event at all gets no line. Lynxlike
+  Reflexes and Residual Energy leave no event and are never written. Auras other players received do not count.
 - Crafted items the log does not fully record: a gear entry whose ItemSparse has crafted stat slots (`StatModifierBonusStat`
   24/25) and whose bonus ids hold no ItemBonus type-25 row gets `# crafted-stats-unlogged` at the end of its slot line (an
   item with a type-25 row stages exactly from its bonus ids). When the logged combatant stat sheet (`combatantInfo.stats`:
