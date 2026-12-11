@@ -1,12 +1,12 @@
 # voidspark-compiler — Voidspark's APL family into rotation DSL
 
 A **one-shot importer**, not a build step: it translates the pinned third-party Voidspark APL family into
-the shared rotation DSL and imports into `bot_rotations_dsl/voidspark/`. The committed `.dsl` is the
-source (a tuning edit is a `.dsl` edit, and `tools/rotation-dsl/compile_dsl.py`
+the shared rotation DSL and imports into the framework tree's `contrib/bots/rotations/voidspark/`. The committed `.dsl` is the
+source (a tuning edit is a `.dsl` edit, and `contrib/bots/rotation-dsl/compile_dsl.py`
 turns it into a `bot_rotation_strategies` row); re-run this tool only when the family moves.
 
-The grammar is the shared one: parser `tools/rotation-dsl/dslcheck.py`, gate vocabulary
-`tools/rotation-dsl/dsl_vocab.py`, documented in `tools/rotation-dsl/README.md`. This tool's own mapping
+The grammar is the shared one: parser `contrib/bots/rotation-dsl/dslcheck.py`, gate vocabulary
+`contrib/bots/rotation-dsl/dsl_vocab.py`, documented in `contrib/bots/rotation-dsl/README.md` (all in the framework tree). This tool's own mapping
 tables (`ctx.*` to gate, `TARGET_ALIASES`, `RAW_FIELDS`) live in `aplmap.py`.
 
 ```bash
@@ -37,10 +37,11 @@ The spell-id oracle is the server's `SpellName` DB2 **including the WDC5 copy ta
 * Each unit is checked and printed into `refusals.md`; failing any check blocks its spec: `rules == mapped +
   refused`; per rule, emitted disjuncts >= the source's true-returning paths; every published rule parses
   under `dslcheck.py`.
-* `--publish [DIR]` (default `bot_rotations_dsl/voidspark`) validates every file before writing any
+* `--tree DIR` names the framework tree the importer reads `dslcheck.py` and `contrib/bots/rotations/` from and `--publish` writes into (default `$SRC`, else `<root>/trinitycore`). Run the importer against a slice's `stacks/active/<name>/tree`, never the live clone.
+* `--publish [DIR]` (default `<tree>/contrib/bots/rotations/voidspark`) validates every file before writing any
   (`dslcheck.parse_document` plus `compile_dsl.py`'s name/dir agreement) and never overwrites a differing
   destination: the new text lands beside it as `<dest>.reimport`. The file name is `<spec>_<slug>.dsl`, the
-  slug mirroring `bot_rotations_dsl/native/` when that exists, else the APL name lowercased.
+  slug mirroring `contrib/bots/rotations/native/` when that exists, else the APL name lowercased.
 * Gate targets are produced in `aplmap.py`'s `gate_target()`: an axis or `_guid` suffix comes off before
   the target lookup, and a gate whose selection reads its arguments keeps the call
   (`cast 96231 kick_target(in_battleground or in_arena, 5)`).
@@ -48,5 +49,5 @@ The spell-id oracle is the server's `SpellName` DB2 **including the WDC5 copy ta
 ## Target row
 
 One row per (strategy, spec) in `characters.bot_rotation_strategies`; its columns (the policy knobs plus
-`rotation`) and how a row is built and shipped are in `tools/rotation-dsl/README.md` ("What a row is",
+`rotation`) and how a row is built and shipped are in `contrib/bots/rotation-dsl/README.md` ("What a row is",
 "The pipeline").

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Show a rotation DSL rotation as the priority list a player would write (roadmap item 675).
 
-    dslview.py [TARGET ...] [--class NAME] [--rules] [--ids] [--repeats] [--dir bot_rotations_dsl]
+    dslview.py [TARGET ...] [--class NAME] [--rules] [--ids] [--repeats] [--tree DIR | --dir DIR]
 
 A TARGET is a strategy (`native`), a strategy and spec (`native/70`, `voidspark/retribution`), or a
 `.dsl` file / directory path; none means every file. The default view is one line per
@@ -16,7 +16,8 @@ spell's same-name variant ids (three Judgments), unless `--ids` tells them apart
 rule instead - its number, action, target and condition, with the spell id a gate is called on
 (`knows(375576)`) shown by name.
 
-It reads files only (no MySQL, no server): a rule the grammar (`dslcheck.py`) rejects is printed
+It reads the rotation sources and `dslcheck.py` from the framework tree (`$SRC`, else `<root>/trinitycore`; `--tree DIR`
+names a slice's `stacks/active/<name>/tree`). It reads files only (no MySQL, no server): a rule the grammar (`dslcheck.py`) rejects is printed
 as `file:line: error` on stderr and the file is skipped (exit 1).
 """
 from __future__ import annotations
@@ -28,8 +29,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pycommon import add_sys_path, parser, repo_root  # noqa: E402
+from pycommon import add_rotation_dsl, add_sys_path, framework_tree, parser, rotations_dir  # noqa: E402
 
+add_rotation_dsl()
 import dslcheck  # noqa: E402  (the executable grammar - the DSL's specification)
 
 add_sys_path("dev-tools/wowdb2")
@@ -130,12 +132,14 @@ def split_pool(target: str) -> tuple[str, bool]:
 def main(argv: list[str] | None = None) -> int:
     ap = parser(__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1])
     ap.add_argument("targets", nargs="*", metavar="TARGET")
-    ap.add_argument("--dir", type=Path, default=repo_root() / "bot_rotations_dsl", help="the DSL tree")
+    ap.add_argument("--tree", type=Path, default=framework_tree(), help="the framework tree (default $SRC, else <root>/trinitycore)")
+    ap.add_argument("--dir", type=Path, help="the rotations directory (default <tree>/contrib/bots/rotations)")
     ap.add_argument("--class", dest="cls", help="only this class's specs (e.g. paladin)")
     ap.add_argument("--rules", action="store_true", help="one line per rule: action, target, condition")
     ap.add_argument("--ids", action="store_true", help="append the spell id to each name")
     ap.add_argument("--repeats", action="store_true", help="list a spell at every rule that casts it")
     args = ap.parse_args(argv)
+    args.dir = args.dir or rotations_dir(args.tree)
 
     names, failed = Names(), False
     for path in select_files(args.dir, args.targets):

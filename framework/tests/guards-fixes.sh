@@ -616,5 +616,52 @@ hjok "skipped is a warning" "p.warnings.some(w=>w.includes('bot_boss_event_cast:
 hjok "skipped is not a blocker" "!p.blockers.some(b=>b.includes('bot_boss_event_cast'))"
 
 echo
+echo "================ I. the rotation-migration gate ================"
+# guards archives contrib/bots/rotations, contrib/bots/rotation-dsl and the characters migrations of the BRANCH and
+# runs its `compile_dsl.py --verify-migrations`; a `stale:` line is a promotion blocker / integration warning, a
+# branch without the compiler is "skipped", never a failure. The branch's compiler here is a stub.
+IR="$FIX/I/root"; make_root "$IR"
+IT="$IR/trinitycore"; mkdir -p "$IT/contrib/bots/rotation-dsl" "$IT/contrib/bots/rotations/native" "$IT/sql/updates/characters/master"
+cat > "$IT/contrib/bots/rotation-dsl/compile_dsl.py" <<'PY'
+import os, sys
+src = open("contrib/bots/rotations/native/70_x.dsl").read().strip()
+if src == "broken":
+    print("contrib/bots/rotations/native/70_x.dsl:1: unknown action 'nuke'")
+    print("1 refusal(s) - nothing written, 0 row(s) would have been emitted"); sys.exit(1)
+mig = open("sql/updates/characters/master/2026_01_01_00_characters_bot_rotation_x.sql").read().strip()
+if src == mig:
+    print("rotation migrations: all 1 row(s) carry the source"); sys.exit(0)
+print("stale: native 70: contrib/bots/rotations/native/70_x.dsl - its latest migration 2026_01_01_00_characters_bot_rotation_x.sql differs in rotation")
+print("rotation migrations: 1 row(s) differ - fix: regenerate"); sys.exit(1)
+PY
+icommit() { git -C "$IT" checkout -q bots 2>/dev/null || git -C "$IT" checkout -q -b bots; git -C "$IT" add -A >/dev/null && git -C "$IT" commit -qm "$1"; }
+ip() { timeout 120 "$BUN" "$GUARDS" promotion --root "$IR" "$@"; }
+ii() { timeout 120 "$BUN" "$GUARDS" integration --root "$IR" "$@"; }
+mkdir -p "$FIX/I"
+ijok() { printf '%s' "$OUT" > "$FIX/I/out.json"; if "$BUN" -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/I/out.json"; then ok "$1"; else bad "$1 (payload: $(printf '%s' "$OUT" | tr '\n' ' ' | cut -c1-240))"; fi; }
+echo v1 > "$IT/contrib/bots/rotations/native/70_x.dsl"; echo v1 > "$IT/sql/updates/characters/master/2026_01_01_00_characters_bot_rotation_x.sql"
+icommit "source + migration"
+echo "--- I1. migration carries the source -> ok ---"
+run ip --check
+has "the section says ok" "$OUT" "=== rotation migrations (compile_dsl --verify-migrations vs bots) ==="
+hasnt "no rotation blocker" "$OUT" "rotation migrations are stale"
+echo "--- I2. a .dsl edited without its migration -> blocker naming the file ---"
+echo v2 > "$IT/contrib/bots/rotations/native/70_x.dsl"; icommit "dsl edit only"
+run ip --check --json
+ijok "promotion: stale is a blocker carrying the stale line" "p.blockers.some(b=>b.includes('rotation migrations are stale against bots') && b.includes('stale: native 70: contrib/bots/rotations/native/70_x.dsl'))"
+run ii --check
+has "integration: stale is only a warning" "$OUT" "warning  : rotation migrations are stale against bots"
+hasnt "integration: stale does not block" "$OUT" "BLOCKED"
+echo "--- I2b. a .dsl the grammar refuses -> blocker carrying the refusal ---"
+echo broken > "$IT/contrib/bots/rotations/native/70_x.dsl"; icommit "broken dsl"
+run ip --check --json
+ijok "promotion: a refusal is a blocker naming the file" "p.blockers.some(b=>b.includes('rotation migrations are stale against bots') && b.includes('native/70_x.dsl:1: unknown action'))"
+echo "--- I3. a branch without the compiler -> skipped warning, no blocker ---"
+git -C "$IT" rm -rq contrib/bots/rotation-dsl; icommit "no compiler"
+run ip --check --json
+ijok "skipped is a warning" "p.warnings.some(w=>w.includes('rotation migrations: check skipped'))"
+ijok "skipped is not a blocker" "!p.blockers.some(b=>b.includes('rotation migrations'))"
+
+echo
 echo "=== $pass passed, $fail failed (fixture $FIX) ==="
 [ "$fail" = 0 ] || exit 1

@@ -37,7 +37,7 @@ from __future__ import annotations
 import re
 
 # The declared gate vocabulary (`name -> (kind, arity)`) lives in the DSL tooling, not here:
-# `tools/rotation-dsl/dsl_vocab.py`. Both importers emit against it (`dslcheck.py` validates
+# `contrib/bots/rotation-dsl/dsl_vocab.py` (framework tree). Both importers emit against it (`dslcheck.py` validates
 # every published rule against it, and `dslcheck.py --check-engine` cross-checks it against the
 # engine's own `GATES[]`), so it cannot belong to one importer.
 

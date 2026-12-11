@@ -2,8 +2,16 @@
 import importlib.util, os, sys, tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "lib"))
+from pycommon import rotation_dsl_dir  # noqa: E402
+
+RDIR = str(rotation_dsl_dir())
+if not os.path.isfile(os.path.join(RDIR, "dslcheck.py")):
+    print(f"skip  {RDIR} is not in the framework tree ($SRC, else <root>/trinitycore)")
+    sys.exit(0)
+sys.path.insert(0, RDIR)
 sys.path.insert(0, os.path.join(here, "..", "rotation-dsl"))
-spec = importlib.util.spec_from_file_location("dslcheck", os.path.join(here, "..", "rotation-dsl", "dslcheck.py"))
+spec = importlib.util.spec_from_file_location("dslcheck", os.path.join(RDIR, "dslcheck.py"))
 dc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dc)
 

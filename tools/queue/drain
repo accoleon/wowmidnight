@@ -181,6 +181,7 @@ class Drain:
         self.conf_merges: list[tuple[str, str]] = []   # (conf branch, merge commit on main) not yet landed for good
         self.dirty_bots = False   # bots was reset: the bundle export is stale
         self.added: dict[int, list[str]] = {}   # head num -> the files its replay added to bots
+        self.modified: dict[int, list[str]] = {}   # head num -> the rotation sources its replay modified
 
     # ---- plumbing
     def say(self, msg, num=None):
@@ -397,15 +398,22 @@ class Drain:
                 return [line.split("guards: blocked - ", 1)[1]]
         return []
 
+    ROTATION_SRC = "contrib/bots/rotations/"
+
     def note_added(self, h, before):
-        """Remember the files head `h`'s replay added after `before` (a guard blocker names them)."""
+        """Remember the files head `h`'s replay added after `before` (a guard blocker names them), and the files it
+        modified under `contrib/bots/rotations/` (a `.dsl` edit shipped without its migration)."""
         rc, out = self.git("diff", "--name-only", "--diff-filter=A", before, self.branch)
         self.added[h["num"]] = out.splitlines() if rc == 0 else []
+        rc, out = self.git("diff", "--name-only", "--diff-filter=M", before, self.branch, "--", self.ROTATION_SRC)
+        self.modified[h["num"]] = out.splitlines() if rc == 0 else []
 
     def blamed(self, heads, blocker):
-        """The heads that added a file whose name the blocker contains."""
+        """The heads that added a file whose name the blocker contains, or modified a rotation source whose path it
+        contains."""
         return [h for h in heads
-                if any(len(Path(p).name) > 8 and Path(p).name in blocker for p in self.added.get(h["num"], []))]
+                if any(len(Path(p).name) > 8 and Path(p).name in blocker for p in self.added.get(h["num"], []))
+                or any(p in blocker for p in self.modified.get(h["num"], []))]
 
     def conf_copies(self, heads, tmp):
         """The companion conf branches' copies of the conf files (`git show <conf_sha>:configs/...`), written under

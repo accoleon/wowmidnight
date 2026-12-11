@@ -1656,8 +1656,8 @@ cmd_client() { # cmd_client <name> <op...>
 # booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live stack's DB, which is the
 # source. The rotations need no import since item 267 (2026-09-30): they arrive as
 # `bot_rotation_strategies` from the tree's own migrations (`2026_09_30_22`/`_23`, which a slice's
-# boot applies because the repo tree is at the tip), and tuning one is a `bot_rotations_dsl/` edit
-# compiled by `tools/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
+# boot applies because the repo tree is at the tip), and tuning one is a `contrib/bots/rotations/` edit
+# compiled by `contrib/bots/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
 # the `bot_rotation`/`bot_rotation_condition` tables it wrote.
 # The tables the guide compiler writes. `CHECKSUM TABLE` over all of them is one statement and
 # 0.23 s on this host's DB (measured 2026-10-01) - exact, and cheap enough to run on both sides of

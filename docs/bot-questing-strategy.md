@@ -200,7 +200,7 @@ paths to a creature (`FindNearestCreature` does not check detection) but `IsVali
 
 ### 3.6 Combat
 
-Class rotations come from the rotation DSL (`bot_rotations_dsl/` compiled to
+Class rotations come from the rotation DSL (`contrib/bots/rotations/` compiled to
 `characters.bot_rotation_strategies`, run by `BotRotationMgr`; the `wow-rotation-dsl` skill), not from the
 client's Single Button Assistant. Looting is `BotLootMgr`.
 

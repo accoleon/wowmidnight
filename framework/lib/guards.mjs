@@ -378,6 +378,61 @@ function bossEventSection(w, cfg) {
   ];
 }
 
+/**
+ * The rotation-migration check: extracts the rotation sources (`contrib/bots/rotations`), the compiler
+ * (`contrib/bots/rotation-dsl`) and the characters migrations of the framework BRANCH (an archive of the ref,
+ * not the working tree) and runs `compile_dsl.py --verify-migrations`, so a `.dsl` edit shipped without its
+ * regenerated migration is noticed in the root repo. Returns `{status: "ok"|"stale"|"skipped", detail, stale}`;
+ * `stale` holds the `stale:` lines. "skipped" (no clone, branch unreadable, branch without the compiler) is
+ * never a failure.
+ */
+export function rotationMigrationCheck(runner) {
+  const cfg = runner.cfg;
+  const compiler = "contrib/bots/rotation-dsl/compile_dsl.py";
+  if (!existsSync(`${runner.root}/${cfg.tree}`)) return { status: "skipped", detail: `no ${cfg.tree} clone in this tree` };
+  const has = runner.gitc(["cat-file", "-e", `${cfg.branch}:${compiler}`]);
+  if (has.code !== 0) return { status: "skipped", detail: `${cfg.branch} has no ${compiler}` };
+  const tmp = mkdtempSync(`${tmpdir()}/rotation-gate-`);
+  try {
+    const ex = runner.run("sh", [
+      "-c",
+      'git -C "$1" archive "$2" contrib/bots/rotations contrib/bots/rotation-dsl sql/updates/characters/master | tar -x -C "$3"',
+      "sh", resolve(runner.root, cfg.tree), cfg.branch, tmp,
+    ]);
+    if (ex.code !== 0) return { status: "skipped", detail: `cannot extract ${cfg.branch} (${ex.err.split("\n")[0] || ex.code})` };
+    const r = runner.run(cfg.python, [`${tmp}/${compiler}`, "--verify-migrations"], { cwd: tmp });
+    const all = `${r.out}\n${r.err}`.split("\n").filter(Boolean);
+    const last = all[all.length - 1] || `exit ${r.code}`;
+    if (r.code === 0) return { status: "ok", detail: last, stale: [] };
+    // Exit 1 is a stale row or a refusal (a rule the grammar rejects, a migration the reader cannot read):
+    // either way the batch would ship rows that do not carry the source.
+    const stale = all.filter((l) => l.startsWith("stale:"));
+    if (r.code === 1) return { status: "stale", detail: last, stale: stale.length ? stale : all.slice(0, -1).slice(0, 20) };
+    return { status: "skipped", detail: `compile_dsl.py --verify-migrations failed (exit ${r.code}): ${last}` };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** One gate line for the rotation-migration check: `[blocker|warning, text]` or null when ok. */
+function rotationMigrationFinding(w, cfg, asBlocker) {
+  if (!w || w.status === "ok") return null;
+  if (w.status === "skipped") return ["warning", `rotation migrations: check skipped - ${w.detail}`];
+  return [
+    asBlocker ? "blocker" : "warning",
+    `rotation migrations are stale against ${cfg.branch}'s rotation sources: ${w.stale.join("; ")} - ${w.detail}`,
+  ];
+}
+
+function rotationMigrationSection(w, cfg) {
+  return [
+    "",
+    `=== rotation migrations (compile_dsl --verify-migrations vs ${cfg.branch}) ===`,
+    `  ${w ? `${w.status}: ${w.detail}` : "(not run)"}`,
+    ...(w?.stale ?? []).map((l) => `  ${l}`),
+  ];
+}
+
 const lines = (s) => (Array.isArray(s) ? s.filter(Boolean) : s ? s.split("\n").filter(Boolean) : []);
 
 /** The `bots` sha the published bundle carries, "" when the file is absent or carries no heads. */
@@ -865,10 +920,11 @@ export async function integrationSnapshot(runner) {
   const strays = classifyStrays(runner.git(["status", "--porcelain"]).out, cfg);
   const wowdb2 = wowdb2DriftCheck(runner);
   const bossEvent = bossEventDriftCheck(runner);
+  const rotationMigrations = rotationMigrationCheck(runner);
 
   return {
     error: null,
-    snapshot: { slices, framework, strays, tree, stackRows, stackError, wowdb2, bossEvent },
+    snapshot: { slices, framework, strays, tree, stackRows, stackError, wowdb2, bossEvent, rotationMigrations },
   };
 }
 
@@ -1026,6 +1082,8 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
   if (wf) (wf[0] === "blocker" ? blockers : warnings).push(wf[1]);
   const bf = bossEventFinding(d.bossEvent, cfg, false);
   if (bf) (bf[0] === "blocker" ? blockers : warnings).push(bf[1]);
+  const rf = rotationMigrationFinding(d.rotationMigrations, cfg, false);
+  if (rf) (rf[0] === "blocker" ? blockers : warnings).push(rf[1]);
 
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
@@ -1150,6 +1208,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
 
   out.push(...wowdb2Section(d.wowdb2, cfg));
   out.push(...bossEventSection(d.bossEvent, cfg));
+  out.push(...rotationMigrationSection(d.rotationMigrations, cfg));
 
   out.push(
     "",
@@ -1529,6 +1588,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       roadmap,
       wowdb2: wowdb2DriftCheck(runner),
       bossEvent: bossEventDriftCheck(runner),
+      rotationMigrations: rotationMigrationCheck(runner),
       plan,
       planJson,
       planError,
@@ -1737,6 +1797,8 @@ export function promotionGuards(d, cfg = DEFAULTS) {
   if (wf) (wf[0] === "blocker" ? blockers : warnings).push(wf[1]);
   const bf = bossEventFinding(d.bossEvent, cfg, true);
   if (bf) (bf[0] === "blocker" ? blockers : warnings).push(bf[1]);
+  const rf = rotationMigrationFinding(d.rotationMigrations, cfg, true);
+  if (rf) (rf[0] === "blocker" ? blockers : warnings).push(rf[1]);
 
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
@@ -1926,6 +1988,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
 
   out.push(...wowdb2Section(d.wowdb2, cfg));
   out.push(...bossEventSection(d.bossEvent, cfg));
+  out.push(...rotationMigrationSection(d.rotationMigrations, cfg));
 
   out.push(
     "",

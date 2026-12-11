@@ -49,5 +49,4 @@ tools/client/* | python3 tools/tests/addon-dump.py ; tools/stack/tests/parse-sel
 tools/stage-library/* | python3 tools/stage-library/tests/test_stage_library.py ; @cross
 stage-library/* | python3 tools/stage-library/tests/test_stage_library.py
 tools/observe/* | tools/tests/observe-console-eof.sh ; tools/observe/tests/selftest.sh ; @cross
-tools/rotation-dsl/* | python3 tools/rotation-dsl/dslcheck.py --check-engine ; python3 tools/rotation-dsl/compile_dsl.py --check ; python3 tools/voidspark-compiler/contradictions.py
-bot_rotations_dsl/* | python3 tools/rotation-dsl/dslcheck.py --check-engine ; python3 tools/rotation-dsl/compile_dsl.py --check ; python3 tools/voidspark-compiler/contradictions.py
+tools/rotation-dsl/* | python3 tools/tests/rotation-dsl-tree.py ; python3 tools/voidspark-compiler/contradictions.py

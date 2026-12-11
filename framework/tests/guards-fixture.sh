@@ -200,7 +200,7 @@ git checkout -q -- configs/worldserver.conf
 printf 'scratch\n' > notes.md
 g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
 check "check exit 0 with only a non-live stray" "$rc" "0"
-"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit((w=>w.length===1&&/not blocking/.test(w[0]))(p.warnings.filter(x=>!x.startsWith("wowdb2 tables.py")&&!x.startsWith("bot_boss_event_cast:")))&&p.blockers.length===0?0:1)' "$FIX/out.json" \
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit((w=>w.length===1&&/not blocking/.test(w[0]))(p.warnings.filter(x=>!x.startsWith("wowdb2 tables.py")&&!x.startsWith("bot_boss_event_cast:")&&!x.startsWith("rotation migrations:")))&&p.blockers.length===0?0:1)' "$FIX/out.json" \
   && ok "the non-live stray is a warning, not a refusal" || bad "the non-live stray is a warning, not a refusal"
 rm -f "$ROOT/notes.md"
 

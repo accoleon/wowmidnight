@@ -23,7 +23,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `quest-prereqs/` | `tools/quest-prereqs/quest-prereqs live --help` | classify bot-ledger quest prerequisite heads and emit breadcrumb SQL |
 | `research/` | `tools/research/research "QUESTION"` | one web/code research question as a headless Claude Code job billed to the API credits; findings in `$RUNTIME_ROOT/research/<stamp>-<slug>/findings.md` (`list`, `show`) |
 | `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: `list`, `search`, `show`, `add`, `done`, `record`, `check`, `dispatch`, `vocab` (the closed enums as data) |
-| `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
+| `rotation-dsl/` | `tools/rotation-dsl/dslview.py --tree DIR` | the framework tree's `contrib/bots/rotations/*.dsl` as priority lists (the compiler lives in `contrib/bots/rotation-dsl/`) |
 | `spawn-recon/` | `tools/spawn-recon/spawn-recon sources DenOfNalorakk --map 2825 --target live` | creature behavior (abilities, trigger, timing, target) from Warcraft Logs casts, LittleWigs/DBM, Mythic Dungeon Tools and DB2 into a reviewed spec and SmartAI drafts (read-only) |
 | `spawn-scout/` | `tools/spawn-scout/spawn-scout --help` | guide quests whose ender or starter has no spawn anywhere, with candidate spawn SQL from wowhead coords (read-only) |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
@@ -37,7 +37,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
 | `usage/` | `tools/usage/usage now` | Claude plan quota meter and router (`now`, `mark`, `delta`, `route`) |
 | `video-recon/` | `tools/video-recon/video-recon run VIDEO --start 453 --broadcast-sql tdb/TDB_full_hotfixes_*.sql` | retail gameplay video -> reconstruction timeline: whisper speech + OCR of tracker/chat/gossip/zone, matched to `broadcast_text` and `ScenarioStep` |
-| `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> imports into `bot_rotations_dsl/voidspark/` |
+| `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> imports into the framework tree's `contrib/bots/rotations/voidspark/` |
 | `youtube-upload/` | `tools/youtube-upload/youtube-upload --help` | upload recorded videos to a YouTube channel through the YouTube Data API v3 (`auth`, `whoami`, `upload`, `status`, `videos`); setup in its README |
 
 ## CLI convention
