@@ -1,0 +1,3 @@
+# tools/tidy/tidy gate suppressions: a clang-tidy finding that is accepted.
+# One `<fingerprint or substring of file|check|function|message>  <reason>` per line (no spaces in the first
+# field); the fingerprint is the `fp:` of the printed finding. The reason says why the code cannot crash.

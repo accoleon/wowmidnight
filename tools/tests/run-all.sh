@@ -112,6 +112,8 @@ SH_ALL=(
     # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
     # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
     tools/tests/tsan.sh
+    # The queue's clang-tidy gate (tools/tidy/tidy): offline, a fake container.
+    tools/tests/tidy.sh
     tools/tests/arg-guard.sh
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh
@@ -250,6 +252,8 @@ SH_FAST=(
     # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
     # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
     tools/tests/tsan.sh
+    # The queue's clang-tidy gate (tools/tidy/tidy): offline, a fake container.
+    tools/tests/tidy.sh
     tools/tests/arg-guard.sh
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh

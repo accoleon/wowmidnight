@@ -26,9 +26,13 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      companion's worktree;
   2c. right after the heads integrate, `work promote --check` (the promotion guards; it reads each companion conf
      branch's configs/ files through WOW_GUARDS_EXTRA_CONF and its boss-event compiler through WOW_GUARDS_EXTRA_COMPILER, as main has not merged them yet) runs on the batch tip, before the
-     ThreadSanitizer gate and the build: a blocker that names a migration file a head added fails that head only (the
+     clang-tidy and ThreadSanitizer gates and the build: a blocker that names a migration file a head added fails that head only (the
      rest is replayed and checked again), any other blocker fails the whole batch; either way bots goes back, nothing is
      built, restarted or held;
+  2d. then the clang-tidy gate (`tools/tidy/tidy`): when the batch changes C++ under src/, the translation units it
+     touches are analyzed at `pre` and at the tip, and a finding only the tip has fails; with several heads a
+     failure replays them one at a time and fails only the head(s) that add a finding; then the ThreadSanitizer gate
+     (`tools/tsan/tsan`, the same way, when the batch changes shared state);
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
@@ -154,6 +158,8 @@ class Drain:
         # The batch's ThreadSanitizer gate (tools/tsan/tsan); none for a SRC that is not the tree it builds.
         real = self.src.resolve() == (ROOT / "trinitycore").resolve()
         self.tsan = argv_of("WOW_QUEUE_TSAN_CMD", [str(ROOT / "tools/tsan/tsan")] if real else [])
+        # The batch's clang-tidy gate (tools/tidy/tidy), likewise none for a fixture SRC.
+        self.tidy = argv_of("WOW_QUEUE_TIDY_CMD", [str(ROOT / "tools/tidy/tidy")] if real else [])
         self.watch_cmd = argv_of("WOW_QUEUE_WATCH_CMD", [str(ROOT / "tools/framework/framework"), "promotion", "watch"])
         # The slice-branch prune runs once per landed batch, after its heads land (`work promote --no-build` and
         # `work integrate` under WOW_PRUNE=0 skip it).
@@ -522,6 +528,7 @@ class Drain:
             self.note_added(h, before)
             integrated.append(h)
         integrated = self.check_batch(integrated, pre)
+        integrated = self.tidy_batch(integrated, pre)
         integrated = self.tsan_batch(integrated, pre)
         if not integrated:
             if self.dirty_bots:
@@ -610,6 +617,60 @@ class Drain:
         name = branch.split("/", 1)[-1]
         rc, out = sh(self.isolate + ["remove", name], cwd=str(self.repo))
         self.say(f"isolate remove {name} rc={rc}" + ("" if rc == 0 else f": {out.strip()[:120]}"))
+
+    # ---- the clang-tidy gate, once per batch
+    def tidy_needed(self, base, tip):
+        """-> True when base..tip changes C++ under src/ (`tidy needs`); False without a gate to run."""
+        if not self.tidy:
+            return False
+        rc, out = sh(self.tidy + ["needs", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT))
+        self.say(out.strip().splitlines()[0] if out.strip() else f"tidy needs: rc {rc}")
+        return rc == 0
+
+    def tidy_gate(self, base, tip):
+        """-> None on a pass, else the gate's output (exit 2, a run that could not be made, fails the head too:
+        nothing is analyzed, so nothing may land unchecked)."""
+        rc, out = sh(self.tidy + ["gate", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT))
+        return None if rc == 0 else f"tidy gate rc {rc}\n{out}"
+
+    def tidy_batch(self, heads, pre):
+        """One gate run on pre..tip when the batch changes C++. On a failure the heads are replayed again one at a
+        time from `pre`, the gate running on each head's own diff: a head that adds a finding fails and bots goes
+        back to before it; the replay goes on with the rest. -> the heads that passed."""
+        tip = self.tip(self.branch)
+        if not heads or not self.tidy_needed(pre, tip):
+            return heads
+        self.say(f"tidy: gate on the batch {pre[:12]}..{tip[:12]}")
+        why = self.tidy_gate(pre, tip)
+        if why is None:
+            return heads
+        if why.startswith("tidy gate rc 2"):   # the analysis could not be made: replaying heads would not change that
+            self.restore_bots(pre)
+            for h in heads:
+                self.fail_head(h, "clang-tidy: the run could not be made", why)
+            return []
+        if len(heads) == 1:
+            self.restore_bots(pre)
+            self.fail_head(heads[0], "clang-tidy: new finding(s)", why)
+            return []
+        self.say("tidy: the batch failed - replaying it head by head")
+        self.restore_bots(pre)
+        good = []
+        for h in heads:
+            before = self.tip(self.branch)
+            replay = self.integrate_one(h, tsan=False)
+            if replay:
+                self.fail_head(h, "replay conflict", replay)
+                continue
+            after = self.tip(self.branch)
+            if self.tidy_needed(before, after):
+                why = self.tidy_gate(before, after)
+                if why:
+                    self.restore_bots(before)
+                    self.fail_head(h, "clang-tidy: new finding(s)", why)
+                    continue
+            good.append(h)
+        return good
 
     # ---- the ThreadSanitizer gate, once per batch
     def tsan_needed(self, base, tip):

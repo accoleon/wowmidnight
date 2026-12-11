@@ -91,6 +91,17 @@ echo "tsan gate $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
 [ -e "$SRC/RACE" ] && { echo "tsan: race in the bot framework: RACE"; exit 1; }
 exit 0
 ''',
+    # tools/tidy/tidy: `needs` = the diff adds a .cpp file; `gate` fails when the diff adds a NULLDEREF* file.
+    "tidy": '''#!/bin/bash
+if [ "$1" = needs ]; then
+    git -C "$SRC" diff --name-only "$3..$5" | grep -q '[.]cpp$' && { echo "tidy: needs the gate: a .cpp"; exit 0; }
+    echo "tidy: no C++"; exit 1
+fi
+echo "tidy gate $(git -C "$SRC" rev-parse "$3")..$(git -C "$SRC" rev-parse "$5")" >> "$CALLS"
+[ -e "$T/tidy-down" ] && { echo "tidy: no container"; exit 2; }
+git -C "$SRC" diff --name-only "$3..$5" | grep -q '^NULLDEREF' && { echo "tidy: NEW src/x.cpp:1: clang-analyzer-core.NullDereference: null"; exit 1; }
+exit 0
+''',
 }
 
 
@@ -117,7 +128,7 @@ class Scenario:
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"), WOW_QUEUE_CHECK_CMD=str(t / "bin/check"),
             WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_PRUNE_CMD=str(t / "bin/prune"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
             WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
-            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_TSAN_CMD=str(t / "bin/tsan"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
+            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_TSAN_CMD=str(t / "bin/tsan"), WOW_QUEUE_TIDY_CMD=str(t / "bin/tidy"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
             GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
         self.env.pop("WOW_LANDING_LOCK_HELD", None)
@@ -580,6 +591,52 @@ def tsan_batch():
     s.done()
 
 
+def tidy_batch():
+    s = Scenario("tidy")
+    # a batch with no C++ change: the gate is not run
+    s.item(1, {"a.txt": "a\n"})
+    s.item(2, {"b.txt": "b\n"})
+    for n in (1, 2):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.drain()
+    expect([s.qstate(n) for n in (1, 2)] == ["landed"] * 2, [s.qstate(n) for n in (1, 2)])
+    expect(not s.lines("tidy gate"), f"no C++ change, no gate: {s.lines('tidy gate')}")
+    # a batch of clean C++ heads: ONE gate on the whole batch
+    s.item(3, {"c.cpp": "c\n"})
+    s.item(4, {"d.cpp": "d\n"})
+    for n in (3, 4):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.drain()
+    expect([s.qstate(n) for n in (3, 4)] == ["landed"] * 2, [s.qstate(n) for n in (3, 4)])
+    expect(len(s.lines("tidy gate")) == 1, f"one gate run for the batch: {s.lines('tidy gate')}")
+    # one head adds a finding: the batch fails, the replay fails that head alone and the rest land
+    s.item(5, {"e.cpp": "e\n"})
+    s.item(6, {"f.cpp": "f\n", "NULLDEREF": "x\n"})
+    s.item(7, {"g.cpp": "g\n"})
+    for n in (5, 6, 7):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.drain()
+    expect([s.qstate(n) for n in (5, 6, 7)] == ["landed", "failed", "landed"], [s.qstate(n) for n in (5, 6, 7)])
+    expect(len(s.lines("tidy gate")) == 1 + 1 + 3, f"batch + one per head: {s.lines('tidy gate')}")
+    files = s.bots_files()
+    expect({"e.cpp", "g.cpp"} <= files and "NULLDEREF" not in files and "f.cpp" not in files, files)
+    log = s.rm("queue", "log", "6").stdout
+    expect("clang-tidy: new finding(s)" in log and "clang-analyzer-core.NullDereference" in log, "gate output not in the head log")
+    expect(s.lifecycle(6) == "in-progress", s.lifecycle(6))
+    # the gate could not run: the batch fails whole, no replay
+    (s.t / "tidy-down").write_text("")
+    s.item(8, {"h.cpp": "h\n"})
+    s.item(9, {"i.cpp": "i\n"})
+    for n in (8, 9):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    before = len(s.lines("tidy gate"))
+    s.drain()
+    expect([s.qstate(n) for n in (8, 9)] == ["failed", "failed"], [s.qstate(n) for n in (8, 9)])
+    expect(len(s.lines("tidy gate")) == before + 1, f"no replay after exit 2: {s.lines('tidy gate')}")
+    expect("could not be made" in s.rm("queue", "log", "8").stdout, "reason not in the log")
+    s.done()
+
+
 def daemon():
     """Item 736: `queue add` starts the daemon, gets the gate's refusal back synchronously, an add during a landing
     lands in the next batch, an orphaned `landing` row is failed, and the daemon exits after its grace."""
@@ -852,7 +909,7 @@ def conf_gate():
 
 
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("daemon", daemon),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("daemon", daemon),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 

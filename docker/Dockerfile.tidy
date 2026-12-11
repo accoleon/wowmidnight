@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+#
+# The builder image plus clang-tidy-19, for tools/tidy/tidy (the merge queue's static-analysis gate).
+# clang-tidy must be the compiler's own version to read its flags and builtin headers, and the release
+# builder image carries clang-19 without it; a separate image keeps the release Dockerfile unchanged.
+# tools/tidy/tidy builds it on first use:
+#   docker build -f docker/Dockerfile.tidy -t trinitycore/circle-ci:debian-13-builder-tidy <empty dir>
+FROM trinitycore/circle-ci:debian-13-builder-mold
+
+# The base image's mysql apt source has an expired signing key (see docker/Dockerfile.builder): it is
+# moved aside for the install and back, so the image's apt state is the base's plus clang-tidy.
+USER root
+RUN mv /etc/apt/sources.list.d/mysql.list /tmp/mysql.list.off \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends clang-tidy-19 \
+ && rm -rf /var/lib/apt/lists/* \
+ && mv /tmp/mysql.list.off /etc/apt/sources.list.d/mysql.list
+USER circleci

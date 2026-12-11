@@ -1,0 +1,22 @@
+# The checks of tools/tidy/tidy (passed with --config-file; the TrinityCore tree has no .clang-tidy).
+# Crash and lifetime bugs only: null dereference, use after move/free, dangling views, undefined memory
+# handling. Style, readability and performance checks are not here on purpose.
+Checks: >-
+  -*,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-unix.Malloc,
+  bugprone-use-after-move,
+  bugprone-dangling-handle,
+  bugprone-unchecked-optional-access,
+  bugprone-undefined-memory-manipulation,
+  bugprone-string-constructor,
+  bugprone-stringview-nullptr,
+  bugprone-return-const-ref-from-parameter,
+  bugprone-unique-ptr-array-mismatch,
+  bugprone-misplaced-pointer-arithmetic-in-alloc,
+  bugprone-suspicious-memset-usage,
+  bugprone-not-null-terminated-result,
+  bugprone-unhandled-self-assignment,
+  bugprone-infinite-loop
+WarningsAsErrors: ''

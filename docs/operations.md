@@ -198,8 +198,27 @@ batch (a build failure bisects the batch), `:local` tagged `:prev` first and ret
 SHA when the live watch fails (the log names the migrations that stay applied); a batch that added a schema
 migration is held instead (no retag, `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`), then the plan of each auto-vplan head
 is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one headless judge: quota-gated on the plan, capped on the API key - *Headless Claude billing* above).
+Before the build the batch passes two gates on its C++ (the batch tip, then head by head from the pre-batch tip when it
+fails, so only the head that adds the problem fails): `tools/tidy/tidy` (clang-tidy static analysis, below) and, when the
+diff changes shared state, `tools/tsan/tsan` (ThreadSanitizer).
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain
 install|status|release|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
+
+## Static analysis gate (clang-tidy)
+
+`tools/tidy/tidy gate --base A --tip B` analyzes the translation units a diff touches (a changed `.cpp`; for a changed
+header, the `.cpp` files that include it, capped with the cap reported) at A and at B with the checks in
+`tools/tidy/clang-tidy.yaml` (the analyzer's null-dereference, C++ and malloc checkers and the crash-relevant `bugprone`
+ones). A finding at B that A lacks fails; findings are matched by file, check, enclosing function and normalized
+message, so a moved line is not new. Upstream TrinityCore code counts like `src/server/game/Bots/` code. clang-tidy-19
+runs in `trinitycore/circle-ci:debian-13-builder-tidy` (`docker/Dockerfile.tidy`: the builder image plus clang-tidy-19,
+built on first use) against a worktree and a build directory per revision under `$RUNTIME_ROOT/tidy/`, configured with
+`tools/build/cmake-common.sh`'s argv, the precompiled headers off and `compile_commands.json` on; results are cached per
+revision. A TU past `--tu-timeout` is reported as `timeout`, one that does not compile as `error`; neither is a finding.
+`tidy needs --base A --tip B` says whether a diff has C++ under `src/`; `tidy baseline [--rev R]` analyzes the whole
+tree into `$RUNTIME_ROOT/tidy/baseline-<sha>.{json,txt}`. An accepted finding is a reasoned line in
+`tools/tidy/suppressions.txt` (its `fp:` fingerprint or a substring of `file|check|function|message`). The queue runs the
+gate through `WOW_QUEUE_TIDY_CMD`; `tools/tests/tidy.sh` is its offline test.
 
 ## Source identity and image builds
 

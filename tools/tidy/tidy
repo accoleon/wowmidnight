@@ -1,0 +1,552 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""tidy - the clang-tidy static-analysis gate of the merge queue.
+
+  tidy needs --base A --tip B [--repo DIR]
+      exit 0 when the diff A..B changes a .cpp/.h/.hpp under src/ (dep/ is not analyzed); the files are
+      listed. 1 when it does not.
+  tidy gate --base A --tip B [--repo DIR] [--jobs N] [--max-tus N]
+      analyze the translation units the diff touches (a changed .cpp; for a changed header the .cpp files
+      that include it, directly or through other headers, capped at --max-tus and the cap reported) at A
+      AND at B. A finding at B that A does not have is NEW and fails the gate; one A also has is `existing`
+      and only printed. A finding is judged by file + check + enclosing function + normalized message, not
+      by line, so a code move does not make an old finding new. Upstream code counts like project code.
+  tidy baseline [--rev R] [--only SUBSTRING]... [--jobs N]
+      analyze every translation unit under src/ at R (default `bots`); the report is written to
+      $RUNTIME_ROOT/tidy/baseline-<sha>.json and .txt (grouped by check and directory). No roadmap writes.
+
+The checks are `clang-tidy.yaml` (next to this file; passed with --config-file, never a .clang-tidy in the
+TrinityCore tree): the clang static analyzer's core/C++/malloc checkers and the crash-relevant bugprone ones.
+
+clang-tidy must match the compiler, so it runs in a container of the builder image plus clang-tidy-19
+(docker/Dockerfile.tidy, built on first use). Per revision a git worktree of the TrinityCore repo and its own
+build directory under $RUNTIME_ROOT/tidy/ are configured with the build's own cmake arguments
+(tools/build/cmake-common.sh) plus compile_commands.json; the precompiled headers are switched off
+(USE_COREPCH=0, USE_SCRIPTPCH=0) because clang-tidy cannot read a PCH it did not build, and every TU then
+parses the headers it names, exactly as the analysis should see them. Results are cached per revision, so the
+tip of one gate is the base of the next.
+
+A TU that exceeds --tu-timeout is reported as `timeout` and left out of the comparison, as is one that does
+not compile (`error`); it is not a finding. `suppressions.txt` (next to this file) holds accepted findings,
+one `<fingerprint or substring of file|check|function|message>  <reason>` per line.
+
+Exit: 0 no new finding, 1 a new finding (each printed), 2 usage / the run could not be made.
+"""
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shlex
+import sys
+import time
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import click
+from plumbum import local
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+SUPPRESSIONS = HERE / "suppressions.txt"
+CONFIG = HERE / "clang-tidy.yaml"
+DOCKER = shlex.split(os.environ.get("WOW_TIDY_DOCKER") or "docker")
+BASE_IMAGE = os.environ.get("WOW_TIDY_BASE_IMAGE") or "trinitycore/circle-ci:debian-13-builder-mold"
+IMAGE = os.environ.get("WOW_TIDY_IMAGE") or "trinitycore/circle-ci:debian-13-builder-tidy"
+TIDY_BIN = os.environ.get("WOW_TIDY_BIN") or "clang-tidy-19"
+CC, CXX = os.environ.get("WOW_TIDY_CC") or "clang-19", os.environ.get("WOW_TIDY_CXX") or "clang++-19"
+TU_TIMEOUT = int(os.environ.get("WOW_TIDY_TU_TIMEOUT") or 300)
+MAX_TUS = int(os.environ.get("WOW_TIDY_MAX_TUS") or 30)
+SRC_FILE = re.compile(r"^src/.*\.(cpp|h|hpp)$")
+HEADER = re.compile(r"\.(h|hpp)$")
+HEADER_FILTER = r"^/src/src/"
+CACHE_VERSION = 1
+
+
+class Fail(Exception):
+    pass
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def tidy_dir():
+    if os.environ.get("WOW_TIDY_DIR"):
+        return Path(os.environ["WOW_TIDY_DIR"])
+    root = Path(os.environ["RUNTIME_ROOT"]) if os.environ.get("RUNTIME_ROOT") else None
+    if root is None:
+        sys.path.insert(0, str(ROOT / "tools" / "lib"))
+        import landing_lock
+        root = landing_lock.runtime_root()
+    return root / "tidy"
+
+
+def git(repo, *args, check=True):
+    rc, out, err = local["git"]["-C", str(repo), *args].run(retcode=None)
+    if check and rc != 0:
+        raise Fail(f"git {' '.join(args[:3])} failed in {repo}: {err.strip()[:300]}")
+    return out if rc == 0 else ""
+
+
+def resolve(repo, rev):
+    rc, out, _ = local["git"]["-C", str(repo), "rev-parse", "--verify", f"{rev}^{{commit}}"].run(retcode=None)
+    if rc != 0:
+        raise Fail(f"no commit '{rev}' in {repo}")
+    return out.strip()
+
+
+# ---- which files and translation units a diff touches
+
+def changed_files(repo, base, tip):
+    out = git(repo, "diff", "--name-only", "--diff-filter=ACMR", f"{base}..{tip}", "--", "src")
+    return [f for f in out.splitlines() if SRC_FILE.match(f)]
+
+
+def includers(repo, rev, headers, depth=3):
+    """-> {.cpp path: depth} of the files that include one of `headers`, transitively through headers."""
+    found, frontier, seen = {}, list(headers), set(headers)
+    for level in range(1, depth + 1):
+        if not frontier:
+            break
+        names = "|".join(re.escape(Path(h).name) for h in frontier)
+        pattern = rf'#\s*include\s*[<"]([^">]*/)?({names})[">]'
+        out = git(repo, "grep", "-l", "-E", pattern, rev, "--", "src/*.cpp", "src/*.h", "src/*.hpp", check=False)
+        frontier = []
+        for line in out.splitlines():
+            path = line.split(":", 1)[1] if ":" in line else line
+            if path in seen:
+                continue
+            seen.add(path)
+            if HEADER.search(path):
+                frontier.append(path)
+            else:
+                found[path] = level
+    return found
+
+
+def select_tus(repo, base, tip, cap):
+    """-> (tus, notes): the changed .cpp files, then the includers of the changed headers (nearest first,
+    then those next to the header), at most `cap` in all (the changed .cpp files are always kept)."""
+    files = changed_files(repo, base, tip)
+    tus = [f for f in files if f.endswith(".cpp")]
+    headers = [f for f in files if HEADER.search(f)]
+    notes = []
+    if headers:
+        inc = includers(repo, tip, headers)
+        hdirs = {str(Path(h).parent) for h in headers}
+        order = sorted((p for p in inc if p not in tus), key=lambda p: (inc[p], str(Path(p).parent) not in hdirs, p))
+        room = max(0, cap - len(tus))
+        notes.append(f"{len(headers)} changed header(s) are included by {len(order)} other .cpp file(s)")
+        if len(order) > room:
+            notes.append(f"capped: {room} of {len(order)} including .cpp file(s) analyzed (--max-tus {cap})")
+        tus += order[:room]
+    return tus, notes
+
+
+# ---- findings
+
+DIAG = re.compile(r"^(/[^:\s][^:]*):(\d+):(\d+): (warning|error): (.*?) \[([\w.,-]+)\]$")
+CTRL = re.compile(r"^\s*(if|for|while|switch|else|do|try|catch)\b|^\s*\}?\s*else\b|^\s*case\b|^\s*\[.*\]\s*\(.*\)\s*(mutable)?\s*\{?$")
+FUNC = re.compile(r"([~\w][\w:~<>]*(?:::[~\w][\w<>]*)*|operator\s*[^\s(]+)\s*\(")
+
+
+def norm_msg(msg):
+    return re.sub(r"\d+", "N", re.sub(r"\s+", " ", msg)).strip()
+
+
+def enclosing_function(lines, lineno):
+    """The name of the function a line is in, found from the Allman-style braces of the source
+    (`<file scope>` when it is in none): clang-tidy's text output does not carry it."""
+    i = min(lineno, len(lines)) - 1
+    if i < 0:
+        return "<file scope>"
+    indent = len(lines[i]) - len(lines[i].lstrip())
+    for j in range(i - 1, -1, -1):
+        raw = lines[j]
+        if raw.strip() != "{" and not raw.rstrip().endswith("{"):
+            continue
+        ind = len(raw) - len(raw.lstrip())
+        if ind >= indent and j != i:
+            continue
+        hdr = j - 1 if raw.strip() == "{" else j
+        while hdr >= 0 and (not lines[hdr].strip() or lines[hdr].lstrip().startswith(("//", ":", ",")) or
+                            lines[hdr].strip() in ("const", "override", "noexcept")):
+            hdr -= 1
+        while hdr > 0 and (lines[hdr].lstrip().startswith((":", ",")) or lines[hdr - 1].rstrip().endswith(",")):
+            hdr -= 1   # a constructor's initializer list: the signature is its first line
+        text = lines[hdr] if hdr >= 0 else ""
+        indent = ind
+        if CTRL.search(text) or not text.strip():
+            continue
+        if re.match(r"^\s*(namespace|class|struct|enum|union)\b", text):
+            return "<file scope>"
+        m = FUNC.search(text)
+        if m:
+            return m.group(1)
+    return "<file scope>"
+
+
+def parse_output(text, source_root):
+    """-> (findings, errors): clang-tidy's diagnostics under src/, and its compile errors."""
+    findings, errors, cache = [], [], {}
+    for line in text.splitlines():
+        m = DIAG.match(line)
+        if not m:
+            continue
+        path, ln, col, kind, msg, check = m.groups()
+        rel = path[len("/src/"):] if path.startswith("/src/") else path
+        if kind == "error" or check.startswith("clang-diagnostic"):
+            if kind == "error":
+                errors.append(f"{rel}:{ln}: {msg}")
+            continue
+        if not rel.startswith("src/"):
+            continue
+        if rel not in cache:
+            f = Path(source_root) / rel
+            cache[rel] = f.read_text(errors="replace").splitlines() if f.is_file() else []
+        fn = enclosing_function(cache[rel], int(ln))
+        key = f"{rel}|{check}|{fn}|{norm_msg(msg)}"
+        findings.append({"file": rel, "line": int(ln), "col": int(col), "check": check, "msg": msg, "fn": fn,
+                         "key": key, "fp": hashlib.sha1(key.encode()).hexdigest()[:12]})
+    return findings, errors
+
+
+def merge(results):
+    """-> {key: [finding, ...]} over the TUs' ok results; a header finding seen from several TUs counts once
+    (the highest count in any one TU)."""
+    per = defaultdict(list)
+    seen = {}
+    for res in results.values():
+        if res["status"] != "ok":
+            continue
+        by = defaultdict(list)
+        for f in res["findings"]:
+            by[f["key"]].append(f)
+        for key, fs in by.items():
+            if len(fs) > len(seen.get(key, ())):
+                seen[key] = fs
+    for key, fs in seen.items():
+        per[key] = sorted(fs, key=lambda f: f["line"])
+    return per
+
+
+def load_suppressions(path=None):
+    path = path or SUPPRESSIONS
+    rows = []
+    if not path.is_file():
+        return rows
+    for no, line in enumerate(path.read_text().splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        pat, _, why = line.partition(" ")
+        if not why.strip():
+            raise Fail(f"{path.name}:{no}: entry '{pat}' has no reason")
+        rows.append((pat, why.strip()))
+    return rows
+
+
+def suppressed_by(f, rows):
+    return next((why for pat, why in rows if pat == f["fp"] or pat in f["key"]), None)
+
+
+# ---- the container, the trees
+
+def docker(*args, timeout=None, check=True):
+    cmd = local[DOCKER[0]][*DOCKER[1:], *args]
+    rc, out, err = cmd.run(retcode=None, timeout=timeout)
+    if check and rc != 0:
+        raise Fail(f"docker {' '.join(args[:2])} failed (rc {rc}): {(err or out).strip()[-400:]}")
+    return rc, out + err
+
+
+def ensure_image():
+    rc, _ = docker("image", "inspect", IMAGE, check=False)
+    if rc == 0:
+        return
+    rc, _ = docker("image", "inspect", BASE_IMAGE, check=False)
+    if rc != 0:
+        raise Fail(f"the builder image {BASE_IMAGE} does not exist: docker build -f docker/Dockerfile.builder -t {BASE_IMAGE} .")
+    say(f"tidy: building {IMAGE} (docker/Dockerfile.tidy: the builder image plus {TIDY_BIN})")
+    ctx = tidy_dir() / "image-context"
+    ctx.mkdir(parents=True, exist_ok=True)
+    docker("build", "-f", str(ROOT / "docker/Dockerfile.tidy"), "-t", IMAGE, str(ctx), timeout=1800)
+
+
+def cmake_args():
+    """The build's own configure argv (tools/build/cmake-common.sh) with the analysis changes: no PCH, no
+    ccache, warnings not errors, the compile database."""
+    env = {"TRINITY_BUILD_TYPE": "Release", "TRINITY_USE_CCACHE": "0", "TRINITY_PCH_FLAGS": "",
+           "TRINITY_EXTRA_CMAKE_ARGS": f"-DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 -DWITH_WARNINGS_AS_ERRORS=0 "
+                                       f"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_COMPILER={CC} -DCMAKE_CXX_COMPILER={CXX}"}
+    with local.env(**env):
+        out = local["bash"]["-c", f"source {shlex.quote(str(ROOT / 'tools/build/cmake-common.sh'))}; trinity_cmake_args"]()
+    return out.splitlines()
+
+
+class Tree:
+    """One revision checked out in a worktree of the TrinityCore repo, configured in a build directory of its
+    own, inside one long-lived container of the tidy image."""
+
+    def __init__(self, repo, slot):
+        self.repo, self.slot = Path(repo), slot
+        self.wt = tidy_dir() / "wt" / f"tidy-{slot}"
+        self.build = tidy_dir() / "build" / slot
+        self.name = f"tidy-{slot}-{os.getpid()}"
+        self.up = False
+
+    def checkout(self, sha):
+        self.wt.parent.mkdir(parents=True, exist_ok=True)
+        git(self.repo, "worktree", "prune")
+        if (self.wt / ".git").exists():
+            git(self.wt, "checkout", "-q", "--detach", "-f", sha)
+        else:
+            git(self.repo, "worktree", "add", "-q", "--detach", "-f", str(self.wt), sha)
+
+    def start(self):
+        self.build.mkdir(parents=True, exist_ok=True)
+        common = Path(git(self.repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+        uid = f"{os.getuid()}:{os.getgid()}"
+        docker("rm", "-f", self.name, check=False)
+        docker("run", "-d", "--name", self.name, "--entrypoint", "sleep", "-u", uid, "-e", "HOME=/tmp",
+               "-e", "GIT_OPTIONAL_LOCKS=0", "-v", f"{self.wt}:/src:ro", "-v", f"{common}:{common}:ro",
+               "-v", f"{self.build}:/build", "-v", f"{HERE}:/tidy:ro", IMAGE, "infinity")
+        self.up = True
+        self.exec("git", "config", "--global", "--add", "safe.directory", "*")
+
+    def stop(self):
+        if self.up:
+            docker("rm", "-f", self.name, check=False)
+            self.up = False
+
+    def exec(self, *argv, timeout=None, check=True):
+        return docker("exec", self.name, *argv, timeout=timeout, check=check)
+
+    def configure(self):
+        """cmake configure (the compile database) and the generated revision header; a changed configure
+        argv wipes the build directory first."""
+        args = cmake_args()
+        sha = hashlib.sha256("\n".join(args).encode()).hexdigest()
+        stamp = self.build / ".tidy-argv-sha"
+        if stamp.is_file() and stamp.read_text().strip() != sha:
+            self.exec("sh", "-c", "find /build -mindepth 1 -maxdepth 1 -exec rm -rf {} +")
+        self.exec("cmake", "-S", "/src", "-B", "/build", *args, timeout=900)
+        stamp.write_text(sha + "\n")
+        # The one generated header the sources need (src/genrev); a failure surfaces as per-TU errors.
+        self.exec("cmake", "--build", "/build", "--target", "revision_data.h", timeout=600, check=False)
+        db = self.build / "compile_commands.json"
+        if not db.is_file():
+            raise Fail(f"cmake produced no compile_commands.json in {self.build}")
+        return {Path(e["file"]).as_posix()[len("/src/"):] for e in json.loads(db.read_text())
+                if e["file"].startswith("/src/")}
+
+
+def config_hash():
+    return hashlib.sha256(CONFIG.read_bytes() + HEADER_FILTER.encode() + str(CACHE_VERSION).encode()).hexdigest()[:16]
+
+
+def cache_path(sha):
+    return tidy_dir() / "cache" / f"{sha}.json"
+
+
+def cache_load(sha):
+    p = cache_path(sha)
+    if p.is_file():
+        data = json.loads(p.read_text())
+        if data.get("cfg") == config_hash():
+            return data["tus"]
+    return {}
+
+
+def cache_save(sha, tus):
+    p = cache_path(sha)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"cfg": config_hash(), "tus": tus}))
+
+
+def analyze_tu(tree, tu):
+    t0 = time.time()
+    rc, out = tree.exec("timeout", "-k", "5", str(TU_TIMEOUT), TIDY_BIN, "-p", "/build", "--config-file=/tidy/clang-tidy.yaml",
+                        f"--header-filter={HEADER_FILTER}", "--quiet", "--extra-arg=-w", f"/src/{tu}",
+                        timeout=TU_TIMEOUT + 60, check=False)
+    secs = round(time.time() - t0, 1)
+    if rc == 124 or rc == 137:
+        return {"status": "timeout", "findings": [], "secs": secs}
+    findings, errors = parse_output(out, tree.wt)
+    if errors:
+        return {"status": "error", "findings": [], "errors": errors[:5], "secs": secs}
+    if rc != 0 and not findings:
+        return {"status": "error", "findings": [], "errors": [out.strip()[-300:]], "secs": secs}
+    return {"status": "ok", "findings": findings, "secs": secs}
+
+
+def analyze(repo, sha, slot, tus, jobs, label):
+    """-> {tu: result} for `tus` at `sha`; the cached ones are not run again."""
+    cached = cache_load(sha)
+    todo = [t for t in tus if t not in cached or cached[t]["status"] != "ok"]
+    say(f"tidy: {label} {sha[:12]}: {len(tus)} TU(s), {len(tus) - len(todo)} cached")
+    if todo:
+        tree = Tree(repo, slot)
+        try:
+            tree.checkout(sha)
+            tree.start()
+            have = tree.configure()
+            runnable = [t for t in todo if t in have]
+            for t in todo:
+                if t not in have:
+                    cached[t] = {"status": "absent", "findings": [], "secs": 0}
+            done = 0
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                for tu, res in zip(runnable, pool.map(lambda t: analyze_tu(tree, t), runnable)):
+                    cached[tu] = res
+                    done += 1
+                    if done % 50 == 0:
+                        say(f"tidy: {label}: {done}/{len(runnable)} TU(s)")
+        finally:
+            tree.stop()
+        cache_save(sha, cached)
+    return {t: cached[t] for t in tus}
+
+
+def default_jobs():
+    return int(os.environ.get("WOW_TIDY_JOBS") or min(12, max(4, (os.cpu_count() or 8) - 8)))
+
+
+class Lock:
+    def __enter__(self):
+        d = tidy_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        self.f = open(d / "lock", "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        self.f.close()
+
+
+# ---- commands
+
+@click.group()
+def cli():
+    """clang-tidy gate (see the module docstring)."""
+
+
+def repo_option(f):
+    return click.option("--repo", type=click.Path(file_okay=False, path_type=Path), default=ROOT / "trinitycore")(f)
+
+
+@cli.command("needs")
+@click.option("--base", required=True)
+@click.option("--tip", required=True)
+@repo_option
+def needs_cmd(base, tip, repo):
+    """Exit 0 when the diff base..tip changes C++ under src/ (the files printed), 1 when it does not."""
+    files = changed_files(repo, base, tip)
+    if files:
+        say(f"tidy: needs the gate: {len(files)} C++ file(s): {', '.join(files[:5])}{' ...' if len(files) > 5 else ''}")
+    else:
+        say(f"tidy: {base}..{tip} changes no C++ under src/")
+    sys.exit(0 if files else 1)
+
+
+def show(f, tag):
+    return f"tidy: {tag} {f['file']}:{f['line']}: {f['check']}: {f['msg']} (in {f['fn']}) [fp:{f['fp']}]"
+
+
+@cli.command("gate")
+@click.option("--base", required=True)
+@click.option("--tip", required=True)
+@repo_option
+@click.option("--jobs", type=click.IntRange(1, 64), default=default_jobs)
+@click.option("--max-tus", type=click.IntRange(1, 2000), default=MAX_TUS)
+def gate_cmd(base, tip, repo, jobs, max_tus):
+    """Fail on a finding the diff base..tip introduces."""
+    a, b = resolve(repo, base), resolve(repo, tip)
+    tus, notes = select_tus(repo, a, b, max_tus)
+    for n in notes:
+        say(f"tidy: {n}")
+    if not tus:
+        say(f"tidy: {base}..{tip} changes no translation unit; nothing to analyze")
+        sys.exit(0)
+    rows = load_suppressions()
+    t0 = time.time()
+    with Lock():
+        ensure_image()
+        res_a = analyze(repo, a, "a", tus, jobs, "base")
+        res_b = analyze(repo, b, "b", tus, jobs, "tip")
+    comparable = [t for t in tus if res_a[t]["status"] in ("ok", "absent") and res_b[t]["status"] == "ok"]
+    for t in tus:
+        for label, res in (("base", res_a[t]), ("tip", res_b[t])):
+            if res["status"] in ("timeout", "error"):
+                say(f"tidy: {res['status']} at {label}: {t} {(res.get('errors') or [''])[0][:200]}")
+    if tus and not comparable:
+        raise Fail("no translation unit could be analyzed at both revisions")
+    old = merge({t: res_a[t] for t in comparable if res_a[t]["status"] == "ok"})
+    new = merge({t: res_b[t] for t in comparable})
+    fresh, existing, accepted = [], [], []
+    for key, fs in new.items():
+        extra = len(fs) - len(old.get(key, ()))
+        for i, f in enumerate(fs):
+            if i >= len(fs) - max(extra, 0):
+                (accepted if suppressed_by(f, rows) else fresh).append(f)
+            else:
+                existing.append(f)
+    for f in fresh:
+        say(show(f, "NEW"))
+    for f in accepted:
+        say(show(f, f"suppressed ({suppressed_by(f, rows)})"))
+    for f in existing[:30]:
+        say(show(f, "existing"))
+    if len(existing) > 30:
+        say(f"tidy: ... {len(existing) - 30} more existing finding(s)")
+    say(f"tidy: {len(comparable)} of {len(tus)} TU(s) compared in {time.time() - t0:.0f} s: "
+        f"{len(fresh)} new, {len(existing)} existing, {len(accepted)} suppressed")
+    if fresh:
+        say("clang-tidy: new finding(s)")
+    sys.exit(1 if fresh else 0)
+
+
+@cli.command("baseline")
+@click.option("--rev", default="bots")
+@repo_option
+@click.option("--only", multiple=True, help="only the TUs whose path contains this (repeatable)")
+@click.option("--jobs", type=click.IntRange(1, 64), default=default_jobs)
+def baseline_cmd(rev, repo, only, jobs):
+    """Analyze every translation unit under src/ at REV and write the report."""
+    sha = resolve(repo, rev)
+    names = git(repo, "ls-tree", "-r", "--name-only", sha, "--", "src").splitlines()
+    tus = [n for n in names if n.endswith(".cpp") and (not only or any(o in n for o in only))]
+    t0 = time.time()
+    with Lock():
+        ensure_image()
+        res = analyze(repo, sha, "a", tus, jobs, "baseline")
+    rows = load_suppressions()
+    allf = [f for t in tus for f in res[t]["findings"] if not suppressed_by(f, rows)]
+    uniq = {f["key"] + f"|{f['line']}": f for f in allf}
+    by_check, by_dir = Counter(f["check"] for f in uniq.values()), Counter(str(Path(f["file"]).parent) for f in uniq.values())
+    bad = Counter(r["status"] for r in res.values())
+    out = tidy_dir()
+    (out / f"baseline-{sha[:12]}.json").write_text(json.dumps({"rev": sha, "tus": res}, indent=1))
+    lines = [f"clang-tidy baseline of {sha[:12]}: {len(tus)} TU(s), {len(uniq)} finding(s), {time.time() - t0:.0f} s",
+             f"TU status: {dict(bad)}", "", "by check:"]
+    lines += [f"  {n:6d}  {c}" for c, n in by_check.most_common()]
+    lines += ["", "by directory:"] + [f"  {n:6d}  {d}" for d, n in by_dir.most_common(40)]
+    slow = sorted(((r["secs"], t) for t, r in res.items()), reverse=True)[:10]
+    lines += ["", "slowest TUs:"] + [f"  {s:7.1f} s  {t}" for s, t in slow]
+    (out / f"baseline-{sha[:12]}.txt").write_text("\n".join(lines) + "\n")
+    say("\n".join(lines))
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    try:
+        cli()
+    except Fail as e:
+        sys.stderr.write(f"tidy: {e}\n")
+        sys.exit(2)
