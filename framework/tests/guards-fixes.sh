@@ -625,6 +625,9 @@ IT="$IR/trinitycore"; mkdir -p "$IT/contrib/bots/rotation-dsl" "$IT/contrib/bots
 cat > "$IT/contrib/bots/rotation-dsl/compile_dsl.py" <<'PY'
 import os, sys
 src = open("contrib/bots/rotations/native/70_x.dsl").read().strip()
+if src == "broken":
+    print("contrib/bots/rotations/native/70_x.dsl:1: unknown action 'nuke'")
+    print("1 refusal(s) - nothing written, 0 row(s) would have been emitted"); sys.exit(1)
 mig = open("sql/updates/characters/master/2026_01_01_00_characters_bot_rotation_x.sql").read().strip()
 if src == mig:
     print("rotation migrations: all 1 row(s) carry the source"); sys.exit(0)
@@ -649,6 +652,10 @@ ijok "promotion: stale is a blocker carrying the stale line" "p.blockers.some(b=
 run ii --check
 has "integration: stale is only a warning" "$OUT" "warning  : rotation migrations are stale against bots"
 hasnt "integration: stale does not block" "$OUT" "BLOCKED"
+echo "--- I2b. a .dsl the grammar refuses -> blocker carrying the refusal ---"
+echo broken > "$IT/contrib/bots/rotations/native/70_x.dsl"; icommit "broken dsl"
+run ip --check --json
+ijok "promotion: a refusal is a blocker naming the file" "p.blockers.some(b=>b.includes('rotation migrations are stale against bots') && b.includes('native/70_x.dsl:1: unknown action'))"
 echo "--- I3. a branch without the compiler -> skipped warning, no blocker ---"
 git -C "$IT" rm -rq contrib/bots/rotation-dsl; icommit "no compiler"
 run ip --check --json

@@ -404,8 +404,10 @@ export function rotationMigrationCheck(runner) {
     const all = `${r.out}\n${r.err}`.split("\n").filter(Boolean);
     const last = all[all.length - 1] || `exit ${r.code}`;
     if (r.code === 0) return { status: "ok", detail: last, stale: [] };
+    // Exit 1 is a stale row or a refusal (a rule the grammar rejects, a migration the reader cannot read):
+    // either way the batch would ship rows that do not carry the source.
     const stale = all.filter((l) => l.startsWith("stale:"));
-    if (r.code === 1 && stale.length) return { status: "stale", detail: last, stale };
+    if (r.code === 1) return { status: "stale", detail: last, stale: stale.length ? stale : all.slice(0, -1).slice(0, 20) };
     return { status: "skipped", detail: `compile_dsl.py --verify-migrations failed (exit ${r.code}): ${last}` };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
