@@ -11,6 +11,8 @@
   wcl-ref show ENCOUNTER [--difficulty D]             print the stored text
   wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--json]
                                                       the events of abilities in the stored kill (or the first N ranked kills): a timeline per kill, a summary per ability
+  wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--json]
+                                                      casts per minute per player (Casts table) over the first N ranked kills, per spec
   wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--json]
                                                       stats, talents and item level per spec over the first N ranked kills
 
@@ -703,6 +705,70 @@ def print_events(doc, limit):
                   f'amount per target {fmt(med([s["amount_per_target"]["median"] for s in sms if s["amount_per_target"]["median"] is not None]), 0)}')
 
 
+# ---------------------------------------------------------------- casts: casts per minute over ranked kills
+
+def q_cast_tables(code, fid, abilities):
+    """One Casts table per ability (the table's abilityID filter), in one request: each lists the players that cast it with
+    their cast count."""
+    body = " ".join('a%d: table(dataType: Casts, fightIDs: [%d], abilityID: %d)' % (a, fid, a) for a in abilities)
+    return '{ reportData { report(code: "%s") { %s } } }' % (code, body)
+
+
+def q_ability_names(code):
+    return '{ reportData { report(code: "%s") { masterData { abilities { gameID name } } } } }' % code
+
+
+def cast_rows(report, abilities, duration_s):
+    """[{ability, spec, actor, casts, per_min}] from the Casts tables of one kill: a player entry per caster (pets and other
+    units are skipped); the cast count is the table's `total`."""
+    rows = []
+    for a in abilities:
+        for e in ((report.get("a%d" % a) or {}).get("data") or {}).get("entries") or []:
+            icon = e.get("icon") or ""
+            if e.get("type") in (None, "Pet", "NPC", "Boss") or "-" not in icon or not e.get("total"):
+                continue
+            rows.append(dict(ability=a, spec=icon, actor=e["id"], casts=e["total"], per_min=e["total"] * 60 / duration_s))
+    return rows
+
+
+def cast_summary(kills, abilities):
+    """{ability: {spec: {players, kills, median, min, max}}}: casts per minute per spec over every player that cast the
+    ability in the kills."""
+    out = {}
+    for a in abilities:
+        by_spec = {}
+        for k in kills:
+            for r in k["players"]:
+                if r["ability"] == a:
+                    by_spec.setdefault(r["spec"], []).append((k["report"], k["fight"], r["per_min"]))
+        out[a] = {spec: dict(players=len(v), kills=len({(c, f) for c, f, _ in v}), median=med([x for _, _, x in v]),
+                             min=min(x for _, _, x in v), max=max(x for _, _, x in v))
+                  for spec, v in sorted(by_spec.items(), key=lambda kv: (ROLES.index(wcllib.spec_role(kv[0])), kv[0]))}
+    return out
+
+
+def print_casts(doc):
+    names = doc["ability_names"]
+    print(f'encounter {doc["encounter"]}, {doc["difficulty"]}: {len(doc["kills"])} ranked kills; casts are the Casts table count '
+          f'of each player, per minute over the kill length')
+    for k in doc["kills"]:
+        print(f'\n== {k["report"]}#{k["fight"]}: {k["duration_s"]:.1f} s')
+        if not k["players"]:
+            print("  no player cast these abilities")
+        for r in sorted(k["players"], key=lambda r: (r["ability"], r["spec"], r["actor"])):
+            print(f'  {r["ability"]:>7} {names.get(r["ability"], ""):<22} {r["spec"] + "#" + str(r["actor"]):<28} {r["casts"]:>4} casts  '
+                  f'{r["per_min"]:6.2f}/min')
+    print("\n== per spec over the kills (players that cast the ability; casts per minute)")
+    print(f'  {"ability":<30} {"spec":<24} {"players":>7} {"kills":>5} {"median":>7} {"min":>7} {"max":>7}')
+    for a, specs in doc["summary"].items():
+        label = f'{a} {names.get(a, "")}'
+        if not specs:
+            print(f'  {label:<30} no player cast it in these kills')
+        for spec, s in specs.items():
+            print(f'  {label:<30} {spec:<24} {s["players"]:>7} {s["kills"]:>5} {s["median"]:>7.2f} '
+                  f'{s["min"]:>7.2f} {s["max"]:>7.2f}')
+
+
 # ---------------------------------------------------------------- players: a census over ranked kills
 
 CENSUS_STATS = ("Crit", "Haste", "Mastery", "Versatility", "Stamina")
@@ -1026,6 +1092,45 @@ def events(encounter, difficulty, abilities, kills, types, limit, offline, as_js
         print(json.dumps(doc, indent=1, ensure_ascii=False))
     else:
         print_events(doc, limit)
+
+
+@cli.command()
+@click.argument("encounter", type=int)
+@difficulty_option()
+@click.option("--ability", "abilities", required=True, metavar="ID[,ID]", help="Warcraft Logs ability (spell) ids")
+@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills")
+@click.option("--offline", is_flag=True, help="read only the cache")
+@click.option("--json", "as_json", is_flag=True, help="the per-kill rows and the per-spec summary as one JSON document")
+@common_options
+def casts(encounter, difficulty, abilities, kills, offline, as_json, cache, reserve, wait):
+    """Casts per minute of abilities, per player over the first N ranked kills of ENCOUNTER.
+
+    \b
+    Per kill and ability: each player that cast it, as spec#actor id (never a character name), with the cast count of the
+    Warcraft Logs Casts table (not counted from events), the kill length and casts per minute. Then per ability and spec
+    over the kills: the players, the kills they are in, and the median, min and max casts per minute. A player that never
+    cast the ability is not listed and not counted."""
+    ids = ability_ids(abilities)
+    w = make_client(cache, reserve, wait, offline)
+    if difficulty is None:
+        _, difficulty, _ = stored_reference(encounter, None)
+    found = ranked_kills(w, encounter, difficulty, kills)
+    doc = dict(encounter=encounter, difficulty=difficulty, abilities=ids, kills=[], ability_names={})
+    for code, fid, _ in found:
+        fight = fight_of(w, code, fid)
+        dur = (fight["endTime"] - fight["startTime"]) / 1000
+        rep = report_of(w, q_cast_tables(code, fid, ids))
+        names = {a["gameID"]: a["name"] for a in report_of(w, q_ability_names(code))["masterData"]["abilities"]}
+        for a in ids:
+            if names.get(a):
+                doc["ability_names"].setdefault(a, names[a])
+        doc["kills"].append(dict(report=code, fight=fid, duration_s=dur, players=cast_rows(rep, ids, dur)))
+    doc["summary"] = cast_summary(doc["kills"], ids)
+    print(w.points_line(), file=sys.stderr)
+    if as_json:
+        print(json.dumps(doc, indent=1, ensure_ascii=False))
+    else:
+        print_casts(doc)
 
 
 @cli.command()

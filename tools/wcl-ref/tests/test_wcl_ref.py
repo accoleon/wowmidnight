@@ -508,3 +508,48 @@ def test_write_keeps_the_hand_set_fields(ref, tmp_path):
     ref.write(stem, "text2\n", {"report": "B"})
     again = json.loads(stem.with_suffix(".json").read_text())
     assert (again["report"], again["stage_starts"], again["avoidable"]) == ("B", [0, 55.5], [1])
+
+
+# ---------------------------------------------------------------- casts
+
+def cast_entry(pid, icon, total, typ="Druid"):
+    return dict(id=pid, name="Retail Name", type=typ, icon=icon, total=total)
+
+
+def test_casts_per_minute_per_player_and_spec(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    (tmp_path / "ref").mkdir()
+    (tmp_path / "ref" / "3470-raid-finder-x.json").write_text(json.dumps(dict(report="R", fight=7)))
+    cache = tmp_path / "cache"
+    rank = lambda code, fid: dict(name="N", size=25, report=dict(code=code, fightID=fid))
+    put(cache, ref.q_rankings(3470, 1), {"worldData": {"encounter": {"characterRankings": {
+        "rankings": [rank("K1", 1), rank("K2", 2), rank("K1", 1)]}}}})
+    for code, fid, length in (("K1", 1, 120000), ("K2", 2, 60000)):
+        put(cache, ref.q_fights(code), {"reportData": {"report": {"fights": [
+            dict(id=fid, encounterID=3470, difficulty=1, kill=True, startTime=1000, endTime=1000 + length)]}}})
+        put(cache, ref.q_ability_names(code), {"reportData": {"report": {"masterData": {"abilities": [
+            dict(gameID=8936, name="Regrowth"), dict(gameID=774, name="Rejuvenation")]}}}})
+    table = lambda *entries: {"data": {"entries": list(entries)}}
+    put(cache, ref.q_cast_tables("K1", 1, [8936, 774]), {"reportData": {"report": {
+        "a8936": table(cast_entry(5, "Druid-Restoration", 12), cast_entry(6, "Druid-Restoration", 6),
+                       cast_entry(9, "Druid-Feral", 0), cast_entry(70, None, 4, "Pet"), cast_entry(71, "Druid-Restoration", 9, "Pet")),
+        "a774": table(cast_entry(5, "Druid-Restoration", 30))}}})
+    put(cache, ref.q_cast_tables("K2", 2, [8936, 774]), {"reportData": {"report": {
+        "a8936": table(cast_entry(5, "Druid-Restoration", 3)), "a774": table()}}})
+    r = run_cli(ref, "casts", "3470", "--ability", "8936,774", "--kills", "2", "--offline", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    doc = json.loads(r.stdout)
+    assert doc["ability_names"] == {"8936": "Regrowth", "774": "Rejuvenation"} and doc["difficulty"] == "raid-finder"
+    k1, k2 = doc["kills"]
+    assert (k1["report"], k1["duration_s"], k2["duration_s"]) == ("K1", 120.0, 60.0)
+    got = {(r["ability"], r["actor"]): (r["spec"], r["casts"], r["per_min"]) for r in k1["players"]}
+    # the table's totals; a pet and a player without a cast are skipped; never a character name
+    assert got == {(8936, 5): ("Druid-Restoration", 12, 6.0), (8936, 6): ("Druid-Restoration", 6, 3.0),
+                   (774, 5): ("Druid-Restoration", 30, 15.0)}
+    assert "Retail Name" not in r.stdout
+    s = doc["summary"]["8936"]["Druid-Restoration"]
+    assert (s["players"], s["kills"], s["median"], s["min"], s["max"]) == (3, 2, 3.0, 3.0, 6.0)
+    assert doc["summary"]["774"]["Druid-Restoration"]["players"] == 1
+    text = run_cli(ref, "casts", "3470", "--ability", "8936,774", "--kills", "2", "--offline", "--cache", str(cache)).stdout
+    assert "Druid-Restoration#5" in text and "12 casts" in text and "6.00/min" in text and "8936 Regrowth" in text
+    assert "Retail Name" not in text
