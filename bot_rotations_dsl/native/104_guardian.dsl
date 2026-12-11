@@ -31,8 +31,9 @@ when in_combat and knows(61336) and self_hp_pct <= 35 and not has_aura(22812) an
 when in_combat and knows(22812) and (attackers >= 2 or self_hp_pct <= 70) and ready(22812) -> cast 22812 self
 when in_combat and knows(22842) and self_hp_pct <= 60 and power(1) >= 100 and not has_aura(22842) and ready(22842) -> cast 22842
 
-# 5. Active mitigation: Ironfur 192081 (40 Rage) kept rolling while hit, and on the Rage cap.
-when in_combat and knows(192081) and attackers >= 1 and power(1) >= 400 and (self_aura_remaining(192081) <= 1500 or power_pct(1) >= 80) and ready(192081) -> cast 192081
+# 5. Active mitigation: Ironfur 192081 (40 Rage) is the Rage spender while hit: its applications stack, so every
+#    40 Rage goes into another one.
+when in_combat and knows(192081) and (attackers >= 1 or enemies_within(8) >= 1) and power(1) >= 400 and ready(192081) -> cast 192081
 
 # 6. Short cooldowns: Berserk 50334 / Incarnation 102558, Lunar Beam 204066.
 when in_combat and knows(50334) and enemies_within(8) >= 1 and ready(50334) -> cast 50334
@@ -58,8 +59,8 @@ when victim and knows(8921) and has_aura(213708) and ready(8921) -> cast 8921 vi
 when in_combat and knows(77758) and enemies_within(8) >= 1 and ready(77758) -> cast 77758
 when victim and knows(33917) and ready(33917) -> cast 33917 victim
 
-# 12. Spender: Maul 6807 - above 60 Rage, or above 40 before Ironfur is bought (Ironfur comes first).
-when victim and knows(6807) and (power(1) >= 600 or (power(1) >= 400 and not knows(192081))) and ready(6807) -> cast 6807 victim
+# 12. Spender: Maul 6807 - only on the Rage cap (Ironfur takes the Rage in melee), or above 40 before Ironfur is bought.
+when victim and knows(6807) and (power_pct(1) >= 90 or (power(1) >= 400 and not knows(192081))) and ready(6807) -> cast 6807 victim
 
 # 14. Filler: Swipe.
 when in_combat and knows(213764) and enemies_within(8) >= 1 and ready(213764) -> cast 213764

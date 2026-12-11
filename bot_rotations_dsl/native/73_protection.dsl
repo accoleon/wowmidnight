@@ -35,9 +35,9 @@ when in_combat and knows(871) and victim and attackers >= 1 and victim_max_hp >=
 when victim and knows(202168) and self_hp_pct <= 60 and power(1) >= 100 and ready(202168) -> cast 202168 victim
 when victim and knows(34428) and has_aura(32216) and self_hp_pct <= 80 and ready(34428) -> cast 34428 victim
 
-# 5. Active mitigation: Shield Block 2565 (30 Rage, buff 132404, 2 charges), Ignore Pain 190456 (35 Rage)
-#    as the overflow spender.
-when in_combat and knows(2565) and attackers >= 1 and power(1) >= 300 and (self_aura_remaining(132404) <= 1500 or charges(2565) >= 2) and ready(2565) -> cast 2565
+# 5. Active mitigation: Shield Block 2565 (30 Rage, buff 132404, 2 charges) against a melee attacker in reach, one
+#    buff at a time (Shield Charge grants it too); Ignore Pain 190456 (35 Rage) as the overflow spender.
+when in_combat and knows(2565) and melee_attackers_within(8) >= 1 and power(1) >= 300 and not has_aura(132404) and ready(2565) -> cast 2565
 when in_combat and knows(190456) and attackers >= 1 and (power_pct(1) >= 80 or (power(1) >= 350 and self_hp_pct <= 70 and self_aura_remaining(190456) <= 1500)) and ready(190456) -> cast 190456
 
 # 6. Short cooldowns: Demoralizing Shout 1160, Avatar 107574.
