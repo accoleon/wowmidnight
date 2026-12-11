@@ -73,18 +73,22 @@ when knows(325197) and knows(388023) and ready(325197) and in_combat and victim 
 # trash pull; docs/evidence/i1189/conduit-threshold.txt).
 when knows(443028) and ready(443028) and in_combat and count(party_members, hp_pct <= 90) >= 3 -> cast 443028
 
-# Emergency: Vivify on a member projected below 50 percent (any mana).
-when knows(116670) and ready(116670) and target_projected_hp_pct <= 49 -> cast 116670 party_member
+# Emergency: Vivify on a member projected below 50 percent (any mana); in a raid (more than five members) below 36 percent.
+when knows(116670) and ready(116670) and target_projected_hp_pct <= 49 and (group_members <= 5 or target_projected_hp_pct <= 35) -> cast 116670 party_member
 # Thunder Focus Tea when a member is below 80 percent; the next row spends it on the instant Enveloping Mist.
 when knows(116680) and ready(116680) and in_combat and not has_aura(116680) and any(party_members, hp_pct <= 80) -> cast 116680 self
 # Item 1188: with Emperor's Elixir 1268807 the empowered Rising Sun Kick releases a Jadefire Stomp that heals through Ancient Teachings
 # (and Morning Breeze 1277302 resets its cooldown on the Thunder Focus Tea cast): Thunder Focus Tea goes on Rising Sun Kick while nobody is
 # at or below 50 percent, else on the instant Enveloping Mist below.
-when knows(1268807) and knows(107428) and ready(107428) and has_aura(116680) and victim and in_combat and not any(party_members, hp_pct <= 50) -> cast 107428 victim
-when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 85 -> cast 124682 party_member
+# In a raid (more than five members) Thunder Focus Tea goes on Renewing Mist (the row below; retail's Secret Infusion
+# 388497 comes from it), with the instant Enveloping Mist only on a member projected at 35 percent.
+when knows(1268807) and knows(107428) and ready(107428) and has_aura(116680) and victim and in_combat and group_members <= 5 and not any(party_members, hp_pct <= 50) -> cast 107428 victim
+when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 85 and (group_members <= 5 or target_projected_hp_pct <= 35) -> cast 124682 party_member
 # Item 1189: Strength of the Black Ox 443112 (after Xuen's assist) and Spiritfont 1260565 halve the next Enveloping Mist's cast time, and
 # only Enveloping Mist spends them (443112: Niuzao's absorbs on 5 allies): on an injured member, ahead of the plain Enveloping Mist rows.
-when knows(124682) and ready(124682) and (has_aura(443112) or has_aura(1260565)) and target_projected_hp_pct < 90 -> cast 124682 party_member
+# In a raid (more than five members) Strength of the Black Ox only: retail raid Mistweaver casts Enveloping Mist about
+# once per Strength of the Black Ox.
+when knows(124682) and ready(124682) and (has_aura(443112) or (has_aura(1260565) and group_members <= 5)) and target_projected_hp_pct < 90 -> cast 124682 party_member
 # Thunder Focus Tea up and nobody hurt: spend it on Renewing Mist (duration +10 s) on the tank.
 when knows(115151) and ready(115151) and has_aura(116680) and group_tank -> cast 115151 group_tank
 # Item 1033: pre-Renewing Mist on the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs.
@@ -92,12 +96,16 @@ when knows(115151) and ready(115151) -> cast 115151 first(party_members, incomin
 # Renewing Mist on the tank in combat, refreshed in its last 2 s.
 when knows(115151) and ready(115151) and in_combat and group_tank and target_aura_remaining(119611) <= 2000 -> cast 115151 group_tank
 # Enveloping Mist: the tank below 70 percent, anyone below 60 percent, without it, while mana is at 30 percent or more.
-when knows(124682) and ready(124682) and self_mana_pct >= 30 and group_tank and target_projected_hp_pct < 70 and not target_aura(124682) -> cast 124682 group_tank
-when knows(124682) and ready(124682) and self_mana_pct >= 30 and target_projected_hp_pct < 60 and not target_aura(124682) -> cast 124682 party_member
+# Not in a raid (more than five members): there retail Mistweaver casts it on Thunder Focus Tea, Strength of the Black Ox
+# or Spiritfont only (the rows above) and heals through Renewing Mist and fistweaving.
+when knows(124682) and ready(124682) and self_mana_pct >= 30 and group_members <= 5 and group_tank and target_projected_hp_pct < 70 and not target_aura(124682) -> cast 124682 group_tank
+when knows(124682) and ready(124682) and self_mana_pct >= 30 and group_members <= 5 and target_projected_hp_pct < 60 and not target_aura(124682) -> cast 124682 party_member
 # Sheilun's Gift / Vivify on the hurt member: below 85 percent while mana is at 30 percent or more, below 70 percent under it.
+# The Vivify filler is not cast in a raid (more than five members), where a member is always below 85 percent: Invigorating
+# Mists heals every Renewing Mist target, and retail raid Mistweaver casts Vivify a few times a fight.
 when knows(399491) and ready(399491) and target_projected_hp_pct < 80 -> cast 399491 party_member
-when knows(116670) and ready(116670) and self_mana_pct >= 30 and target_projected_hp_pct < 85 -> cast 116670 party_member
-when knows(116670) and ready(116670) and target_projected_hp_pct < 70 -> cast 116670 party_member
+when knows(116670) and ready(116670) and self_mana_pct >= 30 and group_members <= 5 and target_projected_hp_pct < 85 -> cast 116670 party_member
+when knows(116670) and ready(116670) and group_members <= 5 and target_projected_hp_pct < 70 -> cast 116670 party_member
 # Renewing Mist spread in combat to a hurt member without it (Vivify's Invigorating Mists heals every Renewing Mist
 # target; on a full-health member it is overheal).
 when knows(115151) and ready(115151) and in_combat and self_mana_pct >= 30 -> cast 115151 first(party_members, hp_pct <= 90 and not has_aura(119611))
