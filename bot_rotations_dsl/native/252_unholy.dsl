@@ -27,6 +27,7 @@ out_of_melee_rotation 0
 # 8), Dark Transformation 1233448 (the ghoul), Death and Decay 188290 (self, standing in it).
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_death_knight.dsl
 
 # Item 1033: Anti-Magic Zone when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.

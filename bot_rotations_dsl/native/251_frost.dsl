@@ -18,6 +18,7 @@ out_of_melee_rotation 0
 # Frost Fever 55095, Razorice 51714.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_death_knight.dsl
 
 # Item 1033: Anti-Magic Zone when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.

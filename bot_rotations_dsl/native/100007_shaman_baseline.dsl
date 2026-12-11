@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_shaman.dsl
 
 # 8004 Healing Surge: the self-heal at low health, standing still (it has a cast time); ahead of the damage rules.

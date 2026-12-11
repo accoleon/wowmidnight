@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_warrior.dsl
 
 # Item 1033: Rallying Cry when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.

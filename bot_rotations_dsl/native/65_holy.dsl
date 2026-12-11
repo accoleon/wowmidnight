@@ -9,6 +9,7 @@ posture melee
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_paladin.dsl
 
 # 1. Devotion Aura 465 stays up in and out of combat: the paladin aura is a permanent self-buff that a

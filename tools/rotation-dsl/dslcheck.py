@@ -47,6 +47,10 @@ that passed this parser would cost a spec its whole rotation at the next boot.
                                                         # bag item of the category on the bot
                                                         # itself; falls through when none is
                                                         # usable (empty bags, cooldown)
+             | 'use_trinket'                            # use the first ready on-use effect of
+                                                        # the bot's equipped trinkets (an enemy
+                                                        # target: the victim); falls through when
+                                                        # none is ready
              | 'cancel_cast'                            # interrupt the bot's in-flight cast;
                                                         # an engine verb (no id, no target)
     target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
@@ -105,7 +109,7 @@ TARGETS = frozenset((
 # gate is added once and both positions accept it. One rule, no per-token list.
 POINTER_GATES = frozenset(name for name, (kind, _arity) in GATES.items() if kind == "ptr")
 ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "cancel_cast",
-                     "cancel_channel", "use_item"))
+                     "cancel_channel", "use_item", "use_trinket"))
 # The consumable categories `use_item` takes; the engine picks the strongest usable item of the
 # category in the bot's bags.
 ITEM_CATEGORIES = frozenset(("drink", "food", "heal_potion", "mana_potion", "healthstone"))
@@ -513,10 +517,11 @@ class _Parser:
             raise SyntaxError(f"{verb!r} is a target-block verb, not a rotation action")
         if verb not in ACTIONS:
             raise SyntaxError(f"unknown action {verb!r} (expected one of {sorted(ACTIONS)})")
-        if verb in ("noop", "cancel_cast", "cancel_channel"):
+        if verb in ("noop", "cancel_cast", "cancel_channel", "use_trinket"):
             # No-argument verbs: `noop` fires nothing (an explicit idle rule), `cancel_cast`
             # interrupts the bot's in-flight cast and `cancel_channel` (item 669) ends its current
-            # channel and stands it up from a food or drink aura - none takes an id or a target.
+            # channel and stands it up from a food or drink aura, `use_trinket` uses the first ready
+            # on-use effect of the bot's equipped trinkets - none takes an id or a target.
             return
         if verb == "use_item":
             # Item 666: one category name, no target - the item is always used on the bot itself.

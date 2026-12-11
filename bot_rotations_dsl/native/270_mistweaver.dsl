@@ -22,6 +22,7 @@ posture_from 388023
 # Life Cocoon is kept for the tank (projected at or below 35%); anyone else gets it only at or below 20%.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_monk.dsl
 
 # A Mana Tea channel (aura 115294 on the monk) is cut when its next tick would overflow the mana pool, or when a member

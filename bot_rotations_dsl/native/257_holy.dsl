@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/trinkets.dsl
 include _shared/leaving_priest.dsl
 
 # Midnight 12.1.5 Holy (Method, Maxroll): Prayer of Mending on cooldown, Holy Word: Serenity for
