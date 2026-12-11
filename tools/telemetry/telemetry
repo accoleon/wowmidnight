@@ -1679,6 +1679,17 @@ def read_stage_labels(path):
     return ref_name, labels
 
 
+def stage_label(labels, name):
+    """The reference label of a bot name: the stage file's own name, else the one base name a `--suffix X` staging made it from
+    (X appended, the base cut so both stay within 12 characters); None when no base or more than one fits."""
+    key = name.lower()
+    if key in labels:
+        return labels[key]
+    hits = {labels[b] for b in labels for k in range(1, 12)
+            if key.startswith(b[:12 - k]) and len(key) - len(b[:12 - k]) == k and key[len(b[:12 - k]):].isalpha()}
+    return hits.pop() if len(hits) == 1 else None
+
+
 def find_stage_labels(db, ref_path, explicit):
     """{bot name lower: label} from the --stage files, else from the stage files of the target's slice (its stage folder,
     the files whose `# reference:` header names this reference .json)."""
@@ -1877,7 +1888,7 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
             taken_by[r["guid"]] = taken_by.get(r["guid"], 0) + damage_value(r)
     pairs, unpaired, gaps = [], [], []
     for p in players:
-        label = labels.get(p["name"].lower())
+        label = stage_label(labels, p["name"])
         rp = theirs.get(label) if label else None
         if rp is None:
             unpaired.append(dict(bot=p["name"], spec=spec_of[p["guid"]], label=label))

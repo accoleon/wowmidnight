@@ -1436,3 +1436,25 @@ def test_archived_encounter_counts_real_casts(tel):
     assert "Lunar Beam 9 (1.33/min)" in row and "Lunar Beam 5 (1.56/min)" in row
     assert "Bestial Wrath 81 (1.99/min)" in out and "Bestial Wrath 37 (1.93/min)" in out
     assert "Soul Immolation 14 " in out and "Soul Immolation 5 " in out
+
+
+def test_stage_label_follows_a_suffixed_bot_name(tel):
+    labels = {"botty": "A 1", "vorgufen": "B 1", "horechaexa": "C 1", "abc": "D 1", "abd": "E 1"}
+    assert tel.stage_label(labels, "Botty") == "A 1"                       # the stage file's own name wins
+    assert tel.stage_label(labels, "Vorgufena") == "B 1"                   # base + suffix
+    assert tel.stage_label(labels, "Horechaexab") == "C 1"                 # 10 + 1 characters
+    assert tel.stage_label(labels, "Vorgufenaxy") == "B 1"                 # a two-letter suffix cut the base to 10
+    assert tel.stage_label(labels, "Abcz") == "D 1"
+    assert tel.stage_label(labels, "Unknown") is None
+
+
+def test_suffixed_bots_pair_and_rank_review_gaps(ref_db, ref_env, tmp_path):
+    env, ref, stage = review_pair_ref(tmp_path, ref_env)
+    db = pair_db(ref_db, tmp_path)
+    con = sqlite3.connect(db)
+    con.execute("UPDATE encounter_player SET name = name || 'a' WHERE is_bot = 1")
+    con.commit()
+    con.close()
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
+    assert [p["bot"] for p in pp["pairs"]["pairs"]] == ["Bottya"] and pp["pairs"]["unpaired"] == []
+    assert pp["pairs"]["gaps"] and any(g["kind"] == "review" for g in pp["pairs"]["gaps"]) and pp["review"]
