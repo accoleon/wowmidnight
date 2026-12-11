@@ -17,7 +17,7 @@ if not (rdir / "compile_dsl.py").is_file():
     sys.exit(0)
 rc = 0
 for script, flag in (("dslcheck.py", "--check-engine"), ("compile_dsl.py", "--verify-migrations")):
-    run = subprocess.run([sys.executable, str(rdir / script), flag], cwd=tree, capture_output=True, text=True)
+    run = subprocess.run([sys.executable, "-B", str(rdir / script), flag], cwd=tree, capture_output=True, text=True)
     sys.stdout.write(run.stdout)
     sys.stderr.write(run.stderr)
     print(f"{'ok   ' if run.returncode == 0 else 'FAIL '} {script} {flag}")
