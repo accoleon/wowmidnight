@@ -58,8 +58,10 @@ when knows(8936) and ready(8936) and target_projected_hp_pct <= 49 -> cast 8936 
 when knows(18562) and ready(18562) and target_hp_pct <= 75 -> cast 18562 party_member
 # Rejuvenation spread to hurt members, only while mana holds above 40 percent.
 when knows(774) and ready(774) and in_combat and self_mana_pct >= 40 -> cast 774 first(party_members, hp_pct <= 85 and not has_aura(774))
-# Item 1130: Regrowth is the filler on a member projected at or below 85 percent.
-when knows(8936) and ready(8936) and target_hp_pct <= 85 -> cast 8936 party_member
+# Item 1130: Regrowth is the filler on a member projected at or below 85 percent. In a raid (more than five members) a
+# member is always that low, so there it is cast on Clearcasting 16870 only: retail raid Restoration spends Regrowth on
+# Clearcasting and on the low member, Rejuvenation and Wild Growth do the rest.
+when knows(8936) and ready(8936) and target_hp_pct <= 85 and (group_members <= 5 or has_aura(16870)) -> cast 8936 party_member
 # step 6: 1126 Mark of the Wild
 when knows(1126) and self_level >= 9 and ready(1126) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1126)) and not weapon_imbued(1126) and not poison_class_up(1126) and not heal_not_needed(1126) and not dot_still_running(1126) -> cast 1126
 # step 7: 1079 Rip
