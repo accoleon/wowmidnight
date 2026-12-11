@@ -880,14 +880,145 @@ def block_lines(spec_name, loadout, marks=None):
 
 
 # ---------------------------------------------------------------------------
+# Omnium Folio runes
+# ---------------------------------------------------------------------------
+
+# Rune passives per Folio tier (the spell ids a stage file's `runes` line uses), in tier order.
+RUNE_TIERS = (
+    ("core", {"Unleashed Fire": 1279599, "Void-Touched Orbs": 1279596}),
+    ("tier 2", {"Self-Mending": 1279603, "Void-Tainted Shell": 1279604, "Lynxlike Reflexes": 1279605}),
+    ("tier 3", {"Lingering": 1287555}),
+    ("stat", {"Critical Power": 1279609, "Burning Haste": 1279610, "Masterful Cunning": 1279612,
+              "Versatile Warrior": 1279613}),
+    ("capstone", {"Overload": 1279614, "Residual Energy": 1279615, "Echoes": 1279616}),
+)
+RUNE_FIRE = {"damage": 1286970, "heal": 1263002}      # Unleashed Fire: hit and heal half
+RUNE_ORBS = {"damage": 1286716, "heal": 1286721}      # Void-Touched Orbs: hit and heal half
+RUNE_ORBS_AURA = 1287425                              # the orb stack aura, on the carrier
+RUNE_MENDING = 1287908                                # Self-Mending heal
+RUNE_SHELL = 1287955                                  # Void-Tainted Shell (damage and buff)
+RUNE_LINGER = {"damage": 1287663, "heal": 1287665}    # Lingering ticks and heal
+RUNE_ECHOES = 1289063                                 # Echoes
+# stat rune buff on the carrier -> the rune passive
+RUNE_STAT_BUFFS = {1287772: 1279609, 1287774: 1279610, 1287771: 1279612, 1287770: 1279613}
+RUNE_STAT_NAMES = {1287772: "Critical Power", 1287774: "Burning Haste", 1287771: "Masterful Cunning",
+                   1287770: "Versatile Warrior"}
+RUNE_ABILITIES = sorted({*RUNE_FIRE.values(), *RUNE_ORBS.values(), RUNE_ORBS_AURA, RUNE_MENDING, RUNE_SHELL,
+                         *RUNE_LINGER.values(), RUNE_ECHOES, *RUNE_STAT_BUFFS})
+# Overload doubles the Core Rune: its damage hit is about 6000 unmitigated with it and about 3000 without (the
+# heal half runs about 2.2 times the hit). A hit above the midpoint is Overloaded.
+OVERLOAD_HIT = 4500
+OVERLOAD_HEAL_HIT = 9500
+LINGER_MIN_EVENTS = 3
+
+
+def q_rune_events(code, fight, start):
+    after = "" if start is None else ", startTime: %s" % start
+    return ('{ reportData { report(code: "%s") { events(dataType: All, fightIDs: [%d]%s, filterExpression: '
+            '"ability.id in (%s)", limit: 10000) { data nextPageTimestamp } } } }'
+            % (code, fight, after, ",".join(str(a) for a in RUNE_ABILITIES)))
+
+
+def rune_events(wcl, code, fight):
+    """Every rune event of the fight (all pages)."""
+    events, start = [], None
+    while True:
+        page = wcl.query(q_rune_events(code, fight, start))["reportData"]["report"]["events"]
+        events += page["data"]
+        start = page.get("nextPageTimestamp")
+        if not start:
+            return events
+
+
+def _hit_size(e, heal):
+    if e.get("unmitigatedAmount") is not None:
+        return e["unmitigatedAmount"]
+    return e.get("amount", 0) + e.get("absorbed", 0) + (e.get("overheal", 0) if heal else 0)
+
+
+def _median(values):
+    values = sorted(values)
+    n = len(values)
+    return values[n // 2] if n % 2 else (values[n // 2 - 1] + values[n // 2]) / 2
+
+
+def rune_build(events, actor):
+    """(rune spell ids in tier order, comment lines) of one player, read from the events it is the source of; auras
+    other players received (Lingering heals, Echoes) never count. A tier with no evidence is left out, so the line is
+    what the log shows (`none` when nothing shows)."""
+    mine = [e for e in events if e.get("sourceID") == actor]
+    notes = []
+
+    def count(ability, *types):
+        return sum(1 for e in mine if e.get("abilityGameID") == ability and e.get("type") in types)
+
+    def sized(ability, kind):
+        sizes = [_hit_size(e, kind == "heal") for e in mine if e.get("abilityGameID") == ability and e.get("type") == kind]
+        return [x for x in sizes if x > 0]
+
+    fire = count(RUNE_FIRE["damage"], "damage") + count(RUNE_FIRE["heal"], "heal")
+    orbs = (count(RUNE_ORBS["damage"], "damage") + count(RUNE_ORBS["heal"], "heal")
+            + sum(1 for e in mine if e.get("abilityGameID") == RUNE_ORBS_AURA and e.get("targetID") == actor
+                  and e.get("type") in ("applybuff", "refreshbuff")))
+    ids = []
+    core = None
+    if fire or orbs:
+        if fire and orbs:
+            notes.append("both Core Runes show (Unleashed Fire %d events, Void-Touched Orbs %d): the more frequent one"
+                         % (fire, orbs))
+        core = "fire" if fire >= orbs else "orbs"
+        ids.append(1279599 if core == "fire" else 1279596)
+
+    mending = count(RUNE_MENDING, "heal")
+    shell = count(RUNE_SHELL, "damage", "absorbed", "applybuff", "applybuffstack", "refreshbuff")
+    if mending or shell:
+        if mending and shell:
+            notes.append("Self-Mending (%d) and Void-Tainted Shell (%d) both show: the more frequent one" % (mending, shell))
+        ids.append(1279603 if mending >= shell else 1279604)
+
+    if count(RUNE_LINGER["damage"], "damage") + count(RUNE_LINGER["heal"], "heal") >= LINGER_MIN_EVENTS:
+        ids.append(1287555)
+
+    stat = {}
+    for e in mine:
+        a = e.get("abilityGameID")
+        if a in RUNE_STAT_BUFFS and e.get("targetID") == actor and e.get("type") in ("applybuff", "refreshbuff"):
+            stat[a] = stat.get(a, 0) + 1
+    if stat:
+        best = max(stat, key=lambda a: (stat[a], -a))
+        if len(stat) > 1:
+            notes.append("several stat rune buffs show (%s): the most frequent one"
+                         % ", ".join("%s %d" % (RUNE_STAT_NAMES[a], n) for a, n in sorted(stat.items())))
+        ids.append(RUNE_STAT_BUFFS[best])
+
+    if count(RUNE_ECHOES, "damage", "heal", "applybuff", "applydebuff", "applybuffstack", "applydebuffstack"):
+        ids.append(1279616)
+    elif core:
+        table = RUNE_FIRE if core == "fire" else RUNE_ORBS
+        hits = sized(table["damage"], "damage")
+        if hits:
+            if _median(hits) > OVERLOAD_HIT:
+                ids.append(1279614)
+        else:
+            heals = sized(table["heal"], "heal")
+            if heals and max(heals) > OVERLOAD_HEAL_HIT:
+                ids.append(1279614)
+                notes.append("Overload sized from the Core Rune heal half (no damage hit logged)")
+            else:
+                notes.append("Overload cannot be sized (no Core Rune hit logged): left out")
+    return ids, notes
+
+
+# ---------------------------------------------------------------------------
 # from-report
 # ---------------------------------------------------------------------------
 
 def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
-                  gear_stats=None):
+                  gear_stats=None, runes=False):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
-    the bot's line)."""
+    the bot's line). `runes` adds each bot's `runes` line, read from the fight's Omnium Folio rune events; a fight with no
+    rune event at all gets no line (the bots take their spec's default build)."""
     code = valid_code(code)
     info = wcl.query(q_fight(code, fight))["reportData"]["report"]["fights"]
     if not info:
@@ -897,6 +1028,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     players = players_of(details)
     if not players:
         raise StageError("fight %d of %s has no players" % (fight, code))
+    rune_log = rune_events(wcl, code, fight) if runes else []
     faction = faction_for(code, fight)
     used = set()
     bots = []
@@ -908,7 +1040,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         class_id = specs.spec[spec]["class_id"]
         race, gender = race_for(specs, faction, class_id, code, fight, i)
         name = gen_name("%s|%d|%d" % (code, fight, i), used, avoid=[p.get("name", "")])
-        bots.append({"name": name, "label": (labels or {}).get(str(p.get("id"))), "race": race, "gender": gender,
+        bots.append({"name": name, "label": (labels or {}).get(str(p.get("id"))),
+                     "runes": rune_build(rune_log, p.get("id")) if rune_log else None, "race": race, "gender": gender,
                      "faction": faction.capitalize() if both_factions(specs, race) else None,
                      "class": specs.class_word(spec),
                      "spec": specs.spec_word(spec), "spec_name": specs.spec[spec]["name"], "lo": lo,
@@ -929,13 +1062,19 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     missing = [b for b in bots if not b["lo"]["talents"]]
     for b in missing:
         lines.append("# %s: no talents line (%s)" % (b["name"], b["lo"]["talents_why"]))
+    if runes and not rune_log:
+        lines.append("# runes: the fight logs no Omnium Folio rune event; no runes line (the bots take the spec's default build)")
     lines.append("# bot names are generated; no player name is in this file")
     lines.append("")
     for b in bots:
         if b["label"]:
             lines.append("# reference-player: %s" % b["label"])
         words = [b["name"], b["race"]] + ([b["faction"]] if b["faction"] else []) + [b["gender"].capitalize(), b["class"], b["spec"]]
+        if b["runes"]:
+            lines.extend("# runes: " + n for n in b["runes"][1])
         lines.append("bot %s %d" % (" ".join(words), level))
+        if b["runes"]:
+            lines.append("  runes " + (" ".join(str(i) for i in b["runes"][0]) or "none"))
         lines.extend(block_lines(b["spec_name"], b["lo"], b["marks"])[1:])
         lines.append("")
     names = ",".join(b["name"] for b in bots)
@@ -1999,14 +2138,16 @@ def main():
     @click.option("--reference", help="the reference .json file name of the fight (a `# reference:` header line)")
     @click.option("--labels", type=click.Path(dir_okay=False, exists=True),
                   help="a JSON file {report actor id: reference player label}: each bot gets a `# reference-player:` comment")
+    @click.option("--runes/--no-runes", default=True, show_default=True,
+                  help="write each bot's `runes` line from the fight's Omnium Folio rune events (one extra events query)")
     @with_common
-    def from_report(code, fight, out, level, reference, labels, offline, cache, reserve, wait, dbc):
+    def from_report(code, fight, out, level, reference, labels, runes, offline, cache, reserve, wait, dbc):
         """One logged fight as a stage file: a bot per player and a raid (or party) block."""
         wcl = make_wcl(offline, cache, reserve, wait)
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
         text = render_report(wcl, specs, talents, code, fight, level, reference=reference,
                              labels=json.loads(Path(labels).read_text()) if labels else None,
-                             gear_stats=GearStats(Path(dbc)))
+                             gear_stats=GearStats(Path(dbc)), runes=runes)
         if out:
             Path(out).write_text(text)
         else:

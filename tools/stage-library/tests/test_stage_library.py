@@ -330,6 +330,72 @@ class FromReport(unittest.TestCase):
         self.assertTrue(text.splitlines()[-1].startswith("party "))
 
 
+def ev(actor, ability, kind, target=None, **kw):
+    return dict(type=kind, sourceID=actor, targetID=actor if target is None else target, abilityGameID=ability, **kw)
+
+
+class RuneBuild(unittest.TestCase):
+    """rune_build: a player's `runes` ids from the rune events it is the source of."""
+
+    def test_fire_lingering_stat_overload(self):
+        events = ([ev(1, 1286970, "damage", 9, unmitigatedAmount=6044)] * 3 + [ev(1, 1287663, "damage", 9)] * 5
+                  + [ev(1, 1287774, "applybuff"), ev(1, 1287774, "refreshbuff"), ev(1, 1287908, "heal")])
+        ids, notes = sl.rune_build(events, 1)
+        self.assertEqual(ids, [1279599, 1279603, 1287555, 1279610, 1279614])
+        self.assertEqual(notes, [])
+
+    def test_no_overload_on_a_small_hit_and_orbs_by_aura(self):
+        events = [ev(2, 1286716, "damage", 9, unmitigatedAmount=3020), ev(2, 1287425, "applybuff")]
+        self.assertEqual(sl.rune_build(events, 2)[0], [1279596])
+
+    def test_heal_half_sizes_overload_with_a_note(self):
+        events = [ev(3, 1263002, "heal", 9, amount=1000, overheal=17000), ev(3, 1287665, "heal", 9)] * 4
+        ids, notes = sl.rune_build(events, 3)
+        self.assertEqual(ids, [1279599, 1287555, 1279614])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("heal half", notes[0])
+
+    def test_received_auras_and_others_events_do_not_count(self):
+        events = [ev(5, 1289063, "applybuff", 4), ev(5, 1287665, "heal", 4)] * 5
+        # player 4 only received Lingering heals and Echoes from player 5
+        self.assertEqual(sl.rune_build(events, 4), ([], []))
+        self.assertEqual(sl.rune_build(events, 5)[0], [1287555, 1279616])
+
+    def test_ambiguity_is_noted(self):
+        events = [ev(6, 1286970, "damage", 9, unmitigatedAmount=6000)] * 2 + [ev(6, 1287771, "applybuff"), ev(6, 1287772, "applybuff")]
+        ids, notes = sl.rune_build(events, 6)
+        self.assertEqual(ids, [1279599, 1279612, 1279614])
+        self.assertTrue(any("several stat rune buffs" in n for n in notes))
+
+
+@needs_db2
+class FromReportRunes(unittest.TestCase):
+    def render(self, events):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            first = sl.players_of(fx["player_details"])[0]["id"]
+            put_cache(d, sl.q_rune_events(fx["code"], fx["fight"], None),
+                      {"reportData": {"report": {"events": {"data": [dict(e, sourceID=first, targetID=9) if e.get("sourceID") == 1 else e
+                                                                     for e in events], "nextPageTimestamp": None}}}})
+            return sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"], runes=True)
+
+    def test_every_bot_gets_a_line_after_its_bot_line(self):
+        text = self.render([ev(1, 1286970, "damage", 9, unmitigatedAmount=3000)])
+        lines = text.splitlines()
+        bots = [i for i, l in enumerate(lines) if l.startswith("bot ")]
+        self.assertEqual([lines[i + 1] for i in bots], ["  runes 1279599"] + ["  runes none"] * 5)
+
+    def test_no_rune_event_no_line(self):
+        text = self.render([])
+        self.assertNotIn("\n  runes ", text)
+        self.assertIn("# runes: the fight logs no Omnium Folio rune event", text)
+
+    def test_default_has_no_runes_line(self):
+        text, _ = FromReport.render(FromReport())
+        self.assertNotIn("runes", text)
+
+
 @needs_db2
 class ReferenceLabels(unittest.TestCase):
     """from-report --reference/--labels: the header names the reference .json, each bot's line has the label of its player."""

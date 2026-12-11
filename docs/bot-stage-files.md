@@ -67,6 +67,7 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
 | `reputation <factionId> <standing>` | the faction's standing value, one line per faction |
 | `currency <currencyId> <amount>` | the currency amount, one line per currency |
 | `skill <skillLineId> <value>/<max>` | a profession or secondary skill at that value and maximum |
+| `runes <spellId>... \| none` | the Omnium Folio rune passives the bot carries, exactly, one per Folio tier in tier order (Core, tier 2, Lingering, stat, capstone); `none` carries no rune. A bot with no `runes` line takes its spec's default build (`Bot.OmniumFolio.DefaultBuild`). `stage-library from-report` writes the line from the rune events each logged player is the source of |
 | `spells <spellId>...` | learned spells a restore does not get back on its own (trainer, recipe, riding, quest-reward spells); never a stand-in for the spell a test exercises |
 | `quests rewarded <id>...` | each quest is rewarded |
 | `quest <id> held [<n>/<max> ...]` | the quest is in the log, its objectives at the given counts in objective order (`StorageIndex`); no counts = just accepted |
