@@ -95,6 +95,29 @@ the Shadow, Collapsing Void). Voidweaver is the stronger hero tree for raids; Or
   - An area spell converts on its first instance of damage only.
 - **Voidweaver share:** in the raid build, 75-80% of the priest's output is Atonement healing.
 
+## Atonement count against healing (Warcraft Priests, patch 12.1)
+
+`img/diminishing_value_of_atonements.png`, from the Warcraft Priests community:
+- **Healing against the Atonement count:** total Discipline healing rises linearly to 5 Atonements; the first 5 give
+  70.7% of the healing at 20. Past 5, a 6th adds +4.66%, a 16th +1.63% over 15, and 20 gives +41.45% over 5.
+  Total = (N/5)^0.25 reproduces all three points, so each target's share past 5 is (5/N)^0.75. The core uses that
+  curve.
+- **Mana per second of Atonement provided** (Indemnity assumed for Power Word: Shield and Void Shield):
+
+| applier | mana per second of Atonement |
+|---|---|
+| Void Shield (with Shield Discipline) | 48 |
+| Flash Heal with Surge of Light, 2 Atonements | 150 |
+| Power Word: Radiance | 257 |
+| Power Word: Shield (with Shield Discipline) | 276 |
+| Flash Heal with Surge of Light, 1 Atonement | 300 |
+| Flash Heal without Surge, 2 Atonements | 300 |
+| Plea | 367 |
+| Flash Heal without Surge, 1 Atonement | 600 |
+
+- **Advice:** keep the Atonement count that the rotation's own buttons maintain; save high counts for Evangelism and
+  Ultimate Penitence, where broad raid coverage pays.
+
 ## Ranked raid finder kills of Nek'zali the Soulcoiler (casts per minute)
 
 From `tools/wcl-ref/wcl-ref casts 3470 --kills 10 --difficulty raid-finder` (median, min-max over the Discipline
