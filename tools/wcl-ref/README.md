@@ -5,6 +5,8 @@ is compared with it (`telemetry TARGET encounter ID --ref`) and a slice is stage
 
 ```
 tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no-stage] [--offline] [--replace] [--keystone N] [--boss NAME] [--dungeon NAME] [--runs N]
+tools/wcl-ref/wcl-ref export --report CODE --fight ID --out DIR [--allow-wipe] [--no-stage] [--offline]
+tools/wcl-ref/wcl-ref export ENCOUNTER --ranked N --difficulty D --out DIR [--clean] [--default-size] [--no-stage] [--offline]
 tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
 tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
@@ -55,6 +57,22 @@ the same encounter and difficulty keeps its stem, and `fetch` refuses to replace
 - **`.stage`**: `stage-library from-report <code> --fight <id>` of the same report and fight: a bot per player with exact
   gear and talents, and a raid block. A header line `# reference: <stem>.json` names the reference, and each bot's line
   is preceded by `# reference-player: <label>`, the label of its player in the `.json`. `.bots stage` runs it (the `wow-bot-staging` skill).
+
+## `export`: a given report fight or the top ranked kills
+
+`export` writes the reference files of a chosen kill to a directory of the caller's choosing, without reading or replacing the
+stored reference of the encounter (a run that compares several kills, each against its own retail kill, reads them with
+`telemetry TARGET encounter ID --ref PATH`). The files are `<slug>-<report code>-<fight id>.{json,txt,stage}` in `--out`, built by the
+same code as `fetch` (the same schema, `spawns` included); nothing is written under `docs/reference/wcl/` unless `--out` is that directory.
+
+- `export --report CODE --fight ID --out DIR`: the encounter and difficulty come from the fight (a raid fight; a dungeon boss is
+  `fetch`). A fight that is not a kill is refused unless `--allow-wipe`; with `--difficulty` given, a fight of another difficulty is refused.
+- `export ENCOUNTER --ranked N --difficulty D --out DIR`: the ranked kills of the first page of `characterRankings` (the
+  order `spawns --kills` and `events --kills` read), written until N are. `--clean` skips a kill whose report holds a wipe of the
+  encounter before it; `--default-size` skips a kill that is not of the difficulty's default size (25 for raid finder). Only
+  fights of `--difficulty` count. One
+  line per ranked kill passed over or written: rank, difficulty, report code, fight, duration, size, and `written` or `skipped, <reason>`.
+  The reports' fight lists cost points; `--reserve`, `--wait` and `--offline` are the shared guard of `fetch`.
 
 ## Dungeon bosses
 

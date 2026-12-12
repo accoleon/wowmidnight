@@ -699,3 +699,83 @@ def test_offline_fetch_without_the_spawns_response_keeps_none(ref, tmp_path):
     except ref.Fail:
         spawns = None
     assert spawns is None
+
+
+# ---------------------------------------------------------------- export
+
+def export_cache(ref, tmp_path, monkeypatch, wipe_first=False):
+    """A cache for two ranked kills (K1 after a wipe, K2 clean) and every fetch_fight query stubbed to fixed documents."""
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    cache = tmp_path / "cache"
+    rank = lambda code, fid, size=25: dict(name="N", size=size, report=dict(code=code, fightID=fid))
+    put(cache, ref.q_rankings(3470, 1), {"worldData": {"encounter": {"characterRankings": {"rankings": [
+        rank("K1", 2), rank("K2", 1), rank("K3", 1, 10)]}}}})
+    put(cache, ref.q_name(3470), {"worldData": {"encounter": {"name": "Nek'zali the Great"}}})
+    fights = {"K1": [dict(id=1, encounterID=3470, difficulty=1, kill=False, startTime=0, endTime=5000),
+                     dict(id=2, encounterID=3470, difficulty=1, kill=True, startTime=0, endTime=120000)],
+              "K2": [dict(id=1, encounterID=3470, difficulty=1, kill=True, startTime=0, endTime=90000)],
+              "K3": [dict(id=1, encounterID=3470, difficulty=1, kill=True, startTime=0, endTime=60000)]}
+    for code, fs in fights.items():
+        put(cache, ref.q_fights(code), {"reportData": {"report": {"fights": fs}}})
+    return cache
+
+
+def stub_export(ref, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ref, "fetch_fight", lambda w, code, fid, win=None: calls.append((code, fid)) or {})
+    monkeypatch.setattr(ref, "build", lambda enc, diff, size, name, code, fid, d, cd, *a: (
+        f"text {code}#{fid}", dict(report=code, fight=fid, encounter=enc, difficulty=diff, size=size)))
+    monkeypatch.setattr(ref, "stage_file", lambda code, fid, out, *a: Path(out).write_text("stage"))
+    return calls
+
+
+def test_export_one_fight_writes_named_files_outside_the_reference_dir(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    calls = stub_export(ref, monkeypatch)
+    r = run_cli(ref, "export", "--report", "K2", "--fight", "1", "--out", str(tmp_path / "out"), "--offline", "--cache", str(cache))
+    assert r.exception is None, r.exception
+    names = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert names == ["nekzali-the-great-K2-1.json", "nekzali-the-great-K2-1.stage", "nekzali-the-great-K2-1.txt"] and calls == [("K2", 1)]
+    doc = json.loads((tmp_path / "out" / names[0]).read_text())
+    assert (doc["encounter"], doc["difficulty"]) == (3470, "raid-finder")
+    assert not (tmp_path / "ref").exists()
+
+
+def test_export_refuses_a_wipe_unless_allowed(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    stub_export(ref, monkeypatch)
+    args = ["export", "--report", "K1", "--fight", "1", "--out", str(tmp_path / "out"), "--offline", "--cache", str(cache)]
+    r = run_cli(ref, *args)
+    assert isinstance(r.exception, ref.Fail) and "--allow-wipe" in str(r.exception)
+    assert run_cli(ref, *args, "--allow-wipe", "--no-stage").exception is None
+
+
+def test_export_ranked_clean_and_default_size_report_each_kill(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    calls = stub_export(ref, monkeypatch)
+    r = run_cli(ref, "export", "3470", "--ranked", "2", "--difficulty", "raid finder", "--clean", "--out", str(tmp_path / "out"),
+                "--offline", "--cache", str(cache), "--no-stage")
+    assert r.exception is None, r.exception
+    lines = r.stdout.splitlines()
+    assert "rank 1 raid-finder K1#2 120.0 s size 25: skipped, a wipe of the encounter before the kill" in lines
+    assert "rank 2 raid-finder K2#1 90.0 s size 25: written" in lines and "rank 3 raid-finder K3#1 60.0 s size 10: written" in lines
+    assert calls == [("K2", 1), ("K3", 1)]
+    calls.clear()
+    r = run_cli(ref, "export", "3470", "--ranked", "3", "--difficulty", "lfr", "--clean", "--default-size", "--out",
+                str(tmp_path / "out2"), "--offline", "--cache", str(cache), "--no-stage")
+    assert "rank 3 raid-finder K3#1 60.0 s size 10: skipped, size 10 is not 25" in r.stdout and calls == [("K2", 1)]
+
+
+def test_export_needs_one_mode(ref, tmp_path):
+    r = run_cli(ref, "export", "--out", str(tmp_path), "--offline")
+    assert isinstance(r.exception, ref.Fail) and "--report CODE --fight ID" in str(r.exception)
+
+
+def test_export_refuses_a_fight_of_another_difficulty(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    stub_export(ref, monkeypatch)
+    r = run_cli(ref, "export", "--report", "K2", "--fight", "1", "--difficulty", "raid-heroic", "--out", str(tmp_path / "o"),
+                "--offline", "--cache", str(cache))
+    assert isinstance(r.exception, ref.Fail) and "is raid-finder" in str(r.exception) and "not raid-heroic" in str(r.exception)
+    assert run_cli(ref, "export", "--report", "K2", "--fight", "1", "--difficulty", "lfr", "--out", str(tmp_path / "o"),
+                   "--offline", "--cache", str(cache), "--no-stage").exception is None

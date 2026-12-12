@@ -1206,6 +1206,112 @@ def fetch(encounter, difficulty, size, slug, no_stage, offline, replace, keyston
         raise Fail(f"{e}; the files written so far stay")
 
 
+def export_fight(w, cooldowns, enc, difficulty, size, name, code, fid, out, no_stage, offline, reserve, wait):
+    """Write the .json, .txt and .stage of one report fight as <slug>-<code>-<fight> in the directory `out`, by the same
+    build and write as `fetch`; returns the stem."""
+    stem = Path(out) / f"{slugify(name) if name else enc}-{code}-{fid}"
+    text, doc = build(enc, difficulty, size, name, code, fid, fetch_fight(w, code, fid), cooldowns)
+    cooldowns.save()
+    write(stem, text, doc)
+    if not no_stage:
+        stage_file(code, fid, stem.with_suffix(".stage"), offline, w.cache, reserve, wait, doc)
+    return stem
+
+
+def wipes_before(fights, enc, wdiff, fid):
+    """The fights of the encounter at the difficulty up to the fight that are wipes."""
+    return [f for f in fights if f["encounterID"] == enc and f["difficulty"] == wdiff and f["id"] <= fid and not f["kill"]]
+
+
+@cli.command()
+@click.argument("encounter", type=int, required=False)
+@click.option("--report", "code", help="the report code of one fight to export (with --fight)")
+@click.option("--fight", "fid", type=int, help="the fight id in --report")
+@click.option("--ranked", type=click.IntRange(min=1), help="export the first N ranked kills of ENCOUNTER at --difficulty")
+@difficulty_option()
+@click.option("--out", "out", type=click.Path(file_okay=False), required=True, help="the directory the files are written to")
+@click.option("--allow-wipe", is_flag=True, help="--report: export a fight that is not a kill")
+@click.option("--clean", is_flag=True, help="--ranked: skip a kill whose report holds a wipe of the encounter before it")
+@click.option("--default-size", "default_size", is_flag=True, help="--ranked: skip a kill that is not of the difficulty's default size")
+@click.option("--no-stage", is_flag=True, help="skip the .stage file")
+@click.option("--offline", is_flag=True, help="read only the cache")
+@common_options
+def export(encounter, code, fid, ranked, difficulty, out, allow_wipe, clean, default_size, no_stage, offline, cache, reserve, wait):
+    """Write the reference files of a given report fight, or of the top ranked kills, into --out.
+
+    \b
+    export --report CODE --fight ID --out DIR     one fight; its encounter and difficulty come from the fight
+    export ENCOUNTER --ranked N --difficulty D --out DIR   the first N ranked kills (the order of `spawns --kills`)
+
+    Files are <slug>-<report code>-<fight id>.{json,txt,stage} in DIR, identical to a stored reference of that fight
+    (the same build as `fetch`); nothing is written under docs/reference/wcl unless DIR is that directory, and a stored
+    reference is never read or replaced. A raid fight only (a Mythic+ dungeon boss is `fetch`). --report refuses a fight
+    that is not a kill unless --allow-wipe. --ranked prints one line per ranked kill passed over or written (rank, difficulty,
+    code, fight, duration, size, and why it was skipped) until N are written or the first rankings page ends."""
+    if (code or fid) and (ranked or encounter):
+        raise Fail("--report/--fight and ENCOUNTER/--ranked are two modes: give one")
+    if code or fid:
+        if not (code and fid):
+            raise Fail("--report CODE needs --fight ID")
+    elif not (ranked and encounter and difficulty):
+        raise Fail("give --report CODE --fight ID, or ENCOUNTER with --ranked N and --difficulty D")
+    w = make_client(cache, reserve, wait, offline)
+    cooldowns = make_cooldowns()
+    try:
+        if code:
+            fight = fight_of(w, code, fid)
+            if not fight["kill"] and not allow_wipe:
+                raise Fail(f"{code}#{fid} is not a kill (--allow-wipe exports it)")
+            if not fight["encounterID"]:
+                raise Fail(f"{code}#{fid} is not an encounter fight")
+            try:
+                diff = wcllib.difficulty_name(fight["difficulty"], Fail, numeric=True)
+            except Fail:
+                raise Fail(f"{code}#{fid}: difficulty {fight['difficulty']} is not a raid difficulty (a dungeon boss is `fetch`)")
+            if difficulty and difficulty != diff:
+                raise Fail(f"{code}#{fid} is {diff} (Warcraft Logs difficulty {fight['difficulty']}), not {difficulty}")
+            enc = fight["encounterID"]
+            name = w.query(q_name(enc))["worldData"]["encounter"]["name"]
+            stem = export_fight(w, cooldowns, enc, diff, DIFFICULTIES[diff][2], name, code, fid, out, no_stage, offline, reserve, wait)
+            print(f"{stem}.json, .txt{'' if no_stage else ', .stage'}  ({code}#{fid}, encounter {enc} {name}, {diff}, "
+                  f"Warcraft Logs difficulty {DIFFICULTIES[diff][0]}, game {DIFFICULTIES[diff][1]}; "
+                  f"{w.live} live queries, {w.cached} cached)")
+        else:
+            wdiff, _, size = DIFFICULTIES[difficulty]
+            if not wcllib.DIFFICULTIES[difficulty]["raid"]:
+                raise Fail("--ranked reads raid rankings; a dungeon boss is `fetch`")
+            rows = w.query(q_rankings(encounter, wdiff))["worldData"]["encounter"]["characterRankings"].get("rankings") or []
+            name = w.query(q_name(encounter))["worldData"]["encounter"]["name"]
+            seen, done = set(), 0
+            for rank, r in enumerate(rows, 1):
+                if done >= ranked:
+                    break
+                c, f = r["report"]["code"], r["report"]["fightID"]
+                if (c, f) in seen:
+                    continue
+                seen.add((c, f))
+                got = r.get("size")
+                fights = report_of(w, q_fights(c))["fights"]
+                this = next((x for x in fights if x["id"] == f), None)
+                dur = f"{(this['endTime'] - this['startTime']) / 1000:.1f} s" if this else "?"
+                why = None
+                if this and this["difficulty"] != wdiff:
+                    why = f"fight difficulty {this['difficulty']} is not {difficulty}"
+                elif default_size and got not in (None, size):
+                    why = f"size {got} is not {size}"
+                elif clean and wipes_before(fights, encounter, wdiff, f):
+                    why = "a wipe of the encounter before the kill"
+                if not why:
+                    export_fight(w, cooldowns, encounter, difficulty, got or size, name, c, f, out, no_stage, offline, reserve, wait)
+                    done += 1
+                print(f"rank {rank} {difficulty} {c}#{f} {dur} size {got if got is not None else '?'}: " + (f"skipped, {why}" if why else "written"))
+            if done < ranked:
+                print(f"wcl-ref: only {done} of {ranked} ranked kills on the first rankings page qualify", file=sys.stderr)
+        print(w.points_line())
+    except BudgetExhausted as e:
+        raise Fail(f"{e}; the files written so far stay")
+
+
 @cli.command()
 @click.option("--stage", is_flag=True, help="also rewrite each .stage from the stage-library cache")
 @click.option("--online", is_flag=True, help="query the responses the cache lacks (the stored report and fight, never a new kill)")
