@@ -17,6 +17,7 @@ captures it with `wf-recorder` on the GPU's NVENC encoder, inside the client con
 | codec | hevc (h265), NVENC | `record start --codec hevc` |
 | bitrate | 45M at 4k, 12M up to 1080p | `record start` picks it from the resolution |
 | overlay | none | `./client.sh <slice> launch --no-harness` |
+| meters | Damage Done and Healing Done windows of the built-in damage meter, both visible | see *The meters* |
 | camera | the self-bot tank: the client's own character, in the tank role, is driven by the bot AI as a group member, so the video shows the tank's own view, party/raid frames and meters | see *The camera* |
 | start | the moment the character is in the world, before the group finder opens | `record start` right after `launch`, before `enter-world` |
 | stop | 5 s after the final boss dies | see *The end signal* |
@@ -28,6 +29,7 @@ CLIENT_RESOLUTION=3840x2160 CLIENT_MAXFPS=60 ./stack.sh new <slice> --bots <part
 ./client.sh <slice> launch --no-harness
 ./client.sh <slice> record start --codec hevc
 ./client.sh <slice> enter-world
+# client: damageMeterEnabled 1; Damage Done and Healing Done windows by real clicks (see *The meters*)
 # GM console: .bots self on <character>  (the camera character becomes a bot-driven party member)
 # client: open the group finder, type Specific Dungeons for a named dungeon (else Random), Find Group
 # the bots fill the party through the finder; the bot AI answers the proposal and plays the run
@@ -84,6 +86,18 @@ instance the bot enters and re-attaches, and `.bots view off` ends it. It hides 
 raid frames. The all-bot party queues itself (`Bot.Dungeon.QueueWithoutPlayer = 1`,
 `Bot.Dungeon.DungeonId`); set `QueueWithoutPlayer` back to 0 right after the stop signal, or the party
 re-queues and the camera follows it into the next run.
+
+## The meters
+
+Every take shows the built-in damage meter with two windows, Damage Done and Healing Done, from the first frame in
+the world to the stop, unless the request says otherwise.
+
+* The meter is on with the CVar `damageMeterEnabled` 1 (a CVar through `.wth` is fine).
+* The windows are created, set to their view and placed with real clicks only (the meter's header dropdowns, Edit
+  Mode), clear of the raid frames, the target frames and the centre of the screen. `.wth eval` on a UI frame taints
+  the meter: its windows freeze and an AddOns-errors popup covers the take.
+* The setup happens before the group finder opens; a screenshot from the first pull shows both windows filling. A take
+  whose meters are missing, frozen or covered by a popup is recorded again.
 
 ## The end signal
 
