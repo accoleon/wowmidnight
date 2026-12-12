@@ -132,3 +132,15 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1315341 Circling Prey                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
   interrupts per kicker spec: DemonHunter-Vengeance 3, Warrior-Arms 2, Paladin-Retribution 1, Shaman-Elemental 1
   kick casts 19, landed 6, not landed fraction 0.68
+
+enemy NPCs spawned (instances, groups)
+    261874 Blightscale Rawling                14    5
+    263535 Blightscale Clutch                 10    2
+    261915 Blightscale Viper                   9    5
+    267679 Spectral Coil                       7    3
+    264045 Doomscale Warden                    2    1
+    268956 Ula'tek                             2    2
+    269200 Weakened Doomscale                  2    2
+    257758 Ula'tek                             1    1
+    259555 Gore Rattle                         1    1
+    267460 Venomous Heart                      1    2

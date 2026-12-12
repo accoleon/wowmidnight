@@ -99,3 +99,10 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1306145 Throw Junk                         begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
   interrupts per kicker spec: Warrior-Arms 2, Hunter-BeastMastery 1, Mage-Arcane 1
   kick casts 12, landed 4, not landed fraction 0.67
+
+enemy NPCs spawned (instances, groups)
+    264706 Creepy Statue                       7    2
+    261584 Mor'zahi                            1    1
+    261835 First Mate Nema                     1    1
+    261843 Scrollsage Epu                      1    1
+    261848 Trader Gebbo                        1    1

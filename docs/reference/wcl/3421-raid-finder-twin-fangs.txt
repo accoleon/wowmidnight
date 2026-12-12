@@ -104,3 +104,8 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1290809 Coiling Ichor                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
   interrupts per kicker spec: none
   kick casts 12, landed 0, not landed fraction 1.00
+
+enemy NPCs spawned (instances, groups)
+    264023 Spawn of Vexhul                     6    2
+    257361 Vexhul                              1    1
+    257368 Ithraz                              1    1

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3497,
  "encounter_name": "The Lost Explorers",
  "difficulty": "raid-finder",
@@ -4585,5 +4585,47 @@
   "kick_casts_landed": 4,
   "kick_casts_not_landed_fraction": 0.6666666666666666,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 264706,
+   "name": "Creepy Statue",
+   "kind": "NPC",
+   "instance_count": 7,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 261584,
+   "name": "Mor'zahi",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 261835,
+   "name": "First Mate Nema",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 261843,
+   "name": "Scrollsage Epu",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 261848,
+   "name": "Trader Gebbo",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ]
 }

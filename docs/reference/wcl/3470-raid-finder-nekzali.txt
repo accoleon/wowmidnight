@@ -95,3 +95,9 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1299673 Invoke                             begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
   interrupts per kicker spec: none
   kick casts 1, landed 0, not landed fraction 1.00
+
+enemy NPCs spawned (instances, groups)
+    261509 Restless Amani                     12    2
+    263050 Echo of Jawae                       2    1
+    259927 Nek'zali the Soulcoiler             1    2
+    263473 Summoner Jawae                      1    1

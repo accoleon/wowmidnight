@@ -105,6 +105,10 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
   encounter's targets or killers carry that entry, else `pet <entry>`). Spell names come from SpellName.db2 through
   `dev-tools/wowdb2` (cached in `$RUNTIME_ROOT/cache/telemetry/spell-names.json`); `spell <id>` when a lookup fails.
 - Deaths: time into the fight, killing ability and killer.
+- Spawns (`--ref`): per enemy NPC entry the units of our pull (`encounter_target` rows: hostile creatures that took damage, so a
+  creature nothing damaged is not seen) against the reference's `spawns` `instance_count`, per kill and per minute of each kill,
+  the ratio of the two rates and a `low` / `high` / `missing` flag like the damage taken table. A reference file without
+  `spawns` says so (`wcl-ref rebuild --online` writes it).
 - Interrupts: per enemy spell the cast bars begun (the `Combat.timeline.entry` rows with `source` cast_bar and `state` added, the
   bars the bots saw; the rows of one caster and spell within 300 ms are one cast), interrupted (`Combat.rotation.interrupt_outcome`
   `result` interrupted), the interrupted fraction, kicks fired (`Combat.rotation.interrupt` `what` kick), kicks per interrupted

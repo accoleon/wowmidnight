@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3421,
  "encounter_name": "The Twin Fangs",
  "difficulty": "raid-finder",
@@ -4886,5 +4886,31 @@
   "kick_casts_landed": 0,
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 264023,
+   "name": "Spawn of Vexhul",
+   "kind": "NPC",
+   "instance_count": 6,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 257361,
+   "name": "Vexhul",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 257368,
+   "name": "Ithraz",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ]
 }

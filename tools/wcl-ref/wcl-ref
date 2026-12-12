@@ -13,6 +13,8 @@
                                                       the events of abilities in the stored kill (or the first N ranked kills): a timeline per kill, a summary per ability
   wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--json]
                                                       casts per minute per player (Casts table) over the first N ranked kills, per spec
+  wcl-ref spawns ENCOUNTER [--difficulty D] [--kills N] [--json]
+                                                      enemy NPC instances per kill and per minute (mean, min, max) over the first N ranked kills
   wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--json]
                                                       stats, talents and item level per spec over the first N ranked kills
 
@@ -190,8 +192,28 @@ def q_details(code, fid, win=None):
         code, fid, span(win))
 
 
+def q_spawns(code, fid):
+    """The enemy NPCs of one fight with their instance and group counts, and the report's NPC actors for their names."""
+    return ('{ reportData { report(code: "%s") { fights(fightIDs: [%d]) { enemyNPCs { gameID id instanceCount groupCount petOwner } } '
+            'masterData { actors(type: "NPC") { id name gameID subType petOwner } } } } }' % (code, fid))
+
+
 def report_of(w, query):
     return w.query(query)["reportData"]["report"]
+
+
+def spawns_of(report):
+    """[{entry, name, kind, instance_count, group_count, pet_owner}] of a q_spawns response, by instance count: the creature
+    entry (gameID) with the number of distinct instances of it in the fight. A unit Warcraft Logs does not list as an actor
+    (an areatrigger, a spirit) has no row."""
+    fights = report.get("fights") or [{}]
+    actors = {a["id"]: a for a in report["masterData"]["actors"]}
+    rows = []
+    for n in fights[0].get("enemyNPCs") or []:
+        a = actors.get(n["id"]) or {}
+        rows.append(dict(entry=n["gameID"], name=a.get("name"), kind=a.get("subType"), instance_count=n["instanceCount"],
+                         group_count=n["groupCount"], pet_owner=n.get("petOwner")))
+    return sorted(rows, key=lambda r: (-r["instance_count"], r["entry"]))
 
 
 def pick(w, enc, wdiff, size):
@@ -264,6 +286,13 @@ def fetch_fight(w, code, fid, win=None):
     for a in held:
         d["buffs"]["events"][str(a["guid"])] = paged(w, lambda start: q_buff_events(code, fid, a["guid"], start, win))
     d["ability_names"], d["interrupt_events"] = fetch_interrupts(w, code, fid, win)
+    d["spawns"] = None
+    if not win:   # enemyNPCs counts the whole fight: a dungeon boss's window has no count of its own
+        try:
+            d["spawns"] = spawns_of(report_of(w, q_spawns(code, fid)))
+        except Fail:
+            if not w.offline:
+                raise   # an offline rebuild lacking the response keeps the stored section
     return d
 
 
@@ -568,7 +597,7 @@ def player_text(dur, players):
     return out
 
 
-SCHEMA = 2   # 2: the interrupt section, `keystone` and `window_ms` of a dungeon boss
+SCHEMA = 3   # 2: the interrupt section, `keystone` and `window_ms` of a dungeon boss; 3: `spawns`
 
 
 def spec_ids(details):
@@ -636,6 +665,11 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
         ability_names={str(k): v for k, v in sorted(names.items())})
     if sec:
         doc["interrupts"] = sec
+    if d.get("spawns") is not None:
+        doc["spawns"] = d["spawns"]
+        out.append("\nenemy NPCs spawned (instances, groups)")
+        for r in d["spawns"]:
+            out.append(f"  {r['entry']:>8} {r['name'] or '?':<32} {r['instance_count']:>4} {r['group_count']:>4}")
     if window:
         doc.update(keystone=keystone, window_ms=list(window), interrupt_runs=[dict(report=c, fight=f, window_ms=list(x)) for c, f, x in pool or []])
     return "\n".join(out) + "\n", doc
@@ -656,6 +690,8 @@ def write(stem, text, doc):
             doc.update({k: stored[k] for k in STORED_FIELDS if k in stored})
             if "interrupts" not in doc and "interrupts" in stored:   # an offline rebuild lacking those responses
                 doc["interrupts"] = stored["interrupts"]
+            if "spawns" not in doc and "spawns" in stored:
+                doc["spawns"] = stored["spawns"]
     stem.with_suffix(".txt").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
@@ -1446,6 +1482,84 @@ def players(encounter, difficulty, kills, spec, entries, offline, as_json, cache
         print(json.dumps(doc, indent=1, ensure_ascii=False))
     else:
         print_census(doc, entries)
+
+
+def spawn_summary(kills):
+    """Per enemy NPC entry over the kills: instances per kill and per minute (mean, min, max; a kill without the entry counts 0),
+    the groups per kill (mean) and the kills holding it. `kills` = [{duration_s, spawns: [spawns_of rows]}]."""
+    entries = {}
+    for k in kills:
+        for r in k["spawns"]:
+            entries.setdefault(r["entry"], r["name"])
+            if entries[r["entry"]] is None:
+                entries[r["entry"]] = r["name"]
+    rows = []
+    for entry, name in entries.items():
+        per_kill, per_min, groups = [], [], []
+        for k in kills:
+            r = next((x for x in k["spawns"] if x["entry"] == entry), None)
+            n = r["instance_count"] if r else 0
+            per_kill.append(n)
+            per_min.append(n / (k["duration_s"] / 60) if k["duration_s"] else 0.0)
+            groups.append(r["group_count"] if r else 0)
+        rows.append(dict(entry=entry, name=name, kills_with=sum(1 for n in per_kill if n), per_kill=stat_triple(per_kill),
+                         mean_where_present=statistics.mean([n for n in per_kill if n]) if any(per_kill) else 0.0,
+                         per_min=stat_triple(per_min), groups=statistics.mean(groups)))
+    return sorted(rows, key=lambda r: (-r["per_kill"]["mean"], r["entry"]))
+
+
+def stat_triple(values):
+    return dict(mean=statistics.mean(values), min=min(values), max=max(values))
+
+
+def print_spawns(doc):
+    ks = doc["kills"]
+    print(f"enemy NPC spawns in {len(ks)} {doc['difficulty']} kills of encounter {doc['encounter']}: mean kill "
+          f"{statistics.mean(k['duration_s'] for k in ks):.1f} s; instances = Warcraft Logs' enemyNPCs instanceCount "
+          "(distinct units of the entry in the fight)")
+    print(f"{'entry':>8} {'name':<32} {'kills':>5} {'mean':>7} {'present':>7} {'min':>5} {'max':>5} {'mean/min':>9} {'min/min':>8} {'max/min':>8} {'groups':>7}")
+    for r in doc["summary"]:
+        k, m = r["per_kill"], r["per_min"]
+        print(f"{r['entry']:>8} {r['name'] or '?':<32} {r['kills_with']:>2}/{len(ks):<2} {k['mean']:>7.2f} {r['mean_where_present']:>7.2f} {k['min']:>5} {k['max']:>5} "
+              f"{m['mean']:>9.2f} {m['min']:>8.2f} {m['max']:>8.2f} {r['groups']:>7.2f}")
+    print("\nper kill: report#fight, length, instances per entry")
+    for k in ks:
+        print(f"  {k['report']}#{k['fight']} {k['duration_s']:.1f} s: " +
+              ", ".join(f"{r['entry']} {r['name'] or '?'} {r['instance_count']}" for r in k["spawns"]))
+
+
+@cli.command()
+@click.argument("encounter", type=int)
+@difficulty_option()
+@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills")
+@click.option("--offline", is_flag=True, help="read only the cache")
+@click.option("--json", "as_json", is_flag=True, help="the per-kill rows and the summary as one JSON document")
+@common_options
+def spawns(encounter, difficulty, kills, offline, as_json, cache, reserve, wait):
+    """Enemy NPC spawns per kill over the first N ranked kills of ENCOUNTER.
+
+    \b
+    Per enemy NPC entry (creature id and name): the instances per kill (Warcraft Logs' enemyNPCs instanceCount; mean, min
+    and max, a kill without the entry counting 0), the same per minute of the kill (kill lengths differ), the groups per
+    kill, the kills that hold the entry and the mean over those kills. A unit Warcraft Logs does not list as an actor (an areatrigger, a spirit that is
+    no creature) is not counted."""
+    w = make_client(cache, reserve, wait, offline)
+    name = None
+    if difficulty is None:
+        _, difficulty, ref = stored_reference(encounter, None)
+        name = ref.get("encounter_name")
+    found = ranked_kills(w, encounter, difficulty, kills)
+    doc = dict(encounter=encounter, encounter_name=name, difficulty=difficulty, kills=[])
+    for code, fid, _ in found:
+        fight = fight_of(w, code, fid)
+        doc["kills"].append(dict(report=code, fight=fid, duration_s=(fight["endTime"] - fight["startTime"]) / 1000,
+                                 spawns=spawns_of(report_of(w, q_spawns(code, fid)))))
+    doc["summary"] = spawn_summary(doc["kills"])
+    print(w.points_line(), file=sys.stderr)
+    if as_json:
+        print(json.dumps(doc, indent=1, ensure_ascii=False))
+    else:
+        print_spawns(doc)
 
 
 def main():

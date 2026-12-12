@@ -9,6 +9,7 @@ tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
 tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
 tools/wcl-ref/wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--json]
+tools/wcl-ref/wcl-ref spawns ENCOUNTER [--difficulty D] [--kills N] [--offline] [--json]
 tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--entries N] [--json]
 tools/wcl-ref/wcl-ref buffs ENCOUNTER --player LABEL[,LABEL] [--difficulty D] [--offline] [--json]
 ```
@@ -120,6 +121,20 @@ the ability has no table entry and is not counted; pets are skipped. The cast co
 `ability.id`, and returns every friendly source. In the stored Nek'zali kill `events 3470 --ability 8936 --type cast` gives 37
 casts, which is the Casts table's 27 (Druid-Restoration#28) plus 10 (Druid-Restoration#136); the table's 27 is one druid, not
 two. The `summary` line counts casts of all sources of the ability together, and the timeline prints only `--limit` rows (60).
+
+## `spawns`: enemy NPCs per kill
+
+Every stored reference has a `spawns` section (`schema` 3): per enemy NPC of the fight its creature `entry` (the fight's
+`enemyNPCs` `gameID`), `name` and `kind` (from the report's NPC actors), `instance_count` (distinct units of the entry in the
+fight) and `group_count`, `pet_owner`. A unit Warcraft Logs lists no actor for (an areatrigger, a spirit that is no creature,
+a Latent Cultist of Nek'zali) has no row: its count cannot be read from the logs. A dungeon boss's window has no `spawns`
+(the counts are the whole fight's). `rebuild` regenerates the section; an offline `rebuild` lacking the response keeps the stored
+one. `telemetry TARGET encounter ID --ref` prints it as the Spawns table.
+
+`spawns ENCOUNTER [--kills N]` (default 10) reads the same `enemyNPCs` of the first N ranked kills (the kills of `events --kills`)
+and prints per entry the instances per kill and per minute of the kill (mean, min, max; a kill without the entry counts 0, since
+kill lengths differ), the mean over the kills that hold it, the groups per kill, and each kill's counts. One query per kill
+(about 1 point), cached.
 
 ## Cache and points
 
