@@ -35,6 +35,7 @@ bots <count> [<word>...] [from <TemplateName>]   # <count> bots with generated n
 
 party <Leader>,<Name>,...        # 2-5 bots; formed once every named bot is ready
 raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest invited
+  finder [<dungeonId>]           # optional: the formed group enters that finder dungeon at once
 ```
 
 - **include** merges the other file's blocks as if written at that point. Includes nest; an absolute path,
@@ -51,6 +52,17 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
 - **Precedence**, lowest first: `defaults`, the template, the `simc` block, the header words, the bot's own
   property lines. A quest named on two layers takes the higher layer's state; escape lines add up in layer
   order.
+- **finder** (the one property of a `party` or `raid` block): once the group is formed, it enters the dungeon
+  finder's dungeon `<dungeonId>` at once, as the finder's own LFG group with every member accepted
+  (`LFGMgr::MakeGroupFromPremade`, completed by `UpdateProposal` and `MakeNewGroup`), with no queue, settle
+  time or proposal wait. A raid enters a raid finder wing that takes its member count; a party enters an LFG
+  dungeon (not a random one) or a raid finder wing. Without an id it takes the first `Bot.Raid.DungeonId` wing
+  that takes the raid's size, or the first `Bot.Dungeon.DungeonId` for a party. Each member's role is its
+  spec's, and the roles must fit the dungeon's tank, healer and damage counts. A refusal (the size, the roles,
+  a lock, a member not in the world) fails the block's line with its reason; an id that is not such a dungeon,
+  or a member list the dungeon cannot take, refuses the file. A `Group.finder.instant` row records the result,
+  the dungeon, the members and `ms`. Without `finder`, a staged raid with `goal raiding` queues through its
+  leader after the stage ends (`BotLfgMgr::QueuePremadeRaids`).
 
 ## Properties
 
@@ -100,7 +112,8 @@ fits its slot, the class's armor type and weapon proficiency, two-handers and of
 Titan's Grip); unique-equipped items and equip limit categories; quest ids and objective indexes;
 game_tele names, map coordinates, Chromie Time timelines, `gear provision` arguments, factions, currencies,
 skill lines, spells and guide steps; templates and includes; the talent string decodes for the spec; a
-party or raid has no member twice, no bot in two groups and one faction. A bot name held by a player
+party or raid has no member twice, no bot in two groups and one faction, and takes no property but
+`finder [<dungeonId>]`. A bot name held by a player
 character is a warning, and its run line fails without touching the character. Any error refuses the whole
 file, listing every error with its file and line; `.bots stage check <file>` runs this pass alone and lists
 the bots it would stage.
