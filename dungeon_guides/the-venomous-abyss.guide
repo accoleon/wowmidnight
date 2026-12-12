@@ -62,7 +62,9 @@ kill 257361 691 0 2607 | Vexhul
 # target: the target walks 30 yd away from the raid, which stands at her, for the cast, and the other tank taunts her
 # when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition, Ritual of Awakening and Invoke
 # from 28 to 40 s after each cast. Soul Transfer ends in a beam from the Echo of Jawae to Nek'zali: nobody stands between
-# them as it completes.
+# them as it completes. The flat floor round the well ends 48-54 yd out (the navigation mesh's floor edge, median 51.5),
+# where steep slopes rise to the sarcophagus ledges: the raid stays on it and meets each Restless Amani when it steps
+# onto it, keeping on Nek'zali until then.
 encounter 3470 | Nek'zali the Soulcoiler
   boss 259927 | Nek'zali the Soulcoiler
   priority 263050 | Echo of Jawae
@@ -78,6 +80,7 @@ encounter 3470 | Nek'zali the Soulcoiler
   raid_cooldown 1285681 from 28000 to 40000 | Soulcoil Ignition
   raid_cooldown 1295124 from 28000 to 40000 | Ritual of Awakening
   raid_cooldown 1299673 from 28000 to 40000 | Invoke
+  arena 205.8 -0.2 radius 50 | the Soulcoil Well's flat floor: a Restless Amani is met once it steps onto it, never on a ledge
   # The walking Restless Amani: one grip pulls an Amani away from the well (never onto the ranged stand); the damage
   # dealers then stun it (an Amani whose stun has diminished is skipped), slow it, and root one nobody slowed (the
   # casters' damage breaks a root). A bot slows at most once per 8 s and roots at most once per 12 s.
