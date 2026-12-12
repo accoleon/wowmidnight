@@ -23,8 +23,8 @@ files open immutable (no -shm/lock); the current file opens mode=ro.
 
 Encounter report (schema 5 tables encounter, encounter_player, encounter_spell, encounter_target, encounter_death):
 `telemetry TARGET encounters [--since/--until]` lists the pulls; `telemetry TARGET encounter ID [--player NAME]
-[--wcl [--kills N]] [--ref [FILE]] [--difficulty D] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
-deaths, targets); --ref compares it with the stored retail kill (docs/reference/wcl/<encounter_id>-<difficulty>-*.json);
+[--wcl [--kills N]] [--ref [FILE|CODE#FIGHT]] [--difficulty D] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
+deaths, targets); --ref compares it with the stored retail kill (FILE, `code#fight` of a stored one, or the default of docs/reference/wcl/<encounter_id>-<difficulty>-*.json);
 --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
 `telemetry TARGET encounter A,B[,C] --compare` puts pulls of one encounter side by side (ID or SLICE:ID each): per spec
@@ -1556,7 +1556,6 @@ def run_wcl(db, rep, kills, offline, fights_arg, pages, seed, difficulty=None):
 
 # ---------------------------------------------------------------- stored retail reference kill (--ref)
 
-REF_GLOB = "docs/reference/wcl/%d-%s-*.json"
 # the game's DifficultyID -> the difficulty token of a stored reference's file name (tools/wcl-ref/wcl-ref)
 REF_DIFFICULTY = wcllib.GAME_TO_DIFFICULTY
 REF_BAND = 1.25          # the kill-time band is R .. R * REF_BAND
@@ -1565,22 +1564,22 @@ WCL_MELEE = 1            # Warcraft Logs' ability id of every melee swing (ours:
 
 
 def find_reference(encounter_id, difficulty, path):
-    """(path, document) of the reference kill: FILE, or docs/reference/wcl/<encounter_id>-<difficulty>-*.json under the repo root."""
+    """(path, document) of the reference kill: FILE, or `code#fight` resolved from the store, or the encounter's default stored
+    reference (docs/reference/wcl/<encounter_id>-<difficulty>-<slug>.json) under the repo root."""
+    if path and "#" in path and not Path(path).exists():
+        selector, path = path, None
+    else:
+        selector = None
     if path:
         p = Path(path)
     else:
         token = difficulty if isinstance(difficulty, str) else REF_DIFFICULTY.get(difficulty)
         if token is None:
             raise Fail(f"no reference difficulty for game difficulty {difficulty}; --ref FILE names one")
-        root = HERE.parents[1]
-        found = sorted(root.glob(REF_GLOB % (encounter_id, token)))
-        if not found:
-            raise Fail(f"no reference kill for encounter {encounter_id} at {token} ({root / (REF_GLOB % (encounter_id, token))}); "
-                       f"tools/wcl-ref/wcl-ref fetch {encounter_id} --difficulty ... stores one, or --ref FILE names one")
-        if len(found) > 1:
-            raise Fail(f"{len(found)} reference kills for encounter {encounter_id} at {token}: "
-                       f"{', '.join(str(f) for f in found)}; --ref FILE picks one")
-        p = found[0]
+        try:
+            p = wcllib.resolve_reference(encounter_id, token, selector, HERE.parents[1] / "docs" / "reference" / "wcl", Fail)["path"]
+        except Fail as e:
+            raise Fail(f"{e}; --ref FILE or --ref code#fight picks one")
     try:
         return p, json.loads(p.read_text())
     except OSError as e:
@@ -2808,8 +2807,8 @@ def run_compare(ctx, arg, top):
 @click.option("--wcl-pages", type=click.IntRange(min=1), default=WCL_RANKING_PAGES, show_default=True,
               help="--wcl: characterRankings pages the report codes come from.")
 @click.option("--wcl-seed", type=int, default=WCL_SEED, show_default=True, help="--wcl: seed of the report-code shuffle.")
-@click.option("--ref", "ref_file", is_flag=False, flag_value="", default=None, metavar="[FILE]",
-              help="Compare with the stored retail reference kill (FILE, or docs/reference/wcl/<encounter_id>-<difficulty>-*.json).")
+@click.option("--ref", "ref_file", is_flag=False, flag_value="", default=None, metavar="[FILE|CODE#FIGHT]",
+              help="Compare with the stored retail reference kill (FILE, `code#fight` of a stored one, or the encounter's default stored one in docs/reference/wcl).")
 @click.option("--players", is_flag=True,
               help="--ref: pair each bot with its own reference player (by the label in its stage file) and list the biggest gaps.")
 @click.option("--stage", "stage_files", multiple=True, type=click.Path(dir_okay=False),

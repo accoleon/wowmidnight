@@ -1,0 +1,4810 @@
+{
+ "schema": 3,
+ "encounter_id": 3470,
+ "encounter_name": "Nek'zali the Soulcoiler",
+ "difficulty": "raid-finder",
+ "wcl_difficulty": 1,
+ "game_difficulty": 17,
+ "size": 25,
+ "report": "4FPYv9xTKHgcLfrM",
+ "fight": 2,
+ "duration_s": 137.027,
+ "phases": [
+  {
+   "id": 1,
+   "t_s": 0.0
+  },
+  {
+   "id": 2,
+   "t_s": 61.53
+  },
+  {
+   "id": 3,
+   "t_s": 106.655
+  }
+ ],
+ "deaths": 0,
+ "damage_taken": {
+  "amount": 51160645,
+  "per_s": 373361.7827143556,
+  "by_spell": {
+   "1288772": {
+    "name": "Soulcoil Rite",
+    "amount": 23240731,
+    "absorbed": 3040183,
+    "per_s": 169606.94607632075,
+    "hits": 900,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1292034": {
+    "name": "Possession Barrage",
+    "amount": 6576725,
+    "absorbed": 91597,
+    "per_s": 47995.83293803412,
+    "hits": 100,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1294933": {
+    "name": "Slithering Flame",
+    "amount": 4214260,
+    "absorbed": 850941,
+    "per_s": 30754.960701175685,
+    "hits": 252,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Echo of Jawae"
+   },
+   "1295085": {
+    "name": "Soul Transfer",
+    "amount": 4000404,
+    "absorbed": 453890,
+    "per_s": 29194.27558072497,
+    "hits": 18,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Echo of Jawae"
+   },
+   "1289855": {
+    "name": "Hungering Pyre",
+    "amount": 3755863,
+    "absorbed": 1015914,
+    "per_s": 27409.65649105651,
+    "hits": 26,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Echo of Jawae"
+   },
+   "1292315": {
+    "name": "Uncoiling",
+    "amount": 2070299,
+    "absorbed": 796552,
+    "per_s": 15108.69390704022,
+    "hits": 800,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1297026": {
+    "name": "Flame Spit",
+    "amount": 1211052,
+    "absorbed": 214381,
+    "per_s": 8838.053814211798,
+    "hits": 22,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Serpent Ward"
+   },
+   "1": {
+    "name": "Melee",
+    "amount": 1193463,
+    "absorbed": 1193463,
+    "per_s": 8709.692250432397,
+    "hits": 13,
+    "misses": 15,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Nek'zali the Soulcoiler, Echo of Jawae"
+   },
+   "1288554": {
+    "name": "Latent Cultist",
+    "amount": 1034521,
+    "absorbed": 112261,
+    "per_s": 7549.7602662249055,
+    "hits": 11,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1287434": {
+    "name": "Essence Rend",
+    "amount": 798958,
+    "absorbed": 148583,
+    "per_s": 5830.661110584046,
+    "hits": 34,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1294846": {
+    "name": "Anguished Echoes",
+    "amount": 771529,
+    "absorbed": 53891,
+    "per_s": 5630.488881753232,
+    "hits": 5,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1284109": {
+    "name": "Hollowing Strikes",
+    "amount": 664584,
+    "absorbed": 161562,
+    "per_s": 4850.022258387034,
+    "hits": 26,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1309786": {
+    "name": "Refraction",
+    "amount": 569776,
+    "absorbed": 202433,
+    "per_s": 4158.129419749393,
+    "hits": 334,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "1290147": {
+    "name": "Poison Bolt",
+    "amount": 402658,
+    "absorbed": 0,
+    "per_s": 2938.530362629263,
+    "hits": 26,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Venomfang Seer"
+   },
+   "1290390": {
+    "name": "Soulcoil Well",
+    "amount": 303470,
+    "absorbed": 65431,
+    "per_s": 2214.6730206455663,
+    "hits": 7,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Nek'zali the Soulcoiler"
+   },
+   "1302265": {
+    "name": "Omnium Folio",
+    "amount": 112981,
+    "absorbed": 106165,
+    "per_s": 824.5163361965161,
+    "hits": 130,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Paladin-Retribution, DeathKnight-Unholy, Druid-Feral"
+   },
+   "6940": {
+    "name": "Blessing of Sacrifice",
+    "amount": 97745,
+    "absorbed": 0,
+    "per_s": 713.3265706758523,
+    "hits": 9,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Hunter-BeastMastery"
+   },
+   "1292299": {
+    "name": "Seriously Sharp Seashell",
+    "amount": 67235,
+    "absorbed": 31340,
+    "per_s": 490.6697220255862,
+    "hits": 46,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Shaman-Elemental, Mage-Arcane, Shaman-Restoration, Hunter-BeastMastery"
+   },
+   "413924": {
+    "name": "Stretch Time",
+    "amount": 41550,
+    "absorbed": 0,
+    "per_s": 303.22491187868087,
+    "hits": 20,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Evoker-Augmentation"
+   },
+   "1297338": {
+    "name": "Deadly Venom",
+    "amount": 29695,
+    "absorbed": 0,
+    "per_s": 216.7091157217191,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Environment"
+   },
+   "413984": {
+    "name": "Shifting Sands",
+    "amount": 3146,
+    "absorbed": 950,
+    "per_s": 22.958978887372563,
+    "hits": 22,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Evoker-Augmentation"
+   },
+   "1297761": {
+    "name": "Voracious Heart of Ula'tek",
+    "amount": 0,
+    "absorbed": 0,
+    "per_s": 0.0,
+    "hits": 0,
+    "misses": 1,
+    "players_hit": 0,
+    "players_hit_capped": false,
+    "source": null
+   }
+  }
+ },
+ "damage_done": {
+  "amount": 308560169,
+  "per_s": 2251820.2179132584,
+  "targets": [
+   {
+    "entry": 259927,
+    "name": "Nek'zali the Soulcoiler",
+    "type": "Boss",
+    "amount": 222761119,
+    "per_s": 1625673.1811978663
+   },
+   {
+    "entry": 263050,
+    "name": "Echo of Jawae",
+    "type": "Boss",
+    "amount": 85795904,
+    "per_s": 626124.0777365045
+   },
+   {
+    "entry": 41454571,
+    "name": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 2196,
+    "per_s": 16.026038663912953
+   },
+   {
+    "entry": 41459084,
+    "name": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 950,
+    "per_s": 6.932940223459611
+   }
+  ],
+  "players": [
+   {
+    "spec": "DeathKnight-Unholy",
+    "type": "DeathKnight",
+    "amount": 22657655,
+    "per_s": 165351.7554934429
+   },
+   {
+    "spec": "Evoker-Augmentation",
+    "type": "Evoker",
+    "amount": 19636647,
+    "per_s": 143304.94720018684
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 19259025,
+    "per_s": 140549.1253548571
+   },
+   {
+    "spec": "Warrior-Arms",
+    "type": "Warrior",
+    "amount": 18855091,
+    "per_s": 137601.28295883295
+   },
+   {
+    "spec": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 18502121,
+    "per_s": 135025.36726338606
+   },
+   {
+    "spec": "Druid-Balance",
+    "type": "Druid",
+    "amount": 18154063,
+    "per_s": 132485.29851781038
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 15884539,
+    "per_s": 115922.69406759253
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 15877417,
+    "per_s": 115870.71890941203
+   },
+   {
+    "spec": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 15877395,
+    "per_s": 115870.55835711211
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 15679071,
+    "per_s": 114423.22316039905
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 14907520,
+    "per_s": 108792.57372634592
+   },
+   {
+    "spec": "Druid-Feral",
+    "type": "Druid",
+    "amount": 13985618,
+    "per_s": 102064.6879812008
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 12716325,
+    "per_s": 92801.60114430003
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 12634567,
+    "per_s": 92204.94501083728
+   },
+   {
+    "spec": "Druid-Feral",
+    "type": "Druid",
+    "amount": 12548154,
+    "per_s": 91574.3174702796
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 11813485,
+    "per_s": 86212.82666919658
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 11744553,
+    "per_s": 85709.77252658235
+   },
+   {
+    "spec": "Druid-Feral",
+    "type": "Druid",
+    "amount": 11117937,
+    "per_s": 81136.83434651566
+   },
+   {
+    "spec": "DeathKnight-Blood",
+    "type": "DeathKnight",
+    "amount": 9712968,
+    "per_s": 70883.60688039585
+   },
+   {
+    "spec": "DeathKnight-Blood",
+    "type": "DeathKnight",
+    "amount": 9376405,
+    "per_s": 68427.426711524
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 4537433,
+    "per_s": 33113.422902055805
+   },
+   {
+    "spec": "Shaman-Restoration",
+    "type": "Shaman",
+    "amount": 1784331,
+    "per_s": 13021.747538806221
+   },
+   {
+    "spec": "Paladin-Holy",
+    "type": "Paladin",
+    "amount": 563103,
+    "per_s": 4109.43098805345
+   },
+   {
+    "spec": "Shaman-Restoration",
+    "type": "Shaman",
+    "amount": 530792,
+    "per_s": 3873.630744305867
+   },
+   {
+    "spec": "Priest-Holy",
+    "type": "Priest",
+    "amount": 203954,
+    "per_s": 1488.4219898268225
+   }
+  ]
+ },
+ "table_duration_s": 137.027,
+ "median_item_level": 324,
+ "players": [
+  {
+   "name": "DeathKnight-Unholy 1",
+   "actor_id": 25,
+   "spec": "DeathKnight-Unholy",
+   "role": "dps",
+   "item_level": 324,
+   "active_s": 134.634,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2471,
+    "crit": 1357,
+    "haste": 550,
+    "mastery": 1275,
+    "versatility": 101,
+    "stamina": 46646
+   },
+   "cast_counts": {
+    "42650": {
+     "name": "Army of the Dead",
+     "n": 2
+    },
+    "47541": {
+     "name": "Death Coil",
+     "n": 16
+    },
+    "48265": {
+     "name": "Death's Advance",
+     "n": 4
+    },
+    "55090": {
+     "name": "Scourge Strike",
+     "n": 15
+    },
+    "77575": {
+     "name": "Outbreak",
+     "n": 1
+    },
+    "85948": {
+     "name": "Festering Strike",
+     "n": 8
+    },
+    "212552": {
+     "name": "Wraith Walk",
+     "n": 1
+    },
+    "343294": {
+     "name": "Soul Reaper",
+     "n": 5
+    },
+    "433895": {
+     "name": "Vampiric Strike",
+     "n": 36
+    },
+    "458128": {
+     "name": "Festering Scythe",
+     "n": 8
+    },
+    "1233448": {
+     "name": "Dark Transformation",
+     "n": 3
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1
+    },
+    "1242174": {
+     "name": "Necrotic Coil",
+     "n": 19
+    },
+    "1247378": {
+     "name": "Putrefy",
+     "n": 12
+    },
+    "1271967": {
+     "name": "Blightfall",
+     "n": 4
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "1240996": {
+      "name": "Dread Plague",
+      "amount": 3619427,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1297086": {
+      "name": "Necrotic Bolt",
+      "amount": 2880707,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 2833343,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1247378": {
+      "name": "Putrefy",
+      "amount": 1760009,
+      "casts": 12,
+      "per_cast": 146667.41666666666
+     },
+     "191587": {
+      "name": "Virulent Plague",
+      "amount": 1578490,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "207203": {
+      "name": "Frost Shield",
+      "amount": 660941,
+      "casts": 0,
+      "per_cast": null
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 418738,
+      "casts": 0,
+      "per_cast": null
+     },
+     "433895": {
+      "name": "Vampiric Strike",
+      "amount": 254622,
+      "casts": 36,
+      "per_cast": 7072.833333333333
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 26941,
+      "casts": 0,
+      "per_cast": null
+     },
+     "434273": {
+      "name": "The Blood is Life",
+      "amount": 969,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.601,
+     "uptime_pct": 87.28279828063083,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 25.808,
+     "uptime_pct": 18.8342443460048,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 22657655,
+    "per_s": 165351.7554934429
+   },
+   "healing_done": {
+    "amount": 1362211,
+    "per_s": 9941.186773409621
+   },
+   "damage_taken": {
+    "amount": 2527487,
+    "per_s": 18445.175038496065
+   },
+   "cooldown_casts": {
+    "42650": {
+     "name": "Army of the Dead",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "212552": {
+     "name": "Wraith Walk",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Evoker-Augmentation 1",
+   "actor_id": 3,
+   "spec": "Evoker-Augmentation",
+   "role": "dps",
+   "item_level": 324,
+   "active_s": 130.951,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3333,
+    "crit": 789,
+    "haste": 489,
+    "mastery": 1722,
+    "versatility": 0,
+    "stamina": 44064
+   },
+   "cast_counts": {
+    "355913": {
+     "name": "Emerald Blossom",
+     "n": 4
+    },
+    "357208": {
+     "name": "Fire Breath",
+     "n": 6
+    },
+    "358267": {
+     "name": "Hover",
+     "n": 1
+    },
+    "358733": {
+     "name": "Glide",
+     "n": 7
+    },
+    "362969": {
+     "name": "Azure Strike",
+     "n": 1
+    },
+    "370553": {
+     "name": "Tip the Scales",
+     "n": 2
+    },
+    "390386": {
+     "name": "Fury of the Aspects",
+     "n": 1
+    },
+    "395152": {
+     "name": "Ebon Might",
+     "n": 4
+    },
+    "395160": {
+     "name": "Eruption",
+     "n": 43
+    },
+    "396286": {
+     "name": "Upheaval",
+     "n": 7
+    },
+    "403631": {
+     "name": "Breath of Eons",
+     "n": 2
+    },
+    "409311": {
+     "name": "Prescience",
+     "n": 16
+    },
+    "431443": {
+     "name": "Chrono Flames",
+     "n": 17
+    }
+   },
+   "abilities": {
+    "damage": {
+     "395152": {
+      "name": "Ebon Might",
+      "amount": 4073052,
+      "casts": 4,
+      "per_cast": 1018263.0
+     },
+     "409311": {
+      "name": "Prescience",
+      "amount": 3399885,
+      "casts": 16,
+      "per_cast": 212492.8125
+     },
+     "413984": {
+      "name": "Shifting Sands",
+      "amount": 2148021,
+      "casts": 0,
+      "per_cast": null
+     },
+     "357208": {
+      "name": "Fire Breath",
+      "amount": 2044907,
+      "casts": 6,
+      "per_cast": 340817.8333333333
+     },
+     "403631": {
+      "name": "Breath of Eons",
+      "amount": 1908928,
+      "casts": 2,
+      "per_cast": 954464.0
+     }
+    },
+    "healing": {
+     "431443": {
+      "name": "Chrono Flames",
+      "amount": 237642,
+      "casts": 17,
+      "per_cast": 13978.941176470587
+     },
+     "355913": {
+      "name": "Emerald Blossom",
+      "amount": 125796,
+      "casts": 4,
+      "per_cast": 31449.0
+     },
+     "413984": {
+      "name": "Shifting Sands",
+      "amount": 30494,
+      "casts": 0,
+      "per_cast": null
+     },
+     "409311": {
+      "name": "Prescience",
+      "amount": 15960,
+      "casts": 16,
+      "per_cast": 997.5
+     },
+     "395152": {
+      "name": "Ebon Might",
+      "amount": 15013,
+      "casts": 4,
+      "per_cast": 3753.25
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 19636647,
+    "per_s": 143304.94720018684
+   },
+   "healing_done": {
+    "amount": 437170,
+    "per_s": 3190.3931341998295
+   },
+   "damage_taken": {
+    "amount": 2003853,
+    "per_s": 14623.782174316013
+   },
+   "cooldown_casts": {
+    "370553": {
+     "name": "Tip the Scales",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "390386": {
+     "name": "Fury of the Aspects",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "403631": {
+     "name": "Breath of Eons",
+     "n": 2,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Mage-Arcane 1",
+   "actor_id": 14,
+   "spec": "Mage-Arcane",
+   "role": "dps",
+   "item_level": 325,
+   "active_s": 132.787,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3669,
+    "crit": 859,
+    "haste": 1061,
+    "mastery": 654,
+    "versatility": 210,
+    "stamina": 41869
+   },
+   "cast_counts": {
+    "5143": {
+     "name": "Arcane Missiles",
+     "n": 29
+    },
+    "30451": {
+     "name": "Arcane Blast",
+     "n": 20
+    },
+    "44425": {
+     "name": "Arcane Barrage",
+     "n": 30
+    },
+    "153626": {
+     "name": "Arcane Orb",
+     "n": 5
+    },
+    "212653": {
+     "name": "Shimmer",
+     "n": 1
+    },
+    "235450": {
+     "name": "Prismatic Barrier",
+     "n": 1
+    },
+    "321507": {
+     "name": "Touch of the Magi",
+     "n": 3
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 2
+    },
+    "1250533": {
+     "name": "Freightrunner's Flask",
+     "n": 2
+    },
+    "1295924": {
+     "name": "Prismatic Bolt",
+     "n": 9
+    }
+   },
+   "abilities": {
+    "damage": {
+     "7268": {
+      "name": "Arcane Missiles",
+      "amount": 6173279,
+      "casts": 29,
+      "per_cast": 212871.6896551724
+     },
+     "44425": {
+      "name": "Arcane Barrage",
+      "amount": 4192944,
+      "casts": 30,
+      "per_cast": 139764.8
+     },
+     "1295924": {
+      "name": "Prismatic Bolt",
+      "amount": 3284243,
+      "casts": 9,
+      "per_cast": 364915.8888888889
+     },
+     "30451": {
+      "name": "Arcane Blast",
+      "amount": 1791087,
+      "casts": 20,
+      "per_cast": 89554.35
+     },
+     "449569": {
+      "name": "Meteorite",
+      "amount": 1233944,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "235450": {
+      "name": "Prismatic Barrier",
+      "amount": 269962,
+      "casts": 1,
+      "per_cast": 269962.0
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 82771,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 11866,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 25.554,
+     "uptime_pct": 18.648879417924935,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 19259025,
+    "per_s": 140549.1253548571
+   },
+   "healing_done": {
+    "amount": 364599,
+    "per_s": 2660.7821816138426
+   },
+   "damage_taken": {
+    "amount": 1681465,
+    "per_s": 12271.048771410015
+   },
+   "cooldown_casts": {
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1250533": {
+     "name": "Freightrunner's Flask",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Warrior-Arms 1",
+   "actor_id": 58,
+   "spec": "Warrior-Arms",
+   "role": "dps",
+   "item_level": 325,
+   "active_s": 129.831,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2763,
+    "crit": 1337,
+    "haste": 1095,
+    "mastery": 623,
+    "versatility": 185,
+    "stamina": 43095
+   },
+   "cast_counts": {
+    "100": {
+     "name": "Charge",
+     "n": 3
+    },
+    "845": {
+     "name": "Cleave",
+     "n": 12
+    },
+    "1464": {
+     "name": "Slam",
+     "n": 14
+    },
+    "7384": {
+     "name": "Overpower",
+     "n": 18
+    },
+    "12294": {
+     "name": "Mortal Strike",
+     "n": 31
+    },
+    "23920": {
+     "name": "Spell Reflection",
+     "n": 1
+    },
+    "52174": {
+     "name": "Heroic Leap",
+     "n": 1
+    },
+    "107574": {
+     "name": "Avatar",
+     "n": 2
+    },
+    "118038": {
+     "name": "Die by the Sword",
+     "n": 1
+    },
+    "126664": {
+     "name": "Charge",
+     "n": 3
+    },
+    "167105": {
+     "name": "Colossus Smash",
+     "n": 4
+    },
+    "260708": {
+     "name": "Sweeping Strikes",
+     "n": 2
+    },
+    "281000": {
+     "name": "Execute",
+     "n": 20
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 4
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1
+    },
+    "1269383": {
+     "name": "Heroic Strike",
+     "n": 11
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "12294": {
+      "name": "Mortal Strike",
+      "amount": 2872960,
+      "casts": 31,
+      "per_cast": 92676.12903225806
+     },
+     "5308": {
+      "name": "Execute",
+      "amount": 2370818,
+      "casts": 20,
+      "per_cast": 118540.9
+     },
+     "445579": {
+      "name": "Slayer's Strike",
+      "amount": 2240600,
+      "casts": 0,
+      "per_cast": null
+     },
+     "7384": {
+      "name": "Overpower",
+      "amount": 2126118,
+      "casts": 18,
+      "per_cast": 118117.66666666667
+     },
+     "227847": {
+      "name": "Bladestorm",
+      "amount": 1558324,
+      "casts": 4,
+      "per_cast": 389581.0
+     }
+    },
+    "healing": {
+     "383104": {
+      "name": "Fueled by Violence",
+      "amount": 534089,
+      "casts": 0,
+      "per_cast": null
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 272302,
+      "casts": 0,
+      "per_cast": null
+     },
+     "382551": {
+      "name": "Pain and Gain",
+      "amount": 205653,
+      "casts": 0,
+      "per_cast": null
+     },
+     "445630": {
+      "name": "Death Drive",
+      "amount": 117865,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 24832,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 2,
+     "uptime_s": 51.607,
+     "uptime_pct": 37.66192064337685,
+     "sources": {
+      "Evoker-Augmentation 1": 2
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 18855091,
+    "per_s": 137601.28295883295
+   },
+   "healing_done": {
+    "amount": 1154741,
+    "per_s": 8427.105606924184
+   },
+   "damage_taken": {
+    "amount": 2243956,
+    "per_s": 16376.013486393194
+   },
+   "cooldown_casts": {
+    "107574": {
+     "name": "Avatar",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "118038": {
+     "name": "Die by the Sword",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Elemental 1",
+   "actor_id": 15,
+   "spec": "Shaman-Elemental",
+   "role": "dps",
+   "item_level": 324,
+   "active_s": 130.312,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3756,
+    "crit": 1039,
+    "haste": 697,
+    "mastery": 1084,
+    "versatility": 385,
+    "stamina": 47100
+   },
+   "cast_counts": {
+    "2645": {
+     "name": "Ghost Wolf",
+     "n": 2
+    },
+    "51505": {
+     "name": "Lava Burst",
+     "n": 29
+    },
+    "79206": {
+     "name": "Spiritwalker's Grace",
+     "n": 1
+    },
+    "114050": {
+     "name": "Ascendance",
+     "n": 1
+    },
+    "117014": {
+     "name": "Elemental Blast",
+     "n": 14
+    },
+    "188196": {
+     "name": "Lightning Bolt",
+     "n": 48
+    },
+    "191634": {
+     "name": "Stormkeeper",
+     "n": 3
+    },
+    "443454": {
+     "name": "Ancestral Swiftness",
+     "n": 3
+    },
+    "470057": {
+     "name": "Voltaic Blaze",
+     "n": 7
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "117014": {
+      "name": "Elemental Blast",
+      "amount": 4554070,
+      "casts": 14,
+      "per_cast": 325290.71428571426
+     },
+     "51505": {
+      "name": "Lava Burst",
+      "amount": 4470298,
+      "casts": 29,
+      "per_cast": 154148.2068965517
+     },
+     "188196": {
+      "name": "Lightning Bolt",
+      "amount": 3522496,
+      "casts": 48,
+      "per_cast": 73385.33333333333
+     },
+     "447419": {
+      "name": "Lava Burst",
+      "amount": 2807924,
+      "casts": 29,
+      "per_cast": 96824.96551724138
+     },
+     "57984": {
+      "name": "Fire Blast",
+      "amount": 601454,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 232732,
+      "casts": 0,
+      "per_cast": null
+     },
+     "379": {
+      "name": "Earth Shield",
+      "amount": 105420,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 8,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 8
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 18502121,
+    "per_s": 135025.36726338606
+   },
+   "healing_done": {
+    "amount": 338152,
+    "per_s": 2467.776423624541
+   },
+   "damage_taken": {
+    "amount": 1712518,
+    "per_s": 12497.668342735375
+   },
+   "cooldown_casts": {
+    "79206": {
+     "name": "Spiritwalker's Grace",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "114050": {
+     "name": "Ascendance",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "191634": {
+     "name": "Stormkeeper",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Druid-Balance 1",
+   "actor_id": 12,
+   "spec": "Druid-Balance",
+   "role": "dps",
+   "item_level": 325,
+   "active_s": 131.637,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3351,
+    "crit": 354,
+    "haste": 1365,
+    "mastery": 724,
+    "versatility": 507,
+    "stamina": 43501
+   },
+   "cast_counts": {
+    "8921": {
+     "name": "Moonfire",
+     "n": 8
+    },
+    "22812": {
+     "name": "Barkskin",
+     "n": 1
+    },
+    "24858": {
+     "name": "Moonkin Form",
+     "n": 1
+    },
+    "68992": {
+     "name": "Darkflight",
+     "n": 1
+    },
+    "78674": {
+     "name": "Starsurge",
+     "n": 33
+    },
+    "93402": {
+     "name": "Sunfire",
+     "n": 9
+    },
+    "102560": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 3
+    },
+    "106898": {
+     "name": "Stampeding Roar",
+     "n": 1
+    },
+    "194153": {
+     "name": "Starfire",
+     "n": 33
+    },
+    "202770": {
+     "name": "Fury of Elune",
+     "n": 3
+    },
+    "1233272": {
+     "name": "Lunar Eclipse",
+     "n": 3
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "78674": {
+      "name": "Starsurge",
+      "amount": 5582694,
+      "casts": 33,
+      "per_cast": 169172.54545454544
+     },
+     "194153": {
+      "name": "Starfire",
+      "amount": 3973730,
+      "casts": 33,
+      "per_cast": 120416.06060606061
+     },
+     "8921": {
+      "name": "Moonfire",
+      "amount": 1781932,
+      "casts": 8,
+      "per_cast": 222741.5
+     },
+     "202497": {
+      "name": "Shooting Stars",
+      "amount": 1677390,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1263250": {
+      "name": "Astral Smolder",
+      "amount": 1240389,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "390941": {
+      "name": "Mending Breath",
+      "amount": 353209,
+      "casts": 0,
+      "per_cast": null
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 304562,
+      "casts": 0,
+      "per_cast": null
+     },
+     "385787": {
+      "name": "Matted Fur",
+      "amount": 159556,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 25.544,
+     "uptime_pct": 18.641581586110767,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 18154063,
+    "per_s": 132485.29851781038
+   },
+   "healing_done": {
+    "amount": 817327,
+    "per_s": 5964.714983178498
+   },
+   "damage_taken": {
+    "amount": 2233000,
+    "per_s": 16296.05844103717
+   },
+   "cooldown_casts": {
+    "22812": {
+     "name": "Barkskin",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "68992": {
+     "name": "Darkflight",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "102560": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 3,
+     "cooldown_s": 180.0
+    },
+    "106898": {
+     "name": "Stampeding Roar",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "202770": {
+     "name": "Fury of Elune",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 2,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Retribution 1",
+   "actor_id": 28,
+   "spec": "Paladin-Retribution",
+   "role": "dps",
+   "item_level": 326,
+   "active_s": 133.612,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2652,
+    "crit": 1382,
+    "haste": 1181,
+    "mastery": 92,
+    "versatility": 691,
+    "stamina": 46697
+   },
+   "cast_counts": {
+    "20271": {
+     "name": "Judgment",
+     "n": 17
+    },
+    "24275": {
+     "name": "Hammer of Wrath",
+     "n": 14
+    },
+    "53385": {
+     "name": "Divine Storm",
+     "n": 15
+    },
+    "59542": {
+     "name": "Gift of the Naaru",
+     "n": 1
+    },
+    "184575": {
+     "name": "Blade of Justice",
+     "n": 15
+    },
+    "255937": {
+     "name": "Wake of Ashes",
+     "n": 4
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2
+    },
+    "383328": {
+     "name": "Final Verdict",
+     "n": 50
+    },
+    "403876": {
+     "name": "Divine Protection",
+     "n": 1
+    },
+    "408385": {
+     "name": "Crusading Strikes",
+     "n": 67
+    },
+    "454351": {
+     "name": "Avenging Wrath",
+     "n": 4
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "383328": {
+      "name": "Final Verdict",
+      "amount": 3684666,
+      "casts": 50,
+      "per_cast": 73693.32
+     },
+     "184575": {
+      "name": "Blade of Justice",
+      "amount": 2402630,
+      "casts": 15,
+      "per_cast": 160175.33333333334
+     },
+     "1306923": {
+      "name": "Divine Arbiter",
+      "amount": 2229935,
+      "casts": 0,
+      "per_cast": null
+     },
+     "431377": {
+      "name": "Dawnlight",
+      "amount": 1896452,
+      "casts": 0,
+      "per_cast": null
+     },
+     "408385": {
+      "name": "Crusading Strikes",
+      "amount": 1363686,
+      "casts": 67,
+      "per_cast": 20353.5223880597
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 331367,
+      "casts": 0,
+      "per_cast": null
+     },
+     "469421": {
+      "name": "Lightbearer",
+      "amount": 211335,
+      "casts": 0,
+      "per_cast": null
+     },
+     "184662": {
+      "name": "Shield of Vengeance",
+      "amount": 105483,
+      "casts": 0,
+      "per_cast": null
+     },
+     "431425": {
+      "name": "Sun's Avatar",
+      "amount": 68157,
+      "casts": 0,
+      "per_cast": null
+     },
+     "59542": {
+      "name": "Gift of the Naaru",
+      "amount": 38420,
+      "casts": 1,
+      "per_cast": 38420.0
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 14.038,
+     "uptime_pct": 10.244696300729053,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 15884539,
+    "per_s": 115922.69406759253
+   },
+   "healing_done": {
+    "amount": 781952,
+    "per_s": 5706.554182752305
+   },
+   "damage_taken": {
+    "amount": 2084799,
+    "per_s": 15214.512468345656
+   },
+   "cooldown_casts": {
+    "59542": {
+     "name": "Gift of the Naaru",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "403876": {
+     "name": "Divine Protection",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Retribution 2",
+   "actor_id": 18,
+   "spec": "Paladin-Retribution",
+   "role": "dps",
+   "item_level": 327,
+   "active_s": 124.646,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2747,
+    "crit": 1437,
+    "haste": 852,
+    "mastery": 641,
+    "versatility": 0,
+    "stamina": 47021
+   },
+   "cast_counts": {
+    "20271": {
+     "name": "Judgment",
+     "n": 12
+    },
+    "24275": {
+     "name": "Hammer of Wrath",
+     "n": 9
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 2
+    },
+    "53385": {
+     "name": "Divine Storm",
+     "n": 22
+    },
+    "184575": {
+     "name": "Blade of Justice",
+     "n": 20
+    },
+    "255937": {
+     "name": "Wake of Ashes",
+     "n": 3
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 2
+    },
+    "383328": {
+     "name": "Final Verdict",
+     "n": 30
+    },
+    "408385": {
+     "name": "Crusading Strikes",
+     "n": 62
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "184575": {
+      "name": "Blade of Justice",
+      "amount": 3280941,
+      "casts": 20,
+      "per_cast": 164047.05
+     },
+     "383328": {
+      "name": "Final Verdict",
+      "amount": 2581130,
+      "casts": 30,
+      "per_cast": 86037.66666666667
+     },
+     "1306923": {
+      "name": "Divine Arbiter",
+      "amount": 1868610,
+      "casts": 0,
+      "per_cast": null
+     },
+     "431377": {
+      "name": "Dawnlight",
+      "amount": 1773534,
+      "casts": 0,
+      "per_cast": null
+     },
+     "53385": {
+      "name": "Divine Storm",
+      "amount": 1345983,
+      "casts": 22,
+      "per_cast": 61181.045454545456
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 136988,
+      "casts": 0,
+      "per_cast": null
+     },
+     "431425": {
+      "name": "Sun's Avatar",
+      "amount": 86001,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 26708,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 8,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 8
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 2,
+     "uptime_s": 47.599,
+     "uptime_pct": 34.73694965225831,
+     "sources": {
+      "Evoker-Augmentation 1": 2
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 15877417,
+    "per_s": 115870.71890941203
+   },
+   "healing_done": {
+    "amount": 249697,
+    "per_s": 1822.24671050231
+   },
+   "damage_taken": {
+    "amount": 2161348,
+    "per_s": 15773.154195888403
+   },
+   "cooldown_casts": {
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Elemental 2",
+   "actor_id": 1,
+   "spec": "Shaman-Elemental",
+   "role": "dps",
+   "item_level": 323,
+   "active_s": 128.549,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3621,
+    "crit": 1024,
+    "haste": 874,
+    "mastery": 991,
+    "versatility": 128,
+    "stamina": 47086
+   },
+   "cast_counts": {
+    "51505": {
+     "name": "Lava Burst",
+     "n": 30
+    },
+    "114050": {
+     "name": "Ascendance",
+     "n": 1
+    },
+    "117014": {
+     "name": "Elemental Blast",
+     "n": 9
+    },
+    "188196": {
+     "name": "Lightning Bolt",
+     "n": 36
+    },
+    "191634": {
+     "name": "Stormkeeper",
+     "n": 2
+    },
+    "443454": {
+     "name": "Ancestral Swiftness",
+     "n": 4
+    },
+    "470057": {
+     "name": "Voltaic Blaze",
+     "n": 10
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1
+    },
+    "1263768": {
+     "name": "Light's Blessing",
+     "n": 3
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "51505": {
+      "name": "Lava Burst",
+      "amount": 4211721,
+      "casts": 30,
+      "per_cast": 140390.7
+     },
+     "188196": {
+      "name": "Lightning Bolt",
+      "amount": 3219498,
+      "casts": 36,
+      "per_cast": 89430.5
+     },
+     "117014": {
+      "name": "Elemental Blast",
+      "amount": 3113628,
+      "casts": 9,
+      "per_cast": 345958.6666666667
+     },
+     "447419": {
+      "name": "Lava Burst",
+      "amount": 1688789,
+      "casts": 30,
+      "per_cast": 56292.96666666667
+     },
+     "57984": {
+      "name": "Fire Blast",
+      "amount": 819914,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "379": {
+      "name": "Earth Shield",
+      "amount": 102681,
+      "casts": 0,
+      "per_cast": null
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 72653,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 15877395,
+    "per_s": 115870.55835711211
+   },
+   "healing_done": {
+    "amount": 175334,
+    "per_s": 1279.5580433053342
+   },
+   "damage_taken": {
+    "amount": 1607948,
+    "per_s": 11734.534069927826
+   },
+   "cooldown_casts": {
+    "114050": {
+     "name": "Ascendance",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "191634": {
+     "name": "Stormkeeper",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Retribution 3",
+   "actor_id": 20,
+   "spec": "Paladin-Retribution",
+   "role": "dps",
+   "item_level": 321,
+   "active_s": 131.662,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2605,
+    "crit": 1188,
+    "haste": 1004,
+    "mastery": 936,
+    "versatility": 183,
+    "stamina": 42932
+   },
+   "cast_counts": {
+    "20271": {
+     "name": "Judgment",
+     "n": 14
+    },
+    "24275": {
+     "name": "Hammer of Wrath",
+     "n": 10
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 2
+    },
+    "53385": {
+     "name": "Divine Storm",
+     "n": 14
+    },
+    "184575": {
+     "name": "Blade of Justice",
+     "n": 20
+    },
+    "190784": {
+     "name": "Divine Steed",
+     "n": 4
+    },
+    "255937": {
+     "name": "Wake of Ashes",
+     "n": 4
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 2
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2
+    },
+    "383328": {
+     "name": "Final Verdict",
+     "n": 49
+    },
+    "403876": {
+     "name": "Divine Protection",
+     "n": 1
+    },
+    "408385": {
+     "name": "Crusading Strikes",
+     "n": 70
+    }
+   },
+   "abilities": {
+    "damage": {
+     "383328": {
+      "name": "Final Verdict",
+      "amount": 3513257,
+      "casts": 49,
+      "per_cast": 71699.12244897959
+     },
+     "184575": {
+      "name": "Blade of Justice",
+      "amount": 2766228,
+      "casts": 20,
+      "per_cast": 138311.4
+     },
+     "431377": {
+      "name": "Dawnlight",
+      "amount": 1868273,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1306923": {
+      "name": "Divine Arbiter",
+      "amount": 1489999,
+      "casts": 0,
+      "per_cast": null
+     },
+     "408385": {
+      "name": "Crusading Strikes",
+      "amount": 1374804,
+      "casts": 70,
+      "per_cast": 19640.057142857142
+     }
+    },
+    "healing": {
+     "431425": {
+      "name": "Sun's Avatar",
+      "amount": 112664,
+      "casts": 0,
+      "per_cast": null
+     },
+     "184662": {
+      "name": "Shield of Vengeance",
+      "amount": 100635,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 25056,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.601,
+     "uptime_pct": 87.28279828063083,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 26.235,
+     "uptime_pct": 19.145861764469775,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 15679071,
+    "per_s": 114423.22316039905
+   },
+   "healing_done": {
+    "amount": 238355,
+    "per_s": 1739.4747020660163
+   },
+   "damage_taken": {
+    "amount": 1846436,
+    "per_s": 13474.979383625127
+   },
+   "cooldown_casts": {
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "403876": {
+     "name": "Divine Protection",
+     "n": 1,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 1",
+   "actor_id": 27,
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 317,
+   "active_s": 130.729,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2416,
+    "crit": 1486,
+    "haste": 684,
+    "mastery": 1317,
+    "versatility": 0,
+    "stamina": 38111
+   },
+   "cast_counts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 5
+    },
+    "34026": {
+     "name": "Kill Command",
+     "n": 36
+    },
+    "193455": {
+     "name": "Cobra Shot",
+     "n": 15
+    },
+    "217200": {
+     "name": "Barbed Shot",
+     "n": 20
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1
+    },
+    "1264359": {
+     "name": "Wild Thrash",
+     "n": 2
+    },
+    "1308188": {
+     "name": "Dire Beast",
+     "n": 3
+    }
+   },
+   "abilities": {
+    "damage": {
+     "83381": {
+      "name": "Kill Command",
+      "amount": 3156305,
+      "casts": 36,
+      "per_cast": 87675.13888888889
+     },
+     "217200": {
+      "name": "Barbed Shot",
+      "amount": 2205782,
+      "casts": 20,
+      "per_cast": 110289.1
+     },
+     "321538": {
+      "name": "Bloodshed",
+      "amount": 1829008,
+      "casts": 0,
+      "per_cast": null
+     },
+     "193455": {
+      "name": "Cobra Shot",
+      "amount": 1159794,
+      "casts": 15,
+      "per_cast": 77319.6
+     },
+     "75": {
+      "name": "Auto Shot",
+      "amount": 1154166,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 461204,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 11931,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 25.947,
+     "uptime_pct": 18.935684208221737,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 14907520,
+    "per_s": 108792.57372634592
+   },
+   "healing_done": {
+    "amount": 473135,
+    "per_s": 3452.859655396382
+   },
+   "damage_taken": {
+    "amount": 2352928,
+    "per_s": 17171.27281484671
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 5,
+     "cooldown_s": 90.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Druid-Feral 1",
+   "actor_id": 16,
+   "spec": "Druid-Feral",
+   "role": "dps",
+   "item_level": 315,
+   "active_s": 132.795,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2412,
+    "crit": 698,
+    "haste": 1361,
+    "mastery": 554,
+    "versatility": 202,
+    "stamina": 38333
+   },
+   "cast_counts": {
+    "1079": {
+     "name": "Rip",
+     "n": 6
+    },
+    "1822": {
+     "name": "Rake",
+     "n": 12
+    },
+    "5217": {
+     "name": "Tiger's Fury",
+     "n": 4
+    },
+    "5221": {
+     "name": "Shred",
+     "n": 41
+    },
+    "22568": {
+     "name": "Ferocious Bite",
+     "n": 22
+    },
+    "106951": {
+     "name": "Berserk",
+     "n": 1
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1
+    },
+    "1243807": {
+     "name": "Frantic Frenzy",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "1079": {
+      "name": "Rip",
+      "amount": 2886001,
+      "casts": 6,
+      "per_cast": 481000.1666666667
+     },
+     "22568": {
+      "name": "Ferocious Bite",
+      "amount": 2246799,
+      "casts": 22,
+      "per_cast": 102127.22727272728
+     },
+     "5221": {
+      "name": "Shred",
+      "amount": 1857567,
+      "casts": 41,
+      "per_cast": 45306.51219512195
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 1595190,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1263660": {
+      "name": "Unseen Predator",
+      "amount": 1478602,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "474683": {
+      "name": "Aessina's Renewal",
+      "amount": 160998,
+      "casts": 0,
+      "per_cast": null
+     },
+     "8936": {
+      "name": "Regrowth",
+      "amount": 60989,
+      "casts": 0,
+      "per_cast": null
+     },
+     "774": {
+      "name": "Rejuvenation",
+      "amount": 8477,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 13985618,
+    "per_s": 102064.6879812008
+   },
+   "healing_done": {
+    "amount": 230464,
+    "per_s": 1681.8875112204166
+   },
+   "damage_taken": {
+    "amount": 2135026,
+    "per_s": 15581.060666875872
+   },
+   "cooldown_casts": {
+    "106951": {
+     "name": "Berserk",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 2",
+   "actor_id": 9,
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 307,
+   "active_s": 127.666,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2371,
+    "crit": 890,
+    "haste": 1041,
+    "mastery": 936,
+    "versatility": 290,
+    "stamina": 35498
+   },
+   "cast_counts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4
+    },
+    "34026": {
+     "name": "Kill Command",
+     "n": 43
+    },
+    "193455": {
+     "name": "Cobra Shot",
+     "n": 30
+    },
+    "217200": {
+     "name": "Barbed Shot",
+     "n": 23
+    },
+    "257284": {
+     "name": "Hunter's Mark",
+     "n": 4
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1
+    },
+    "1264359": {
+     "name": "Wild Thrash",
+     "n": 1
+    },
+    "1308188": {
+     "name": "Dire Beast",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "83381": {
+      "name": "Kill Command",
+      "amount": 2778194,
+      "casts": 43,
+      "per_cast": 64609.16279069767
+     },
+     "217200": {
+      "name": "Barbed Shot",
+      "amount": 2271744,
+      "casts": 23,
+      "per_cast": 98771.47826086957
+     },
+     "193455": {
+      "name": "Cobra Shot",
+      "amount": 1412198,
+      "casts": 30,
+      "per_cast": 47073.26666666667
+     },
+     "75": {
+      "name": "Auto Shot",
+      "amount": 1245216,
+      "casts": 0,
+      "per_cast": null
+     },
+     "321538": {
+      "name": "Bloodshed",
+      "amount": 1071261,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 335947,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "10060": {
+     "name": "Power Infusion",
+     "n": 1,
+     "uptime_s": 15.002,
+     "uptime_pct": 10.94820728761485,
+     "sources": {
+      "Priest-Holy 1": 1
+     }
+    },
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 2,
+     "uptime_s": 51.337,
+     "uptime_pct": 37.46487918439431,
+     "sources": {
+      "Evoker-Augmentation 1": 2
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 12716325,
+    "per_s": 92801.60114430003
+   },
+   "healing_done": {
+    "amount": 335947,
+    "per_s": 2451.684704474301
+   },
+   "damage_taken": {
+    "amount": 1785070,
+    "per_s": 13027.140636516891
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 3",
+   "actor_id": 45,
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 315,
+   "active_s": 113.804,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2453,
+    "crit": 787,
+    "haste": 628,
+    "mastery": 1390,
+    "versatility": 204,
+    "stamina": 37944
+   },
+   "cast_counts": {
+    "8613": {
+     "name": "Skinning",
+     "n": 1
+    },
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4
+    },
+    "34026": {
+     "name": "Kill Command",
+     "n": 39
+    },
+    "193455": {
+     "name": "Cobra Shot",
+     "n": 19
+    },
+    "217200": {
+     "name": "Barbed Shot",
+     "n": 19
+    },
+    "1308188": {
+     "name": "Dire Beast",
+     "n": 9
+    }
+   },
+   "abilities": {
+    "damage": {
+     "83381": {
+      "name": "Kill Command",
+      "amount": 3089525,
+      "casts": 39,
+      "per_cast": 79218.58974358975
+     },
+     "321538": {
+      "name": "Bloodshed",
+      "amount": 1859859,
+      "casts": 0,
+      "per_cast": null
+     },
+     "217200": {
+      "name": "Barbed Shot",
+      "amount": 1718306,
+      "casts": 19,
+      "per_cast": 90437.15789473684
+     },
+     "193455": {
+      "name": "Cobra Shot",
+      "amount": 1073983,
+      "casts": 19,
+      "per_cast": 56525.42105263158
+     },
+     "75": {
+      "name": "Auto Shot",
+      "amount": 1038980,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 334998,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 49031,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 3,
+     "uptime_s": 57.778,
+     "uptime_pct": 42.165412655899935,
+     "sources": {
+      "Evoker-Augmentation 1": 3
+     }
+    },
+    "6940": {
+     "name": "Blessing of Sacrifice",
+     "n": 1,
+     "uptime_s": 12.008,
+     "uptime_pct": 8.763236442452948,
+     "sources": {
+      "Paladin-Retribution 2": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 12634567,
+    "per_s": 92204.94501083728
+   },
+   "healing_done": {
+    "amount": 384029,
+    "per_s": 2802.5790537631274
+   },
+   "damage_taken": {
+    "amount": 2140281,
+    "per_s": 15619.410773059326
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Druid-Feral 2",
+   "actor_id": 6,
+   "spec": "Druid-Feral",
+   "role": "dps",
+   "item_level": 329,
+   "active_s": 130.17,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2624,
+    "crit": 910,
+    "haste": 1302,
+    "mastery": 397,
+    "versatility": 756,
+    "stamina": 46298
+   },
+   "cast_counts": {
+    "1079": {
+     "name": "Rip",
+     "n": 1
+    },
+    "1822": {
+     "name": "Rake",
+     "n": 11
+    },
+    "5217": {
+     "name": "Tiger's Fury",
+     "n": 3
+    },
+    "5221": {
+     "name": "Shred",
+     "n": 39
+    },
+    "22568": {
+     "name": "Ferocious Bite",
+     "n": 21
+    },
+    "106951": {
+     "name": "Berserk",
+     "n": 1
+    },
+    "252216": {
+     "name": "Tiger Dash",
+     "n": 1
+    },
+    "285381": {
+     "name": "Primal Wrath",
+     "n": 3
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1
+    },
+    "441591": {
+     "name": "Ravage",
+     "n": 15
+    },
+    "1243807": {
+     "name": "Frantic Frenzy",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "5221": {
+      "name": "Shred",
+      "amount": 2542148,
+      "casts": 39,
+      "per_cast": 65183.282051282054
+     },
+     "22568": {
+      "name": "Ferocious Bite",
+      "amount": 1967165,
+      "casts": 21,
+      "per_cast": 93674.52380952382
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 1858851,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1263660": {
+      "name": "Unseen Predator",
+      "amount": 1799704,
+      "casts": 0,
+      "per_cast": null
+     },
+     "441591": {
+      "name": "Ravage",
+      "amount": 1739394,
+      "casts": 15,
+      "per_cast": 115959.6
+     }
+    },
+    "healing": {
+     "474683": {
+      "name": "Aessina's Renewal",
+      "amount": 194452,
+      "casts": 0,
+      "per_cast": null
+     },
+     "8936": {
+      "name": "Regrowth",
+      "amount": 114266,
+      "casts": 0,
+      "per_cast": null
+     },
+     "774": {
+      "name": "Rejuvenation",
+      "amount": 38193,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 20496,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 12548154,
+    "per_s": 91574.3174702796
+   },
+   "healing_done": {
+    "amount": 367407,
+    "per_s": 2681.2744933480267
+   },
+   "damage_taken": {
+    "amount": 2468064,
+    "per_s": 18011.515978602758
+   },
+   "cooldown_casts": {
+    "106951": {
+     "name": "Berserk",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Mage-Arcane 2",
+   "actor_id": 35,
+   "spec": "Mage-Arcane",
+   "role": "dps",
+   "item_level": 313,
+   "active_s": 131.609,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3018,
+    "crit": 872,
+    "haste": 506,
+    "mastery": 1220,
+    "versatility": 366,
+    "stamina": 37890
+   },
+   "cast_counts": {
+    "5143": {
+     "name": "Arcane Missiles",
+     "n": 27
+    },
+    "30451": {
+     "name": "Arcane Blast",
+     "n": 16
+    },
+    "44425": {
+     "name": "Arcane Barrage",
+     "n": 19
+    },
+    "55342": {
+     "name": "Mirror Image",
+     "n": 1
+    },
+    "153626": {
+     "name": "Arcane Orb",
+     "n": 7
+    },
+    "212653": {
+     "name": "Shimmer",
+     "n": 2
+    },
+    "235450": {
+     "name": "Prismatic Barrier",
+     "n": 1
+    },
+    "321507": {
+     "name": "Touch of the Magi",
+     "n": 3
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 1
+    },
+    "1253114": {
+     "name": "Ever-collapsing Void Fissure",
+     "n": 1
+    },
+    "1295924": {
+     "name": "Prismatic Bolt",
+     "n": 7
+    }
+   },
+   "abilities": {
+    "damage": {
+     "7268": {
+      "name": "Arcane Missiles",
+      "amount": 3892455,
+      "casts": 27,
+      "per_cast": 144165.0
+     },
+     "44425": {
+      "name": "Arcane Barrage",
+      "amount": 2214639,
+      "casts": 19,
+      "per_cast": 116559.94736842105
+     },
+     "1295924": {
+      "name": "Prismatic Bolt",
+      "amount": 2211985,
+      "casts": 7,
+      "per_cast": 315997.85714285716
+     },
+     "30451": {
+      "name": "Arcane Blast",
+      "amount": 1228113,
+      "casts": 16,
+      "per_cast": 76757.0625
+     },
+     "153626": {
+      "name": "Arcane Orb",
+      "amount": 643724,
+      "casts": 7,
+      "per_cast": 91960.57142857143
+     }
+    },
+    "healing": {
+     "235450": {
+      "name": "Prismatic Barrier",
+      "amount": 263361,
+      "casts": 1,
+      "per_cast": 263361.0
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 13272,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.591,
+     "uptime_pct": 87.27550044881666,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 11813485,
+    "per_s": 86212.82666919658
+   },
+   "healing_done": {
+    "amount": 276633,
+    "per_s": 2018.8211082487394
+   },
+   "damage_taken": {
+    "amount": 1671818,
+    "per_s": 12200.646587898736
+   },
+   "cooldown_casts": {
+    "55342": {
+     "name": "Mirror Image",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "1253114": {
+     "name": "Ever-collapsing Void Fissure",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 4",
+   "actor_id": 19,
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 306,
+   "active_s": 128.294,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2332,
+    "crit": 974,
+    "haste": 978,
+    "mastery": 614,
+    "versatility": 183,
+    "stamina": 34496
+   },
+   "cast_counts": {
+    "781": {
+     "name": "Disengage",
+     "n": 1
+    },
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4
+    },
+    "34026": {
+     "name": "Kill Command",
+     "n": 37
+    },
+    "186257": {
+     "name": "Aspect of the Cheetah",
+     "n": 1
+    },
+    "193455": {
+     "name": "Cobra Shot",
+     "n": 37
+    },
+    "217200": {
+     "name": "Barbed Shot",
+     "n": 23
+    },
+    "257284": {
+     "name": "Hunter's Mark",
+     "n": 1
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 2
+    },
+    "1264359": {
+     "name": "Wild Thrash",
+     "n": 3
+    },
+    "1293326": {
+     "name": "Tattered Amani War Banner",
+     "n": 1
+    },
+    "1295735": {
+     "name": "Battle Fervor",
+     "n": 1
+    },
+    "1308188": {
+     "name": "Dire Beast",
+     "n": 3
+    }
+   },
+   "abilities": {
+    "damage": {
+     "217200": {
+      "name": "Barbed Shot",
+      "amount": 2202374,
+      "casts": 23,
+      "per_cast": 95755.39130434782
+     },
+     "83381": {
+      "name": "Kill Command",
+      "amount": 2015190,
+      "casts": 37,
+      "per_cast": 54464.59459459459
+     },
+     "193455": {
+      "name": "Cobra Shot",
+      "amount": 1963300,
+      "casts": 37,
+      "per_cast": 53062.16216216216
+     },
+     "75": {
+      "name": "Auto Shot",
+      "amount": 1291463,
+      "casts": 0,
+      "per_cast": null
+     },
+     "201754": {
+      "name": "Stomp",
+      "amount": 782544,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 401023,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 9,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 9
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 11744553,
+    "per_s": 85709.77252658235
+   },
+   "healing_done": {
+    "amount": 401023,
+    "per_s": 2926.5984076130985
+   },
+   "damage_taken": {
+    "amount": 1794385,
+    "per_s": 13095.119939865866
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "186257": {
+     "name": "Aspect of the Cheetah",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1293326": {
+     "name": "Tattered Amani War Banner",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Druid-Feral 3",
+   "actor_id": 17,
+   "spec": "Druid-Feral",
+   "role": "dps",
+   "item_level": 328,
+   "active_s": 115.471,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2545,
+    "crit": 628,
+    "haste": 1644,
+    "mastery": 601,
+    "versatility": 437,
+    "stamina": 46176
+   },
+   "cast_counts": {
+    "1079": {
+     "name": "Rip",
+     "n": 5
+    },
+    "1822": {
+     "name": "Rake",
+     "n": 7
+    },
+    "5217": {
+     "name": "Tiger's Fury",
+     "n": 3
+    },
+    "5221": {
+     "name": "Shred",
+     "n": 19
+    },
+    "22568": {
+     "name": "Ferocious Bite",
+     "n": 12
+    },
+    "155625": {
+     "name": "Moonfire",
+     "n": 8
+    },
+    "274837": {
+     "name": "Feral Frenzy",
+     "n": 3
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "274838": {
+      "name": "Feral Frenzy",
+      "amount": 1711439,
+      "casts": 3,
+      "per_cast": 570479.6666666666
+     },
+     "22568": {
+      "name": "Ferocious Bite",
+      "amount": 1620715,
+      "casts": 12,
+      "per_cast": 135059.58333333334
+     },
+     "1079": {
+      "name": "Rip",
+      "amount": 1538421,
+      "casts": 5,
+      "per_cast": 307684.2
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 1299915,
+      "casts": 0,
+      "per_cast": null
+     },
+     "5221": {
+      "name": "Shred",
+      "amount": 1048373,
+      "casts": 19,
+      "per_cast": 55177.52631578947
+     }
+    },
+    "healing": {
+     "8936": {
+      "name": "Regrowth",
+      "amount": 245184,
+      "casts": 0,
+      "per_cast": null
+     },
+     "474683": {
+      "name": "Aessina's Renewal",
+      "amount": 193940,
+      "casts": 0,
+      "per_cast": null
+     },
+     "774": {
+      "name": "Rejuvenation",
+      "amount": 113591,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 43714,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 8,
+     "uptime_s": 119.59,
+     "uptime_pct": 87.27477066563524,
+     "sources": {
+      "Evoker-Augmentation 1": 8
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 11117937,
+    "per_s": 81136.83434651566
+   },
+   "healing_done": {
+    "amount": 596429,
+    "per_s": 4352.638531092412
+   },
+   "damage_taken": {
+    "amount": 2583106,
+    "per_s": 18851.073146168274
+   },
+   "cooldown_casts": {
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "DeathKnight-Blood 1",
+   "actor_id": 8,
+   "spec": "DeathKnight-Blood",
+   "role": "tank",
+   "item_level": 329,
+   "active_s": 136.169,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2532,
+    "crit": 897,
+    "haste": 1267,
+    "mastery": 579,
+    "versatility": 717,
+    "stamina": 76523
+   },
+   "cast_counts": {
+    "43265": {
+     "name": "Death and Decay",
+     "n": 7
+    },
+    "46585": {
+     "name": "Raise Dead",
+     "n": 1
+    },
+    "48265": {
+     "name": "Death's Advance",
+     "n": 1
+    },
+    "49028": {
+     "name": "Dancing Rune Weapon",
+     "n": 2
+    },
+    "49998": {
+     "name": "Death Strike",
+     "n": 36
+    },
+    "50842": {
+     "name": "Blood Boil",
+     "n": 14
+    },
+    "195292": {
+     "name": "Death's Caress",
+     "n": 6
+    },
+    "206930": {
+     "name": "Heart Strike",
+     "n": 41
+    },
+    "433895": {
+     "name": "Vampiric Strike",
+     "n": 22
+    },
+    "434144": {
+     "name": "Infliction of Sorrow",
+     "n": 22
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "49998": {
+      "name": "Death Strike",
+      "amount": 861553,
+      "casts": 36,
+      "per_cast": 23932.027777777777
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 1178324,
+      "casts": 0,
+      "per_cast": null
+     },
+     "206930": {
+      "name": "Heart Strike",
+      "amount": 847955,
+      "casts": 41,
+      "per_cast": 20681.829268292684
+     },
+     "433895": {
+      "name": "Vampiric Strike",
+      "amount": 757295,
+      "casts": 22,
+      "per_cast": 34422.5
+     }
+    },
+    "healing": {
+     "49998": {
+      "name": "Death Strike",
+      "amount": 897253,
+      "casts": 36,
+      "per_cast": 24923.694444444445
+     },
+     "207203": {
+      "name": "Frost Shield",
+      "amount": 578887,
+      "casts": 0,
+      "per_cast": null
+     },
+     "77535": {
+      "name": "Blood Shield",
+      "amount": 409053,
+      "casts": 0,
+      "per_cast": null
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 220493,
+      "casts": 0,
+      "per_cast": null
+     },
+     "433895": {
+      "name": "Vampiric Strike",
+      "amount": 131831,
+      "casts": 22,
+      "per_cast": 5992.318181818182
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 9712968,
+    "per_s": 70883.60688039585
+   },
+   "healing_done": {
+    "amount": 2364775,
+    "per_s": 17257.73022834916
+   },
+   "damage_taken": {
+    "amount": 2901017,
+    "per_s": 21171.13415604224
+   },
+   "cooldown_casts": {
+    "46585": {
+     "name": "Raise Dead",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "49028": {
+     "name": "Dancing Rune Weapon",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "DeathKnight-Blood 2",
+   "actor_id": 7,
+   "spec": "DeathKnight-Blood",
+   "role": "tank",
+   "item_level": 331,
+   "active_s": 133.89,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2546,
+    "crit": 1177,
+    "haste": 1235,
+    "mastery": 453,
+    "versatility": 570,
+    "stamina": 77512
+   },
+   "cast_counts": {
+    "43265": {
+     "name": "Death and Decay",
+     "n": 8
+    },
+    "46585": {
+     "name": "Raise Dead",
+     "n": 1
+    },
+    "48265": {
+     "name": "Death's Advance",
+     "n": 1
+    },
+    "48707": {
+     "name": "Anti-Magic Shell",
+     "n": 1
+    },
+    "49028": {
+     "name": "Dancing Rune Weapon",
+     "n": 1
+    },
+    "49998": {
+     "name": "Death Strike",
+     "n": 31
+    },
+    "50842": {
+     "name": "Blood Boil",
+     "n": 22
+    },
+    "55233": {
+     "name": "Vampiric Blood",
+     "n": 1
+    },
+    "56222": {
+     "name": "Dark Command",
+     "n": 1
+    },
+    "195182": {
+     "name": "Marrowrend",
+     "n": 1
+    },
+    "195292": {
+     "name": "Death's Caress",
+     "n": 6
+    },
+    "206930": {
+     "name": "Heart Strike",
+     "n": 43
+    },
+    "433895": {
+     "name": "Vampiric Strike",
+     "n": 15
+    },
+    "434144": {
+     "name": "Infliction of Sorrow",
+     "n": 15
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "49998": {
+      "name": "Death Strike",
+      "amount": 2990124,
+      "casts": 31,
+      "per_cast": 96455.6129032258
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 1362328,
+      "casts": 0,
+      "per_cast": null
+     },
+     "206930": {
+      "name": "Heart Strike",
+      "amount": 821530,
+      "casts": 43,
+      "per_cast": 19105.3488372093
+     },
+     "50842": {
+      "name": "Blood Boil",
+      "amount": 760580,
+      "casts": 22,
+      "per_cast": 34571.818181818184
+     },
+     "433895": {
+      "name": "Vampiric Strike",
+      "amount": 732926,
+      "casts": 15,
+      "per_cast": 48861.73333333333
+     }
+    },
+    "healing": {
+     "207203": {
+      "name": "Frost Shield",
+      "amount": 733378,
+      "casts": 0,
+      "per_cast": null
+     },
+     "77535": {
+      "name": "Blood Shield",
+      "amount": 552601,
+      "casts": 0,
+      "per_cast": null
+     },
+     "49998": {
+      "name": "Death Strike",
+      "amount": 489226,
+      "casts": 31,
+      "per_cast": 15781.483870967742
+     },
+     "45470": {
+      "name": "Death Strike",
+      "amount": 230460,
+      "casts": 31,
+      "per_cast": 7434.193548387097
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 210056,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 9376405,
+    "per_s": 68427.426711524
+   },
+   "healing_done": {
+    "amount": 2793075,
+    "per_s": 20383.39159435732
+   },
+   "damage_taken": {
+    "amount": 2789047,
+    "per_s": 20353.99592780985
+   },
+   "cooldown_casts": {
+    "46585": {
+     "name": "Raise Dead",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "48707": {
+     "name": "Anti-Magic Shell",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "49028": {
+     "name": "Dancing Rune Weapon",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "55233": {
+     "name": "Vampiric Blood",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Mage-Arcane 3",
+   "actor_id": 38,
+   "spec": "Mage-Arcane",
+   "role": "dps",
+   "item_level": 288,
+   "active_s": 111.288,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2383,
+    "crit": 813,
+    "haste": 926,
+    "mastery": 550,
+    "versatility": 117,
+    "stamina": 28752
+   },
+   "cast_counts": {
+    "1953": {
+     "name": "Blink",
+     "n": 1
+    },
+    "5143": {
+     "name": "Arcane Missiles",
+     "n": 17
+    },
+    "30451": {
+     "name": "Arcane Blast",
+     "n": 11
+    },
+    "44425": {
+     "name": "Arcane Barrage",
+     "n": 15
+    },
+    "55342": {
+     "name": "Mirror Image",
+     "n": 2
+    },
+    "153626": {
+     "name": "Arcane Orb",
+     "n": 4
+    },
+    "157980": {
+     "name": "Supernova",
+     "n": 1
+    },
+    "235450": {
+     "name": "Prismatic Barrier",
+     "n": 3
+    },
+    "321507": {
+     "name": "Touch of the Magi",
+     "n": 3
+    },
+    "358733": {
+     "name": "Glide",
+     "n": 1
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 1
+    },
+    "1295924": {
+     "name": "Prismatic Bolt",
+     "n": 3
+    },
+    "1297145": {
+     "name": "Spirit-Rending Poison",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "7268": {
+      "name": "Arcane Missiles",
+      "amount": 1643340,
+      "casts": 17,
+      "per_cast": 96667.05882352941
+     },
+     "44425": {
+      "name": "Arcane Barrage",
+      "amount": 699499,
+      "casts": 15,
+      "per_cast": 46633.26666666667
+     },
+     "1295924": {
+      "name": "Prismatic Bolt",
+      "amount": 435980,
+      "casts": 3,
+      "per_cast": 145326.66666666666
+     },
+     "1297103": {
+      "name": "Spirit-Rending Poison",
+      "amount": 427125,
+      "casts": 1,
+      "per_cast": 427125.0
+     },
+     "30451": {
+      "name": "Arcane Blast",
+      "amount": 345818,
+      "casts": 11,
+      "per_cast": 31438.0
+     }
+    },
+    "healing": {
+     "235450": {
+      "name": "Prismatic Barrier",
+      "amount": 710202,
+      "casts": 3,
+      "per_cast": 236734.0
+     }
+    }
+   },
+   "buffs_received": {
+    "395152": {
+     "name": "Ebon Might",
+     "n": 8,
+     "uptime_s": 119.601,
+     "uptime_pct": 87.28279828063083,
+     "sources": {
+      "Evoker-Augmentation 1": 8
+     }
+    },
+    "410089": {
+     "name": "Prescience",
+     "n": 1,
+     "uptime_s": 25.809,
+     "uptime_pct": 18.834974129186218,
+     "sources": {
+      "Evoker-Augmentation 1": 1
+     }
+    }
+   },
+   "damage_done": {
+    "amount": 4537433,
+    "per_s": 33113.422902055805
+   },
+   "healing_done": {
+    "amount": 710202,
+    "per_s": 5182.93475008575
+   },
+   "damage_taken": {
+    "amount": 1591661,
+    "per_s": 11615.67428317047
+   },
+   "cooldown_casts": {
+    "55342": {
+     "name": "Mirror Image",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "1297145": {
+     "name": "Spirit-Rending Poison",
+     "n": 1,
+     "cooldown_s": 180.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Restoration 1",
+   "actor_id": 26,
+   "spec": "Shaman-Restoration",
+   "role": "healer",
+   "item_level": 292,
+   "active_s": 136.599,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2630,
+    "crit": 900,
+    "haste": 706,
+    "mastery": 798,
+    "versatility": 219,
+    "stamina": 34231
+   },
+   "cast_counts": {
+    "1064": {
+     "name": "Chain Heal",
+     "n": 18
+    },
+    "5394": {
+     "name": "Healing Stream Totem",
+     "n": 2
+    },
+    "51505": {
+     "name": "Lava Burst",
+     "n": 11
+    },
+    "61295": {
+     "name": "Riptide",
+     "n": 5
+    },
+    "73685": {
+     "name": "Unleash Life",
+     "n": 1
+    },
+    "73920": {
+     "name": "Healing Rain",
+     "n": 7
+    },
+    "188196": {
+     "name": "Lightning Bolt",
+     "n": 11
+    },
+    "188389": {
+     "name": "Flame Shock",
+     "n": 5
+    },
+    "470411": {
+     "name": "Flame Shock",
+     "n": 5
+    }
+   },
+   "abilities": {
+    "damage": {
+     "51505": {
+      "name": "Lava Burst",
+      "amount": 977770,
+      "casts": 11,
+      "per_cast": 88888.18181818182
+     },
+     "188196": {
+      "name": "Lightning Bolt",
+      "amount": 666300,
+      "casts": 11,
+      "per_cast": 60572.72727272727
+     },
+     "188389": {
+      "name": "Flame Shock",
+      "amount": 134153,
+      "casts": 5,
+      "per_cast": 26830.6
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 6108,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "73921": {
+      "name": "Healing Rain",
+      "amount": 2748564,
+      "casts": 7,
+      "per_cast": 392652.0
+     },
+     "1064": {
+      "name": "Chain Heal",
+      "amount": 1973381,
+      "casts": 18,
+      "per_cast": 109632.27777777778
+     },
+     "61295": {
+      "name": "Riptide",
+      "amount": 899824,
+      "casts": 5,
+      "per_cast": 179964.8
+     },
+     "447433": {
+      "name": "Chain Heal",
+      "amount": 653853,
+      "casts": 18,
+      "per_cast": 36325.166666666664
+     },
+     "382024": {
+      "name": "Earthliving Weapon",
+      "amount": 241877,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 1784331,
+    "per_s": 13021.747538806221
+   },
+   "healing_done": {
+    "amount": 6847106,
+    "per_s": 49969.02800178067
+   },
+   "damage_taken": {
+    "amount": 1838466,
+    "per_s": 13416.815664066207
+   },
+   "cooldown_casts": {}
+  },
+  {
+   "name": "Paladin-Holy 1",
+   "actor_id": 75,
+   "spec": "Paladin-Holy",
+   "role": "healer",
+   "item_level": 328,
+   "active_s": 129.669,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2384,
+    "crit": 1148,
+    "haste": 1011,
+    "mastery": 458,
+    "versatility": 306,
+    "stamina": 44006
+   },
+   "cast_counts": {
+    "19750": {
+     "name": "Flash of Light",
+     "n": 7
+    },
+    "20473": {
+     "name": "Holy Shock",
+     "n": 10
+    },
+    "53563": {
+     "name": "Beacon of Light",
+     "n": 1
+    },
+    "82326": {
+     "name": "Holy Light",
+     "n": 5
+    },
+    "156322": {
+     "name": "Eternal Flame",
+     "n": 3
+    },
+    "156910": {
+     "name": "Beacon of Faith",
+     "n": 1
+    },
+    "275773": {
+     "name": "Judgment",
+     "n": 5
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 1
+    },
+    "415388": {
+     "name": "Reclamation",
+     "n": 11
+    }
+   },
+   "abilities": {
+    "damage": {
+     "20473": {
+      "name": "Holy Shock",
+      "amount": 258820,
+      "casts": 10,
+      "per_cast": 25882.0
+     },
+     "275773": {
+      "name": "Judgment",
+      "amount": 128410,
+      "casts": 5,
+      "per_cast": 25682.0
+     },
+     "1264146": {
+      "name": "Crawling Plague",
+      "amount": 89304,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1302265": {
+      "name": "Omnium Folio",
+      "amount": 46660,
+      "casts": 0,
+      "per_cast": null
+     },
+     "26573": {
+      "name": "Consecration",
+      "amount": 36856,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "1245369": {
+      "name": "Beacon of the Savior",
+      "amount": 471767,
+      "casts": 0,
+      "per_cast": null
+     },
+     "53652": {
+      "name": "Beacon of Light",
+      "amount": 252726,
+      "casts": 1,
+      "per_cast": 252726.0
+     },
+     "275773": {
+      "name": "Judgment",
+      "amount": 224860,
+      "casts": 5,
+      "per_cast": 44972.0
+     },
+     "82326": {
+      "name": "Holy Light",
+      "amount": 215066,
+      "casts": 5,
+      "per_cast": 43013.2
+     },
+     "156322": {
+      "name": "Eternal Flame",
+      "amount": 212607,
+      "casts": 3,
+      "per_cast": 70869.0
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 563103,
+    "per_s": 4109.43098805345
+   },
+   "healing_done": {
+    "amount": 1907924,
+    "per_s": 13923.708466214688
+   },
+   "damage_taken": {
+    "amount": 1942338,
+    "per_s": 14174.856050267466
+   },
+   "cooldown_casts": {
+    "375576": {
+     "name": "Divine Toll",
+     "n": 1,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Restoration 2",
+   "actor_id": 24,
+   "spec": "Shaman-Restoration",
+   "role": "healer",
+   "item_level": 311,
+   "active_s": 136.545,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 3071,
+    "crit": 800,
+    "haste": 122,
+    "mastery": 1028,
+    "versatility": 739,
+    "stamina": 41481
+   },
+   "cast_counts": {
+    "974": {
+     "name": "Earth Shield",
+     "n": 1
+    },
+    "1064": {
+     "name": "Chain Heal",
+     "n": 29
+    },
+    "5394": {
+     "name": "Healing Stream Totem",
+     "n": 9
+    },
+    "51505": {
+     "name": "Lava Burst",
+     "n": 3
+    },
+    "61295": {
+     "name": "Riptide",
+     "n": 16
+    },
+    "73685": {
+     "name": "Unleash Life",
+     "n": 2
+    },
+    "77130": {
+     "name": "Purify Spirit",
+     "n": 1
+    },
+    "98008": {
+     "name": "Spirit Link Totem",
+     "n": 1
+    },
+    "108271": {
+     "name": "Astral Shift",
+     "n": 2
+    },
+    "108280": {
+     "name": "Healing Tide Totem",
+     "n": 1
+    },
+    "108287": {
+     "name": "Totemic Projection",
+     "n": 2
+    },
+    "188389": {
+     "name": "Flame Shock",
+     "n": 2
+    },
+    "378081": {
+     "name": "Nature's Swiftness",
+     "n": 2
+    },
+    "444995": {
+     "name": "Surging Totem",
+     "n": 5
+    },
+    "462603": {
+     "name": "Downpour",
+     "n": 9
+    },
+    "470411": {
+     "name": "Flame Shock",
+     "n": 2
+    },
+    "1267068": {
+     "name": "Stormstream Totem",
+     "n": 3
+    }
+   },
+   "abilities": {
+    "damage": {
+     "51505": {
+      "name": "Lava Burst",
+      "amount": 468567,
+      "casts": 3,
+      "per_cast": 156189.0
+     },
+     "188389": {
+      "name": "Flame Shock",
+      "amount": 61986,
+      "casts": 2,
+      "per_cast": 30993.0
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 239,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "73921": {
+      "name": "Healing Rain",
+      "amount": 7168112,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1064": {
+      "name": "Chain Heal",
+      "amount": 2920268,
+      "casts": 29,
+      "per_cast": 100698.89655172414
+     },
+     "1305921": {
+      "name": "Preternatural Antivenom",
+      "amount": 2267732,
+      "casts": 0,
+      "per_cast": null
+     },
+     "52042": {
+      "name": "Healing Stream Totem",
+      "amount": 1467348,
+      "casts": 9,
+      "per_cast": 163038.66666666666
+     },
+     "382024": {
+      "name": "Earthliving Weapon",
+      "amount": 911456,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 530792,
+    "per_s": 3873.630744305867
+   },
+   "healing_done": {
+    "amount": 17381091,
+    "per_s": 126844.2788647493
+   },
+   "damage_taken": {
+    "amount": 1409727,
+    "per_s": 10287.950549891628
+   },
+   "cooldown_casts": {
+    "98008": {
+     "name": "Spirit Link Totem",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "108271": {
+     "name": "Astral Shift",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "108280": {
+     "name": "Healing Tide Totem",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "378081": {
+     "name": "Nature's Swiftness",
+     "n": 2,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Priest-Holy 1",
+   "actor_id": 13,
+   "spec": "Priest-Holy",
+   "role": "healer",
+   "item_level": 288,
+   "active_s": 136.859,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2626,
+    "crit": 229,
+    "haste": 835,
+    "mastery": 944,
+    "versatility": 359,
+    "stamina": 31212
+   },
+   "cast_counts": {
+    "527": {
+     "name": "Purify",
+     "n": 2
+    },
+    "585": {
+     "name": "Smite",
+     "n": 1
+    },
+    "596": {
+     "name": "Prayer of Healing",
+     "n": 15
+    },
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 1
+    },
+    "2061": {
+     "name": "Flash Heal",
+     "n": 5
+    },
+    "10060": {
+     "name": "Power Infusion",
+     "n": 1
+    },
+    "14914": {
+     "name": "Holy Fire",
+     "n": 1
+    },
+    "33076": {
+     "name": "Prayer of Mending",
+     "n": 14
+    },
+    "34861": {
+     "name": "Holy Word: Sanctify",
+     "n": 5
+    },
+    "64843": {
+     "name": "Divine Hymn",
+     "n": 1
+    },
+    "64844": {
+     "name": "Divine Hymn",
+     "n": 5
+    },
+    "73325": {
+     "name": "Leap of Faith",
+     "n": 1
+    },
+    "132157": {
+     "name": "Holy Nova",
+     "n": 4
+    },
+    "1262763": {
+     "name": "Benediction",
+     "n": 9
+    }
+   },
+   "abilities": {
+    "damage": {
+     "132157": {
+      "name": "Holy Nova",
+      "amount": 109880,
+      "casts": 4,
+      "per_cast": 27470.0
+     },
+     "14914": {
+      "name": "Holy Fire",
+      "amount": 64347,
+      "casts": 1,
+      "per_cast": 64347.0
+     },
+     "585": {
+      "name": "Smite",
+      "amount": 29727,
+      "casts": 1,
+      "per_cast": 29727.0
+     }
+    },
+    "healing": {
+     "33110": {
+      "name": "Prayer of Mending",
+      "amount": 2166972,
+      "casts": 14,
+      "per_cast": 154783.7142857143
+     },
+     "596": {
+      "name": "Prayer of Healing",
+      "amount": 1805491,
+      "casts": 15,
+      "per_cast": 120366.06666666667
+     },
+     "77489": {
+      "name": "Echo of Light",
+      "amount": 1714124,
+      "casts": 0,
+      "per_cast": null
+     },
+     "443126": {
+      "name": "Piety",
+      "amount": 1247029,
+      "casts": 0,
+      "per_cast": null
+     },
+     "139": {
+      "name": "Renew",
+      "amount": 1011745,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 203954,
+    "per_s": 1488.4219898268225
+   },
+   "healing_done": {
+    "amount": 11234706,
+    "per_s": 81988.99486962424
+   },
+   "damage_taken": {
+    "amount": 1654901,
+    "per_s": 12077.189167098457
+   },
+   "cooldown_casts": {
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "10060": {
+     "name": "Power Infusion",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "34861": {
+     "name": "Holy Word: Sanctify",
+     "n": 5,
+     "cooldown_s": 60.0
+    },
+    "64843": {
+     "name": "Divine Hymn",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "64844": {
+     "name": "Divine Hymn",
+     "n": 5,
+     "cooldown_s": 180.0
+    },
+    "73325": {
+     "name": "Leap of Faith",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  }
+ ],
+ "casts": {
+  "1284103": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    34.0
+   ]
+  },
+  "1285681": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    3.0
+   ]
+  },
+  "1289855": {
+   "name": "Hungering Pyre",
+   "n": 2,
+   "t_s": [
+    76.0,
+    106.6
+   ]
+  },
+  "1289902": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    50.5,
+    50.5
+   ]
+  },
+  "1290147": {
+   "name": "Poison Bolt",
+   "n": 2,
+   "t_s": [
+    6.2,
+    9.8
+   ]
+  },
+  "1292248": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    65.5,
+    96.1
+   ]
+  },
+  "1293211": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    57.5
+   ]
+  },
+  "1293664": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    3.0
+   ]
+  },
+  "1294742": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    68.5,
+    99.1
+   ]
+  },
+  "1295124": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    40.0
+   ]
+  },
+  "1297026": {
+   "name": "Flame Spit",
+   "n": 20,
+   "t_s": [
+    1.4,
+    2.0,
+    2.0,
+    4.5,
+    6.9,
+    6.9,
+    9.3,
+    9.3,
+    11.8,
+    14.2,
+    14.2,
+    16.6,
+    16.6,
+    19.1,
+    19.1,
+    22.3,
+    22.8,
+    26.6,
+    29.6,
+    32.4
+   ]
+  },
+  "1299673": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    124.7
+   ]
+  }
+ },
+ "ability_names": {
+  "1": "Melee",
+  "6940": "Blessing of Sacrifice",
+  "413924": "Stretch Time",
+  "413984": "Shifting Sands",
+  "1284109": "Hollowing Strikes",
+  "1287434": "Essence Rend",
+  "1288554": "Latent Cultist",
+  "1288772": "Soulcoil Rite",
+  "1289855": "Hungering Pyre",
+  "1290147": "Poison Bolt",
+  "1290390": "Soulcoil Well",
+  "1292034": "Possession Barrage",
+  "1292299": "Seriously Sharp Seashell",
+  "1292315": "Uncoiling",
+  "1294846": "Anguished Echoes",
+  "1294933": "Slithering Flame",
+  "1295085": "Soul Transfer",
+  "1297026": "Flame Spit",
+  "1297338": "Deadly Venom",
+  "1297761": "Voracious Heart of Ula'tek",
+  "1302265": "Omnium Folio",
+  "1309786": "Refraction"
+ },
+ "interrupts": {
+  "spells": {
+   "1297026": {
+    "name": "Flame Spit",
+    "begun": 22,
+    "completed": 19,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1289855": {
+    "name": "Hungering Pyre",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1290147": {
+    "name": "Poison Bolt",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1292248": {
+    "name": "Soul Transfer",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1284103": {
+    "name": "Possession Barrage",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1293211": {
+    "name": "Soul Transfer",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1293664": {
+    "name": "Soulcoil Ignition",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1295124": {
+    "name": "Ritual of Awakening",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1299673": {
+    "name": "Invoke",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 0,
+  "by_spec": {},
+  "kick_casts": 0,
+  "kick_casts_landed": 0,
+  "kick_casts_not_landed_fraction": null,
+  "not_landed_note": "no kick cast of a known kick spell in the log: the fraction cannot be read"
+ },
+ "spawns": [
+  {
+   "entry": 266441,
+   "name": "Serpent Ward",
+   "kind": "NPC",
+   "instance_count": 3,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 263050,
+   "name": "Echo of Jawae",
+   "kind": "Boss",
+   "instance_count": 2,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 259927,
+   "name": "Nek'zali the Soulcoiler",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 261490,
+   "name": "Venomfang Seer",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 263473,
+   "name": "Summoner Jawae",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ],
+ "rank": 3,
+ "rank_by": "execution"
+}

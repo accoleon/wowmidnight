@@ -499,3 +499,78 @@ def boss_window(w, code, fight, boss):
     if start is None or start > end:
         return None
     return start, end
+
+
+# ---------------------------------------------------------------- the stored reference kills (docs/reference/wcl)
+
+REF_DIR = ROOT / "docs" / "reference" / "wcl"
+
+
+def parse_reference_stem(stem, error=WclError):
+    """(encounter id, difficulty name) of a stored reference's file stem `<encounter>-<difficulty name>-<slug>[-<code>-<fight>]`."""
+    enc, _, rest = stem.partition("-")
+    if enc.isdigit():
+        for name in sorted(DIFFICULTIES, key=len, reverse=True):
+            if rest.startswith(name + "-"):
+                return int(enc), name
+    if error is None:
+        return None
+    raise error("%s: not a stored reference's name (<encounter id>-<difficulty>-<slug>)" % stem)
+
+
+def stored_references(encounter=None, difficulty=None, ref_dir=None, error=WclError):
+    """The stored references (those with a .json), sorted by encounter, difficulty and default first: dicts of path (the .json),
+    encounter, difficulty, report, fight, rank, duration_s, size and default. The default of an encounter and difficulty is
+    the file named without its report code and fight (`<encounter>-<difficulty>-<slug>`); every other stored kill of it is
+    `<encounter>-<difficulty>-<slug>-<code>-<fight>`."""
+    out = []
+    for f in sorted(Path(ref_dir or REF_DIR).glob("*.json")):
+        parsed = parse_reference_stem(f.stem, None)
+        if parsed is None:
+            continue
+        enc, diff = parsed
+        if (encounter is not None and enc != encounter) or (difficulty is not None and diff != difficulty):
+            continue
+        doc = json.loads(f.read_text())
+        code, fid = doc.get("report"), doc.get("fight")
+        out.append(dict(path=f, encounter=enc, difficulty=diff, report=code, fight=fid, rank=doc.get("rank"), rank_by=doc.get("rank_by"),
+                        duration_s=doc.get("duration_s"), size=doc.get("size"), name=doc.get("encounter_name"),
+                        default=not (code and f.stem.endswith("-%s-%s" % (code, fid)))))
+    return sorted(out, key=lambda r: (r["encounter"], r["difficulty"], not r["default"], str(r["report"]), r["fight"] or 0))
+
+
+def reference_selector(text, error=WclError):
+    """(report code, fight id or None) of a selector `code#fight` (a bare `code` also, when only one fight of it is stored)."""
+    code, sep, fid = text.partition("#")
+    if not code or (sep and not fid.isdigit()):
+        raise error("reference selector %r: use <report code>#<fight id>" % text)
+    return code, int(fid) if sep else None
+
+
+def resolve_reference(encounter, difficulty=None, selector=None, ref_dir=None, error=WclError):
+    """The stored reference of the encounter (and difficulty) as a stored_references row: the one `selector`
+    (`code#fight`) names, else the default (the only one stored when none is marked). Several difficulties stored and none given
+    is an error naming them; so is a selector no stored kill matches (the stored ones are listed)."""
+    rows = stored_references(encounter, difficulty, ref_dir, error)
+    where = "encounter %d" % encounter + (" at %s" % difficulty if difficulty else "")
+    if not rows:
+        raise error("no stored reference for %s in %s; wcl-ref fetch %d --difficulty D, or wcl-ref export %d --ranked N "
+                    "--difficulty D --store" % (where, ref_dir or REF_DIR, encounter, encounter))
+    levels = sorted({r["difficulty"] for r in rows})
+    if len(levels) > 1:
+        raise error("encounter %d has references at %s: pass --difficulty" % (encounter, ", ".join(levels)))
+    if selector:
+        code, fid = reference_selector(selector, error)
+        hit = [r for r in rows if r["report"] == code and (fid is None or r["fight"] == fid)]
+        if len(hit) != 1:
+            raise error("no stored reference %s for %s (%s); wcl-ref list %d" % (
+                selector if hit == [] else selector + " is ambiguous", where,
+                ", ".join("%s#%s" % (r["report"], r["fight"]) for r in rows), encounter))
+        return hit[0]
+    defaults = [r for r in rows if r["default"]]
+    if len(defaults) == 1:
+        return defaults[0]
+    if len(rows) == 1:
+        return rows[0]
+    raise error("encounter %d at %s has %d stored references and no default: pick one with --ref code#fight (wcl-ref list %d)" % (
+        encounter, levels[0], len(rows), encounter))

@@ -32,10 +32,12 @@ No player name is written to a file: bot names are generated, headers carry item
 
 import gzip
 import hashlib
+import itertools
 import json
 import math
 import os
 import re
+import string
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -2043,6 +2045,65 @@ def with_suffix(text, suffix):
     return "".join(out)
 
 
+def bot_names(text):
+    """The names of the `bot` lines of a stage file text, in order."""
+    out = []
+    for line in text.splitlines():
+        m = NAME_LIST.match(line.partition("#")[0]) if not line[:1].isspace() else None
+        if m and m.group(1).lower() == "bot":
+            out += [x.strip() for x in m.group(3).split(",") if x.strip()]
+    return out
+
+
+def compose(texts):
+    """One stage file text of several: the texts one after the other, each with its own `raid`/`party` blocks. A bot name an
+    earlier text holds (compared case-insensitively) is replaced in a later text, on its `bot`, `party` and `raid` lines, by the
+    name with its last letters changed to the first free spelling, so every text keeps its own bots and its own raid.
+    Returns (text, [(old name, new name)]). A `defaults`, `template` or `include` block in more than one text is refused:
+    its name would be defined twice."""
+    used, renamed, out, blocks = set(), [], [], {}
+    for i, text in enumerate(texts):
+        for line in text.splitlines():
+            m = re.match(r"^(defaults|template|include)\b\s*(\S*)", line, re.IGNORECASE)
+            if m:
+                key = (m.group(1).lower(), m.group(2).lower() if m.group(1).lower() != "defaults" else "")
+                if blocks.setdefault(key, i) != i:
+                    raise StageError("stage text %d and %d both define `%s`: compose takes files of bots and raids only" % (
+                        blocks[key] + 1, i + 1, line.strip()))
+        names = bot_names(text)
+        if len({n.lower() for n in names}) != len(names):
+            raise StageError("stage text %d names a bot twice" % (i + 1))
+        mapping = {}
+        for n in names:
+            if n.lower() in used:
+                cand = None
+                for k in range(1, 3):
+                    for tail in itertools.product(string.ascii_lowercase, repeat=k):
+                        c = n[:NAME_MAX - k] + "".join(tail)
+                        if c.lower() not in used and c.lower() not in {x.lower() for x in names}:
+                            cand = c
+                            break
+                    if cand:
+                        break
+                if not cand:
+                    raise StageError("no free spelling for the bot name %s" % n)
+                mapping[n] = cand
+                renamed.append((n, cand))
+        used |= {mapping.get(n, n).lower() for n in names}
+        if mapping:
+            lines = []
+            for line in text.splitlines(keepends=True):
+                code, hash_, comment = line.partition("#")
+                m = NAME_LIST.match(code) if not code[:1].isspace() else None
+                if m:
+                    names_ = [mapping.get(x.strip(), x.strip()) for x in m.group(3).split(",") if x.strip()]
+                    code = "%s%s%s%s" % (m.group(1), m.group(2), ",".join(names_), m.group(4))
+                lines.append(code + hash_ + comment)
+            text = "".join(lines)
+        out.append(text if text.endswith("\n") else text + "\n")
+    return "\n".join(out), renamed
+
+
 def stage_paths(args, library):
     out = []
     for a in args or [str(library)]:
@@ -2234,6 +2295,20 @@ def main():
         """The stage file with SUFFIX appended to every bot name (`bot`, `party` and `raid` lines), a name cut so it keeps
         the game's 12 characters: a fresh roster of the same file needs no rename script."""
         text = with_suffix(Path(file).read_text(encoding="utf-8"), suffix)
+        if out:
+            Path(out).write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+
+    @cli.command("compose")
+    @click.argument("files", nargs=-1, required=True, type=click.Path(dir_okay=False, exists=True))
+    @click.option("--out", "out", type=click.Path(dir_okay=False), help="write here (default: stdout)")
+    def compose_cmd(files, out):
+        """One stage file of several (each from `from-report`: bots and one `raid`): the bots of each file stay a raid of
+        their own, and a bot name that two files share is respelled in the later one (reported on stderr)."""
+        text, renamed = compose([Path(f).read_text(encoding="utf-8") for f in files])
+        for old, new in renamed:
+            print("stage-library: %s respelled %s (the name is in an earlier file)" % (old, new), file=sys.stderr)
         if out:
             Path(out).write_text(text, encoding="utf-8")
         else:

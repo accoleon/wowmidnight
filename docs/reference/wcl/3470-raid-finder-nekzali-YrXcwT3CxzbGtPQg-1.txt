@@ -1,0 +1,102 @@
+reference YrXcwT3CxzbGtPQg#1: encounter 3470 Nek'zali the Soulcoiler, raid-finder, 25 players, kill 156.1 s, no wipe before it; phases at [0.0, 64.0, 121.2]; raid damage taken 421 k/s; deaths 0
+  raid damage done 2.04 M/s by target:
+    259927 Nek'zali the Soulcoiler: 223.0 M
+    263050 Echo of Jawae: 85.9 M
+    261509 Restless Amani: 10.0 M
+    cast 1284103 : n 1 [34.0]
+    cast 1285681 : n 1 [3.0]
+    cast 1287533 : n 6 [52.7, 52.7, 53.9, 53.9, 55.2, 55.2]
+    cast 1289855 Hungering Pyre: n 2 [78.6, 116.3]
+    cast 1289902 : n 2 [53.1, 53.1]
+    cast 1292248 : n 2 [68.1, 105.8]
+    cast 1293211 : n 1 [60.0]
+    cast 1293664 : n 1 [3.0]
+    cast 1294742 : n 2 [71.1, 108.8]
+    cast 1295124 : n 1 [42.5]
+    cast 1299673 : n 1 [139.3]
+  damage done per player (24):
+    Shaman-Elemental              182.5 k/s
+    Shaman-Elemental              179.0 k/s
+    Paladin-Retribution           170.2 k/s
+    Mage-Arcane                   167.2 k/s
+    Shaman-Enhancement            164.7 k/s
+    Paladin-Retribution           155.8 k/s
+    Mage-Arcane                   131.0 k/s
+    Druid-Balance                 130.7 k/s
+    Mage-Arcane                   105.2 k/s
+    Paladin-Retribution           101.5 k/s
+    Priest-Shadow                  90.7 k/s
+    Druid-Balance                  84.9 k/s
+    Mage-Fire                      73.2 k/s
+    DeathKnight-Blood              69.4 k/s
+    Warrior-Arms                   56.4 k/s
+    Mage-Frost                     48.8 k/s
+    Warrior-Fury                   40.2 k/s
+    Druid-Guardian                 32.2 k/s
+    Paladin-Holy                   17.7 k/s
+    Priest-Discipline              11.9 k/s
+    Druid-Restoration              10.9 k/s
+    Shaman-Restoration              9.6 k/s
+    Priest-Holy                     6.1 k/s
+    Paladin-Holy                    2.7 k/s
+
+per role over 25 players, 156.1 s (summed k/s)
+  tank     2 players  damage    101.6  healing     36.3  taken     61.8
+  healer   7 players  damage     58.9  healing    330.1  taken    107.2
+  dps     16 players  damage   1882.0  healing     53.5  taken    252.1
+per spec (median k/s per player), median item level 323.0
+  DeathKnight-Blood         1  damage     69.4  healing     19.4  taken     23.6
+  Druid-Guardian            1  damage     32.2  healing     16.9  taken     38.2
+  Druid-Restoration         2  damage      5.5  healing     43.0  taken     14.1
+  Paladin-Holy              2  damage     10.2  healing     30.0  taken     16.2
+  Priest-Discipline         1  damage     11.9  healing     48.4  taken     17.7
+  Priest-Holy               1  damage      6.1  healing     88.6  taken     13.6
+  Shaman-Restoration        1  damage      9.6  healing     47.0  taken     15.3
+  Druid-Balance             2  damage    107.8  healing      3.1  taken     14.4
+  Mage-Arcane               3  damage    131.0  healing      0.6  taken     12.5
+  Mage-Fire                 1  damage     73.2  healing      1.2  taken     13.6
+  Mage-Frost                1  damage     48.8  healing      0.0  taken     13.2
+  Paladin-Retribution       3  damage    155.8  healing      4.8  taken     17.3
+  Priest-Shadow             1  damage     90.7  healing     15.4  taken     13.3
+  Shaman-Elemental          2  damage    180.8  healing      0.8  taken     13.6
+  Shaman-Enhancement        1  damage    164.7  healing      2.3  taken     17.1
+  Warrior-Arms              1  damage     56.4  healing      3.3  taken     28.4
+  Warrior-Fury              1  damage     40.2  healing      3.4  taken     17.8
+
+damage taken per second by ability (the kill)
+   1288772 Soulcoil Rite                       151.4 k/s
+   1294933 Slithering Flame                     78.2 k/s
+   1288554 Latent Cultist                       47.9 k/s
+   1292034 Possession Barrage                   35.3 k/s
+   1289855 Hungering Pyre                       23.1 k/s
+         1 Melee                                16.9 k/s
+   1292315 Uncoiling                            15.6 k/s
+   1307939 Corpse Blight                        10.8 k/s
+   1295085 Soul Transfer                         8.3 k/s
+   1294846 Anguished Echoes                      5.9 k/s
+   1284109 Hollowing Strikes                     5.7 k/s
+   1292899 Latent Cultist                        5.4 k/s
+   1294729 Corpse Blight                         5.2 k/s
+   1287434 Essence Rend                          5.0 k/s
+   1309786 Refraction                            3.6 k/s
+   1292299 Seriously Sharp Seashell              0.8 k/s
+     32409 Shadow Word: Death                    0.7 k/s
+   1302265 Omnium Folio                          0.6 k/s
+   1290390 Soulcoil Well                         0.6 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1289855 Hungering Pyre                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1292248 Soul Transfer                      begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1284103 Possession Barrage                 begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1293211 Soul Transfer                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1293664 Soulcoil Ignition                  begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1295124 Ritual of Awakening                begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1299673 Invoke                             begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 0, landed 0, not landed fraction no kick cast of a known kick spell in the log: the fraction cannot be read
+
+enemy NPCs spawned (instances, groups)
+    261509 Restless Amani                      6    1
+    263050 Echo of Jawae                       2    1
+    259927 Nek'zali the Soulcoiler             1    1
+    263473 Summoner Jawae                      1    1

@@ -2,6 +2,7 @@
 
 Run: uv run --quiet --with pytest --with click python -m pytest -q -p no:cacheprovider tools/wcl-ref/tests
 """
+import os
 import gzip
 import hashlib
 import importlib.machinery
@@ -256,6 +257,7 @@ def test_every_difficulty_word_selects_the_stored_reference(ref, tmp_path, monke
     monkeypatch.setattr(ref, "REF_DIR", tmp_path)
     monkeypatch.setattr(ref, "ROOT", tmp_path)
     (tmp_path / "3470-raid-finder-x.txt").write_text("text\n")
+    (tmp_path / "3470-raid-finder-x.json").write_text("{}")
     for word in ("raid-finder", "raid finder", "lfr"):
         r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", word])
         assert r.exit_code == 0 and "text" in r.output, word
@@ -339,8 +341,12 @@ def test_cooldown_cache_follows_the_db2_build(ref, tmp_path):
 # ---------------------------------------------------------------- events and players
 
 def run_cli(ref, *args):
+    """Invoke the CLI; a ranked read without --rank-by reads the dps (characterRankings) fixtures most tests cache."""
     from click.testing import CliRunner
-    return CliRunner().invoke(ref.cli, list(args), standalone_mode=False)
+    args = list(args)
+    if args[0] in ("events", "casts", "players", "spawns", "export") and ("--ranked" in args or "--kills" in args) and "--rank-by" not in args:
+        args += ["--rank-by", "dps"]
+    return CliRunner().invoke(ref.cli, args, standalone_mode=False)
 
 
 def events_fixture(ref, tmp_path, monkeypatch):
@@ -757,13 +763,13 @@ def test_export_ranked_clean_and_default_size_report_each_kill(ref, tmp_path, mo
                 "--offline", "--cache", str(cache), "--no-stage")
     assert r.exception is None, r.exception
     lines = r.stdout.splitlines()
-    assert "rank 1 raid-finder K1#2 120.0 s size 25: skipped, a wipe of the encounter before the kill" in lines
-    assert "rank 2 raid-finder K2#1 90.0 s size 25: written" in lines and "rank 3 raid-finder K3#1 60.0 s size 10: written" in lines
+    assert "rank 1 by dps raid-finder K1#2 120.0 s size 25: skipped, a wipe of the encounter before the kill" in lines
+    assert "rank 2 by dps raid-finder K2#1 90.0 s size 25: written" in lines and "rank 3 by dps raid-finder K3#1 60.0 s size 10: written" in lines
     assert calls == [("K2", 1), ("K3", 1)]
     calls.clear()
     r = run_cli(ref, "export", "3470", "--ranked", "3", "--difficulty", "lfr", "--clean", "--default-size", "--out",
                 str(tmp_path / "out2"), "--offline", "--cache", str(cache), "--no-stage")
-    assert "rank 3 raid-finder K3#1 60.0 s size 10: skipped, size 10 is not 25" in r.stdout and calls == [("K2", 1)]
+    assert "rank 3 by dps raid-finder K3#1 60.0 s size 10: skipped, size 10 is not 25" in r.stdout and calls == [("K2", 1)]
 
 
 def test_export_needs_one_mode(ref, tmp_path):
@@ -779,3 +785,145 @@ def test_export_refuses_a_fight_of_another_difficulty(ref, tmp_path, monkeypatch
     assert isinstance(r.exception, ref.Fail) and "is raid-finder" in str(r.exception) and "not raid-heroic" in str(r.exception)
     assert run_cli(ref, "export", "--report", "K2", "--fight", "1", "--difficulty", "lfr", "--out", str(tmp_path / "o"),
                    "--offline", "--cache", str(cache), "--no-stage").exception is None
+
+
+# ---------------------------------------------------------------- several stored references per encounter
+
+def test_store_names_the_first_kill_default_and_skips_a_stored_kill(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    calls = stub_export(ref, monkeypatch)
+    args = ["export", "3470", "--ranked", "3", "--difficulty", "lfr", "--clean", "--store", "--offline", "--cache", str(cache), "--no-stage"]
+    r = run_cli(ref, *args)
+    assert r.exception is None, r.exception
+    names = sorted(p.name for p in (tmp_path / "ref").glob("*.json"))
+    assert names == ["3470-raid-finder-nekzali-the-great-K3-1.json", "3470-raid-finder-nekzali-the-great.json"]
+    assert calls == [("K2", 1), ("K3", 1)]
+    assert json.loads((tmp_path / "ref" / "3470-raid-finder-nekzali-the-great.json").read_text())["rank"] == 2
+    # a second run fetches nothing again: both are stored
+    calls.clear()
+    r = run_cli(ref, *args)
+    assert calls == [] and "rank 2 by dps raid-finder K2#1 90.0 s size 25: already stored as 3470-raid-finder-nekzali-the-great.json" in r.stdout
+    # --replace rewrites the stored files of the kill, not a new name
+    r = run_cli(ref, *args, "--replace")
+    assert calls == [("K2", 1), ("K3", 1)] and len(list((tmp_path / "ref").glob("*.json"))) == 2
+
+
+def test_export_needs_out_or_store(ref, tmp_path):
+    for extra in ([], ["--out", str(tmp_path), "--store"]):
+        r = run_cli(ref, "export", "3470", "--ranked", "1", "--difficulty", "lfr", "--offline", *extra)
+        assert isinstance(r.exception, ref.Fail) and "--out DIR or --store" in str(r.exception)
+
+
+def store_two(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path)
+    monkeypatch.setattr(ref, "ROOT", tmp_path)
+    for stem, code, fid, rank, spawns in (("3470-raid-finder-x", "AAA", 22, 1, [dict(entry=7, name="Add", kind="NPC", instance_count=3,
+                                                                                    group_count=1, pet_owner=None)]),
+                                          ("3470-raid-finder-x-BBB-47", "BBB", 47, 2, None)):
+        (tmp_path / f"{stem}.json").write_text(json.dumps(dict(report=code, fight=fid, rank=rank, size=25, duration_s=120.0,
+                                                               encounter_name="X", players=[], spawns=spawns)))
+        (tmp_path / f"{stem}.txt").write_text(f"text {code}\n")
+        (tmp_path / f"{stem}.stage").write_text(f"stage {code}\n")
+
+
+def test_selecting_a_stored_reference(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    assert ref.stored_reference(3470, None)[2]["report"] == "AAA"
+    assert ref.stored_reference(3470, None, "BBB#47")[2]["report"] == "BBB"
+    assert ref.stored_reference(3470, "raid-finder", "BBB")[2]["fight"] == 47
+    for bad in ("CCC#1", "BBB#9", "BBB#x"):
+        with pytest.raises(ref.Fail):
+            ref.stored_reference(3470, None, bad)
+    assert run_cli(ref, "show", "3470").stdout.count("text") == 1 and "text AAA" in run_cli(ref, "show", "3470").stdout
+    assert "text BBB" in run_cli(ref, "show", "3470", "--ref", "BBB#47").stdout
+    assert run_cli(ref, "path", "3470", "--ref", "BBB#47").stdout.strip() == str(tmp_path / "3470-raid-finder-x-BBB-47.stage")
+    assert run_cli(ref, "path", "3470").stdout.strip() == str(tmp_path / "3470-raid-finder-x.stage")
+
+
+def test_no_default_needs_a_selector(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    (tmp_path / "3470-raid-finder-x.json").rename(tmp_path / "3470-raid-finder-x-AAA-22.json")
+    with pytest.raises(ref.Fail, match="no default"):
+        ref.stored_reference(3470, None)
+    assert ref.stored_reference(3470, None, "AAA#22")[2]["report"] == "AAA"
+
+
+def test_list_marks_the_default(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    out = run_cli(ref, "list", "3470", "--difficulty", "lfr").stdout.splitlines()
+    assert out[1].split() == ["3470", "raid-finder", "AAA#22", "1", "?", "120.0", "s", "25", "default"]
+    assert out[2].split() == ["3470", "raid-finder", "BBB#47", "2", "?", "120.0", "s", "25"]
+    assert isinstance(run_cli(ref, "list", "999").exception, ref.Fail)
+
+
+def test_spawns_reads_a_stored_kill_from_the_store(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    put(cache, ref.q_rankings(3470, 1), {"worldData": {"encounter": {"characterRankings": {"rankings": [
+        dict(name="N", size=25, report=dict(code="AAA", fightID=22))]}}}})   # no fight or spawn response cached: the store answers
+    r = run_cli(ref, "spawns", "3470", "--kills", "1", "--offline", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    doc = json.loads(r.stdout)
+    assert doc["kills"][0]["stored"] and doc["summary"][0]["entry"] == 7
+    r = run_cli(ref, "spawns", "3470", "--ref", "AAA#22", "--offline", "--cache", str(cache), "--json")
+    assert json.loads(r.stdout)["kills"][0]["report"] == "AAA"
+    r = run_cli(ref, "spawns", "3470", "--ref", "BBB#47", "--offline", "--cache", str(cache))
+    assert isinstance(r.exception, ref.Fail) and "without spawns" in str(r.exception)
+
+
+def test_fetch_replaces_only_the_default(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    assert [p.name for p in ref.existing(3470, "raid-finder")] == ["3470-raid-finder-x.json"]
+
+
+def test_a_stem_with_report_and_fight_parses_as_its_encounter_and_difficulty(ref):
+    assert ref.parse_stem("3470-raid-finder-nekzali-D6ztC3fcP7Vm8gkG-47") == (3470, "raid-finder")
+
+
+# ---------------------------------------------------------------- ranking by execution
+
+def fight_rank(code, fid, size=25, duration=100000):
+    return dict(report=dict(code=code, fightID=fid), duration=duration, size=size)
+
+
+def test_ranked_kills_default_to_execution_fight_rankings(ref, tmp_path):
+    cache = tmp_path / "cache"
+    assert ref.q_fight_rankings(3470, 1, "execution") == \
+        "{ worldData { encounter(id: 3470) { fightRankings(difficulty: 1, metric: execution) } } }"
+    put(cache, ref.q_fight_rankings(3470, 1, "execution"), {"worldData": {"encounter": {"fightRankings": {"rankings": [
+        fight_rank("E1", 3), fight_rank("E2", 16, 24), fight_rank("E3", 2)]}}}})
+    put(cache, ref.q_fight_rankings(3470, 1, "speed"), {"worldData": {"encounter": {"fightRankings": {"rankings": [
+        fight_rank("S1", 1)]}}}})
+    w = ref.make_client(cache, 0, False, True)
+    assert ref.ranked_kills(w, 3470, "raid-finder", 2) == [("E1", 3, None), ("E3", 2, None)]
+    assert ref.ranked_kills(w, 3470, "raid-finder", 2, rank_by="speed") == [("S1", 1, None)]
+
+
+def test_export_ranked_by_execution_records_rank_and_ranking(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    put(cache, ref.q_fight_rankings(3470, 1, "execution"), {"worldData": {"encounter": {"fightRankings": {"rankings": [
+        fight_rank("K2", 1)]}}}})
+    stub_export(ref, monkeypatch)
+    r = run_cli(ref, "export", "3470", "--ranked", "1", "--difficulty", "lfr", "--store", "--rank-by", "execution", "--offline", "--cache", str(cache), "--no-stage")
+    assert r.exception is None, r.exception
+    assert "rank 1 by execution raid-finder K2#1 90.0 s size 25: written" in r.stdout
+    doc = json.loads(next((tmp_path / "ref").glob("*.json")).read_text())
+    assert (doc["rank"], doc["rank_by"]) == (1, "execution")
+
+
+def test_stack_sh_resolves_references_to_one_composed_file_of_separate_raids(tmp_path):
+    """`stack.sh stage --ref` helper against the stored references: one .stage per reference, several composed with no shared bot name."""
+    import subprocess
+    root = CLI.parents[2]
+    script = f'ROOT={root}; eval "$(sed -n "/^stage_ref_file() {{/,/^}}/p" {root}/stack.sh)"; stage_ref_file "$@"'
+    run = lambda *a: subprocess.run(["bash", "-c", script, "x", *a], capture_output=True, text=True, env={**os.environ, "TMPDIR": str(tmp_path)})
+    one = run("3470:4FPYv9xTKHgcLfrM#2")
+    assert one.returncode == 0 and one.stdout.strip().endswith("3470-raid-finder-nekzali-4FPYv9xTKHgcLfrM-2.stage")
+    assert run("3470").stdout.strip().endswith("3470-raid-finder-nekzali.stage")
+    two = run("3470", "3470:4FPYv9xTKHgcLfrM#2", "3470:YrXcwT3CxzbGtPQg#1")
+    assert two.returncode == 0, two.stderr
+    text = Path(two.stdout.strip()).read_text()
+    raids = [l for l in text.splitlines() if l.startswith("raid ")]
+    names = [n for r in raids for n in r[5:].split(",")]
+    assert len(raids) == 3 and len(names) == 75 and len({n.lower() for n in names}) == 75
+    assert run("3470", "3470").returncode == 1 and run("3470:ZZZ#1").returncode == 1

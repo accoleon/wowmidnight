@@ -5,15 +5,17 @@ is compared with it (`telemetry TARGET encounter ID --ref`) and a slice is stage
 
 ```
 tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no-stage] [--offline] [--replace] [--keystone N] [--boss NAME] [--dungeon NAME] [--runs N]
-tools/wcl-ref/wcl-ref export --report CODE --fight ID --out DIR [--allow-wipe] [--no-stage] [--offline]
-tools/wcl-ref/wcl-ref export ENCOUNTER --ranked N --difficulty D --out DIR [--clean] [--default-size] [--no-stage] [--offline]
+tools/wcl-ref/wcl-ref export --report CODE --fight ID (--out DIR | --store) [--allow-wipe] [--replace] [--no-stage] [--offline]
+tools/wcl-ref/wcl-ref export ENCOUNTER --ranked N --difficulty D [--rank-by execution|speed|dps] (--out DIR | --store) [--clean] [--default-size] [--replace] [--no-stage] [--offline]
 tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
-tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
-tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
-tools/wcl-ref/wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--json]
-tools/wcl-ref/wcl-ref spawns ENCOUNTER [--difficulty D] [--kills N] [--offline] [--json]
-tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--entries N] [--json]
-tools/wcl-ref/wcl-ref buffs ENCOUNTER --player LABEL[,LABEL] [--difficulty D] [--offline] [--json]
+tools/wcl-ref/wcl-ref list [ENCOUNTER] [--difficulty D]
+tools/wcl-ref/wcl-ref path ENCOUNTER [--difficulty D] [--ref CODE#FIGHT] [--file stage|json|txt]
+tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D] [--ref CODE#FIGHT]
+tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--type T] [--limit N] [--json]
+tools/wcl-ref/wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--json]
+tools/wcl-ref/wcl-ref spawns ENCOUNTER [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--offline] [--json]
+tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--spec S] [--entries N] [--json]
+tools/wcl-ref/wcl-ref buffs ENCOUNTER --player LABEL[,LABEL] [--difficulty D] [--ref CODE#FIGHT] [--offline] [--json]
 ```
 
 `D` is `raid-finder`, `raid-normal`, `raid-heroic`, `raid-mythic` (a raid) or `dungeon-normal`, `dungeon-heroic`, `dungeon-mythic`,
@@ -31,8 +33,32 @@ alike: 6596 dungeon encounter fights in the response cache hold 10, none 23 or 8
 the same encounter and difficulty keeps its stem, and `fetch` refuses to replace it unless `--replace` is given
 (`rebuild --online` re-downloads the stored report and fight instead).
 
-- **The kill**: the first ranked kill of the size on the first page of `characterRankings(difficulty, metric: dps)`
-  (default order) whose report holds no wipe of the encounter before the kill.
+## Several references per encounter and difficulty
+
+`export --store` adds further kills to the store: `<encounter>-<difficulty>-<slug>-<report code>-<fight id>.{json,txt,stage}`.
+The **default** of an encounter and difficulty is the stored kill named without a report code and fight (for example
+`3470-raid-finder-nekzali.json`), so a reader that is given only the encounter keeps reading the file it always read, and
+changing the default is a rename visible in git. The first reference stored for an encounter and difficulty takes that name.
+A kill already stored is skipped (it counts among the N, and no query is made) unless `--replace`; a stored `.json` gets
+`rank` and `rank_by` (the ranking position at export time and the ranking) when it has none. `rebuild` rewrites every stored
+reference, and a reader works from the stored files alone (with `--offline`, no Warcraft Logs call).
+
+- `list [ENCOUNTER] [--difficulty D]`: one row per stored reference: report#fight, rank and ranking when known, kill length,
+  size, and `default`.
+- Every reader of a stored reference (`show`, `path`, `events`, `casts`, `players`, `spawns`, `buffs`, `telemetry TARGET
+  encounter ID --ref`) takes the selector `--ref CODE#FIGHT`, which resolves from the store; without it the default is read.
+  `telemetry ... --ref` also takes a file path. `spawns --kills N` reads a kill that is stored with its spawns from the store
+  instead of Warcraft Logs; `events --kills N` queries the ability events of each kill.
+- `--kills N` of `events`, `casts`, `players` and `spawns`, and `export --ranked N`, read the first page of a ranking chosen by
+  `--rank-by`: `execution` (default) and `speed` are Warcraft Logs' `fightRankings(difficulty, metric)`, which ranks the
+  fights; `dps` is `characterRankings(difficulty, metric: dps)`, which orders the logs by their best player's damage per second
+  (the order earlier references came from). `players --spec` always reads that spec's character ranking.
+- `./stack.sh stage SLICE --ref ENCOUNTER[@D][:CODE#FIGHT]` (repeatable) and `./stack.sh new ... --ref ...` stage the `.stage`
+  of stored references; several make one raid each in one composed file (`stage-library compose`).
+
+- **The kill** of `fetch`: the first ranked kill of the size on the first page of `characterRankings(difficulty, metric: dps)`
+  (default order) whose report holds no wipe of the encounter before the kill. `export --ranked` ranks by `--rank-by`
+  (default `execution`).
 - **`.json`** (every number of the text, unrounded): the kill (report, fight, `duration_s`, phases, deaths); damage taken by
   ability in Warcraft Logs' grouping (one row per ability id, every source merged); damage done by target and per
   player spec; the boss casts with their times; and `players`, one row per player of the report: name, spec in
@@ -63,15 +89,15 @@ the same encounter and difficulty keeps its stem, and `fetch` refuses to replace
 `export` writes the reference files of a chosen kill to a directory of the caller's choosing, without reading or replacing the
 stored reference of the encounter (a run that compares several kills, each against its own retail kill, reads them with
 `telemetry TARGET encounter ID --ref PATH`). The files are `<slug>-<report code>-<fight id>.{json,txt,stage}` in `--out`, built by the
-same code as `fetch` (the same schema, `spawns` included); nothing is written under `docs/reference/wcl/` unless `--out` is that directory.
+same code as `fetch` (the same schema, `spawns` included); nothing is written under `docs/reference/wcl/` unless `--out` is that directory or `--store` is given.
 
 - `export --report CODE --fight ID --out DIR`: the encounter and difficulty come from the fight (a raid fight; a dungeon boss is
   `fetch`). A fight that is not a kill is refused unless `--allow-wipe`; with `--difficulty` given, a fight of another difficulty is refused.
-- `export ENCOUNTER --ranked N --difficulty D --out DIR`: the ranked kills of the first page of `characterRankings` (the
-  order `spawns --kills` and `events --kills` read), written until N are. `--clean` skips a kill whose report holds a wipe of the
+- `export ENCOUNTER --ranked N --difficulty D (--out DIR | --store)`: the ranked kills of the first page of the `--rank-by`
+  ranking (the order `spawns --kills` and `events --kills` read), written until N are. `--clean` skips a kill whose report holds a wipe of the
   encounter before it; `--default-size` skips a kill that is not of the difficulty's default size (25 for raid finder). Only
   fights of `--difficulty` count. One
-  line per ranked kill passed over or written: rank, difficulty, report code, fight, duration, size, and `written` or `skipped, <reason>`.
+  line per ranked kill passed over or written: rank, ranking, difficulty, report code, fight, duration, size, and `written` or `skipped, <reason>`.
   The reports' fight lists cost points; `--reserve`, `--wait` and `--offline` are the shared guard of `fetch`.
 
 ## Dungeon bosses
