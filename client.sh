@@ -1296,6 +1296,11 @@ record)
         case "$bitrate" in *[kK]) bits=$(( ${bitrate%?} * 1000 )) ;; *[mM]) bits=$(( ${bitrate%?} * 1000000 )) ;; esac
         geometry_gate record "$force"
         harness_warning record
+        # A take is made with the recording UI (meters, layout, no What's New popup): `ui-seed` writes it
+        # for the camera character before it logs in, and leaves its name here.
+        if [ ! -s "$SDIR/ui-seed" ] && [ "$force" = 0 ]; then
+            die "record start: no camera character has the recording UI - run ./client.sh $slice ui-seed <character> before the character logs in (or --force)"
+        fi
         case "$codec" in h264) sw=libx264 ;; hevc) sw=libx265 ;; av1) sw=libsvtav1 ;; esac
         enc="${codec}_nvenc"
         if [ "$encoder" = nvenc ] && ! cx "ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw $enc"; then
@@ -1413,6 +1418,8 @@ ui-seed)
     shift || true
     [ $# -eq 1 ] || die "ui-seed takes one character name"
     "$ROOT/tools/client-ui/seed" "$FILES/WTF" "wow-$slice-db" "$1"
+    mkdir -p "$SDIR"
+    printf '%s\n' "$1" > "$SDIR/ui-seed"      # record start and enter-world check the camera against it
     ;;
 
 enter-world)
@@ -1441,6 +1448,9 @@ enter-world)
     if wait_until "$wait_s" in_world; then
         read -r pdb pacct <<<"$(world_probe)"
         info "in world: $(online_names "$pdb" "$pacct" 2>/dev/null) is online"
+        if [ -s "$SDIR/ui-seed" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$(cat "$SDIR/ui-seed")"; then
+            info "WARNING: the recording UI was seeded for $(cat "$SDIR/ui-seed"), not this character - log out, ui-seed it, and enter again"
+        fi
         info "screenshot: ./client.sh $slice shot --name in-world"
     else
         info "world entry not confirmed in ${wait_s}s - characters.online is still 0 for the client's account"
@@ -1709,6 +1719,40 @@ screen)
         # existing frame (`--no-shot`) is the caller's and is never removed.
         [ "$take" = 0 ] || rm -f "$frame"
         exit "$rc"
+    elif [ "$want" = character-list ] || [ "$want" = in-world ]; then
+        # These two states are read from the client's connection, not its pixels: the character list is
+        # the world socket (8185) held with none of the account's characters online, in-world is one of
+        # them online (characters.online). Neither depends on the resolution, the UI scale or what is
+        # drawn over the screen.
+        i=0
+        while :; do
+            if logged_in; then
+                if in_world; then now=in-world; else now=character-list; fi
+            else
+                now=not-logged-in
+            fi
+            if [ "$now" = "$want" ]; then
+                # The list fades in a moment after the server lets the character go: give the frame up to
+                # 10 s to show it, so the next click lands on a drawn list. The connection stays the answer.
+                if [ "$want" = character-list ]; then
+                    for _ in 1 2 3 4 5 6 7 8 9 10; do
+                        frame="$(screen_frame 2>/dev/null || true)"
+                        drawn="$([ -n "$frame" ] && python3 "$classifier" "$frame" 2>/dev/null || true)"
+                        [ -z "$frame" ] || rm -f "$frame"
+                        [ "$drawn" = character-list ] && break
+                        sleep 1
+                    done
+                fi
+                printf '%s\n' "$now"; break
+            fi
+            if [ "$i" -ge "$timeout" ]; then
+                printf '%s\n' "$now"
+                printf 'screen --wait-for %s timed out after %ss\n' "$want" "$timeout" >&2
+                exit 1
+            fi
+            i=$((i + 1))
+            sleep 1
+        done
     else
         i=0; last=''; prev=''
         while :; do

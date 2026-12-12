@@ -17,7 +17,7 @@ captures it with `wf-recorder` on the GPU's NVENC encoder, inside the client con
 | codec | hevc (h265), NVENC | `record start --codec hevc` |
 | bitrate | 45M at 4k, 12M up to 1080p | `record start` picks it from the resolution |
 | overlay | none | `./client.sh <slice> launch --no-harness` |
-| meters | Damage Done and Healing Done windows of the built-in damage meter, both visible | see *The meters* |
+| meters | Damage Done and Healing Done windows of the built-in damage meter down the left side under the raid frames | `./client.sh <slice> ui-seed <camera character>` before it logs in; see *The meters* |
 | camera | the self-bot tank: the client's own character, in the tank role, is driven by the bot AI as a group member, so the video shows the tank's own view, party/raid frames and meters | see *The camera* |
 | start | the moment the character is in the world, before the group finder opens | `record start` right after `launch`, before `enter-world` |
 | stop | 5 s after the final boss dies | see *The end signal* |
@@ -26,10 +26,11 @@ captures it with `wf-recorder` on the GPU's NVENC encoder, inside the client con
 
 ```bash
 CLIENT_RESOLUTION=3840x2160 CLIENT_MAXFPS=60 ./stack.sh new <slice> --bots <party fill> --with-client
+./client.sh <slice> ui-seed <camera character>   # meters, layout, no What's New popup (see *The meters*)
 ./client.sh <slice> launch --no-harness
+./client.sh <slice> screen --wait-for character-list
 ./client.sh <slice> record start --codec hevc
-./client.sh <slice> enter-world
-# client: damageMeterEnabled 1; Damage Done and Healing Done windows by real clicks (see *The meters*)
+./client.sh <slice> enter-world                   # the selected character must be the seeded one
 # GM console: .bots self on <character>  (the camera character becomes a bot-driven party member)
 # client: open the group finder, type Specific Dungeons for a named dungeon (else Random), Find Group
 # the bots fill the party through the finder; the bot AI answers the proposal and plays the run
@@ -63,8 +64,10 @@ the run's own steps, so:
 * The run's `Bot.*` keys go in before the first boot: `./stack.sh new <slice> --no-start ...`, edit
   `stacks/active/<slice>/configs/bots.d/bots.conf`, then `./stack.sh up <slice>`. On a running slice a key
   changes with `tools/observe/observe <slice> console 'reload config'`, not with a restart.
-* `./stack.sh new ... --with-client --launch` starts the client in the same call, so its roughly 4 minutes
-  of 4k start-up overlap the bot staging.
+* `./stack.sh new ... --with-client --launch` starts the client in the same call, so its start-up overlaps the
+  bot staging. Run `ui-seed` before that launch, or relaunch after it.
+* `screen --wait-for character-list` and `--wait-for in-world` read the client's connection (the world socket held,
+  `characters.online`), so they answer within a second at any resolution; the other states are read from the frame.
 * Staging goes in as one batch: the console lines piped through `./stack.sh console <slice>` in a single
   command, or one SQL file applied with the worldserver stopped. Never one tool call per line.
 
@@ -92,15 +95,20 @@ re-queues and the camera follows it into the next run.
 Every take shows the built-in damage meter with two windows, Damage Done and Healing Done, from the first frame in
 the world to the stop, unless the request says otherwise.
 
-* The meter is on with the CVar `damageMeterEnabled` 1 (a CVar through `.wth` is fine).
-* The windows are created, set to their view and placed with real clicks only (the meter's header dropdowns, Edit
-  Mode), clear of the raid frames, the target frames and the centre of the screen. `.wth eval` on a UI frame taints
-  the meter: its windows freeze and an AddOns-errors popup covers the take.
-* The setup happens before the group finder opens; a screenshot from the first pull shows both windows filling. A take
-  whose meters are missing, frozen or covered by a popup is recorded again.
-* Edit Mode is closed and its layout saved before the queue; no meter window overlaps the raid frames, the boss
-  frames or the player frame. A take that shows Edit Mode or an overlapping window at any point is recorded again,
-  and stills from every stage of each boss fight are checked for both before the take is reported or published.
+* `./client.sh <slice> ui-seed <camera character>` gives the camera character the layout before it logs in
+  (`tools/client-ui/seed`, its files in `tools/client-ui/recording/`): the meter on (`damageMeterEnabled` 1), Damage Done
+  under the raid frames and Healing Done under it, the Edit Mode layout `recording`, and `latestSplashScreen` set so
+  the What's New popup does not open. It writes the character's client files and the slice's account data rows,
+  so any character works, a bot character included. A character is seeded while it is logged out: the client
+  reads these files at login and writes them back at logout.
+* `record start` refuses until `ui-seed` has run on the slice (`--force` overrides), and `enter-world` warns when
+  the character that came online is not the seeded one.
+* The layout is changed only by editing `tools/client-ui/recording/` (or seeding from a character arranged in Edit
+  Mode and saved), never by moving windows during a take. `.wth eval` on a UI frame taints the meter: its windows
+  freeze and an AddOns-errors popup covers the take.
+* A screenshot from the first pull shows both windows filling. A take whose meters are missing, frozen or covered by
+  a popup, or that shows Edit Mode or a window over the raid, boss or player frames at any point, is recorded again;
+  stills from every stage of each boss fight are checked for both before the take is reported or published.
 
 ## The end signal
 

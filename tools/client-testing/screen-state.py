@@ -71,8 +71,8 @@ HERE = Path(__file__).resolve().parent            # tools/client-testing
 ROOT = HERE.parents[1]                            # the repo root
 FIXTURE = HERE / "fixtures" / "screencap"
 
-# --- the client area is fixed by the one container-local compositor (1280x720); a shot of any other
-# --- size is a capture defect, not something to guess about.
+# --- the thresholds are measured on the 1280x720 client area; a 16:9 frame of another size (a 4k
+# --- recording slice) is scaled to it first, and any other shape is a capture defect, not a state.
 WIDTH, HEIGHT = 1280, 720
 
 # the minimap ring, in client-area pixels: centre and ring radius (measured)
@@ -110,7 +110,10 @@ def _rgb(path: str | Path):
     except ImportError as exc:                                    # pragma: no cover
         sys.exit(f"screen-state: this tool needs Pillow and numpy: {exc}")
     with Image.open(path) as im:
-        rgb = np.asarray(im.convert("RGB"), dtype=np.uint8)
+        im = im.convert("RGB")
+        if im.size != (WIDTH, HEIGHT) and im.size[0] * HEIGHT == im.size[1] * WIDTH:
+            im = im.resize((WIDTH, HEIGHT), Image.Resampling.BOX)
+        rgb = np.asarray(im, dtype=np.uint8)
     if rgb.shape[:2] != (HEIGHT, WIDTH):
         sys.exit(f"screen-state: {path}: {rgb.shape[1]}x{rgb.shape[0]} is not the client area "
                  f"({WIDTH}x{HEIGHT}) - a capture defect, not a state")
