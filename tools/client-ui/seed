@@ -12,7 +12,10 @@
 #   .../<realm>/<character>/SavedVariables/Blizzard_DamageMeter.lua  the windows and what each shows
 #   .../<realm>/<character>/layout-local.txt               the second window's position (Edit Mode does not
 #                                                           place it)
-#   .../<realm>/<character>/config-cache.wtf               damageMeterEnabled 1
+#   .../<realm>/<character>/config-cache.wtf               the CVars in recording/character/cvars.wtf:
+#                                                           damageMeterEnabled 1, and latestSplashScreen at
+#                                                           the client's newest splash so the What's New
+#                                                           popup does not open over the first frames
 # The server keeps its own copy of the Edit Mode caches (account_data type 13, character_account_data
 # type 14) and of the character's CVars (character_account_data type 1) and the client takes the newer
 # copy, so the db form writes those rows too, stamped now.
@@ -40,8 +43,9 @@ seed_character() { # seed_character <character dir>
     cat "$seed/character/layout-local.frames" >> "$ll.tmp"
     mv "$ll.tmp" "$ll"
     touch "$cc"
-    sed -i '/^SET damageMeterEnabled /d' "$cc"
-    printf 'SET damageMeterEnabled "1"\n' >> "$cc"
+    local cvar
+    while read -r _ cvar _; do sed -i "/^SET $cvar /d" "$cc"; done < "$seed/character/cvars.wtf"
+    cat "$seed/character/cvars.wtf" >> "$cc"
 }
 
 seed_account() { # seed_account <account dir>
@@ -73,6 +77,8 @@ seed_character "$wtf/Account/$username/$realm/$name"
 {
     printf "REPLACE INTO characters.account_data (accountId, type, time, data) VALUES (%s, 13, %s, UNHEX('%s'));" "$id" "$now" "$(hex "$seed/account/edit-mode-cache-account.txt")"
     printf "REPLACE INTO characters.character_account_data (guid, type, time, data) VALUES (%s, 14, %s, UNHEX('%s'));" "$guid" "$now" "$(hex "$seed/character/edit-mode-cache-character.txt")"
-    printf "UPDATE characters.character_account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET damageMeterEnabled \"[^\"]*\"\\\\n', ''), 'SET damageMeterEnabled \"1\"\\\\n') WHERE guid = %s AND type = 1;" "$now" "$guid"
+    while read -r _ cvar value; do
+        printf "UPDATE characters.character_account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET %s \"[^\"]*\"\\\\n', ''), 'SET %s %s\\\\n') WHERE guid = %s AND type = 1;" "$now" "$cvar" "$cvar" "$value" "$guid"
+    done < "$seed/character/cvars.wtf"
 } | docker exec -i "$db" mysql -u"${DB_USER:-root}" -p"${DB_PASS:-trinitycore}" 2>/dev/null
 printf 'seeded %s (account %s, realm %s)\n' "$name" "$username" "$realm"
