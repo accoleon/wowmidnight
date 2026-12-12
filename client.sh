@@ -84,6 +84,7 @@ CLIENT_OPS=(
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
     "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560)"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
+    "ui-seed|<character>|give the camera character the recording UI before it logs in: the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording (tools/client-ui/seed); run it before launch or before enter-world"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); prints the paths"
@@ -1406,6 +1407,12 @@ type)
         keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
         echo typed
     fi
+    ;;
+
+ui-seed)
+    shift || true
+    [ $# -eq 1 ] || die "ui-seed takes one character name"
+    "$ROOT/tools/client-ui/seed" "$FILES/WTF" "wow-$slice-db" "$1"
     ;;
 
 enter-world)

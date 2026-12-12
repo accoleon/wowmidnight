@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# tools/client-ui/seed - give the camera character the recording UI layout before the client logs in.
+#
+#   seed <WTF dir> <db container> <character>   client files and the slice's account data rows
+#   seed <WTF dir> --files-only <account dir> <realm> <character>   client files only (a template tree)
+#
+# The layout (tools/client-ui/recording/) is the built-in damage meter with a Damage Done window and a
+# Healing Done window down the left side under the raid frames, in the account-wide Edit Mode layout
+# `recording`, active for every specialization. It lives in five places, all written here:
+#   WTF/Account/<account>/edit-mode-cache-account.txt      the Edit Mode layouts (the primary meter window)
+#   .../<realm>/<character>/edit-mode-cache-character.txt  the active layout per specialization
+#   .../<realm>/<character>/SavedVariables/Blizzard_DamageMeter.lua  the windows and what each shows
+#   .../<realm>/<character>/layout-local.txt               the second window's position (Edit Mode does not
+#                                                           place it)
+#   .../<realm>/<character>/config-cache.wtf               damageMeterEnabled 1
+# The server keeps its own copy of the Edit Mode caches (account_data type 13, character_account_data
+# type 14) and of the character's CVars (character_account_data type 1) and the client takes the newer
+# copy, so the db form writes those rows too, stamped now.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+seed="$here/recording"
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+[ $# -ge 3 ] || die "usage: seed <WTF dir> <db container> <character> | seed <WTF dir> --files-only <account dir> <realm> <character>"
+wtf="$1"; shift
+[ -d "$wtf" ] || die "no WTF dir $wtf"
+
+seed_character() { # seed_character <character dir>
+    local dir="$1" ll="$1/layout-local.txt" cc="$1/config-cache.wtf"
+    mkdir -p "$dir/SavedVariables"
+    cp "$seed/character/edit-mode-cache-character.txt" "$dir/edit-mode-cache-character.txt"
+    cp "$seed/character/SavedVariables/Blizzard_DamageMeter.lua" "$dir/SavedVariables/Blizzard_DamageMeter.lua"
+    # layout-local.txt: the frames other than the second meter window stay as the client wrote them
+    if [ -f "$ll" ]; then
+        awk '/^Frame: /{skip = ($2 == "DamageMeterSessionWindow2")} !skip' "$ll" > "$ll.tmp"
+    else
+        printf 'Version: 1\n' > "$ll.tmp"
+    fi
+    cat "$seed/character/layout-local.frames" >> "$ll.tmp"
+    mv "$ll.tmp" "$ll"
+    touch "$cc"
+    sed -i '/^SET damageMeterEnabled /d' "$cc"
+    printf 'SET damageMeterEnabled "1"\n' >> "$cc"
+}
+
+seed_account() { # seed_account <account dir>
+    mkdir -p "$1"
+    cp "$seed/account/edit-mode-cache-account.txt" "$1/edit-mode-cache-account.txt"
+}
+
+if [ "$1" = --files-only ]; then
+    shift
+    [ $# -eq 3 ] || die "--files-only needs <account dir> <realm> <character>"
+    seed_account "$wtf/Account/$1"
+    seed_character "$wtf/Account/$1/$2/$3"
+    printf 'seeded %s on %s\n' "$3" "$1"
+    exit 0
+fi
+
+db="$1" character="$2"
+q() { docker exec "$db" mysql -u"${DB_USER:-root}" -p"${DB_PASS:-trinitycore}" -N -B -e "$1" 2>/dev/null; }
+realm="$(q "SELECT name FROM auth.realmlist ORDER BY id LIMIT 1")"
+[ -n "$realm" ] || die "no realm in $db"
+row="$(q "SELECT a.id, a.username, c.guid, c.name FROM characters.characters c JOIN auth.account a ON a.id = c.account WHERE c.name = '${character//\'/}' AND c.deleteInfos_Name IS NULL LIMIT 1")"
+[ -n "$row" ] || die "no character $character in $db"
+IFS=$'\t' read -r id username guid name <<<"$row"
+
+now="$(date +%s)"
+hex() { xxd -p "$1" | tr -d '\n'; }
+seed_account "$wtf/Account/$username"
+seed_character "$wtf/Account/$username/$realm/$name"
+{
+    printf "REPLACE INTO characters.account_data (accountId, type, time, data) VALUES (%s, 13, %s, UNHEX('%s'));" "$id" "$now" "$(hex "$seed/account/edit-mode-cache-account.txt")"
+    printf "REPLACE INTO characters.character_account_data (guid, type, time, data) VALUES (%s, 14, %s, UNHEX('%s'));" "$guid" "$now" "$(hex "$seed/character/edit-mode-cache-character.txt")"
+    printf "UPDATE characters.character_account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET damageMeterEnabled \"[^\"]*\"\\\\n', ''), 'SET damageMeterEnabled \"1\"\\\\n') WHERE guid = %s AND type = 1;" "$now" "$guid"
+} | docker exec -i "$db" mysql -u"${DB_USER:-root}" -p"${DB_PASS:-trinitycore}" 2>/dev/null
+printf 'seeded %s (account %s, realm %s)\n' "$name" "$username" "$realm"
