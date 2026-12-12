@@ -98,6 +98,9 @@ the world to the stop, unless the request says otherwise.
   the meter: its windows freeze and an AddOns-errors popup covers the take.
 * The setup happens before the group finder opens; a screenshot from the first pull shows both windows filling. A take
   whose meters are missing, frozen or covered by a popup is recorded again.
+* Edit Mode is closed and its layout saved before the queue; no meter window overlaps the raid frames, the boss
+  frames or the player frame. A take that shows Edit Mode or an overlapping window at any point is recorded again,
+  and stills from every stage of each boss fight are checked for both before the take is reported or published.
 
 ## The end signal
 
