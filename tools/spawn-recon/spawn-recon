@@ -1361,37 +1361,12 @@ class Wcl(_wcl.Wcl):
 
 def wcl_dungeon_encounter(wcl, name):
     """(zone id, encounter id) of the dungeon's Mythic+ encounter in the newest non-PTR/Beta zone that has it."""
-    data = wcl.query("{ worldData { expansions { id zones { id name difficulties { id } encounters { id name } } } } }")
-    best = None
-    for ex in data["worldData"]["expansions"]:
-        for z in ex["zones"]:
-            if re.search(r"PTR|Beta", z["name"]):
-                continue
-            for e in z["encounters"]:
-                if _key(e["name"]) == _key(name) and any(d["id"] == 10 for d in z["difficulties"]):
-                    if best is None or z["id"] > best[0]:
-                        best = (z["id"], e["id"])
-    if best is None:
-        raise ReconError("warcraftlogs: no Mythic+ encounter named %r" % name)
-    return best
+    return _wcl.dungeon_encounter(wcl, name, ReconError)
 
 
 def wcl_keystone_runs(wcl, encounter, k, max_pages=5):
     """[(code, fightID, keystone level)] of up to k distinct runs from the encounter's character rankings."""
-    runs, seen = [], set()
-    for page in range(1, max_pages + 1):
-        q = "{ worldData { encounter(id: %d) { characterRankings(metric: dps, page: %d) } } }" % (encounter, page)
-        cr = wcl.query(q)["worldData"]["encounter"]["characterRankings"]
-        for r in cr.get("rankings", []):
-            key = (r["report"]["code"], int(r["report"]["fightID"]))
-            if key not in seen:
-                seen.add(key)
-                runs.append(key + (r.get("hardModeLevel"),))
-                if len(runs) >= k:
-                    return runs
-        if not cr.get("hasMorePages"):
-            break
-    return runs
+    return _wcl.dungeon_runs(wcl, encounter, k, max_pages)
 
 
 def wcl_raid_report_codes(wcl, encounter, difficulty):

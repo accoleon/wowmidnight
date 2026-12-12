@@ -84,3 +84,14 @@ damage taken per second by ability (the kill)
    1302265 Omnium Folio                          0.4 k/s
    1292299 Seriously Sharp Seashell              0.2 k/s
    1306593 [DNT] Increase Drumming               0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1284103 Possession Barrage                 begun   2  completed   2  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1289855 Hungering Pyre                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1292248 Soul Transfer                      begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1293211 Soul Transfer                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1293664 Soulcoil Ignition                  begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1295124 Ritual of Awakening                begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1299673 Invoke                             begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 1, landed 0, not landed fraction 1.00

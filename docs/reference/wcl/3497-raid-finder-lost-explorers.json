@@ -1,4 +1,5 @@
 {
+ "schema": 2,
  "encounter_id": 3497,
  "encounter_name": "The Lost Explorers",
  "difficulty": "raid-finder",
@@ -4498,5 +4499,91 @@
   "1308853": "Splinters",
   "1309786": "Refraction",
   "1310616": "Shredding Shards"
+ },
+ "interrupts": {
+  "spells": {
+   "1286922": {
+    "name": "Icebound Flames",
+    "begun": 4,
+    "completed": 0,
+    "interrupted": 4,
+    "kicks": 9,
+    "kicks_on_interrupted": 9,
+    "kicks_not_landed": 5,
+    "interrupted_fraction": 1.0,
+    "kicks_per_interrupted": 2.25,
+    "kicks_not_landed_fraction": 0.5555555555555556
+   },
+   "1291933": {
+    "name": "Throw Junk",
+    "begun": 4,
+    "completed": 4,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1296021": {
+    "name": "Blink Nova",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1296062": {
+    "name": "Shell Spin",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1296094": {
+    "name": "Mighty Thud",
+    "begun": 2,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1306145": {
+    "name": "Throw Junk",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 4,
+  "by_spec": {
+   "Warrior-Arms": 2,
+   "Hunter-BeastMastery": 1,
+   "Mage-Arcane": 1
+  },
+  "kick_casts": 12,
+  "kick_casts_landed": 4,
+  "kick_casts_not_landed_fraction": 0.6666666666666666,
+  "not_landed_note": null
  }
 }

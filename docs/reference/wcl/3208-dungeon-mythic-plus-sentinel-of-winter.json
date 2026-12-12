@@ -1,0 +1,1018 @@
+{
+ "schema": 2,
+ "encounter_id": 3208,
+ "encounter_name": "Sentinel of Winter",
+ "difficulty": "dungeon-mythic-plus",
+ "wcl_difficulty": 10,
+ "game_difficulty": 8,
+ "size": 5,
+ "report": "LGJvDXd9Y24gfBR7",
+ "fight": 4,
+ "duration_s": 48.722,
+ "phases": [],
+ "deaths": 0,
+ "damage_taken": {
+  "amount": 1638040,
+  "per_s": 33620.13053651328,
+  "by_spell": {
+   "1235549": {
+    "name": "Glacial Torment",
+    "amount": 824174,
+    "absorbed": 0,
+    "per_s": 16915.849103074586,
+    "hits": 15,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Sentinel of Winter"
+   },
+   "1": {
+    "name": "Melee",
+    "amount": 649363,
+    "absorbed": 478671,
+    "per_s": 13327.921678092032,
+    "hits": 11,
+    "misses": 8,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Sentinel of Winter"
+   },
+   "1309786": {
+    "name": "Refraction",
+    "amount": 89689,
+    "absorbed": 0,
+    "per_s": 1840.8316571569312,
+    "hits": 15,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "1263590": {
+    "name": "Rimeshatter",
+    "amount": 74814,
+    "absorbed": 34031,
+    "per_s": 1535.5280981897295,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Fractured Shivercore"
+   }
+  }
+ },
+ "damage_done": {
+  "amount": 23547678,
+  "per_s": 483306.88395386067,
+  "targets": [
+   {
+    "entry": 244100,
+    "name": "Sentinel of Winter",
+    "type": "Boss",
+    "amount": 21812536,
+    "per_s": 447693.77283362753
+   },
+   {
+    "entry": 244759,
+    "name": "Fractured Shivercore",
+    "type": "NPC",
+    "amount": 1735142,
+    "per_s": 35613.11112023316
+   }
+  ],
+  "players": [
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 11707798,
+    "per_s": 240297.976273552
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 5325820,
+    "per_s": 109310.37313739173
+   },
+   {
+    "spec": "DemonHunter-Vengeance",
+    "type": "DemonHunter",
+    "amount": 3434793,
+    "per_s": 70497.78334222733
+   },
+   {
+    "spec": "DemonHunter-Devourer",
+    "type": "DemonHunter",
+    "amount": 2480435,
+    "per_s": 50909.95854028981
+   },
+   {
+    "spec": "Druid-Restoration",
+    "type": "Druid",
+    "amount": 598832,
+    "per_s": 12290.792660399818
+   }
+  ]
+ },
+ "table_duration_s": 48.722,
+ "median_item_level": 297,
+ "players": [
+  {
+   "name": "Paladin-Retribution 1",
+   "actor_id": 2,
+   "spec": "Paladin-Retribution",
+   "role": "dps",
+   "item_level": 336,
+   "active_s": 48.514,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 2962,
+    "crit": 1222,
+    "haste": 1072,
+    "mastery": 778,
+    "versatility": 105,
+    "stamina": 48197
+   },
+   "cast_counts": {
+    "20271": {
+     "name": "Judgment",
+     "n": 5
+    },
+    "24275": {
+     "name": "Hammer of Wrath",
+     "n": 9
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 1
+    },
+    "53385": {
+     "name": "Divine Storm",
+     "n": 7
+    },
+    "96231": {
+     "name": "Rebuke",
+     "n": 1
+    },
+    "184575": {
+     "name": "Blade of Justice",
+     "n": 7
+    },
+    "255937": {
+     "name": "Wake of Ashes",
+     "n": 2
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 1
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 1
+    },
+    "383328": {
+     "name": "Final Verdict",
+     "n": 22
+    },
+    "408385": {
+     "name": "Crusading Strikes",
+     "n": 33
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "383328": {
+      "name": "Final Verdict",
+      "amount": 2032429,
+      "casts": 22,
+      "per_cast": 92383.13636363637
+     },
+     "184575": {
+      "name": "Blade of Justice",
+      "amount": 1791556,
+      "casts": 7,
+      "per_cast": 255936.57142857142
+     },
+     "1306923": {
+      "name": "Divine Arbiter",
+      "amount": 1214847,
+      "casts": 0,
+      "per_cast": null
+     },
+     "431377": {
+      "name": "Dawnlight",
+      "amount": 1035644,
+      "casts": 0,
+      "per_cast": null
+     },
+     "24275": {
+      "name": "Hammer of Wrath",
+      "amount": 838093,
+      "casts": 9,
+      "per_cast": 93121.44444444444
+     }
+    },
+    "healing": {
+     "469421": {
+      "name": "Lightbearer",
+      "amount": 5574,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 11707798,
+    "per_s": 240297.976273552
+   },
+   "healing_done": {
+    "amount": 5574,
+    "per_s": 114.40417060055006
+   },
+   "damage_taken": {
+    "amount": 64564,
+    "per_s": 1325.1508558761955
+   },
+   "cooldown_casts": {
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 1,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Mage-Arcane 1",
+   "actor_id": 205,
+   "spec": "Mage-Arcane",
+   "role": "dps",
+   "item_level": 297,
+   "active_s": 47.099,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2813,
+    "crit": 569,
+    "haste": 719,
+    "mastery": 932,
+    "versatility": 406,
+    "stamina": 30395
+   },
+   "cast_counts": {
+    "1459": {
+     "name": "Arcane Intellect",
+     "n": 1
+    },
+    "5143": {
+     "name": "Arcane Missiles",
+     "n": 12
+    },
+    "26297": {
+     "name": "Berserking",
+     "n": 1
+    },
+    "30451": {
+     "name": "Arcane Blast",
+     "n": 3
+    },
+    "44425": {
+     "name": "Arcane Barrage",
+     "n": 10
+    },
+    "55342": {
+     "name": "Mirror Image",
+     "n": 1
+    },
+    "80353": {
+     "name": "Time Warp",
+     "n": 1
+    },
+    "212653": {
+     "name": "Shimmer",
+     "n": 2
+    },
+    "321507": {
+     "name": "Touch of the Magi",
+     "n": 1
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 1
+    },
+    "1295924": {
+     "name": "Prismatic Bolt",
+     "n": 3
+    }
+   },
+   "abilities": {
+    "damage": {
+     "7268": {
+      "name": "Arcane Missiles",
+      "amount": 2090040,
+      "casts": 12,
+      "per_cast": 174170.0
+     },
+     "44425": {
+      "name": "Arcane Barrage",
+      "amount": 1038151,
+      "casts": 10,
+      "per_cast": 103815.1
+     },
+     "1295924": {
+      "name": "Prismatic Bolt",
+      "amount": 881521,
+      "casts": 3,
+      "per_cast": 293840.3333333333
+     },
+     "30451": {
+      "name": "Arcane Blast",
+      "amount": 278247,
+      "casts": 3,
+      "per_cast": 92749.0
+     },
+     "449569": {
+      "name": "Meteorite",
+      "amount": 271543,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {}
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 5325820,
+    "per_s": 109310.37313739173
+   },
+   "healing_done": {
+    "amount": 0,
+    "per_s": 0.0
+   },
+   "damage_taken": {
+    "amount": 298971,
+    "per_s": 6136.262879192152
+   },
+   "cooldown_casts": {
+    "26297": {
+     "name": "Berserking",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "55342": {
+     "name": "Mirror Image",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "80353": {
+     "name": "Time Warp",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "DemonHunter-Vengeance 1",
+   "actor_id": 204,
+   "spec": "DemonHunter-Vengeance",
+   "role": "tank",
+   "item_level": 319,
+   "active_s": 48.491,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2372,
+    "crit": 884,
+    "haste": 987,
+    "mastery": 517,
+    "versatility": 230,
+    "stamina": 60230
+   },
+   "cast_counts": {
+    "183752": {
+     "name": "Disrupt",
+     "n": 1
+    },
+    "185245": {
+     "name": "Torment",
+     "n": 1
+    },
+    "187827": {
+     "name": "Metamorphosis",
+     "n": 3
+    },
+    "203720": {
+     "name": "Demon Spikes",
+     "n": 4
+    },
+    "204255": {
+     "name": "Soul Fragment",
+     "n": 20
+    },
+    "204596": {
+     "name": "Sigil of Flame",
+     "n": 1
+    },
+    "225919": {
+     "name": "Fracture",
+     "n": 17
+    },
+    "225921": {
+     "name": "Fracture",
+     "n": 17
+    },
+    "228477": {
+     "name": "Soul Cleave",
+     "n": 17
+    },
+    "247454": {
+     "name": "Spirit Bomb",
+     "n": 2
+    },
+    "258920": {
+     "name": "Immolation Aura",
+     "n": 4
+    },
+    "263642": {
+     "name": "Fracture",
+     "n": 17
+    },
+    "390163": {
+     "name": "Sigil of Spite",
+     "n": 1
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 3
+    }
+   },
+   "abilities": {
+    "damage": {
+     "1256306": {
+      "name": "Voidfall Meteor",
+      "amount": 996386,
+      "casts": 0,
+      "per_cast": null
+     },
+     "228477": {
+      "name": "Soul Cleave",
+      "amount": 564650,
+      "casts": 17,
+      "per_cast": 33214.705882352944
+     },
+     "247454": {
+      "name": "Spirit Bomb",
+      "amount": 338851,
+      "casts": 2,
+      "per_cast": 169425.5
+     },
+     "1256667": {
+      "name": "Catastrophe",
+      "amount": 310140,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1": {
+      "name": "Melee",
+      "amount": 290971,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "187827": {
+      "name": "Metamorphosis",
+      "amount": 1532251,
+      "casts": 3,
+      "per_cast": 510750.3333333333
+     },
+     "263648": {
+      "name": "Soul Barrier",
+      "amount": 293011,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1265857": {
+      "name": "Revel in Pain",
+      "amount": 123552,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1266619": {
+      "name": "First In, Last Out",
+      "amount": 96139,
+      "casts": 0,
+      "per_cast": null
+     },
+     "203794": {
+      "name": "Consume Soul",
+      "amount": 63461,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 3434793,
+    "per_s": 70497.78334222733
+   },
+   "healing_done": {
+    "amount": 2166392,
+    "per_s": 44464.348754156235
+   },
+   "damage_taken": {
+    "amount": 683394,
+    "per_s": 14026.39464718197
+   },
+   "cooldown_casts": {
+    "187827": {
+     "name": "Metamorphosis",
+     "n": 3,
+     "cooldown_s": 120.0
+    },
+    "390163": {
+     "name": "Sigil of Spite",
+     "n": 1,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "DemonHunter-Devourer 1",
+   "actor_id": 206,
+   "spec": "DemonHunter-Devourer",
+   "role": "dps",
+   "item_level": 283,
+   "active_s": 47.146,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2477,
+    "crit": 693,
+    "haste": 524,
+    "mastery": 579,
+    "versatility": 402,
+    "stamina": 26208
+   },
+   "cast_counts": {
+    "183752": {
+     "name": "Disrupt",
+     "n": 1
+    },
+    "473662": {
+     "name": "Consume",
+     "n": 9
+    },
+    "473728": {
+     "name": "Void Ray",
+     "n": 5
+    },
+    "1217610": {
+     "name": "Devour",
+     "n": 5
+    },
+    "1221150": {
+     "name": "Collapsing Star",
+     "n": 2
+    },
+    "1223412": {
+     "name": "Soul Fragment",
+     "n": 28
+    },
+    "1226019": {
+     "name": "Reap",
+     "n": 2
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 1
+    },
+    "1241937": {
+     "name": "Soul Immolation",
+     "n": 3
+    },
+    "1245453": {
+     "name": "Cull",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "1221150": {
+      "name": "Collapsing Star",
+      "amount": 624619,
+      "casts": 2,
+      "per_cast": 312309.5
+     },
+     "473662": {
+      "name": "Consume",
+      "amount": 404170,
+      "casts": 9,
+      "per_cast": 44907.77777777778
+     },
+     "1226033": {
+      "name": "Eradicate",
+      "amount": 327147,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1217610": {
+      "name": "Devour",
+      "amount": 299622,
+      "casts": 5,
+      "per_cast": 59924.4
+     },
+     "473728": {
+      "name": "Void Ray",
+      "amount": 293851,
+      "casts": 5,
+      "per_cast": 58770.2
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 32962,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 2480435,
+    "per_s": 50909.95854028981
+   },
+   "healing_done": {
+    "amount": 32962,
+    "per_s": 676.5321620623128
+   },
+   "damage_taken": {
+    "amount": 40783,
+    "per_s": 837.0551290997906
+   },
+   "cooldown_casts": {
+    "1241937": {
+     "name": "Soul Immolation",
+     "n": 3,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Druid-Restoration 1",
+   "actor_id": 256,
+   "spec": "Druid-Restoration",
+   "role": "healer",
+   "item_level": 276,
+   "active_s": 48.142,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2442,
+    "crit": 176,
+    "haste": 710,
+    "mastery": 900,
+    "versatility": 443,
+    "stamina": 24805
+   },
+   "cast_counts": {
+    "774": {
+     "name": "Rejuvenation",
+     "n": 5
+    },
+    "5176": {
+     "name": "Wrath",
+     "n": 6
+    },
+    "8921": {
+     "name": "Moonfire",
+     "n": 2
+    },
+    "18562": {
+     "name": "Swiftmend",
+     "n": 5
+    },
+    "26297": {
+     "name": "Berserking",
+     "n": 1
+    },
+    "33763": {
+     "name": "Lifebloom",
+     "n": 3
+    },
+    "48438": {
+     "name": "Wild Growth",
+     "n": 1
+    },
+    "88423": {
+     "name": "Nature's Cure",
+     "n": 2
+    },
+    "106898": {
+     "name": "Stampeding Roar",
+     "n": 1
+    },
+    "155777": {
+     "name": "Rejuvenation (Germination)",
+     "n": 2
+    },
+    "197626": {
+     "name": "Starsurge",
+     "n": 3
+    },
+    "197628": {
+     "name": "Starfire",
+     "n": 3
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 1
+    },
+    "1263768": {
+     "name": "Light's Blessing",
+     "n": 2
+    }
+   },
+   "abilities": {
+    "damage": {
+     "8921": {
+      "name": "Moonfire",
+      "amount": 169215,
+      "casts": 2,
+      "per_cast": 84607.5
+     },
+     "197626": {
+      "name": "Starsurge",
+      "amount": 163196,
+      "casts": 3,
+      "per_cast": 54398.666666666664
+     },
+     "5176": {
+      "name": "Wrath",
+      "amount": 156620,
+      "casts": 6,
+      "per_cast": 26103.333333333332
+     },
+     "197628": {
+      "name": "Starfire",
+      "amount": 88073,
+      "casts": 3,
+      "per_cast": 29357.666666666668
+     },
+     "1296874": {
+      "name": "Polished Lightwood Channeler",
+      "amount": 21728,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "774": {
+      "name": "Rejuvenation",
+      "amount": 217575,
+      "casts": 5,
+      "per_cast": 43515.0
+     },
+     "18562": {
+      "name": "Swiftmend",
+      "amount": 213432,
+      "casts": 5,
+      "per_cast": 42686.4
+     },
+     "81269": {
+      "name": "Efflorescence",
+      "amount": 176038,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1244341": {
+      "name": "Everbloom",
+      "amount": 92012,
+      "casts": 0,
+      "per_cast": null
+     },
+     "439530": {
+      "name": "Symbiotic Blooms",
+      "amount": 55766,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 598832,
+    "per_s": 12290.792660399818
+   },
+   "healing_done": {
+    "amount": 957117,
+    "per_s": 19644.452198185623
+   },
+   "damage_taken": {
+    "amount": 550328,
+    "per_s": 11295.26702516317
+   },
+   "cooldown_casts": {
+    "26297": {
+     "name": "Berserking",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "106898": {
+     "name": "Stampeding Roar",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  }
+ ],
+ "casts": {
+  "1234314": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    31.8,
+    33.7
+   ]
+  },
+  "1235548": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    6.6
+   ]
+  },
+  "1235623": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    15.5
+   ]
+  },
+  "1235783": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    26.4
+   ]
+  }
+ },
+ "ability_names": {
+  "1": "Melee",
+  "1235549": "Glacial Torment",
+  "1263590": "Rimeshatter",
+  "1309786": "Refraction"
+ },
+ "interrupts": {
+  "runs": 5,
+  "spells": {
+   "1235829": {
+    "name": "Winter's Shroud",
+    "begun": 14,
+    "completed": 3,
+    "interrupted": 9,
+    "kicks": 9,
+    "kicks_on_interrupted": 9,
+    "kicks_not_landed": 2,
+    "interrupted_fraction": 0.6428571428571429,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.2222222222222222
+   },
+   "1235548": {
+    "name": "Glacial Torment",
+    "begun": 6,
+    "completed": 6,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235623": {
+    "name": "Raging Squall",
+    "begun": 5,
+    "completed": 5,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235783": {
+    "name": "Shattering Frostspike",
+    "begun": 5,
+    "completed": 5,
+    "interrupted": 0,
+    "kicks": 1,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 1,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": 1.0
+   },
+   "1235656": {
+    "name": "Frozen Tempest",
+    "begun": 4,
+    "completed": 3,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 9,
+  "by_spec": {
+   "Rogue-Subtlety": 2,
+   "DemonHunter-Vengeance": 1,
+   "Paladin-Retribution": 1,
+   "Druid-Guardian": 1,
+   "DeathKnight-Frost": 1,
+   "Druid-Balance": 1,
+   "Mage-Arcane": 1,
+   "Warrior-Protection": 1
+  },
+  "kick_casts": 12,
+  "kick_casts_landed": 7,
+  "kick_casts_not_landed_fraction": 0.4166666666666667,
+  "not_landed_note": null
+ },
+ "keystone": 2,
+ "window_ms": [
+  7003477,
+  7052199
+ ],
+ "interrupt_runs": [
+  {
+   "report": "LGJvDXd9Y24gfBR7",
+   "fight": 4,
+   "window_ms": [
+    7003477,
+    7052199
+   ]
+  },
+  {
+   "report": "3BVCPZMv9jLJkwGR",
+   "fight": 68,
+   "window_ms": [
+    39586803,
+    39650567
+   ]
+  },
+  {
+   "report": "AdRgcDtzQFCWPaGv",
+   "fight": 18,
+   "window_ms": [
+    99006569,
+    99060262
+   ]
+  },
+  {
+   "report": "Hx64j9RrfnytB8cA",
+   "fight": 12,
+   "window_ms": [
+    5291877,
+    5346137
+   ]
+  },
+  {
+   "report": "4VnqyMtgKaj6wFWH",
+   "fight": 8,
+   "window_ms": [
+    6654424,
+    6729912
+   ]
+  }
+ ]
+}

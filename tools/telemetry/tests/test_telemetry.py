@@ -6,6 +6,7 @@ Run: uv run --quiet --with pytest --with click python -m pytest -q -p no:cachepr
 import gzip
 import hashlib
 import json
+import shutil
 import os
 import sqlite3
 import subprocess
@@ -1458,3 +1459,124 @@ def test_suffixed_bots_pair_and_rank_review_gaps(ref_db, ref_env, tmp_path):
     pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
     assert [p["bot"] for p in pp["pairs"]["pairs"]] == ["Bottya"] and pp["pairs"]["unpaired"] == []
     assert pp["pairs"]["gaps"] and any(g["kind"] == "review" for g in pp["pairs"]["gaps"]) and pp["review"]
+
+
+# ---------------------------------------------------------------- interrupts
+
+def ev(con, t, guid, feature, type_, payload, subsystem="Combat", map_=3004):
+    con.execute("INSERT INTO event (run_id, t, guid, subsystem, feature, type, by, map, payload) VALUES (1, ?, ?, ?, ?, ?, 'x', ?, ?)",
+                (t, guid, subsystem, feature, type_, map_, json.dumps(payload)))
+
+
+def bar(con, t, caster, spell, name="Poison Bolt", state="added"):
+    ev(con, t, None, "timeline", "entry", dict(state=state, source="cast_bar", caster_guid=caster, spell=spell, spell_name=name), map_=3004)
+
+
+def kick(con, t, guid, cast_id, spell=1290147, victim=57):
+    ev(con, t, guid, "rotation", "interrupt", dict(what="kick", victim_guid=victim, cast_id=cast_id, spell=spell))
+
+
+def outcome(con, t, guid, result, spell=1290147, victim=57):
+    ev(con, t, guid, "rotation", "interrupt_outcome", dict(victim_guid=victim, cast=0, spell=spell, result=result))
+
+
+@pytest.fixture(scope="module")
+def int_db(tmp_path_factory):
+    """Pull 1 (100 s): Poison Bolt (1290147) cast bars (three casts: A, B, C): A at +1 s (two bots see it: one cast), kicked by Botty (interrupted) and,
+    doubled, by Hume at the same cast_id; B at +10 s, kicked by Botty at once, interrupted; C at +20 s, no kick; D at +30 s,
+    a kick on a caster that is not casting (wasted). Rows outside the pull are not counted. Orders: one issued, refused
+    (cooldown), reassigned at attempt 2 and landed."""
+    path = tmp_path_factory.mktemp("int") / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA)
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    con.execute("INSERT INTO encounter VALUES (1, 1, 3004, 17, 17, 3470, 'Nek''zali', 0, 2, ?, ?, 'kill')", (E0, E0 + 100_000))
+    con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 100000, ?, ?)", [
+        (1, "Botty", 7, 263, "dps", 1, "enhancement", 300.5, 80_000, 1),
+        (2, "Hume", 5, 257, "healer", 0, "", 310.0, 50_000, 0)])
+    bar(con, E0 - 5_000, 90, 1290147)                       # before the pull: not counted
+    bar(con, E0 + 1_000, 57, 1290147)
+    bar(con, E0 + 1_100, 57, 1290147)                       # the same cast seen by a second bot
+    kick(con, E0 + 2_000, 1, 500)
+    kick(con, E0 + 2_100, 2, 500)                           # doubled: two kicks at cast_id 500
+    outcome(con, E0 + 2_010, 1, "interrupted")
+    outcome(con, E0 + 2_110, 2, "not-casting")
+    bar(con, E0 + 10_000, 58, 1290147)
+    kick(con, E0 + 10_500, 1, 501, victim=58)
+    outcome(con, E0 + 10_510, 1, "interrupted", victim=58)
+    bar(con, E0 + 20_000, 59, 1290147)
+    bar(con, E0 + 30_000, 60, 1290138, "Rending Slash")
+    kick(con, E0 + 30_500, 2, 502, spell=1290138, victim=60)
+    outcome(con, E0 + 30_501, 2, "not-interruptible", spell=0, victim=60)   # an outcome that names no spell takes the kick's
+    kick(con, E0 + 200_000, 1, 9)                           # after the pull: not counted
+    con.commit()
+    con.close()
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def int_orders_db(int_db, tmp_path_factory):
+    path = tmp_path_factory.mktemp("intord") / "bots-events.sqlite"
+    shutil.copy(int_db, path)
+    con = sqlite3.connect(path)
+    for t, state, extra in ((2_000, "issued", dict(attempt=1)), (2_050, "fired", {}), (2_900, "landed", {}),
+                            (10_000, "issued", dict(attempt=1)), (10_100, "refused", dict(reason="cooldown")),
+                            (10_200, "issued", dict(attempt=2, replaces=2)), (10_600, "expired", {}),
+                            (20_000, "issued", dict(attempt=1))):
+        ev(con, E0 + t, None, "controller", "order", dict(kind="kick", state=state, spell=1290147, order_id=1, **extra), subsystem="Group")
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def int_rows(db, env, *args):
+    rep = json.loads(erun(db, env, "encounter", "1", "--json", *args).stdout)
+    return {r["spell"]: r for r in rep["interrupts"]["spells"]}, rep
+
+
+def test_interrupts_table_counts(int_db, env):
+    spells, rep = int_rows(int_db, env)
+    bolt = spells[1290147]
+    assert (bolt["begun"], bolt["interrupted"], bolt["kicks"], bolt["doubled"]) == (3, 2, 3, 1)
+    assert bolt["interrupted_fraction"] == 2 / 3 and bolt["kicks_per_interrupted"] == 1.5
+    assert bolt["wasted"] == 1
+    assert bolt["kickers"] == {"Botty (Shaman-Enhancement)": 2, "Hume (Priest-Holy)": 1}
+    slash = spells[1290138]
+    assert (slash["begun"], slash["kicks"], slash["wasted"], slash["interrupted"]) == (1, 1, 1, 0)
+    assert not rep["interrupts"]["orders_logged"] and bolt["orders"] is None
+
+
+def test_interrupts_table_text_without_orders(int_db, env):
+    out = erun(int_db, env, "encounter", "1").stdout
+    assert "Interrupts: per enemy spell" in out and "Poison Bolt" in out and "Botty (Shaman-Enhancement) 2" in out
+    assert "no Group.controller.order rows" in out
+
+
+def test_interrupts_orders(int_orders_db, env):
+    spells, rep = int_rows(int_orders_db, env)
+    o = spells[1290147]["orders"]
+    assert rep["interrupts"]["orders_logged"]
+    assert (o["issued"], o["refused"], o["expired"], o["reassigned"], o["landed"]) == (4, {"cooldown": 1}, 1, 1, 1)
+    out = erun(int_orders_db, env, "encounter", "1").stdout
+    assert "Controller orders per spell" in out and "cooldown 1" in out
+
+
+def test_interrupts_with_reference_rates(int_db, env, tmp_path):
+    ref = tmp_path / "3470-test.json"
+    ref.write_text(json.dumps({**REF_DOC, "keystone": 2, "interrupts": dict(
+        runs=5, by_spec={"Rogue-Subtlety": 2}, kick_casts_not_landed_fraction=None, not_landed_note="no kick cast",
+        spells={"1290147": dict(name="Poison Bolt", begun=14, interrupted=9, interrupted_fraction=9 / 14, kicks_per_interrupted=1.0)})}))
+    cenv = {**env}
+    rep = json.loads(erun(int_db, cenv, "encounter", "1", "--json", "--ref", str(ref)).stdout)
+    row = next(r for r in rep["ref"]["interrupts"]["rows"] if r["spell"] == 1290147)
+    assert (row["fraction"], row["ref_fraction"], row["kpi"], row["ref_kpi"]) == (2 / 3, 9 / 14, 1.5, 1.0)
+    out = erun(int_db, cenv, "encounter", "1", "--ref", str(ref)).stdout
+    assert "Interrupts against the reference" in out and "Mythic+ keystone 2" in out and "compare the rates, not the counts: the bots run Normal" in out
+
+
+def test_interrupts_compare(int_db, int_orders_db, env):
+    rep = json.loads(erun(int_db, env, "encounter", f"1,{int_orders_db}:1", "--compare", "--json").stdout)
+    row = next(r for r in rep["interrupts"] if r["spell"] == 1290147)
+    assert (row["begun0"], row["interrupted0"], row["kicks1"], row["doubled1"], row["fraction1"]) == (3, 2, 3, 1, 0.67)
+    assert "Interrupts per enemy spell" in erun(int_db, env, "encounter", f"1,{int_orders_db}:1", "--compare").stdout

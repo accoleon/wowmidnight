@@ -553,3 +553,89 @@ def test_casts_per_minute_per_player_and_spec(ref, tmp_path, monkeypatch):
     text = run_cli(ref, "casts", "3470", "--ability", "8936,774", "--kills", "2", "--offline", "--cache", str(cache)).stdout
     assert "Druid-Restoration#5" in text and "12 casts" in text and "6.00/min" in text and "8936 Regrowth" in text
     assert "Retail Name" not in text
+
+
+# ---------------------------------------------------------------- interrupts and dungeon bosses
+
+def test_window_queries(ref):
+    win = (5000, 9000)
+    assert ref.span(None) == "" and ref.span(None, 7) == ", startTime: 7" and ref.span(win) == ", startTime: 5000, endTime: 9000"
+    assert ref.span(win, 6000) == ", startTime: 6000, endTime: 9000"
+    assert "fightIDs: [7], startTime: 5000, endTime: 9000)" in ref.q_table("C", 7, "Healing", win)
+    assert "startTime: 5000, endTime: 9000, includeCombatantInfo" in ref.q_details("C", 7, win)
+    combined = ref.q_combined("C", 7, win)
+    assert combined.count("startTime: 5000, endTime: 9000") == 5 and "fights(fightIDs:[7]){" in combined
+    assert ref.q_combined("C", 7) == ref.q_combined("C", 7, None) and "startTime:" not in ref.q_combined("C", 7)
+
+
+def test_interrupt_section_counts_kicks_and_fractions(ref):
+    boss = dict(sourceID=10, sourceInstance=1)
+    bars = [dict(timestamp=1000, type="begincast", abilityGameID=555, **boss),     # kicked by two players: interrupted, 2 kicks
+            dict(timestamp=5000, type="begincast", abilityGameID=555, **boss),     # completes
+            dict(timestamp=7000, type="cast", abilityGameID=555, **boss),
+            dict(timestamp=9000, type="begincast", abilityGameID=555, **boss),     # kicked at once: interrupted, 1 kick
+            dict(timestamp=12000, type="begincast", abilityGameID=556, **boss)]    # nobody kicks; the caster died
+    kick = lambda t, who, aid=1766: dict(timestamp=t, type="cast", sourceID=who, abilityGameID=aid, targetID=10, targetInstance=1)
+    kicks = [kick(1500, 2), kick(1600, 3, 6552), kick(9100, 2), kick(20000, 2)]   # the last one hits nothing
+    stops = [dict(timestamp=1505, type="interrupt", sourceID=2, abilityGameID=1766, extraAbilityGameID=555, targetID=10, targetInstance=1),
+             dict(timestamp=9105, type="interrupt", sourceID=2, abilityGameID=1766, extraAbilityGameID=555, targetID=10, targetInstance=1)]
+    sec = ref.interrupt_section(dict(enemy_casts=bars, interrupts=stops, kicks=kicks), 0,
+                                {2: "Rogue-Subtlety", 3: "Warrior-Arms"}, {555: "Poison Bolt", 556: "Roar"})
+    sp = sec["spells"]["555"]
+    assert (sp["begun"], sp["completed"], sp["interrupted"], sp["interrupted_fraction"]) == (3, 1, 2, 2 / 3)
+    assert (sp["kicks"], sp["kicks_on_interrupted"], sp["kicks_per_interrupted"]) == (3, 3, 1.5)
+    assert (sp["kicks_not_landed"], sp["name"]) == (1, "Poison Bolt")        # Warrior's Pummel at 1600 had no `interrupt` event
+    assert sec["spells"]["556"]["interrupted"] == 0 and sec["spells"]["556"]["interrupted_fraction"] == 0
+    assert sec["by_spec"] == {"Rogue-Subtlety": 2}
+    assert (sec["kick_casts"], sec["kick_casts_landed"], sec["kick_casts_not_landed_fraction"]) == (4, 2, 0.5)
+    assert sec["not_landed_note"] is None
+
+
+def test_interrupt_section_without_kick_casts_cannot_read_not_landed(ref):
+    sec = ref.interrupt_section(dict(enemy_casts=[dict(timestamp=1, type="begincast", abilityGameID=5, sourceID=1)],
+                                     interrupts=[], kicks=[]), 0, {}, {})
+    assert sec["kick_casts_not_landed_fraction"] is None and "cannot be read" in sec["not_landed_note"]
+    assert "cannot be read" in "\n".join(ref.interrupt_text(sec))
+
+
+def test_merge_interrupts_adds_counts_and_recomputes_rates(ref):
+    def one(begun, interrupted, kicks, spec):
+        return dict(spells={"5": dict(name="Bolt", begun=begun, completed=begun - interrupted, interrupted=interrupted, kicks=kicks,
+                                      kicks_on_interrupted=kicks, kicks_not_landed=0)},
+                    interrupt_events=interrupted, by_spec={spec: interrupted}, kick_casts=kicks, kick_casts_landed=kicks)
+    m = ref.merge_interrupts([one(4, 2, 3, "A"), one(6, 4, 5, "A")])
+    sp = m["spells"]["5"]
+    assert (m["runs"], sp["begun"], sp["interrupted"], sp["interrupted_fraction"], sp["kicks_per_interrupted"]) == (2, 10, 6, 0.6, 8 / 6)
+    assert m["by_spec"] == {"A": 6} and m["kick_casts_not_landed_fraction"] == 0
+
+
+def test_dungeon_runs_boss_window_and_lowest_keystone(ref, tmp_path):
+    wcl = ref.wcllib
+    cache = tmp_path / "wcl"
+    w = ref.Wcl(cache, offline=True)
+    rank = lambda lvl, page, extra="": ("{ worldData { encounter(id: 12825) { characterRankings(metric: dps%s, page: %d) } } }"
+                                        % (", bracket: %d" % (lvl - 1) if lvl else "", page))
+    put(cache, rank(2, 1), {"worldData": {"encounter": {"characterRankings": {"rankings": []}}}})
+    put(cache, rank(3, 1), {"worldData": {"encounter": {"characterRankings": {"hasMorePages": False, "rankings": [
+        dict(report=dict(code="A", fightID=4), hardModeLevel=3), dict(report=dict(code="A", fightID=4), hardModeLevel=3),
+        dict(report=dict(code="B", fightID=9), hardModeLevel=3)]}}}})
+    assert wcl.lowest_keystone_runs(w, 12825, 5, lowest=2, highest=4) == (3, [("A", 4, 3), ("B", 9, 3)])
+    base = ('{ reportData { report(code: "A") { events(dataType: %s, fightIDs: [4], hostilityType: Enemies, filterExpression: '
+            '"%s", limit: 1) { data } } } }')
+    put(cache, base % ("Deaths", 'target.name = \\"Sentinel of Winter\\"'), {"reportData": {"report": {"events": {"data": [dict(timestamp=9000)]}}}})
+    put(cache, base % ("All", 'source.name = \\"Sentinel of Winter\\"'), {"reportData": {"report": {"events": {"data": [dict(timestamp=4000)]}}}})
+    assert wcl.boss_window(w, "A", 4, "Sentinel of Winter") == (4000, 9000)
+    put(cache, (base % ("Deaths", 'target.name = \\"Sentinel of Winter\\"')).replace('"A"', '"B"').replace("[4]", "[9]"),
+        {"reportData": {"report": {"events": {"data": []}}}})
+    assert wcl.boss_window(w, "B", 9, "Sentinel of Winter") is None
+    # dungeon_kills names the dungeon's ranking encounter, takes the lowest key level and keeps the runs that show the boss's death
+    put(cache, "{ worldData { expansions { id zones { id name difficulties { id } encounters { id name } } } } }", {"worldData": {
+        "expansions": [dict(id=7, zones=[dict(id=55, name="Mythic+ Season 2", difficulties=[dict(id=10)],
+                                              encounters=[dict(id=12825, name="Den of Nalorakk")])])]}})
+    found = ref.dungeon_kills(w, 3208, 5, None, "Sentinel of Winter", "Den of Nalorakk")
+    assert found == [("A", 4, 3, (4000, 9000), "Sentinel of Winter")]
+
+
+def test_dungeon_difficulties_other_than_mythic_plus_are_refused(ref):
+    r = run_cli(ref, "fetch", "3208", "--difficulty", "dungeon-normal", "--offline")
+    assert isinstance(r.exception, ref.Fail) and "only Mythic+" in str(r.exception)

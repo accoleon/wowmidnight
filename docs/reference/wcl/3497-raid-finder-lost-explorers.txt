@@ -89,3 +89,13 @@ damage taken per second by ability (the kill)
    1292299 Seriously Sharp Seashell              1.4 k/s
      32409 Shadow Word: Death                    1.3 k/s
    1302265 Omnium Folio                          0.1 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1286922 Icebound Flames                    begun   4  completed   0  interrupted   4  fraction  1.00  kicks   9  per interrupted  2.25  not landed  0.56
+   1291933 Throw Junk                         begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1296021 Blink Nova                         begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1296062 Shell Spin                         begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1296094 Mighty Thud                        begun   2  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1306145 Throw Junk                         begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: Warrior-Arms 2, Hunter-BeastMastery 1, Mage-Arcane 1
+  kick casts 12, landed 4, not landed fraction 0.67

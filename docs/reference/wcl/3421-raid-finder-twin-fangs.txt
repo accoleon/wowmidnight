@@ -94,3 +94,13 @@ damage taken per second by ability (the kill)
    1302265 Omnium Folio                          0.1 k/s
       6940 Blessing of Sacrifice                 0.1 k/s
    1289154 Stone Breaker                         0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1288538 Stone Breaker                      begun   6  completed   6  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1291478 Corrosive Spit                     begun   5  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1289192 Caustic Deluge                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1291404 Venomous Emergence                 begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1290516 Ravenous Feast                     begun   1  completed   1  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1290809 Coiling Ichor                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 12, landed 0, not landed fraction 1.00

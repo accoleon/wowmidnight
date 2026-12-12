@@ -4,7 +4,7 @@ The retail reference kill of any dungeon or raid encounter, stored in the repo u
 is compared with it (`telemetry TARGET encounter ID --ref`) and a slice is staged to match it, with no hand query.
 
 ```
-tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no-stage] [--offline] [--replace]
+tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no-stage] [--offline] [--replace] [--keystone N] [--boss NAME] [--dungeon NAME] [--runs N]
 tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D]
 tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--limit N] [--json]
@@ -54,6 +54,28 @@ the same encounter and difficulty keeps its stem, and `fetch` refuses to replace
 - **`.stage`**: `stage-library from-report <code> --fight <id>` of the same report and fight: a bot per player with exact
   gear and talents, and a raid block. A header line `# reference: <stem>.json` names the reference, and each bot's line
   is preceded by `# reference-player: <label>`, the label of its player in the `.json`. `.bots stage` runs it (the `wow-bot-staging` skill).
+
+## Dungeon bosses
+
+Warcraft Logs ranks a dungeon as a whole (one fight per Mythic+ run, `encounterID` 12825 for Den of Nalorakk) and holds
+Mythic+ logs only, so a dungeon boss (`fetch 3208 --difficulty dungeon-mythic-plus`, 3208 = the DungeonEncounter id) is the stretch
+of a ranked run's fight from the boss's first combat event to its death. The boss and dungeon names come from the client's DB2
+(`--boss`, `--dungeon` name them without it); the dungeon's ranking encounter is found through `tools/lib/wcl.py`
+(`dungeon_encounter`, `dungeon_runs`, `boss_window`, shared with `spawn-recon logs`). The run is a ranked one at the lowest key
+level that has runs (`--keystone N` picks another; the rankings' `bracket` is the key level minus one). Every query of the
+reference carries the window, so the tables, players and buffs are the boss's own; the `.json` holds `keystone`, `window_ms`
+and `interrupt_runs`, the `.txt` header names them, and no `.stage` is written. `events ENCOUNTER --kills N` reads N such runs.
+Other dungeon difficulties are refused.
+
+## Interrupts
+
+Every stored reference has an `interrupts` section (`schema` 2): per enemy spell the cast bars begun (`begincast`), completed
+(a later `cast` of the same spell by the same unit), interrupted (an `interrupt` event ends the bar: `extraAbilityGameID` is the
+kicked spell, `abilityGameID` the kick), the interrupted fraction, the kick casts fired at the bars (a cast of a kick spell on the
+caster while its bar is open, `KICK_SPELLS`), kicks per interrupted cast and the kick casts without an `interrupt` event within
+600 ms; per kicker spec the interrupt count; and the fraction of all kick casts that did not land (`null` with a note when the log
+holds no kick cast). A dungeon boss pools `--runs` ranked runs (default 5), since one run holds a few casts of a spell.
+`rebuild` regenerates the section; an offline `rebuild` that lacks the interrupt responses keeps the stored one.
 
 ## `events`: abilities in a kill
 

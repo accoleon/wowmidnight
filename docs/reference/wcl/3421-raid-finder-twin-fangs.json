@@ -1,4 +1,5 @@
 {
+ "schema": 2,
  "encounter_id": 3421,
  "encounter_name": "The Twin Fangs",
  "difficulty": "raid-finder",
@@ -4803,5 +4804,87 @@
   "1309786": "Refraction",
   "1310287": "Flames of Ula'tek",
   "1310371": "Stone Breaker"
+ },
+ "interrupts": {
+  "spells": {
+   "1288538": {
+    "name": "Stone Breaker",
+    "begun": 6,
+    "completed": 6,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1291478": {
+    "name": "Corrosive Spit",
+    "begun": 5,
+    "completed": 3,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1289192": {
+    "name": "Caustic Deluge",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1291404": {
+    "name": "Venomous Emergence",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1290516": {
+    "name": "Ravenous Feast",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 1,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 1,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": 1.0
+   },
+   "1290809": {
+    "name": "Coiling Ichor",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 0,
+  "by_spec": {},
+  "kick_casts": 12,
+  "kick_casts_landed": 0,
+  "kick_casts_not_landed_fraction": 1.0,
+  "not_landed_note": null
  }
 }
