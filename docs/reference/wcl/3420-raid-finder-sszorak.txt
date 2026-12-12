@@ -90,3 +90,6 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1287072 Tempest                            begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
   interrupts per kicker spec: none
   kick casts 3, landed 0, not landed fraction 1.00
+
+enemy NPCs spawned (instances, groups)
+    257347 Sszorak                             1    1

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3420,
  "encounter_name": "Sszorak",
  "difficulty": "raid-finder",
@@ -4638,5 +4638,15 @@
   "kick_casts_landed": 0,
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 257347,
+   "name": "Sszorak",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ]
 }

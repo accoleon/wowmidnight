@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3429,
  "encounter_name": "The Coiled Altar",
  "difficulty": "raid-finder",
@@ -4886,5 +4886,39 @@
   "kick_casts_landed": 0,
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 260474,
+   "name": "Axegrinder",
+   "kind": "NPC",
+   "instance_count": 5,
+   "group_count": 4,
+   "pet_owner": null
+  },
+  {
+   "entry": 261218,
+   "name": "Manifestation of Dread",
+   "kind": "NPC",
+   "instance_count": 5,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 257911,
+   "name": "Zul'jan",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 4,
+   "pet_owner": null
+  },
+  {
+   "entry": 259854,
+   "name": "Hex Lord Malacrass",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ]
 }

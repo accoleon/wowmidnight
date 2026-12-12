@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3492,
  "encounter_name": "Ula'tek",
  "difficulty": "raid-finder",
@@ -5887,5 +5887,87 @@
   "kick_casts_landed": 6,
   "kick_casts_not_landed_fraction": 0.6842105263157895,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 261874,
+   "name": "Blightscale Rawling",
+   "kind": "NPC",
+   "instance_count": 14,
+   "group_count": 5,
+   "pet_owner": null
+  },
+  {
+   "entry": 263535,
+   "name": "Blightscale Clutch",
+   "kind": "NPC",
+   "instance_count": 10,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 261915,
+   "name": "Blightscale Viper",
+   "kind": "NPC",
+   "instance_count": 9,
+   "group_count": 5,
+   "pet_owner": null
+  },
+  {
+   "entry": 267679,
+   "name": "Spectral Coil",
+   "kind": "NPC",
+   "instance_count": 7,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 264045,
+   "name": "Doomscale Warden",
+   "kind": "NPC",
+   "instance_count": 2,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 268956,
+   "name": "Ula'tek",
+   "kind": "NPC",
+   "instance_count": 2,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 269200,
+   "name": "Weakened Doomscale",
+   "kind": "NPC",
+   "instance_count": 2,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 257758,
+   "name": "Ula'tek",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 259555,
+   "name": "Gore Rattle",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 267460,
+   "name": "Venomous Heart",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 2,
+   "pet_owner": null
+  }
+ ]
 }

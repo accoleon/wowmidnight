@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3455,
  "encounter_name": "Vashnik the Malignant",
  "difficulty": "raid-finder",
@@ -5113,5 +5113,31 @@
   "kick_casts_landed": 0,
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 260895,
+   "name": "Shrouded Venom",
+   "kind": "NPC",
+   "instance_count": 15,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 260905,
+   "name": "Burning Venom",
+   "kind": "NPC",
+   "instance_count": 6,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 259181,
+   "name": "Vashnik",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ]
 }

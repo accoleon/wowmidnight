@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "encounter_id": 3445,
  "encounter_name": "Entombed Sentinels",
  "difficulty": "raid-finder",
@@ -4423,5 +4423,31 @@
   "kick_casts_landed": 0,
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
- }
+ },
+ "spawns": [
+  {
+   "entry": 260766,
+   "name": "Venom Coagulation",
+   "kind": "NPC",
+   "instance_count": 2,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 258557,
+   "name": "Breath of Ula'tek",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 258558,
+   "name": "Blood of Ula'tek",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ]
 }

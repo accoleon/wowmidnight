@@ -1590,3 +1590,29 @@ def test_interrupts_compare(int_db, int_orders_db, env):
     row = next(r for r in rep["interrupts"] if r["spell"] == 1290147)
     assert (row["begun0"], row["interrupted0"], row["kicks1"], row["doubled1"], row["fraction1"]) == (3, 2, 3, 1, 0.67)
     assert "Interrupts per enemy spell" in erun(int_db, env, "encounter", f"1,{int_orders_db}:1", "--compare").stdout
+
+
+def test_ref_spawns_per_kill_and_per_minute(ref_db, ref_env):
+    env, ref_file = ref_env
+    doc = json.loads(Path(ref_file).read_text())
+    doc["spawns"] = [dict(entry=9001, name="Nek'zali the Soulcoiler", instance_count=1, group_count=1),
+                     dict(entry=9003, name="Restless Amani", instance_count=4, group_count=1),
+                     dict(entry=9005, name="Spirit", instance_count=2, group_count=1)]
+    Path(ref_file).write_text(json.dumps(doc))
+    r = ref_report_of(ref_db, ref_env)
+    rows = {x["entry"]: x for x in r["spawns"]}
+    # ours 100 s, the reference 200 s: one Restless Amani against four is 0.6 against 1.2 a minute, a ratio of 0.5
+    amani = rows[9003]
+    assert (amani["units"], amani["ref_units"], amani["vs_ref_kill"]) == (1, 4, 0.25)
+    assert (amani["per_min"], amani["ref_per_min"], amani["vs_ref"], amani["flag"]) == (0.6, 1.2, 0.5, "low")
+    assert (rows[9001]["vs_ref"], rows[9001]["flag"]) == (2.0, "high")
+    assert (rows[9005]["units"], rows[9005]["flag"]) == (0, "missing")
+    assert (rows[9002]["ref_units"], rows[9002]["flag"]) == (0, "high")
+    out = erun(ref_db, env, "encounter", "1", "--ref", ref_file).stdout
+    assert "Spawns: enemy NPC units per entry" in out and "Restless Amani" in out
+
+
+def test_ref_without_spawns_says_so(ref_db, ref_env):
+    assert ref_report_of(ref_db, ref_env)["spawns"] is None
+    env, ref_file = ref_env
+    assert "the reference file has no `spawns`" in erun(ref_db, env, "encounter", "1", "--ref", ref_file).stdout

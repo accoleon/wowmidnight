@@ -87,3 +87,8 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1284483 Blighted Blood                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
   interrupts per kicker spec: none
   kick casts 11, landed 0, not landed fraction 1.00
+
+enemy NPCs spawned (instances, groups)
+    260766 Venom Coagulation                   2    2
+    258557 Breath of Ula'tek                   1    1
+    258558 Blood of Ula'tek                    1    1

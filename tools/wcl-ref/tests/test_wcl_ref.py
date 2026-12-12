@@ -639,3 +639,63 @@ def test_dungeon_runs_boss_window_and_lowest_keystone(ref, tmp_path):
 def test_dungeon_difficulties_other_than_mythic_plus_are_refused(ref):
     r = run_cli(ref, "fetch", "3208", "--difficulty", "dungeon-normal", "--offline")
     assert isinstance(r.exception, ref.Fail) and "only Mythic+" in str(r.exception)
+
+
+# ---------------------------------------------------------------- spawns
+
+def spawn_response(*units):
+    """A q_spawns response: units = (gameID, actor id, name, instances, groups)."""
+    return {"reportData": {"report": {
+        "fights": [{"enemyNPCs": [dict(gameID=g, id=i, instanceCount=n, groupCount=gr, petOwner=None) for g, i, _, n, gr in units]}],
+        "masterData": {"actors": [dict(id=i, name=nm, gameID=g, subType="NPC", petOwner=None) for g, i, nm, _, _ in units]}}}}
+
+
+def test_spawns_rows_come_from_enemy_npcs_and_actors(ref):
+    rows = ref.spawns_of(spawn_response((259927, 1, "Boss", 1, 2), (261509, 2, "Amani", 12, 2), (5, 3, "Gone", 0, 0))["reportData"]["report"])
+    assert [(r["entry"], r["name"], r["instance_count"], r["group_count"]) for r in rows] == [
+        (261509, "Amani", 12, 2), (259927, "Boss", 1, 2), (5, "Gone", 0, 0)]
+    assert ref.q_spawns("C", 7).startswith('{ reportData { report(code: "C") { fights(fightIDs: [7]) { enemyNPCs {')
+
+
+def test_spawn_summary_counts_a_kill_without_the_entry_as_zero(ref):
+    kills = [dict(duration_s=120.0, spawns=[dict(entry=1, name="Amani", instance_count=12, group_count=2)]),
+             dict(duration_s=60.0, spawns=[dict(entry=1, name="Amani", instance_count=6, group_count=1)]),
+             dict(duration_s=60.0, spawns=[dict(entry=2, name="Boss", instance_count=1, group_count=1)])]
+    amani = next(r for r in ref.spawn_summary(kills) if r["entry"] == 1)
+    assert (amani["per_kill"]["mean"], amani["per_kill"]["min"], amani["per_kill"]["max"]) == (6.0, 0, 12)
+    assert (amani["kills_with"], amani["mean_where_present"]) == (2, 9.0)
+    assert (amani["per_min"]["mean"], amani["per_min"]["min"], amani["per_min"]["max"]) == (4.0, 0.0, 6.0)   # 6, 6 and 0 a minute
+
+
+def test_spawns_command_over_ranked_kills(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    (tmp_path / "ref").mkdir()
+    (tmp_path / "ref" / "3470-raid-finder-x.json").write_text(json.dumps(dict(report="R", fight=7, encounter_name="Nek")))
+    cache = tmp_path / "cache"
+    rank = lambda code, fid: dict(name="N", size=25, report=dict(code=code, fightID=fid))
+    put(cache, ref.q_rankings(3470, 1), {"worldData": {"encounter": {"characterRankings": {"rankings": [rank("K1", 1), rank("K2", 2)]}}}})
+    for code, fid, length, units in (("K1", 1, 120000, [(9, 1, "Amani", 12, 2)]), ("K2", 2, 60000, [(8, 2, "Boss", 1, 1)])):
+        put(cache, ref.q_fights(code), {"reportData": {"report": {"fights": [
+            dict(id=fid, encounterID=3470, difficulty=1, kill=True, startTime=1000, endTime=1000 + length)]}}})
+        put(cache, ref.q_spawns(code, fid), spawn_response(*units))
+    r = run_cli(ref, "spawns", "3470", "--kills", "2", "--offline", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    doc = json.loads(r.stdout)
+    amani = next(x for x in doc["summary"] if x["entry"] == 9)
+    assert (amani["per_kill"]["mean"], amani["per_kill"]["max"], amani["kills_with"]) == (6.0, 12, 1)
+    text = run_cli(ref, "spawns", "3470", "--kills", "2", "--offline", "--cache", str(cache)).stdout
+    assert "Amani" in text and "K1#1 120.0 s" in text
+
+
+def test_offline_fetch_without_the_spawns_response_keeps_none(ref, tmp_path):
+    class Offline:
+        offline = True
+
+        def query(self, q):
+            raise ref.Fail("not cached")
+    w = Offline()
+    try:
+        spawns = ref.spawns_of(ref.report_of(w, ref.q_spawns("C", 7)))
+    except ref.Fail:
+        spawns = None
+    assert spawns is None

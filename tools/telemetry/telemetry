@@ -2258,6 +2258,31 @@ def review_list(taken, taken_total, players, pairs):
     return out
 
 
+def spawns_vs_ref(targets, dur, ref):
+    """One row per enemy NPC entry: the hostile creatures of that entry that took damage in our pull (`encounter_target` rows:
+    a creature nothing damaged is not seen) against the reference's `spawns` instance count, per kill and per minute of each
+    kill; None when the reference file has no `spawns` (wcl-ref rebuild writes it)."""
+    if ref.get("spawns") is None:
+        return None
+    rows = {}
+    for t in targets:
+        a = rows.setdefault(t["entry"], dict(entry=t["entry"], name=t["name"], units=0, ref_units=0))
+        a["units"] += 1
+    for r in ref["spawns"]:
+        a = rows.setdefault(r["entry"], dict(entry=r["entry"], name=r["name"] or "?", units=0, ref_units=0))
+        a["ref_units"] += r["instance_count"]
+    ref_s = ref["duration_s"]
+    out = []
+    for a in rows.values():
+        a["per_min"] = a["units"] / (dur / 60) if dur else None
+        a["ref_per_min"] = a["ref_units"] / (ref_s / 60) if ref_s else None
+        a["vs_ref_kill"] = ratio(a["units"], a["ref_units"])
+        a["vs_ref"] = ratio(a["per_min"], a["ref_per_min"])
+        a["flag"] = ref_flag(a["per_min"], a["ref_per_min"])
+        out.append(a)
+    return sorted(out, key=lambda r: (-r["ref_units"], -r["units"], r["entry"]))
+
+
 def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=(), top=10):
     """Every --ref comparison of one pull against the stored reference kill (plain arithmetic over both)."""
     e = rep["encounter"]
@@ -2322,7 +2347,7 @@ def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=()
     return dict(
         file=str(ref_path), report=ref.get("report"), fight=ref.get("fight"), encounter_id=ref.get("encounter_id"),
         kill=kill_band(dur, e["result"], ref_s), damage_taken=taken, damage_taken_total=taken_total,
-        damage_done=done, damage_done_targets=target_rows, specs=spec_rows, ref_only_specs=ref_only_specs,
+        damage_done=done, damage_done_targets=target_rows, spawns=spawns_vs_ref(targets, dur, ref), specs=spec_rows, ref_only_specs=ref_only_specs,
         casts=casts, cast_times=None,
         cast_times_note="our tables carry no per-cast times: encounter_spell `cast` rows count the players' own casts "
         "and carry no time, and the boss's casts are not recorded",
@@ -2349,6 +2374,17 @@ def print_players(pl):
           "a spell another cast triggers is not a cast")
     table([("spec", "spec"), ("n", "n"), ("ref_n", "ref_n"), ("ours", "ours_txt"), ("reference", "ref_txt"),
            ("ratio per minute", "vs_txt")], pl["cooldowns"])
+
+
+def print_spawns(rows, kill):
+    if rows is None:
+        print("\nSpawns: the reference file has no `spawns` (tools/wcl-ref/wcl-ref rebuild --online writes it)")
+        return
+    print(f"\nSpawns: enemy NPC units per entry, ours (hostile creatures that took damage in the pull; a creature nothing damaged "
+          f"is not counted) against the reference's Warcraft Logs instanceCount; per kill and per minute (ours {kill['ours_s']:.1f} s, "
+          f"the reference {kill['ref_s']:.1f} s); ratio = ours per minute / reference per minute; low < {REF_LOW}, high > {REF_HIGH}")
+    table([("entry", "entry"), ("name", "name"), ("units", "units"), ("ref_units", "ref_units"), ("ratio/kill", "vs_ref_kill"),
+           ("/min", "per_min"), ("ref_/min", "ref_per_min"), ("ratio/min", "vs_ref"), ("flag", "flag")], rows)
 
 
 def print_ref(r):
@@ -2381,6 +2417,7 @@ def print_ref(r):
     print("by target (ours = damage_players: health removed by players and pets; reference = Warcraft Logs' total)")
     table([("entry", "entry"), ("name", "name"), ("units", "count"), ("M", "m"), ("ref_M", "ref_m"), ("ratio", "vs_ref"),
            ("flag", "flag")], r["damage_done_targets"])
+    print_spawns(r["spawns"], r["kill"])
     print("\nDPS per spec (median over the spec's players) against the reference kill's same spec")
     table([("spec", "spec"), ("n", "n"), ("k/s", "ks"), ("ref_n", "ref_n"), ("ref_k/s", "ref_ks"), ("ratio", "vs_ref"),
            ("flag", "flag")], r["specs"])
@@ -2809,7 +2846,8 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     --ref         against the stored retail reference kill of the same DungeonEncounter id: the kill time against the
                   band R .. R x 1.25; damage taken by ability in Warcraft Logs' grouping (ability id alone, melee = 1,
                   amount + absorbed), every row, per second beside the reference, flagged missing / low (< 0.75) /
-                  high (> 1.33) / ok; raid damage done, by target and per spec; the reference's boss cast timeline
+                  high (> 1.33) / ok; raid damage done, by target and per spec; enemy NPC spawns per entry (units per
+                  kill and per minute against the reference's `spawns`); the reference's boss cast timeline
     --compare     ID is A,B[,C], pulls of this target (ID) or another (SLICE:ID): per spec the players and damage,
                   healing and damage taken per player and second; per spec and spell the casts, amount per cast and
                   amount (every pull in its own column group); damage taken by ability per second

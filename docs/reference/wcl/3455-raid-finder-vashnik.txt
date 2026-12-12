@@ -88,3 +88,8 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
    1284663 Imbibe                             begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
   interrupts per kicker spec: none
   kick casts 2, landed 0, not landed fraction 1.00
+
+enemy NPCs spawned (instances, groups)
+    260895 Shrouded Venom                     15    3
+    260905 Burning Venom                       6    3
+    259181 Vashnik                             1    1
