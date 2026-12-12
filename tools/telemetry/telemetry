@@ -1257,6 +1257,7 @@ def build_report(db, eid, names, player=None, top=10):
 # ---------------------------------------------------------------- interrupts
 
 CAST_DEDUPE_MS = 300     # one cast bar is seen by several bots: its `added` rows of one caster and spell within this are one cast
+WASTED_ECHO_MS = 1000    # a not-casting outcome this soon after another outcome of the same bot is the kick's second effect, not a wasted kick
 ORDER_STATES = ("issued", "accepted", "refused", "fired", "landed", "missed", "expired", "cancelled")
 
 
@@ -1270,17 +1271,32 @@ def build_interrupts(db, enc, players, pspec, names):
     lo, hi = enc["opened_ms"], enc["ended_ms"] if enc["ended_ms"] is not None else 2 ** 62
     guids = {p["guid"]: (p["name"], pspec[p["guid"]]) for p in players}
     marks = ",".join("?" * len(guids)) or "NULL"
+    bots = {p["name"] for p in players}
+    party = None      # the pull's group counter: the timeline rows of parallel parties in one map carry their own
+    for r in db.q("SELECT payload FROM event WHERE run_id = ? AND feature = 'run' AND type = 'enter' LIMIT 1000", (enc["run_id"],)):
+        j = json.loads(r["payload"])
+        if enc["instance_id"] is not None and j.get("instance_id") == enc["instance_id"] and "-" in str(j.get("group") or ""):
+            try:
+                party = int(j["group"].rsplit("-", 1)[1], 16)
+            except ValueError:
+                continue
+            break
 
     def rows(feature, type_, subsystem="Combat", mine=True):
-        sql = "SELECT t, guid, payload FROM event WHERE subsystem = ? AND feature = ? AND type = ? AND t BETWEEN ? AND ?"
-        args = [subsystem, feature, type_, lo, hi]
+        sql = "SELECT t, guid, payload FROM event WHERE run_id = ? AND subsystem = ? AND feature = ? AND type = ? AND t BETWEEN ? AND ?"
+        args = [enc["run_id"], subsystem, feature, type_, lo, hi]
         if mine:
             sql += f" AND guid IN ({marks})"
             args += list(guids)
         else:
             sql += " AND (map IS NULL OR map = ?)"
             args.append(enc["map"])
-        return [(r["t"], r["guid"], json.loads(r["payload"])) for r in db.q(sql + " ORDER BY t, id", args)]
+        got = [(r["t"], r["guid"], json.loads(r["payload"])) for r in db.q(sql + " ORDER BY t, id", args)]
+        if mine:
+            return got
+        if feature == "timeline":
+            return [x for x in got if party is None or x[2].get("party") in (None, party)]
+        return [x for x in got if x[2].get("bot") in bots or x[1] in guids]
 
     spells = {}
 
@@ -1318,24 +1334,30 @@ def build_interrupts(db, enc, players, pspec, names):
     for (_, _, sid), n in per_cast.items():
         if n >= 2:
             spell(sid)["doubled"] += 1
-    for t, g, j in rows("rotation", "interrupt_outcome"):
+    outcomes = rows("rotation", "interrupt_outcome")
+    seen = {}         # guid -> times of its earlier outcome rows
+    for t, g, j in outcomes:
+        earlier = list(seen.setdefault(g, []))
+        seen[g].append(t)
         near = [(abs(t - kt), sp) for kt, sp in kick_at.get(g, []) if abs(t - kt) <= 100]
         sid = j.get("spell") or (min(near)[1] if near else 0)
         if j.get("result") == "interrupted":
             spell(sid)["interrupted"] += 1
         elif j.get("result") in ("not-casting", "not-interruptible"):
-            spell(sid)["wasted"] += 1
+            # a kick's second interrupt effect writes a second outcome right after the first: only a lone outcome is a wasted kick
+            if not any(0 <= t - ot <= WASTED_ECHO_MS for ot in earlier):
+                spell(sid)["wasted"] += 1
     orders = rows("controller", "order", subsystem="Group", mine=False)
     for t, _, j in orders:
         sp = spell(j.get("spell") or 0)
-        o = sp["orders"] = sp["orders"] or dict(issued=0, refused={}, expired=0, reassigned=0, landed=0)
+        o = sp["orders"] = sp["orders"] or dict(issued=0, refused={}, expired=0, reassigned=0, landed=0, missed=0)
         state = j.get("state")
         if state == "issued":
             o["issued"] += 1
-            o["reassigned"] += (j.get("attempt") or 1) > 1
+            o["reassigned"] += bool(j.get("replaces"))
         elif state == "refused":
             o["refused"][j.get("reason") or "?"] = o["refused"].get(j.get("reason") or "?", 0) + 1
-        elif state in ("expired", "landed"):
+        elif state in ("expired", "landed", "missed"):
             o[state] += 1
     out = []
     for sp in spells.values():
@@ -1384,10 +1406,10 @@ def print_interrupts(it, ref=None):
     table(cols, [dict(r, interrupted_fraction=rnd(r["interrupted_fraction"]), kicks_per_interrupted=rnd(r["kicks_per_interrupted"]))
                  for r in it["spells"]])
     if it["orders_logged"]:
-        print("\nController orders per spell (Group.controller.order: issued, refused by reason, expired, reassigned = issued at attempt > 1, landed)")
+        print("\nController orders per spell (Group.controller.order: issued, refused by reason, expired, reassigned = issued with replaces, landed, missed)")
         table([("spell", "spell"), ("ability", "ability"), ("issued", "issued"), ("refused", "refused"), ("expired", "expired"),
-               ("reassigned", "reassigned"), ("landed", "landed")],
-              [dict(spell=r["spell"], ability=r["ability"], **{k: (r["orders"] or {}).get(k, 0) for k in ("issued", "expired", "reassigned", "landed")},
+               ("reassigned", "reassigned"), ("landed", "landed"), ("missed", "missed")],
+              [dict(spell=r["spell"], ability=r["ability"], **{k: (r["orders"] or {}).get(k, 0) for k in ("issued", "expired", "reassigned", "landed", "missed")},
                     refused=", ".join("%s %d" % kv for kv in sorted(((r["orders"] or {}).get("refused") or {}).items())) or "0")
                for r in it["spells"] if r["orders"]])
     else:

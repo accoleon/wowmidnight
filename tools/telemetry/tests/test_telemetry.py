@@ -1468,8 +1468,8 @@ def ev(con, t, guid, feature, type_, payload, subsystem="Combat", map_=3004):
                 (t, guid, subsystem, feature, type_, map_, json.dumps(payload)))
 
 
-def bar(con, t, caster, spell, name="Poison Bolt", state="added"):
-    ev(con, t, None, "timeline", "entry", dict(state=state, source="cast_bar", caster_guid=caster, spell=spell, spell_name=name), map_=3004)
+def bar(con, t, caster, spell, name="Poison Bolt", state="added", party=10):
+    ev(con, t, None, "timeline", "entry", dict(state=state, source="cast_bar", caster_guid=caster, spell=spell, spell_name=name, party=party), map_=3004)
 
 
 def kick(con, t, guid, cast_id, spell=1290147, victim=57):
@@ -1495,7 +1495,10 @@ def int_db(tmp_path_factory):
     con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 100000, ?, ?)", [
         (1, "Botty", 7, 263, "dps", 1, "enhancement", 300.5, 80_000, 1),
         (2, "Hume", 5, 257, "healer", 0, "", 310.0, 50_000, 0)])
+    ev(con, E0 - 9_000, None, "run", "enter", dict(instance_id=17, group="Party-0-00000000000A", what="entrance"), subsystem="Bot")
+    ev(con, E0 - 9_000, None, "run", "enter", dict(instance_id=18, group="Party-0-00000000000B", what="entrance"), subsystem="Bot")
     bar(con, E0 - 5_000, 90, 1290147)                       # before the pull: not counted
+    bar(con, E0 + 1_000, 91, 1290147, party=11)             # another party's cast of the same map: not counted
     bar(con, E0 + 1_000, 57, 1290147)
     bar(con, E0 + 1_100, 57, 1290147)                       # the same cast seen by a second bot
     kick(con, E0 + 2_000, 1, 500)
@@ -1509,6 +1512,9 @@ def int_db(tmp_path_factory):
     bar(con, E0 + 30_000, 60, 1290138, "Rending Slash")
     kick(con, E0 + 30_500, 2, 502, spell=1290138, victim=60)
     outcome(con, E0 + 30_501, 2, "not-interruptible", spell=0, victim=60)   # an outcome that names no spell takes the kick's
+    kick(con, E0 + 40_500, 1, 503, spell=1290200, victim=61)               # a kick's two interrupt effects: the second outcome is not a wasted kick
+    outcome(con, E0 + 40_510, 1, "interrupted", spell=1290200, victim=61)
+    outcome(con, E0 + 40_770, 1, "not-casting", spell=0, victim=61)
     kick(con, E0 + 200_000, 1, 9)                           # after the pull: not counted
     con.commit()
     con.close()
@@ -1520,11 +1526,13 @@ def int_orders_db(int_db, tmp_path_factory):
     path = tmp_path_factory.mktemp("intord") / "bots-events.sqlite"
     shutil.copy(int_db, path)
     con = sqlite3.connect(path)
-    for t, state, extra in ((2_000, "issued", dict(attempt=1)), (2_050, "fired", {}), (2_900, "landed", {}),
-                            (10_000, "issued", dict(attempt=1)), (10_100, "refused", dict(reason="cooldown")),
-                            (10_200, "issued", dict(attempt=2, replaces=2)), (10_600, "expired", {}),
-                            (20_000, "issued", dict(attempt=1))):
-        ev(con, E0 + t, None, "controller", "order", dict(kind="kick", state=state, spell=1290147, order_id=1, **extra), subsystem="Group")
+    for t, state, extra in ((2_000, "issued", dict(attempt=0)), (2_050, "fired", {}), (2_900, "landed", {}),
+                            (10_000, "issued", dict(attempt=0)), (10_100, "refused", dict(reason="cooldown")),
+                            (10_200, "issued", dict(attempt=1, replaces=2)), (10_600, "expired", {}),
+                            (20_000, "issued", dict(attempt=0)), (20_500, "missed", {})):
+        ev(con, E0 + t, None, "controller", "order", dict(kind="kick", bot="Botty", state=state, spell=1290147, order_id=1, **extra), subsystem="Group")
+    for t, state in ((2_000, "issued"), (2_900, "landed")):      # another party's orders in the same map: not counted
+        ev(con, E0 + t, None, "controller", "order", dict(kind="kick", bot="Stranger", state=state, spell=1290147, order_id=9, attempt=0), subsystem="Group")
     con.commit()
     con.close()
     return str(path)
@@ -1540,6 +1548,8 @@ def test_interrupts_table_counts(int_db, env):
     bolt = spells[1290147]
     assert (bolt["begun"], bolt["interrupted"], bolt["kicks"], bolt["doubled"]) == (3, 2, 3, 1)
     assert bolt["interrupted_fraction"] == 2 / 3 and bolt["kicks_per_interrupted"] == 1.5
+    echo = spells[1290200]
+    assert (echo["kicks"], echo["interrupted"], echo["wasted"]) == (1, 1, 0) and 0 not in spells   # the echoed outcome is not wasted
     assert bolt["wasted"] == 1
     assert bolt["kickers"] == {"Botty (Shaman-Enhancement)": 2, "Hume (Priest-Holy)": 1}
     slash = spells[1290138]
@@ -1557,7 +1567,7 @@ def test_interrupts_orders(int_orders_db, env):
     spells, rep = int_rows(int_orders_db, env)
     o = spells[1290147]["orders"]
     assert rep["interrupts"]["orders_logged"]
-    assert (o["issued"], o["refused"], o["expired"], o["reassigned"], o["landed"]) == (4, {"cooldown": 1}, 1, 1, 1)
+    assert (o["issued"], o["refused"], o["expired"], o["reassigned"], o["landed"], o["missed"]) == (4, {"cooldown": 1}, 1, 1, 1, 1)
     out = erun(int_orders_db, env, "encounter", "1").stdout
     assert "Controller orders per spell" in out and "cooldown 1" in out
 
