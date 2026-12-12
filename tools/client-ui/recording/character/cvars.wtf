@@ -1,2 +1,4 @@
 SET damageMeterEnabled "1"
 SET latestSplashScreen "96"
+SET cameraSavedDistance "39.000000"
+SET cameraSavedPitch "23.000000"
