@@ -1425,7 +1425,7 @@ def test_cooldown_per_minute_and_flag(tel):
 def test_archived_encounter_counts_real_casts(tel):
     root = Path(CLI).resolve().parents[2]
     archive = Path("/home/accoleon/wowmidnight/stacks/evidence-archive-20261210/docs/evidence/i1723c/bots-events.sqlite")
-    ref = root / "docs" / "reference" / "wcl" / "3470-raid-finder-nekzali.json"
+    ref = root / "docs" / "reference" / "wcl" / "3470-raid-finder-nekzali-Qd8PDF6ZC7MtLWXG-22.json"
     try:
         tel.open_db2("SpellName")
     except tel.Fail:
@@ -1616,3 +1616,17 @@ def test_ref_without_spawns_says_so(ref_db, ref_env):
     assert ref_report_of(ref_db, ref_env)["spawns"] is None
     env, ref_file = ref_env
     assert "the reference file has no `spawns`" in erun(ref_db, env, "encounter", "1", "--ref", ref_file).stdout
+
+
+def test_ref_lookup_by_report_and_fight(tel, tmp_path, monkeypatch):
+    # a stored reference by `code#fight`; the default when no selector; a file path still wins
+    ref_dir = tmp_path / "docs" / "reference" / "wcl"
+    ref_dir.mkdir(parents=True)
+    for stem, code, fid in (("3470-raid-finder-x", "AAA", 22), ("3470-raid-finder-x-BBB-47", "BBB", 47)):
+        (ref_dir / f"{stem}.json").write_text(json.dumps(dict(report=code, fight=fid, duration_s=100.0)))
+    monkeypatch.setattr(tel, "HERE", tmp_path / "tools" / "telemetry")
+    assert tel.find_reference(3470, 17, "")[1]["report"] == "AAA"
+    assert tel.find_reference(3470, 17, "BBB#47")[1]["report"] == "BBB"
+    assert tel.find_reference(3470, "raid-finder", str(ref_dir / "3470-raid-finder-x.json"))[1]["report"] == "AAA"
+    with pytest.raises(tel.Fail, match="CCC#1"):
+        tel.find_reference(3470, 17, "CCC#1")

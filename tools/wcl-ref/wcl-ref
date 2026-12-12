@@ -8,7 +8,10 @@
   wcl-ref fetch ENCOUNTER --difficulty D [--size N]   pick the reference kill, write docs/reference/wcl/<stem>.json, .txt, .stage
                                                       (refuses to replace a stored reference without --replace)
   wcl-ref rebuild [--stage] [--online]                rewrite every stored reference from the response cache (--online: query what it lacks)
-  wcl-ref show ENCOUNTER [--difficulty D]             print the stored text
+  wcl-ref export ENCOUNTER --ranked N --difficulty D --store   store the top N ranked kills as further references (skips a stored kill)
+  wcl-ref list [ENCOUNTER] [--difficulty D]           the stored references: code#fight, rank, length, size, the default
+  wcl-ref path ENCOUNTER [--ref CODE#FIGHT] [--file stage|json|txt]   a stored reference's file path
+  wcl-ref show ENCOUNTER [--difficulty D] [--ref CODE#FIGHT]   print the stored text
   wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--json]
                                                       the events of abilities in the stored kill (or the first N ranked kills): a timeline per kill, a summary per ability
   wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--json]
@@ -21,7 +24,9 @@
 D is raid-finder, normal, heroic, mythic, dungeon-normal, dungeon-heroic, dungeon-mythic or dungeon-mythic-plus (the words of
 every Warcraft Logs tool; raid finder, lfr and mythic+ are aliases).
 
-The stem is <encounter>-<difficulty>-<slug>. The kill is the first ranked kill of the size on the first page of the
+The stem of an encounter's default reference is <encounter>-<difficulty>-<slug>; every other stored kill of it is
+<encounter>-<difficulty>-<slug>-<report code>-<fight id> (`export --store`). Every reader that reads a stored reference takes
+`--ref CODE#FIGHT` (default: the default one). The default kill is the first ranked kill of the size on the first page of the
 encounter's character rankings (default order) whose report holds no wipe of the encounter before it. The JSON holds
 every number of the text, unrounded (damage taken by ability and damage done by target keyed by spell id, per player
 the label (spec and rank by damage done), spec, role, item level, stats, active time, damage done, healing done, damage
@@ -90,6 +95,35 @@ class Wcl(wcllib.GuardedWcl):
 # the queries: the text sent is the cache key (stage-library and telemetry send the same text for the same data)
 def q_rankings(enc, wdiff):
     return "{ worldData { encounter(id: %d) { characterRankings(difficulty: %d, metric: dps) } } }" % (enc, wdiff)
+
+
+RANK_BYS = ("execution", "speed", "dps")
+
+
+def q_fight_rankings(enc, wdiff, metric):
+    """The ranked fights of an encounter (Warcraft Logs' fightRankings, first page) by an execution or speed metric."""
+    return "{ worldData { encounter(id: %d) { fightRankings(difficulty: %d, metric: %s) } } }" % (enc, wdiff, metric)
+
+
+def ranking_rows(w, enc, difficulty, rank_by):
+    """[{code, fight, size, name, duration_s}] of the first rankings page in its order: the fights by `execution` or `speed`
+    (fightRankings), or the logs by their best player's damage per second (`dps`: characterRankings, one row per player; no
+    fight length)."""
+    wdiff = DIFFICULTIES[difficulty][0]
+    if rank_by == "dps":
+        rows = w.query(q_rankings(enc, wdiff))["worldData"]["encounter"]["characterRankings"].get("rankings") or []
+        return [dict(code=r["report"]["code"], fight=r["report"]["fightID"], size=r.get("size"), name=r.get("name"), duration_s=None)
+                for r in rows]
+    rows = w.query(q_fight_rankings(enc, wdiff, rank_by))["worldData"]["encounter"]["fightRankings"].get("rankings") or []
+    return [dict(code=r["report"]["code"], fight=r["report"]["fightID"], size=r.get("size"), name=None,
+                 duration_s=(r["duration"] / 1000 if r.get("duration") is not None else None)) for r in rows]
+
+
+def rank_option(f):
+    """--rank-by: the ranking the first N kills come from."""
+    return click.option("--rank-by", "rank_by", type=click.Choice(RANK_BYS), default="execution", show_default=True,
+                        help="the ranking --kills N reads: execution or speed (Warcraft Logs' fight rankings: the fights) or dps "
+                             "(character rankings: the logs by their best player's damage per second; the order of earlier references)")(f)
 
 
 def q_spec_rankings(enc, wdiff, spec, metric):
@@ -676,7 +710,7 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
 
 
 HAND_FIELDS = ("stage_starts", "avoidable")   # set by hand in the .json; `telemetry encounter --ref --stages` reads them
-STORED_FIELDS = ("player_buffs",)   # written by `wcl-ref buffs`; kept by a rewrite of the same report and fight
+STORED_FIELDS = ("player_buffs", "rank", "rank_by")   # written by `wcl-ref buffs`; kept by a rewrite of the same report and fight
 
 
 def write(stem, text, doc):
@@ -701,7 +735,8 @@ def slugify(name):
 
 
 def existing(enc, difficulty):
-    return sorted(REF_DIR.glob(f"{enc}-{token(difficulty)}-*.json"))
+    """The stored default reference (a list of its .json: empty or one) of the encounter at the difficulty."""
+    return [r["path"] for r in wcllib.stored_references(enc, token(difficulty), REF_DIR, Fail) if r["default"]]
 
 
 def parse_stem(stem):
@@ -789,41 +824,40 @@ def q_ability_events(code, fid, abilities, start, win=None):
             'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, after, ",".join(str(a) for a in abilities)))
 
 
-def stored_reference(enc, difficulty):
-    """(path, document) of the stored reference of the encounter at the difficulty; without a difficulty the only stored one."""
-    found = []
-    for f in sorted(REF_DIR.glob(f"{enc}-*.json")):
-        e, d = parse_stem(f.stem)
-        if e == enc and (difficulty is None or d == difficulty):
-            found.append((f, d))
-    if not found:
-        raise Fail(f"no stored reference for encounter {enc}" + (f" at {difficulty}" if difficulty else "") +
-                   f" in {REF_DIR}; wcl-ref fetch {enc} --difficulty D, or name --difficulty and --kills N for ranked kills")
-    if len(found) > 1:
-        raise Fail(f"encounter {enc} has references at {', '.join(d for _, d in found)}: pass --difficulty")
-    return found[0][0], found[0][1], json.loads(found[0][0].read_text())
+def stored_reference(enc, difficulty, selector=None):
+    """(path, difficulty, document) of the stored reference of the encounter: the one `selector` (`code#fight`) names, else the
+    default; without a difficulty the only one stored."""
+    row = wcllib.resolve_reference(enc, difficulty, selector, REF_DIR, Fail)
+    return row["path"], row["difficulty"], json.loads(row["path"].read_text())
 
 
-def ranked_kills(w, enc, difficulty, n, spec=None):
-    """[(report code, fight id, ranked player name)] of the first n distinct ranked kills of the group size: the first page
-    of characterRankings in its default order (damage), or of one spec (healing for a healer spec)."""
+def ref_option(f):
+    """--ref SELECTOR: which stored reference of the encounter (default: its default one)."""
+    return click.option("--ref", "selector", metavar="CODE#FIGHT",
+                        help="the stored reference kill `code#fight` (see `wcl-ref list ENCOUNTER`; default: the encounter's default one)")(f)
+
+
+def ranked_kills(w, enc, difficulty, n, spec=None, rank_by="execution"):
+    """[(report code, fight id, ranked player name)] of the first n distinct ranked kills of the group size, in the order of
+    `rank_by` (the player name only of the dps ranking); with a spec the kills are that spec's character ranking (damage,
+    healing for a healer spec) whatever `rank_by` says."""
     wdiff, _, size = DIFFICULTIES[difficulty]
     if not wcllib.DIFFICULTIES[difficulty]["raid"]:
         raise Fail("a dungeon boss is a stretch of a ranked Mythic+ run: only fetch and events read it (events --kills N)")
     if spec:
         metric = "hps" if wcllib.spec_role(spec) == "healer" else "dps"
-        query = q_spec_rankings(enc, wdiff, spec, metric)
+        rows = [dict(code=r["report"]["code"], fight=r["report"]["fightID"], size=r.get("size"), name=r.get("name"))
+                for r in w.query(q_spec_rankings(enc, wdiff, spec, metric))["worldData"]["encounter"]["characterRankings"].get("rankings") or []]
     else:
-        query = q_rankings(enc, wdiff)
-    ranked = w.query(query)["worldData"]["encounter"]["characterRankings"].get("rankings") or []
+        rows = ranking_rows(w, enc, difficulty, rank_by)
     out, seen = [], set()
-    for r in ranked:
-        code, fid = r["report"]["code"], r["report"]["fightID"]
-        key = (code, fid, r.get("name") if spec else None)
+    for r in rows:
+        code, fid = r["code"], r["fight"]
+        key = (code, fid, r["name"] if spec else None)
         if r.get("size") not in (None, size) or key in seen:
             continue
         seen.add(key)
-        out.append((code, fid, r.get("name")))
+        out.append((code, fid, r["name"]))
         if len(out) >= n:
             break
     if not out:
@@ -1206,16 +1240,45 @@ def fetch(encounter, difficulty, size, slug, no_stage, offline, replace, keyston
         raise Fail(f"{e}; the files written so far stay")
 
 
-def export_fight(w, cooldowns, enc, difficulty, size, name, code, fid, out, no_stage, offline, reserve, wait):
-    """Write the .json, .txt and .stage of one report fight as <slug>-<code>-<fight> in the directory `out`, by the same
-    build and write as `fetch`; returns the stem."""
-    stem = Path(out) / f"{slugify(name) if name else enc}-{code}-{fid}"
+def export_stem(out, enc, difficulty, name, code, fid, store):
+    """The stem of an exported fight: <slug>-<code>-<fight> in the directory `out`; in the store
+    <encounter>-<difficulty>-<slug>-<code>-<fight>, or without the code and fight (the default) when none is stored for
+    the encounter and difficulty yet."""
+    slug = slugify(name) if name else str(enc)
+    if not store:
+        return Path(out) / f"{slug}-{code}-{fid}"
+    for r in wcllib.stored_references(enc, token(difficulty), REF_DIR, Fail):   # the slug the stored ones use
+        stem = r["path"].stem.removeprefix(f"{enc}-{token(difficulty)}-")
+        slug = stem.removesuffix(f"-{r['report']}-{r['fight']}")
+        break
+    stem = REF_DIR / f"{enc}-{token(difficulty)}-{slug}"
+    return stem if not existing(enc, difficulty) else stem.with_name(f"{stem.name}-{code}-{fid}")
+
+
+def export_fight(w, cooldowns, enc, difficulty, size, name, code, fid, stem, no_stage, offline, reserve, wait, rank=None):
+    """Write the .json, .txt and .stage of one report fight at `stem`, by the same build and write as `fetch`."""
     text, doc = build(enc, difficulty, size, name, code, fid, fetch_fight(w, code, fid), cooldowns)
+    if rank:
+        doc["rank"], doc["rank_by"] = rank
     cooldowns.save()
     write(stem, text, doc)
     if not no_stage:
         stage_file(code, fid, stem.with_suffix(".stage"), offline, w.cache, reserve, wait, doc)
     return stem
+
+
+def stored_of(enc, difficulty, code, fid):
+    """The .json of the stored reference of this report fight, or None."""
+    return next((r["path"] for r in wcllib.stored_references(enc, difficulty, REF_DIR, Fail)
+                 if (r["report"], r["fight"]) == (code, fid)), None)
+
+
+def note_rank(path, rank, rank_by):
+    """Record the ranking position in a stored .json that lacks one (nothing else of the file changes)."""
+    doc = json.loads(path.read_text())
+    if not doc.get("rank"):
+        doc["rank"], doc["rank_by"] = rank, rank_by
+        path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
 
 def wipes_before(fights, enc, wdiff, fid):
@@ -1228,26 +1291,37 @@ def wipes_before(fights, enc, wdiff, fid):
 @click.option("--report", "code", help="the report code of one fight to export (with --fight)")
 @click.option("--fight", "fid", type=int, help="the fight id in --report")
 @click.option("--ranked", type=click.IntRange(min=1), help="export the first N ranked kills of ENCOUNTER at --difficulty")
+@rank_option
 @difficulty_option()
-@click.option("--out", "out", type=click.Path(file_okay=False), required=True, help="the directory the files are written to")
+@click.option("--out", "out", type=click.Path(file_okay=False), help="the directory the files are written to")
+@click.option("--store", is_flag=True, help="write into docs/reference/wcl instead of --out; a kill already stored is skipped")
+@click.option("--replace", is_flag=True, help="--store: rewrite a kill already stored (its own files)")
 @click.option("--allow-wipe", is_flag=True, help="--report: export a fight that is not a kill")
 @click.option("--clean", is_flag=True, help="--ranked: skip a kill whose report holds a wipe of the encounter before it")
 @click.option("--default-size", "default_size", is_flag=True, help="--ranked: skip a kill that is not of the difficulty's default size")
 @click.option("--no-stage", is_flag=True, help="skip the .stage file")
 @click.option("--offline", is_flag=True, help="read only the cache")
 @common_options
-def export(encounter, code, fid, ranked, difficulty, out, allow_wipe, clean, default_size, no_stage, offline, cache, reserve, wait):
-    """Write the reference files of a given report fight, or of the top ranked kills, into --out.
+def export(encounter, code, fid, ranked, rank_by, difficulty, out, store, replace, allow_wipe, clean, default_size, no_stage, offline, cache, reserve, wait):
+    """Write the reference files of a given report fight, or of the top ranked kills, into --out or, with --store, the store.
 
     \b
     export --report CODE --fight ID --out DIR     one fight; its encounter and difficulty come from the fight
     export ENCOUNTER --ranked N --difficulty D --out DIR   the first N ranked kills (the order of `spawns --kills`)
 
     Files are <slug>-<report code>-<fight id>.{json,txt,stage} in DIR, identical to a stored reference of that fight
-    (the same build as `fetch`); nothing is written under docs/reference/wcl unless DIR is that directory, and a stored
-    reference is never read or replaced. A raid fight only (a Mythic+ dungeon boss is `fetch`). --report refuses a fight
+    (the same build as `fetch`); nothing is written under docs/reference/wcl unless DIR is that directory or --store is given, and
+    without --store a stored reference is never read or replaced. A raid fight only (a Mythic+ dungeon boss is `fetch`). --report refuses a fight
     that is not a kill unless --allow-wipe. --ranked prints one line per ranked kill passed over or written (rank, difficulty,
-    code, fight, duration, size, and why it was skipped) until N are written or the first rankings page ends."""
+    code, fight, duration, size, and why it was skipped) until N are written or the first rankings page ends.
+
+    --store writes the references into docs/reference/wcl: <encounter>-<difficulty>-<slug>-<code>-<fight>.{json,txt,stage}
+    (the first reference of an encounter and difficulty takes the name without code and fight: the default). A kill
+    already stored there is skipped (counted among the N, no query) unless --replace; `wcl-ref list` shows the store."""
+    if bool(out) == bool(store):
+        raise Fail("give --out DIR or --store")
+    if replace and not store:
+        raise Fail("--replace is for --store")
     if (code or fid) and (ranked or encounter):
         raise Fail("--report/--fight and ENCOUNTER/--ranked are two modes: give one")
     if code or fid:
@@ -1272,7 +1346,12 @@ def export(encounter, code, fid, ranked, difficulty, out, allow_wipe, clean, def
                 raise Fail(f"{code}#{fid} is {diff} (Warcraft Logs difficulty {fight['difficulty']}), not {difficulty}")
             enc = fight["encounterID"]
             name = w.query(q_name(enc))["worldData"]["encounter"]["name"]
-            stem = export_fight(w, cooldowns, enc, diff, DIFFICULTIES[diff][2], name, code, fid, out, no_stage, offline, reserve, wait)
+            have = stored_of(enc, diff, code, fid) if store else None
+            if have and not replace:
+                print(f"{code}#{fid} is already stored as {have.name}: skipped (--replace rewrites it)")
+                return
+            stem = have.with_suffix("") if have else export_stem(out, enc, diff, name, code, fid, store)
+            export_fight(w, cooldowns, enc, diff, DIFFICULTIES[diff][2], name, code, fid, stem, no_stage, offline, reserve, wait)
             print(f"{stem}.json, .txt{'' if no_stage else ', .stage'}  ({code}#{fid}, encounter {enc} {name}, {diff}, "
                   f"Warcraft Logs difficulty {DIFFICULTIES[diff][0]}, game {DIFFICULTIES[diff][1]}; "
                   f"{w.live} live queries, {w.cached} cached)")
@@ -1280,17 +1359,17 @@ def export(encounter, code, fid, ranked, difficulty, out, allow_wipe, clean, def
             wdiff, _, size = DIFFICULTIES[difficulty]
             if not wcllib.DIFFICULTIES[difficulty]["raid"]:
                 raise Fail("--ranked reads raid rankings; a dungeon boss is `fetch`")
-            rows = w.query(q_rankings(encounter, wdiff))["worldData"]["encounter"]["characterRankings"].get("rankings") or []
+            rows = ranking_rows(w, encounter, difficulty, rank_by)
             name = w.query(q_name(encounter))["worldData"]["encounter"]["name"]
             seen, done = set(), 0
             for rank, r in enumerate(rows, 1):
                 if done >= ranked:
                     break
-                c, f = r["report"]["code"], r["report"]["fightID"]
+                c, f = r["code"], r["fight"]
                 if (c, f) in seen:
                     continue
                 seen.add((c, f))
-                got = r.get("size")
+                got = r["size"]
                 fights = report_of(w, q_fights(c))["fights"]
                 this = next((x for x in fights if x["id"] == f), None)
                 dur = f"{(this['endTime'] - this['startTime']) / 1000:.1f} s" if this else "?"
@@ -1301,10 +1380,18 @@ def export(encounter, code, fid, ranked, difficulty, out, allow_wipe, clean, def
                     why = f"size {got} is not {size}"
                 elif clean and wipes_before(fights, encounter, wdiff, f):
                     why = "a wipe of the encounter before the kill"
+                outcome = "written"
                 if not why:
-                    export_fight(w, cooldowns, encounter, difficulty, got or size, name, c, f, out, no_stage, offline, reserve, wait)
+                    have = stored_of(encounter, difficulty, c, f) if store else None
+                    if have and not replace:
+                        outcome = f"already stored as {have.name}"
+                        note_rank(have, rank, rank_by)
+                    else:
+                        stem = have.with_suffix("") if have else export_stem(out, encounter, difficulty, name, c, f, store)
+                        export_fight(w, cooldowns, encounter, difficulty, got or size, name, c, f, stem, no_stage, offline, reserve, wait,
+                                     (rank, rank_by))
                     done += 1
-                print(f"rank {rank} {difficulty} {c}#{f} {dur} size {got if got is not None else '?'}: " + (f"skipped, {why}" if why else "written"))
+                print(f"rank {rank} by {rank_by} {difficulty} {c}#{f} {dur} size {got if got is not None else '?'}: " + (f"skipped, {why}" if why else outcome))
             if done < ranked:
                 print(f"wcl-ref: only {done} of {ranked} ranked kills on the first rankings page qualify", file=sys.stderr)
         print(w.points_line())
@@ -1354,17 +1441,55 @@ def rebuild(stage, online, cache, reserve, wait):
 @cli.command()
 @click.argument("encounter", type=int)
 @difficulty_option()
-def show(encounter, difficulty):
-    """Print the stored text of the reference kills of ENCOUNTER."""
-    files = sorted(REF_DIR.glob(f"{encounter}-*.txt"))
-    if difficulty:
-        files = [f for f in files if f.name.startswith(f"{encounter}-{token(difficulty)}-")]
-    if not files:
+@ref_option
+def show(encounter, difficulty, selector):
+    """Print the stored text of the reference kill of ENCOUNTER (the default one of each difficulty, or --ref's)."""
+    rows = wcllib.stored_references(encounter, difficulty, REF_DIR, Fail)
+    if selector:
+        rows = [wcllib.resolve_reference(encounter, difficulty, selector, REF_DIR, Fail)]
+    else:
+        rows = [next((r for r in rows if r["difficulty"] == d and r["default"]), next(r for r in rows if r["difficulty"] == d))
+                for d in sorted({r["difficulty"] for r in rows})]
+    if not rows:
         raise Fail(f"no stored reference for encounter {encounter}" + (f" at {difficulty}" if difficulty else "")
                    + f" in {REF_DIR}; wcl-ref fetch {encounter} --difficulty D")
-    for f in files:
-        print(f"# {f.relative_to(ROOT)}")
+    for r in rows:
+        f = r["path"].with_suffix(".txt")
+        print(f"# {f.relative_to(ROOT) if f.is_relative_to(ROOT) else f}")
         print(f.read_text(), end="")
+
+
+@cli.command("list")
+@click.argument("encounter", type=int, required=False)
+@difficulty_option()
+def list_(encounter, difficulty):
+    """Print the stored references: encounter, difficulty, report#fight, rank (when known), kill length, size, `default` marker.
+
+    The default of an encounter and difficulty is the stored kill named without a report code and fight; the others are
+    `<encounter>-<difficulty>-<slug>-<code>-<fight>`. A reader's `--ref code#fight` selects one of them."""
+    rows = wcllib.stored_references(encounter, difficulty, REF_DIR, Fail)
+    if not rows:
+        raise Fail("no stored reference" + (f" for encounter {encounter}" if encounter else "") + (f" at {difficulty}" if difficulty else "")
+                   + f" in {REF_DIR}")
+    print(f"{'encounter':>9} {'difficulty':<20} {'report#fight':<24} {'rank':>11} {'length':>8} {'size':>4}  default")
+    for r in rows:
+        dur = f"{r['duration_s']:.1f} s" if r["duration_s"] is not None else "?"
+        print(f"{r['encounter']:>9} {r['difficulty']:<20} {f'{r['report']}#{r['fight']}':<24} {(str(r['rank']) + ' ' + str(r['rank_by'] or '?')) if r['rank'] else '-':>11} {dur:>8} "
+              f"{r['size'] if r['size'] is not None else '?':>4}  {'default' if r['default'] else ''}".rstrip())
+
+
+@cli.command("path")
+@click.argument("encounter", type=int)
+@difficulty_option()
+@ref_option
+@click.option("--file", "kind", default="stage", show_default=True, help="print this file of the reference: stage, json or txt")
+def path_(encounter, difficulty, selector, kind):
+    """Print the path of a stored reference's file (the .stage by default; exit 2 when it is not stored)."""
+    row = wcllib.resolve_reference(encounter, difficulty, selector, REF_DIR, Fail)
+    f = row["path"].with_suffix("." + kind)
+    if not f.exists():
+        raise Fail(f"{f.name} is not stored")
+    print(f)
 
 
 def ability_ids(text):
@@ -1392,19 +1517,20 @@ def player_aura_rows(table, dur_s):
 @cli.command()
 @click.argument("encounter", type=int)
 @difficulty_option()
+@ref_option
 @click.option("--player", "players", required=True, metavar="LABEL[,LABEL]",
               help="reference players by label (Paladin-Retribution 1) or a spec (Paladin-Retribution: every player of it)")
 @click.option("--offline", is_flag=True, help="read only what an earlier run stored in the reference .json (no query)")
 @click.option("--json", "as_json", is_flag=True, help="one JSON document")
 @common_options
-def buffs(encounter, difficulty, players, offline, as_json, cache, reserve, wait):
+def buffs(encounter, difficulty, selector, players, offline, as_json, cache, reserve, wait):
     """The auras on reference players of the stored reference kill of ENCOUNTER: per aura its applications (totalUses),
     applications per minute and uptime % of the fight.
 
     \b
     The Buffs table of each player is stored in the reference .json (player_buffs; `rebuild` keeps it), so `telemetry
     encounter --ref --players` compares a bot's own auras with it and --offline answers without a query."""
-    path, difficulty, ref = stored_reference(encounter, difficulty)
+    path, difficulty, ref = stored_reference(encounter, difficulty, selector)
     code, fid = ref["report"], ref["fight"]
     want = [x.strip() for x in players.split(",") if x.strip()]
     picked = [p for p in ref["players"] if p["name"] in want or p["spec"] in want]
@@ -1444,8 +1570,10 @@ def buffs(encounter, difficulty, players, offline, as_json, cache, reserve, wait
 @cli.command()
 @click.argument("encounter", type=int)
 @difficulty_option()
+@ref_option
 @click.option("--ability", "abilities", required=True, metavar="ID[,ID]", help="Warcraft Logs ability (spell) ids")
 @click.option("--kills", type=click.IntRange(min=1), help="the first N ranked kills instead of the stored reference kill")
+@rank_option
 @click.option("--type", "types", metavar="T", help="only events of these types, comma-separated: cast, begincast, damage, heal, "
               "applybuff, applydebuff, removebuff, removedebuff, summon, ...")
 @click.option("--limit", type=int, default=60, show_default=True, help="timeline rows per kill (0 = all)")
@@ -1455,7 +1583,7 @@ def buffs(encounter, difficulty, players, offline, as_json, cache, reserve, wait
 @click.option("--boss", help="with --kills on a dungeon boss: its name (default: from the client's DB2)")
 @click.option("--dungeon", help="with --kills on a dungeon boss: its dungeon's name (default: from the client's DB2)")
 @common_options
-def events(encounter, difficulty, abilities, kills, types, limit, offline, as_json, keystone, boss, dungeon, cache, reserve, wait):
+def events(encounter, difficulty, selector, abilities, kills, rank_by, types, limit, offline, as_json, keystone, boss, dungeon, cache, reserve, wait):
     """The events of abilities in the stored reference kill of ENCOUNTER, or in the first N ranked kills.
 
     \b
@@ -1468,6 +1596,8 @@ def events(encounter, difficulty, abilities, kills, types, limit, offline, as_js
     want = {t.strip().lower() for t in types.split(",")} if types else None
     w = make_client(cache, reserve, wait, offline)
     ref = None
+    if kills and selector:
+        raise Fail("--ref names one stored kill: it does not combine with --kills")
     if kills:
         if difficulty is None:
             _, difficulty, ref = stored_reference(encounter, None)
@@ -1476,10 +1606,10 @@ def events(encounter, difficulty, abilities, kills, types, limit, offline, as_js
                 raise Fail("Warcraft Logs ranks only Mythic+ dungeon runs: use --difficulty dungeon-mythic-plus")
             found = [(c, f, False, win) for c, f, _, win, _ in dungeon_kills(w, encounter, kills, keystone, boss, dungeon)]
         else:
-            found = [(c, f, False, None) for c, f, _ in ranked_kills(w, encounter, difficulty, kills)]
+            found = [(c, f, False, None) for c, f, _ in ranked_kills(w, encounter, difficulty, kills, rank_by=rank_by)]
         name = None
     else:
-        _, difficulty, ref = stored_reference(encounter, difficulty)
+        _, difficulty, ref = stored_reference(encounter, difficulty, selector)
         found, name = [(ref["report"], ref["fight"], True, tuple(ref["window_ms"]) if ref.get("window_ms") else None)], \
             ref.get("encounter_name")
     doc = dict(encounter=encounter, encounter_name=name, difficulty=difficulty, abilities=ids, types=sorted(want) if want else None,
@@ -1507,12 +1637,14 @@ def events(encounter, difficulty, abilities, kills, types, limit, offline, as_js
 @cli.command()
 @click.argument("encounter", type=int)
 @difficulty_option()
+@ref_option
 @click.option("--ability", "abilities", required=True, metavar="ID[,ID]", help="Warcraft Logs ability (spell) ids")
-@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills")
+@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills (not with --ref)")
+@rank_option
 @click.option("--offline", is_flag=True, help="read only the cache")
 @click.option("--json", "as_json", is_flag=True, help="the per-kill rows and the per-spec summary as one JSON document")
 @common_options
-def casts(encounter, difficulty, abilities, kills, offline, as_json, cache, reserve, wait):
+def casts(encounter, difficulty, selector, abilities, kills, rank_by, offline, as_json, cache, reserve, wait):
     """Casts per minute of abilities, per player over the first N ranked kills of ENCOUNTER.
 
     \b
@@ -1522,9 +1654,13 @@ def casts(encounter, difficulty, abilities, kills, offline, as_json, cache, rese
     cast the ability is not listed and not counted."""
     ids = ability_ids(abilities)
     w = make_client(cache, reserve, wait, offline)
-    if difficulty is None:
-        _, difficulty, _ = stored_reference(encounter, None)
-    found = ranked_kills(w, encounter, difficulty, kills)
+    if selector:
+        _, difficulty, stored = stored_reference(encounter, difficulty, selector)
+        found = [(stored["report"], stored["fight"], None)]
+    else:
+        if difficulty is None:
+            _, difficulty, _ = stored_reference(encounter, None)
+        found = ranked_kills(w, encounter, difficulty, kills, rank_by=rank_by)
     doc = dict(encounter=encounter, difficulty=difficulty, abilities=ids, kills=[], ability_names={})
     for code, fid, _ in found:
         fight = fight_of(w, code, fid)
@@ -1546,14 +1682,16 @@ def casts(encounter, difficulty, abilities, kills, offline, as_json, cache, rese
 @cli.command()
 @click.argument("encounter", type=int)
 @difficulty_option()
-@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills")
+@ref_option
+@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills (not with --ref)")
+@rank_option
 @click.option("--spec", metavar="S", help="only this spec (Class-Spec, Warcraft Logs' spelling: Priest-Discipline); the ranked "
               "kills are that spec's ranking and the census is of its ranked player in each")
 @click.option("--entries", type=int, default=30, show_default=True, help="talent entries printed per spec (0 = all)")
 @click.option("--offline", is_flag=True, help="read only the cache")
 @click.option("--json", "as_json", is_flag=True, help="the census and every player as one JSON document")
 @common_options
-def players(encounter, difficulty, kills, spec, entries, offline, as_json, cache, reserve, wait):
+def players(encounter, difficulty, selector, kills, rank_by, spec, entries, offline, as_json, cache, reserve, wait):
     """A census of stats, talents and item level per spec over the first N ranked kills of ENCOUNTER.
 
     \b
@@ -1565,10 +1703,17 @@ def players(encounter, difficulty, kills, spec, entries, offline, as_json, cache
         raise click.BadParameter(f"{spec!r}: use Class-Spec, for example Priest-Discipline", param_hint="--spec")
     w = make_client(cache, reserve, wait, offline)
     name = None
-    if difficulty is None:
-        _, difficulty, ref = stored_reference(encounter, None)
+    if selector:
+        if spec:
+            raise Fail("--spec reads a spec's ranked kills: it does not combine with --ref")
+        _, difficulty, ref = stored_reference(encounter, difficulty, selector)
         name = ref.get("encounter_name")
-    found = ranked_kills(w, encounter, difficulty, kills, spec)
+        found = [(ref["report"], ref["fight"], None)]
+    else:
+        if difficulty is None:
+            _, difficulty, ref = stored_reference(encounter, None)
+            name = ref.get("encounter_name")
+        found = ranked_kills(w, encounter, difficulty, kills, spec, rank_by)
     people = []
     for code, fid, who_ in found:
         got = census_players(w.query(q_details(code, fid)))
@@ -1637,11 +1782,14 @@ def print_spawns(doc):
 @cli.command()
 @click.argument("encounter", type=int)
 @difficulty_option()
-@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True, help="the first N ranked kills")
+@ref_option
+@click.option("--kills", type=click.IntRange(min=1), default=10, show_default=True,
+              help="the first N ranked kills (a kill stored with its spawns is read from the store; not with --ref)")
+@rank_option
 @click.option("--offline", is_flag=True, help="read only the cache")
 @click.option("--json", "as_json", is_flag=True, help="the per-kill rows and the summary as one JSON document")
 @common_options
-def spawns(encounter, difficulty, kills, offline, as_json, cache, reserve, wait):
+def spawns(encounter, difficulty, selector, kills, rank_by, offline, as_json, cache, reserve, wait):
     """Enemy NPC spawns per kill over the first N ranked kills of ENCOUNTER.
 
     \b
@@ -1651,12 +1799,25 @@ def spawns(encounter, difficulty, kills, offline, as_json, cache, reserve, wait)
     no creature) is not counted."""
     w = make_client(cache, reserve, wait, offline)
     name = None
-    if difficulty is None:
-        _, difficulty, ref = stored_reference(encounter, None)
+    if selector:
+        _, difficulty, ref = stored_reference(encounter, difficulty, selector)
         name = ref.get("encounter_name")
-    found = ranked_kills(w, encounter, difficulty, kills)
+        if ref.get("spawns") is None:
+            raise Fail(f"{selector} is stored without spawns: `wcl-ref rebuild --online` adds them")
+        found = [(ref["report"], ref["fight"], None)]
+    else:
+        if difficulty is None:
+            _, difficulty, ref = stored_reference(encounter, None)
+            name = ref.get("encounter_name")
+        found = ranked_kills(w, encounter, difficulty, kills, rank_by=rank_by)
+    stored = {(r["report"], r["fight"]): json.loads(r["path"].read_text())
+              for r in wcllib.stored_references(encounter, difficulty, REF_DIR, Fail)}
     doc = dict(encounter=encounter, encounter_name=name, difficulty=difficulty, kills=[])
     for code, fid, _ in found:
+        have = stored.get((code, fid))
+        if have and have.get("spawns") is not None and have.get("duration_s"):
+            doc["kills"].append(dict(report=code, fight=fid, duration_s=have["duration_s"], spawns=have["spawns"], stored=True))
+            continue
         fight = fight_of(w, code, fid)
         doc["kills"].append(dict(report=code, fight=fid, duration_s=(fight["endTime"] - fight["startTime"]) / 1000,
                                  spawns=spawns_of(report_of(w, q_spawns(code, fid)))))

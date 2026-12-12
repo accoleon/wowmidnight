@@ -39,7 +39,9 @@ party TankA,Aria,Bren,Cael
    - for a new slice, `./stack.sh new <slice> --stage <file>`: the first boot stages the set, and `new`
      returns when it is done;
    - for a running slice, `./stack.sh stage <slice> <file>`: it prints the per-bot summaries and every
-     line that did not apply.
+     line that did not apply;
+   - a stored Warcraft Logs reference's `.stage`: `--ref <encounter>[:<code>#<fight>]` in place of the file, on
+     either command; several `--ref` stage one raid each.
 
    A file with an error is refused whole, with every error and its line, before any bot is touched.
 4. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run
@@ -61,7 +63,8 @@ party TankA,Aria,Bren,Cael
 
 ### Boss and dungeon encounters: stage and measure against the reference kill
 
-- `tools/wcl-ref/wcl-ref show <encounter>` finds the stored reference kill; when none is stored,
+- `tools/wcl-ref/wcl-ref show <encounter>` finds the stored reference kill (`list <encounter>` shows every stored one,
+  `--ref <code>#<fight>` picks one); when none is stored,
   `tools/wcl-ref/wcl-ref fetch <encounter> --difficulty raid-finder` (or raid-normal, raid-heroic, raid-mythic,
   dungeon-normal, dungeon-heroic, dungeon-mythic, dungeon-mythic-plus; a bare normal, heroic or mythic is refused) picks the first ranked kill with no earlier wipe and writes
   `docs/reference/wcl/<encounter>-<difficulty>-<slug>.json`, `.txt` and `.stage`. It stops at the hourly points

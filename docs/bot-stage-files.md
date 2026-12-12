@@ -122,6 +122,7 @@ account and character row are written asynchronously, one account allocation at 
 |---|---|
 | a new slice | `./stack.sh new <slice> --stage <path> [--suffix X]`: returns once the set is staged, with the summary and the time from `new`; exit 1 when a line failed, was refused or timed out |
 | a running slice | `./stack.sh stage <slice> <path> [--timeout S] [--suffix X]`: exit 0 only when no line failed, was refused or timed out |
+| a stored reference | `./stack.sh stage <slice> --ref <encounter>[@<difficulty>][:<code>#<fight>]` (repeatable) and `./stack.sh new <slice> --ref ...`: the `.stage` of a stored Warcraft Logs reference (`tools/wcl-ref/wcl-ref list`), the encounter's default without `:code#fight`; several `--ref` stage one raid each from one composed file (`stage-library compose`), a bot name two of them share respelled in the later one |
 | validate only | `.bots stage check <file>` |
 | on demand, by hand | `.bots stage <file>` (returns at once); `.bots stage status` for progress |
 | at worldserver start | `Bot.Stage.File = "<file>"` in `bots.conf` |

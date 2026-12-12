@@ -458,6 +458,32 @@ class Suffix(unittest.TestCase):
             sl.with_suffix("bot Longnamelong1x\nbot Longnamelong2x\n".replace("1", "a").replace("2", "b"), "kb")
 
 
+class Compose(unittest.TestCase):
+    A = "# a\nbot Aaa,Bbb Human Male Warrior Arms 90\n  talents T\nbot Ccc Orc Male Mage Fire 90\nraid Aaa,Bbb,Ccc\n"
+    B = "# b\nbot Zzz Human Male Warrior Arms 90\nbot Bbb Orc Male Mage Fire 90\nraid Zzz,Bbb\n"
+
+    def test_distinct_rosters_join_as_two_raids(self):
+        text, renamed = sl.compose([self.A, self.B.replace("Bbb", "Yyy")])
+        self.assertEqual(renamed, [])
+        self.assertIn("raid Aaa,Bbb,Ccc\n", text)
+        self.assertIn("raid Zzz,Yyy\n", text)
+        self.assertEqual(len(sl.bot_names(text)), 5)
+
+    def test_a_shared_bot_name_is_respelled_in_the_later_file_only(self):
+        text, renamed = sl.compose([self.A, self.B])
+        (old, new), = renamed
+        self.assertEqual(old, "Bbb")
+        self.assertNotEqual(new.lower(), "bbb")
+        self.assertIn("raid Aaa,Bbb,Ccc\n", text)                 # the first file keeps its name
+        self.assertIn("raid Zzz,%s\n" % new, text)
+        names = [n.lower() for n in sl.bot_names(text)]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_a_block_two_files_define_is_refused(self):
+        with self.assertRaises(sl.StageError):
+            sl.compose(["defaults\n  level 90\n" + self.A, "defaults\n  level 80\n" + self.B])
+
+
 @needs_db2
 class CheckFailOn(unittest.TestCase):
     def run_check(self, text, *args):
