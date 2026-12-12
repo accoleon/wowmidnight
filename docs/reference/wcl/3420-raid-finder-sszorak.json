@@ -1,4 +1,5 @@
 {
+ "schema": 2,
  "encounter_id": 3420,
  "encounter_name": "Sszorak",
  "difficulty": "raid-finder",
@@ -4591,5 +4592,51 @@
   "1309786": "Refraction",
   "1312156": "Venomous Surge",
   "1312219": "Raging Crosswinds"
+ },
+ "interrupts": {
+  "spells": {
+   "1277002": {
+    "name": "Ravage",
+    "begun": 4,
+    "completed": 4,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1277027": {
+    "name": "Mutilate",
+    "begun": 4,
+    "completed": 4,
+    "interrupted": 0,
+    "kicks": 1,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 1,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": 1.0
+   },
+   "1287072": {
+    "name": "Tempest",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 0,
+  "by_spec": {},
+  "kick_casts": 3,
+  "kick_casts_landed": 0,
+  "kick_casts_not_landed_fraction": 1.0,
+  "not_landed_note": null
  }
 }

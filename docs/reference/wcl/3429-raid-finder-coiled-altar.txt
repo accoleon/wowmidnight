@@ -113,3 +113,14 @@ damage taken per second by ability (the kill)
     450591 Shared Fate                           0.0 k/s
     459497 Nimble Flurry                         0.0 k/s
     459560 Laceration                            0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1285643 Dreadmarch                         begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1299684 Sever                              begun   2  completed   2  interrupted   0  fraction  0.00  kicks   2  per interrupted     -  not landed  1.00
+   1282287 Venomfang                          begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1283489 Guillotine                         begun   1  completed   0  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1283832 Axegrinder                         begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1286620 Soul Sever                         begun   1  completed   1  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1310882 Gloombomb                          begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 23, landed 0, not landed fraction 1.00

@@ -1,4 +1,5 @@
 {
+ "schema": 2,
  "encounter_id": 3429,
  "encounter_name": "The Coiled Altar",
  "difficulty": "raid-finder",
@@ -4791,5 +4792,99 @@
   "1309786": "Refraction",
   "1310883": "Gloombomb",
   "1312630": "Soul Sever"
+ },
+ "interrupts": {
+  "spells": {
+   "1285643": {
+    "name": "Dreadmarch",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1299684": {
+    "name": "Sever",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 2,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 2,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": 1.0
+   },
+   "1282287": {
+    "name": "Venomfang",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1283489": {
+    "name": "Guillotine",
+    "begun": 1,
+    "completed": 0,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1283832": {
+    "name": "Axegrinder",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1286620": {
+    "name": "Soul Sever",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 1,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 1,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": 1.0
+   },
+   "1310882": {
+    "name": "Gloombomb",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 0,
+  "by_spec": {},
+  "kick_casts": 23,
+  "kick_casts_landed": 0,
+  "kick_casts_not_landed_fraction": 1.0,
+  "not_landed_note": null
  }
 }

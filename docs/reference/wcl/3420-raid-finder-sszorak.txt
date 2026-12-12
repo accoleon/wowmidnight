@@ -83,3 +83,10 @@ damage taken per second by ability (the kill)
     111400 Burning Rush                          0.5 k/s
     448005 Light of the Martyr                   0.0 k/s
    1282873 Corroding Venom                       0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1277002 Ravage                             begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1277027 Mutilate                           begun   4  completed   4  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1287072 Tempest                            begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 3, landed 0, not landed fraction 1.00

@@ -109,3 +109,26 @@ damage taken per second by ability (the kill)
    1300314 Doomscale Shell                       0.6 k/s
    1302265 Omnium Folio                          0.1 k/s
    1306858 Warden's Protection                   0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1290779 Malice                             begun   4  completed   1  interrupted   4  fraction  1.00  kicks   4  per interrupted  1.00  not landed  0.25
+   1305650 Anguished Cry                      begun   2  completed   0  interrupted   2  fraction  1.00  kicks   3  per interrupted  1.50  not landed  0.33
+   1301800 Acidic Burst                       begun  17  completed  12  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1299010 Spectral Coils                     begun   7  completed   7  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1298367 Mother's Wrath                     begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1301213 Shadow Molt                        begun   3  completed   3  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1286860 Rage of the Shackled               begun   2  completed   2  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1301117 Grasping Fangs                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1302950 Writhing Gestation                 begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1304012 Call of the Serpent                begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1305709 Desperate Thrash                   begun   2  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1306862 Hatching Doom                      begun   2  completed   0  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1311807 Caustic Waves                      begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1319282 Caustic Waves                      begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1292211 Caustic Waves                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1295905 Serpent's Bite                     begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1300751 Call of the Serpent                begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1301512 Submerge                           begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1315341 Circling Prey                      begun   1  completed   1  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+  interrupts per kicker spec: DemonHunter-Vengeance 3, Warrior-Arms 2, Paladin-Retribution 1, Shaman-Elemental 1
+  kick casts 19, landed 6, not landed fraction 0.68

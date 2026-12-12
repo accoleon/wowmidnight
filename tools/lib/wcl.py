@@ -416,3 +416,86 @@ class Cooldowns:
             except OSError:
                 return
             self.dirty = False
+
+
+# ---------------------------------------------------------------- dungeon bosses
+
+# A dungeon's Warcraft Logs encounter is the whole dungeon (one ranked fight per Mythic+ run, `encounterID` 12825 for Den of
+# Nalorakk, map 2825); a boss is a stretch of that fight. Rankings take a keystone `bracket` (key level - 1; 0 = every key).
+def _key(s):
+    return "".join(c for c in str(s).lower() if c.isalnum())
+
+
+def dungeon_encounter(w, name, error=WclError):
+    """(zone id, ranking encounter id) of the dungeon's Mythic+ encounter in the newest non-PTR/Beta zone that has it."""
+    data = w.query("{ worldData { expansions { id zones { id name difficulties { id } encounters { id name } } } } }")
+    best = None
+    for ex in data["worldData"]["expansions"]:
+        for z in ex["zones"]:
+            if "PTR" in z["name"] or "Beta" in z["name"]:
+                continue
+            for e in z["encounters"]:
+                if _key(e["name"]) == _key(name) and any(d["id"] == 10 for d in z["difficulties"]):
+                    if best is None or z["id"] > best[0]:
+                        best = (z["id"], e["id"])
+    if best is None:
+        raise error("warcraftlogs: no Mythic+ encounter named %r" % name)
+    return best
+
+
+def dungeon_runs(w, encounter, k, max_pages=5, keystone=None):
+    """[(report code, fight id, keystone level)] of up to k distinct runs from the dungeon encounter's character rankings;
+    `keystone` restricts them to that key level."""
+    runs, seen = [], set()
+    bracket = "" if keystone is None else ", bracket: %d" % (keystone - 1)
+    for page in range(1, max_pages + 1):
+        q = "{ worldData { encounter(id: %d) { characterRankings(metric: dps%s, page: %d) } } }" % (encounter, bracket, page)
+        cr = w.query(q)["worldData"]["encounter"]["characterRankings"]
+        for r in cr.get("rankings", []):
+            key = (r["report"]["code"], int(r["report"]["fightID"]))
+            if key not in seen and (keystone is None or r.get("hardModeLevel") == keystone):
+                seen.add(key)
+                runs.append(key + (r.get("hardModeLevel"),))
+                if len(runs) >= k:
+                    return runs
+        if not cr.get("hasMorePages"):
+            break
+    return runs
+
+
+def lowest_keystone_runs(w, encounter, k, lowest=2, highest=12, error=WclError):
+    """(keystone level, runs) of the lowest key level from `lowest` up that has ranked runs."""
+    for level in range(lowest, highest + 1):
+        runs = dungeon_runs(w, encounter, k, max_pages=1, keystone=level)
+        if runs:
+            return level, runs
+    raise error("no ranked Mythic+ run of encounter %d at keystone levels %d-%d" % (encounter, lowest, highest))
+
+
+def boss_of(encounter, error=WclError):
+    """(boss name, dungeon name) of a DungeonEncounter id, from the client's DB2 (DungeonEncounter, Map)."""
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    try:
+        import wowdb2
+        data = str(db2_dir(error))
+        row = wowdb2.open_table("DungeonEncounter", directory=data).by_id[encounter]
+        return row["Name"], wowdb2.open_table("Map", directory=data).by_id[row["MapID"]]["MapName"]
+    except (KeyError, OSError, WclError, ImportError) as e:
+        raise error("cannot read DungeonEncounter %d from the client's DB2 (%s): name the boss and the dungeon" % (encounter, e))
+
+
+def boss_window(w, code, fight, boss):
+    """(start ms, end ms) in report time of the boss within a Mythic+ run fight: from its first combat event (a cast or damage
+    it dealt or took) to its death; None when the log shows no death of that unit in the fight."""
+    base = ('{ reportData { report(code: "%s") { events(dataType: %%s, fightIDs: [%d], hostilityType: Enemies, '
+            'filterExpression: "%%s", limit: 1) { data } } } }' % (code, fight))
+    name = boss.replace('"', '\\"')
+    died = w.query(base % ("Deaths", 'target.name = \\"%s\\"' % name))["reportData"]["report"]["events"]["data"]
+    if not died:
+        return None
+    end = died[0]["timestamp"]
+    first = w.query(base % ("All", 'source.name = \\"%s\\"' % name))["reportData"]["report"]["events"]["data"]
+    start = first[0]["timestamp"] if first else None
+    if start is None or start > end:
+        return None
+    return start, end

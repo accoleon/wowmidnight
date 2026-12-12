@@ -113,18 +113,52 @@ COMBINED = """query($c:String!,$f:[Int]!){reportData{report(code:$c){fights(figh
   casts: events(fightIDs:$f, dataType:Casts, hostilityType:Enemies, limit:5000){data}}}}"""
 
 
-def q_combined(code, fid):
-    return COMBINED.replace("query($c:String!,$f:[Int]!)", "query").replace("$c", '"%s"' % code).replace("$f", "[%d]" % fid)
+def span(win, start=None):
+    """The `, startTime: S, endTime: E` arguments of a query over a window (start and end ms in report time; a boss of a Mythic+
+    run is a window of the run's fight), `start` replacing the window's own when paging; empty without a window."""
+    if win is None:
+        return "" if start is None else ", startTime: %s" % start
+    return ", startTime: %s, endTime: %s" % (win[0] if start is None else start, win[1])
 
 
-def q_table(code, fid, data_type):
-    return '{ reportData { report(code: "%s") { table(dataType: %s, fightIDs: [%d]) } } }' % (code, data_type, fid)
+def q_combined(code, fid, win=None):
+    q = COMBINED.replace("query($c:String!,$f:[Int]!)", "query").replace("$c", '"%s"' % code).replace("$f", "[%d]" % fid)
+    return q if win is None else q.replace("fightIDs:[%d], " % fid, "fightIDs:[%d]%s, " % (fid, span(win)))
 
 
-def q_events(code, fid, start):
-    after = "" if start is None else ", startTime: %s" % start
+def q_table(code, fid, data_type, win=None):
+    return '{ reportData { report(code: "%s") { table(dataType: %s, fightIDs: [%d]%s) } } }' % (code, data_type, fid, span(win))
+
+
+def q_events(code, fid, start, win=None):
     return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Friendlies, fightIDs: [%d]%s, limit: 10000) '
-            '{ data nextPageTimestamp } } } }' % (code, fid, after))
+            '{ data nextPageTimestamp } } } }' % (code, fid, span(win, start)))
+
+
+# the kick spells of the player classes (Warcraft Logs ability ids): a cast of one with no `interrupt` event did not land
+KICK_SPELLS = {1766: "Kick", 6552: "Pummel", 57994: "Wind Shear", 147362: "Counter Shot", 187707: "Muzzle", 47528: "Mind Freeze",
+               106839: "Skull Bash", 78675: "Solar Beam", 96231: "Rebuke", 116705: "Spear Hand Strike", 2139: "Counterspell",
+               19647: "Spell Lock", 119910: "Spell Lock", 119914: "Axe Toss", 183752: "Disrupt", 351338: "Quell",
+               31935: "Avenger's Shield", 15487: "Silence", 386071: "Disrupting Shout", 89766: "Axe Toss", 132409: "Spell Lock"}
+
+
+def q_enemy_casts(code, fid, start, win=None):
+    """The enemies' begincast and cast events (the cast bars and their completions)."""
+    return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Enemies, fightIDs: [%d]%s, limit: 10000) '
+            '{ data nextPageTimestamp } } } }' % (code, fid, span(win, start)))
+
+
+def q_interrupts(code, fid, start, win=None):
+    """The `interrupt` events: sourceID the kicker, abilityGameID its kick, extraAbilityGameID the interrupted spell."""
+    return ('{ reportData { report(code: "%s") { events(dataType: Interrupts, hostilityType: Friendlies, fightIDs: [%d]%s, '
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, span(win, start)))
+
+
+def q_kick_casts(code, fid, start, win=None):
+    """The players' casts of kick spells."""
+    return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Friendlies, fightIDs: [%d]%s, '
+            'filterExpression: "ability.id in (%s)", limit: 10000) { data nextPageTimestamp } } } }'
+            % (code, fid, span(win, start), ",".join(str(k) for k in sorted(KICK_SPELLS))))
 
 
 def q_actors(code):
@@ -139,20 +173,21 @@ EXTERNALS = {10060: "Power Infusion", 29166: "Innervate", 33206: "Pain Suppressi
              388007: "Blessing of Summer", 388011: "Blessing of Winter", 388013: "Blessing of Spring"}
 
 
-def q_buff_table(code, fid):
+def q_buff_table(code, fid, win=None):
     """The raid's buff table: one row per aura with its uptime, to see which externals the fight holds at all."""
-    return '{ reportData { report(code: "%s") { table(dataType: Buffs, fightIDs: [%d], hostilityType: Friendlies) } } }' % (code, fid)
+    return '{ reportData { report(code: "%s") { table(dataType: Buffs, fightIDs: [%d]%s, hostilityType: Friendlies) } } }' % (
+        code, fid, span(win))
 
 
-def q_buff_events(code, fid, aid, start):
-    after = "" if start is None else ", startTime: %s" % start
+def q_buff_events(code, fid, aid, start, win=None):
     return ('{ reportData { report(code: "%s") { events(dataType: Buffs, hostilityType: Friendlies, fightIDs: [%d], abilityID: %d%s, '
-            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, aid, after))
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, aid, span(win, start)))
 
 
-def q_details(code, fid):
+def q_details(code, fid, win=None):
     """The same text as stage-library's playerDetails query: both read one cached response."""
-    return '{ reportData { report(code: "%s") { playerDetails(fightIDs: [%d], includeCombatantInfo: true) } } }' % (code, fid)
+    return '{ reportData { report(code: "%s") { playerDetails(fightIDs: [%d]%s, includeCombatantInfo: true) } } }' % (
+        code, fid, span(win))
 
 
 def report_of(w, query):
@@ -175,33 +210,208 @@ def pick(w, enc, wdiff, size):
     raise Fail(f"no ranked kill of size {size} without an earlier wipe on the first rankings page of encounter {enc}")
 
 
-def fetch_fight(w, code, fid):
-    """The report data of one fight: the combined query, the four tables, the friendly cast events, the actors, the players'
-    details and the buff events of the external cooldowns the fight holds."""
-    d = report_of(w, q_combined(code, fid))
-    d["tables"] = {t: report_of(w, q_table(code, fid, t))["table"]["data"] for t in TABLES}
-    events, start = [], None
+def dungeon_kills(w, enc, n, keystone, boss, dungeon):
+    """[(report code, fight id, keystone level, window, boss name)] of up to n ranked Mythic+ runs of the dungeon holding the boss's kill.
+    Warcraft Logs ranks the whole dungeon (one fight per run), so the boss is the stretch of that fight from its first combat
+    event to its death. Without `keystone` the lowest key level with ranked runs is used (the bots run Normal)."""
+    if not boss or not dungeon:
+        got_boss, got_dungeon = wcllib.boss_of(enc, Fail)
+        boss, dungeon = boss or got_boss, dungeon or got_dungeon
+    _, ranking = wcllib.dungeon_encounter(w, dungeon, Fail)
+    if keystone:
+        level, runs = keystone, wcllib.dungeon_runs(w, ranking, 10, max_pages=1, keystone=keystone)
+    else:
+        level, runs = wcllib.lowest_keystone_runs(w, ranking, 10, error=Fail)
+    found = []
+    for code, fid, lvl in runs:
+        win = wcllib.boss_window(w, code, fid, boss)
+        if win:
+            found.append((code, fid, lvl or level, win, boss))
+            if len(found) >= n:
+                break
+    if not found:
+        raise Fail(f"none of the {len(runs)} ranked Mythic+ runs at keystone {level} of {dungeon} shows a death of {boss}")
+    return found
+
+
+def pick_dungeon(w, enc, keystone, boss, dungeon):
+    return dungeon_kills(w, enc, 1, keystone, boss, dungeon)[0]
+
+
+def paged(w, build_query):
+    """Every event of a paged events query."""
+    out, start = [], None
     while True:
-        e = report_of(w, q_events(code, fid, start))["events"]
-        events += e["data"]
+        e = report_of(w, build_query(start))["events"]
+        out += e["data"]
         start = e.get("nextPageTimestamp")
         if not start:
-            break
-    d["cast_events"] = events
+            return out
+
+
+def fetch_fight(w, code, fid, win=None):
+    """The report data of one fight (or of a window of it): the combined query, the four tables, the friendly cast events, the
+    actors, the players' details, the buff events of the external cooldowns the fight holds and the interrupt events."""
+    d = report_of(w, q_combined(code, fid, win))
+    if win:
+        d["fights"][0].update(startTime=win[0], endTime=win[1])
+    d["tables"] = {t: report_of(w, q_table(code, fid, t, win))["table"]["data"] for t in TABLES}
+    d["cast_events"] = paged(w, lambda start: q_events(code, fid, start, win))
     d["actors"] = report_of(w, q_actors(code))["masterData"]["actors"]
-    d["details"] = report_of(w, q_details(code, fid))["playerDetails"]["data"]["playerDetails"]
-    held = [a for a in report_of(w, q_buff_table(code, fid))["table"]["data"]["auras"] if a["guid"] in EXTERNALS]
+    d["details"] = report_of(w, q_details(code, fid, win))["playerDetails"]["data"]["playerDetails"]
+    held = [a for a in report_of(w, q_buff_table(code, fid, win))["table"]["data"]["auras"] if a["guid"] in EXTERNALS]
     d["buffs"] = dict(auras=[dict(guid=a["guid"], name=a["name"]) for a in held], events={})
     for a in held:
-        events, start = [], None
-        while True:
-            e = report_of(w, q_buff_events(code, fid, a["guid"], start))["events"]
-            events += e["data"]
-            start = e.get("nextPageTimestamp")
-            if not start:
-                break
-        d["buffs"]["events"][str(a["guid"])] = events
+        d["buffs"]["events"][str(a["guid"])] = paged(w, lambda start: q_buff_events(code, fid, a["guid"], start, win))
+    d["ability_names"], d["interrupt_events"] = fetch_interrupts(w, code, fid, win)
     return d
+
+
+def fetch_interrupts(w, code, fid, win=None):
+    """({ability id: name}, {enemy_casts, interrupts, kicks}) of a fight or window; (None, None) when an offline rebuild lacks
+    those responses (the stored interrupt section stays)."""
+    try:
+        names = {a["gameID"]: a["name"] for a in report_of(w, q_ability_names(code))["masterData"]["abilities"]}
+        return names, dict(
+            enemy_casts=paged(w, lambda start: q_enemy_casts(code, fid, start, win)),
+            interrupts=paged(w, lambda start: q_interrupts(code, fid, start, win)),
+            kicks=paged(w, lambda start: q_kick_casts(code, fid, start, win)))
+    except Fail as e:
+        if "--offline" not in str(e):
+            raise
+        return None, None
+
+
+def pooled_interrupts(w, runs):
+    """The interrupt section over several runs of one boss: counts added, fractions recomputed. `runs` is [(report code, fight id,
+    window)]; each run's events are fetched here."""
+    secs = []
+    for code, fid, win in runs:
+        names, ev = fetch_interrupts(w, code, fid, win)
+        if ev is None:
+            return None
+        details = report_of(w, q_details(code, fid, win))["playerDetails"]["data"]["playerDetails"]
+        secs.append(interrupt_section(ev, win[0] if win else 0, spec_ids(details), names))
+    return merge_interrupts(secs)
+
+
+def merge_interrupts(secs):
+    spells = {}
+    for sec in secs:
+        for aid, sp in sec["spells"].items():
+            acc = spells.setdefault(aid, dict(name=sp["name"], begun=0, completed=0, interrupted=0, kicks=0, kicks_on_interrupted=0,
+                                              kicks_not_landed=0))
+            for k in ("begun", "completed", "interrupted", "kicks", "kicks_on_interrupted", "kicks_not_landed"):
+                acc[k] += sp[k]
+    for sp in spells.values():
+        sp["interrupted_fraction"] = sp["interrupted"] / sp["begun"] if sp["begun"] else None
+        sp["kicks_per_interrupted"] = sp["kicks_on_interrupted"] / sp["interrupted"] if sp["interrupted"] else None
+        sp["kicks_not_landed_fraction"] = sp["kicks_not_landed"] / sp["kicks"] if sp["kicks"] else None
+    by_spec = {}
+    for sec in secs:
+        for k, v in sec["by_spec"].items():
+            by_spec[k] = by_spec.get(k, 0) + v
+    total, landed = sum(x["kick_casts"] for x in secs), sum(x["kick_casts_landed"] for x in secs)
+    return dict(runs=len(secs), spells=dict(sorted(spells.items(), key=lambda kv: (-kv[1]["interrupted"], -kv[1]["begun"], kv[0]))),
+                interrupt_events=sum(x["interrupt_events"] for x in secs), by_spec=dict(sorted(by_spec.items(), key=lambda kv: -kv[1])),
+                kick_casts=total, kick_casts_landed=landed,
+                kick_casts_not_landed_fraction=(total - landed) / total if total else None,
+                not_landed_note=None if total else "no kick cast of a known kick spell in the log: the fraction cannot be read")
+
+
+# ---------------------------------------------------------------- interrupts
+
+KICK_MATCH_MS = 600       # a kick cast and the `interrupt` event it caused are this close
+KICK_TAIL_MS = 300        # a kick fired this long after a cast bar ended still counts for it
+OPEN_BAR_MS = 10000       # an unresolved cast bar (the caster died or the log ends) counts kicks this long
+
+
+def unit_key(e, side):
+    return (e.get(side + "ID"), e.get(side + "Instance", 0))
+
+
+def interrupt_section(events, t0, spec_of, names):
+    """The interrupt section of a reference: per enemy spell the casts begun (begincast), completed (a later cast of the same
+    spell by the same unit), interrupted (an `interrupt` event ends the bar), the interrupted fraction, the kicks fired at the
+    bars (a kick spell's cast on the caster while its bar is open) and per interrupted bar, the kicks that did not land (no
+    `interrupt` event within KICK_MATCH_MS) and per kicker spec the interrupt count. `events` is {enemy_casts, interrupts,
+    kicks}; `spec_of` {actor id: spec}; `names` {ability id: name}."""
+    casts = sorted(events["enemy_casts"], key=lambda e: e["timestamp"])
+    kills = sorted(events["interrupts"], key=lambda e: e["timestamp"])
+    kicks = sorted(events["kicks"], key=lambda e: e["timestamp"])
+    spells = {}
+
+    def spell(aid):
+        return spells.setdefault(aid, dict(name=names.get(aid, ""), begun=0, completed=0, interrupted=0, kicks=0, kicks_on_interrupted=0,
+                                           kicks_not_landed=0))
+    matched = {}   # id(kick event) -> its interrupt event
+    for k in kills:
+        best = min((c for c in kicks if c.get("sourceID") == k.get("sourceID") and c.get("abilityGameID") == k.get("abilityGameID")
+                    and id(c) not in matched and abs(c["timestamp"] - k["timestamp"]) <= KICK_MATCH_MS),
+                   key=lambda c: abs(c["timestamp"] - k["timestamp"]), default=None)
+        if best is not None:
+            matched[id(best)] = k
+    bars, used = [], set()
+    for b in [c for c in casts if c.get("type") == "begincast"]:
+        unit, aid = unit_key(b, "source"), b.get("abilityGameID")
+        end, how = b["timestamp"] + OPEN_BAR_MS, "open"
+        for e in casts:
+            if e["timestamp"] > b["timestamp"] and unit_key(e, "source") == unit and e.get("abilityGameID") == aid \
+                    and e.get("type") in ("cast", "begincast"):
+                if e["type"] == "cast":
+                    end, how = e["timestamp"], "completed"
+                else:
+                    end = e["timestamp"]
+                break
+        for k in kills:
+            if b["timestamp"] <= k["timestamp"] < end + 1 and unit_key(k, "target") == unit and k.get("extraAbilityGameID") == aid \
+                    and id(k) not in used:
+                end, how = k["timestamp"], "interrupted"
+                used.add(id(k))
+                break
+        bars.append((b, unit, aid, end, how))
+    for b, unit, aid, end, how in bars:
+        sp = spell(aid)
+        sp["begun"] += 1
+        sp["completed"] += how == "completed"
+        sp["interrupted"] += how == "interrupted"
+        for c in kicks:
+            if unit_key(c, "target") == unit and b["timestamp"] <= c["timestamp"] <= end + KICK_TAIL_MS:
+                sp["kicks"] += 1
+                sp["kicks_on_interrupted"] += how == "interrupted"
+                sp["kicks_not_landed"] += id(c) not in matched
+    for k in kills:   # an interrupted spell with no cast bar (a channel) still counts as interrupted
+        if id(k) not in used and k.get("extraAbilityGameID") is not None:
+            spell(k["extraAbilityGameID"])["interrupted"] += 1
+    by_spec = {}
+    for k in kills:
+        label = spec_of.get(k.get("sourceID"), "other")
+        by_spec[label] = by_spec.get(label, 0) + 1
+    for sp in spells.values():
+        sp["interrupted_fraction"] = sp["interrupted"] / sp["begun"] if sp["begun"] else None
+        sp["kicks_per_interrupted"] = sp["kicks_on_interrupted"] / sp["interrupted"] if sp["interrupted"] else None
+        sp["kicks_not_landed_fraction"] = sp["kicks_not_landed"] / sp["kicks"] if sp["kicks"] else None
+    kept = {str(a): sp for a, sp in sorted(spells.items(), key=lambda kv: (-kv[1]["interrupted"], -kv[1]["begun"], kv[0]))
+            if sp["begun"] or sp["interrupted"]}
+    total = len(kicks)
+    return dict(
+        spells=kept, interrupt_events=len(kills), by_spec=dict(sorted(by_spec.items(), key=lambda kv: -kv[1])),
+        kick_casts=total, kick_casts_landed=len(matched),
+        kick_casts_not_landed_fraction=(total - len(matched)) / total if total else None,
+        not_landed_note=None if total else "no kick cast of a known kick spell in the log: the fraction cannot be read")
+
+
+def interrupt_text(sec):
+    out = ["", "interrupts" + (f" over {sec['runs']} runs" if sec.get("runs") else "") +
+           " (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)"]
+    for aid, sp in sec["spells"].items():
+        out.append(f"  {aid:>8} {sp['name'][:34]:<34} begun {sp['begun']:>3}  completed {sp['completed']:>3}  interrupted {sp['interrupted']:>3}"
+                   f"  fraction {fmt(sp['interrupted_fraction'], 2):>5}  kicks {sp['kicks']:>3}  per interrupted {fmt(sp['kicks_per_interrupted'], 2):>5}"
+                   f"  not landed {fmt(sp['kicks_not_landed_fraction'], 2):>5}")
+    out.append("  interrupts per kicker spec: " + (", ".join(f"{k} {v}" for k, v in sec["by_spec"].items()) or "none"))
+    out.append(f"  kick casts {sec['kick_casts']}, landed {sec['kick_casts_landed']}, not landed fraction "
+               f"{fmt(sec['kick_casts_not_landed_fraction'], 2) if sec['kick_casts_not_landed_fraction'] is not None else sec['not_landed_note']}")
+    return out
 
 
 # ---------------------------------------------------------------- the document
@@ -358,8 +568,17 @@ def player_text(dur, players):
     return out
 
 
-def build(enc, difficulty, size, name, code, fid, d, cooldowns):
-    """(text, json document) of one reference kill."""
+SCHEMA = 2   # 2: the interrupt section, `keystone` and `window_ms` of a dungeon boss
+
+
+def spec_ids(details):
+    """{actor id: Class-Spec} of the players of a playerDetails document."""
+    return {p["id"]: p.get("icon") or p.get("type") for role in ("tanks", "healers", "dps") for p in details.get(role, [])}
+
+
+def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, window=None, pooled=None, pool=None):
+    """(text, json document) of one reference kill; a dungeon boss carries its keystone level and the window of the run's
+    fight (start and end ms in report time)."""
     wdiff, game, _ = DIFFICULTIES[difficulty]
     out = []
     f = d["fights"][0]
@@ -368,8 +587,8 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns):
     tot = sum(e["total"] for e in ents)
     phases = [dict(id=p["id"], t_s=(p["startTime"] - f["startTime"]) / 1000) for p in f.get("phaseTransitions") or []]
     deaths = len(d["deaths"]["data"]["entries"])
-    out.append(f"reference {code}#{fid}: encounter {enc}{' ' + name if name else ''}, {difficulty}, {size} players, kill {dur:.1f} s, no wipe "
-               f"before it; phases at {[round(p['t_s'], 1) for p in phases]}; raid damage taken {tot / dur / 1e3:.0f} k/s; "
+    where = f"keystone {keystone}, window {window[0]}-{window[1]} ms of the run" if window else "no wipe before it"
+    out.append(f"reference {code}#{fid}: encounter {enc}{' ' + name if name else ''}, {difficulty}, {size} players, kill {dur:.1f} s, {where}; phases at {[round(p['t_s'], 1) for p in phases]}; raid damage taken {tot / dur / 1e3:.0f} k/s; "
                f"deaths {deaths}")
     dd = d["dd"]["data"]["entries"]
     out.append(f"  raid damage done {sum(e['total'] for e in dd) / dur / 1e6:.2f} M/s by target:")
@@ -391,8 +610,12 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns):
     out.append("\ndamage taken per second by ability (the kill)")
     for e in sorted(ents, key=lambda e: -e["total"]):
         out.append(f"  {e['guid']:>8} {e['name']:<32} {e['total'] / dur / 1e3:8.1f} k/s")
+    ev = d.get("interrupt_events")
+    sec = pooled or (interrupt_section(ev, f["startTime"], spec_ids(d["details"]), d["ability_names"]) if ev else None)
+    if sec:
+        out += interrupt_text(sec)
     doc = dict(
-        encounter_id=enc, encounter_name=name, difficulty=difficulty, wcl_difficulty=wdiff, game_difficulty=game, size=size,
+        schema=SCHEMA, encounter_id=enc, encounter_name=name, difficulty=difficulty, wcl_difficulty=wdiff, game_difficulty=game, size=size,
         report=code, fight=fid, duration_s=dur, phases=phases, deaths=deaths,
         damage_taken=dict(amount=tot, per_s=tot / dur, by_spell={str(e["guid"]): dict(
             name=e["name"], amount=e["total"], absorbed=e["total"] - e.get("totalReduced", e["total"]), per_s=e["total"] / dur,
@@ -411,6 +634,10 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns):
         players=players,
         casts={str(aid): dict(name=names.get(aid), n=len(ts), t_s=ts) for aid, ts in sorted(casts.items())},
         ability_names={str(k): v for k, v in sorted(names.items())})
+    if sec:
+        doc["interrupts"] = sec
+    if window:
+        doc.update(keystone=keystone, window_ms=list(window), interrupt_runs=[dict(report=c, fight=f, window_ms=list(x)) for c, f, x in pool or []])
     return "\n".join(out) + "\n", doc
 
 
@@ -427,6 +654,8 @@ def write(stem, text, doc):
         doc = {**doc, **{k: stored[k] for k in HAND_FIELDS if k in stored}}
         if (stored.get("report"), stored.get("fight")) == (doc.get("report"), doc.get("fight")):
             doc.update({k: stored[k] for k in STORED_FIELDS if k in stored})
+            if "interrupts" not in doc and "interrupts" in stored:   # an offline rebuild lacking those responses
+                doc["interrupts"] = stored["interrupts"]
     stem.with_suffix(".txt").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
@@ -518,8 +747,8 @@ def q_actors_all(code):
             % code)
 
 
-def q_ability_events(code, fid, abilities, start):
-    after = "" if start is None else ", startTime: %s" % start
+def q_ability_events(code, fid, abilities, start, win=None):
+    after = span(win, start)
     return ('{ reportData { report(code: "%s") { events(dataType: All, fightIDs: [%d]%s, filterExpression: "ability.id in (%s)", '
             'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, after, ",".join(str(a) for a in abilities)))
 
@@ -543,6 +772,8 @@ def ranked_kills(w, enc, difficulty, n, spec=None):
     """[(report code, fight id, ranked player name)] of the first n distinct ranked kills of the group size: the first page
     of characterRankings in its default order (damage), or of one spec (healing for a healer spec)."""
     wdiff, _, size = DIFFICULTIES[difficulty]
+    if not wcllib.DIFFICULTIES[difficulty]["raid"]:
+        raise Fail("a dungeon boss is a stretch of a ranked Mythic+ run: only fetch and events read it (events --kills N)")
     if spec:
         metric = "hps" if wcllib.spec_role(spec) == "healer" else "dps"
         query = q_spec_rankings(enc, wdiff, spec, metric)
@@ -887,26 +1118,47 @@ def cli():
 @click.option("--no-stage", is_flag=True, help="skip the .stage file")
 @click.option("--offline", is_flag=True, help="read only the cache")
 @click.option("--replace", is_flag=True, help="replace the stored reference of this encounter and difficulty (refused without it)")
+@click.option("--keystone", type=click.IntRange(min=2), help="Mythic+ key level of a dungeon boss (default: the lowest with ranked runs)")
+@click.option("--boss", help="a dungeon boss's name (default: DungeonEncounter ENCOUNTER from the client's DB2)")
+@click.option("--dungeon", help="a dungeon boss's dungeon name (default: the boss's Map from the client's DB2)")
+@click.option("--runs", type=click.IntRange(min=1), default=5, show_default=True,
+              help="a dungeon boss: the interrupt section pools this many ranked runs at the key level")
 @common_options
-def fetch(encounter, difficulty, size, slug, no_stage, offline, replace, cache, reserve, wait):
+def fetch(encounter, difficulty, size, slug, no_stage, offline, replace, keystone, boss, dungeon, runs, cache, reserve, wait):
     """Pick the reference kill of ENCOUNTER and write its .json, .txt and .stage.
 
     A stored reference of the same encounter and difficulty is never replaced silently: fetch refuses unless --replace
-    is given (`rebuild --online` re-downloads the stored report and fight instead)."""
+    is given (`rebuild --online` re-downloads the stored report and fight instead).
+
+    A dungeon ENCOUNTER is a DungeonEncounter id (a boss): Warcraft Logs ranks only Mythic+ runs of the whole dungeon, so
+    the difficulty is dungeon-mythic-plus, the run is a ranked one at the lowest key level that has runs (--keystone picks
+    another) and the reference is the stretch of its fight from the boss's first combat event to its death. The key level
+    and the window are in the .json and .txt; the .stage is not written for a window. The interrupt section of a dungeon boss
+    pools --runs ranked runs (one run holds a few casts of a spell)."""
     wdiff, _, default_size = DIFFICULTIES[difficulty]
     size = size or default_size
     stored = existing(encounter, difficulty)
     if stored and not replace:
         raise Fail(f"{stored[0].name} is stored for encounter {encounter} at {difficulty}; --replace picks a new "
                    "kill and overwrites it, `wcl-ref rebuild --online` re-downloads the stored one")
+    if difficulty.startswith("dungeon-") and wdiff != 10:
+        raise Fail("Warcraft Logs ranks only Mythic+ dungeon runs: use --difficulty dungeon-mythic-plus")
     w = make_client(cache, reserve, wait, offline)
     cooldowns = make_cooldowns()
     try:
-        code, fid = pick(w, encounter, wdiff, size)
-        name = w.query(q_name(encounter))["worldData"]["encounter"]["name"]
+        level = window = pooled = pool = None
+        if DIFFICULTIES[difficulty][0] == 10:
+            found = dungeon_kills(w, encounter, runs, keystone, boss, dungeon)
+            code, fid, level, window, name = found[0]
+            pool = [(c, f, x) for c, f, _, x, _ in found]
+            pooled = pooled_interrupts(w, pool)
+            no_stage = True
+        else:
+            code, fid = pick(w, encounter, wdiff, size)
+            name = w.query(q_name(encounter))["worldData"]["encounter"]["name"]
         old = existing(encounter, difficulty)
         stem = old[0].with_suffix("") if old else REF_DIR / f"{encounter}-{token(difficulty)}-{slug or slugify(name)}"
-        text, doc = build(encounter, difficulty, size, name, code, fid, fetch_fight(w, code, fid), cooldowns)
+        text, doc = build(encounter, difficulty, size, name, code, fid, fetch_fight(w, code, fid, window), cooldowns, level, window, pooled, pool)
         cooldowns.save()
         write(stem, text, doc)
         print(f"{stem.relative_to(ROOT)}.json, .txt  ({code}#{fid}; {w.live} live queries, {w.cached} cached)")
@@ -937,11 +1189,15 @@ def rebuild(stage, online, cache, reserve, wait):
         enc, difficulty = parse_stem(f.stem)
         old = json.loads(f.read_text())
         try:
-            d = fetch_fight(w, old["report"], old["fight"])
+            window = tuple(old["window_ms"]) if old.get("window_ms") else None
+            d = fetch_fight(w, old["report"], old["fight"], window)
             name = old.get("encounter_name")
-            text, doc = build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns)
+            pool = [(r["report"], r["fight"], tuple(r["window_ms"])) for r in old.get("interrupt_runs") or []]
+            pooled = pooled_interrupts(w, pool) if pool else None
+            text, doc = build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns, old.get("keystone"), window,
+                              pooled, pool)
             write(f.with_suffix(""), text, doc)
-            if stage:
+            if stage and not window:
                 stage_file(old["report"], old["fight"], f.with_suffix(".stage"), not online, w.cache, reserve, wait, doc)
             print(f"{f.stem}.json, .txt" + (", .stage" if stage else ""))
         except Fail as e:
@@ -1053,8 +1309,11 @@ def buffs(encounter, difficulty, players, offline, as_json, cache, reserve, wait
 @click.option("--limit", type=int, default=60, show_default=True, help="timeline rows per kill (0 = all)")
 @click.option("--offline", is_flag=True, help="read only the cache")
 @click.option("--json", "as_json", is_flag=True, help="the timelines and summaries as one JSON document")
+@click.option("--keystone", type=click.IntRange(min=2), help="with --kills on a dungeon boss: the key level (default: the lowest with runs)")
+@click.option("--boss", help="with --kills on a dungeon boss: its name (default: from the client's DB2)")
+@click.option("--dungeon", help="with --kills on a dungeon boss: its dungeon's name (default: from the client's DB2)")
 @common_options
-def events(encounter, difficulty, abilities, kills, types, limit, offline, as_json, cache, reserve, wait):
+def events(encounter, difficulty, abilities, kills, types, limit, offline, as_json, keystone, boss, dungeon, cache, reserve, wait):
     """The events of abilities in the stored reference kill of ENCOUNTER, or in the first N ranked kills.
 
     \b
@@ -1066,20 +1325,29 @@ def events(encounter, difficulty, abilities, kills, types, limit, offline, as_js
     ids = ability_ids(abilities)
     want = {t.strip().lower() for t in types.split(",")} if types else None
     w = make_client(cache, reserve, wait, offline)
+    ref = None
     if kills:
         if difficulty is None:
-            _, difficulty, _ = stored_reference(encounter, None)
-        found = [(c, f, False) for c, f, _ in ranked_kills(w, encounter, difficulty, kills)]
+            _, difficulty, ref = stored_reference(encounter, None)
+        if not wcllib.DIFFICULTIES[difficulty]["raid"]:
+            if difficulty != "dungeon-mythic-plus":
+                raise Fail("Warcraft Logs ranks only Mythic+ dungeon runs: use --difficulty dungeon-mythic-plus")
+            found = [(c, f, False, win) for c, f, _, win, _ in dungeon_kills(w, encounter, kills, keystone, boss, dungeon)]
+        else:
+            found = [(c, f, False, None) for c, f, _ in ranked_kills(w, encounter, difficulty, kills)]
         name = None
     else:
         _, difficulty, ref = stored_reference(encounter, difficulty)
-        found, name = [(ref["report"], ref["fight"], True)], ref.get("encounter_name")
+        found, name = [(ref["report"], ref["fight"], True, tuple(ref["window_ms"]) if ref.get("window_ms") else None)], \
+            ref.get("encounter_name")
     doc = dict(encounter=encounter, encounter_name=name, difficulty=difficulty, abilities=ids, types=sorted(want) if want else None,
                kills=[], ability_names={})
-    for code, fid, is_ref in found:
+    for code, fid, is_ref, win in found:
         fight = fight_of(w, code, fid)
+        if win:
+            fight = dict(fight, startTime=win[0], endTime=win[1])
         units, ability_names = unit_names(w, code, fid)
-        raw = paged_events(w, lambda start: q_ability_events(code, fid, ids, start))
+        raw = paged_events(w, lambda start: q_ability_events(code, fid, ids, start, win))
         raw = [e for e in raw if e.get("abilityGameID") in ids and (want is None or e["type"] in want)]
         t0 = fight["startTime"]
         rows = [event_row(e, t0, units, ability_names) for e in sorted(raw, key=lambda e: e["timestamp"])]

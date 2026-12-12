@@ -82,3 +82,9 @@ damage taken per second by ability (the kill)
     413924 Stretch Time                          0.3 k/s
      32409 Shadow Word: Death                    0.2 k/s
     453286 Set Fire to the Pain                  0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1280935 Dripping Fangs                     begun   8  completed   8  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1284663 Imbibe                             begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 2, landed 0, not landed fraction 1.00
