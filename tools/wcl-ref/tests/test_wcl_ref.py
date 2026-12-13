@@ -994,6 +994,9 @@ def test_off_role_pick_rules(ref):
     assert list(w.off_role_players(tie, (1, 0, 1))[0]) == ["y"]
     healers = [seat_player("h1", "Priest-Holy", 40, healed=9), seat_player("h2", "Priest-Discipline", 40, healed=3),
                seat_player("h3", "Shaman-Restoration", 90)]
+    # the least healing done first (h3 has none logged), the fewest casts on a tie
+    assert list(w.off_role_players(healers, (0, 2, 1))[0]) == ["h3"]
+    healers[2] = seat_player("h3", "Shaman-Restoration", 90, healed=3)
     assert list(w.off_role_players(healers, (0, 2, 1))[0]) == ["h2"]
     # too many damage specs, a healer short: a damage spec of a class that can heal, the fewest casts
     damage = [seat_player("m", "Mage-Arcane", 5), seat_player("r", "Paladin-Retribution", 80), seat_player("f", "Druid-Feral", 60),

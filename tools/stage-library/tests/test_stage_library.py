@@ -436,6 +436,22 @@ class CheckFinder(unittest.TestCase):
         self.assertIn("takes 2 tank player(s), the block has 3", out[0])
         self.assertEqual(self.findings(self.TANKS % {"role": "  finder_role dps\n"} + group), [])
 
+    def test_finder_role_counts_in_the_raid_role_check(self):
+        # a raid of 7 needs 1 tank and 2 healers
+        rows = [("Taaa", "Warrior Protection"), ("Hhhh", "Druid Restoration")] + [("Waa%s" % c, "Warrior Arms") for c in "bcde"] + [
+            ("Fera", "Druid Feral")]
+        bots = "".join("bot %s Human Male %s 90\n%s" % (n, c, "%(role)s" if n == "Fera" else "") for n, c in rows)
+        group = "raid %s\n  finder 3316\n" % ",".join(n for n, _ in rows)
+        self.assertEqual(len(self.findings_of(bots % {"role": ""} + group, ": role: ")), 1)
+        self.assertEqual(self.findings_of(bots % {"role": "  finder_role healer\n"} + group, ": role: "), [])
+
+    def findings_of(self, text, marker):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.stage"
+            f.write_text(text)
+            p = subprocess.run([str(TOOL), "check", str(f)], capture_output=True, text=True)
+        return [l for l in p.stdout.splitlines() if marker in l and "needs" in l]
+
     def test_finder_role_is_validated(self):
         group = "raid Taaa,Tbbb,Tccc\n  finder 3316\n"
         out = self.findings(self.TANKS % {"role": "  finder_role boss\n"} + group)

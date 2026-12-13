@@ -2080,7 +2080,8 @@ def check_groups(units, groups, res, data, findings):
         for n in names:
             u = by_name.get(n)
             specid = res.spec_for(u.props.klass, u.props.spec) if u and u.props.klass and u.props.spec else None
-            roles.append(data.specs.spec[specid]["role"] if specid else None)
+            queued = FINDER_ROLES.get(u.props.finder_role[0]) if u and u.props.finder_role else None
+            roles.append(queued if queued is not None else data.specs.spec[specid]["role"] if specid else None)
         if None in roles:
             continue
         tanks, healers, size = roles.count(0), roles.count(1), len(roles)

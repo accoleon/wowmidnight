@@ -93,7 +93,7 @@ def _amount(player, key):
 # the order a surplus player of the role is picked in: the one least like a player of the role comes first
 OFF_ROLE_RANK = {
     "tank": lambda p: (bool(_taunts(p)), _casts(p), _amount(p, "damage_taken"), p["name"]),
-    "healer": lambda p: (_casts(p), _amount(p, "healing_done"), p["name"]),
+    "healer": lambda p: (_amount(p, "healing_done"), _casts(p), p["name"]),
     "dps": lambda p: (_casts(p), p["name"]),
 }
 
@@ -114,7 +114,7 @@ def off_role_players(players, seats):
     """The players of a stored reference that queued off their spec's role, because the spec roles exceed the finder
     dungeon's seats `(tank, healer, damage)`: ({player name: (role, evidence)}, note or None). The picked player of a
     role with too many is the one that least looks like the role (tank: no taunt cast, then the fewest casts, then the least
-    damage taken; healer: the fewest casts, then the least healing done; damage: the fewest casts, among the classes that can
+    damage taken; healer: the least healing done, then the fewest casts; damage: the fewest casts, among the classes that can
     fill the seat), and the role it gets is a seat the other roles leave over. Nothing is picked (and the note says why) when
     no assignment makes the counts fit."""
     cap = dict(zip(ROLES, seats))
