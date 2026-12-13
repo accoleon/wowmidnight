@@ -63,6 +63,14 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   or a member list the dungeon cannot take, refuses the file. A `Group.finder.instant` row records the result,
   the dungeon, the members and `ms`. Without `finder`, a staged raid with `goal raiding` queues through its
   leader after the stage ends (`BotLfgMgr::QueuePremadeRaids`).
+- **finder_role** `tank|healer|dps`: the role the bot queues as in the dungeon finder, apart from its
+  specialization (a Blood Death Knight in a damage seat). Allowed on a bot, in `defaults` and in templates; a role
+  none of the class's specializations fills is refused. The finder's role check, a `finder` entry and the raid
+  queue seat the bot in that role, and the run treats it as that role (tank choice, taunts, heal targets); the bot
+  keeps its spec, talents, gear and rotation. The role holds until the bot is staged again; restaging without the
+  line clears it. `stage-library from-report` and `wcl-ref` write it on the players a reference's spec roles put
+  past the dungeon's seats (an extra tank: no taunt, then fewest casts; an extra healer: least healing done), with
+  the evidence in a `#` comment, and `telemetry encounter --ref` reports those players apart as off-role.
 
 ## Properties
 
