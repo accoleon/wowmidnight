@@ -42,6 +42,9 @@ party TankA,Aria,Bren,Cael
      line that did not apply;
    - a stored Warcraft Logs reference's `.stage`: `--ref <encounter>[:<code>#<fight>]` in place of the file, on
      either command; several `--ref` stage one raid each.
+   - a raid or party that has to be inside its raid finder wing or LFG dungeon: `finder [<dungeonId>]` under its
+     `raid`/`party` block enters it at once as the finder's own group, with no queue; several such blocks in one
+     file enter together.
 
    A file with an error is refused whole, with every error and its line, before any bot is touched.
 4. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run
@@ -84,6 +87,10 @@ party TankA,Aria,Bren,Cael
   of the file and of every file it includes, like console lines.
 - **Exact items come from a SimulationCraft profile, a library template or a save**; a party that only
   needs to be geared for its content uses `gear provision <role> <context>`.
+- **A staged group enters its dungeon finder dungeon with `finder`**, never by waiting on the raid finder queue,
+  staggering raids, or teleporting into the instance: the finder's own group is what the run driver, raid finder
+  difficulty and loot read. A block without `finder` queues through its leader only when the test is the queue
+  itself.
 - **Talents are the Blizzard loadout export string**: from a template, a save, `bot_talent_build`, or the
   in-game export.
 - **Quest state, spells and skills restore a starting state**: never a stand-in for the quest or spell the
