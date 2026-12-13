@@ -808,5 +808,13 @@ class DifficultyWords(unittest.TestCase):
         self.assertEqual(sl.DIFFICULTIES[1], ("Raid Finder", "lfr"))
 
 
+class RandPropPointsColumnTest(unittest.TestCase):
+    def test_weapon_class_inventory_types_use_column_3(self):
+        # SimulationCraft random_suffix_type: one-hand, main hand, off-hand weapon, holdable and shield are column 3
+        for inv in (13, 14, 21, 22, 23):
+            self.assertEqual(sl.RPP_COLUMN[inv], 3, inv)
+        self.assertEqual(sl.RPP_COLUMN[16], 2)  # cloak stays on the jewelry column
+
+
 if __name__ == "__main__":
     unittest.main()
