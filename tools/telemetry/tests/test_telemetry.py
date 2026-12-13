@@ -1435,6 +1435,70 @@ def test_script_channel_ticks_are_no_casts(tel, ref_db, ref_env, tmp_path):
     assert next(r for r in out["damage"] if r["player"] == "Botty")["cpm"] == pytest.approx(before + 4 / (100 / 60))
 
 
+def test_script_child_casts_are_no_casts(tel):
+    """A child spell's cast rows are no casts when the same caster has the parent's cast row (Consecration 81297 under 26573);
+    a child without a parent (Atonement 81751) is never a cast; a plain spell and a child of another caster stay."""
+    rows = [dict(guid=1, source_entry=0, spell=sp, kind="cast") for sp in (26573, 81297, 204066, 204069, 414613, 81751, 100)] + \
+           [dict(guid=2, source_entry=0, spell=sp, kind="cast") for sp in (81297, 81751)]
+    assert tel.tick_cast_rows(rows) == {(1, 0, 81297), (1, 0, 204069), (1, 0, 414613), (1, 0, 81751), (2, 0, 81751)}
+    assert all(not v or v in (473728, 26573, 383344, 343527, 73920, 145205, 202770, 187874, 466772, 198013, 257044, 190356,
+                              204066, 1241937) for v in tel.SCRIPT_CAST_CHILDREN.values())
+
+
+def test_players_child_casts_not_counted_per_name(ref_db, ref_env, tmp_path):
+    """Botty cast Stormstrike (100) 20 times and its script child 1213649 (named Stormstrike here) 50 times: the --players
+    ability holds 20 casts, not 70."""
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    names = tmp_path / "cache" / "telemetry" / "spell-names.json"
+    names.write_text(json.dumps({**json.loads(names.read_text()), "473728": "Void Ray", "1213649": "Stormstrike"}))
+    cds = tmp_path / "cache" / "telemetry" / "spell-cooldowns.json"
+    cds.write_text(json.dumps({**json.loads(cds.read_text()), "473728": 0, "1213649": 0, "100": 0}))
+    db = pair_db(ref_db, tmp_path)
+    con = sqlite3.connect(db)
+    con.executemany("INSERT INTO encounter_spell VALUES (1, 1, 0, ?, 'cast', 0, 0, 0, 0, ?, 0, 0)", [(473728, 1), (1213649, 50)])
+    con.commit()
+    con.close()
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
+    ss = next(a for a in pp["pairs"]["pairs"][0]["abilities"] if a["ability"] == "Stormstrike" and a["kind"] == "damage")
+    assert ss["casts"] == 20
+
+
+def test_overload_damage_folds_into_the_main_ability(ref_db, ref_env, tmp_path):
+    """Lava Burst Overload (285466) damage joins Lava Burst (285452) in --players: 1000000 + 500000 over 20 casts."""
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    names = tmp_path / "cache" / "telemetry" / "spell-names.json"
+    names.write_text(json.dumps({**json.loads(names.read_text()), "285452": "Lava Burst", "285466": "Lava Burst Overload"}))
+    cds = tmp_path / "cache" / "telemetry" / "spell-cooldowns.json"
+    cds.write_text(json.dumps({**json.loads(cds.read_text()), "285452": 0}))
+    doc = json.loads(ref.read_text())
+    doc["players"][0]["abilities"]["damage"]["285452"] = dict(name="Lava Burst", amount=1_500_000, casts=20, per_cast=75000.0)
+    ref.write_text(json.dumps(doc))
+    db = pair_db(ref_db, tmp_path)
+    con = sqlite3.connect(db)
+    con.executemany("INSERT INTO encounter_spell VALUES (1, 1, 0, ?, ?, ?, 0, 0, 0, ?, 0, 0)", [
+        (285452, "cast", 0, 20), (285452, "damage", 1_000_000, 20), (285466, "damage", 500_000, 10)])
+    con.commit()
+    con.close()
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
+    ab = {a["ability"]: a for a in pp["pairs"]["pairs"][0]["abilities"]}
+    assert "Lava Burst Overload" not in ab
+    assert (ab["Lava Burst"]["amount"], ab["Lava Burst"]["casts"], ab["Lava Burst"]["per_cast"]) == (1_500_000, 20, 75000)
+
+
+def test_pet_casts_are_not_the_owners_cast_per_minute(ref_db, ref_env):
+    """Botty's own casts (Bloodlust 2, Lightning Bolt 9) over 100 s; a pet's 30 casts (source_entry 9002) add nothing."""
+    env, _ = ref_env
+    before = next(r for r in ereport(ref_db, env)["damage"] if r["player"] == "Botty")["cpm"]
+    assert before == pytest.approx(11 / (100 / 60))
+    path = Path(ref_db).with_name("pet.sqlite")
+    path.write_bytes(Path(ref_db).read_bytes())
+    con = sqlite3.connect(path)
+    con.execute("INSERT INTO encounter_spell VALUES (1, 1, 9002, 100, 'cast', 0, 0, 0, 0, 30, 0, 0)")
+    con.commit()
+    con.close()
+    assert next(r for r in ereport(str(path), env)["damage"] if r["player"] == "Botty")["cpm"] == pytest.approx(before)
+
+
 def test_cooldown_per_minute_and_flag(tel):
     assert tel.per_minute(81, 6, 407.1) == pytest.approx(81 / 6 / (407.1 / 60))
     assert tel.per_minute(1, 0, 100) is None and tel.per_minute(1, 1, 0) is None
