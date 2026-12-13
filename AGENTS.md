@@ -75,5 +75,6 @@ Run `tools/status/status` before acting on live state; never act on an earlier t
 - **Restart live to apply a landed fix** that needs one (pre-restart check + the ready+45s watch), not a
   non-persistent GM workaround.
 - **Choices that need the user's call go in a decision digest**: a batched AskUserQuestion (4 per round,
-  tradeoffs, recommended marked), never prose buried in a report; routine steps of an approved task are not
-  asked again.
+  tradeoffs, recommended marked), never a question in prose - a report, an answer or a background job's
+  `needs input:` line asks nothing the AskUserQuestion call does not also ask; routine steps of an approved
+  task are not asked again.
