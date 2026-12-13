@@ -34,13 +34,17 @@ hero tree's list fills only a line the matching list has no entry for.
 ## Loading guide pages
 
 `tools/research/research "<question>"` (Bash `run_in_background`, then its findings file) answers a question across
-the guides and SimulationCraft. For a guide's exact list, load the page itself: a plain fetch first, then
-`tools/lib/pageload.py`'s `Loader` (headless Firefox; reads Wowhead's script-held guide markup and passes Icy
-Veins' challenge). When neither reads the page, ask the user to save it from their browser (File > Save Page As,
+the guides and SimulationCraft. For a guide's exact list, run `tools/spec-recon/spec-recon guide <file-or-url>
+--tree <hero tree> [--build B] [--tab single|aoe|opener-single|opener-aoe]`: a URL loads by a plain fetch, then
+headless Firefox (`tools/lib/pageload.py`, which reads Wowhead's script-held guide markup and passes Icy Veins'
+challenge); with no `--tree` it lists the trees and builds the page offers. When neither reads the page, ask the user to save it from their browser (File > Save Page As,
 HTML) into `docs/reference/` and read the saved file. A copy-paste from the page is incomplete: a line with a
 collapsed note drops out.
 
 ## Reading a saved guide page
+
+`spec-recon guide <saved file>` applies the rules below and prints the numbered lines with their notes; the formats
+are for a page it does not parse.
 
 - **Icy Veins**: one HTML holds every hero tree and build. Each `<li>` of the priority carries
   `rotation_line_preset-N_on|off` and `rotation_line_talent-N_on|off` classes; the build presets are the
