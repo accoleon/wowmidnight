@@ -29,6 +29,13 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 wtf="$1"; shift
 [ -d "$wtf" ] || die "no WTF dir $wtf"
 
+set_cvars() { # set_cvars <cvars file> <config-cache.wtf>: replace each listed CVar's line
+    local cvar
+    touch "$2"
+    while read -r _ cvar _; do sed -i "/^SET $cvar /d" "$2"; done < "$1"
+    cat "$1" >> "$2"
+}
+
 seed_character() { # seed_character <character dir>
     local dir="$1" ll="$1/layout-local.txt" cc="$1/config-cache.wtf"
     mkdir -p "$dir/SavedVariables"
@@ -42,15 +49,13 @@ seed_character() { # seed_character <character dir>
     fi
     cat "$seed/character/layout-local.frames" >> "$ll.tmp"
     mv "$ll.tmp" "$ll"
-    touch "$cc"
-    local cvar
-    while read -r _ cvar _; do sed -i "/^SET $cvar /d" "$cc"; done < "$seed/character/cvars.wtf"
-    cat "$seed/character/cvars.wtf" >> "$cc"
+    set_cvars "$seed/character/cvars.wtf" "$cc"
 }
 
 seed_account() { # seed_account <account dir>
     mkdir -p "$1"
     cp "$seed/account/edit-mode-cache-account.txt" "$1/edit-mode-cache-account.txt"
+    set_cvars "$seed/account/cvars.wtf" "$1/config-cache.wtf"
 }
 
 if [ "$1" = --files-only ]; then
@@ -77,6 +82,9 @@ seed_character "$wtf/Account/$username/$realm/$name"
 {
     printf "REPLACE INTO characters.account_data (accountId, type, time, data) VALUES (%s, 13, %s, UNHEX('%s'));" "$id" "$now" "$(hex "$seed/account/edit-mode-cache-account.txt")"
     printf "REPLACE INTO characters.character_account_data (guid, type, time, data) VALUES (%s, 14, %s, UNHEX('%s'));" "$guid" "$now" "$(hex "$seed/character/edit-mode-cache-character.txt")"
+    while read -r _ cvar value; do
+        printf "UPDATE characters.account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET %s \"[^\"]*\"\\\\n', ''), 'SET %s %s\\\\n') WHERE accountId = %s AND type = 1;" "$now" "$cvar" "$cvar" "$value" "$id"
+    done < "$seed/account/cvars.wtf"
     while read -r _ cvar value; do
         printf "UPDATE characters.character_account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET %s \"[^\"]*\"\\\\n', ''), 'SET %s %s\\\\n') WHERE guid = %s AND type = 1;" "$now" "$cvar" "$cvar" "$value" "$guid"
     done < "$seed/character/cvars.wtf"

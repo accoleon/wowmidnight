@@ -54,6 +54,7 @@ import math
 import os
 import random
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -1816,7 +1817,8 @@ def per_player_ref(db, rep, ref, names, cds):
             spec_rows.append(compare([p for p in off_o if p["spec"] == sp], [p for p in off_t if p["spec"] == sp], median,
                                      spec=sp, role=f"{OFF_ROLE} ({'/'.join(queued)})"))
 
-    got = {sp: dict(ours={}, ref={}, ref_names={}) for sp in all_specs}
+    # a spec with only off-role players has no row above, but its casts are still read
+    got = {sp: dict(ours={}, ref={}, ref_names={}) for sp in all_specs + sorted({p["spec"] for p in off_o + off_t} - set(all_specs))}
     cast_spec = {r["guid"]: spec_name(r["spec"], r["class"]) for r in
                  db.q("SELECT guid, spec, class FROM encounter_player WHERE encounter = ?", (eid,))}
     cast_by = {}
@@ -1826,7 +1828,7 @@ def per_player_ref(db, rep, ref, names, cds):
             c = cast_by.setdefault(r["guid"], {})
             c[r["spell"]] = c.get(r["spell"], 0) + r["hits"]
     for guid, counts in cast_by.items():
-        c = got[cast_spec[guid]]["ours"]
+        c = got.setdefault(cast_spec[guid], dict(ours={}, ref={}, ref_names={}))["ours"]
         for sid, n in real_casts(cds, counts, True).items():
             if cds.ms(sid) >= COOLDOWN_MS:
                 c[sid] = c.get(sid, 0) + n
@@ -1834,7 +1836,7 @@ def per_player_ref(db, rep, ref, names, cds):
     for p in ref["players"]:
         kept = real_casts(cds, {int(sid): c["n"] for sid, c in (p.get("cooldown_casts") or {}).items()}, False)
         for sid, c in (p.get("cooldown_casts") or {}).items():
-            g = got[p["spec"]]
+            g = got.setdefault(p["spec"], dict(ours={}, ref={}, ref_names={}))
             if int(sid) in kept:
                 g["ref"][int(sid)] = g["ref"].get(int(sid), 0) + c["n"]
             g["ref_names"][int(sid)] = c["name"]
@@ -2592,6 +2594,9 @@ def fetch_ref_events(ref, difficulty, abilities, offline):
     out. TELEMETRY_WCL_REF names another wcl-ref executable (a test's stand-in)."""
     exe = os.environ.get("TELEMETRY_WCL_REF") or str(WCL_REF)
     out, skipped = {}, []
+    if not os.access(exe, os.X_OK) and not shutil.which(exe):
+        raise Fail(f"the stage comparison reads the reference's damage events through wcl-ref ({exe}), which is not "
+                   "an executable file (set TELEMETRY_WCL_REF to another wcl-ref)")
     for a in sorted(abilities):
         cmd = [exe, "events", str(ref["encounter_id"]), "--difficulty", difficulty, "--ability", str(a), "--type", "damage",
                "--json"] + (["--offline"] if offline else [])

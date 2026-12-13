@@ -1702,3 +1702,28 @@ def test_ref_without_a_queued_role_column_uses_the_spec_role(tmp_path, env, tel)
     roles = {r["role"]: r for r in p["ref"]["players"]["roles"]}
     assert (roles["tank"]["n"], roles["tank"]["ref_n"]) == (1, 2)          # Tanky is a tank: the reference's alone is apart
     assert (roles["off-role"]["n"], roles["off-role"]["ref_n"]) == (0, 1)
+
+
+def test_ref_off_role_player_whose_spec_has_no_on_role_player_does_not_crash(tmp_path, env, tel):
+    if tel.finder_seats(REF_DOC) is None:
+        pytest.skip("client DB2 files (data/dbc/enUS) not found")
+    db = off_role_db(tmp_path, "queued_role")
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO encounter_spell VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", sp(1, 3, 0, 355, "cast", hits=4))
+    con.commit()
+    con.close()
+    # no Protection warrior in the reference: the spec is only ever off-role
+    players = [casting(ref_player("Priest-Holy %d" % i, "Priest-Holy", 300, 500, 4000, 2000), {2: ("Heal", 80)}) for i in range(5)]
+    players += [casting(ref_player("Mage-Arcane %d" % i, "Mage-Arcane", 300, 9000, 0, 1500), {3: ("Blast", 100)}) for i in range(12)]
+    ref = tmp_path / "3470-nowarrior.json"
+    ref.write_text(json.dumps(dict(REF_DOC, table_duration_s=200.0, players=players)))
+    p = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref)).stdout)
+    assert {r["role"] for r in p["ref"]["players"]["roles"]} >= {"off-role"}
+    assert "Warrior-Protection" not in {c["spec"] for c in p["ref"]["players"]["cooldowns"]}
+
+
+def test_stages_without_a_runnable_wcl_ref_fails_with_a_message(stage_db, stage_env, tmp_path):
+    env, ref = stage_env
+    r = erun(stage_db, {**env, "TELEMETRY_WCL_REF": str(tmp_path / "missing-wcl-ref")}, "encounter", "1", "--ref", ref,
+             "--stages", rc=2)
+    assert "not an executable file" in r.stderr and "Traceback" not in r.stderr
