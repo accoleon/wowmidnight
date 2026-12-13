@@ -291,6 +291,18 @@ def real_casts(cds, counts, own_row):
             if not (own_row and not cds.own(sid)) and not any(q != sid and q in counts for q in cds.triggered_by(sid))}
 
 
+# A channel's aura script casts its tick spell on every period and no SpellEffect links the two, so the event data logs
+# each tick as a cast of the tick spell. Warcraft Logs counts only the channel: tick spell id -> channel spell id.
+SCRIPT_CHANNEL_TICKS = {1213649: 473728, 1214595: 473728}
+
+
+def tick_cast_rows(rows):
+    """The (guid, source_entry, spell) keys of the `cast` rows that are a script channel's ticks (the same caster has a
+    cast row of the channel): their damage stays on the tick's row, but they are no casts."""
+    keys = {(r["guid"], r["source_entry"], r["spell"]) for r in rows if r["kind"] == "cast"}
+    return {k for k in keys if SCRIPT_CHANNEL_TICKS.get(k[2]) and (k[0], k[1], SCRIPT_CHANNEL_TICKS[k[2]]) in keys}
+
+
 def per_minute(n, players, seconds):
     """Casts per player per minute of the fight; None without a duration or players."""
     return n / players / (seconds / 60) if players and seconds else None
@@ -1154,6 +1166,7 @@ def build_report(db, eid, names, player=None, top=10):
     def source_label(entry):
         return "" if entry == 0 else entry_name.get(entry, f"pet {entry}")
 
+    ticks = tick_cast_rows(spells)
     tot = {}   # guid -> {kind: summed}
     for r in spells:
         t = tot.setdefault(r["guid"], dict(damage=0, heal=0, absorb=0, overheal=0, heal_eff=0, taken=0, taken_abs=0,
@@ -1170,7 +1183,7 @@ def build_report(db, eid, names, player=None, top=10):
         elif r["kind"] == "taken":
             t["taken"] += damage_value(r)
             t["taken_abs"] += r["absorbed"]
-        elif r["kind"] == "cast":
+        elif r["kind"] == "cast" and (r["guid"], r["source_entry"], r["spell"]) not in ticks:
             t["casts"] += r["hits"]
     all_damage = sum(t["damage"] for t in tot.values())
     all_heal = sum(t["heal"] for t in tot.values())
@@ -1211,7 +1224,8 @@ def build_report(db, eid, names, player=None, top=10):
                     for (sp, src), a in by_ability.items()]
     ability_rows.sort(key=lambda r: (-r["amount"], r["spell"]))
 
-    casts = {(r["guid"], r["source_entry"], r["spell"]): r["hits"] for r in spells if r["kind"] == "cast"}
+    casts = {(r["guid"], r["source_entry"], r["spell"]): r["hits"] for r in spells
+             if r["kind"] == "cast" and (r["guid"], r["source_entry"], r["spell"]) not in ticks}
     spell_rows = []
     shown = [p for p in players if player is None or p["name"].lower() == player.lower()]
     if player is not None and not shown:
@@ -2087,12 +2101,13 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
         b["uptime_ms"] = max(b["uptime_ms"], a["uptime_ms"]) if b["sources"] else a["uptime_ms"]
         b["sources"].add(a["source_name"] or "?")
     ours, raid_casts, cast_by = {}, {}, {}
+    ticks = tick_cast_rows(rows)
     spec_of = {p["guid"]: spec_name(p["spec"], p["class"]) for p in players}
     for r in rows:
         nm = names.lookup(r["spell"])
         o = ours.setdefault(r["guid"], dict(damage={}, healing={}, cooldowns={}))
         if r["kind"] == "cast":
-            if r["source_entry"]:
+            if r["source_entry"] or (r["guid"], r["source_entry"], r["spell"]) in ticks:
                 continue
             c = raid_casts.setdefault(nm, dict(n=0, specs={}))
             c["n"] += r["hits"]
