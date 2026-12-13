@@ -76,8 +76,8 @@ periodic save, `.save`/`saveall`).
   another target than the staged one is the pass.
 - **Parties and raids run in parallel by default.** Each gets its own instance copy, so several stand on the
   same staging spot and pull at once. N pulls or attempts of one build are staged as concurrent copies (`--ref`
-  repeated, or `--suffix X` per copy of a stage file), in waves of up to 100 bots in combat (four 25-player
-  raids, twenty 5-player parties); only sides that need different builds run one after the other, and a
+  repeated, or `--suffix X` per copy of a stage file), in one wave sized by the data the acceptance needs (five 25-player
+  raids in one slice run with little host load); only sides that need different builds run one after the other, and a
   sequential run names its reason in the report. Report each copy, then the pooled median and worst.
   Different classes and specs in one wave test a shared change (combat posture, targeting, line of sight) on
   all of them at once. A worldserver that lags at that size is a framework defect for Blockers.
