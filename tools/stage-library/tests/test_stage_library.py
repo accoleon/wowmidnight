@@ -302,9 +302,10 @@ class FromReport(unittest.TestCase):
         bots = [l for l in lines if l.startswith("bot ")]
         self.assertEqual(len(bots), 6)
         self.assertEqual(len([l for l in lines if l.startswith(("raid ", "party "))]), 1)
-        self.assertTrue(lines[-1].startswith("raid "))   # 6 bots
+        self.assertTrue(lines[-2].startswith("raid "))   # 6 bots
+        self.assertEqual(lines[-1], "  finder 3316")
         names = [b.split()[1] for b in bots]
-        self.assertEqual(lines[-1].split()[1].split(","), names)
+        self.assertEqual(lines[-2].split()[1].split(","), names)
         self.assertEqual(len(set(names)), 6)
         self.assertNotRegex(text, r"Player\d")
         for b in bots:
@@ -327,7 +328,128 @@ class FromReport(unittest.TestCase):
             pd["dps"] = pd["dps"][:2]
             put_cache(d, sl.q_player_details(fx["code"], fx["fight"]), details)
             text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
-        self.assertTrue(text.splitlines()[-1].startswith("party "))
+        self.assertTrue(text.splitlines()[-2].startswith("party "))
+
+
+@needs_db2
+class FinderLine(unittest.TestCase):
+    """The `finder` line of a group block: the dungeon finder dungeon of the fight's encounter and difficulty."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.finder = sl.Finder()
+
+    def test_raid_finder_wing_holds_the_encounter(self):
+        self.assertEqual(self.finder.lookup(1, 3470), (True, 3316, None))   # Nek'zali -> The Soulcoilers
+        self.assertEqual(self.finder.lookup(1, 3470)[1], 3316)
+
+    def test_unresolved_wings_are_a_bare_finder_with_the_reason(self):
+        ok, dungeon, why = self.finder.lookup(1, 3445)   # three wings end on one journal encounter
+        self.assertEqual((ok, dungeon), (True, None))
+        self.assertIn("3317/3318/3319", why)
+        self.assertIsNone(self.finder.lookup(1, 3492)[1])   # no wing of the map ends on Ula'tek
+        ok, dungeon, why = self.finder.lookup(1, 999999)
+        self.assertEqual((ok, dungeon), (True, None))
+        self.assertIn("not in DungeonEncounter", why)
+
+    def test_other_raid_difficulties_have_no_finder_entry(self):
+        for d in (3, 4, 5, 10):
+            self.assertEqual(self.finder.lookup(d, 3470), (False, None, None))
+
+    def test_dungeon_difficulties(self):
+        ids = {r.get("Name"): r for r in self.finder.rows.values()}
+        spire = [e for e, m in self.finder.encounter_map.items() if m == 2805]
+        self.assertTrue(spire)
+        ok, normal, _ = self.finder.lookup(1, spire[0])
+        self.assertEqual((ok, ids["Windrunner Spire"].get("MapID")), (True, 2805))
+        self.assertEqual(self.finder.rows[normal].get("DifficultyID"), 1)
+        ok, heroic, why = self.finder.lookup(2, spire[0])   # two heroic rows: a season's and the base one
+        self.assertEqual((ok, heroic), (True, None))
+        self.assertIn("difficulty 2", why)
+        self.assertEqual(self.finder.lookup(10, spire[0]), (False, None, None))   # mythic, mythic plus
+
+    def test_the_line_in_a_rendered_file(self):
+        specs, _ = data()
+        self.assertEqual(sl.finder_lines(specs, 1, 3470), ["  finder 3316"])
+        self.assertEqual(sl.finder_lines(specs, 4, 3470), [])
+        self.assertEqual(sl.finder_lines(specs, 5, 3470), [])
+        bare = sl.finder_lines(specs, 1, 3445)
+        self.assertRegex(bare[0], r"^  finder  # wings 3317/3318/3319")
+
+    def test_render_report_of_a_raid_normal_fight_has_no_finder_line(self):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            fights = json.loads(json.dumps(fx["fights"]))
+            fights["reportData"]["report"]["fights"][0]["difficulty"] = 3
+            put_cache(d, sl.q_fight(fx["code"], fx["fight"]), fights)
+            text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
+        self.assertNotIn("finder", text.split("\nraid ")[1])
+
+    def test_compose_keeps_each_raid_with_its_finder(self):
+        a = "bot Aaa Human Male Mage Frost 90\nbot Bbb Human Male Mage Frost 90\nraid Aaa,Bbb\n  finder 3316\n"
+        b = "bot Aaa Human Male Mage Frost 90\nbot Ccc Human Male Mage Frost 90\nraid Aaa,Ccc\n  finder 3319\n"
+        text, renamed = sl.compose([a, b])
+        self.assertEqual(len(renamed), 1)
+        self.assertEqual(re.findall(r"^  finder \d+$", text, re.M), ["  finder 3316", "  finder 3319"])
+
+
+@needs_db2
+class CheckFinder(unittest.TestCase):
+    """`check`: a raid or party block with goal raiding or dungeoning members needs a finder line; the id is validated."""
+
+    def findings(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.stage"
+            f.write_text(text)
+            p = subprocess.run([str(TOOL), "check", str(f)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return [l for l in p.stdout.splitlines() if ": finder: " in l]
+
+    BOTS = ("bot Aaaa Human Male Warrior Protection 90\n  goal %(goal)s\nbot Bbbb Human Male Priest Holy 90\n  goal %(goal)s\n")
+
+    def text(self, group, goal="raiding"):
+        return self.BOTS % {"goal": goal} + group
+
+    def test_no_finder_line_warns_and_intended_acknowledges(self):
+        out = self.findings(self.text("raid Aaaa,Bbbb\n"))
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("queues through its leader instead of entering at once", out[0])
+        self.assertNotIn("acknowledged", out[0])
+        out = self.findings(self.text("raid Aaaa,Bbbb   # intended: queued on purpose\n"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("acknowledged: queued on purpose", out[0])
+        self.assertEqual(len(self.findings(self.text("party Aaaa,Bbbb\n", "dungeoning"))), 1)
+
+    def test_a_finder_line_or_other_goals_do_not_warn(self):
+        self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  finder\n")), [])
+        self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  finder 3316\n")), [])
+        self.assertEqual(self.findings(self.text("party Aaaa,Bbbb\n", "questing")), [])
+
+    def test_the_id_is_validated_like_the_server(self):
+        out = self.findings(self.text("raid Aaaa,Bbbb\n  finder 99999\n"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("not an LFGDungeons id", out[0])
+        out = self.findings(self.text("party Aaaa,Bbbb\n  finder 2739\n", "dungeoning"))   # a dungeon: a party takes it
+        self.assertEqual(out, [])
+        out = self.findings(self.text("raid Aaaa,Bbbb\n  finder 2739\n"))   # a dungeon: a raid does not
+        self.assertIn("not a raid finder wing", out[0])
+        out = self.findings(self.text("party Aaaa,Bbbb\n  finder 3316\n", "dungeoning"))
+        self.assertEqual(out, [])   # a party may enter a raid finder wing
+        out = self.findings(self.text("party Aaaa,Bbbb\n  finder 2746\n", "dungeoning"))   # random dungeon
+        self.assertIn("not a dungeon or raid finder wing", out[0])
+        out = self.findings(self.text("raid Aaaa,Bbbb\n  finder abc\n"))
+        self.assertIn("takes a dungeon id", out[0])
+
+    def test_member_count_and_roles_must_fit(self):
+        names = ",".join("P%d" % i for i in range(6))
+        bots = "".join("bot P%d Human Male Mage Frost 90\n  goal dungeoning\n" % i for i in range(6))
+        out = self.findings(bots + "raid %s\n  finder 2739\n" % names)
+        self.assertEqual(len(out), 1)
+        out = self.findings(bots + "party %s\n  finder 2739\n" % names)   # 6 mages in a 5-player dungeon
+        self.assertIn("takes 5 players, the block has 6", out[0])
+        out = self.findings(bots[:len(bots)] + "party P0,P1,P2,P3,P4\n  finder 2739\n")   # 5 damage, 3 allowed
+        self.assertIn("takes 3 damage player(s), the block has 5", out[0])
 
 
 def ev(actor, ability, kind, target=None, **kw):

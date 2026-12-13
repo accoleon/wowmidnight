@@ -121,6 +121,7 @@ class Specs:
     """ChrSpecialization / ChrClasses / ChrRaces: the names the stage file's header words use."""
 
     def __init__(self, dbc=DB2_DIR):
+        self.dbc = dbc
         table = open_db2(dbc)
         self.class_name = {r.id: r.get("Name") for r in table("ChrClasses").records}
         self.spec = {}   # spec id -> {class_id, name, role}
@@ -1012,6 +1013,89 @@ def rune_build(events, actor):
 
 
 # ---------------------------------------------------------------------------
+# dungeon finder entries (LFGDungeons)
+# ---------------------------------------------------------------------------
+
+LFG_TYPE_DUNGEON, LFG_TYPE_RAID, LFG_TYPE_HEROIC = 1, 2, 5
+DIFFICULTY_RAID_FINDER = 17
+INSTANCE_PARTY, INSTANCE_RAID = 1, 2
+# Warcraft Logs fight.difficulty and the kind of the map -> the game's DifficultyID of the finder dungeon: 1 is a raid finder
+# raid on a raid map and a normal dungeon on a party map; 2 is a heroic dungeon.
+FINDER_DIFFICULTY = {(1, INSTANCE_RAID): DIFFICULTY_RAID_FINDER, (1, INSTANCE_PARTY): 1, (2, INSTANCE_PARTY): 2}
+GROUP_GOALS = ("raiding", "dungeoning", "dungeon")
+
+
+class Finder:
+    """LFGDungeons rows, and the finder dungeon of an encounter (the `finder` line of a stage file's group block)."""
+
+    def __init__(self, dbc=DB2_DIR):
+        table = open_db2(dbc)
+        self.rows = {r.id: r for r in table("LFGDungeons").records}
+        self.encounter_map = {r.id: r.get("MapID") for r in table("DungeonEncounter").records}
+        self.map_type = {r.id: r.get("InstanceType") for r in table("Map").records}
+        self.journal = {r.id: r.get("DungeonEncounterID") for r in table("JournalEncounter").records}
+
+    def is_raid_finder(self, row):
+        return row.get("DifficultyID") == DIFFICULTY_RAID_FINDER and row.get("TypeID") in (LFG_TYPE_DUNGEON, LFG_TYPE_RAID)
+
+    def is_dungeon(self, row):
+        return row.get("TypeID") in (LFG_TYPE_DUNGEON, LFG_TYPE_HEROIC) and not self.is_raid_finder(row)
+
+    def lookup(self, wcl_difficulty, encounter):
+        """(qualifies, dungeon id or None, why the id is unresolved or None) for a logged fight. A difficulty that has no
+        finder entry (raid normal, heroic, mythic; mythic and mythic-plus dungeons) does not qualify."""
+        if wcl_difficulty not in (1, 2):
+            return False, None, None
+        map_id = self.encounter_map.get(encounter)
+        game = FINDER_DIFFICULTY.get((wcl_difficulty, self.map_type.get(map_id)))
+        if game is None:
+            return True, None, "encounter %s is not in DungeonEncounter, so its map and difficulty are unknown" % encounter
+        rows = [r for r in self.rows.values() if r.get("MapID") == map_id and r.get("DifficultyID") == game
+                and (self.is_raid_finder(r) if game == DIFFICULTY_RAID_FINDER else self.is_dungeon(r))]
+        if game == DIFFICULTY_RAID_FINDER:
+            holds = sorted((r.id for r in rows if self.journal.get(r.get("FinalEncounterID")) == encounter))
+            if len(holds) == 1:
+                return True, holds[0], None
+            if holds:
+                return True, None, "wings %s of map %d all end on the journal encounter of encounter %d" % (
+                    "/".join(map(str, holds)), map_id, encounter)
+            if len(rows) == 1:
+                return True, rows[0].id, None
+            return True, None, "no raid finder wing of map %d ends on encounter %d (%d wings)" % (map_id, encounter, len(rows))
+        if len(rows) == 1:
+            return True, rows[0].id, None
+        return True, None, "%d finder dungeons of map %d have difficulty %d" % (len(rows), map_id, game)
+
+    def refusal(self, dungeon, kind, roles):
+        """Why the server refuses `finder <dungeon>` on a `raid`/`party` block whose members have these roles (0 tank,
+        1 healer, 2 damage, None unknown), or None when it takes them."""
+        row = self.rows.get(dungeon)
+        if row is None:
+            return "%d is not an LFGDungeons id" % dungeon
+        name = "%d (%s)" % (dungeon, row.get("Name"))
+        if kind == "raid" and not self.is_raid_finder(row):
+            return "%s is not a raid finder wing (difficulty %d)" % (name, DIFFICULTY_RAID_FINDER)
+        if kind == "party" and not (self.is_raid_finder(row) or self.is_dungeon(row)):
+            return "%s is not a dungeon or raid finder wing (type %d)" % (name, row.get("TypeID"))
+        caps = (row.get("CountTank"), row.get("CountHealer"), row.get("CountDamage"))
+        if len(roles) > sum(caps):
+            return "%s takes %d players, the block has %d" % (name, sum(caps), len(roles))
+        for role, cap, word in zip((0, 1, 2), caps, ("tank", "healer", "damage")):
+            if roles.count(role) > cap:
+                return "%s takes %d %s player(s), the block has %d" % (name, cap, word, roles.count(role))
+        return None
+
+
+def finder_lines(specs, wcl_difficulty, encounter):
+    """The `  finder` line of a logged fight's group block: none for a difficulty with no finder entry, else the dungeon id, or
+    a bare `finder` with a `#` comment that says why the dungeon is not one id."""
+    ok, dungeon, why = Finder(specs.dbc).lookup(wcl_difficulty, encounter)
+    if not ok:
+        return []
+    return ["  finder %d" % dungeon if dungeon else "  finder  # %s" % why]
+
+
+# ---------------------------------------------------------------------------
 # from-report
 # ---------------------------------------------------------------------------
 
@@ -1081,6 +1165,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         lines.append("")
     names = ",".join(b["name"] for b in bots)
     lines.append(("party " if len(bots) <= 5 else "raid ") + names)
+    lines += finder_lines(specs, f["difficulty"], f.get("encounterID"))
     return "\n".join(lines) + "\n"
 
 
@@ -1340,7 +1425,7 @@ MAIN_HAND, OFF_HAND = 15, 16
 REQUIRED_SLOTS = (0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
 PERFORMING_TIERS = ("p50", "p90", "top")   # the library tiers meant to perform; p25 is the gear floor
 FAR_BELOW_ILVL = 40                        # an item this far under the loadout's median item level is flagged
-KINDS = ("main-stat", "weapon", "role", "loadout", "unknown-id", "parse")
+KINDS = ("main-stat", "weapon", "role", "loadout", "unknown-id", "finder", "parse")
 STR, AGI, INT = 4, 3, 5
 STAT_NAME = {STR: "strength", AGI: "agility", INT: "intellect"}
 # ItemSparse StatModifierBonusStat: 3 agility, 4 strength, 5 intellect; 71-74 hybrids (ITEM_MOD_AGI_STR_INT ...).
@@ -1975,6 +2060,7 @@ def check_groups(units, groups, res, data, findings):
         for p in problems:
             ack = block.text.intended
             findings.append(Finding(block.file, block.no, kind, "role", p, ack))
+    check_finders(units, groups, res, data, findings)
     grouped = {n for _, names, _ in groups for n in names}
     loose = [u for u in units if not u.is_template and u.props.goal and u.props.goal[0] == "raiding" and u.name not in grouped]
     if loose:
@@ -1983,6 +2069,39 @@ def check_groups(units, groups, res, data, findings):
         findings.append(Finding(first.props.goal[1].file, first.props.goal[1].no, "*", "role", "%d bot(s) have goal raiding and no party or "
                                 "raid block names them (%s%s)" % (len(loose), ", ".join(u.name for u in loose[:4]),
                                                                   ", ..." if len(loose) > 4 else ""), ack))
+
+
+def check_finders(units, groups, res, data, findings):
+    """A group block whose members have goal raiding or dungeoning needs a `finder` line to enter at once (else it queues
+    through its leader); a `finder <id>` is validated as the server does."""
+    by_name = {u.name: u for u in units}
+    finder = Finder(data.specs.dbc)
+    for kind, names, block in groups:
+        members = [by_name[n] for n in names if n in by_name]
+        line = next((p for p in block.props if p.key == "finder"), None)
+        ack = block.text.intended
+        if line is None:
+            goals = sorted({u.props.goal[0] for u in members if u.props.goal and u.props.goal[0] in GROUP_GOALS})
+            if goals:
+                findings.append(Finding(block.file, block.no, kind, "finder", "members have goal %s and the %s block has no finder "
+                                        "line: the group queues through its leader instead of entering at once" % (
+                                            "/".join(goals), kind), ack))
+            continue
+        if not line.rest:
+            continue
+        if not re.fullmatch(r"\d+", line.rest):
+            findings.append(Finding(line.file, line.no, kind, "finder", "finder takes a dungeon id, not %r" % line.rest,
+                                    line.text.intended if line.text.intended is not None else ack))
+            continue
+        roles = []
+        for u in members:
+            specid = res.spec_for(u.props.klass, u.props.spec) if u.props.klass and u.props.spec else None
+            roles.append(data.specs.spec[specid]["role"] if specid else None)
+        roles += [None] * (len(names) - len(roles))
+        why = finder.refusal(int(line.rest), kind, roles)
+        if why:
+            findings.append(Finding(line.file, line.no, kind, "finder", "the server refuses the file: " + why,
+                                    line.text.intended if line.text.intended is not None else ack))
 
 
 def check_loadout(unit, gear, specid, data, add):

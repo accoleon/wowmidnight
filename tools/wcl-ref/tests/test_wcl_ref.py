@@ -927,3 +927,29 @@ def test_stack_sh_resolves_references_to_one_composed_file_of_separate_raids(tmp
     names = [n for r in raids for n in r[5:].split(",")]
     assert len(raids) == 3 and len(names) == 75 and len({n.lower() for n in names}) == 75
     assert run("3470", "3470").returncode == 1 and run("3470:ZZZ#1").returncode == 1
+
+
+def test_stored_raid_finder_stages_enter_their_finder_wing_at_once():
+    """Every stored raid finder .stage has a `finder` line under its raid block; the Nek'zali ones name wing 3316 (The Soulcoilers)."""
+    stages = sorted((CLI.parents[2] / "docs" / "reference" / "wcl").glob("*-raid-finder-*.stage"))
+    assert stages
+    for f in stages:
+        lines = f.read_text().splitlines()
+        raid = [i for i, l in enumerate(lines) if l.startswith("raid ")]
+        assert len(raid) == 1 and lines[raid[0] + 1].startswith("  finder"), f.name
+        if f.name.startswith("3470-"):
+            assert lines[raid[0] + 1] == "  finder 3316", f.name
+        else:
+            assert lines[raid[0] + 1].startswith("  finder  # "), f.name   # a bare finder says why
+
+
+def test_stage_file_keeps_the_finder_line_stage_library_writes(ref, tmp_path, monkeypatch):
+    """`stage_file` is `stage-library from-report`: its output, finder line included, is the .stage."""
+    fake = tmp_path / "from-report"
+    fake.write_text('#!/usr/bin/env bash\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done\n'
+                    'printf "raid A,B\\n  finder 3316\\n" > "$out"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(ref, "STAGE_LIBRARY", fake)
+    out = tmp_path / "x.stage"
+    ref.stage_file("K1", 2, out, True, tmp_path, 1, False, {"players": []})
+    assert out.read_text() == "raid A,B\n  finder 3316\n"
