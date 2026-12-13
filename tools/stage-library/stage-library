@@ -678,7 +678,7 @@ ENCHANT_STAT = 5  # SpellItemEnchantment effect type ITEM_ENCHANTMENT_TYPE_STAT
 ENCHANT_SCALE_AS_GEM = 0x20
 # RandPropPoints column of an inventory type; the multiplier row of CombatRatingsMultByILvl by inventory type.
 RPP_COLUMN = {1: 0, 4: 0, 5: 0, 7: 0, 15: 0, 17: 0, 20: 0, 25: 0, 26: 0, 3: 1, 6: 1, 8: 1, 10: 1, 12: 1,
-              2: 2, 9: 2, 11: 2, 14: 2, 16: 2, 23: 2, 13: 3, 21: 3, 22: 3, 28: 4}
+              2: 2, 9: 2, 11: 2, 16: 2, 13: 3, 14: 3, 21: 3, 22: 3, 23: 3, 28: 4}
 # SpellScaling.txt column of a class id (SpellItemEnchantment.ScalingClass) and of the negative scaling classes.
 SPELL_SCALING_CLASS = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 6: "Death Knight",
                        7: "Shaman", 8: "Mage", 9: "Warlock", 10: "Monk", 11: "Druid", 12: "Demon Hunter",
