@@ -157,7 +157,7 @@ clock. Read the code path the task names, fix it, then run the task's check to s
    - **Acceptance checks go in one file**, `docs/evidence/<set>/<name>.check`, run with `observe <slice>
      check [--since-boot] <file>` (lines `db [database] "<SELECT>" <op> <v>` or `log [Log.log] "<re>" <op>
      <n>`; ops `== != < <= > >= ~=`): one PASS/FAIL table, re-run after every fix; the file is the evidence.
-   - **A boss fight is measured against its stored reference kill**: the run stages the reference's `.stage`
+   - **A boss fight is measured against its stored reference kill**: the run stages the reference's `.stage`, which starts the group at that boss with the earlier ones cleared
      (the `wow-bot-staging` skill); `tools/telemetry/telemetry <slice> encounters` lists the pulls and
      `telemetry <slice> encounter <id> --ref` prints the kill time against the band (the reference to the
      reference + 25%; faster fails), raid totals, per role, per spec, cooldowns, damage taken by ability, damage
