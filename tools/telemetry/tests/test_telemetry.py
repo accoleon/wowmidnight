@@ -1415,6 +1415,26 @@ def test_real_casts_drop_triggered_spells(tel):
     assert tel.real_casts(c, {1270292: 5}, False) == {1270292: 5}
 
 
+def test_script_channel_ticks_are_no_casts(tel, ref_db, ref_env, tmp_path):
+    """Void Ray (473728) cast 4 times; its script casts 1213649 80 times (damage 800000 over 80 hits). The ticks are casts of
+    the channel only: their damage stays, their casts do not count; a tick row of a caster without the channel row stays."""
+    rows = [dict(guid=1, source_entry=0, spell=sp, kind="cast") for sp in (473728, 1213649)] + \
+           [dict(guid=2, source_entry=0, spell=1213649, kind="cast"), dict(guid=1, source_entry=0, spell=1213649, kind="damage")]
+    assert tel.tick_cast_rows(rows) == {(1, 0, 1213649)}
+    db = pair_db(ref_db, tmp_path)
+    env, _ = ref_env
+    before = next(r for r in ereport(db, env)["damage"] if r["player"] == "Botty")["cpm"]
+    con = sqlite3.connect(db)
+    con.executemany("INSERT INTO encounter_spell VALUES (1, 1, 0, ?, ?, ?, 0, 0, 0, ?, 0, 0)", [
+        (473728, "cast", 0, 4), (1213649, "cast", 0, 80), (1213649, "damage", 800_000, 80)])
+    con.commit()
+    con.close()
+    out = json.loads(erun(db, env, "encounter", "1", "--json", "--player", "Botty").stdout)
+    tick = next(r for r in out["spells"] if r["spell"] == 1213649 and r["kind"] == "damage")
+    assert tick["amount"] == 800_000 and tick["hits"] == 80 and tick["casts"] is None
+    assert next(r for r in out["damage"] if r["player"] == "Botty")["cpm"] == pytest.approx(before + 4 / (100 / 60))
+
+
 def test_cooldown_per_minute_and_flag(tel):
     assert tel.per_minute(81, 6, 407.1) == pytest.approx(81 / 6 / (407.1 / 60))
     assert tel.per_minute(1, 0, 100) is None and tel.per_minute(1, 1, 0) is None
