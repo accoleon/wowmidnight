@@ -53,7 +53,9 @@ bot Dardreliam Tauren Female Warrior Protection 90
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8793/13836
 
 # reference-player: DeathKnight-Blood 1
+# finder_role dps: tank spec past the wing's tank seats: no taunt cast, 91 casts, 2.49M damage taken
 bot Hororr Tauren Female DeathKnight Blood 90
+  finder_role dps
   runes 1279599 1287555 1279610 1279614
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyMzwMmxgZbmZmmZZmZMzMAAAAAGMzMzMjZmZMAYmZmZGAAgxsNwAWALDTghFAzYAAwMDgZMA
   gear

@@ -426,6 +426,23 @@ class CheckFinder(unittest.TestCase):
         self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  finder 3316\n")), [])
         self.assertEqual(self.findings(self.text("party Aaaa,Bbbb\n", "questing")), [])
 
+    TANKS = "".join("bot T%s Human Male Warrior Protection 90\n  goal raiding\n%s" % (c, extra)
+                    for c, extra in (("aaa", ""), ("bbb", ""), ("ccc", "%(role)s")))
+
+    def test_finder_role_counts_in_the_role_fit(self):
+        group = "raid Taaa,Tbbb,Tccc\n  finder 3316\n"
+        out = self.findings(self.TANKS % {"role": ""} + group)
+        self.assertEqual(len(out), 1)
+        self.assertIn("takes 2 tank player(s), the block has 3", out[0])
+        self.assertEqual(self.findings(self.TANKS % {"role": "  finder_role dps\n"} + group), [])
+
+    def test_finder_role_is_validated(self):
+        group = "raid Taaa,Tbbb,Tccc\n  finder 3316\n"
+        out = self.findings(self.TANKS % {"role": "  finder_role boss\n"} + group)
+        self.assertTrue([l for l in out if "finder_role takes tank, healer or dps, not 'boss'" in l], out)
+        out = self.findings(self.TANKS % {"role": "  finder_role healer\n"} + group)   # a warrior has no healer spec
+        self.assertTrue([l for l in out if "Warrior cannot queue as healer" in l], out)
+
     def test_the_id_is_validated_like_the_server(self):
         out = self.findings(self.text("raid Aaaa,Bbbb\n  finder 99999\n"))
         self.assertEqual(len(out), 1)
@@ -541,6 +558,45 @@ class ReferenceLabels(unittest.TestCase):
         # no option, no extra line: the file is the golden one
         self.assertNotIn("# reference", plain)
         self.assertEqual([l for l in lines if not l.startswith("# reference")], plain.splitlines())
+
+
+@needs_db2
+class FinderRole(unittest.TestCase):
+    """from-report with the reference's players: the player that queued off its spec's role gets a `finder_role` line."""
+
+    def render(self, seats):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            players = sl.players_of(fx["player_details"])
+            labels = {str(p["id"]): "P-%d" % i for i, p in enumerate(players, 1)}
+            ref = [{"name": "P-%d" % i, "spec": "Warrior-Protection" if i <= 2 else "Mage-Arcane",
+                    "cast_counts": {"1": {"name": "Melee", "n": 10 * i}, **({"355": {"name": "Taunt", "n": 1}} if i == 1 else {})}}
+                   for i in range(1, 7)]
+            real = sl.Finder.seats_of
+            sl.Finder.seats_of = lambda self, difficulty, encounter: seats
+            try:
+                return sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"], labels=labels,
+                                        ref_players=ref).splitlines()
+            finally:
+                sl.Finder.seats_of = real
+
+    def test_the_tank_without_a_taunt_queues_as_the_seat_left(self):
+        lines = self.render((1, 0, 5))
+        at = [i for i, l in enumerate(lines) if l == "  finder_role dps"]
+        self.assertEqual(len(at), 1)
+        self.assertTrue(lines[at[0] - 1].startswith("bot "))
+        self.assertEqual(lines[at[0] - 2], "# finder_role dps: tank spec past the wing's tank seats: no taunt cast, 20 casts, 0.00M damage taken")
+        self.assertEqual(lines[at[0] - 3], "# reference-player: P-2")
+
+    def test_no_fit_writes_a_comment_only(self):
+        lines = self.render((1, 0, 4))
+        self.assertFalse([l for l in lines if l.startswith("  finder_role")])
+        self.assertTrue([l for l in lines if l.startswith("# finder_role: ") and "no assignment fits" in l])
+
+    def test_a_fitting_reference_has_no_finder_role(self):
+        lines = self.render((2, 0, 4))
+        self.assertFalse([l for l in lines if "finder_role" in l])
 
 
 @needs_db2

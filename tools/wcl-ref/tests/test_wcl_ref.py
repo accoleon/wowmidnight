@@ -953,3 +953,56 @@ def test_stage_file_keeps_the_finder_line_stage_library_writes(ref, tmp_path, mo
     out = tmp_path / "x.stage"
     ref.stage_file("K1", 2, out, True, tmp_path, 1, False, {"players": []})
     assert out.read_text() == "raid A,B\n  finder 3316\n"
+
+
+# ---------------------------------------------------------------- off-role players (the finder_role pick, shared with stage-library and telemetry)
+
+def seat_player(name, spec, casts, taken=0, healed=0, taunt=False):
+    counts = {"1": dict(name="Melee", n=casts)}
+    if taunt:
+        counts["355"] = dict(name="Taunt", n=1)
+    return dict(name=name, spec=spec, cast_counts=counts, damage_taken=dict(amount=taken), healing_done=dict(amount=healed))
+
+
+def test_off_role_pick_on_the_default_nekzali_reference(ref):
+    doc = json.loads((ref.REF_DIR / "3470-raid-finder-nekzali.json").read_text())
+    picks, note = ref.wcllib.off_role_players(doc["players"], (2, 5, 18))   # the seats of wing 3316
+    assert note is None
+    # three tank specs: Growl is the only taunt cast; Blood (91 casts) has fewer casts than Protection (180)
+    assert {k: v[0] for k, v in picks.items()} == {"DeathKnight-Blood 1": "dps"}
+    assert "no taunt cast, 91 casts" in picks["DeathKnight-Blood 1"][1]
+
+
+def test_off_role_pick_stored_references(ref):
+    for stem, seats, want in (("4FPYv9xTKHgcLfrM-2", (2, 5, 18), "healer"), ("YrXcwT3CxzbGtPQg-1", (2, 5, 18), "dps")):
+        doc = json.loads((ref.REF_DIR / f"3470-raid-finder-nekzali-{stem}.json").read_text())
+        picks, note = ref.wcllib.off_role_players(doc["players"], seats)
+        assert note is None and {v[0] for v in picks.values()} == {want}, stem
+        assert len(picks) == (1 if want == "healer" else 2), stem
+    fits = json.loads((ref.REF_DIR / "3470-raid-finder-nekzali-c8N64RMyFKbCwGJD-2.json").read_text())
+    assert ref.wcllib.off_role_players(fits["players"], (2, 5, 18)) == ({}, None)
+
+
+def test_off_role_pick_rules(ref):
+    w = ref.wcllib
+    tanks = [seat_player("a", "Warrior-Protection", 50, taunt=True), seat_player("b", "DeathKnight-Blood", 300),
+             seat_player("c", "Druid-Guardian", 200, taunt=True), seat_player("d", "Paladin-Protection", 120, taken=5)]
+    # no taunt first (b), then the fewest casts; with equal casts the least damage taken
+    picks, _ = w.off_role_players(tanks, (2, 0, 2))
+    assert sorted(picks) == ["b", "d"] and {v[0] for v in picks.values()} == {"dps"}
+    tie = [seat_player("x", "Warrior-Protection", 10, taken=9), seat_player("y", "DeathKnight-Blood", 10, taken=2)]
+    assert list(w.off_role_players(tie, (1, 0, 1))[0]) == ["y"]
+    healers = [seat_player("h1", "Priest-Holy", 40, healed=9), seat_player("h2", "Priest-Discipline", 40, healed=3),
+               seat_player("h3", "Shaman-Restoration", 90)]
+    assert list(w.off_role_players(healers, (0, 2, 1))[0]) == ["h2"]
+    # too many damage specs, a healer short: a damage spec of a class that can heal, the fewest casts
+    damage = [seat_player("m", "Mage-Arcane", 5), seat_player("r", "Paladin-Retribution", 80), seat_player("f", "Druid-Feral", 60),
+              seat_player("hp", "Priest-Holy", 70)]
+    picks, _ = w.off_role_players(damage, (0, 2, 2))
+    assert {k: v[0] for k, v in picks.items()} == {"f": "healer"}
+    # seats are a role that the class cannot take: nothing is picked and the note says why
+    picks, note = w.off_role_players([seat_player("a", "Warrior-Protection", 5), seat_player("b", "Warrior-Arms", 5)], (0, 1, 1))
+    assert picks == {} and "no assignment fits" in note
+    picks, note = w.off_role_players(tanks, (1, 0, 1))
+    assert picks == {} and "no assignment fits" in note
+    assert w.off_role_players(tanks, (4, 0, 0)) == ({}, None)

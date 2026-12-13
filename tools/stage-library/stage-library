@@ -1066,6 +1066,16 @@ class Finder:
             return True, rows[0].id, None
         return True, None, "%d finder dungeons of map %d have difficulty %d" % (len(rows), map_id, game)
 
+    def seats(self, dungeon):
+        """(tank, healer, damage) seats of a finder dungeon, or None for an unknown id."""
+        row = self.rows.get(dungeon)
+        return None if row is None else (row.get("CountTank"), row.get("CountHealer"), row.get("CountDamage"))
+
+    def seats_of(self, wcl_difficulty, encounter):
+        """The seats of the finder dungeon of a logged fight, or None when it has no single finder dungeon."""
+        ok, dungeon, _ = self.lookup(wcl_difficulty, encounter)
+        return self.seats(dungeon) if ok and dungeon else None
+
     def refusal(self, dungeon, kind, roles):
         """Why the server refuses `finder <dungeon>` on a `raid`/`party` block whose members have these roles (0 tank,
         1 healer, 2 damage, None unknown), or None when it takes them."""
@@ -1100,11 +1110,13 @@ def finder_lines(specs, wcl_difficulty, encounter):
 # ---------------------------------------------------------------------------
 
 def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
-                  gear_stats=None, runes=False):
+                  gear_stats=None, runes=False, ref_players=None):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
     the bot's line). `runes` adds each bot's `runes` line, read from the fight's Omnium Folio rune events; a fight with no
-    rune event at all gets no line (the bots take their spec's default build)."""
+    rune event at all gets no line (the bots take their spec's default build). `ref_players` is the reference .json's `players`:
+    with `labels`, a bot whose reference player queued off its spec's role (more spec roles than the finder dungeon's seats)
+    gets a `finder_role` line and a `#` comment with the evidence."""
     code = valid_code(code)
     info = wcl.query(q_fight(code, fight))["reportData"]["report"]["fights"]
     if not info:
@@ -1150,15 +1162,26 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         lines.append("# %s: no talents line (%s)" % (b["name"], b["lo"]["talents_why"]))
     if runes and not rune_log:
         lines.append("# runes: the fight logs no Omnium Folio rune event; no runes line (the bots take the spec's default build)")
+    off, off_note = {}, None
+    if ref_players:
+        seats = Finder(specs.dbc).seats_of(f["difficulty"], f.get("encounterID"))
+        if seats:
+            off, off_note = _wcl.off_role_players([p for p in ref_players if p["name"] in {b["label"] for b in bots}], seats)
+    if off_note:
+        lines.append("# finder_role: %s" % off_note)
     lines.append("# bot names are generated; no player name is in this file")
     lines.append("")
     for b in bots:
         if b["label"]:
             lines.append("# reference-player: %s" % b["label"])
+        if b["label"] in off:
+            lines.append("# finder_role %s: %s" % off[b["label"]])
         words = [b["name"], b["race"]] + ([b["faction"]] if b["faction"] else []) + [b["gender"].capitalize(), b["class"], b["spec"]]
         if b["runes"]:
             lines.extend("# runes: " + n for n in b["runes"][1])
         lines.append("bot %s %d" % (" ".join(words), level))
+        if b["label"] in off:
+            lines.append("  finder_role %s" % off[b["label"]][0])
         if b["runes"]:
             lines.append("  runes " + (" ".join(str(i) for i in b["runes"][0]) or "none"))
         lines.extend(block_lines(b["spec_name"], b["lo"], b["marks"])[1:])
@@ -1450,6 +1473,7 @@ GOALS = {"none": "none", "leveling": "leveling", "level": "leveling", "raiding":
          "pvp": "pvping", "questing": "questing", "quest": "questing", "archaeology": "archaeology",
          "arch": "archaeology"}
 ROLE_NAME = {0: "tank", 1: "healer", 2: "damage"}
+FINDER_ROLES = {"tank": 0, "healer": 1, "dps": 2}   # the `finder_role` words -> the spec role numbers
 
 
 class Finding:
@@ -1710,11 +1734,12 @@ class Props:
         self.gear = None           # {slot: Item}
         self.gear_line = None
         self.provision = None      # (role word or None, SLine)
+        self.finder_role = None    # (word, SLine)
         self.escapes = []          # (words after `.bots`, SLine)
         self.spells = []           # (id, SLine)
 
     def merge(self, over):
-        for key in ("level", "spec", "klass", "talents", "goal"):
+        for key in ("level", "spec", "klass", "talents", "goal", "finder_role"):
             if getattr(over, key) is not None:
                 setattr(self, key, getattr(over, key))
         if over.gear is not None:
@@ -1772,6 +1797,8 @@ class Resolver:
                 own.spec = p.rest
             elif p.key == "talents" and p.rest:
                 own.talents = p.rest.split()[0]
+            elif p.key == "finder_role":
+                own.finder_role = (p.rest.split()[0].lower() if p.rest else "", p.text)
             elif p.key == "goal" and p.rest:
                 own.goal = (GOALS.get(p.rest.split()[0].lower()), p.text)
             elif p.key == "gear":
@@ -2027,6 +2054,14 @@ def check_role(unit, specid, data, member_of, groups, add):
         if want != role:
             add(unit, prov[1], "role", "gear provision %s, and %s %s is a %s spec" % (
                 prov[0], data.specs.class_name[spec["class_id"]], spec["name"], ROLE_NAME.get(role, role)))
+    if unit.props.finder_role:
+        word_, fline = unit.props.finder_role
+        if word_ not in FINDER_ROLES:
+            add(unit, fline, "finder", "finder_role takes tank, healer or dps, not %r" % word_)
+        elif not any(s["class_id"] == spec["class_id"] and s["role"] == FINDER_ROLES[word_] for s in data.specs.spec.values()) \
+                and word_ != "dps":
+            add(unit, fline, "finder", "%s cannot queue as %s: no spec of the class has that role" % (
+                data.specs.class_name[spec["class_id"]], word_))
     goal = unit.props.goal[0] if unit.props.goal else None
     seat = member_of.get(unit.name)
     line = unit.props.goal[1] if unit.props.goal else None
@@ -2096,7 +2131,8 @@ def check_finders(units, groups, res, data, findings):
         roles = []
         for u in members:
             specid = res.spec_for(u.props.klass, u.props.spec) if u.props.klass and u.props.spec else None
-            roles.append(data.specs.spec[specid]["role"] if specid else None)
+            queued = FINDER_ROLES.get(u.props.finder_role[0]) if u.props.finder_role else None
+            roles.append(queued if queued is not None else data.specs.spec[specid]["role"] if specid else None)
         roles += [None] * (len(names) - len(roles))
         why = finder.refusal(int(line.rest), kind, roles)
         if why:
@@ -2318,16 +2354,19 @@ def main():
     @click.option("--reference", help="the reference .json file name of the fight (a `# reference:` header line)")
     @click.option("--labels", type=click.Path(dir_okay=False, exists=True),
                   help="a JSON file {report actor id: reference player label}: each bot gets a `# reference-player:` comment")
+    @click.option("--reference-file", type=click.Path(dir_okay=False, exists=True),
+                  help="the reference .json: with --labels, a player that queued off its spec's role gets a `finder_role` line")
     @click.option("--runes/--no-runes", default=True, show_default=True,
                   help="write each bot's `runes` line from the fight's Omnium Folio rune events (one extra events query)")
     @with_common
-    def from_report(code, fight, out, level, reference, labels, runes, offline, cache, reserve, wait, dbc):
+    def from_report(code, fight, out, level, reference, labels, reference_file, runes, offline, cache, reserve, wait, dbc):
         """One logged fight as a stage file: a bot per player and a raid (or party) block."""
         wcl = make_wcl(offline, cache, reserve, wait)
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
         text = render_report(wcl, specs, talents, code, fight, level, reference=reference,
                              labels=json.loads(Path(labels).read_text()) if labels else None,
-                             gear_stats=GearStats(Path(dbc)), runes=runes)
+                             gear_stats=GearStats(Path(dbc)), runes=runes,
+                             ref_players=json.loads(Path(reference_file).read_text()).get("players") if reference_file else None)
         if out:
             Path(out).write_text(text)
         else:

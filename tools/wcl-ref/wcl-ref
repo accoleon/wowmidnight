@@ -754,7 +754,8 @@ def stage_file(code, fid, out, offline, cache, reserve, wait, doc):
     labels = Path(out).with_suffix(".labels.tmp")
     labels.write_text(json.dumps({str(p["actor_id"]): p["name"] for p in doc["players"] if "actor_id" in p}))
     cmd = [str(STAGE_LIBRARY), "from-report", code, "--fight", str(fid), "--out", str(out), "--cache", str(cache),
-           "--reserve", str(reserve), "--reference", Path(out).with_suffix(".json").name, "--labels", str(labels)] + \
+           "--reserve", str(reserve), "--reference", Path(out).with_suffix(".json").name, "--labels", str(labels),
+           "--reference-file", str(Path(out).with_suffix(".json"))] + \
           (["--offline"] if offline else []) + (["--wait"] if wait else [])
     try:
         p = subprocess.run(cmd, capture_output=True, text=True)

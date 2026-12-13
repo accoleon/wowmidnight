@@ -73,7 +73,9 @@ bot Thaedrelx Dwarf Male DeathKnight Blood 90
     main_hand=,id=193755,bonus_id=13440/6652/12701/12854,enchant_id=6241
 
 # reference-player: Priest-Holy 1
+# finder_role dps: healer spec past the wing's healer seats: 67 casts, 13.83M healing done
 bot Flolarsiar Draenei Male Priest Holy 90
+  finder_role dps
   runes 1279599 1287555 1279609 1279614
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZWGzMmZMMDzsMzYGAAAAzYWmBzMzwMjZAMTNAmZBDhxsMAjBWMzMLAMDGjhZGgZmZgB
   gear
@@ -117,8 +119,10 @@ bot Getelsith Dwarf Male Paladin Holy 90
     off_hand=,id=144207,bonus_id=6652/12817/7756
 
 # reference-player: Shaman-Restoration 1
+# finder_role dps: healer spec past the wing's healer seats: 58 casts, 7.34M healing done
 # runes: Overload sized from the Core Rune heal half (no damage hit logged)
 bot Hahorx Draenei Male Shaman Restoration 90
+  finder_role dps
   runes 1279599 1287555 1279612 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssNzMzYMzYmBsAbwMW0YbAMDsZGmBLjxMNbLzMbmZmFWMjZMsMLDAAAMzMYmBAGMD
   gear

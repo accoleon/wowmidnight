@@ -1630,3 +1630,75 @@ def test_ref_lookup_by_report_and_fight(tel, tmp_path, monkeypatch):
     assert tel.find_reference(3470, "raid-finder", str(ref_dir / "3470-raid-finder-x.json"))[1]["report"] == "AAA"
     with pytest.raises(tel.Fail, match="CCC#1"):
         tel.find_reference(3470, 17, "CCC#1")
+
+
+# ---------------------------------------------------------------- --ref: the players that queued off their spec's role
+
+def casting(player, casts):
+    return dict(player, cast_counts={str(sid): dict(name=name, n=n) for sid, (name, n) in casts.items()})
+
+
+def off_role_db(tmp_path, column):
+    """Encounter 1 of 3470: Botty (Enhancement, queued damage), Hume (Holy, queued healer) and Tanky (Protection warrior, queued
+    damage); `column` names the encounter_player column that holds the queued role, or None for a table that has none."""
+    path = tmp_path / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA +
+                      "CREATE TABLE encounter_note (encounter INTEGER, t_ms INTEGER, key TEXT, value REAL, text TEXT);")
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    con.execute("INSERT INTO encounter VALUES (1, 1, 3004, 17, 17, 3470, 'Nek''zali the Soulcoiler', 0, 3, ?, ?, 'kill')",
+                (E0, E0 + 100_000))
+    con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 100000, ?, ?)", [
+        (1, "Botty", 7, 263, "dps", 1, "", 300.0, 80_000, 0),
+        (2, "Hume", 5, 257, "healer", 1, "", 300.0, 80_000, 0),
+        (3, "Tanky", 1, 73, "tank", 1, "", 300.0, 80_000, 0)])
+    if column:
+        con.execute(f"ALTER TABLE encounter_player ADD COLUMN {column} TEXT")
+        con.executemany(f"UPDATE encounter_player SET {column} = ? WHERE guid = ?", [("dps", 1), ("healer", 2), ("damage", 3)])
+    con.executemany("INSERT INTO encounter_spell VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
+        sp(1, 1, 0, 100, "damage", 1_000_000, hits=20), sp(1, 2, 0, 400, "heal", 500_000, hits=30),
+        sp(1, 3, 0, 100, "damage", 200_000, hits=20)])
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def off_role_ref(tmp_path):
+    taunt = (355, ("Taunt", 4))
+    players = [casting(ref_player("Warrior-Protection 1", "Warrior-Protection", 300, 2000, 100, 6000), dict([taunt, (1, ("Melee", 50))])),
+               casting(ref_player("Warrior-Protection 2", "Warrior-Protection", 300, 2200, 100, 7000), dict([taunt, (1, ("Melee", 60))])),
+               casting(ref_player("Warrior-Protection 3", "Warrior-Protection", 300, 3000, 100, 3000), {1: ("Melee", 90)})]
+    players += [casting(ref_player("Priest-Holy %d" % i, "Priest-Holy", 300, 500, 4000, 2000), {2: ("Heal", 80)}) for i in range(5)]
+    players += [casting(ref_player("Mage-Arcane %d" % i, "Mage-Arcane", 300, 9000, 0, 1500), {3: ("Blast", 100)}) for i in range(12)]
+    ref = tmp_path / "3470-off.json"
+    ref.write_text(json.dumps(dict(REF_DOC, table_duration_s=200.0, players=players)))
+    return str(ref)
+
+
+@pytest.mark.parametrize("column", ["queued_role", "lfg_role"])
+def test_ref_off_role_players_are_compared_apart(tmp_path, env, tel, column):
+    if tel.finder_seats(REF_DOC) is None:
+        pytest.skip("client DB2 files (data/dbc/enUS) not found")
+    db, ref = off_role_db(tmp_path, column), off_role_ref(tmp_path)
+    p = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", ref).stdout)
+    roles = {r["role"]: r for r in p["ref"]["players"]["roles"]}
+    # the wing seats 2 tanks, 5 healers, 18 damage: the warrior with no taunt and the fewest casts is the reference's off-role
+    # player, and Tanky is ours; neither is in the tank row or the Protection spec row
+    assert (roles["tank"]["n"], roles["tank"]["ref_n"]) == (0, 2)
+    assert (roles["off-role"]["n"], roles["off-role"]["ref_n"]) == (1, 1)
+    assert (roles["off-role"]["dps"], roles["off-role"]["ref_dps"]) == (2.0, 3.0)
+    assert (roles["dps"]["n"], roles["dps"]["ref_n"]) == (1, 12)
+    specs = {(r["spec"], r["role"]): r for r in p["ref"]["players"]["specs"]}
+    assert (specs["Warrior-Protection", "tank"]["n"], specs["Warrior-Protection", "tank"]["ref_n"]) == (0, 2)
+    assert (specs["Warrior-Protection", "off-role (dps)"]["n"], specs["Warrior-Protection", "off-role (dps)"]["ref_n"]) == (1, 1)
+    assert "off-role" in erun(db, env, "encounter", "1", "--ref", ref).stdout
+
+
+def test_ref_without_a_queued_role_column_uses_the_spec_role(tmp_path, env, tel):
+    if tel.finder_seats(REF_DOC) is None:
+        pytest.skip("client DB2 files (data/dbc/enUS) not found")
+    p = json.loads(erun(off_role_db(tmp_path, None), env, "encounter", "1", "--json", "--ref", off_role_ref(tmp_path)).stdout)
+    roles = {r["role"]: r for r in p["ref"]["players"]["roles"]}
+    assert (roles["tank"]["n"], roles["tank"]["ref_n"]) == (1, 2)          # Tanky is a tank: the reference's alone is apart
+    assert (roles["off-role"]["n"], roles["off-role"]["ref_n"]) == (0, 1)

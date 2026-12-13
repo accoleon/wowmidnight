@@ -332,7 +332,9 @@ bot Glegliath NightElf Male Druid Feral 90
     main_hand=,id=237848,bonus_id=12214/13667/12497/13751/14004/13640/8960/8791/13836,enchant_id=8039
 
 # reference-player: Druid-Feral 3
+# finder_role healer: dps spec past the wing's dps seats: 58 casts, a Druid can take the healer seat
 bot Belglarth NightElf Male Druid Feral 90
+  finder_role healer
   runes 1279599 1279604 1287555 1279610 1279616
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAwYMjxYmZMmtFWGbzMzYmZAAAAYJYWMMmZUzYWGzMzYMDAAAAAAMwAAAAAAMbzs0sNzyGYmBYxMDDAgZGAMA
   gear

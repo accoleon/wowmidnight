@@ -60,6 +60,94 @@ def spec_role(spec):
     return "tank" if spec in TANK_SPECS else "healer" if spec in HEALER_SPECS else "dps"
 
 
+# Class taunts (spell id -> name); a reference player's cast_counts name them, by id or by name.
+TAUNT_SPELLS = {355: "Taunt", 6795: "Growl", 56222: "Dark Command", 62124: "Hand of Reckoning", 115546: "Provoke",
+                185245: "Torment"}
+
+
+def spec_class(spec):
+    return spec.split("-", 1)[0]
+
+
+def class_can(spec, role):
+    """Whether the class of the `Class-Spec` can fill the role with some spec."""
+    if role == "dps":
+        return True
+    pool = TANK_SPECS if role == "tank" else HEALER_SPECS
+    return spec_class(spec) in {spec_class(s) for s in pool}
+
+
+def _taunts(player):
+    return sorted({c.get("name") or TAUNT_SPELLS[int(sid)] for sid, c in (player.get("cast_counts") or {}).items()
+                   if int(sid) in TAUNT_SPELLS or c.get("name") in TAUNT_SPELLS.values()})
+
+
+def _casts(player):
+    return sum(c["n"] for c in (player.get("cast_counts") or {}).values())
+
+
+def _amount(player, key):
+    return (player.get(key) or {}).get("amount") or 0
+
+
+# the order a surplus player of the role is picked in: the one least like a player of the role comes first
+OFF_ROLE_RANK = {
+    "tank": lambda p: (bool(_taunts(p)), _casts(p), _amount(p, "damage_taken"), p["name"]),
+    "healer": lambda p: (_casts(p), _amount(p, "healing_done"), p["name"]),
+    "dps": lambda p: (_casts(p), p["name"]),
+}
+
+
+def _evidence(player, role, seat):
+    if role == "tank":
+        taunts = _taunts(player)
+        text = "%s, %d casts, %.2fM damage taken" % ("cast " + "/".join(taunts) if taunts else "no taunt cast", _casts(player),
+                                                    _amount(player, "damage_taken") / 1e6)
+    elif role == "healer":
+        text = "%d casts, %.2fM healing done" % (_casts(player), _amount(player, "healing_done") / 1e6)
+    else:
+        text = "%d casts, a %s can take the %s seat" % (_casts(player), spec_class(player["spec"]), seat)
+    return "%s spec past the wing's %s seats: %s" % (role, role, text)
+
+
+def off_role_players(players, seats):
+    """The players of a stored reference that queued off their spec's role, because the spec roles exceed the finder
+    dungeon's seats `(tank, healer, damage)`: ({player name: (role, evidence)}, note or None). The picked player of a
+    role with too many is the one that least looks like the role (tank: no taunt cast, then the fewest casts, then the least
+    damage taken; healer: the fewest casts, then the least healing done; damage: the fewest casts, among the classes that can
+    fill the seat), and the role it gets is a seat the other roles leave over. Nothing is picked (and the note says why) when
+    no assignment makes the counts fit."""
+    cap = dict(zip(ROLES, seats))
+    by_role = {r: sorted((p for p in players if spec_role(p["spec"]) == r), key=OFF_ROLE_RANK[r]) for r in ROLES}
+    need = [r for r in ROLES for _ in range(max(0, len(by_role[r]) - cap[r]))]
+    if not need:
+        return {}, None
+    free = [r for r in ROLES for _ in range(max(0, cap[r] - len(by_role[r])))]
+    if len(need) > len(free):
+        return {}, "the %d players have %d tank, %d healer, %d damage specs and the wing seats %d, %d, %d: no assignment fits" % (
+            len(players), len(by_role["tank"]), len(by_role["healer"]), len(by_role["dps"]), *seats)
+
+    def assign(i, seats_left, floor):
+        if i == len(need):
+            return []
+        role = need[i]
+        for j in range(floor.get(role, 0), len(by_role[role])):
+            p = by_role[role][j]
+            for seat in dict.fromkeys(seats_left):
+                if seat != role and class_can(p["spec"], seat):
+                    rest = list(seats_left)
+                    rest.remove(seat)
+                    got = assign(i + 1, rest, {**floor, role: j + 1})
+                    if got is not None:
+                        return [(p, role, seat)] + got
+        return None
+
+    got = assign(0, free, {})
+    if got is None:
+        return {}, "no player of a surplus role can take the seats left (%s): no assignment fits" % ", ".join(free)
+    return {p["name"]: (seat, _evidence(p, role, seat)) for p, role, seat in got}, None
+
+
 class WclError(Exception):
     """A known Warcraft Logs failure (credentials, HTTP, GraphQL errors, an uncached query offline)."""
 
