@@ -60,8 +60,9 @@ kill 257361 691 0 2607 | Vexhul
 # aura are left; the Cultist bursts (1292899) at that spot 5.1 s after the aura ends. Possession Barrage strikes every
 # player, less the farther its echoes fly from her to its
 # target: the target walks 30 yd away from the raid, which stands at her, for the cast, and the other tank taunts her
-# when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition, Ritual of Awakening and Invoke
-# from 28 to 40 s after each cast. Soul Transfer ends in a beam from the Echo of Jawae to Nek'zali: nobody stands between
+# when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition's five Soulcoil Rites (the
+# 9 s from its cast), Possession Barrage's bursts (6 to 12 s after its cast: the 6 s barrage cast, then the echoes'
+# flight) and Ritual of Awakening from 28 to 40 s after its cast; Invoke's one Soulcoil Rite is no raid cooldown's. Soul Transfer ends in a beam from the Echo of Jawae to Nek'zali: nobody stands between
 # them as it completes. The flat floor round the well ends 48-54 yd out (the navigation mesh's floor edge, median 51.5),
 # where steep slopes rise to the sarcophagus ledges: the raid stays on it and meets each Restless Amani when it steps
 # onto it, keeping on Nek'zali until then.
@@ -77,9 +78,9 @@ encounter 3470 | Nek'zali the Soulcoiler
   stand boss 10 bearing 180deg ranged 26 healer 24 ranged_arc 1.22rad healer_arc 0.87rad
   carried 1287434 min 40 dispel_min 40 dispel_clear 8 burst 1292899 burst_delay_ms 5100 dispel_wait_left_ms 3000 | Essence Rend
   walk_out 259927 1284103 yards 30 | Possession Barrage
-  raid_cooldown 1285681 from 28000 to 40000 | Soulcoil Ignition
+  raid_cooldown 1285681 from 0 to 9000 | Soulcoil Ignition
+  raid_cooldown 1292036 from 6000 to 12000 | Possession Barrage
   raid_cooldown 1295124 from 28000 to 40000 | Ritual of Awakening
-  raid_cooldown 1299673 from 28000 to 40000 | Invoke
   arena 205.8 -0.2 radius 50 | the Soulcoil Well's flat floor: a Restless Amani is met once it steps onto it, never on a ledge
   # The walking Restless Amani: one grip pulls an Amani away from the well (never onto the ranged stand); the damage
   # dealers then stun it (an Amani whose stun has diminished is skipped), slow it, and root one nobody slowed (the
@@ -145,12 +146,14 @@ end
 
 # The Twin Fangs: Vexhul and Ithraz. Venomous Emergence calls three Spawn of Vexhul that spit Corrosive Spit lines until
 # they die. Ithraz's Stone Breaker hits its tank three times a set, and each hit leaves a 90 s stack of 1289092 (+33%
-# Stone Breaker damage taken): the other tank takes Ithraz after a set's three hits.
+# Stone Breaker damage taken): the other tank takes Ithraz after a set's three hits. Ithraz's Submerge at 162.5 s leads
+# to Vexhul's Vile Flood: a raid cooldown covers its torrent, 9 to 21 s after the Submerge.
 encounter 3421 | The Twin Fangs
   boss 257361 | Vexhul
   boss 257368 | Ithraz
   priority 264023 | Spawn of Vexhul
   tank_swap 1289092 stacks 3 | Stone Breaker vulnerability
+  raid_cooldown 1308556 from 9000 to 21000 | Vile Flood: Ithraz's Submerge, then Vexhul's 4 s Vile Flood cast and its 14 s torrent
 end
 
 # The Coiled Altar: Zul'jan and Hex Lord Malacrass. During Soulbinding the fragments of Malacrass crawl back to Zul'jan
