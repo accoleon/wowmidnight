@@ -47,6 +47,12 @@ party TankA,Aria,Bren,Cael
    - a raid or party that has to be inside its raid finder wing or LFG dungeon: `finder [<dungeonId>]` under its
      `raid`/`party` block enters it at once as the finder's own group, with no queue; several such blocks in one
      file enter together.
+   - a raid or party in a normal, heroic or mythic instance: `instance <mapId> <difficulty>` under its
+     `raid`/`party` block sets the group's difficulty and enters the map at its entrance.
+   - a raid or party that starts past earlier bosses: `cleared <DungeonEncounter id>[,...]` under a block with
+     `finder` or `instance` kills those bosses through their own scripts once the group is in the instance (it sets
+     the boss state to done when no creature of the boss is loaded), places the group at the last one, and the
+     bots' guided run starts after it.
 
    A file with an error is refused whole, with every error and its line, before any bot is touched.
 4. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run
@@ -80,6 +86,8 @@ party TankA,Aria,Bren,Cael
 - Measure each pull with `tools/telemetry/telemetry <slice> encounter <N> --ref`: kill time against the band
   (reference to reference + 25%), raid totals, per role, per spec, cooldowns per spec, damage taken by ability,
   damage done by target, boss casts. `--json` carries the same.
+- A reference's `.stage` carries its encounter's `finder` or `instance` line and the `cleared` line for the bosses
+  before it (`wcl-ref`, `stage-library from-report`).
 - Commit new `docs/reference/wcl/` files with the item.
 
 ### Rules
@@ -89,10 +97,14 @@ party TankA,Aria,Bren,Cael
   of the file and of every file it includes, like console lines.
 - **Exact items come from a SimulationCraft profile, a library template or a save**; a party that only
   needs to be geared for its content uses `gear provision <role> <context>`.
-- **A staged group enters its dungeon finder dungeon with `finder`**, never by waiting on the raid finder queue,
-  staggering raids, or teleporting into the instance: the finder's own group is what the run driver, raid finder
-  difficulty and loot read. A block without `finder` queues through its leader only when the test is the queue
-  itself.
+- **A staged group enters its dungeon finder dungeon with `finder`, any other difficulty with `instance`**, never
+  by waiting on the raid finder queue, staggering raids, or teleporting into the instance: the group the stage
+  forms is what the run driver, the difficulty and loot read. A block without either queues through its leader
+  only when the test is the queue itself.
+- **A run starts where its test starts.** An item that develops, debugs or traces one boss stages its group at
+  that boss: `cleared` names every earlier boss the instance needs done. An item that develops a wing, a route or
+  the trash between bosses stages from the instance's entrance, or with `cleared` up to the boss before the
+  stretch under test.
 - **Talents are the Blizzard loadout export string**: from a template, a save, `bot_talent_build`, or the
   in-game export.
 - **Quest state, spells and skills restore a starting state**: never a stand-in for the quest or spell the

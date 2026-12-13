@@ -1023,6 +1023,17 @@ INSTANCE_PARTY, INSTANCE_RAID = 1, 2
 # raid on a raid map and a normal dungeon on a party map; 2 is a heroic dungeon.
 FINDER_DIFFICULTY = {(1, INSTANCE_RAID): DIFFICULTY_RAID_FINDER, (1, INSTANCE_PARTY): 1, (2, INSTANCE_PARTY): 2}
 GROUP_GOALS = ("raiding", "dungeoning", "dungeon")
+# Warcraft Logs fight.difficulty and the kind of the map -> the word of the `instance` line (no finder entry exists)
+INSTANCE_WORDS = {(3, INSTANCE_RAID): "normal", (4, INSTANCE_RAID): "heroic", (5, INSTANCE_RAID): "mythic",
+                  (10, INSTANCE_PARTY): "mythic"}
+# `instance` words -> DifficultyID, per kind of map (a raid map takes 14/15/16, a dungeon map 1/2/23)
+INSTANCE_DIFFICULTY_IDS = {INSTANCE_RAID: {"normal": 14, "heroic": 15, "mythic": 16},
+                           INSTANCE_PARTY: {"normal": 1, "heroic": 2, "mythic": 23}}
+PARTY_LIMIT = 5
+# The bosses of each raid finder wing, in kill order. DB2 LFGDungeons.FinalEncounterID is wrong for these wings (3316 names
+# Nek'zali, 3317-3319 name Entombed Sentinels); the world table `lfg_dungeon_final_encounter` holds the server's final
+# encounter of each wing, the last entry here.
+RAID_FINDER_WINGS = {3316: (3470, 3421), 3317: (3445, 3455), 3318: (3497, 3420), 3319: (3429, 3492)}
 
 
 class Finder:
@@ -1034,6 +1045,9 @@ class Finder:
         self.encounter_map = {r.id: r.get("MapID") for r in table("DungeonEncounter").records}
         self.map_type = {r.id: r.get("InstanceType") for r in table("Map").records}
         self.journal = {r.id: r.get("DungeonEncounterID") for r in table("JournalEncounter").records}
+        # {DungeonEncounter id: journal order within its instance} of the journal encounters that name a DungeonEncounter
+        self.journal_order = {r.get("DungeonEncounterID"): r.get("OrderIndex") for r in table("JournalEncounter").records
+                              if r.get("DungeonEncounterID")}
 
     def is_raid_finder(self, row):
         return row.get("DifficultyID") == DIFFICULTY_RAID_FINDER and row.get("TypeID") in (LFG_TYPE_DUNGEON, LFG_TYPE_RAID)
@@ -1053,6 +1067,9 @@ class Finder:
         rows = [r for r in self.rows.values() if r.get("MapID") == map_id and r.get("DifficultyID") == game
                 and (self.is_raid_finder(r) if game == DIFFICULTY_RAID_FINDER else self.is_dungeon(r))]
         if game == DIFFICULTY_RAID_FINDER:
+            wings = sorted(r.id for r in rows if encounter in RAID_FINDER_WINGS.get(r.id, ()))
+            if len(wings) == 1:
+                return True, wings[0], None
             holds = sorted((r.id for r in rows if self.journal.get(r.get("FinalEncounterID")) == encounter))
             if len(holds) == 1:
                 return True, holds[0], None
@@ -1065,6 +1082,24 @@ class Finder:
         if len(rows) == 1:
             return True, rows[0].id, None
         return True, None, "%d finder dungeons of map %d have difficulty %d" % (len(rows), map_id, game)
+
+    def map_of(self, encounter):
+        return self.encounter_map.get(encounter)
+
+    def instance_word(self, wcl_difficulty, encounter):
+        """The word of the `instance` line for a logged fight whose difficulty has no finder entry, else None."""
+        return INSTANCE_WORDS.get((wcl_difficulty, self.map_type.get(self.encounter_map.get(encounter))))
+
+    def journal_bosses(self, map_id):
+        """The DungeonEncounter ids of a map in journal order."""
+        return sorted((e for e, m in self.encounter_map.items() if m == map_id and e in self.journal_order),
+                      key=lambda e: (self.journal_order[e], e))
+
+    def scope(self, dungeon, map_id):
+        """(the bosses of the wing or instance in order, its name) a fight's earlier kills are taken from."""
+        if dungeon in RAID_FINDER_WINGS:
+            return list(RAID_FINDER_WINGS[dungeon]), "wing %d" % dungeon
+        return self.journal_bosses(map_id), "map %d" % map_id
 
     def seats(self, dungeon):
         """(tank, healer, damage) seats of a finder dungeon, or None for an unknown id."""
@@ -1096,13 +1131,63 @@ class Finder:
         return None
 
 
-def finder_lines(specs, wcl_difficulty, encounter):
-    """The `  finder` line of a logged fight's group block: none for a difficulty with no finder entry, else the dungeon id, or
-    a bare `finder` with a `#` comment that says why the dungeon is not one id."""
-    ok, dungeon, why = Finder(specs.dbc).lookup(wcl_difficulty, encounter)
-    if not ok:
-        return []
-    return ["  finder %d" % dungeon if dungeon else "  finder  # %s" % why]
+Q_FIGHTS = '{ reportData { report(code: "%s") { fights { id encounterID difficulty kill startTime endTime } } } }'
+
+
+def q_fights(code):
+    """Every fight of a report: the text wcl-ref sends, so both tools read one cached response."""
+    return Q_FIGHTS % code
+
+
+def earlier_kills(fights, scope, encounter, wcl_difficulty, fight):
+    """The bosses of `scope` that the report's fights before `fight` killed at the difficulty, in kill order: the run that
+    pulled the fight. The scan stops at the fight's own boss or a repeated boss (an earlier run of the instance)."""
+    seen, found = {encounter}, []
+    for f in sorted((f for f in fights if f["id"] < fight), key=lambda f: f["id"], reverse=True):
+        boss = f.get("encounterID")
+        if f.get("difficulty") != wcl_difficulty or not boss or boss not in scope:
+            continue
+        if boss in seen:
+            if f.get("kill"):
+                break
+            continue
+        if f.get("kill"):
+            seen.add(boss)
+            found.append(boss)
+    return found[::-1]
+
+
+def group_lines(wcl, specs, code, fight, wcl_difficulty, encounter):
+    """The entry and clear lines of a logged fight's group block: `finder <dungeon>` (a bare `finder` with a `#` comment that
+    says why when the dungeon is not one id) for a raid finder or LFG dungeon fight, else `instance <map> <difficulty>`;
+    then `cleared <ids>` for the bosses of the same wing or instance that the report killed before the fight, or, when the
+    report holds none, the journal order's bosses before it (said in a `#` comment)."""
+    fin = Finder(specs.dbc)
+    ok, dungeon, why = fin.lookup(wcl_difficulty, encounter)
+    map_id = fin.map_of(encounter)
+    if ok:
+        lines = ["  finder %d" % dungeon if dungeon else "  finder  # %s" % why]
+        if not dungeon:
+            return lines
+    else:
+        word = fin.instance_word(wcl_difficulty, encounter)
+        if not word:
+            return []
+        lines = ["  instance %d %s" % (map_id, word)]
+    scope, where = fin.scope(dungeon, map_id)
+    if encounter not in scope:
+        return lines
+    candidates = scope[:scope.index(encounter)]
+    if not candidates:
+        return lines
+    fights = wcl.query(q_fights(code))["reportData"]["report"]["fights"]
+    kills = earlier_kills(fights, scope, encounter, wcl_difficulty, fight)
+    if kills:
+        lines.append("  cleared " + ",".join(map(str, kills)))
+    else:
+        lines.append("  cleared %s  # the report holds no earlier kill of %s: journal order" % (
+            ",".join(map(str, candidates)), where))
+    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -1188,7 +1273,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         lines.append("")
     names = ",".join(b["name"] for b in bots)
     lines.append(("party " if len(bots) <= 5 else "raid ") + names)
-    lines += finder_lines(specs, f["difficulty"], f.get("encounterID"))
+    lines += group_lines(wcl, specs, code, fight, f["difficulty"], f.get("encounterID"))
     return "\n".join(lines) + "\n"
 
 
@@ -2107,20 +2192,72 @@ def check_groups(units, groups, res, data, findings):
                                                                   ", ..." if len(loose) > 4 else ""), ack))
 
 
+def check_entry(finder, kind, block, members, findings):
+    """The `instance` and `cleared` lines of a group block, refused as the server's parser refuses them."""
+    def prop(key):
+        return [p for p in block.props if p.key == key]
+
+    def add(line, text):
+        findings.append(Finding(line.file, line.no, kind, "finder", text,
+                                line.text.intended if line.text.intended is not None else block.text.intended))
+
+    fin, inst, clr = prop("finder"), prop("instance"), prop("cleared")
+    for lines, key in ((fin, "finder"), (inst, "instance"), (clr, "cleared")):
+        for extra in lines[1:]:
+            add(extra, "`%s` is given twice" % key)
+    if fin and inst:
+        add(inst[0], "`finder` and `instance` are mutually exclusive")
+    map_id = None
+    if inst:
+        words = inst[0].rest.split()
+        row = finder.map_type.get(int(words[0])) if len(words) == 2 and words[0].isdigit() else None
+        if row not in (INSTANCE_PARTY, INSTANCE_RAID):
+            add(inst[0], "usage: instance <mapId> <normal|heroic|mythic|DifficultyID> (a raid or dungeon map)")
+        else:
+            map_id = int(words[0])
+            ids = INSTANCE_DIFFICULTY_IDS[row]
+            word = words[1].lower()
+            if not (word in ids or (word.isdigit() and int(word) in ids.values())):
+                add(inst[0], "'%s' is not a difficulty of %s map %d (%s)" % (words[1], "raid" if row == INSTANCE_RAID else "dungeon", map_id,
+                                                                            ", ".join("%s %d" % kv for kv in ids.items())))
+            elif row == INSTANCE_PARTY and len(members) > PARTY_LIMIT:
+                add(inst[0], "dungeon map %d takes %d members, the %s lists %d" % (map_id, PARTY_LIMIT, kind, len(members)))
+    elif fin and fin[0].rest.isdigit() and int(fin[0].rest) in finder.rows:
+        map_id = finder.rows[int(fin[0].rest)].get("MapID")
+    if not clr:
+        return
+    if not fin and not inst:
+        add(clr[0], "`cleared` needs `finder` or `instance` in the same block")
+    seen = set()
+    for w in clr[0].rest.split(","):
+        w = w.strip()
+        if not w.isdigit() or int(w) not in finder.encounter_map:
+            add(clr[0], "'%s' is not a DungeonEncounter id" % w)
+        elif int(w) in seen:
+            add(clr[0], "encounter %s is listed twice" % w)
+        elif map_id is not None and finder.encounter_map[int(w)] != map_id:
+            add(clr[0], "encounter %s is not on map %d" % (w, map_id))
+        if w.isdigit():
+            seen.add(int(w))
+
+
 def check_finders(units, groups, res, data, findings):
-    """A group block whose members have goal raiding or dungeoning needs a `finder` line to enter at once (else it queues
-    through its leader); a `finder <id>` is validated as the server does."""
+    """A group block whose members have goal raiding or dungeoning needs a `finder` or `instance` line to enter at once (else
+    it queues through its leader); a `finder <id>`, `instance` and `cleared` line is validated as the server does."""
     by_name = {u.name: u for u in units}
     finder = Finder(data.specs.dbc)
     for kind, names, block in groups:
         members = [by_name[n] for n in names if n in by_name]
         line = next((p for p in block.props if p.key == "finder"), None)
         ack = block.text.intended
+        check_entry(finder, kind, block, names, findings)
         if line is None:
+            if any(p.key == "instance" for p in block.props):
+                continue
             goals = sorted({u.props.goal[0] for u in members if u.props.goal and u.props.goal[0] in GROUP_GOALS})
             if goals:
                 findings.append(Finding(block.file, block.no, kind, "finder", "members have goal %s and the %s block has no finder "
-                                        "line: the group queues through its leader instead of entering at once" % (
+                                        "or instance line: the group queues through its leader instead of entering at once" % (
                                             "/".join(goals), kind), ack))
             continue
         if not line.rest:

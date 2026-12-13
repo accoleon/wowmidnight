@@ -61,7 +61,8 @@ failed-landing lines.
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
    it; **the staged state** - a stage file for the bots (the `wow-bot-staging` skill: race, class, spec,
    level, talents, gear, quests, position, group) plus any other GM commands (`.go`, `.wth`) that put the bot
-   where the line fires within minutes, and how many parties or raids run at once in each wave (the `wow_slice` agent's
+   where the line fires within minutes; a boss item's stage starts the group at that boss, a wing or trash item's
+   at the entrance or after the boss before its stretch (`cleared`, the `wow-bot-staging` skill); and how many parties or raids run at once in each wave (the `wow_slice` agent's
    parallel-party rule: N pulls of one build are concurrent copies, never a sequence); the Agent prompt states that
    count; **the time budget** - minutes of run. Acceptance names the test it needs: a GM-staged test
    (state -> trigger -> line) shows one mechanic works; a claim that bots reach or complete it needs an organic

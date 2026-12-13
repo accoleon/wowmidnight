@@ -8,6 +8,7 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -940,7 +941,7 @@ def test_stored_raid_finder_stages_enter_their_finder_wing_at_once():
         if f.name.startswith("3470-"):
             assert lines[raid[0] + 1] == "  finder 3316", f.name
         else:
-            assert lines[raid[0] + 1].startswith("  finder  # "), f.name   # a bare finder says why
+            assert re.fullmatch(r"  finder 331[6-9]", lines[raid[0] + 1]), f.name   # the wing that holds the encounter
 
 
 def test_stage_file_keeps_the_finder_line_stage_library_writes(ref, tmp_path, monkeypatch):
@@ -1009,3 +1010,29 @@ def test_off_role_pick_rules(ref):
     picks, note = w.off_role_players(tanks, (1, 0, 1))
     assert picks == {} and "no assignment fits" in note
     assert w.off_role_players(tanks, (4, 0, 0)) == ({}, None)
+
+
+def stage_tail(name):
+    """The group block's property lines of a stored reference .stage (the lines after its `raid`/`party` line)."""
+    lines = (CLI.parents[2] / "docs" / "reference" / "wcl" / name).read_text().splitlines()
+    last = max(i for i, l in enumerate(lines) if l.startswith(("raid ", "party ")))
+    return lines[last + 1:]
+
+
+def test_stored_venomous_abyss_stages_enter_their_wing_and_clear_the_bosses_before(ref):
+    # raid finder wing 3316 (Nek'zali, The Twin Fangs), 3317 (Entombed Sentinels, Vashnik), 3318, 3319
+    assert stage_tail("3455-raid-finder-vashnik.stage") == ["  finder 3317", "  cleared 3445"]
+    assert stage_tail("3421-raid-finder-twin-fangs.stage") == ["  finder 3316", "  cleared 3470"]
+    assert stage_tail("3470-raid-finder-nekzali.stage") == ["  finder 3316"]
+    assert stage_tail("3445-raid-finder-entombed-sentinels.stage") == ["  finder 3317"]
+    assert stage_tail("3492-raid-finder-ulatek.stage") == ["  finder 3319", "  cleared 3429"]
+    # a report that starts at the fight: the journal order's bosses, said in a comment
+    fallback = stage_tail("3420-raid-finder-sszorak.stage")
+    assert fallback[0] == "  finder 3318" and fallback[1].startswith("  cleared 3497  # ") and "journal order" in fallback[1]
+
+
+def test_report_fights_query_is_the_text_stage_library_sends(ref):
+    loader = importlib.machinery.SourceFileLoader("stage_library_for_ref", str(CLI.parents[1] / "stage-library" / "stage-library"))
+    sl = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(sl)
+    assert sl.q_fights("AbC12345") == ref.q_fights("AbC12345")

@@ -36,6 +36,8 @@ bots <count> [<word>...] [from <TemplateName>]   # <count> bots with generated n
 party <Leader>,<Name>,...        # 2-5 bots; formed once every named bot is ready
 raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest invited
   finder [<dungeonId>]           # optional: the formed group enters that finder dungeon at once
+  instance <mapId> <normal|heroic|mythic|DifficultyID>   # optional, not with finder: the group enters that map
+  cleared <DungeonEncounter id>[,...]   # optional, with finder or instance: those bosses are already dead
 ```
 
 - **include** merges the other file's blocks as if written at that point. Includes nest; an absolute path,
@@ -63,6 +65,21 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   or a member list the dungeon cannot take, refuses the file. A `Group.finder.instant` row records the result,
   the dungeon, the members and `ms`. Without `finder`, a staged raid with `goal raiding` queues through its
   leader after the stage ends (`BotLfgMgr::QueuePremadeRaids`).
+- **instance** `<mapId> <normal|heroic|mythic|DifficultyID>` (a `party` or `raid` block): the entry for content the
+  dungeon finder does not offer (normal, heroic and mythic raids; mythic dungeons). Once the group is formed it
+  sets the group's difficulty and enters the map at its entrance. A raid map takes difficulty 14 (`normal`), 15
+  (`heroic`) or 16 (`mythic`), a dungeon map 1, 2 or 23. A refusal fails the file: a map that is not a raid or a
+  dungeon, a difficulty the map does not have, a dungeon map with more than 5 members, `instance` given twice, or
+  `instance` together with `finder`.
+- **cleared** `<DungeonEncounter id>[,<id>...]` (with `finder` or `instance` in the same block): the bosses the
+  group has already killed. Once the group is in the instance, each listed boss is killed through its own script
+  (`Unit::Kill` on its creatures, so its death handler, boss state and follow-up spawns run); a boss with no loaded
+  creature gets its boss state set to done and its creatures despawned. The group is then placed at the spawn of the
+  last cleared boss, and the bots' guided dungeon run starts after that boss's guide order instead of at the
+  entrance. Each boss reports whether it was killed or its state was set. A refusal fails the file: an id that is
+  not a DungeonEncounter row, an encounter of another map than the block's, an id listed twice, `cleared` given
+  twice, or `cleared` without `finder` or `instance`. A staged group that `finder` or `instance` entered is
+  exempt from the all-bot teardown until its run ends.
 - **finder_role** `tank|healer|dps`: the role the bot queues as in the dungeon finder, apart from its
   specialization (a Blood Death Knight in a damage seat). Allowed on a bot, in `defaults` and in templates; a role
   none of the class's specializations fills is refused. The finder's role check, a `finder` entry and the raid
