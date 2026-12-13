@@ -343,11 +343,13 @@ class FinderLine(unittest.TestCase):
         self.assertEqual(self.finder.lookup(1, 3470), (True, 3316, None))   # Nek'zali -> The Soulcoilers
         self.assertEqual(self.finder.lookup(1, 3470)[1], 3316)
 
-    def test_unresolved_wings_are_a_bare_finder_with_the_reason(self):
-        ok, dungeon, why = self.finder.lookup(1, 3445)   # three wings end on one journal encounter
-        self.assertEqual((ok, dungeon), (True, None))
-        self.assertIn("3317/3318/3319", why)
-        self.assertIsNone(self.finder.lookup(1, 3492)[1])   # no wing of the map ends on Ula'tek
+    def test_venomous_abyss_wing_holds_the_encounter(self):
+        # DB2 FinalEncounterID names the wrong boss for 3317-3319: the wing is the one that holds the encounter
+        for wing, bosses in ((3316, (3470, 3421)), (3317, (3445, 3455)), (3318, (3497, 3420)), (3319, (3429, 3492))):
+            for boss in bosses:
+                self.assertEqual(self.finder.lookup(1, boss), (True, wing, None), boss)
+
+    def test_unknown_encounter_is_a_bare_finder_with_the_reason(self):
         ok, dungeon, why = self.finder.lookup(1, 999999)
         self.assertEqual((ok, dungeon), (True, None))
         self.assertIn("not in DungeonEncounter", why)
@@ -368,13 +370,76 @@ class FinderLine(unittest.TestCase):
         self.assertIn("difficulty 2", why)
         self.assertEqual(self.finder.lookup(10, spire[0]), (False, None, None))   # mythic, mythic plus
 
-    def test_the_line_in_a_rendered_file(self):
+    def test_journal_order_of_the_map(self):
+        self.assertEqual(self.finder.journal_bosses(3004), [3470, 3445, 3497, 3455, 3420, 3421, 3429, 3492])
+
+    def test_instance_word(self):
+        self.assertEqual(self.finder.instance_word(4, 3470), "heroic")
+        self.assertEqual(self.finder.instance_word(3, 3470), "normal")
+        self.assertEqual(self.finder.instance_word(5, 3470), "mythic")
+        self.assertIsNone(self.finder.instance_word(1, 3470))
+
+
+def fights_of(*rows):
+    """The cached `fights` answer of a report: (fight id, encounter, difficulty, kill) rows."""
+    return {"reportData": {"report": {"fights": [
+        {"id": i, "encounterID": e, "difficulty": d, "kill": k, "startTime": i * 1000, "endTime": i * 1000 + 500}
+        for i, e, d, k in rows]}}}
+
+
+@needs_db2
+class GroupLines(unittest.TestCase):
+    """The entry and `cleared` lines of a group block, from a cached report's fights."""
+
+    def lines(self, difficulty, encounter, fight, fights):
         specs, _ = data()
-        self.assertEqual(sl.finder_lines(specs, 1, 3470), ["  finder 3316"])
-        self.assertEqual(sl.finder_lines(specs, 4, 3470), [])
-        self.assertEqual(sl.finder_lines(specs, 5, 3470), [])
-        bare = sl.finder_lines(specs, 1, 3445)
-        self.assertRegex(bare[0], r"^  finder  # wings 3317/3318/3319")
+        with tempfile.TemporaryDirectory() as d:
+            put_cache(d, sl.q_fights("Rep"), fights_of(*fights))
+            return sl.group_lines(sl.Wcl(d, offline=True), specs, "Rep", fight, difficulty, encounter)
+
+    def test_raid_finder_wing_second_boss_clears_the_first(self):
+        # Vashnik: wing 3317 holds it (DB2 names a different final encounter); the other wing's kill is not listed
+        got = self.lines(1, 3455, 11, [(1, 3470, 1, True), (2, 3445, 1, True), (3, 3455, 1, False), (4, 3445, 1, False), (11, 3455, 1, True)])
+        self.assertEqual(got, ["  finder 3317", "  cleared 3445"])
+
+    def test_wing_clear_ignores_other_wings_and_difficulties(self):
+        got = self.lines(1, 3421, 9, [(1, 3497, 1, True), (2, 3470, 1, True), (3, 3445, 4, True), (9, 3421, 1, True)])
+        self.assertEqual(got, ["  finder 3316", "  cleared 3470"])
+
+    def test_first_boss_of_a_wing_has_no_cleared_line_and_no_query(self):
+        specs, _ = data()
+        with tempfile.TemporaryDirectory() as d:   # nothing cached: a query would fail offline
+            got = sl.group_lines(sl.Wcl(d, offline=True), specs, "Rep", 3, 1, 3470)
+        self.assertEqual(got, ["  finder 3316"])
+        with tempfile.TemporaryDirectory() as d:
+            got = sl.group_lines(sl.Wcl(d, offline=True), specs, "Rep", 3, 4, 3470)
+        self.assertEqual(got, ["  instance 3004 heroic"])
+
+    def test_heroic_raid_clears_the_reports_earlier_kills_in_kill_order(self):
+        got = self.lines(4, 3455, 14, [(1, 3470, 4, True), (2, 3497, 4, False), (3, 3497, 4, True), (4, 3445, 4, True), (5, 3455, 4, False),
+                                       (6, 3470, 3, True), (14, 3455, 4, True)])
+        self.assertEqual(got, ["  instance 3004 heroic", "  cleared 3470,3497,3445"])
+
+    def test_an_earlier_run_in_the_report_is_not_cleared(self):
+        got = self.lines(4, 3455, 20, [(1, 3470, 4, True), (2, 3445, 4, True), (3, 3455, 4, True),
+                                       (10, 3470, 4, True), (11, 3445, 4, True), (20, 3455, 4, True)])
+        self.assertEqual(got, ["  instance 3004 heroic", "  cleared 3470,3445"])
+
+    def test_a_report_that_starts_at_the_fight_falls_back_to_journal_order(self):
+        got = self.lines(4, 3455, 1, [(1, 3455, 4, True)])
+        self.assertEqual(got[0], "  instance 3004 heroic")
+        self.assertRegex(got[1], r"^  cleared 3470,3445,3497  # .*journal order")
+        got = self.lines(1, 3455, 1, [(1, 3455, 1, True)])   # raid finder: the wing's bosses before it
+        self.assertEqual(got[:2], ["  finder 3317", "  cleared 3445  # the report holds no earlier kill of wing 3317: journal order"])
+
+    def test_mythic_dungeon_has_an_instance_line(self):
+        specs, _ = data()
+        fin = sl.Finder(specs.dbc)
+        boss = fin.journal_bosses(2805)
+        self.assertGreater(len(boss), 1)
+        got = self.lines(10, boss[1], 6, [(5, boss[0], 10, True), (6, boss[1], 10, True)])
+        self.assertEqual(got, ["  instance 2805 mythic", "  cleared %d" % boss[0]])
+
 
     def test_render_report_of_a_raid_normal_fight_has_no_finder_line(self):
         specs, talents = data()
@@ -384,7 +449,7 @@ class FinderLine(unittest.TestCase):
             fights["reportData"]["report"]["fights"][0]["difficulty"] = 3
             put_cache(d, sl.q_fight(fx["code"], fx["fight"]), fights)
             text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
-        self.assertNotIn("finder", text.split("\nraid ")[1])
+        self.assertEqual(text.split("\nraid ")[1].splitlines()[1:], ["  instance 3004 normal"])
 
     def test_compose_keeps_each_raid_with_its_finder(self):
         a = "bot Aaa Human Male Mage Frost 90\nbot Bbb Human Male Mage Frost 90\nraid Aaa,Bbb\n  finder 3316\n"
@@ -424,7 +489,24 @@ class CheckFinder(unittest.TestCase):
     def test_a_finder_line_or_other_goals_do_not_warn(self):
         self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  finder\n")), [])
         self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  finder 3316\n")), [])
+        self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  instance 3004 heroic\n  cleared 3470,3445\n")), [])
+        self.assertEqual(self.findings(self.text("raid Aaaa,Bbbb\n  finder 3317\n  cleared 3445\n")), [])
         self.assertEqual(self.findings(self.text("party Aaaa,Bbbb\n", "questing")), [])
+
+    def test_instance_and_cleared_refusals(self):
+        def refused(group):
+            return " ".join(self.findings(self.text(group, "questing")))
+
+        self.assertIn("mutually exclusive", refused("raid Aaaa,Bbbb\n  finder 3316\n  instance 3004 heroic\n"))
+        self.assertIn("is not a difficulty of raid map 3004", refused("raid Aaaa,Bbbb\n  instance 3004 17\n"))
+        self.assertIn("usage: instance", refused("raid Aaaa,Bbbb\n  instance 99999 heroic\n"))
+        self.assertIn("is not a DungeonEncounter id", refused("raid Aaaa,Bbbb\n  instance 3004 heroic\n  cleared 1,x\n"))
+        other = sl.Finder().journal_bosses(2805)[0]   # an encounter of another map
+        self.assertIn("is not on map 3004", refused("raid Aaaa,Bbbb\n  instance 3004 heroic\n  cleared %d\n" % other))
+        self.assertIn("is not on map 3004", refused("raid Aaaa,Bbbb\n  finder 3316\n  cleared %d\n" % other))
+        self.assertIn("listed twice", refused("raid Aaaa,Bbbb\n  instance 3004 heroic\n  cleared 3470,3470\n"))
+        self.assertIn("needs `finder` or `instance`", refused("raid Aaaa,Bbbb\n  cleared 3470\n"))
+        self.assertIn("takes 5 members", refused("raid Aaaa,Bbbb,Cccc,Dddd,Eeee,Ffff\n  instance 2805 mythic\n"))
 
     TANKS = "".join("bot T%s Human Male Warrior Protection 90\n  goal raiding\n%s" % (c, extra)
                     for c, extra in (("aaa", ""), ("bbb", ""), ("ccc", "%(role)s")))

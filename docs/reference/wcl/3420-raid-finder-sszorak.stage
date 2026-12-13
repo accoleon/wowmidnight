@@ -50,7 +50,9 @@ bot Dorgarth BloodElf Male DeathKnight Blood 90
     main_hand=,id=193755,bonus_id=13440/6652/12701/12846,enchant_id=6241
 
 # reference-player: Druid-Guardian 1
+# finder_role healer: tank spec past the wing's tank seats: cast Growl, 143 casts, 2.51M damage taken
 bot Naflellaen Troll Male Druid Guardian 90
+  finder_role healer
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZZAMBAAAshZGgFjhBsYBgZGAD
   gear
     head=,id=239033,bonus_id=12843/13440/6652/13696/13662/12699
@@ -309,16 +311,16 @@ bot Drigofeir Undead Female Priest Shadow 90
     shoulder=,id=268241,bonus_id=6652/13662/13332/12827
     back=,id=257021,bonus_id=12825/6652/13662
     chest=,id=270351,bonus_id=12818/13659/13663
-    wrist=,id=239671,bonus_id=12249/12248/4785/12497/13850/12667,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 25 mastery 96 versatility 64)
+    wrist=,id=239671,bonus_id=12249/12248/4785/12497/13850/12667,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 28 mastery 103 versatility 64)
     hands=,id=270353,bonus_id=12818/13659/13663
     waist=,id=257020,bonus_id=6652/13696/13662/12828
     legs=,id=271554,bonus_id=13452/13658/13693/13698/12834
-    feet=,id=239673,bonus_id=12249/12248/4785/12497/13849,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 25 mastery 96 versatility 64)
+    feet=,id=239673,bonus_id=12249/12248/4785/12497/13849,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 28 mastery 103 versatility 64)
     finger1=,id=270537,bonus_id=13650/13657
     finger2=,id=256971,bonus_id=12825/6652/13668
     trinket1=,id=280097,bonus_id=13657
     trinket2=,id=280118,bonus_id=13657
-    main_hand=,id=244179,bonus_id=12214/13667/12497/13751/14001,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 25 mastery 96 versatility 64)
+    main_hand=,id=244179,bonus_id=12214/13667/12497/13751/14001,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 28 mastery 103 versatility 64)
     off_hand=,id=268197,bonus_id=6652/13332/12826
 
 # reference-player: Mage-Arcane 1
@@ -556,4 +558,5 @@ bot Riafeth Tauren Male Shaman Elemental 90
     off_hand=,id=144140,bonus_id=6652/12817/7756
 
 raid Dorgarth,Naflellaen,Droumoutrei,Raraeth,Brianel,Rochotraeth,Fiatil,Varshoufleln,Thiagiatu,Chazardroth,Gorboglous,Zodarkei,Vlaeniafou,Drigofeir,Krodrougias,Draetorth,Riather,Kravibria,Guvlok,Bravleikour,Thoutein,Varrus,Moraekrarth,Giatria,Riafeth
-  finder  # no raid finder wing of map 3004 ends on encounter 3420 (4 wings)
+  finder 3318
+  cleared 3497  # the report holds no earlier kill of wing 3318: journal order
