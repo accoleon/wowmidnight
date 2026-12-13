@@ -61,8 +61,9 @@ failed-landing lines.
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
    it; **the staged state** - a stage file for the bots (the `wow-bot-staging` skill: race, class, spec,
    level, talents, gear, quests, position, group) plus any other GM commands (`.go`, `.wth`) that put the bot
-   where the line fires within minutes, and how many parties run it at once (the `wow_slice` agent's parallel-party
-   rule); **the time budget** - minutes of run. Acceptance names the test it needs: a GM-staged test
+   where the line fires within minutes, and how many parties or raids run at once in each wave (the `wow_slice` agent's
+   parallel-party rule: N pulls of one build are concurrent copies, never a sequence); the Agent prompt states that
+   count; **the time budget** - minutes of run. Acceptance names the test it needs: a GM-staged test
    (state -> trigger -> line) shows one mechanic works; a claim that bots reach or complete it needs an organic
    run (the `wow_slice` agent's staging rule). **Pick the test target from data, never by trial runs**: query
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,

@@ -41,7 +41,9 @@ party TankA,Aria,Bren,Cael
    - for a running slice, `./stack.sh stage <slice> <file>`: it prints the per-bot summaries and every
      line that did not apply;
    - a stored Warcraft Logs reference's `.stage`: `--ref <encounter>[:<code>#<fight>]` in place of the file, on
-     either command; several `--ref` stage one raid each.
+     either command; several `--ref` stage one raid each, the same encounter repeated included (a shared bot name is respelled in
+     the later copy); `--suffix X` does the same for a stage file. N pulls of one build are staged this way as
+     concurrent copies (the `wow_slice` agent's parallel-party rule).
    - a raid or party that has to be inside its raid finder wing or LFG dungeon: `finder [<dungeonId>]` under its
      `raid`/`party` block enters it at once as the finder's own group, with no queue; several such blocks in one
      file enter together.

@@ -74,13 +74,13 @@ periodic save, `.save`/`saveall`).
   <slice> <file>`, the `wow-bot-staging` skill), never with `.bots` lines sent one by one: `gear provision
   <role> <context>` for a party geared for its content, a SimulationCraft `gear`/`simc` block for exact items. Count the bot's real outcome: wait on the mechanic's line for any qualifying target; a match at
   another target than the staged one is the pass.
-- **Stage parties in parallel.** Each party gets its own instance copy, so several parties can stand on the
-  same staging spot of one dungeon and pull at once. Two uses: the same class, spec and build in several
-  parties multiplies one fix's combat data per wall-clock minute (report each party, then the pooled median
-  and worst); different classes and specs in one pass test a shared change (combat posture, targeting, line
-  of sight) on all of them at once. This host holds 50-100 bots in combat with little load: size the party
-  count by the data the acceptance needs, not by load. A worldserver that lags at that size is a framework
-  defect for Blockers.
+- **Parties and raids run in parallel by default.** Each gets its own instance copy, so several stand on the
+  same staging spot and pull at once. N pulls or attempts of one build are staged as concurrent copies (`--ref`
+  repeated, or `--suffix X` per copy of a stage file), in waves of up to 100 bots in combat (four 25-player
+  raids, twenty 5-player parties); only sides that need different builds run one after the other, and a
+  sequential run names its reason in the report. Report each copy, then the pooled median and worst.
+  Different classes and specs in one wave test a shared change (combat posture, targeting, line of sight) on
+  all of them at once. A worldserver that lags at that size is a framework defect for Blockers.
 - **A bot that misbehaves is a framework defect, never a bot to avoid or patch.** Say **why** from its lines
   and the code, name the owning roadmap item (`tools/roadmap/roadmap search`), and put it in **Blockers**;
   never silently set its goal, move it or swap it for another bot.
