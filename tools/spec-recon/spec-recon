@@ -1,0 +1,770 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9"]
+# ///
+"""spec-recon - a class spec's rotation lists from a guide page (Icy Veins, Wowhead, Method), saved or loaded.
+
+`spec-recon guide <file-or-url> [--tree NAME] [--build NAME] [--tab ...] [--json]` prints, per tab, the numbered
+priority lines that hold for the chosen hero tree and build, each with its note or condition. A URL loads through
+tools/lib/pageload.py's Loader (plain fetch, then headless Firefox). Spell ids resolve to names with the client
+DB2 (dev-tools/wowdb2). See README.md.
+
+The parsers are standard library; click, pageload's browser and wowdb2 load lazily so tools/tests/spec-recon.py
+runs offline.
+"""
+
+import html as htmllib
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import pageload  # noqa: E402  (the shared page loader; its browser is lazy)
+
+TABS = ("single", "aoe", "opener-single", "opener-aoe")
+TAB_TITLES = {"single": "Single target", "aoe": "AoE", "opener-single": "Single-target opener",
+              "opener-aoe": "AoE opener"}
+SAVE_HINT = ("save the page from your browser (File > Save Page As, HTML) into docs/reference/ "
+             "and pass the saved file")
+
+
+class ReconError(Exception):
+    pass
+
+
+def main_checkout():
+    parts = ROOT.parts
+    if ".claude" in parts and "worktrees" in parts:
+        return Path(*parts[: parts.index(".claude")])
+    return ROOT
+
+
+# ---------------------------------------------------------------------------
+# Spell names (client DB2 through wowdb2; "spell N" when unavailable)
+# ---------------------------------------------------------------------------
+
+_spell_table = []
+
+
+def spell_name(sid):
+    """The DB2 name of a spell id, else "spell N". Tests replace this function."""
+    if not _spell_table:
+        table = None
+        try:
+            sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+            import wowdb2  # lazy: the offline test never reaches it
+
+            for base in (ROOT, main_checkout()):
+                if (base / "data" / "dbc" / "enUS").exists():
+                    table = wowdb2.open_table("SpellName", directory=str(base / "data" / "dbc" / "enUS"))
+                    break
+        except Exception:  # no wowdb2 or no client data: names stay "spell N"
+            table = None
+        _spell_table.append(table)
+    table = _spell_table[0]
+    row = table.by_id.get(int(sid)) if table is not None else None
+    return row["Name"] if row else "spell %s" % sid
+
+
+# ---------------------------------------------------------------------------
+# Result model
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Line:
+    text: str
+    notes: list = field(default_factory=list)
+    spells: list = field(default_factory=list)   # [spell ids]
+
+
+@dataclass
+class TabResult:
+    lines: list = field(default_factory=list)
+    notes: list = field(default_factory=list)    # [(heading, text)] the tab's notes blocks
+    absent: str = ""                             # why the page has no such tab
+
+
+@dataclass
+class Choice:
+    """What the page offers: trees -> builds, and what a pick implies."""
+    trees: dict = field(default_factory=dict)    # tree name -> [build names]
+    default_build: dict = field(default_factory=dict)
+
+
+@dataclass
+class Guide:
+    format: str
+    source: str = ""
+    title: str = ""
+    choice: Choice = field(default_factory=Choice)
+    tabs: dict = field(default_factory=dict)     # tab -> TabResult
+    tree: str = ""
+    build: str = ""
+    talents_on: list = field(default_factory=list)
+    talents_off: list = field(default_factory=list)
+    note: str = ""                               # how tooltips/notes were matched, and other caveats
+
+
+def pick(options, wanted, what):
+    """The option whose name equals or contains `wanted` (case-insensitive); an error naming the choices otherwise."""
+    w = wanted.lower()
+    exact = [o for o in options if o.lower() == w]
+    part = [o for o in options if w in o.lower()]
+    got = exact or part
+    if len(got) != 1:
+        raise ReconError("%s %r %s; the page offers: %s" % (
+            what, wanted, "matches several" if got else "is not on the page", ", ".join(options)))
+    return got[0]
+
+
+# ---------------------------------------------------------------------------
+# A small DOM (standard library HTMLParser)
+# ---------------------------------------------------------------------------
+
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
+class Node:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.children = tag, dict(attrs), parent, []
+
+    @property
+    def classes(self):
+        return (self.attrs.get("class") or "").split()
+
+    def elements(self):
+        return [c for c in self.children if isinstance(c, Node)]
+
+    def walk(self):
+        for c in self.children:
+            if isinstance(c, Node):
+                yield c
+                yield from c.walk()
+
+
+class _Builder(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = Node("#root", [], None)
+        self.cur = self.root
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.skip += 1
+            return
+        node = Node(tag, [(k, v or "") for k, v in attrs], self.cur)
+        self.cur.children.append(node)
+        if tag not in VOID:
+            self.cur = node
+
+    def handle_startendtag(self, tag, attrs):
+        if tag not in ("script", "style"):
+            self.cur.children.append(Node(tag, [(k, v or "") for k, v in attrs], self.cur))
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.skip = max(0, self.skip - 1)
+            return
+        n = self.cur
+        while n is not self.root and n.tag != tag:
+            n = n.parent
+        if n is not self.root:
+            self.cur = n.parent
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.cur.children.append(data)
+
+
+def parse_dom(text):
+    b = _Builder()
+    b.feed(text)
+    b.close()
+    return b.root
+
+
+def node_text(node, skip=()):
+    """The visible text of a node, whitespace collapsed; elements named in `skip` (tags) left out."""
+    out = []
+
+    def rec(n):
+        for c in n.children:
+            if isinstance(c, str):
+                out.append(c)
+            elif c.tag not in skip and c.tag != "img":
+                rec(c)
+                if c.tag in ("br", "p", "div", "li"):
+                    out.append(" ")
+
+    rec(node)
+    return clean(" ".join("".join(out).split()))
+
+
+def clean(s):
+    s = re.sub(r"\s+", " ", s).strip()
+    return re.sub(r"\s+([,.;:)])", r"\1", s)
+
+
+def strip_cast(text):
+    return re.sub(r"^Cast\s+", "", text)
+
+
+# ---------------------------------------------------------------------------
+# Icy Veins
+# ---------------------------------------------------------------------------
+
+LINE_CLASS = re.compile(r"^rotation_line_(preset|talent)-(\d+)_(on|off)$")
+IV_TAB_IDS = {"single": 0, "aoe": 1, "opener-single": 2, "opener-aoe": 3}
+IV_SPELL = re.compile(r"wowt?/spell/(\d+)")
+
+
+def iv_holds(node, presets, talents):
+    """True when every rotation_line_* class of the node holds for the active presets and talents."""
+    for c in node.classes:
+        m = LINE_CLASS.match(c)
+        if not m:
+            continue
+        kind, n, state = m.group(1), m.group(2), m.group(3)
+        active = (presets if kind == "preset" else talents)
+        if (n in active) != (state == "on"):
+            return False
+    return True
+
+
+def iv_spells(node):
+    ids = []
+    for n in [node, *node.walk()]:
+        m = IV_SPELL.search(n.attrs.get("data-iv-tooltip", ""))
+        if m and int(m.group(1)) not in ids:
+            ids.append(int(m.group(1)))
+    return ids
+
+
+def iv_notes(li, presets, talents):
+    """The notes under a priority line: nested list items and classed paragraphs whose classes hold."""
+    notes = []
+    for n in li.walk():
+        if n.tag == "li" and iv_holds(n, presets, talents):
+            t = node_text(n)
+            if t:
+                notes.append(t)
+        elif n.tag == "p" and n.classes and iv_holds(n, presets, talents):
+            notes.append(node_text(n))
+    return notes
+
+
+def iv_parse(text, source):
+    dom = parse_dom(text)
+    ids = {n.attrs["id"]: n for n in dom.walk() if "id" in n.attrs}
+    g = Guide("icyveins", source, title=node_text(next((n for n in dom.walk() if n.tag == "title"), dom)))
+    names = {}
+    for i, n in ids.items():
+        m = re.fullmatch(r"rotation_switch_talent-(\d+)", i)
+        if m:
+            label = next((s for s in n.walk() if s.tag == "span" and "wow-tooltip" in s.classes), None)
+            names[m.group(1)] = node_text(label) if label is not None else node_text(n)
+    builds = {}   # (tree, build) -> (preset id, [talent ids])
+    for i, n in ids.items():
+        m = re.fullmatch(r"rotation_switch_preset-(\d+)", i)
+        if not m:
+            continue
+        head = next((c for c in n.walk() if "rotation_presets_header" in c.classes), None)
+        tree = node_text(head) if head is not None else "preset " + m.group(1)
+        for item in (c for c in n.walk() if "rotation_preset_item" in c.classes):
+            label = next((c for c in item.walk() if "rotation_preset_item_inner_text" in c.classes), None)
+            tokens = item.attrs.get("data-preset", "").split()
+            preset = next((t.split("-")[1] for t in tokens if t.startswith("preset-")), m.group(1))
+            builds[(tree, node_text(label))] = (preset, [t.split("-")[1] for t in tokens if t.startswith("talent-")])
+            g.choice.trees.setdefault(tree, []).append(node_text(label))
+    g.choice.default_build = {t: b[0] for t, b in g.choice.trees.items()}
+    g.names = names
+    g.builds = builds
+    g.dom = dom
+    g.ids = ids
+    return g
+
+
+def iv_render(g, tree, build, tabs):
+    preset, talents = g.builds[(tree, build)]
+    presets = {preset}
+    tset = set(talents)
+    g.tree, g.build = tree, build
+    g.talents_on = [g.names.get(t, "talent " + t) for t in talents]
+    g.talents_off = [v for k, v in g.names.items() if k not in tset]
+    for tab in tabs:
+        block = g.ids.get("rotation_build_%d" % IV_TAB_IDS[tab])
+        res = g.tabs[tab] = TabResult()
+        if block is None:
+            res.absent = "not on this page"
+            continue
+        ol = next((n for n in block.walk() if n.tag == "ol"), None)
+        for li in (ol.elements() if ol is not None else []):
+            if li.tag != "li" or not iv_holds(li, presets, tset):
+                continue
+            details = next((c for c in li.elements() if c.tag == "details"), None)
+            if details is not None:
+                summary = next((c for c in details.walk() if c.tag == "summary"), None)
+                head = re.sub(r"\s*-\s*Click for Notes$", "", node_text(summary))
+                notes = iv_notes(details, presets, tset)
+            else:
+                head = node_text(li, skip=("ul", "ol"))
+                notes = iv_notes(li, presets, tset)
+            res.lines.append(Line(strip_cast(head), notes, iv_spells(details if details is not None else li)))
+        # the tab's own notes: classed paragraphs and list items outside the priority list
+        for n in block.walk():
+            if n.tag == "p" and n.classes and iv_holds(n, presets, tset) and any(
+                    LINE_CLASS.match(c) for c in n.classes) and not inside(n, ("ol", "details")):
+                res.notes.append(("", node_text(n)))
+            elif n.tag == "ul" and not inside(n, ("ol", "details", "li")):
+                for li in n.elements():
+                    if li.tag == "li" and iv_holds(li, presets, tset):
+                        res.notes.append(("", node_text(li)))
+
+
+def inside(n, tags):
+    p = n.parent
+    while p is not None:
+        if p.tag in tags:
+            return True
+        p = p.parent
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Wowhead
+# ---------------------------------------------------------------------------
+
+PRINT_HTML = re.compile(r'WH\.markup\.printHtml\(\s*("(?:[^"\\]|\\.)*")', re.S)
+WH_TAG = re.compile(r"\[(/?)(div|ol|ul|tooltip|tab)\b([^\]]*)\]")
+WH_ATTR = re.compile(r'(\S+?)=(?:"([^"]*)"|(\S+))')
+
+
+def wh_markup(text):
+    for m in PRINT_HTML.finditer(text):
+        s = json.loads(m.group(1))
+        if "[tab name=" in s:
+            return s
+    return None
+
+
+def tag_attr(rest, name):
+    for m in WH_ATTR.finditer(rest):
+        if m.group(1) == name:
+            return m.group(2) if m.group(2) is not None else m.group(3)
+    return None
+
+
+def wh_expr(expr, active):
+    """Evaluate a display-options expression: names, ! & | and parentheses (! binds tightest, | loosest)."""
+    toks = re.findall(r"[()!&|]|[^()!&|\s]+", expr)
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else None
+
+    def take():
+        pos[0] += 1
+        return toks[pos[0] - 1]
+
+    def atom():
+        t = take()
+        if t == "!":
+            return not atom()
+        if t == "(":
+            v = alt()
+            take()   # ")"
+            return v
+        return t in active
+
+    def conj():
+        v = atom()
+        while peek() == "&":
+            take()
+            v = atom() and v
+        return v
+
+    def alt():
+        v = conj()
+        while peek() == "|":
+            take()
+            v = conj() or v
+        return v
+
+    return alt()
+
+
+def wh_text(s, notes, spells):
+    """A markup fragment as plain text; tooltip markers go to `notes` (names), spell ids to `spells`."""
+    def tip(m):
+        notes.append(m.group(1))
+        return ""
+
+    s = re.sub(r"\[span class=tip tooltip=(\S+?)\].*?\[/span\]", tip, s, flags=re.S)
+
+    def sp(m):
+        i = int(m.group(1) or m.group(2))
+        if i not in spells:
+            spells.append(i)
+        return spell_name(i)
+
+    s = re.sub(r"\[spell=(\d+)\]|\{spell (\d+)\}", sp, s)
+    s = re.sub(r"\[item=(\d+)\]", lambda m: "item " + m.group(1), s)
+    s = re.sub(r"\[/?[a-z-]+[^\]]*\]", "", s)
+    s = htmllib.unescape(s.replace("&ndash;", "-"))
+    s = clean(re.sub(r"\s*-\s*$", "", clean(s)))
+    return s
+
+
+def wh_parse(text, source):
+    markup = wh_markup(text)
+    if markup is None:
+        raise ReconError("no Wowhead guide markup (WH.markup.printHtml with [tab name=...]) in the page")
+    g = Guide("wowhead", source, title=node_text(next((n for n in parse_dom(text).walk() if n.tag == "title"),
+                                                      Node("x", [], None))))
+    g.markup = markup
+    opts = []   # (id, radio, label, checked)
+    for m in re.finditer(r"\[display-option=\"([^\"]+)\"([^\]]*)\](.*?)\[/display-option\]", markup, re.S):
+        opts.append((m.group(1), tag_attr(m.group(2), "radio") or "", clean(m.group(3)),
+                     bool(re.search(r"\bchecked\b", m.group(2)))))
+    g.opts = opts
+    hero = [o for o in opts if o[1].startswith("Hero")]
+    for oid, _, label, checked in hero:
+        prefix = oid[: -len("Master")] if oid.endswith("Master") else oid + "-"
+        pots = []
+        for o in opts:
+            if o[0].startswith(prefix + "OP-") and o[2] not in pots:
+                pots.append(o[2])
+        g.choice.trees[label] = pots
+        defaults = [o[2] for o in opts if o[0].startswith(prefix + "OP-") and o[3]]
+        g.choice.default_build[label] = defaults[0] if defaults else (pots[0] if pots else "")
+    g.hero = {label: oid for oid, _, label, _ in hero}
+    g.note = ("a line's tooltip marker is matched to its [tooltip name=...] block by name (the span's tooltip=NAME); "
+              "a build is the opener's potion choice")
+    return g
+
+
+def wh_tab_text(markup, which):
+    """The text of the [tab] whose name picks `which` (single | aoe | opener)."""
+    for m in re.finditer(r'\[tab name="([^"]+)"[^\]]*\](.*?)\[/tab\]', markup, re.S):
+        name = m.group(1).lower()
+        if which == "opener" and "opener" in name:
+            return m.group(2)
+        if which == "single" and "single" in name:
+            return m.group(2)
+        if which == "aoe" and "aoe" in name:
+            return m.group(2)
+    return None
+
+
+def wh_render(g, tree, build, tabs):
+    g.tree, g.build = tree, build
+    g.talents_on, g.talents_off = [], []
+    tree_opt = g.hero[tree]
+    prefix = tree_opt[: -len("Master")] if tree_opt.endswith("Master") else tree_opt + "-"
+    for tab in tabs:
+        which = "opener" if tab.startswith("opener") else tab
+        body = wh_tab_text(g.markup, which)
+        res = g.tabs[tab] = TabResult()
+        if body is None:
+            res.absent = "not on this page"
+            continue
+        active = {tree_opt}
+        style = "Op-AoE" if tab.endswith("aoe") else "Op-ST"
+        if which == "opener":
+            active.add(style)
+        groups = {}
+        for oid, radio, label, checked in g.opts:
+            if oid.startswith(prefix + "OP-"):
+                groups.setdefault(radio, []).append((oid, label, checked))
+        for radio, items in groups.items():
+            chosen = [o for o in items if o[1] == build] or [o for o in items if o[2]] or items[:1]
+            active.add(chosen[0][0])
+        wh_tab(g, body, active, res, g.markup)
+
+
+def wh_tab(g, body, active, res, markup):
+    tooltips = {}
+    for m in re.finditer(r'\[tooltip name="?([^\]"\s]+)"?\](.*?)\[/tooltip\]', markup, re.S):
+        tooltips.setdefault(m.group(1), m.group(2))
+    togglers = {m.group(1): m.group(2) for m in re.finditer(r'\[toggler id="([^"]+)"[^\]]*\](.*?)\[/toggler\]', body, re.S)}
+    stack = []   # (visible, hidden id or None)
+    pos = 0
+    tokens = list(WH_TAG.finditer(body))
+    i = 0
+    while i < len(tokens):
+        m = tokens[i]
+        closing, tag, rest = m.group(1) == "/", m.group(2), m.group(3)
+        i += 1
+        if tag == "tooltip" and not closing:
+            while i < len(tokens) and not (tokens[i].group(2) == "tooltip" and tokens[i].group(1) == "/"):
+                i += 1
+            i += 1
+        elif tag == "div":
+            if closing:
+                if stack:
+                    stack.pop()
+            else:
+                expr = tag_attr(rest, "display-options")
+                hidden = tag_attr(rest, "id") if re.search(r"\bhidden\b", rest) else None
+                stack.append((expr is None or wh_expr(expr, active), hidden))
+        elif tag in ("ol", "ul") and not closing and all(v for v, _ in stack):
+            end = next((j for j in range(i, len(tokens)) if tokens[j].group(2) == tag and tokens[j].group(1) == "/"),
+                       len(tokens) - 1)
+            seg = body[m.end(): tokens[end].start()]
+            hidden = next((h for _, h in reversed(stack) if h), None)
+            items = []
+            for lm in re.finditer(r"\[li([^\]]*)\](.*?)\[/li\]", seg, re.S):
+                expr = tag_attr(lm.group(1), "display-options")
+                if expr is None or wh_expr(expr, active):
+                    items.append(lm.group(2))
+            if tag == "ol":
+                for it in items:
+                    notes, spells = [], []
+                    text = strip_cast(wh_text(it, notes, spells))
+                    line = Line(text, [], spells)
+                    for name in notes:
+                        raw = tooltips.get(name)
+                        line.notes.append(wh_text(raw, [], line.spells) if raw is not None else "tooltip %s" % name)
+                    res.lines.append(line)
+            elif hidden:
+                head = wh_text(togglers.get(hidden, hidden), [], [])
+                for it in items:
+                    res.notes.append((head, wh_text(it, [], [])))
+            i = end + 1
+
+
+# ---------------------------------------------------------------------------
+# Method
+# ---------------------------------------------------------------------------
+
+def method_parse(text, source):
+    dom = parse_dom(text)
+    g = Guide("method", source, title=node_text(next((n for n in dom.walk() if n.tag == "title"), dom)))
+    tabs = {}
+    for a in dom.walk():
+        if a.tag == "a" and a.attrs.get("data-tab-slug") and a.attrs.get("href", "").startswith("#playstyleTab_"):
+            tabs[a.attrs["href"][1:]] = node_text(a)
+    if not tabs:
+        raise ReconError("no Method playstyle tabs (playstyleTab_N) in the page")
+    ids = {n.attrs["id"]: n for n in dom.walk() if "id" in n.attrs}
+    g.panes = {name: ids[i] for i, name in tabs.items() if i in ids}
+    g.choice.trees = {name: [] for name in g.panes}
+    g.dom = dom
+    return g
+
+
+def method_list(pane, label):
+    """(lines, trailing note paragraphs) of the list after the `<strong>… <label>:</strong>` paragraph."""
+    els = [n for n in pane.walk() if n.tag in ("p", "ol")]
+    for k, n in enumerate(els):
+        if n.tag == "p" and node_text(n).lower().endswith(label.lower() + ":"):
+            if k + 1 < len(els) and els[k + 1].tag == "ol":
+                ol = els[k + 1]
+                lines = [Line(node_text(li), [], []) for li in ol.elements() if li.tag == "li"]
+                tail = []
+                for nxt in els[k + 2:]:
+                    if nxt.tag == "p" and node_text(nxt).endswith(":") and nxt.elements() and nxt.elements()[0].tag == "strong":
+                        break
+                    if nxt.tag == "p":
+                        tail.append(node_text(nxt))
+                return lines, tail
+    return None, []
+
+
+def method_page_notes(dom):
+    """The paragraphs and list items after the tabs up to Defensives (the playstyle and cooldown prose)."""
+    art = next((n for n in dom.walk() if n.tag == "article"), None)
+    if art is None:
+        return []
+    out, seen_tabs = [], False
+    for c in art.elements():
+        if "tab-content-block" in c.classes:
+            seen_tabs = True
+            continue
+        if not seen_tabs:
+            continue
+        if c.tag == "h2" and c.attrs.get("id") == "defensives":
+            break
+        if c.tag in ("p", "h2", "h3"):
+            t = node_text(c)
+            if t:
+                out.append(("", t))
+        elif c.tag in ("ol", "ul"):
+            for li in c.elements():
+                out.append(("", "- " + node_text(li)))
+    return out
+
+
+def method_render(g, tree, tabs):
+    g.tree, g.build = tree, ""
+    pane = g.panes[tree]
+    lines, tail = method_list(pane, "Priority")
+    openers, _ = method_list(pane, "Opener")
+    notes = method_page_notes(g.dom)
+    for tab in tabs:
+        res = g.tabs[tab] = TabResult()
+        if tab == "single":
+            if lines is None:
+                res.absent = "no %s Priority list on this page" % tree
+                continue
+            res.lines = lines
+            res.notes = [("", t) for t in tail] + notes
+        elif tab == "opener-single":
+            if openers is None:
+                res.absent = "no %s Opener list on this page" % tree
+                continue
+            res.lines = openers
+        else:
+            res.absent = "this page has no %s list (its two-target change is a note under the single-target list)" % TAB_TITLES[tab]
+
+
+# ---------------------------------------------------------------------------
+# Driver
+# ---------------------------------------------------------------------------
+
+def detect(text):
+    if "rotation_build_0" in text and "rotation_preset_item" in text:
+        return "icyveins"
+    if "WH.markup.printHtml" in text and "[tab name=" in text:
+        return "wowhead"
+    if "playstyleTab_0" in text:
+        return "method"
+    return None
+
+
+def parse_guide(text, source):
+    fmt = detect(text)
+    if fmt is None:
+        raise ReconError("%s is not a page this tool reads (Icy Veins, Wowhead or Method rotation guide)" % source)
+    return {"icyveins": iv_parse, "wowhead": wh_parse, "method": method_parse}[fmt](text, source)
+
+
+def select(g, tree, build, tabs):
+    """Fill g with the lists for the tree and build ("" = the page's default build)."""
+    tree = pick(list(g.choice.trees), tree, "tree")
+    builds = g.choice.trees[tree]
+    if build:
+        if not builds:
+            raise ReconError("the %s page offers no builds for %s" % (g.format, tree))
+        build = pick(builds, build, "build")
+    elif builds:
+        build = g.choice.default_build.get(tree) or builds[0]
+    if g.format == "icyveins":
+        iv_render(g, tree, build, tabs)
+    elif g.format == "wowhead":
+        wh_render(g, tree, build, tabs)
+    else:
+        method_render(g, tree, tabs)
+    return g
+
+
+def as_json(g):
+    return {
+        "source": g.source, "format": g.format, "title": g.title, "tree": g.tree, "build": g.build,
+        "talents_on": g.talents_on, "talents_off": g.talents_off, "note": g.note,
+        "tabs": {t: {"absent": r.absent,
+                     "lines": [{"n": i + 1, "text": ln.text, "notes": ln.notes,
+                                "spells": [{"id": s, "name": spell_name(s)} for s in ln.spells]}
+                               for i, ln in enumerate(r.lines)],
+                     "notes": [{"heading": h, "text": t} for h, t in r.notes]} for t, r in g.tabs.items()},
+    }
+
+
+def render_text(g):
+    out = ["source: %s" % g.source]
+    if g.title:
+        out.append("page: %s" % g.title)
+    out += ["format: %s" % g.format, "tree: %s" % g.tree, "build: %s" % (g.build or "(none on this page)")]
+    if g.talents_on:
+        out.append("talents on: %s" % ", ".join(g.talents_on))
+        out.append("talents off: %s" % ", ".join(g.talents_off))
+    if g.note:
+        out.append("matching: %s" % g.note)
+    for tab, res in g.tabs.items():
+        out += ["", "== %s" % TAB_TITLES[tab]]
+        if res.absent:
+            out.append("(%s)" % res.absent)
+            continue
+        if not res.lines:
+            out.append("(no lines hold for this tree and build)")
+        for i, ln in enumerate(res.lines, 1):
+            out.append("%2d. %s%s" % (i, ln.text, "".join(" (note: %s)" % n for n in ln.notes)))
+        if res.notes:
+            out.append("notes:")
+            last = None
+            for head, t in res.notes:
+                if head and head != last:
+                    out.append("  [%s]" % head)
+                last = head
+                out.append("  %s" % t)
+    return "\n".join(out)
+
+
+def render_choices(g):
+    out = ["source: %s" % g.source, "format: %s" % g.format, "trees and builds (pass --tree, --build):"]
+    for tree, builds in g.choice.trees.items():
+        out.append("  %s" % tree)
+        for b in builds:
+            out.append("    build: %s" % b)
+    return "\n".join(out)
+
+
+def read_source(src):
+    """(text, label) of a file path or a URL; a URL loads through the shared loader."""
+    if re.match(r"https?://", src):
+        try:
+            page = pageload.Loader().load(src)
+        except pageload.PageError as e:
+            hint = (e.hint + "; or ") if e.hint else ""
+            raise ReconError("%s\nthe page did not load; %s%s" % (e, hint, SAVE_HINT)) from None
+        if page.missing:
+            raise ReconError("%s: the page is gone (HTTP %d)" % (src, page.status))
+        return page.html, page.url
+    p = Path(src)
+    if not p.is_file():
+        raise ReconError("%s: no such file" % src)
+    return p.read_text(encoding="utf-8", errors="replace"), str(p)
+
+
+def run_guide(src, tree, build, tab, as_js):
+    text, label = read_source(src)
+    g = parse_guide(text, label)
+    if not tree:
+        return render_choices(g)
+    tabs = [tab] if tab else list(TABS)
+    select(g, tree, build, tabs)
+    return json.dumps(as_json(g), indent=2, ensure_ascii=False) if as_js else render_text(g)
+
+
+def main(argv=None):
+    import click  # lazy: the offline test imports the parsers only
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """A class spec's rotation lists from a guide page."""
+
+    @cli.command()
+    @click.argument("source")
+    @click.option("--tree", help="hero tree (name or part of it); omit to list the trees and builds")
+    @click.option("--build", help="build (name or part of it); default the page's first or checked build")
+    @click.option("--tab", type=click.Choice(TABS), help="one tab; default all four")
+    @click.option("--json", "as_js", is_flag=True, help="machine-readable output")
+    def guide(source, tree, build, tab, as_js):
+        """Print the priority lines of a saved guide page or URL for a hero tree and build."""
+        try:
+            print(run_guide(source, tree, build, tab, as_js))
+        except ReconError as e:
+            click.echo("spec-recon: %s" % e, err=True)
+            sys.exit(2)
+
+    cli.main(args=argv, prog_name="spec-recon")
+
+
+if __name__ == "__main__":
+    main()

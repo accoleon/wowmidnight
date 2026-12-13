@@ -170,6 +170,8 @@ SH_ALL=(
     "python3 tools/tests/dungeon-recon.py"
     # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
     "python3 tools/tests/spawn-recon.py"
+    # spec-recon: the Icy Veins, Wowhead and Method guide readers on trimmed fixtures: stdlib, no network.
+    "python3 tools/tests/spec-recon.py"
     # stage-library: the talent export encoder vs the decoder port, the slot map, bot names, a golden from-report (item 1633).
     "python3 tools/stage-library/tests/test_stage_library.py"
     # stage-library check: a fixture per finding kind, the `# intended:` annotation, --strict, a clean file (item 1681).
@@ -280,6 +282,8 @@ SH_FAST=(
     "python3 tools/tests/dungeon-recon.py"
     # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
     "python3 tools/tests/spawn-recon.py"
+    # spec-recon: the Icy Veins, Wowhead and Method guide readers on trimmed fixtures: stdlib, no network.
+    "python3 tools/tests/spec-recon.py"
     # stage-library: the talent export encoder vs the decoder port, the slot map, bot names, a golden from-report (item 1633).
     "python3 tools/stage-library/tests/test_stage_library.py"
     # stage-library check: a fixture per finding kind, the `# intended:` annotation, --strict, a clean file (item 1681).
