@@ -920,7 +920,7 @@ def test_stack_sh_resolves_references_to_one_composed_file_of_separate_raids(tmp
     one = run("3470:4FPYv9xTKHgcLfrM#2")
     assert one.returncode == 0 and one.stdout.strip().endswith("3470-raid-finder-nekzali-4FPYv9xTKHgcLfrM-2.stage")
     assert run("3470").stdout.strip().endswith("3470-raid-finder-nekzali.stage")
-    two = run("3470", "3470:4FPYv9xTKHgcLfrM#2", "3470:YrXcwT3CxzbGtPQg#1")
+    two = run("3470", "3470:4FPYv9xTKHgcLfrM#2", "3470:vNkXcCVTYx2p8BZD#3")
     assert two.returncode == 0, two.stderr
     text = Path(two.stdout.strip()).read_text()
     raids = [l for l in text.splitlines() if l.startswith("raid ")]
@@ -964,8 +964,8 @@ def seat_player(name, spec, casts, taken=0, healed=0, taunt=False):
     return dict(name=name, spec=spec, cast_counts=counts, damage_taken=dict(amount=taken), healing_done=dict(amount=healed))
 
 
-def test_off_role_pick_on_the_default_nekzali_reference(ref):
-    doc = json.loads((ref.REF_DIR / "3470-raid-finder-nekzali.json").read_text())
+def test_off_role_pick_on_the_vnkxc_nekzali_reference(ref):
+    doc = json.loads((ref.REF_DIR / "3470-raid-finder-nekzali-vNkXcCVTYx2p8BZD-3.json").read_text())
     picks, note = ref.wcllib.off_role_players(doc["players"], (2, 5, 18))   # the seats of wing 3316
     assert note is None
     # three tank specs: Growl is the only taunt cast; Blood (91 casts) has fewer casts than Protection (180)
@@ -974,8 +974,8 @@ def test_off_role_pick_on_the_default_nekzali_reference(ref):
 
 
 def test_off_role_pick_stored_references(ref):
-    for stem, seats, want in (("4FPYv9xTKHgcLfrM-2", (2, 5, 18), "healer"), ("YrXcwT3CxzbGtPQg-1", (2, 5, 18), "dps")):
-        doc = json.loads((ref.REF_DIR / f"3470-raid-finder-nekzali-{stem}.json").read_text())
+    for stem, seats, want in (("4FPYv9xTKHgcLfrM-2", (2, 5, 18), "healer"), ("", (2, 5, 18), "dps")):   # "": the default, YrXcwT3CxzbGtPQg#1
+        doc = json.loads((ref.REF_DIR / f"3470-raid-finder-nekzali{'-' + stem if stem else ''}.json").read_text())
         picks, note = ref.wcllib.off_role_players(doc["players"], seats)
         assert note is None and {v[0] for v in picks.values()} == {want}, stem
         assert len(picks) == (1 if want == "healer" else 2), stem
