@@ -19,7 +19,7 @@
 #                      build_info row) and bots must sit on origin/master; else `stop` + exit 3 with
 #                      the next action (wait for upstream / framework/work.sh rebase), re-run after it
 #   3 wowdb2 tables    gen_tables.py --check against bots' DataStores headers + data/dbc/enUS
-#                      do -> gen_tables.py (rewrites dev-tools/wowdb2/tables.py: commit it)
+#                      do -> gen_tables.py (rewrites dev-tools/wowdb2/wowdb2/tables.py: commit it)
 #   4 extract image    trinitycore/trinitycore:extract-<build> is the extract ref (default
 #                      exp/mmapsfast535; EXTRACT_REF) - upstream + mapextractor_fast/mmaps_generator_fast
 #                      do -> ./build-trinitycore.sh --no-framework --rev <sha> --tag ...
@@ -41,7 +41,7 @@
 #                      a rebase that lands re-runs selfupdate with the same arguments so steps 2-6 are
 #                      judged against the rebased bots (when an extract is due the core gate does this
 #                      rebase itself; the "origin/master does not know the build" stop stays a stop)
-#   8 tables commit    dev-tools/wowdb2/tables.py modified      do -> git commit of that path only; stops
+#   8 tables commit    dev-tools/wowdb2/wowdb2/tables.py modified do -> git commit of that path only; stops
 #                      when the root checkout is not on main or other changes are staged
 #   9 publish          the bundle differs from bots             do -> framework/work.sh publish
 #  10 build            :local's build revision is not the bots tip   do -> ./build-trinitycore.sh
@@ -222,7 +222,7 @@ for f in DB2Metadata.h DB2LoadInfo.h DB2Stores.cpp; do
     git -C "$tc" show "bots:$DS/$f" > "$hdr/$f" 2>/dev/null || die "bots:$DS/$f not readable in $tc"
 done
 gen=(env WOWDB2_DATASTORES_DIR="$hdr" WOWDB2_DATA_DIR="$(tree_path "$ROOT" data)/dbc/enUS" python3 "$ROOT/dev-tools/wowdb2/gen_tables.py")
-reason=""; "${gen[@]}" --check >/dev/null 2>&1 && reason="dev-tools/wowdb2/tables.py matches bots"
+reason=""; "${gen[@]}" --check >/dev/null 2>&1 && reason="dev-tools/wowdb2/wowdb2/tables.py matches bots"
 step "wowdb2 tables" "$reason" "${gen[@]}"
 
 # 4 extract image
@@ -256,7 +256,7 @@ if [ "$FULL" = 1 ]; then
     else printf 'skip  %-16s %s\n' "bots rebase" "bots is on origin/master ($upshort)"; fi
 
     # 8 wowdb2 tables commit (that path only)
-    tables=dev-tools/wowdb2/tables.py
+    tables=dev-tools/wowdb2/wowdb2/tables.py
     if [ -z "$(git -C "$ROOT" status --porcelain -- "$tables" 2>/dev/null)" ]; then
         printf 'skip  %-16s %s\n' "tables commit" "$tables is not modified"
     else
@@ -309,7 +309,7 @@ else
     printf '  - bots rebase: framework/work.sh rebase (resolve any stop, --continue), then re-run selfupdate\n'
 fi
 cat <<MSG
-  - framework/work.sh publish, ./build-trinitycore.sh, commit a regenerated dev-tools/wowdb2/tables.py
+  - framework/work.sh publish, ./build-trinitycore.sh, commit a regenerated dev-tools/wowdb2/wowdb2/tables.py
   - ./update-client.sh --check (shows the constants that still lag: WowTestHarness Interface,
     wowdb2 tables, data/BUILD, client-template)
   - promotion (tools/framework/framework promotion promote), then ./stack.sh template to refresh the DB template.

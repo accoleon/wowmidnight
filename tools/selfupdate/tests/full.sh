@@ -92,9 +92,9 @@ git -C "$TC" fetch -q origin   # the plan (--dry-run) does not fetch: it reads w
 git -C "$TC" rev-parse bots > "$T/imgrev"; cp "$T/imgrev" "$T/liverev"
 
 # the root repo on main with a tracked tables.py (the file the tables step commits)
-echo "tables v1" > "$R/dev-tools/wowdb2/tables.py"
-git init -q -b main "$R"; git -C "$R" add dev-tools/wowdb2/tables.py; git -C "$R" commit -qm tables
-echo "tables v2" > "$R/dev-tools/wowdb2/tables.py"
+mkdir -p "$R/dev-tools/wowdb2/wowdb2"; echo "tables v1" > "$R/dev-tools/wowdb2/wowdb2/tables.py"
+git init -q -b main "$R"; git -C "$R" add dev-tools/wowdb2/wowdb2/tables.py; git -C "$R" commit -qm tables
+echo "tables v2" > "$R/dev-tools/wowdb2/wowdb2/tables.py"
 
 run() { "$R/tools/selfupdate/selfupdate" "$@" 2>&1; }
 names() { sed -n -E 's/^(ok|skip|do|stop) +(upstream|version|client template|client|core gate|wowdb2 tables|extract image|extract|bots rebase|tables commit|publish|build|promote|db template) .*/\2/p' <<<"$1" | tr '\n' ','; }
@@ -144,10 +144,10 @@ ck "4: step order (snapshot once, then the rebase, then 3-6, then 8-11; the imag
 sub="$(git -C "$R" log -1 --format=%s)"
 has "3: the tables commit names the bots sha" "$sub" "bots $(git -C "$TC" rev-parse bots | cut -c1-12)"
 has "3: the tables commit names the client build" "$sub" "client build 70391"
-ck "3: the tables commit holds only tables.py" "$(git -C "$R" show --name-only --format= HEAD)" "dev-tools/wowdb2/tables.py"
+ck "3: the tables commit holds only tables.py" "$(git -C "$R" show --name-only --format= HEAD)" "dev-tools/wowdb2/wowdb2/tables.py"
 
 # 5: tables.py modified with other staged changes stops, before publish
-echo "tables v3" > "$R/dev-tools/wowdb2/tables.py"; echo other > "$R/other.txt"; git -C "$R" add other.txt
+echo "tables v3" > "$R/dev-tools/wowdb2/wowdb2/tables.py"; echo other > "$R/other.txt"; git -C "$R" add other.txt
 : > "$FAKE_LOG"; out="$(run --full)"; rc=$?
 ck "5: other staged changes stop (exit 3)" "$rc" 3
 has "5: stop names the staged file" "$out" "other.txt"
@@ -163,7 +163,7 @@ unset FAKE_PROMOTE_RC; : > "$FAKE_LOG"
 out="$(run --full)"; rc=$?
 ck "6: exits 0" "$rc" 0
 ck "6: tables commit, then promote, then the template" "$(grep -E '^(framework|stack template$)' "$FAKE_LOG" | cut -d' ' -f1 | tr '\n' ',')" "framework,stack,"
-ck "6: the tables.py commit landed" "$(git -C "$R" status --porcelain -- dev-tools/wowdb2/tables.py)" ""
+ck "6: the tables.py commit landed" "$(git -C "$R" status --porcelain -- dev-tools/wowdb2/wowdb2/tables.py)" ""
 
 # 7: a second run after success: every step skips (the template is at the bots tip, live is not promoted)
 : > "$FAKE_LOG"; out="$(run --full)"; rc=$?
