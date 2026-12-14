@@ -48,6 +48,7 @@ bot Vlamae Dwarf Female DeathKnight Blood 90
     trinket1=,id=270173,bonus_id=41/13334/12854
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=6241
+  .bots give Vlamae 241324 1
 
 # reference-player: Paladin-Protection 1
 bot Motreidias Dwarf Male Paladin Protection 90
@@ -91,6 +92,7 @@ bot Glelbrardoun Dwarf Male Shaman Restoration 90
     trinket2=,id=248583,bonus_id=13183/6652/12846
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268196,bonus_id=42/13335/12854
+  .bots give Glelbrardoun 241327 1
 
 # reference-player: Paladin-Holy 1
 bot Kiakik Human Female Paladin Holy 90
@@ -157,6 +159,7 @@ bot Sugliabak Human Male Priest Holy 90
     trinket2=,id=270162,bonus_id=6652/13335/12854
     main_hand=,id=271092,bonus_id=43/13334/12854,enchant_id=8039
     off_hand=,id=193766,bonus_id=13440/41/12699/12854
+  .bots give Sugliabak 241324 1
 
 # reference-player: Priest-Discipline 1
 bot Vlazouzan NightElf Female Priest Discipline 90
@@ -178,6 +181,7 @@ bot Vlazouzan NightElf Female Priest Discipline 90
     trinket2=,id=270164,bonus_id=6652/13334/13696/12854
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=7981
     off_hand=,id=268197,bonus_id=6652/13335/12854
+  .bots give Vlazouzan 241322 1
 
 # reference-player: Hunter-BeastMastery 2
 bot Kobrorr NightElf Male Hunter BeastMastery 90
@@ -198,6 +202,7 @@ bot Kobrorr NightElf Male Hunter BeastMastery 90
     trinket1=,id=270164,bonus_id=6652/13334/12854
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268200,bonus_id=6652/13335/12854,enchant_id=8689
+  .bots give Kobrorr 241322 1
 
 # reference-player: Hunter-BeastMastery 3
 bot Glarlalaek Dwarf Male Hunter BeastMastery 90
@@ -260,6 +265,7 @@ bot Shidarlu Worgen Male Druid Balance 90
     trinket1=,id=281215,bonus_id=6652/13334/12846
     trinket2=,id=273796,bonus_id=13440/6652/12699/12854
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/13771/8960/8793/13836,enchant_id=8039
+  .bots give Shidarlu 241322 1
 
 # reference-player: Mage-Arcane 1
 bot Lakes Gnome Male Mage Arcane 90
@@ -280,6 +286,7 @@ bot Lakes Gnome Male Mage Arcane 90
     trinket1=,id=270164,bonus_id=6652/13334/12854/13696
     trinket2=,id=250215,bonus_id=13440/6652/12699/12846
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/13771/8960/8792/13836,enchant_id=8689
+  .bots give Lakes 241324 1
 
 # reference-player: Priest-Shadow 1
 bot Zortrelm Human Female Priest Shadow 90
@@ -300,6 +307,7 @@ bot Zortrelm Human Female Priest Shadow 90
     trinket1=,id=250215,bonus_id=13440/6652/12699/12854
     trinket2=,id=270167,bonus_id=6652/13334/12854
     main_hand=,id=251123,bonus_id=13440/6652/12701/12854,enchant_id=8689
+  .bots give Zortrelm 241327 1
 
 # reference-player: Paladin-Retribution 2
 bot Zeshei Draenei Female Paladin Retribution 90
@@ -385,6 +393,7 @@ bot Thihadrorx Dwarf Male DeathKnight Frost 90
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=158373,bonus_id=13440/6652/12701/12854,enchant_id=3368
     off_hand=,id=268202,bonus_id=40/13334/13847/12846,enchant_id=3847
+  .bots give Thihadrorx 241322 1
 
 # reference-player: Paladin-Retribution 1
 bot Shozuhors Dwarf Female Paladin Retribution 90
@@ -405,6 +414,7 @@ bot Shozuhors Dwarf Female Paladin Retribution 90
     trinket1=,id=193762,bonus_id=13440/6652/12699/12846
     trinket2=,id=250259,bonus_id=13440/41/12699/12846
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+  .bots give Shozuhors 241322 1
 
 # reference-player: Hunter-BeastMastery 1
 bot Krechaer NightElf Male Hunter BeastMastery 90
@@ -426,6 +436,7 @@ bot Krechaer NightElf Male Hunter BeastMastery 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270173,bonus_id=6652/13334/12854/13696
     main_hand=,id=268207,bonus_id=41/13334/13708/12854,enchant_id=8689
+  .bots give Krechaer 241322 1
 
 # reference-player: Rogue-Assassination 1
 bot Huchen NightElf Male Rogue Assassination 90
@@ -489,6 +500,7 @@ bot Flelfiakrart NightElf Male Hunter Marksmanship 90
     trinket1=,id=270173,bonus_id=6652/13332/11215/12827
     trinket2=,id=144160,bonus_id=6652/12817/7756
     main_hand=,id=268200,bonus_id=6652/13333/12836
+  .bots give Flelfiakrart 241322 1
 
 # reference-player: DeathKnight-Frost 1
 bot Flaveim Dwarf Male DeathKnight Frost 90
@@ -511,6 +523,7 @@ bot Flaveim Dwarf Male DeathKnight Frost 90
     trinket2=,id=270175,bonus_id=41/13334/12854
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=3368
     off_hand=,id=268202,bonus_id=6652/13334/13847/12846,enchant_id=3847
+  .bots give Flaveim 241322 1
 
 # reference-player: Warrior-Arms 1
 bot Gaedrachar Human Female Warrior Arms 90

@@ -175,6 +175,7 @@ bot Braetin Tauren Male Shaman Restoration 90
     trinket2=,id=270167,bonus_id=6652/13334/11215/12844
     main_hand=,id=268203,bonus_id=6652/13334/12849
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+  .bots give Braetin 241327 1
 
 # reference-player: Evoker-Preservation 1
 bot Bortral Dracthyr Horde Male Evoker Preservation 90
@@ -216,6 +217,7 @@ bot Tiatekorth Tauren Female Paladin Retribution 90
     trinket1=,id=270175,bonus_id=42/13334/12854
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+  .bots give Tiatekorth 241322 1
 
 # reference-player: Mage-Frost 1
 bot Farvlar BloodElf Male Mage Frost 90
@@ -238,6 +240,7 @@ bot Farvlar BloodElf Male Mage Frost 90
     trinket2=,id=270164,bonus_id=6652/13334/13696/12854
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268197,bonus_id=6652/13334/12854
+  .bots give Farvlar 241324 1
 
 # reference-player: Warrior-Arms 1
 bot Biaziafiax Undead Female Warrior Arms 90
@@ -300,6 +303,7 @@ bot Thavumarth Troll Female Shaman Elemental 90
     trinket1=,id=273649,bonus_id=13438/6652/12698/12822
     trinket2=,id=250214,bonus_id=12820/13438/6652/12698
     main_hand=,id=268205,bonus_id=6652/13332/12830
+  .bots give Thavumarth 241322 1
 
 # reference-player: DemonHunter-Devourer 1
 bot Seiglukreix BloodElf Female DemonHunter Devourer 90
@@ -322,6 +326,7 @@ bot Seiglukreix BloodElf Female DemonHunter Devourer 90
     trinket2=,id=270164,bonus_id=6652/13334/13696/12854
     main_hand=,id=237840,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
     off_hand=,id=268201,bonus_id=6652/13334/12846,enchant_id=8689
+  .bots give Seiglukreix 241324 1
 
 # reference-player: Mage-Arcane 2
 bot Thesors Troll Female Mage Arcane 90
@@ -343,6 +348,7 @@ bot Thesors Troll Female Mage Arcane 90
     trinket2=,id=250214,bonus_id=13440/41/12699/12846
     main_hand=,id=272266,bonus_id=6652/12846,enchant_id=8039
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8791/13836
+  .bots give Thesors 241324 1
 
 # reference-player: Paladin-Retribution 2
 bot Farbin Tauren Female Paladin Retribution 90
@@ -507,6 +513,7 @@ bot Douglaechis Troll Female Rogue Assassination 90
     trinket2=,id=274493,bonus_id=6652/12838
     main_hand=,id=271093,bonus_id=6652/13333/12838/11215,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  .bots give Douglaechis 241327 1
 
 # reference-player: Mage-Arcane 1
 bot Vletrark Undead Female Mage Arcane 90
@@ -528,6 +535,7 @@ bot Vletrark Undead Female Mage Arcane 90
     trinket1=,id=250215,bonus_id=13440/6652/12699/12838
     trinket2=,id=250224,bonus_id=12842/13440/6652/12699
     main_hand=,id=251156,bonus_id=13440/6652/12701/12838,enchant_id=8689
+  .bots give Vletrark 241324 1
 
 # reference-player: Paladin-Retribution 5
 bot Krordrugun BloodElf Male Paladin Retribution 90

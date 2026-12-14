@@ -3,7 +3,7 @@
 Writes **stage files** (the structured format `.bots stage` runs to create and gear bots) from Warcraft Logs.
 
 ```
-tools/stage-library/stage-library from-report <code> --fight <id> [--no-runes] [--out F] [--reference NAME.json] [--labels FILE]
+tools/stage-library/stage-library from-report <code> --fight <id> [--no-runes] [--no-flasks] [--out F] [--reference NAME.json] [--labels FILE]
 tools/stage-library/stage-library suffix FILE X [--out F]
 tools/stage-library/stage-library build --zone 53 [--difficulty raid-finder,raid-normal,raid-heroic,raid-mythic] [--fights N] [--pages N] [--wait]
 tools/stage-library/stage-library readme
@@ -18,6 +18,9 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   adds a `# reference: <NAME>` header line, and `--labels` (a JSON map of report actor id to label) puts a
   `# reference-player: <label>` comment above each bot's line: `tools/wcl-ref/wcl-ref` passes both, so a bot is linked to the
   reference player it was staged from.
+- `flasks`: a player with a flask aura in its CombatantInfo at the pull (the aura's spell is an `ItemEffect` of a consumable item of
+  subclass 3, found through `ItemXItemEffect`) gets `  .bots give <bot> <item> 1` in its bot block; a player with none gets no line.
+  `--no-flasks` skips it (one extra events query). Augment runes and food are not written.
 - `runes`: each bot gets the `runes` line of its player (`--no-runes` skips it; one extra events query). The line is read
   from the rune events (ability ids filtered in one paged events query) the player is the source of, tier by tier: Core
   Rune (Unleashed Fire 1286970/1263002, Void-Touched Orbs 1286716/1286721 or the orb aura 1287425), Self-Mending heal

@@ -93,6 +93,7 @@ bot Mifex Draenei Female Priest Holy 90
     trinket2=,id=270162,bonus_id=6652/13335/12854/13696
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8039
     off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836
+  .bots give Mifex 241327 1
 
 # reference-player: Priest-Holy 4
 bot Zokrae Human Female Priest Holy 90
@@ -236,6 +237,7 @@ bot Sicho Worgen Female Druid Balance 90
     trinket2=,id=270164,bonus_id=6652/13334/12846
     main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8041
     off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836
+  .bots give Sicho 241322 1
 
 # reference-player: Paladin-Retribution 1
 bot Krudraethir Dwarf Male Paladin Retribution 90
@@ -278,6 +280,7 @@ bot Leidrarn Human Female Mage Arcane 90
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=273778,bonus_id=13440/6652/12701/12854,enchant_id=8689
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/12693/8960/8792/13836
+  .bots give Leidrarn 241324 1
 
 # reference-player: Paladin-Retribution 3
 bot Doukidell Dwarf Female Paladin Retribution 90
@@ -362,6 +365,7 @@ bot Rudroun NightElf Female Hunter BeastMastery 90
     trinket1=,id=270165,bonus_id=6652/13334/12854
     trinket2=,id=270175,bonus_id=40/13334/12854
     main_hand=,id=268207,bonus_id=6652/13334/13708/12854,enchant_id=8689
+  .bots give Rudroun 241324 1
 
 # reference-player: DeathKnight-Unholy 1
 bot Laevohorm NightElf Female DeathKnight Unholy 90
@@ -444,6 +448,7 @@ bot Tizouth Human Female Paladin Retribution 90
     trinket1=,id=270173,bonus_id=6652/13333/12846
     trinket2=,id=265657,bonus_id=42/12843
     main_hand=,id=268213,bonus_id=6652/13333/12846,enchant_id=8689
+  .bots give Tizouth 241322 1
 
 # reference-player: Warrior-Arms 1
 bot Bichaeker Human Male Warrior Arms 90
@@ -465,6 +470,7 @@ bot Bichaeker Human Male Warrior Arms 90
     trinket1=,id=270175,bonus_id=6652/13334/12850
     trinket2=,id=270173,bonus_id=6652/13334/12846
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+  .bots give Bichaeker 241324 1
 
 # reference-player: DeathKnight-Unholy 2
 bot Glarsoraer NightElf Female DeathKnight Unholy 90

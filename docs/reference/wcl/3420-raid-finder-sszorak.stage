@@ -218,6 +218,7 @@ bot Thiagiatu Dracthyr Horde Male Evoker Devastation 90
     trinket2=,id=270167,bonus_id=6652/13334/12846
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=7981
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8791/13836
+  .bots give Thiagiatu 241327 1
 
 # reference-player: Shaman-Elemental 1
 bot Chazardroth Tauren Female Shaman Elemental 90
@@ -239,6 +240,7 @@ bot Chazardroth Tauren Female Shaman Elemental 90
     trinket1=,id=273796,bonus_id=13440/6652/12699/12846
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/12693/8960/8791/13836,enchant_id=8689
+  .bots give Chazardroth 241322 1
 
 # reference-player: Warrior-Arms 1
 bot Gorboglous Troll Female Warrior Arms 90
@@ -260,6 +262,7 @@ bot Gorboglous Troll Female Warrior Arms 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270173,bonus_id=6652/13334/12852
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+  .bots give Gorboglous 241327 1
 
 # reference-player: Paladin-Retribution 2
 bot Zodarkei BloodElf Male Paladin Retribution 90
@@ -281,6 +284,7 @@ bot Zodarkei BloodElf Male Paladin Retribution 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+  .bots give Zodarkei 241322 1
 
 # reference-player: Paladin-Retribution 3
 bot Vlaeniafou Tauren Male Paladin Retribution 90
@@ -301,6 +305,7 @@ bot Vlaeniafou Tauren Male Paladin Retribution 90
     trinket1=,id=273796,bonus_id=13440/6652/12699/12846
     trinket2=,id=270163,bonus_id=6652/13334/12846
     main_hand=,id=237846,bonus_id=12214/12497/13751/14004/13771/8960/8791/13836,enchant_id=8689
+  .bots give Vlaeniafou 241322 1
 
 # reference-player: Priest-Shadow 1
 bot Drigofeir Undead Female Priest Shadow 90
@@ -343,6 +348,7 @@ bot Krodrougias Undead Male Mage Arcane 90
     trinket2=,id=250215,bonus_id=13440/6652/12699/12854
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=159667,bonus_id=13440/6652/12699/12853
+  .bots give Krodrougias 241321 1
 
 # reference-player: Mage-Arcane 4
 bot Draetorth Undead Male Mage Arcane 90
@@ -363,6 +369,7 @@ bot Draetorth Undead Male Mage Arcane 90
     trinket1=,id=144159,bonus_id=6652/12817/7756
     trinket2=,id=144119,bonus_id=6652/13828/7756
     main_hand=,id=272273,bonus_id=6652/11215/12830
+  .bots give Draetorth 241324 1
 
 # reference-player: Mage-Arcane 2
 bot Riather Troll Male Mage Arcane 90
@@ -427,6 +434,7 @@ bot Guvlok BloodElf Female Paladin Retribution 90
     trinket1=,id=248583,bonus_id=13183/6652/12846
     trinket2=,id=270164,bonus_id=6652/13334/12850
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8039
+  .bots give Guvlok 241324 1
 
 # reference-player: DemonHunter-Devourer 1
 bot Bravleikour BloodElf Female DemonHunter Devourer 90
@@ -513,6 +521,7 @@ bot Moraekrarth Undead Female Mage Frost 90
     trinket1=,id=270167,bonus_id=6652/13334/12854
     trinket2=,id=270164,bonus_id=6652/13335/12854
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/13771/8960/8792/13836,enchant_id=8039
+  .bots give Moraekrarth 241322 1
 
 # reference-player: Warlock-Affliction 1
 bot Giatria Undead Female Warlock Affliction 90

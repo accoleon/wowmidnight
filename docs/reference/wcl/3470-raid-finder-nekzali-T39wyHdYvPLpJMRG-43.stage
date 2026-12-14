@@ -205,6 +205,7 @@ bot Zouzoum Human Female Rogue Subtlety 90
     trinket2=,id=270175,bonus_id=41/13334/12849
     main_hand=,id=271093,bonus_id=6652/13334/12849,enchant_id=8689
     off_hand=,id=268204,bonus_id=6652/13334/12846,enchant_id=8689
+  .bots give Zouzoum 241327 1
 
 # reference-player: Rogue-Subtlety 2
 bot Vligludrae Gnome Female Rogue Subtlety 90
@@ -293,6 +294,7 @@ bot Nevlousak NightElf Male Hunter BeastMastery 90
     trinket1=,id=273796,bonus_id=13440/40/12699/12854
     trinket2=,id=250228,bonus_id=6652/12854
     main_hand=,id=271680,bonus_id=6652/12854,enchant_id=8689
+  .bots give Nevlousak 241322 1
 
 # reference-player: Warrior-Arms 2
 bot Desuth Dwarf Male Warrior Arms 90
@@ -420,6 +422,7 @@ bot Trichouvlour Dwarf Female Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12856,enchant_id=8689
+  .bots give Trichouvlour 241324 1
 
 # reference-player: Rogue-Subtlety 3
 bot Goubrunan NightElf Male Rogue Subtlety 90

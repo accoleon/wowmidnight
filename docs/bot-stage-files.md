@@ -173,6 +173,8 @@ Files are read from `Bot.Stage.Dir` (`/stage`; a slice mounts `stacks/active/<sl
 name. One run at a time. `--suffix X` appends X (letters) to every bot name in the file (a name is cut so base and suffix
 stay within 12 characters) and stages `<stem>-X.stage`, so a fresh roster needs no rename script.
 
+`stage-library from-report` writes a `.bots give <bot> <flask item> 1` escape line in the block of each player that had a flask aura at the pull (bots use a carried flask before a pull).
+
 A file written by `stage-library from-report` carries comments the stage parser ignores: `# reference: <file>.json` (the stored
 reference kill the file was written from) and, above each `bot` line, `# reference-player: <label>` (the label of that bot's
 player in the reference); `telemetry TARGET encounter N --ref --players` pairs the bots with the reference players by them.

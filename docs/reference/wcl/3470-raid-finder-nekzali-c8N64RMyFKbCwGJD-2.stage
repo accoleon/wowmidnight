@@ -270,6 +270,7 @@ bot Febrorvark Draenei Male Mage Arcane 90
     trinket2=,id=250259,bonus_id=13440/42/12699/12846
     main_hand=,id=273778,bonus_id=13440/6652/12701/12846,enchant_id=7983
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8792/13836
+  .bots give Febrorvark 241321 1
 
 # reference-player: Warlock-Demonology 1
 bot Shouflusaem Human Female Warlock Demonology 90
@@ -338,6 +339,7 @@ bot Rerelx Dwarf Female Shaman Elemental 90
     trinket2=,id=251786,bonus_id=12834/6652
     main_hand=,id=277879,bonus_id=12833/43
     off_hand=,id=268262,bonus_id=42/13332/12825/11215
+  .bots give Rerelx 241327 1
 
 # reference-player: Paladin-Retribution 2
 bot Brianoun Human Male Paladin Retribution 90
@@ -467,6 +469,7 @@ bot Hoglodias NightElf Male DeathKnight Frost 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268209,bonus_id=6652/13334/12854,enchant_id=3368
     off_hand=,id=268202,bonus_id=40/13334/13847/12846,enchant_id=3847
+  .bots give Hoglodias 241327 1
 
 # reference-player: Hunter-BeastMastery 1
 bot Nesial Dwarf Female Hunter BeastMastery 90

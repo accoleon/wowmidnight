@@ -253,6 +253,7 @@ bot Kriadrar Undead Female Mage Arcane 90
     trinket1=,id=250214,bonus_id=13440/42/12699/12846
     trinket2=,id=250215,bonus_id=13439/6652/12699/12838
     main_hand=,id=268205,bonus_id=6652/13334/12846,enchant_id=8689
+  .bots give Kriadrar 241324 1
 
 # reference-player: Paladin-Retribution 4
 bot Hizeis Tauren Male Paladin Retribution 90
@@ -296,6 +297,7 @@ bot Zalam BloodElf Male DemonHunter Devourer 90
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
     off_hand=,id=273778,bonus_id=13440/6652/12701/12856,enchant_id=8689
+  .bots give Zalam 241327 1
 
 # reference-player: Hunter-BeastMastery 1
 bot Nouvialelth BloodElf Male Hunter BeastMastery 90
@@ -460,6 +462,7 @@ bot Horechaex BloodElf Male Hunter BeastMastery 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=281215,bonus_id=42/13334/12854
     main_hand=,id=265337,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791/13836,enchant_id=8689
+  .bots give Horechaex 241322 1
 
 # reference-player: Warrior-Fury 1
 bot Horbroum Tauren Male Warrior Fury 90

@@ -49,6 +49,7 @@ bot Giacharlos Troll Female Druid Guardian 90
     trinket1=,id=280123,bonus_id=12820/6652
     trinket2=,id=280377,bonus_id=12818/6652
     main_hand=,id=257008,bonus_id=12826/6652
+  .bots give Giacharlos 241321 1
 
 # reference-player: Paladin-Protection 1
 bot Cheilimir BloodElf Male Paladin Protection 90
@@ -71,6 +72,7 @@ bot Cheilimir BloodElf Male Paladin Protection 90
     trinket2=,id=250243,bonus_id=12843/13440/6652/12699
     main_hand=,id=251195,bonus_id=13440/6652/12701/12845,enchant_id=8039
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+  .bots give Cheilimir 241327 1
 
 # reference-player: Monk-Mistweaver 1
 bot Gebamiam Troll Female Monk Mistweaver 90
@@ -270,6 +272,7 @@ bot Sousarnels Troll Female Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=6652/13333/12835/11215
     main_hand=,id=272268,bonus_id=12841/6652,enchant_id=8689
     off_hand=,id=272268,bonus_id=12841/6652,enchant_id=8689
+  .bots give Sousarnels 241327 1
 
 # reference-player: Shaman-Enhancement 1
 bot Glorros Troll Male Shaman Enhancement 90

@@ -49,6 +49,7 @@ bot Fetrus Dwarf Female DeathKnight Blood 90
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=6241
+  .bots give Fetrus 241324 1
 
 # reference-player: DeathKnight-Blood 1
 bot Reitris NightElf Male DeathKnight Blood 90
@@ -220,6 +221,7 @@ bot Bitriavarr NightElf Female Druid Feral 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=250228,bonus_id=13440/6652/12699/12854
     main_hand=,id=268215,bonus_id=6652/13334/13846/12854,enchant_id=8689
+  .bots give Bitriavarr 241324 1
 
 # reference-player: Hunter-BeastMastery 2
 bot Thavakarth NightElf Male Hunter BeastMastery 90
@@ -419,6 +421,7 @@ bot Flesharnian Dwarf Female Paladin Retribution 90
     trinket1=,id=250229,bonus_id=13440/6652/12699/12854
     trinket2=,id=250228,bonus_id=13440/6652/12699/12846
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/12693/8960/8791/13836,enchant_id=8039
+  .bots give Flesharnian 241324 1
 
 # reference-player: DeathKnight-Unholy 1
 bot Geninarn Dwarf Female DeathKnight Unholy 90
@@ -440,6 +443,7 @@ bot Geninarn Dwarf Female DeathKnight Unholy 90
     trinket1=,id=270173,bonus_id=6652/13333/12846/13696
     trinket2=,id=270175,bonus_id=6652/13333/12846
     main_hand=,id=237846,bonus_id=12214/12497/13751/14004/13771/8960/8791/13836,enchant_id=6245
+  .bots give Geninarn 241322 1
 
 # reference-player: Hunter-BeastMastery 1
 bot Kriabrell Dwarf Male Hunter BeastMastery 90
@@ -569,6 +573,7 @@ bot Sokodreik Human Female Warrior Arms 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8790/13836,enchant_id=8689
+  .bots give Sokodreik 241327 1
 
 raid Fetrus,Reitris,Barkorneix,Silouk,Sarflichim,Korhelkrur,Gaflonaem,Muzivlaem,Bitriavarr,Thavakarth,Biadakelm,Vleigliadrer,Breidar,Glegliath,Belglarth,Vegla,Haenoux,Flesharnian,Geninarn,Kriabrell,Hikreifleik,Thegei,Treikrobrarl,Saeshu,Sokodreik
   finder 3316
