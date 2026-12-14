@@ -24,7 +24,8 @@ Findings, printed `path:line member: reason` (exit 1 on any):
   6. BOT_TEARDOWN missing from BotMgr.cpp
 
 Refs checked in the trinitycore clone (absent clone: the fixtures alone run, and say so):
-  - the `bots` tip, and every `slice/*` branch whose BotMgr.cpp has BOT_TEARDOWN
+  - the `bots` tip (the default); a slice branch is checked with `--ref slice/<name>` (the merge queue's gate
+    for the head it lands), never by sweeping every `slice/*` branch
   - while `bots` has never had BOT_TEARDOWN (no commit touching it is an ancestor of the tip, decided by
     `git merge-base --is-ancestor`), the tip is skipped with one line; once it has, a tip without it is a removal
   - `bots` is read through tools/build/release-source.sh like bot-event-log-schema.py (identity line only)
@@ -455,7 +456,7 @@ def bundle_note(root, tc):
 
 
 def plan(repo):
-    """([ref], [note], [failure]) for the clone: the bots tip when it has the list, plus the slices that have it."""
+    """([ref], [note], [failure]) for the clone: the bots tip when it has the list."""
     refs, notes, fails = [], [], []
     if git(repo, "rev-parse", "--verify", "-q", "bots").returncode == 0:
         if has_list(repo, "bots"):
@@ -463,12 +464,9 @@ def plan(repo):
         elif bots_had_list(repo):
             fails.append("bots: the tip has no BOT_TEARDOWN in BotMgr.cpp but the list was there once - a removal")
         else:
-            notes.append("bots tip predates the teardown list (BOT_TEARDOWN): checking the slices only")
+            notes.append("bots tip predates the teardown list (BOT_TEARDOWN): nothing to check")
     else:
         notes.append("no `bots` branch in the clone")
-    for b in git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/slice/").stdout.split():
-        if has_list(repo, b):
-            refs.append(b)
     return refs, notes, fails
 
 
@@ -614,8 +612,8 @@ def run_fixtures(report):
         report(ok, f"fixture: {name}" + (f" ({lines[0] if lines else 'no finding'})" if not ok else ""))
     with tempfile.TemporaryDirectory(prefix="bot-state-teardown.") as tmp:
         before, landed, removed = fixture_repo(tmp)
-    report(before[0] == ["slice/new"] and "predates" in " ".join(before[1]) and not before[2],
-           f"fixture repo: bots without the list checks the slice only, with one note {before}")
+    report(before[0] == [] and "predates" in " ".join(before[1]) and not before[2],
+           f"fixture repo: bots without the list checks nothing (slices are not swept), with one note {before}")
     report(landed[0][:1] == ["bots"] and not landed[2], f"fixture repo: bots with the list is checked {landed}")
     report(bool(removed[2]) and "bots" not in removed[0], f"fixture repo: a tip that lost the list fails {removed}")
 
