@@ -31,6 +31,7 @@
 
 # reference-player: Paladin-Protection 1
 bot Gardrelvar Tauren Female Paladin Protection 90
+  runes none
   talents CIEAAAAAAAAAAAAAAAAAAAAAAsNDzyYmZmZmx2yYYZMLzYAAGAAAAAAkmZWmZMzwY2aDADMgZw2AAAAgZmltlWmZsYZDDgxYGGDAmZAgBYsA
   gear
     head=,id=278881,bonus_id=13844/13845/13615
@@ -54,6 +55,7 @@ bot Gardrelvar Tauren Female Paladin Protection 90
 # finder_role dps: tank spec past the wing's tank seats: no taunt cast, 146 casts, 3.89M damage taken
 bot Brorzelviax Tauren Male Druid Guardian 90
   finder_role dps
+  runes 1279599 1287555 1279609 1279614
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWMzMzsMmxAAAAAAMjNDYZbmBjZZAMBAAAshZGgFjhBsYBgZGAD
   gear
     head=,id=271528,bonus_id=13334/6652/13696/13847/13692/13698/12854,enchant_id=7961
@@ -74,6 +76,7 @@ bot Brorzelviax Tauren Male Druid Guardian 90
 
 # reference-player: Monk-Brewmaster 1
 bot Feldridelx BloodElf Female Monk Brewmaster 90
+  runes 1279599 1279604 1287555 1279609 1279614
   talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZZzYGzwyM2MmZMAAAAAAALLwEzMwMMwYMzMzYmthZMzywymttxsYWAAgNAAAwsNLNzMzmZYBgZGmGDAAYA
   gear
     head=,id=271519,bonus_id=13334/6652/13696/13847/13692/13698/12852,enchant_id=8017
@@ -95,6 +98,7 @@ bot Feldridelx BloodElf Female Monk Brewmaster 90
 
 # reference-player: Priest-Discipline 1
 bot Noubath BloodElf Female Priest Discipline 90
+  runes 1279599 1287555 1279612 1279614
   talents CAQAAAAAAAAAAAAAAAAAAAAAAADsMGWmZMzMzwMbzYmZmhBAAAAAAAAAAzMz2MYMGLzMzMssZamYAmZDDhxsMAjBLAAwYGGDGAzMzAG
   gear
     head=,id=271555,bonus_id=12846/6652/13696/13692/13698/1574,enchant_id=7989
@@ -116,6 +120,7 @@ bot Noubath BloodElf Female Priest Discipline 90
 
 # reference-player: Priest-Holy 1
 bot Saegluk Tauren Female Priest Holy 90
+  runes 1279596
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAMzsMzMjZmhHYmZGLzwMAAAAmZmlZwgx2MmZMMjZKAmZBDhxsMAjBWMzMAYGzYmZYAYmZGYA
   gear
     head=,id=251199,bonus_id=13438/42/13696/13663/12698/12822,enchant_id=7991
@@ -136,6 +141,7 @@ bot Saegluk Tauren Female Priest Holy 90
 
 # reference-player: Druid-Restoration 1
 bot Gaeflarr Troll Male Druid Restoration 90
+  runes 1279599 1287555 1279613 1279616
   talents CkGAAAAAAAAAAAAAAAAAAAAAAMzMzMYGzMGMzYYWYWGzAAAAAAAAAAgtBNMjpZwMjZZMzMDDAAAAAAwAGDAAAAAmtZWaWmZzGjZmBjFzMyAAMzAwHA
   gear
     head=,id=271528,bonus_id=13692/6652/13696/13698/12842,enchant_id=7988
@@ -156,7 +162,9 @@ bot Gaeflarr Troll Male Druid Restoration 90
     main_hand=,id=251935,bonus_id=6652/12846,enchant_id=8036
 
 # reference-player: Shaman-Restoration 1
+# runes: Overload sized from the Core Rune heal half (no damage hit logged)
 bot Braetin Tauren Male Shaman Restoration 90
+  runes 1279599 1287555 1279609 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssNjZGjZGzMDjFYDmxiGbDgZgNzwMYbMmpZbZmZzMmFWMPwMjZYWGAAAYmZwMDAMYG
   gear
     head=,id=271483,bonus_id=13692/13440/6652/13696/13698/12852
@@ -179,6 +187,7 @@ bot Braetin Tauren Male Shaman Restoration 90
 
 # reference-player: Evoker-Preservation 1
 bot Bortral Dracthyr Horde Male Evoker Preservation 90
+  runes 1279599 1287555 1279609 1279614
   talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYGzmhZmZbAAAMjZMYGzIzMDAAAwMzMZmZmxsMzMAYGzALgFwMMB2MsZYAMzMGA
   gear
     head=,id=271501,bonus_id=12846/6652/13696/13440/13692/13698/1574
@@ -200,6 +209,7 @@ bot Bortral Dracthyr Horde Male Evoker Preservation 90
 
 # reference-player: Paladin-Retribution 1
 bot Tiatekorth Tauren Female Paladin Retribution 90
+  runes 1279599 1287555 1279609 1279614
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYUGzwMjtxsNMz2MmZMGmxCbAYWmtZmZrBAAAWAMAYMDzgZMzsBMzMMGGMA
   gear
     head=,id=271465,bonus_id=12846/6652/13696/13440/13692/13698/1574,enchant_id=8017
@@ -221,6 +231,7 @@ bot Tiatekorth Tauren Female Paladin Retribution 90
 
 # reference-player: Mage-Frost 1
 bot Farvlar BloodElf Male Mage Frost 90
+  runes 1279599 1287555 1279609 1279614
   talents CAEAAAAAAAAAAAAAAAAAAAAAAYGGLzMzsMmZmYmZGzYmZWMzMzMMzsMTzMLzCAAAsAAAAAAAAYbZMzMDmtZMzM2WAAAAzMYGYAD8BMA
   gear
     head=,id=271564,bonus_id=13334/6652/13846/13696/13692/13698/12854,enchant_id=8017
@@ -244,6 +255,7 @@ bot Farvlar BloodElf Male Mage Frost 90
 
 # reference-player: Warrior-Arms 1
 bot Biaziafiax Undead Female Warrior Arms 90
+  runes 1279599 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2AbgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
     head=,id=271456,bonus_id=6652/13696/13692/13698/12838,enchant_id=7961
@@ -265,6 +277,7 @@ bot Biaziafiax Undead Female Warrior Arms 90
 
 # reference-player: Paladin-Retribution 4
 bot Sarkriam BloodElf Male Paladin Retribution 90
+  runes 1279599 1287555 1279613 1279614
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANLbzMzyMmZAAAAAAYmysNDzM2mx2gZbGjxMDzYhtBAAwMTbzMLzAA2AMAGMzyMwMGzG2mBDjhBD
   gear
     head=,id=271465,bonus_id=13452/13658/12833/13554/13692/13698/1545/13576,enchant_id=7991,gem_id=240902
@@ -286,6 +299,7 @@ bot Sarkriam BloodElf Male Paladin Retribution 90
 
 # reference-player: Shaman-Elemental 1
 bot Thavumarth Troll Female Shaman Elemental 90
+  runes none
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZZZMmhBAAAAsYmNYADY2YCMLAwsMzMjx2ipNmZMWmZmZMsMLGLzMjZmFAgZAwMjhhB
   gear
     head=,id=271483,bonus_id=6652/13332/13696/13692/13698/12834
@@ -307,6 +321,7 @@ bot Thavumarth Troll Female Shaman Elemental 90
 
 # reference-player: DemonHunter-Devourer 1
 bot Seiglukreix BloodElf Female DemonHunter Devourer 90
+  runes 1279599 1287555 1279609 1279614
   talents CgcBAAAAAAAAAAAAAAAAAAAAAAA2MmZmZmZmBmBAAAAAAY5BGz2gZAAAAAAAAYGzwMzMzMzMzMMziZMWkFmZmZ2abmZGADDAAPwYGGzA
   gear
     head=,id=271537,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017
@@ -330,6 +345,7 @@ bot Seiglukreix BloodElf Female DemonHunter Devourer 90
 
 # reference-player: Mage-Arcane 2
 bot Thesors Troll Female Mage Arcane 90
+  runes 1279599 1287555 1279609 1279614
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2gZmhNLzYmlZMmZmZGWYmZmZGAgBAAYAmZAGAMMzM
   gear
     head=,id=271564,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=7991
@@ -352,6 +368,7 @@ bot Thesors Troll Female Mage Arcane 90
 
 # reference-player: Paladin-Retribution 2
 bot Farbin Tauren Female Paladin Retribution 90
+  runes 1279599 1287555 1279612 1279614
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
     head=,id=271465,bonus_id=13334/6652/12854/13696/13692/13698/1587,enchant_id=8017
@@ -372,6 +389,7 @@ bot Farbin Tauren Female Paladin Retribution 90
 
 # reference-player: Druid-Balance 1
 bot Kounucharn Troll Male Druid Balance 90
+  runes none
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNMmZgxsMzMzMLMgZbmlxyMmZWYZGjxMjFMAYAW2GLYamZZAAAAwmZmHYmBbGzYMDgZGAYA
   gear
     head=,id=271528,bonus_id=12830/13696/13692/13698/1548,enchant_id=7961
@@ -392,6 +410,7 @@ bot Kounucharn Troll Male Druid Balance 90
 
 # reference-player: Priest-Shadow 1
 bot Brouduk Troll Male Priest Shadow 90
+  runes 1279599 1287555 1279609 1279614
   talents CIQAAAAAAAAAAAAAAAAAAAAAAMMjZGAAAAAAAAAAAAMLmxMbzMMzyMzYG2mZGzMzYDZGLmpBYmZGAIAz2stAmNGAYwYmZGz2YGMzgZwA
   gear
     head=,id=271555,bonus_id=13334/6652/13846/12854/13696/13692/13698/1587,enchant_id=7961
@@ -413,6 +432,7 @@ bot Brouduk Troll Male Priest Shadow 90
 
 # reference-player: Hunter-BeastMastery 2
 bot Shatreltiam BloodElf Male Hunter BeastMastery 90
+  runes 1279596
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsYGzMzMjZGMzYmhZGzMzYbmZMjZYZMNDAAAAAAAA8AjxAmZDAzCYbAYA
   gear
     head=,id=271492,bonus_id=6652/12841/13696/13692/13698/1558
@@ -433,6 +453,7 @@ bot Shatreltiam BloodElf Male Hunter BeastMastery 90
 
 # reference-player: DeathKnight-Unholy 1
 bot Kuhoun BloodElf Male DeathKnight Unholy 90
+  runes 1279599 1287555 1279612
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMDY2mZmZa2mZGzMDAAAAAAAAMPwYYAwyMY2MzYmZMwAzYTjlNAbD2wAmBwMzMzYGMzgZmxA
   gear
     head=,id=271474,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=7961
@@ -453,6 +474,7 @@ bot Kuhoun BloodElf Male DeathKnight Unholy 90
 
 # reference-player: Paladin-Retribution 3
 bot Giadoven BloodElf Male Paladin Retribution 90
+  runes 1279599 1287555 1279612 1279614
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANbbzMzywMDAAAAAAzUGzwMjtxsNMz2MGjxwMWYbAYWmtZmZrBAAAWAMAYMDzgZMzsBMzMMmxgB
   gear
     head=,id=271465,bonus_id=40/13696/13440/13692/13698/12846,enchant_id=7961
@@ -473,6 +495,7 @@ bot Giadoven BloodElf Male Paladin Retribution 90
 
 # reference-player: Hunter-BeastMastery 1
 bot Dreihur Tauren Male Hunter BeastMastery 90
+  runes 1279599 1287555 1279612 1279614
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsYGzMzMjZGMzYmhZGzMzYbmZYMDLDNDAAAAAAAAmHYMzAmZDAzCYbAYA
   gear
     head=,id=271492,bonus_id=6652/13696/13440/13692/13698/12854,enchant_id=7961
@@ -494,6 +517,7 @@ bot Dreihur Tauren Male Hunter BeastMastery 90
 
 # reference-player: Rogue-Assassination 1
 bot Douglaechis Troll Female Rogue Assassination 90
+  runes 1279599 1287555 1279610 1279614
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsYwAAAAAAzygtZAAAAAAZbmZmZmZMWmZmZbmlZmZGjZGjxMzYMAGYBmxoxsBYbAbGAMzMGD
   gear
     head=,id=271510,bonus_id=13334/6652/13696/13847/13692/13698/12846,enchant_id=8017
@@ -517,6 +541,7 @@ bot Douglaechis Troll Female Rogue Assassination 90
 
 # reference-player: Mage-Arcane 1
 bot Vletrark Undead Female Mage Arcane 90
+  runes 1279599 1287555 1279610
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2gZmhNLzYmlZMmZmZGWYmZmZGAgBAAYAmZAGAMMzM
   gear
     head=,id=271564,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=7988
@@ -539,6 +564,7 @@ bot Vletrark Undead Female Mage Arcane 90
 
 # reference-player: Paladin-Retribution 5
 bot Krordrugun BloodElf Male Paladin Retribution 90
+  runes 1279599
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
     head=,id=272258,bonus_id=12841/6652/13695/13662

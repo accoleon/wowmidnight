@@ -4334,8 +4334,6 @@
    "pet_owner": null
   }
  ],
- "rank": 5,
- "rank_by": "execution",
  "player_buffs": {
   "Shaman-Enhancement 1": {
    "duration_s": 156.125,
@@ -7898,5 +7896,7 @@
     }
    ]
   }
- }
+ },
+ "rank": 5,
+ "rank_by": "execution"
 }
