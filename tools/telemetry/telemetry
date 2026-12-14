@@ -25,6 +25,7 @@ Encounter report (schema 5 tables encounter, encounter_player, encounter_spell, 
 `telemetry TARGET encounters [--since/--until]` lists the pulls; `telemetry TARGET encounter ID [--player NAME]
 [--wcl [--kills N]] [--ref [FILE|CODE#FIGHT]] [--difficulty D] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
 deaths, targets); --ref compares it with the stored retail kill (FILE, `code#fight` of a stored one, or the default of docs/reference/wcl/<encounter_id>-<difficulty>-*.json);
+the report also prints damage by target per phase and every enemy unit's first damage, death and lifetime (--ref: beside the reference, with ratios);
 --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
 `telemetry TARGET encounter A,B[,C] --compare` puts pulls of one encounter side by side (ID or SLICE:ID each): per spec
@@ -1285,6 +1286,9 @@ def build_report(db, eid, names, player=None, top=10):
                         all_vs_lost=ratio(t["damage_all"], t["health_start"] - t["health_end"]), killed=t["killed"])
                    for t in targets]
     raw_damage = sum(t["damage_raw"] for t in tot.values())
+    events = pull_damage(db, enc, players, targets)
+    bounds = our_stage_bounds(db, enc, dur)
+    starts, labels, source = phase_starts(bounds, events, None, dur)
     return dict(encounter=dict(id=enc["id"], encounter_id=enc["encounter_id"], name=enc["name"], difficulty=enc["difficulty"],
                                map=enc["map"], result=enc["result"] or "open", opened_ms=enc["opened_ms"],
                                ended_ms=enc["ended_ms"], duration_s=dur, group_size=enc["group_size"],
@@ -1297,6 +1301,8 @@ def build_report(db, eid, names, player=None, top=10):
                             targets_damage_all=sum(t["damage_all"] for t in targets),
                             targets_health_lost=sum(t["health_start"] - t["health_end"] for t in targets)),
                 interrupts=build_interrupts(db, enc, players, pspec, names),
+                phase_damage=damage_by_phase(events, starts, labels, source, dur, entry_name),
+                units=pull_units(events, entry_name, dur), _events=events, _bounds=bounds,
                 _specs={p["name"]: pspec[p["guid"]] for p in players})
 
 
@@ -2397,6 +2403,167 @@ def review_list(taken, taken_total, players, pairs):
     return out
 
 
+# ---------------------------------------------------------------- damage by target per phase, enemy unit lifetimes
+
+BAND_NOTE = "boss health bands"
+
+
+def pull_damage(db, enc, players, targets):
+    """[(t_s, entry, target_guid, amount, killed)] of the players' `Combat.damage.done` rows of the pull on the pull's own
+    targets, by time: the log's per-hit damage (spell damage; the sums match `damage_players`). Seconds are from the pull's
+    start; `killed` is the hit that killed the creature."""
+    lo, hi = enc["opened_ms"], enc["ended_ms"] if enc["ended_ms"] is not None else 2 ** 62
+    guids = [p["guid"] for p in players]
+    entries = {t["entry"] for t in targets}
+    marks = ",".join("?" * len(guids)) or "NULL"
+    out = []
+    for r in db.q("SELECT t, payload FROM event WHERE subsystem = 'Combat' AND feature = 'damage' AND type = 'done' "
+                  f"AND t BETWEEN ? AND ? AND guid IN ({marks}) ORDER BY t", (lo, hi, *guids)):
+        j = json.loads(r["payload"])
+        if j.get("target_entry") in entries and j.get("target_guid") is not None:
+            out.append(((r["t"] - lo) / 1000, j["target_entry"], j["target_guid"], j.get("amount") or 0, bool(j.get("killed"))))
+    return out
+
+
+def phase_starts(bounds, events, ref, end_s):
+    """(starts, labels, source) of the pull's phases. The server logs a phase change as a `stage` encounter note
+    ("<from> -> <to> at <health>%", and the Server.log line `stage <from> -> <to>`); a pull with those has one phase per stage.
+    Without them the reference's phases are cut by boss health bands: each of our phase starts is where our damage to the
+    boss reaches the share the reference's boss had taken at its own phase start."""
+    if len(bounds) > 1:
+        return [b[1] for b in bounds], [b[0] for b in bounds], "stage notes"
+    rp = ((ref or {}).get("damage_done") or {}).get("phases") or []
+    boss = ((ref or {}).get("damage_done") or {}).get("targets") or []
+    if len(rp) < 2 or not boss:
+        return [0.0], [bounds[0][0] if bounds else "Fight"], "none"
+    entry = boss[0]["entry"]
+    per = [sum(t["amount"] for t in p["targets"] if t["entry"] == entry) for p in rp]
+    total = sum(per) or 1
+    hits = [(e[0], e[3]) for e in events if e[1] == entry]
+    ours_total = sum(a for _, a in hits)
+    starts, labels, cum = [0.0], [f"phase {rp[0]['phase']}"], 0
+    for p, amount in zip(rp[1:], per):
+        cum += amount
+        want, run, t = cum / total * ours_total, 0, end_s
+        for ts, a in hits:
+            run += a
+            if run >= want:
+                t = ts
+                break
+        starts.append(t)
+        labels.append(f"phase {p['phase']}")
+    return starts, labels, BAND_NOTE
+
+
+def damage_by_phase(events, starts, labels, source, end_s, entry_name):
+    """{source, phases: [{phase, label, start_s, end_s, amount, targets: [{entry, name, amount, per_s}]}]}: the players' damage on
+    each target entry in each phase of the pull."""
+    ends = starts[1:] + [end_s]
+    phases = []
+    for i, (a, b) in enumerate(zip(starts, ends)):
+        got = {}
+        for t, entry, _, amount, _ in events:
+            if a <= t < b or (i == len(starts) - 1 and t >= a):
+                got[entry] = got.get(entry, 0) + amount
+        dur = b - a
+        phases.append(dict(phase=i + 1, label=labels[i], start_s=a, end_s=b, amount=sum(got.values()),
+                           targets=[dict(entry=e, name=entry_name.get(e, f"entry {e}"), amount=v, per_s=v / dur if dur else 0)
+                                    for e, v in sorted(got.items(), key=lambda kv: (-kv[1], kv[0]))]))
+    return dict(source=source, phases=phases)
+
+
+def pull_units(events, entry_name, end_s):
+    """Per target entry the units of the pull: first damage a player dealt to the unit (the server logs no spawn time; the
+    reference's first event is its first damage taken, the same moment), death (the `killed` hit) and lifetime; a unit with no
+    killing hit is alive at the kill and its lifetime runs to the end of the pull. Same rows as the reference's `adds`."""
+    first, died, entry_of = {}, {}, {}
+    for t, entry, guid, _, killed in events:
+        first.setdefault(guid, t)
+        entry_of[guid] = entry
+        if killed:
+            died[guid] = t
+    by = {}
+    for guid, a in sorted(first.items(), key=lambda kv: kv[1]):
+        td = died.get(guid)
+        b = td if td is not None else end_s
+        by.setdefault(entry_of[guid], []).append(dict(instance=len(by.get(entry_of[guid], [])) + 1, first_s=a, death_s=td,
+                                                      lifetime_s=b - a, alive=td is None))
+    rows = []
+    for entry, units in by.items():
+        done = [u["lifetime_s"] for u in units if not u["alive"]]
+        rows.append(dict(entry=entry, name=entry_name.get(entry, f"entry {entry}"), n=len(units),
+                         alive_at_kill=sum(u["alive"] for u in units), median_lifetime_s=median(done) if done else None,
+                         units=units))
+    return sorted(rows, key=lambda r: (-r["n"], r["entry"]))
+
+
+def phases_vs_ref(ours, ref):
+    """One row per phase and target entry: ours and the reference's damage (M) and per second, with the ratio ours / reference.
+    Phases pair by position. None when the reference file has no `damage_done.phases` (wcl-ref rebuild --online writes it)."""
+    rp = (ref.get("damage_done") or {}).get("phases")
+    if rp is None:
+        return None
+    total = max(sum(p["amount"] for p in rp), sum(p["amount"] for p in ours["phases"]), 1)
+    rows = []
+    for i in range(max(len(rp), len(ours["phases"]))):
+        o = ours["phases"][i] if i < len(ours["phases"]) else None
+        r = rp[i] if i < len(rp) else None
+        om = {t["entry"]: t for t in (o or {}).get("targets", [])}
+        rm = {t["entry"]: t for t in (r or {}).get("targets", [])}
+        for entry in sorted(set(om) | set(rm), key=lambda e: (-(rm.get(e) or {}).get("amount", 0), -(om.get(e) or {}).get("amount", 0), e)):
+            a, b = (om.get(entry) or {}).get("amount", 0), (rm.get(entry) or {}).get("amount", 0)
+            row = dict(phase=i + 1, label=(o or {}).get("label", ""), ref_phase=(r or {}).get("phase"), entry=entry,
+                       name=(om.get(entry) or rm.get(entry))["name"], m=a / 1e6, ref_m=b / 1e6, vs_ref=ratio(a, b),
+                       ks=(om.get(entry) or {}).get("per_s", 0) / 1000, ref_ks=(rm.get(entry) or {}).get("per_s", 0) / 1000)
+            row["vs_ref_s"] = ratio(row["ks"], row["ref_ks"])
+            row["flag"] = "minor" if max(a, b) < 0.01 * total else ref_flag(a, b)
+            rows.append(row)
+    return rows
+
+
+def adds_vs_ref(ours, ref):
+    """One row per enemy NPC entry: the units of each side, the units alive at the kill and the median lifetime of the units that
+    died, with the ratio ours / reference. None when the reference file has no `adds`."""
+    if ref.get("adds") is None:
+        return None
+    om = {r["entry"]: r for r in ours}
+    rm = {r["entry"]: r for r in ref["adds"]}
+    rows = []
+    for entry in sorted(set(om) | set(rm), key=lambda e: (-(rm.get(e) or {}).get("n", 0), -(om.get(e) or {}).get("n", 0), e)):
+        o, r = om.get(entry), rm.get(entry)
+        a, b = (o or {}).get("median_lifetime_s"), (r or {}).get("median_lifetime_s")
+        rows.append(dict(entry=entry, name=(o or r)["name"] or "?", units=(o or {}).get("n", 0), ref_units=(r or {}).get("n", 0),
+                         alive=(o or {}).get("alive_at_kill", 0), ref_alive=(r or {}).get("alive_at_kill", 0),
+                         median_s=a, ref_median_s=b, vs_ref=ratio(a, b),
+                         flag=ref_flag(a, b) if a is not None and b is not None else "n/a"))
+    return rows
+
+
+def print_phase_damage(pd, title="Damage by target per phase (players' damage_done rows)"):
+    if pd is None or not pd["phases"]:
+        print("\nDamage by target per phase: no damage rows in the pull")
+        return
+    print(f"\n{title}; phase source: {pd['source']}")
+    rows = [dict(phase=p["phase"], label=p["label"], t=f"{mmss(p['start_s'])}-{mmss(p['end_s'])}", entry=t["entry"], name=t["name"],
+                 m=t["amount"] / 1e6, ks=t["per_s"] / 1000) for p in pd["phases"] for t in p["targets"]]
+    table([("phase", "phase"), ("stage", "label"), ("t", "t"), ("entry", "entry"), ("name", "name"), ("M", "m"), ("k/s", "ks")], rows)
+
+
+def print_units(units, title="Enemy units: first damage taken, death and lifetime (s into the pull; alive = still alive at the kill)"):
+    if not units:
+        print("\nEnemy units: none")
+        return
+    print(f"\n{title}")
+    rows = []
+    for r in units:
+        for u in r["units"]:
+            rows.append(dict(entry=r["entry"], name=r["name"], unit=u["instance"], first=u["first_s"],
+                             death="alive" if u["alive"] else u["death_s"], life=u["lifetime_s"]))
+        rows.append(dict(entry=r["entry"], name=r["name"], unit="median", first="", death=f"{r['alive_at_kill']} alive",
+                         life=r["median_lifetime_s"] if r["median_lifetime_s"] is not None else "-"))
+    table([("entry", "entry"), ("name", "name"), ("unit", "unit"), ("first_s", "first"), ("death_s", "death"), ("life_s", "life")], rows)
+
+
 def spawns_vs_ref(targets, dur, ref):
     """One row per enemy NPC entry: the hostile creatures of that entry that took damage in our pull (`encounter_target` rows:
     a creature nothing damaged is not seen) against the reference's `spawns` instance count, per kill and per minute of each
@@ -2481,6 +2648,10 @@ def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=()
                        t_s=stages[i] if i < len(stages) else None) for i in range(max(len(phases), len(stages)))]
     for r in phase_rows:
         r["ref_t"], r["t"] = mmss(r["ref_t_s"]), mmss(r["t_s"])
+    pd = rep["phase_damage"]
+    if pd["source"] == "none":   # no stage notes: cut the pull by the reference's boss health bands
+        starts, labels, source = phase_starts(rep["_bounds"], rep["_events"], ref, dur)
+        pd = damage_by_phase(rep["_events"], starts, labels, source, dur, entry_name)
     players_ref = per_player_ref(db, rep, ref, names, cds)
     pairs = pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top) if players else None
     return dict(
@@ -2490,6 +2661,8 @@ def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=()
         casts=casts, cast_times=None,
         cast_times_note="our tables carry no per-cast times: encounter_spell `cast` rows count the players' own casts "
         "and carry no time, and the boss's casts are not recorded",
+        phase_damage=pd, phase_damage_vs_ref=phases_vs_ref(pd, ref), adds_vs_ref=adds_vs_ref(rep["units"], ref),
+        ref_units=ref.get("adds"),
         phases=phase_rows, players=players_ref, pairs=pairs, review=review_list(taken, taken_total, players_ref, pairs),
         script_notes=[dict(t=mmss(n["t_ms"] / 1000), t_s=n["t_ms"] / 1000, key=n["key"], text=n["text"]) for n in notes])
 
@@ -2526,6 +2699,33 @@ def print_spawns(rows, kill):
            ("/min", "per_min"), ("ref_/min", "ref_per_min"), ("ratio/min", "vs_ref"), ("flag", "flag")], rows)
 
 
+def print_phase_vs_ref(r):
+    print_phase_damage(r["phase_damage"], "Damage by target per phase, ours (players' damage_done rows)")
+    rows = r["phase_damage_vs_ref"]
+    if rows is None:
+        print("\nDamage by target per phase against the reference: the reference file has no `damage_done.phases` "
+              "(tools/wcl-ref/wcl-ref rebuild --online writes it)")
+        return
+    print(f"\nDamage by target per phase against the reference (phases pair by position; ours cut by {r['phase_damage']['source']}; "
+          f"ratio = ours M / reference M, ratio/s = ours k/s / reference k/s; low < {REF_LOW}, high > {REF_HIGH}, minor = under 1% of the kill's damage)")
+    table([("phase", "phase"), ("stage", "label"), ("ref_phase", "ref_phase"), ("entry", "entry"), ("name", "name"), ("M", "m"),
+           ("ref_M", "ref_m"), ("ratio", "vs_ref"), ("k/s", "ks"), ("ref_k/s", "ref_ks"), ("ratio/s", "vs_ref_s"), ("flag", "flag")], rows)
+
+
+def print_adds_vs_ref(r):
+    rows = r["adds_vs_ref"]
+    if rows is None:
+        print("\nEnemy unit lifetimes against the reference: the reference file has no `adds` "
+              "(tools/wcl-ref/wcl-ref rebuild --online writes it)")
+        return
+    print(f"\nEnemy unit lifetimes against the reference: median seconds from first damage taken to death over the units that died "
+          f"(units alive at the kill are counted apart); ratio = ours / reference; low < {REF_LOW}, high > {REF_HIGH}")
+    table([("entry", "entry"), ("name", "name"), ("units", "units"), ("ref_units", "ref_units"), ("alive", "alive"),
+           ("ref_alive", "ref_alive"), ("median_s", "median_s"), ("ref_median_s", "ref_median_s"), ("ratio", "vs_ref"),
+           ("flag", "flag")], rows)
+    print_units(r["ref_units"], "Reference enemy units (s into the kill)")
+
+
 def print_ref(r):
     k = r["kill"]
     print(f"\nReference kill: Warcraft Logs {r['report']}#{r['fight']} ({r['file']})")
@@ -2557,6 +2757,8 @@ def print_ref(r):
     table([("entry", "entry"), ("name", "name"), ("units", "count"), ("M", "m"), ("ref_M", "ref_m"), ("ratio", "vs_ref"),
            ("flag", "flag")], r["damage_done_targets"])
     print_spawns(r["spawns"], r["kill"])
+    print_phase_vs_ref(r)
+    print_adds_vs_ref(r)
     print("\nDPS per spec (median over the spec's players) against the reference kill's same spec")
     table([("spec", "spec"), ("n", "n"), ("k/s", "ks"), ("ref_n", "ref_n"), ("ref_k/s", "ref_ks"), ("ratio", "vs_ref"),
            ("flag", "flag")], r["specs"])
@@ -2650,9 +2852,9 @@ def roster_guids(db, eid, roster):
     return got
 
 
-def our_stage_bounds(db, enc):
+def our_stage_bounds(db, enc, end_s=None):
     """[(stage, lo_s, hi_s)] of the pull from its `stage` notes ("<from> -> <to> at ..."; a note's t_ms is relative to the
-    pull, or absolute epoch ms); one stage `Fight` without notes."""
+    pull, or absolute epoch ms); one stage `Fight` without notes. `end_s` ends the last stage of a pull still open."""
     have = db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'encounter_note'") is not None
     notes = db.q("SELECT t_ms, text FROM encounter_note WHERE encounter = ? AND key = 'stage' ORDER BY t_ms", (enc["id"],)) \
         if have else []
@@ -2664,7 +2866,7 @@ def our_stage_bounds(db, enc):
             stages.append((cur, start, t))
             start = t
         cur = to
-    stages.append((cur or "Fight", start, (enc["ended_ms"] - enc["opened_ms"]) / 1000))
+    stages.append((cur or "Fight", start, end_s if end_s is not None else (enc["ended_ms"] - enc["opened_ms"]) / 1000))
     return stages
 
 
@@ -3048,6 +3250,8 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
         names.save()
         cds.save()
     rep.pop("_specs")
+    rep.pop("_events")
+    rep.pop("_bounds")
     if ctx.obj["json"]:
         if info:
             rep["reference"] = dict(info, damage=ref["damage"], healing=ref["healing"])
@@ -3092,6 +3296,9 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     section("Targets", [("entry", "entry"), ("name", "name"), ("max_health", "max_health"), ("health_lost", "lost"),
                         ("damage_all", "damage_all"), ("damage_players", "damage_players"), ("players%", "players_pct"),
                         ("all/lost", "all_vs_lost"), ("killed", "killed")], rep["targets"])
+    if "ref" not in rep:
+        print_phase_damage(rep["phase_damage"])
+    print_units(rep["units"])
     c = rep["checks"]
     print(f"\ncheck: health lost over the targets {c['targets_health_lost']}, damage_all {c['targets_damage_all']}, "
           f"damage_players {c['targets_damage_players']}; player damage rows (amount only, absorbs and overkill excluded) "

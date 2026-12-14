@@ -166,6 +166,15 @@ the ability has no table entry and is not counted; pets are skipped. The cast co
 casts, which is the Casts table's 27 (Druid-Restoration#28) plus 10 (Druid-Restoration#136); the table's 27 is one druid, not
 two. The `summary` line counts casts of all sources of the ability together, and the timeline prints only `--limit` rows (60).
 
+## Damage by target per phase and enemy unit lifetimes
+
+A stored reference (`schema` 4) carries `damage_done.phases` (per Warcraft Logs phase, from the fight's `phaseTransitions`: start and
+end seconds, and the damage the friendlies dealt to each target entry, total and per second) and `adds` (per enemy NPC entry the
+units: first damage taken, `death` event, lifetime, and the median lifetime of the units that died; a unit with no death is
+`alive` and its lifetime runs to the end of the kill). `fetch` and `rebuild --online` query them (one table per phase, then the
+fight's enemy damage-taken and death events; a `target.id` filter expression returns nothing for these, so every enemy event is
+read); an offline rebuild lacking those responses keeps the stored fields. `telemetry ... --ref` sets them beside our pull.
+
 ## `spawns`: enemy NPCs per kill
 
 Every stored reference has a `spawns` section (`schema` 3): per enemy NPC of the fight its creature `entry` (the fight's

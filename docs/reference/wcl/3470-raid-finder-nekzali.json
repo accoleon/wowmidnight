@@ -1,5 +1,5 @@
 {
- "schema": 3,
+ "schema": 4,
  "encounter_id": 3470,
  "encounter_name": "Nek'zali the Soulcoiler",
  "difficulty": "raid-finder",
@@ -409,6 +409,74 @@
     "type": "Paladin",
     "amount": 423808,
     "per_s": 2714.542834267414
+   }
+  ],
+  "phases": [
+   {
+    "phase": 1,
+    "start_s": 0.0,
+    "end_s": 64.045,
+    "amount": 150087026,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 143068566,
+      "per_s": 2233875.6499336404
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 4311767,
+      "per_s": 67324.02217191037
+     },
+     {
+      "entry": 261509,
+      "name": "Restless Amani",
+      "amount": 2706693,
+      "per_s": 42262.36240143649
+     }
+    ]
+   },
+   {
+    "phase": 2,
+    "start_s": 64.045,
+    "end_s": 121.207,
+    "amount": 88861442,
+    "targets": [
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 81553969,
+      "per_s": 1426716.5074699975
+     },
+     {
+      "entry": 261509,
+      "name": "Restless Amani",
+      "amount": 7307473,
+      "per_s": 127837.95178615164
+     }
+    ]
+   },
+   {
+    "phase": 3,
+    "start_s": 121.207,
+    "end_s": 156.125,
+    "amount": 79990787,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 79935034,
+      "per_s": 2289221.4330717684
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 55753,
+      "per_s": 1596.6836588578956
+     }
+    ]
    }
   ]
  },
@@ -4300,6 +4368,98 @@
   "kick_casts_not_landed_fraction": null,
   "not_landed_note": "no kick cast of a known kick spell in the log: the fraction cannot be read"
  },
+ "adds": [
+  {
+   "entry": 261509,
+   "name": "Restless Amani",
+   "n": 6,
+   "alive_at_kill": 1,
+   "median_lifetime_s": 14.534999999999997,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 54.431,
+     "death_s": 68.966,
+     "lifetime_s": 14.534999999999997,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 55.602,
+     "death_s": null,
+     "lifetime_s": 100.523,
+     "alive": true
+    },
+    {
+     "instance": 2,
+     "first_s": 58.91,
+     "death_s": 66.139,
+     "lifetime_s": 7.228999999999999,
+     "alive": false
+    },
+    {
+     "instance": 6,
+     "first_s": 62.431,
+     "death_s": 79.949,
+     "lifetime_s": 17.518,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 64.742,
+     "death_s": 76.135,
+     "lifetime_s": 11.393,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 65.106,
+     "death_s": 84.078,
+     "lifetime_s": 18.97200000000001,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 263050,
+   "name": "Echo of Jawae",
+   "n": 2,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 32.73949999999999,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 53.171,
+     "death_s": 89.812,
+     "lifetime_s": 36.641,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 92.4,
+     "death_s": 121.238,
+     "lifetime_s": 28.837999999999994,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 259927,
+   "name": "Nek'zali the Soulcoiler",
+   "n": 1,
+   "alive_at_kill": 1,
+   "median_lifetime_s": null,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 0.04,
+     "death_s": null,
+     "lifetime_s": 156.085,
+     "alive": true
+    }
+   ]
+  }
+ ],
  "spawns": [
   {
    "entry": 261509,
