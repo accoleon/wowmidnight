@@ -112,6 +112,20 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
   creature nothing damaged is not seen) against the reference's `spawns` `instance_count`, per kill and per minute of each kill,
   the ratio of the two rates and a `low` / `high` / `missing` flag like the damage taken table. A reference file without
   `spawns` says so (`wcl-ref rebuild --online` writes it).
+- Damage by target per phase (`phase_damage`; with `--ref`, `ref.phase_damage_vs_ref`): the players' `Combat.damage.done` rows on
+  the pull's targets (their sums are the targets' `damage_players`; another party's bots are left out), summed per target entry in
+  each phase. The server logs a phase change as a `stage` row of `encounter_note` (text `<from> -> <to> at <health>%`) and as the
+  Server.log line `<boss> stage <from> -> <to>`; the phases are those stages. A pull with no stage row (a boss whose script
+  logs none) is cut, with `--ref`, by boss health bands: a phase starts where our damage to the reference's top target reaches the
+  share that target had taken at the reference's same phase start. `--ref` pairs the phases by position and prints, per phase and
+  target, ours and the reference's M and k/s with the ratio ours / reference (0.75 to 1.33 is `ok`; `minor` is under 1% of the
+  kill's damage; a target one side lacks is `missing` or `high`). The reference's phases are Warcraft Logs' `phaseTransitions`.
+- Enemy unit lifetimes (`units`; with `--ref`, `ref.adds_vs_ref`): per enemy NPC entry and unit the first damage taken, the death
+  and the lifetime. Ours: the first damage a player dealt to the unit and its `killed` hit (the log has no spawn time; a
+  `Group.pull.add` row carries no unit id); the reference: the unit's first damage taken and its `death` event. A unit with no death
+  is alive at the kill and its lifetime runs to the end of the pull; the median is over the units that died. `--ref` prints
+  the units and alive counts of both sides and the ratio of the median lifetimes with the same band. A reference file without
+  `damage_done.phases` or `adds` says so (`wcl-ref rebuild --online` writes both).
 - Interrupts: per enemy spell the cast bars begun (the `Combat.timeline.entry` rows with `source` cast_bar and `state` added, the
   bars the bots saw; the rows of one caster and spell within 300 ms are one cast), interrupted (`Combat.rotation.interrupt_outcome`
   `result` interrupted), the interrupted fraction, kicks fired (`Combat.rotation.interrupt` `what` kick), kicks per interrupted

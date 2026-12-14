@@ -1036,3 +1036,48 @@ def test_report_fights_query_is_the_text_stage_library_sends(ref):
     sl = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(sl)
     assert sl.q_fights("AbC12345") == ref.q_fights("AbC12345")
+
+
+# ---------------------------------------------------------------- damage by target per phase, enemy unit lifetimes
+
+def test_phase_windows_and_damage_by_target(ref):
+    f = dict(startTime=1000, endTime=101000, phaseTransitions=[dict(id=1, startTime=1000), dict(id=2, startTime=41000)])
+    assert ref.phase_windows(f) == [(1, 1000, 41000), (2, 41000, 101000)]
+    assert ref.phase_windows(dict(startTime=0, endTime=5)) == []
+    tables = [[dict(guid=9, name="Boss", total=300), dict(guid=8, name="Add", total=100)], [dict(guid=9, name="Boss", total=60)]]
+    got = ref.phase_damage(f, tables)
+    assert [(p["phase"], p["start_s"], p["end_s"], p["amount"]) for p in got] == [(1, 0.0, 40.0, 400), (2, 40.0, 100.0, 60)]
+    assert [(t["entry"], t["amount"], t["per_s"]) for t in got[0]["targets"]] == [(9, 300, 7.5), (8, 100, 2.5)]
+    assert got[1]["targets"][0]["per_s"] == 1.0
+
+
+def test_unit_lifetimes_per_entry_with_alive_units(ref):
+    dmg = [dict(targetID=5, targetInstance=1, timestamp=11000), dict(targetID=5, targetInstance=1, timestamp=12000),
+           dict(targetID=5, targetInstance=2, timestamp=13000), dict(targetID=5, targetInstance=3, timestamp=21000),
+           dict(targetID=6, targetInstance=1, timestamp=1000), dict(targetID=77, targetInstance=1, timestamp=1500)]
+    deaths = [dict(targetID=5, targetInstance=1, timestamp=21000), dict(targetID=5, targetInstance=2, timestamp=43000)]
+    rows = ref.unit_lifetimes(1000, 100.0, {5: (261509, "Amani"), 6: (259927, "Boss")}, dmg, deaths)   # actor 77 is no NPC of the fight
+    amani, boss = rows
+    assert (amani["entry"], amani["n"], amani["alive_at_kill"], amani["median_lifetime_s"]) == (261509, 3, 1, 20.0)
+    first, second, third = amani["units"]
+    assert (first["first_s"], first["death_s"], first["lifetime_s"]) == (10.0, 20.0, 10.0)
+    assert (second["lifetime_s"], third["alive"], third["death_s"], third["lifetime_s"]) == (30.0, True, None, 80.0)   # alive: to the end
+    assert (boss["n"], boss["alive_at_kill"], boss["median_lifetime_s"]) == (1, 1, None)
+
+
+def test_phase_and_unit_query_texts_are_stable(ref):
+    assert ref.q_target_table("C", 7, (10, 20)) == ('{ reportData { report(code: "C") { table(dataType: DamageDone, hostilityType: '
+                                                    'Friendlies, viewBy: Target, fightIDs: [7], startTime: 10, endTime: 20) } } }')
+    assert ref.q_unit_events("C", 7, "Deaths", None, 99) == ('{ reportData { report(code: "C") { events(dataType: Deaths, '
+                                                              'hostilityType: Enemies, fightIDs: [7], limit: 10000) { data nextPageTimestamp } } } }')
+    # a later page names its end: a startTime alone returns no events
+    assert "startTime: 50, endTime: 99" in ref.q_unit_events("C", 7, "DamageTaken", 50, 99)
+
+
+def test_write_keeps_stored_phases_and_adds_when_the_rebuild_lacks_them(ref, tmp_path):
+    stem = tmp_path / "3470-raid-finder-x"
+    doc = dict(report="A", fight=1, damage_done=dict(phases=[dict(phase=1)]), adds=[dict(entry=1)])
+    ref.write(stem, "t\n", doc)
+    ref.write(stem, "t\n", dict(report="A", fight=1, damage_done=dict(amount=1)))
+    kept = json.loads(stem.with_suffix(".json").read_text())
+    assert kept["damage_done"]["phases"] == [dict(phase=1)] and kept["adds"] == [dict(entry=1)]

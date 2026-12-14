@@ -1849,3 +1849,137 @@ def test_stages_without_a_runnable_wcl_ref_fails_with_a_message(stage_db, stage_
     r = erun(stage_db, {**env, "TELEMETRY_WCL_REF": str(tmp_path / "missing-wcl-ref")}, "encounter", "1", "--ref", ref,
              "--stages", rc=2)
     assert "not an executable file" in r.stderr and "Traceback" not in r.stderr
+
+
+# ---------------------------------------------------------------- damage by target per phase, enemy unit lifetimes
+
+PH_REF = dict(
+    REF_DOC, spawns=[], phases=[dict(id=1, t_s=0.0), dict(id=2, t_s=40.0)],
+    damage_done=dict(REF_DOC["damage_done"], phases=[
+        dict(phase=1, start_s=0.0, end_s=40.0, amount=500_000, targets=[
+            dict(entry=9001, name="Nek'zali the Soulcoiler", amount=400_000, per_s=10_000.0),
+            dict(entry=9002, name="Echo of Jawae", amount=100_000, per_s=2_500.0)]),
+        dict(phase=2, start_s=40.0, end_s=200.0, amount=700_000, targets=[
+            dict(entry=9001, name="Nek'zali the Soulcoiler", amount=600_000, per_s=3_750.0),
+            dict(entry=9002, name="Echo of Jawae", amount=100_000, per_s=625.0)])]),
+    adds=[dict(entry=9002, name="Echo of Jawae", n=2, alive_at_kill=1, median_lifetime_s=20.0, units=[
+        dict(instance=1, first_s=10.0, death_s=30.0, lifetime_s=20.0, alive=False),
+        dict(instance=2, first_s=60.0, death_s=None, lifetime_s=140.0, alive=True)])])
+
+
+def hit(con, n, t_s, entry, guid, amount, killed=False, enc_start=E0 + 1_000_000):
+    con.execute("INSERT INTO event VALUES (?, 1, ?, 1, 'Combat', 'damage', 'done', 'bot', NULL, NULL, NULL, NULL, NULL, ?, NULL, NULL)",
+                (n, enc_start + int(t_s * 1000), json.dumps(dict(spell=100, target="x", target_guid=guid, target_entry=entry,
+                                                                 amount=amount, kind="spell", killed=killed))))
+
+
+@pytest.fixture(scope="module")
+def phase_db(tmp_path_factory):
+    """Encounter 1: a 100 s kill with stage notes at 0 and 50 s. Botty's hits: the boss 300000 at 10 s, 100000 at 60 s and
+    300000 at 90 s (killed); Echo of Jawae unit A 50000 at 20 s and 40000 at 30 s (killed), unit B 10000 at 55 s (alive at the
+    end). A hit of another bot (guid 9) is another party's. Encounter 2: the same hits with no stage notes."""
+    path = tmp_path_factory.mktemp("phase") / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA +
+                      "CREATE TABLE encounter_note (encounter INTEGER, t_ms INTEGER, key TEXT, value REAL, text TEXT);")
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    n = 0
+    for i in (1, 2):
+        start = E0 + i * 1_000_000
+        con.execute("INSERT INTO encounter VALUES (?, 1, 3004, 17, 17, 3470, ?, 0, 2, ?, ?, 'kill')",
+                    (i, "Nek'zali the Soulcoiler", start, start + 100_000))
+        con.execute("INSERT INTO encounter_player VALUES (?, 1, 'Botty', 7, 263, 'dps', 1, 'enhancement', 300.5, 100000, 80000, 0)", (i,))
+        con.executemany("INSERT INTO encounter_target VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+            (i, 77, 9001, "Nek'zali the Soulcoiler", 1_000_000, 1_000_000, 0, 700_000, 700_000, 1),
+            (i, 78, 9002, "Echo of Jawae", 200_000, 200_000, 100_000, 100_000, 100_000, 1)])
+        for t, entry, guid, amount, killed in ((10, 9001, "B", 300_000, False), (20, 9002, "A", 50_000, False),
+                                               (30, 9002, "A", 40_000, True), (55, 9002, "C", 10_000, False),
+                                               (60, 9001, "B", 100_000, False), (90, 9001, "B", 300_000, True)):
+            n += 1
+            hit(con, n, t, entry, guid, amount, killed, start)
+        n += 1
+        hit(con, n, 15, 9001, "B", 999_999, False, start)
+        con.execute("UPDATE event SET guid = 9 WHERE id = ?", (n,))
+    con.executemany("INSERT INTO encounter_note VALUES (1, ?, 'stage', 0, ?)", [
+        (0, "pull -> Stage One at 100.0% health"), (50_000, "Stage One -> Stage Two at 40.0% health")])
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def phase_ref(ref_env, tmp_path, doc=PH_REF):
+    env, _ = ref_env
+    p = tmp_path / "3470-ph.json"
+    p.write_text(json.dumps(doc))
+    return env, str(p)
+
+
+def test_pull_damage_by_phase_from_stage_notes(phase_db, env):
+    r = ereport(phase_db, env)
+    pd = r["phase_damage"]
+    assert pd["source"] == "stage notes"
+    assert [(p["label"], p["start_s"], p["end_s"], p["amount"]) for p in pd["phases"]] == [
+        ("Stage One", 0.0, 50.0, 390_000), ("Stage Two", 50.0, 100.0, 410_000)]
+    p1 = {t["entry"]: t["amount"] for t in pd["phases"][0]["targets"]}
+    assert p1 == {9001: 300_000, 9002: 90_000}        # another party's 999999 hit is not ours
+    p2 = {t["entry"]: t["amount"] for t in pd["phases"][1]["targets"]}
+    assert p2 == {9001: 400_000, 9002: 10_000}
+
+
+def test_enemy_units_first_damage_death_and_alive(phase_db, env):
+    units = {u["entry"]: u for u in ereport(phase_db, env)["units"]}
+    echo = units[9002]
+    assert (echo["n"], echo["alive_at_kill"], echo["median_lifetime_s"]) == (2, 1, 10.0)
+    a, c = echo["units"]
+    assert (a["first_s"], a["death_s"], a["lifetime_s"], a["alive"]) == (20.0, 30.0, 10.0, False)
+    assert (c["first_s"], c["death_s"], c["alive"], c["lifetime_s"]) == (55.0, None, True, 45.0)   # alive: runs to the pull's end
+    boss = units[9001]
+    assert (boss["n"], boss["median_lifetime_s"]) == (1, 80.0)
+
+
+def test_phase_and_unit_text_without_ref(phase_db, env):
+    out = erun(phase_db, env, "encounter", "1").stdout
+    assert "Damage by target per phase (players' damage_done rows); phase source: stage notes" in out
+    assert "Enemy units: first damage taken, death and lifetime" in out
+    assert "alive" in out
+
+
+def test_phase_and_unit_ratios_against_the_reference(phase_db, ref_env, tmp_path):
+    env, ref = phase_ref(ref_env, tmp_path)
+    r = json.loads(erun(phase_db, env, "encounter", "1", "--json", "--ref", ref).stdout)["ref"]
+    rows = {(x["phase"], x["entry"]): x for x in r["phase_damage_vs_ref"]}
+    assert (rows[(1, 9001)]["m"], rows[(1, 9001)]["ref_m"], rows[(1, 9001)]["vs_ref"]) == (0.3, 0.4, 0.75)
+    assert rows[(1, 9001)]["flag"] == "ok"
+    assert (rows[(1, 9002)]["vs_ref"], rows[(1, 9002)]["flag"]) == (0.9, "ok")
+    assert rows[(2, 9001)]["vs_ref"] == pytest.approx(400 / 600) and rows[(2, 9001)]["flag"] == "low"
+    assert rows[(2, 9002)]["flag"] == "low"                  # 10000 against 100000
+    adds = {x["entry"]: x for x in r["adds_vs_ref"]}
+    e = adds[9002]
+    assert (e["units"], e["ref_units"], e["alive"], e["ref_alive"], e["median_s"], e["ref_median_s"], e["vs_ref"], e["flag"]) == (
+        2, 2, 1, 1, 10.0, 20.0, 0.5, "low")
+    assert adds[9001]["flag"] == "n/a"                       # the reference has no unit rows of the boss
+    text = erun(phase_db, env, "encounter", "1", "--ref", ref).stdout
+    assert "Damage by target per phase against the reference (phases pair by position; ours cut by stage notes" in text
+    assert "Enemy unit lifetimes against the reference" in text and "Reference enemy units" in text
+
+
+def test_phases_fall_back_to_boss_health_bands(phase_db, ref_env, tmp_path):
+    # no stage notes in encounter 2: the reference's boss took 400000 of 1000000 in phase 1 = 40%; our boss damage (700000) reaches
+    # 40% = 280000 with the 10 s hit of 300000, so phase 2 starts at 10 s
+    env, ref = phase_ref(ref_env, tmp_path)
+    r = json.loads(erun(phase_db, env, "encounter", "2", "--json", "--ref", ref).stdout)["ref"]
+    pd = r["phase_damage"]
+    assert pd["source"] == "boss health bands"
+    assert [(p["start_s"], p["end_s"]) for p in pd["phases"]] == [(0.0, 10.0), (10.0, 100.0)]
+    assert r["phase_damage_vs_ref"] is not None
+    without = json.loads(erun(phase_db, env, "encounter", "2", "--json").stdout)["phase_damage"]
+    assert without["source"] == "none" and len(without["phases"]) == 1
+
+
+def test_reference_without_phase_or_unit_fields_says_so(phase_db, ref_env):
+    r = ref_report_of(phase_db, ref_env)
+    assert r["phase_damage_vs_ref"] is None and r["adds_vs_ref"] is None
+    env, ref = ref_env
+    out = erun(phase_db, env, "encounter", "1", "--ref", ref).stdout
+    assert "the reference file has no `damage_done.phases`" in out and "the reference file has no `adds`" in out

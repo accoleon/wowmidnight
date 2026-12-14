@@ -232,8 +232,71 @@ def q_spawns(code, fid):
             'masterData { actors(type: "NPC") { id name gameID subType petOwner } } } } }' % (code, fid))
 
 
+def q_target_table(code, fid, win):
+    """Damage done by the friendlies per target (one row per enemy entry and name) over a window of the fight (a phase)."""
+    return ('{ reportData { report(code: "%s") { table(dataType: DamageDone, hostilityType: Friendlies, viewBy: Target, '
+            'fightIDs: [%d]%s) } } }' % (code, fid, span(win)))
+
+
+def q_unit_events(code, fid, data_type, start, end):
+    """The enemy units' damage taken (their first event is when we first saw them) or their deaths. A `target.id` filter
+    expression returns no events for these, so every enemy event is read and the caller keeps the NPC actors. Only the
+    first page may omit `endTime`: a later page with a `startTime` alone is empty."""
+    return ('{ reportData { report(code: "%s") { events(dataType: %s, hostilityType: Enemies, fightIDs: [%d]%s, '
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, data_type, fid, ", startTime: %s, endTime: %s" % (start, end) if start else ""))
+
+
 def report_of(w, query):
     return w.query(query)["reportData"]["report"]
+
+
+def phase_windows(f):
+    """[(phase id, start ms, end ms)] of a fight's phaseTransitions in report time; empty without them."""
+    ts = f.get("phaseTransitions") or []
+    ends = [t["startTime"] for t in ts[1:]] + [f["endTime"]]
+    return [(t["id"], t["startTime"], e) for t, e in zip(ts, ends)]
+
+
+def phase_damage(f, tables):
+    """[{phase, start_s, end_s, amount, targets}] of damage done per target in each phase of the fight: `tables` is the
+    DamageDone-by-target table entries of each phase window, in phase order."""
+    out = []
+    for (pid, a, b), entries in zip(phase_windows(f), tables):
+        rows = [dict(entry=e.get("guid"), name=e.get("name"), amount=e["total"]) for e in sorted(entries, key=lambda e: -e["total"])]
+        dur = (b - a) / 1000
+        for r in rows:
+            r["per_s"] = r["amount"] / dur if dur else 0
+        out.append(dict(phase=pid, start_s=(a - f["startTime"]) / 1000, end_s=(b - f["startTime"]) / 1000,
+                        amount=sum(r["amount"] for r in rows), targets=rows))
+    return out
+
+
+def unit_lifetimes(t0, end_s, entries, damage_events, deaths):
+    """[{entry, name, n, alive_at_kill, median_lifetime_s, units}] per enemy NPC entry. A unit is an actor id and instance; its
+    first event is its first damage taken (the same moment our side records: the first damage a player dealt to it), its death
+    the `death` event. A unit with no death is alive at the kill: lifetime_s runs to the end of the fight (`alive` true).
+    `entries` is {actor id: (entry, name)}."""
+    first, died = {}, {}
+    for e in damage_events:
+        k = (e["targetID"], e.get("targetInstance", 0))
+        first[k] = min(first.get(k, e["timestamp"]), e["timestamp"])
+    for e in deaths:
+        died[(e["targetID"], e.get("targetInstance", 0))] = e["timestamp"]
+    by = {}
+    for (aid, inst), ts in sorted(first.items()):
+        if aid not in entries:
+            continue
+        td = died.get((aid, inst))
+        a = (ts - t0) / 1000
+        b = (td - t0) / 1000 if td is not None else end_s
+        by.setdefault(entries[aid], []).append(dict(instance=inst, first_s=a, death_s=None if td is None else b,
+                                                    lifetime_s=b - a, alive=td is None))
+    rows = []
+    for (entry, name), units in by.items():
+        done = [u["lifetime_s"] for u in units if not u["alive"]]
+        rows.append(dict(entry=entry, name=name, n=len(units), alive_at_kill=sum(u["alive"] for u in units),
+                         median_lifetime_s=statistics.median(done) if done else None, units=sorted(units, key=lambda u: u["first_s"])))
+    return sorted(rows, key=lambda r: (-r["n"], r["entry"]))
 
 
 def spawns_of(report):
@@ -321,13 +384,29 @@ def fetch_fight(w, code, fid, win=None):
         d["buffs"]["events"][str(a["guid"])] = paged(w, lambda start: q_buff_events(code, fid, a["guid"], start, win))
     d["ability_names"], d["interrupt_events"] = fetch_interrupts(w, code, fid, win)
     d["spawns"] = None
+    d["phase_tables"] = d["units"] = None
     if not win:   # enemyNPCs counts the whole fight: a dungeon boss's window has no count of its own
         try:
             d["spawns"] = spawns_of(report_of(w, q_spawns(code, fid)))
+            d["phase_tables"] = [report_of(w, q_target_table(code, fid, (a, b)))["table"]["data"]["entries"]
+                                 for _, a, b in phase_windows(d["fights"][0])]
+            d["units"] = fetch_units(w, code, fid, d["fights"][0]["endTime"])
         except Fail:
             if not w.offline:
                 raise   # an offline rebuild lacking the response keeps the stored section
     return d
+
+
+def fetch_units(w, code, fid, end):
+    """The enemy NPC units' damage taken and death events of the fight, with the actor id -> (entry, name) map."""
+    report = report_of(w, q_spawns(code, fid))
+    actors = {a["id"]: a for a in report["masterData"]["actors"]}
+    ids = {n["id"]: (n["gameID"], actors.get(n["id"], {}).get("name")) for n in report["fights"][0].get("enemyNPCs") or []}
+    out = {}
+    for kind, dt in (("damage_events", "DamageTaken"), ("deaths", "Deaths")):
+        out[kind] = paged(w, lambda start, dt=dt: q_unit_events(code, fid, dt, start, end))
+    out["entries"] = {str(i): list(v) for i, v in ids.items()}
+    return out
 
 
 def fetch_interrupts(w, code, fid, win=None):
@@ -631,7 +710,7 @@ def player_text(dur, players):
     return out
 
 
-SCHEMA = 3   # 2: the interrupt section, `keystone` and `window_ms` of a dungeon boss; 3: `spawns`
+SCHEMA = 4   # 2: the interrupt section, `keystone` and `window_ms` of a dungeon boss; 3: `spawns`; 4: `damage_done.phases`, `adds`
 
 
 def spec_ids(details):
@@ -699,6 +778,22 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
         ability_names={str(k): v for k, v in sorted(names.items())})
     if sec:
         doc["interrupts"] = sec
+    if d.get("phase_tables") is not None:
+        doc["damage_done"]["phases"] = phase_damage(f, d["phase_tables"])
+        out.append("\n  damage done by target per phase (M)")
+        for p in doc["damage_done"]["phases"]:
+            out.append(f"    phase {p['phase']} {p['start_s']:.1f}-{p['end_s']:.1f} s: " +
+                       ", ".join(f"{r['name']} {r['amount'] / 1e6:.1f}" for r in p["targets"][:6]))
+    if d.get("units") is not None:
+        doc["adds"] = unit_lifetimes(f["startTime"], dur, {int(k): tuple(v) for k, v in d["units"]["entries"].items()},
+                                     d["units"]["damage_events"], d["units"]["deaths"])
+        out.append("\n  enemy units: first damage taken, death, lifetime (median over the units that died)")
+        for r in doc["adds"]:
+            med = "-" if r["median_lifetime_s"] is None else f"{r['median_lifetime_s']:.1f} s"
+            out.append(f"    {r['entry']:>8} {r['name'] or '?':<28} units {r['n']:>3}, alive at the kill {r['alive_at_kill']}, median lifetime {med}")
+            for u in r["units"]:
+                end = "alive at the kill" if u["alive"] else f"death {u['death_s']:.1f} s, lifetime {u['lifetime_s']:.1f} s"
+                out.append(f"             unit {u['instance']}: first event {u['first_s']:.1f} s, {end}")
     if d.get("spawns") is not None:
         doc["spawns"] = d["spawns"]
         out.append("\nenemy NPCs spawned (instances, groups)")
@@ -726,6 +821,10 @@ def write(stem, text, doc):
                 doc["interrupts"] = stored["interrupts"]
             if "spawns" not in doc and "spawns" in stored:
                 doc["spawns"] = stored["spawns"]
+            if "adds" not in doc and "adds" in stored:   # an offline rebuild lacking those responses
+                doc["adds"] = stored["adds"]
+            if "phases" not in doc.get("damage_done", {}) and "phases" in stored.get("damage_done", {}):
+                doc.setdefault("damage_done", {})["phases"] = stored["damage_done"]["phases"]
     stem.with_suffix(".txt").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
