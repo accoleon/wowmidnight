@@ -37,7 +37,7 @@ landing; parallel items run in separate sessions.
 
 | work | how |
 |---|---|
-| a change that needs a server run | `wow_slice` Agent call from the session that claimed the item (sonnet; opus when the run has to trace a cause, named in a `## Trace` section of the prompt) |
+| a change that needs a server run | `wow_slice` Agent call from the session that claimed the item (opus when the run must find a cause, design a mechanism, or reconstruct retail behavior from videos, guides, logs or images; sonnet when the change and its check are already specified: re-runs, verification, re-records) |
 | root-repo tooling | `wow_tooling` Agent call, `isolation: "worktree"` |
 | a wide search | `Explore` |
 | Warcraft Logs data (a kill, its players, casts, damage, gear) | `tools/wcl-ref/wcl-ref`, `tools/telemetry/telemetry … --ref`, `tools/stage-library/stage-library from-report`, `tools/spawn-recon/spawn-recon logs` |

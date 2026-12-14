@@ -862,13 +862,13 @@ def test_fix_prompt_carries_diagnosis_and_picks_sonnet(tmp_path):
     assert live.fix_billings == ["plan"] and "--max-budget-usd" not in argv
 
 
-def test_fix_prompt_picks_opus_with_a_trace_section(tmp_path):
+def test_fix_prompt_picks_opus_for_an_untraced_cause(tmp_path):
     d = diag_json(verdict="code_fix", item=1234, cause="unknown loop in step 4", code_paths=[], staging=[],
                   time_budget_min=60, trace=True)
     live = FakeLive([STOPPED, DONE], [result_json(status="restage_only")], diagnoses=[d])
     assert run(live, tmp_path) == 0
     prompt = live.prompts[0][1][-1]
-    assert "slice model is opus" in prompt and "## Trace" in prompt and "unknown loop in step 4" in prompt
+    assert "slice model is opus" in prompt and "unknown loop in step 4" in prompt
     assert "claim item 1234" in prompt and "mint a new" not in prompt
 
 

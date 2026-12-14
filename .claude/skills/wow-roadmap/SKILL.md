@@ -70,7 +70,7 @@ failed-landing lines.
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
    `tools/dungeon-scout`).
 2. **Run**: one `wow_slice` Agent call, `run_in_background: true` (the session is notified when it ends),
-   description `item N: <one line>`, model sonnet (opus when the run has to trace a cause, named in a `## Trace` section of the prompt: the PreToolUse hook refuses an opus run without one; re-issue with the section or on sonnet). The prompt holds the
+   description `item N: <one line>`, model opus when the run must find a cause, design a mechanism, or reconstruct retail behavior from videos, guides, logs or images; sonnet when the change and its check are already specified (re-runs, verification, re-records). The prompt holds the
    cause or code path (file:line), the observable, a `## Staging` fenced block naming the stage file and every other GM line the
    run may stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
 3. **Review** (this session, with the scope's context). The session is the run's **critical reviewer**: it
@@ -95,6 +95,8 @@ failed-landing lines.
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
    and committed on the slice branch in this session, and the new tip is reviewed.
+   A report with a `## Next` section is continued by a new `wow_slice` run on the same slice whose prompt carries
+   that section.
 4. **Land.** A run whose report says `acceptance: pass` and whose review's verdict is solved is queued with no
    question: `roadmap queue add N --sha <reviewed tip>`. Otherwise the review goes to the user as text, then one
    AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
