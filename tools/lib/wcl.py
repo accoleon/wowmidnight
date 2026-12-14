@@ -662,3 +662,60 @@ def resolve_reference(encounter, difficulty=None, selector=None, ref_dir=None, e
         return rows[0]
     raise error("encounter %d at %s has %d stored references and no default: pick one with --ref code#fight (wcl-ref list %d)" % (
         encounter, levels[0], len(rows), encounter))
+
+
+# ---------------------------------------------------------------- mana timelines (a healer's resource block, both sides)
+
+MANA_LOW = 0.20   # the share of the maximum under which a healer is "low on mana"
+MANA_BUCKET_S = 10
+
+
+def mana_value_at(points, t):
+    """The linearly interpolated value of sorted (t_s, amount) points at t (held flat before the first and after the last; at the
+    instant of a step the value after it)."""
+    if t <= points[0][0]:
+        return points[0][1]
+    for (t0, v0), (t1, v1) in zip(points, points[1:]):
+        if t < t1:
+            return v0 + (v1 - v0) * (t - t0) / (t1 - t0)
+    return points[-1][1]
+
+
+def mana_summary(samples, dur_s, mana_max, spent=None, energized=None, end=None):
+    """One healer's mana over a pull from sampled (t_s, amount) points: the value at the start (the first sample), the minimum, the
+    end (`end` when given, else the last sample), the mana spent and the mana gained per minute, the seconds under MANA_LOW of
+    the maximum and a series of MANA_BUCKET_S buckets. Between samples the value is interpolated linearly. `spent` is the sum of
+    the mana costs (None when the source does not carry it); gained = end - start + spent, so it counts regeneration and
+    energize alike; `energized` (the explicit gains) is passed through."""
+    pts = sorted(((max(0.0, min(float(t), dur_s)), float(a)) for t, a in samples), key=lambda p: p[0])   # stable: samples of one instant keep their order
+    if not pts or not dur_s:
+        return None
+    if pts[0][0] > 0:
+        pts.insert(0, (0.0, pts[0][1]))
+    if end is not None:
+        pts.append((dur_s, float(end)))
+    elif pts[-1][0] < dur_s:
+        pts.append((dur_s, pts[-1][1]))
+    limit = MANA_LOW * mana_max
+    below = 0.0
+    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+        if t1 <= t0:
+            continue
+        lo, hi = min(v0, v1), max(v0, v1)
+        if hi < limit:
+            below += t1 - t0
+        elif lo < limit:
+            below += (t1 - t0) * (limit - lo) / (hi - lo)
+    start_v, end_v = pts[0][1], pts[-1][1]
+    minutes = dur_s / 60
+    gained = max(0.0, end_v - start_v + spent) if spent is not None else None
+    series = [round(mana_value_at(pts, t)) for t in range(0, int(dur_s) + 1, MANA_BUCKET_S)]
+    return dict(start=round(start_v), min=round(min(v for _, v in pts)), end=round(end_v), max=round(mana_max),
+                start_pct=round(100 * start_v / mana_max, 1), min_pct=round(100 * min(v for _, v in pts) / mana_max, 1),
+                end_pct=round(100 * end_v / mana_max, 1),
+                spent=None if spent is None else round(spent), spent_per_min=None if spent is None else round(spent / minutes),
+                gained=None if gained is None else round(gained), gained_per_min=None if gained is None else round(gained / minutes),
+                energized=None if energized is None else round(energized),
+                energized_per_min=None if energized is None else round(energized / minutes),
+                below_low_s=round(below, 1), below_low_pct=round(100 * below / dur_s, 1), samples=len(samples),
+                bucket_s=MANA_BUCKET_S, series=series)

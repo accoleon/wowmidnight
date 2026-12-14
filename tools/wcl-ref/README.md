@@ -16,6 +16,7 @@ tools/wcl-ref/wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--ref 
 tools/wcl-ref/wcl-ref spawns ENCOUNTER [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--offline] [--json]
 tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--spec S] [--entries N] [--json]
 tools/wcl-ref/wcl-ref buffs ENCOUNTER --player LABEL[,LABEL] [--difficulty D] [--ref CODE#FIGHT] [--offline] [--json]
+tools/wcl-ref/wcl-ref resources ENCOUNTER [--player LABEL[,LABEL]] [--difficulty D] [--ref CODE#FIGHT] [--offline] [--json]
 ```
 
 `D` is `raid-finder`, `raid-normal`, `raid-heroic`, `raid-mythic` (a raid) or `dungeon-normal`, `dungeon-heroic`, `dungeon-mythic`,
@@ -111,6 +112,20 @@ level that has runs (`--keystone N` picks another; the rankings' `bracket` is th
 reference carries the window, so the tables, players and buffs are the boss's own; the `.json` holds `keystone`, `window_ms`
 and `interrupt_runs`, the `.txt` header names them, and no `.stage` is written. `events ENCOUNTER --kills N` reads N such runs.
 Other dungeon difficulties are refused.
+
+## Healer mana
+
+`resources ENCOUNTER` stores the mana of the reference kill's healers (or of `--player` labels) in the `.json` as
+`player_resources`, keyed by the player's label: per player `samples` (`[seconds into the fight, mana]` of every cast, from
+the `classResources` of `events(dataType: Casts, includeResources: true, sourceID)`), `max`, `spent` (the sum of the casts'
+`cost`, which Warcraft Logs reports on most casts but not all), `energized` (the `Resources` events' `resourceChange` net of
+`waste`, resource type 0 = mana) and `duration_s`. Two queries per healer (a paged cast query and a `Resources` query), about
+5 points each; the response cache holds them, `--offline` reads the stored rows, `rebuild` keeps them for the same report and
+fight. The printed and `--json` summary comes from `wcllib.mana_summary` (`tools/lib/wcl.py`), the same function
+`telemetry TARGET encounter ID --ref --players` applies to our bot's mana rows: the first reading is the start, the minimum,
+the end, the seconds under 20 % of the maximum (linear between readings), spent and gained per minute (gained = end - start +
+spent: regeneration and energize together, so a healer capped at its maximum counts less than it regenerated) and a series in
+10 s buckets. A reading is the mana at a cast, so a stretch with no cast is interpolated, not measured.
 
 ## Interrupts
 

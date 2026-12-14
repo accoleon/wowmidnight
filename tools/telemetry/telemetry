@@ -2138,10 +2138,57 @@ def self_auras_vs_ref(rows, present_s, names, ref_player):
     return out
 
 
+def our_mana(db, enc, guid, dur):
+    """One bot's mana over a pull (wcllib.mana_summary) from the server's `Combat.metrics` spend / energize / periodic_energize
+    rows (power 0: the mana after each change; the mana before the first change opens the series) and the `Encounter.pull.power`
+    row at the end; a pull without those rows falls back to the `power_before` of the rotation's cast_verified rows (read when the
+    cast was issued, `read_ms` before the row), which carry no cost: spent and gained stay empty. None without any mana row."""
+    lo, hi = enc["opened_ms"], enc["ended_ms"]
+    samples, spent, energized, source = [], 0, 0, "spend and energize rows"
+    for r in db.q("SELECT t, type, payload FROM event WHERE guid = ? AND feature = 'metrics' AND "
+                  "type IN ('spend', 'energize', 'periodic_energize') AND t BETWEEN ? AND ? ORDER BY t, id", (guid, lo, hi)):
+        d = json.loads(r["payload"])
+        if d.get("power") != 0:
+            continue
+        if not samples:
+            samples.append(((r["t"] - lo) / 1000, d["after"] - d["change"]))
+        samples.append(((r["t"] - lo) / 1000, d["after"]))
+        if r["type"] == "spend":
+            spent += d["amount"]
+        else:
+            energized += d["change"]
+    end = mx = None
+    pw = db.one("SELECT payload FROM event WHERE guid = ? AND feature = 'pull' AND type = 'power' AND t BETWEEN ? AND ?",
+                (guid, lo, hi))
+    if pw:
+        d = json.loads(pw["payload"])
+        if str(d.get("power_type")) == "0":
+            end, mx = d["power"], d["power_max"]
+    if not samples:
+        source, spent, energized = "cast power_before readings", None, None
+        for r in db.q("SELECT t, payload FROM event WHERE guid = ? AND type = 'cast_verified' AND t BETWEEN ? AND ? ORDER BY t, id",
+                      (guid, lo, hi)):
+            d = json.loads(r["payload"])
+            if d.get("power_before") is not None and d["power_before"] >= 0:
+                samples.append((max(0.0, (r["t"] - d.get("read_ms", 0) - lo) / 1000), d["power_before"]))
+    if not samples:
+        return None
+    m = wcllib.mana_summary(samples, dur, mx or max(v for _, v in samples), spent, energized, end)
+    return dict(m, source=source) if m else None
+
+
+def mana_vs_ref(ours, ref_row):
+    """The healer's mana block: ours and the reference player's (the stored `player_resources` row) side by side."""
+    theirs = wcllib.mana_summary([tuple(x) for x in ref_row["samples"]], ref_row["duration_s"], ref_row["max"], ref_row["spent"],
+                                 ref_row["energized"]) if ref_row else None
+    return dict(ours=ours, ref=theirs)
+
+
 def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
     """Each of our bots against the reference player its stage file names: item level, stats, active time, rates, abilities
     (casts and amount per cast), cooldown casts and the received external buffs; and the ranked gaps over the raid."""
     eid, dur = rep["encounter"]["id"], rep["encounter"]["duration_s"]
+    enc_row = db.one("SELECT opened_ms, ended_ms FROM encounter WHERE id = ?", (eid,))
     labels, used = find_stage_labels(db, ref_path, stage_files)
     theirs = {p["name"]: p for p in ref.get("players") or []}
     if not theirs:
@@ -2248,6 +2295,8 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                     dtps=taken_by.get(p["guid"], 0) / dur / 1000 if dur else None,
                     ref_dtps=(rp.get("damage_taken") or {}).get("per_s", 0) / 1000,
                     abilities=ab, cooldowns=cooldowns, buffs=buffs,
+                    mana=mana_vs_ref(our_mana(db, enc_row, p["guid"], dur), (ref.get("player_resources") or {}).get(label))
+                    if p["role"] == "healer" and enc_row["ended_ms"] is not None else None,
                     self_auras=self_auras_vs_ref(self_rows.get(p["guid"], []), (p["present_ms"] or dur * 1000) / 1000, names,
                                                  (ref.get("player_buffs") or {}).get(label)) if has_self else None)
         pairs.append(pair)
@@ -2321,6 +2370,25 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                 stats_note=None if stats else "no `.bots stats` data in the events DB: our stats are not shown")
 
 
+def print_mana(mana):
+    o, r = mana["ours"], mana["ref"]
+
+    def both(key, nd=0):
+        return f"{fnum(o and o[key], nd) or '-'} / {fnum(r and r[key], nd) or '-'}"
+
+    if not o:
+        print("  mana: no mana rows of this bot in the events DB (no Combat.metrics spend / energize, cast_verified power_before)")
+        return
+    print(f"  mana (ours / reference{'' if r else ': none stored, wcl-ref resources ENCOUNTER'}; from our {o['source']}):")
+    print(f"    start {both('start')} ({both('start_pct')} %)   min {both('min')} ({both('min_pct')} %)   "
+          f"end {both('end')} ({both('end_pct')} %)   max {both('max')}")
+    print(f"    spent/min {both('spent_per_min')}   gained/min {both('gained_per_min')}   energize/min {both('energized_per_min')}"
+          f"   below {int(wcllib.MANA_LOW * 100)} %: {both('below_low_s', 1)} s ({both('below_low_pct', 1)} %)   readings {both('samples')}")
+    print(f"    per {o['bucket_s']} s ours: " + " ".join(str(v) for v in o["series"]))
+    if r:
+        print(f"    per {r['bucket_s']} s ref:  " + " ".join(str(v) for v in r["series"]))
+
+
 def print_pairs(pp):
     print(f"\nEach bot against its own reference player (stage files: {', '.join(pp['stage_files'])})")
     for p in pp["pairs"]:
@@ -2348,6 +2416,8 @@ def print_pairs(pp):
             print("  cooldown casts (ours / reference): " + ", ".join(
                 f"{c['ability']} {c['n']}/{c['ref_n']} ({fnum(c['per_min'], 2)}/{fnum(c['ref_per_min'], 2)} per min)"
                 f"{' MISSING' if c['flag'] else ''}" for c in p["cooldowns"]))
+        if p.get("mana"):
+            print_mana(p["mana"])
         if p.get("self_auras"):
             have_ref = any(r["ref_per_min"] is not None for r in p["self_auras"])
             print("  own auras (applications + refreshes per minute, uptime % of the time present; reference: totalUses per "
@@ -3206,8 +3276,10 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   above its `bot` line in the stage file (the `--stage` files, else the slice's stage folder files
                   whose `# reference:` header names the reference); per pair item level, stats, active time, damage
                   and healing per second, per ability casts and amount per cast (marked when the casts are within 20 %
-                  and the amount per cast is off by more than 25 %, or the ability is missing), cooldown casts and the
-                  external buffs received; then the ranked gaps over the raid, with `review` entries (ours better than the
+                  and the amount per cast is off by more than 25 %, or the ability is missing), cooldown casts, the
+                  external buffs received and, for a healer, its mana (start, minimum, end, spent and gained per minute, time
+                  under 20 %, a 10 s series) from the `Combat.metrics` spend / energize rows beside the reference's
+                  `player_resources` (`wcl-ref resources`); then the ranked gaps over the raid, with `review` entries (ours better than the
                   reference player beyond 1.33, damage taken under 0.75, cooldown casts above the reference + 1) ranked among them.
                   `--ref` marks review in the raid totals and per-role rows, adds a review line to damage taken by ability and
                   ends with a count; `--json` carries ref.review

@@ -960,6 +960,63 @@ def test_players_pair_by_stage_label(ref_db, ref_env, tmp_path):
     assert "Biggest mechanical gaps over the raid: 4" in out
 
 
+def mana_db(ref_db, tmp_path, rows):
+    """pair_db with Botty (guid 1, encounter 1: E0 + 1000 s, 100 s long) a healer and `rows` (seconds in, feature, type, payload)."""
+    path = Path(pair_db(ref_db, tmp_path))
+    con = sqlite3.connect(path)
+    con.execute("UPDATE encounter_player SET role = 'healer' WHERE guid = 1")
+    for sec, feature, typ, payload in rows:
+        con.execute("INSERT INTO event (run_id, t, guid, subsystem, feature, type, by, payload) VALUES (1, ?, 1, 'Combat', ?, ?, 'x', ?)",
+                    (E0 + 1_000_000 + int(sec * 1000), feature, typ, json.dumps(payload)))
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def test_healer_mana_beside_the_reference(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    doc = json.loads(ref.read_text())
+    doc["players"][0]["role"] = "healer"
+    doc["player_resources"] = {"Shaman-Enhancement 1": dict(
+        duration_s=100.0, max=250000, samples=[[0, 250000], [50, 60000], [100, 0]], spent=120000, energized=10000, casts=3, costed=2)}
+    ref.write_text(json.dumps(doc))
+    power = lambda a: dict(power=0, caster="Botty", spell=1, amount=abs(a[0]), change=a[0], after=a[1])
+    db = mana_db(ref_db, tmp_path, [
+        (10, "metrics", "spend", power((-100000, 150000))), (20, "metrics", "energize", power((50000, 200000))),
+        (30, "metrics", "spend", dict(power=1, caster="Botty", spell=1, amount=5, change=-5, after=9)),   # another power: ignored
+        (100, "pull", "power", dict(encounter=1, at="end", mana=200000, power_type="0", power=200000, power_max=250000))])
+    pair = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)[
+        "ref"]["pairs"]["pairs"][0]
+    o, r = pair["mana"]["ours"], pair["mana"]["ref"]
+    # 250000 -> 150000 at 10 s -> 200000 at 20 s -> 200000 at 100 s; 100000 spent, 50000 energized, 200000 - 250000 + 100000 gained
+    assert (o["start"], o["min"], o["end"], o["max"], o["spent"], o["energized"], o["gained"]) == (
+        250000, 150000, 200000, 250000, 100000, 50000, 50000)
+    assert (o["spent_per_min"], o["gained_per_min"], o["below_low_s"], o["source"]) == (60000, 30000, 0.0, "spend and energize rows")
+    assert o["series"] == [250000, 150000, 200000] + [200000] * 8
+    # the reference falls from 60000 at 50 s to 0 at 100 s: under the 50000 line from 58.33 s on
+    assert (r["start"], r["min"], r["end"], r["spent_per_min"], r["below_low_s"], r["below_low_pct"]) == (250000, 0, 0, 72000, 41.7, 41.7)
+    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "start 250000 / 250000" in out and "below 20 %: 0.0 / 41.7 s" in out and "per 10 s ref:  250000" in out
+
+
+def test_healer_mana_falls_back_to_cast_readings_and_without_rows(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    cast = lambda before, read: dict(spell=1, power_before=before, read_ms=read)
+    db = mana_db(ref_db, tmp_path, [(11, "rotation", "cast_verified", cast(240000, 1000)), (51, "rotation", "cast_verified", cast(100000, 1000)),
+                                     (99, "rotation", "cast_verified", cast(-1, 0))])
+    pair = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)[
+        "ref"]["pairs"]["pairs"][0]
+    o = pair["mana"]["ours"]
+    # the readings are read_ms before their rows (10 s, 50 s); no cost rows: spent and gained are empty; no stored reference mana
+    assert (o["start"], o["min"], o["end"], o["spent"], o["gained"], o["source"]) == (
+        240000, 100000, 100000, None, None, "cast power_before readings") and pair["mana"]["ref"] is None
+    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "none stored, wcl-ref resources ENCOUNTER" in out
+    bare = mana_db(ref_db, tmp_path, [])
+    assert json.loads(erun(bare, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)[
+        "ref"]["pairs"]["pairs"][0]["mana"]["ours"] is None
+
+
 def test_players_find_the_stage_file_in_the_slice(ref_db, ref_env, tmp_path):
     env, ref, stage = pair_ref(tmp_path, ref_env)
     stack = tmp_path / "stacks" / "active" / "s1"
