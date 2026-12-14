@@ -8055,6 +8055,375 @@
      "uptime_pct": 100.0
     }
    ]
+  },
+  "Druid-Restoration 1": {
+   "duration_s": 156.125,
+   "auras": [
+    {
+     "spell": 1287774,
+     "name": "Rune of Burning Haste",
+     "applications": 25,
+     "per_min": 9.61,
+     "uptime_pct": 80.5
+    },
+    {
+     "spell": 1295057,
+     "name": "Tidal Insight",
+     "applications": 21,
+     "per_min": 8.07,
+     "uptime_pct": 97.5
+    },
+    {
+     "spell": 428737,
+     "name": "Harmony of the Grove",
+     "applications": 19,
+     "per_min": 7.3,
+     "uptime_pct": 60.6
+    },
+    {
+     "spell": 1232285,
+     "name": "Efflorescence",
+     "applications": 17,
+     "per_min": 6.53,
+     "uptime_pct": 72.9
+    },
+    {
+     "spell": 41635,
+     "name": "Prayer of Mending",
+     "applications": 13,
+     "per_min": 5.0,
+     "uptime_pct": 16.6
+    },
+    {
+     "spell": 77489,
+     "name": "Echo of Light",
+     "applications": 13,
+     "per_min": 5.0,
+     "uptime_pct": 29.5
+    },
+    {
+     "spell": 400126,
+     "name": "Forestwalk",
+     "applications": 13,
+     "per_min": 5.0,
+     "uptime_pct": 58.7
+    },
+    {
+     "spell": 462568,
+     "name": "Elemental Resistance",
+     "applications": 12,
+     "per_min": 4.61,
+     "uptime_pct": 23.1
+    },
+    {
+     "spell": 1227806,
+     "name": "Lifebloom",
+     "applications": 12,
+     "per_min": 4.61,
+     "uptime_pct": 38.3
+    },
+    {
+     "spell": 8936,
+     "name": "Regrowth",
+     "applications": 7,
+     "per_min": 2.69,
+     "uptime_pct": 53.2
+    },
+    {
+     "spell": 281744,
+     "name": "Restlessness",
+     "applications": 7,
+     "per_min": 2.69,
+     "uptime_pct": 24.7
+    },
+    {
+     "spell": 1302255,
+     "name": "Genesis",
+     "applications": 7,
+     "per_min": 2.69,
+     "uptime_pct": 35.7
+    },
+    {
+     "spell": 48438,
+     "name": "Wild Growth",
+     "applications": 6,
+     "per_min": 2.31,
+     "uptime_pct": 21.4
+    },
+    {
+     "spell": 114108,
+     "name": "Soul of the Forest",
+     "applications": 6,
+     "per_min": 2.31,
+     "uptime_pct": 14.0
+    },
+    {
+     "spell": 1245369,
+     "name": "Beacon of the Savior",
+     "applications": 6,
+     "per_min": 2.31,
+     "uptime_pct": 6.9
+    },
+    {
+     "spell": 1264680,
+     "name": "Sylvan Beckoning",
+     "applications": 5,
+     "per_min": 1.92,
+     "uptime_pct": 24.4
+    },
+    {
+     "spell": 1300642,
+     "name": "Condensation",
+     "applications": 5,
+     "per_min": 1.92,
+     "uptime_pct": 11.8
+    },
+    {
+     "spell": 465,
+     "name": "Devotion Aura",
+     "applications": 4,
+     "per_min": 1.54,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 16870,
+     "name": "Clearcasting",
+     "applications": 4,
+     "per_min": 1.54,
+     "uptime_pct": 8.8
+    },
+    {
+     "spell": 382024,
+     "name": "Earthliving Weapon",
+     "applications": 4,
+     "per_min": 1.54,
+     "uptime_pct": 23.1
+    },
+    {
+     "spell": 139,
+     "name": "Renew",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 32.3
+    },
+    {
+     "spell": 33763,
+     "name": "Lifebloom",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 9.4
+    },
+    {
+     "spell": 65081,
+     "name": "Body and Soul",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 5.7
+    },
+    {
+     "spell": 200025,
+     "name": "Beacon of Virtue",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 12.6
+    },
+    {
+     "spell": 391528,
+     "name": "Convoke the Spirits",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 5.3
+    },
+    {
+     "spell": 429474,
+     "name": "Blooming Infusion",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 23.1
+    },
+    {
+     "spell": 1229746,
+     "name": "Arcanoweave Insight",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 29.1
+    },
+    {
+     "spell": 1244893,
+     "name": "Beacon of the Savior",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 8.5
+    },
+    {
+     "spell": 1264618,
+     "name": "Sylvan Beckoning (Swiftmend)",
+     "applications": 3,
+     "per_min": 1.15,
+     "uptime_pct": 7.2
+    },
+    {
+     "spell": 774,
+     "name": "Rejuvenation",
+     "applications": 2,
+     "per_min": 0.77,
+     "uptime_pct": 23.1
+    },
+    {
+     "spell": 1126,
+     "name": "Mark of the Wild",
+     "applications": 2,
+     "per_min": 0.77,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 6673,
+     "name": "Battle Shout",
+     "applications": 2,
+     "per_min": 0.77,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 461499,
+     "name": "Overflowing Light",
+     "applications": 2,
+     "per_min": 0.77,
+     "uptime_pct": 0.2
+    },
+    {
+     "spell": 1239091,
+     "name": "Lesser Weapon",
+     "applications": 2,
+     "per_min": 0.77,
+     "uptime_pct": 12.4
+    },
+    {
+     "spell": 740,
+     "name": "Tranquility",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 2.4
+    },
+    {
+     "spell": 1459,
+     "name": "Arcane Intellect",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 21562,
+     "name": "Power Word: Fortitude",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 61295,
+     "name": "Riptide",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 17.3
+    },
+    {
+     "spell": 77761,
+     "name": "Stampeding Roar",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 6.4
+    },
+    {
+     "spell": 80353,
+     "name": "Time Warp",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 25.6
+    },
+    {
+     "spell": 132158,
+     "name": "Nature's Swiftness",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 0.4
+    },
+    {
+     "spell": 155777,
+     "name": "Rejuvenation (Germination)",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 9.6
+    },
+    {
+     "spell": 192082,
+     "name": "Wind Rush",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 4.8
+    },
+    {
+     "spell": 281739,
+     "name": "Restlessness",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 390677,
+     "name": "Inspiration",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 9.6
+    },
+    {
+     "spell": 439530,
+     "name": "Symbiotic Blooms",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 3.8
+    },
+    {
+     "spell": 462854,
+     "name": "Skyfury",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 1241866,
+     "name": "Glistening Radiance",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 5.3
+    },
+    {
+     "spell": 1246768,
+     "name": "Power Word: Shield",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 9.4
+    },
+    {
+     "spell": 1278914,
+     "name": "Dream Guide",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 19.2
+    },
+    {
+     "spell": 1296934,
+     "name": "Fury of the Dead",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 1307578,
+     "name": "Soulcoil Barrier",
+     "applications": 1,
+     "per_min": 0.38,
+     "uptime_pct": 7.3
+    }
+   ]
   }
  },
  "rank": 5,
