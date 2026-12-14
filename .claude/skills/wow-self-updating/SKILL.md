@@ -15,9 +15,9 @@ new build; an addon-only refresh when only the Steam client's addons differ) -> 
 extractor image -> extract -> `stack.sh template --client-only` (the same addon rule for the template). When an extract is due
 the core gate stops (exit 3) until `origin/master` knows the client build (a `build_info` row) and `bots`
 sits on `origin/master`; the bots rebase is `framework/work.sh rebase` in the main checkout (no slice, no
-roadmap item), then re-run. The tables step regenerates `dev-tools/wowdb2/tables.py` from `bots`' own
+roadmap item), then re-run. The tables step regenerates `dev-tools/wowdb2/wowdb2/tables.py` from `bots`' own
 DataStores headers, so the extract's layout gate checks the new client against the rebased core. It then
-prints the manual remainder: `publish`, the framework image build, committing a regenerated `tables.py`,
+prints the manual remainder: `publish`, the framework image build, committing a regenerated `wowdb2/wowdb2/tables.py`,
 `./update-client.sh --check` for lagging build-specific constants, promotion, and an explicit
 `./stack.sh template` for the DB template.
 
