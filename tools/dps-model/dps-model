@@ -6,16 +6,22 @@
 """dps-model - a pre-pull damage projection per bot, learned from our bots' own recorded boss pulls.
 
 collect  walk the bots-events.sqlite files (evidence archives, live telemetry, set-aside files), read-only,
-         one row per bot per boss pull -> a JSON rows file
+         one row per bot per boss pull (damage, healing, absorbs, a healer's mana) plus one pull record per
+         pull (damage taken, Soulcoil Rite split) -> a JSON rows file
 fit      per spec (and per talent build where the data separates them): single-target dps against item level
-         (or primary stat); the raid projection is the sum over bots times a per-role presence factor
-check    leave-one-pull-out: projected vs measured per spec and per raid pull
-export   the model as JSON plus a SQL draft of a characters-DB table
+         (or primary stat); `--metric healing` fits a healer's effective healing per second instead; the raid
+         projection is the sum over bots times a per-role presence factor; each fit row carries the x range it
+         was fitted on (x_min, x_max): a loader clamps x to it
+check    leave-one-pull-out: projected vs measured per spec and per raid pull (`--metric healing`: healers)
+taken    raid damage taken per second per pull, split into Soulcoil Rite (burst, damage over time) and the
+         rest, and the measured per-Rite increment in raid damage per second
+export   the damage and healing models plus the Rite calibration as JSON, and a SQL draft of characters-DB tables
 
 Everything is offline arithmetic over stored rows: no model call, no stack operation, SQLite opened mode=ro
 (immutable for a file with no live -wal). The projection is learned from what our bots did, rotation gaps
 included, not from a spec's theoretical maximum.
 """
+import bisect
 import datetime
 import glob
 import hashlib
@@ -36,6 +42,10 @@ MIN_PULLS = 5          # a spec with fewer distinct pulls is `unknown`, never gu
 TARGET_RAID = 0.15
 TARGET_SPEC = 0.25
 MIN_DURATION_S = 30.0
+RITE_SPELL = 1288772       # Soulcoil Rite: a burst on every player (kind spell) plus a stacking damage over time (kind periodic)
+RITE_DOT_S = 44.0          # the damage over time lasts 44 s
+RITE_CLUSTER_MS = 400      # burst hits closer than this belong to one Rite
+MANA = 0                   # power type of mana in the metrics rows
 
 SPEC_NAMES = {
     62: "Arcane", 63: "Fire", 64: "Frost Mage", 65: "Holy Paladin", 66: "Protection Paladin", 70: "Retribution",
@@ -139,12 +149,26 @@ def read_file(path):
             p = json.loads(r["payload"])
             if p.get("phase", "commit") == "commit" and p.get("mode") in ("named", "export", "spec"):
                 talents[r["guid"]].append((r["t"], p))
+        pre = preload(con)
         pulls = []
         for e in encs:
             targets = [dict(t) for t in con.execute("select * from encounter_target where encounter=?", (e["id"],))]
             dmg = {r["guid"]: r["a"] for r in con.execute(
                 "select guid,sum(amount) a from encounter_spell where encounter=? and kind='damage' group by guid",
                 (e["id"],))}
+            heal = defaultdict(lambda: {"heal": 0, "over": 0, "absorb": 0})
+            heal_logged = False
+            for r in con.execute("select guid,kind,sum(amount) a,sum(overheal) o from encounter_spell where encounter=? "
+                                 "and kind in ('heal','absorb') group by guid,kind", (e["id"],)):
+                heal_logged = True
+                heal[r["guid"]]["heal" if r["kind"] == "heal" else "absorb"] += r["a"] or 0
+                if r["kind"] == "heal":
+                    heal[r["guid"]]["over"] += r["o"] or 0
+            tkn = con.execute("select coalesce(sum(amount),0) a,coalesce(sum(absorbed),0) b from encounter_spell "
+                             "where encounter=? and kind='taken'", (e["id"],)).fetchone()
+            rite_all = con.execute("select coalesce(sum(amount),0) a,coalesce(sum(absorbed),0) b from encounter_spell "
+                                   "where encounter=? and kind='taken' and spell=?", (e["id"], RITE_SPELL)).fetchone()
+            guids = [r["guid"] for r in con.execute("select guid from encounter_player where encounter=?", (e["id"],))]
             players = []
             for p in con.execute("select * from encounter_player where encounter=?", (e["id"],)):
                 st = stats.get((e["run_id"], e["id"]), {}).get(p["guid"], {})
@@ -158,14 +182,91 @@ def read_file(path):
                     "present_ms": p["present_ms"], "active_ms": p["active_ms"], "deaths": p["deaths"],
                     "damage": dmg.get(p["guid"], 0), "primary": st.get("primary"),
                     "primary_value": st.get("primary_value"), "build": tk, "hero": hero,
+                    "heal": heal.get(p["guid"], {"heal": 0, "over": 0, "absorb": 0}) if heal_logged else None,
+                    "mana": mana_of(pre, p["guid"], e) if p["role"] == "healer" else None,
                 })
-            pulls.append({"encounter": e["id"], "encounter_id": e["encounter_id"], "name": e["name"],
+            pulls.append({"taken": tkn["a"], "taken_absorbed": tkn["b"], "rite_all": [rite_all["a"], rite_all["b"]],
+                          "rite": rite_events(pre, guids, e),
+                          "encounter": e["id"], "encounter_id": e["encounter_id"], "name": e["name"],
                           "difficulty": e["difficulty"], "result": e["result"], "group_size": e["group_size"],
                           "opened_ms": e["opened_ms"], "ended_ms": e["ended_ms"], "targets": targets,
                           "players": players})
         return pulls
     finally:
         con.close()
+
+
+def preload(con):
+    """The metrics rows the pull records need, read once per file through the (subsystem, feature, type)
+    index: {guid: [(t, ...)]} sorted by time, for mana (power 0) and for Soulcoil Rite damage taken."""
+    mana, rite = defaultdict(list), defaultdict(list)
+    for r in con.execute("select id,t,guid,type,payload from event where subsystem='Combat' and feature='metrics' "
+                         "and type in ('spend','energize','periodic_energize') and payload like '%\"power\":0%'"):
+        p = json.loads(r["payload"])
+        if p.get("power") == MANA and "after" in p and "change" in p and r["guid"] is not None:
+            mana[r["guid"]].append((r["t"], r["id"], r["type"], p["change"], p["after"]))
+    for r in con.execute("select t,guid,payload from event where subsystem='Combat' and feature='damage' "
+                         "and type='taken' and payload like ?", (f'%"spell":{RITE_SPELL}%',)):
+        p = json.loads(r["payload"])
+        if p.get("spell") == RITE_SPELL and r["guid"] is not None:
+            rite[r["guid"]].append((r["t"], p.get("kind"), (p.get("damage") or 0) + (p.get("absorbed") or 0)))
+    for v in list(mana.values()) + list(rite.values()):
+        v.sort(key=lambda x: x[0])
+    return {"mana": mana, "rite": rite}
+
+
+def window(rows, e):
+    lo = bisect.bisect_left(rows, e["opened_ms"], key=lambda x: x[0])
+    hi = bisect.bisect_right(rows, e["ended_ms"], key=lambda x: x[0])
+    return rows[lo:hi]
+
+
+def mana_of(pre, guid, e):
+    """A healer's mana over one pull from its metrics rows (power 0): `spend` (change < 0), `energize` and
+    `periodic_energize` (change > 0), each with `after`, the mana after the change. start = the mana before the
+    first row, end = after the last row; regen = what the mana did between consecutive rows beyond the logged
+    change (natural regeneration and any unlogged change). None when the pull has no mana row for the bot."""
+    ev = window(pre["mana"].get(guid, []), e)
+    if not ev:
+        return None
+    spent = sum(-c for _, _, ty, c, _ in ev if ty == "spend")
+    gained = sum(c for _, _, ty, c, _ in ev if ty != "spend")
+    regen = sum(ev[i][4] - ev[i][3] - ev[i - 1][4] for i in range(1, len(ev)))
+    return {"start": ev[0][4] - ev[0][3], "end": ev[-1][4], "spent": spent, "gained": gained, "regen": regen,
+            "span_s": (ev[-1][0] - ev[0][0]) / 1000.0, "events": len(ev), "cap_seen": max(x[4] for x in ev)}
+
+
+def rite_events(pre, guids, e):
+    """Soulcoil Rite from the players' damage-taken rows in the pull: burst (kind spell) and damage over time
+    (kind periodic) as damage + absorbed, and the Rite start offsets in seconds (burst hits within
+    RITE_CLUSTER_MS of each other are one Rite; a cluster of k times the group's size is k Rites)."""
+    if e["encounter_id"] != 3470:
+        return None
+    burst, dot, ts, n = 0, 0, [], 0
+    for g in guids:
+        for t, kind, v in window(pre["rite"].get(g, []), e):
+            n += 1
+            if kind == "periodic":
+                dot += v
+            else:
+                burst += v
+                ts.append(t)
+    if not n:
+        return None
+    ts.sort()
+    clusters, cur = [], [ts[0]] if ts else []
+    for t in ts[1:]:
+        if t - cur[-1] > RITE_CLUSTER_MS:
+            clusters.append(cur)
+            cur = []
+        cur.append(t)
+    if cur:
+        clusters.append(cur)
+    size = max(1, len(guids))
+    offs = []
+    for c in clusters:
+        offs += [(c[0] - e["opened_ms"]) / 1000.0] * max(1, round(len(c) / size))
+    return {"burst": burst, "dot": dot, "offsets_s": offs}
 
 
 def main_target(pull):
@@ -192,7 +293,11 @@ def rows_of(pull, source):
     humans = len(pull["players"]) - len(bots)
     out = []
     for p in bots:
+        h, m = p["heal"], p["mana"] or {}
         out.append({
+            "heal_eff": h["heal"] + h["absorb"] if h else None, "heal_direct": h["heal"] if h else None,
+            "heal_absorb": h["absorb"] if h else None, "heal_over": h["over"] if h else None,
+            **{"mana_" + k: m.get(k) for k in ("start", "end", "spent", "gained", "regen", "span_s", "events", "cap_seen")},
             "pull": list(pull_key(pull)), "encounter_id": pull["encounter_id"], "difficulty": pull["difficulty"],
             "result": pull["result"], "duration_s": dur, "group_size": pull["group_size"], "humans": humans,
             "boss_entry": mt["entry"] if mt else None, "boss_damage": mt["damage_players"] if mt else 0,
@@ -203,8 +308,24 @@ def rows_of(pull, source):
     return out
 
 
+def pull_record(pull, source):
+    """One record per pull: damage taken by every player, and the Soulcoil Rite figures (3470 only)."""
+    dur = (pull["ended_ms"] - pull["opened_ms"]) / 1000.0
+    bots = sum(1 for p in pull["players"] if p["is_bot"])
+    rec = {"pull": list(pull_key(pull)), "encounter_id": pull["encounter_id"], "difficulty": pull["difficulty"],
+           "result": pull["result"], "duration_s": dur, "players": len(pull["players"]), "bots": bots,
+           "humans": len(pull["players"]) - bots, "taken": pull["taken"], "taken_absorbed": pull["taken_absorbed"],
+           "rite_total": pull["rite_all"][0], "rite_total_absorbed": pull["rite_all"][1], "source": source,
+           "rite_burst": None, "rite_dot": None, "rite_offsets_s": None}
+    r = pull["rite"]
+    if r:
+        rec.update(rite_burst=r["burst"], rite_dot=r["dot"], rite_offsets_s=r["offsets_s"])
+    return rec
+
+
 def collect_rows(files, root):
     seen, rows, stats = {}, [], {"files": 0, "files_with_pulls": 0, "pulls_seen": 0, "duplicates": 0}
+    records = []
     for f in files:
         stats["files"] += 1
         pulls = read_file(f)
@@ -223,8 +344,9 @@ def collect_rows(files, root):
                 continue
             seen[(key, names)] = src
             rows += rows_of(pull, src)
+            records.append(pull_record(pull, src))
     stats["pulls"] = len(seen)
-    return rows, stats
+    return rows, stats, records
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -247,9 +369,9 @@ def collect(root, sources, no_default, out):
             files += [p for p in sorted(s.rglob("*")) if is_event_file(p)]
         else:
             files.append(s)
-    rows, st = collect_rows(files, root)
+    rows, st, records = collect_rows(files, root)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"stats": st, "rows": rows}))
+    out.write_text(json.dumps({"stats": st, "rows": rows, "pulls": records}))
     click.echo(f"collect: {st['files']} files, {st['files_with_pulls']} with encounter tables, {st['pulls_seen']} "
                f"pulls seen, {st['duplicates']} duplicates dropped, {st['pulls']} pulls, {len(rows)} bot rows -> {out}")
     click.echo(coverage(rows))
@@ -265,14 +387,38 @@ def coverage(rows):
     il = [r["item_level"] for r in rows if r["item_level"]]
     if il:
         lines.append(f"item level {min(il):.1f}..{max(il):.1f}")
-    for fld in ("primary_value", "build"):
+    for fld in ("primary_value", "build", "heal_eff"):
         lines.append(f"rows with {fld}: {sum(1 for r in rows if r[fld] is not None)}/{len(rows)}")
+    hl = [r for r in rows if r["role"] == "healer"]
+    lines.append(f"healer rows: {len(hl)}; with healing {sum(1 for r in hl if r['heal_eff'] is not None)}; "
+                 f"with mana {sum(1 for r in hl if r['mana_start'] is not None)}")
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- fit
 
-def usable(rows, encounters, difficulty, results=("kill",)):
+def yval(r):
+    """Single-target damage per second over the bot's time in the pull: its damage times the pull's
+    main-target share, over present seconds."""
+    return r["damage"] * r["main_share"] / (r["present_ms"] / 1000.0)
+
+
+def hval(r):
+    """Effective healing per second over the healer's time in the pull: health gained from its heals plus
+    the damage its shields absorbed (what Warcraft Logs counts as healing), over present seconds."""
+    return r["heal_eff"] / (r["present_ms"] / 1000.0)
+
+
+METRICS = {
+    "damage": {"y": yval, "role": None, "ok": lambda r: True, "unit": "dps",
+               "what": "single-target damage per second"},
+    "healing": {"y": hval, "role": "healer", "ok": lambda r: r["heal_eff"] is not None, "unit": "hps",
+                "what": "effective healing per second (heals + absorbs)"},
+}
+
+
+def usable(rows, encounters, difficulty, results=("kill",), metric="damage"):
+    m = METRICS[metric]
     out = []
     for r in rows:
         if encounters and r["encounter_id"] not in encounters:
@@ -283,18 +429,16 @@ def usable(rows, encounters, difficulty, results=("kill",)):
             continue
         if not r["item_level"] or r["spec"] is None:
             continue
+        if m["role"] and r["role"] != m["role"]:
+            continue
+        if not m["ok"](r):
+            continue
         out.append(r)
     return out
 
 
 def xval(r, x):
     return r["item_level"] if x == "ilvl" else r["primary_value"]
-
-
-def yval(r):
-    """Single-target damage per second over the bot's time in the pull: its damage times the pull's
-    main-target share, over present seconds."""
-    return r["damage"] * r["main_share"] / (r["present_ms"] / 1000.0)
 
 
 def ols(xs, ys):
@@ -318,51 +462,84 @@ def sd(v):
     return math.sqrt(sum((x - m) ** 2 for x in v) / (len(v) - 1))
 
 
-def fit_group(rs, x):
+def healing_terms(rs):
+    """What a healer's pull adds beyond the healing line: the overheal share of its heals and, from the rows
+    that have mana, the mana spent per second and per healing point, the mana regeneration per second."""
+    direct, over = sum(r["heal_direct"] for r in rs), sum(r["heal_over"] for r in rs)
+    t = {"overheal_share": over / (direct + over) if direct + over else 0.0, "mana_rows": 0}
+    m = [r for r in rs if r.get("mana_start") is not None]
+    if m:
+        secs = sum(r["present_ms"] / 1000.0 for r in m)
+        span = sum(r["mana_span_s"] for r in m)
+        eff = sum(r["heal_eff"] for r in m)
+        spent, gained = sum(r["mana_spent"] for r in m), sum(r["mana_gained"] for r in m)
+        t.update(mana_rows=len(m), mana_spent_ps=spent / secs, mana_gained_ps=gained / secs,
+                 mana_regen_ps=sum(r["mana_regen"] for r in m) / span if span else None,
+                 mana_per_heal=spent / eff if eff else None,
+                 mana_net_ps=sum(r["mana_end"] - r["mana_start"] for r in m) / span if span else None,
+                 mana_start_mean=sum(r["mana_start"] for r in m) / len(m),
+                 mana_end_mean=sum(r["mana_end"] for r in m) / len(m),
+                 mana_cap_seen=max(r["mana_cap_seen"] for r in m))
+    return t
+
+
+def fit_group(rs, x, metric="damage"):
     xs = [xval(r, x) for r in rs]
-    ys = [yval(r) for r in rs]
+    yf = METRICS[metric]["y"]
+    ys = [yf(r) for r in rs]
     a, b = ols(xs, ys)
     res = [y - (a + b * xv) for xv, y in zip(xs, ys)]
     mean_y = sum(ys) / len(ys)
-    return {"n": len(rs), "pulls": len({tuple(r["pull"]) for r in rs}), "a": a, "b": b, "x": x,
-            "sd": sd(res), "sd_rel": sd(res) / mean_y if mean_y else 0.0, "mean_dps": mean_y,
-            "x_min": min(xs), "x_max": max(xs), "kind": "linear" if b else "mean"}
+    f = {"n": len(rs), "pulls": len({tuple(r["pull"]) for r in rs}), "a": a, "b": b, "x": x,
+         "sd": sd(res), "sd_rel": sd(res) / mean_y if mean_y else 0.0, "mean_y": mean_y,
+         "x_min": min(xs), "x_max": max(xs), "kind": "linear" if b else "mean"}
+    if metric == "damage":
+        f["mean_dps"] = mean_y
+    else:
+        f.update(healing_terms(rs))
+        f["mean_hps"] = mean_y
+        f["gross_hps"] = mean_y / (1 - f["overheal_share"]) if f["overheal_share"] < 1 else None
+    return f
 
 
-def fit_model(rows, x="ilvl", min_pulls=MIN_PULLS):
+def fit_model(rows, x="ilvl", min_pulls=MIN_PULLS, metric="damage"):
     """{"specs": {spec: fit}, "builds": {(spec, build): fit}, "uptime": {role: factor}}."""
+    yw = (lambda r: r["damage"] * r["main_share"]) if metric == "damage" else (lambda r: r["heal_eff"])
     rs = [r for r in rows if xval(r, x) is not None]
     by_spec, by_build = defaultdict(list), defaultdict(list)
     for r in rs:
         by_spec[r["spec"]].append(r)
         if r.get("build"):
             by_build[(r["spec"], r["build"])].append(r)
-    specs = {s: fit_group(g, x) for s, g in by_spec.items() if len({tuple(r["pull"]) for r in g}) >= min_pulls}
+    specs = {s: fit_group(g, x, metric) for s, g in by_spec.items()
+             if len({tuple(r["pull"]) for r in g}) >= min_pulls}
     builds = {}
     for (s, b), g in by_build.items():
         if s in specs and len({tuple(r["pull"]) for r in g}) >= min_pulls and len(g) < len(by_spec[s]):
-            builds[(s, b)] = fit_group(g, x)
-    # presence factor per role: damage-weighted share of the pull a bot is present for
+            builds[(s, b)] = fit_group(g, x, metric)
+    # presence factor per role: output-weighted share of the pull a bot is present for
     num, den = defaultdict(float), defaultdict(float)
     for r in rs:
-        d = r["damage"] * r["main_share"]
+        d = yw(r)
         num[r["role"]] += d * min(1.0, (r["present_ms"] / 1000.0) / r["duration_s"])
         den[r["role"]] += d
     uptime = {k: num[k] / den[k] for k in num if den[k]}
-    return {"x": x, "min_pulls": min_pulls, "specs": specs, "builds": builds, "uptime": uptime}
+    return {"x": x, "min_pulls": min_pulls, "metric": metric, "specs": specs, "builds": builds, "uptime": uptime}
 
 
 def predict(model, r):
-    """Projected single-target dps of a bot row, or None for `unknown` (its spec has too few pulls)."""
+    """Projected per-second output (dps or hps) of a bot row, or None for `unknown` (its spec has too few
+    pulls). x is clamped to the range the fit saw, so a straight line never runs below it."""
     x = xval(r, model["x"])
     f = model["builds"].get((r["spec"], r.get("build"))) or model["specs"].get(r["spec"])
     if f is None or x is None:
         return None
+    x = min(max(x, f["x_min"]), f["x_max"])
     return max(0.0, f["a"] + f["b"] * x)
 
 
 def projected_raid(model, rs, duration_s):
-    """(sum of bot dps over the pull, unknown count): projection x the role's presence factor."""
+    """(sum of bot output over the pull, unknown count): projection x the role's presence factor."""
     tot, unk = 0.0, 0
     for r in rs:
         p = predict(model, r)
@@ -377,10 +554,14 @@ def sname(s):
     return f"{SPEC_NAMES.get(s, 'spec')} ({s})"
 
 
-def load_rows(path):
+def load_doc(path):
     if not path.is_file():
         raise Fail(f"no rows file {path} (dps-model collect)")
-    return json.loads(path.read_text())["rows"]
+    return json.loads(path.read_text())
+
+
+def load_rows(path):
+    return load_doc(path)["rows"]
 
 
 def common(f):
@@ -395,26 +576,38 @@ def common(f):
     return f
 
 
-def prep(rows_path, encounters, difficulty, x, results, since=None):
-    rows = usable(load_rows(rows_path), set(encounters), difficulty, tuple(results.split(",")))
+def metric_option(f):
+    return click.option("--metric", type=click.Choice(list(METRICS)), default="damage", show_default=True,
+                        help="damage: single-target dps of every bot; healing: effective hps of the healers")(f)
+
+
+def since_ms(since):
+    return datetime.datetime.fromisoformat(since).replace(tzinfo=datetime.UTC).timestamp() * 1000
+
+
+def prep(rows_path, encounters, difficulty, x, results, since=None, metric="damage"):
+    rows = usable(load_rows(rows_path), set(encounters), difficulty, tuple(results.split(",")), metric)
     if since:
-        cut = datetime.datetime.fromisoformat(since).replace(tzinfo=datetime.UTC).timestamp() * 1000
+        cut = since_ms(since)
         rows = [r for r in rows if r["pull"][2] >= cut]
     return [r for r in rows if xval(r, x) is not None]
 
 
 @cli.command()
 @common
-def fit(rows_path, encounters, difficulty, x, results, since):
-    """Per spec (and per build where it separates): dps = a + b * x; coefficients, n, spread."""
-    rows = prep(rows_path, encounters, difficulty, x, results, since)
+@metric_option
+def fit(rows_path, encounters, difficulty, x, results, since, metric):
+    """Per spec (and per build where it separates): output = a + b * x; coefficients, n, spread."""
+    rows = prep(rows_path, encounters, difficulty, x, results, since, metric)
     if not rows:
         raise Fail("no usable rows for that encounter/difficulty (dps-model collect)")
-    m = fit_model(rows, x)
+    m = fit_model(rows, x, metric=metric)
+    u = METRICS[metric]["unit"]
     click.echo(f"fit on {len(rows)} bot rows, {len({tuple(r['pull']) for r in rows})} pulls, x={x}; "
-               f"dps = a + b*x over present seconds, single target")
+               f"{u} = a + b*x over present seconds, {METRICS[metric]['what']}")
     click.echo(f"{'spec':26} {'build':22} {'pulls':>5} {'n':>4} {'kind':6} {'a':>9} {'b':>8} {'mean':>8} "
-               f"{'sd':>7} {'sd%':>5}  x range")
+               f"{'sd':>7} {'sd%':>5}  x range" + ("   over%  mana/s  mana/heal  regen/s  mana start..end"
+                                                    if metric == "healing" else ""))
     allspec = sorted({r["spec"] for r in rows})
     for s in allspec:
         f = m["specs"].get(s)
@@ -422,42 +615,51 @@ def fit(rows_path, encounters, difficulty, x, results, since):
             n = len({tuple(r["pull"]) for r in rows if r["spec"] == s})
             click.echo(f"{sname(s):26} {'*':22} {n:5} {'':4} unknown (fewer than {m['min_pulls']} pulls)")
             continue
-        line(sname(s), "*", f)
+        line(sname(s), "*", f, metric)
         for (bs, bk), bf in sorted(m["builds"].items()):
             if bs == s:
-                line("", bk[:22], bf)
+                line("", bk[:22], bf, metric)
     click.echo("presence factor per role: " + ", ".join(f"{k}={v:.3f}" for k, v in sorted(m["uptime"].items())))
 
 
-def line(name, build, f):
-    click.echo(f"{name:26} {build:22} {f['pulls']:5} {f['n']:4} {f['kind']:6} {f['a']:9.1f} {f['b']:8.2f} "
-               f"{f['mean_dps']:8.0f} {f['sd']:7.0f} {100 * f['sd_rel']:4.0f}%  {f['x_min']:.1f}..{f['x_max']:.1f}")
+def line(name, build, f, metric="damage"):
+    out = (f"{name:26} {build:22} {f['pulls']:5} {f['n']:4} {f['kind']:6} {f['a']:9.1f} {f['b']:8.2f} "
+           f"{f['mean_y']:8.0f} {f['sd']:7.0f} {100 * f['sd_rel']:4.0f}%  {f['x_min']:.1f}..{f['x_max']:.1f}")
+    if metric == "healing":
+        out += f"  {100 * f['overheal_share']:5.1f}%"
+        if f["mana_rows"]:
+            out += (f" {f['mana_spent_ps']:7.0f} {f['mana_per_heal']:9.3f} {f['mana_regen_ps']:8.0f}  "
+                    f"{f['mana_start_mean']:.0f}..{f['mana_end_mean']:.0f} ({f['mana_rows']} rows)")
+        else:
+            out += "  no mana rows"
+    click.echo(out)
 
 
 # ---------------------------------------------------------------- check
 
-def loo(rows, x, min_pulls):
+def loo(rows, x, min_pulls, metric="damage"):
     """Leave one pull out: refit without it, predict its rows. Yields (pull key, rows, model)."""
     pulls = defaultdict(list)
     for r in rows:
         pulls[tuple(r["pull"])].append(r)
     for key, rs in sorted(pulls.items()):
         train = [r for r in rows if tuple(r["pull"]) != key]
-        yield key, rs, fit_model(train, x, min_pulls)
+        yield key, rs, fit_model(train, x, min_pulls, metric)
 
 
-def check_report(rows, x="ilvl", min_pulls=MIN_PULLS):
+def check_report(rows, x="ilvl", min_pulls=MIN_PULLS, metric="damage"):
+    yf = METRICS[metric]["y"]
     spec_acc = defaultdict(lambda: {"pred": 0.0, "meas": 0.0, "ape": [], "pulls": set(), "grp": []})
     unknown_pulls = defaultdict(set)
     raid = []
-    for key, rs, m in loo(rows, x, min_pulls):
+    for key, rs, m in loo(rows, x, min_pulls, metric):
         grp = defaultdict(lambda: [0.0, 0.0])
         for r in rs:
             p = predict(m, r)
             if p is None:
                 unknown_pulls[r["spec"]].add(key)
                 continue
-            y = yval(r)
+            y = yf(r)
             a = spec_acc[r["spec"]]
             a["pred"] += p
             a["meas"] += y
@@ -471,7 +673,10 @@ def check_report(rows, x="ilvl", min_pulls=MIN_PULLS):
                 spec_acc[s]["grp"].append(abs(gp - gm) / gm)
         proj, unk = projected_raid(m, rs, rs[0]["duration_s"])
         r0 = rs[0]
-        meas = r0["boss_damage"] / r0["duration_s"]
+        if metric == "damage":
+            meas = r0["boss_damage"] / r0["duration_s"]
+        else:
+            meas = sum(r["heal_eff"] for r in rs) / r0["duration_s"]
         raid.append({"pull": key, "bots": len(rs), "humans": r0["humans"], "proj": proj, "unknown": unk,
                      "meas": meas, "err": (proj - meas) / meas if meas else None})
     full = {s: len({tuple(r["pull"]) for r in rows if r["spec"] == s}) for s in {r["spec"] for r in rows}}
@@ -491,16 +696,18 @@ def check_report(rows, x="ilvl", min_pulls=MIN_PULLS):
 
 @cli.command()
 @common
+@metric_option
 @click.option("--min-pulls", type=int, default=MIN_PULLS, show_default=True)
 @click.option("--list-pulls", is_flag=True, help="list every raid pull, not the worst 10")
-def check(rows_path, encounters, difficulty, x, results, since, min_pulls, list_pulls):
-    """Leave-one-pull-out: per-spec and per-raid-pull projected vs measured dps."""
-    rows = prep(rows_path, encounters, difficulty, x, results, since)
+def check(rows_path, encounters, difficulty, x, results, since, metric, min_pulls, list_pulls):
+    """Leave-one-pull-out: per-spec and per-raid-pull projected vs measured output."""
+    rows = prep(rows_path, encounters, difficulty, x, results, since, metric)
     if not rows:
         raise Fail("no usable rows for that encounter/difficulty (dps-model collect)")
-    specs, raid = check_report(rows, x, min_pulls)
-    click.echo(f"leave-one-pull-out, {len(rows)} bot rows, {len(raid)} pulls; spec target {TARGET_SPEC:.0%} "
-               f"(mean per-pull error of the spec's summed dps), raid target {TARGET_RAID:.0%}")
+    specs, raid = check_report(rows, x, min_pulls, metric)
+    what = "dps" if metric == "damage" else "hps of the healers"
+    click.echo(f"leave-one-pull-out ({metric}), {len(rows)} bot rows, {len(raid)} pulls; spec target {TARGET_SPEC:.0%} "
+               f"(mean per-pull error of the spec's summed {what}), raid target {TARGET_RAID:.0%}")
     click.echo(f"{'spec':26} {'pulls':>5} {'rows':>5} {'bias':>7} {'pull err':>8} {'bot MAPE':>9}  verdict")
     for s in specs:
         if s["status"] == "unknown":
@@ -534,10 +741,123 @@ def check(rows_path, encounters, difficulty, x, results, since, min_pulls, list_
         click.echo("no raid pull has every bot's spec known; no raid verdict")
 
 
+# ---------------------------------------------------------------- taken
+
+def rite_stats(recs):
+    """Per pull with a Rite split: raid damage taken per second, the Rite share, and the damage over time per
+    Rite stack-second. A pull counts only when its logged burst + damage over time agree with the
+    encounter's Rite total within 2%."""
+    out = []
+    for p in recs:
+        d = p["duration_s"]
+        taken = p["taken"] + p["taken_absorbed"]
+        rite_total = p["rite_total"] + p["rite_total_absorbed"]
+        row = {"pull": tuple(p["pull"]), "duration_s": d, "players": p["players"], "humans": p["humans"],
+               "taken_ps": taken / d, "rite_ps": rite_total / d, "rest_ps": (taken - rite_total) / d,
+               "rites": None, "split": False}
+        offs = p.get("rite_offsets_s")
+        if offs is not None and p["rite_burst"] is not None:
+            tot = p["rite_burst"] + p["rite_dot"]
+            row["rites"] = len(offs)
+            row["split"] = bool(rite_total) and abs(tot - rite_total) / rite_total <= 0.02
+            if row["split"]:
+                stack_s = sum(max(0.0, min(RITE_DOT_S, d - t)) for t in offs)
+                row.update(burst_ps=p["rite_burst"] / d, dot_ps=p["rite_dot"] / d, stack_s=stack_s,
+                           burst_per_rite=p["rite_burst"] / len(offs) if offs else None,
+                           dot=p["rite_dot"], per_stack_ps=p["rite_dot"] / stack_s if stack_s else None)
+        elif rite_total == 0:
+            row["rites"] = 0
+        out.append(row)
+    return out
+
+
+def rite_summary(rows):
+    sp = [r for r in rows if r["split"] and r.get("per_stack_ps")]
+    if not sp:
+        return None
+    dot, stack = sum(r["dot"] for r in sp), sum(r["stack_s"] for r in sp)
+    n_rites = sum(r["rites"] for r in sp)
+    burst = sum(r["burst_ps"] * r["duration_s"] for r in sp)
+    ps = sorted(r["per_stack_ps"] for r in sp)
+    players = sum(r["players"] for r in sp) / len(sp)
+    per_stack = dot / stack
+    return {"pulls": len(sp), "rites": n_rites, "rites_per_pull": n_rites / len(sp),
+            "per_rite_dps_increment": per_stack, "per_rite_dps_increment_per_player": per_stack / players,
+            "per_stack_p25": ps[len(ps) // 4], "per_stack_median": ps[len(ps) // 2], "per_stack_p75": ps[3 * len(ps) // 4],
+            "burst_per_rite": burst / n_rites if n_rites else None,
+            "burst_per_rite_per_player": burst / n_rites / players if n_rites else None,
+            "full_rite_damage": burst / n_rites + per_stack * RITE_DOT_S if n_rites else None,
+            "mean_players": players, "dot_s": RITE_DOT_S,
+            "taken_ps_mean": sum(r["taken_ps"] for r in sp) / len(sp),
+            "rite_ps_mean": sum(r["rite_ps"] for r in sp) / len(sp),
+            "rest_ps_mean": sum(r["rest_ps"] for r in sp) / len(sp)}
+
+
+def prep_pulls(rows_path, encounters, difficulty, results, since):
+    recs = load_doc(rows_path).get("pulls")
+    if recs is None:
+        raise Fail(f"{rows_path} has no pull records (dps-model collect again)")
+    recs = [p for p in recs if (not encounters or p["encounter_id"] in set(encounters))
+            and (difficulty is None or p["difficulty"] == difficulty)
+            and p["result"] in results.split(",") and p["duration_s"] >= MIN_DURATION_S]
+    if since:
+        cut = since_ms(since)
+        recs = [p for p in recs if p["pull"][2] >= cut]
+    return recs
+
+
+@cli.command()
+@common
+@click.option("--list-pulls", is_flag=True, help="list every pull, not a per-Rite-count summary")
+def taken(rows_path, encounters, difficulty, x, results, since, list_pulls):
+    """Raid damage taken per second per pull, split into Soulcoil Rite (burst, damage over time) and the rest."""
+    recs = prep_pulls(rows_path, encounters, difficulty, results, since)
+    if not recs:
+        raise Fail("no pulls for that encounter/difficulty (dps-model collect)")
+    rows = rite_stats(recs)
+    click.echo(f"raid damage taken (health removed + absorbed), {len(rows)} pulls; Rite = spell {RITE_SPELL} "
+               f"(burst = kind spell, damage over time = kind periodic, {RITE_DOT_S:.0f} s)")
+    if list_pulls:
+        click.echo(f"{'pull':30} {'plr':>3} {'sec':>5} {'taken/s':>9} {'rite/s':>9} {'rest/s':>9} {'rites':>5} "
+                   f"{'burst/s':>9} {'dot/s':>9} {'dot/stack/s':>11}")
+        for r in rows:
+            k = f"{r['pull'][0]},{r['pull'][1]},{r['pull'][2]}"
+            sp = (f"{r['burst_ps']:9.0f} {r['dot_ps']:9.0f} {r['per_stack_ps']:11.0f}" if r["split"] and
+                  r.get("per_stack_ps") else f"{'-':>9} {'-':>9} {'-':>11}")
+            click.echo(f"{k:30} {r['players']:3} {r['duration_s']:5.0f} {r['taken_ps']:9.0f} {r['rite_ps']:9.0f} "
+                       f"{r['rest_ps']:9.0f} {'-' if r['rites'] is None else r['rites']:>5} {sp}")
+    else:
+        by = defaultdict(list)
+        for r in rows:
+            by[r["rites"]].append(r)
+        click.echo(f"{'rites':>5} {'pulls':>5} {'sec':>5} {'taken/s':>9} {'rite/s':>9} {'rest/s':>9}")
+        for k in sorted(by, key=lambda v: (v is None, v)):
+            g = by[k]
+            n = len(g)
+            click.echo(f"{'?' if k is None else k:>5} {n:5} {sum(r['duration_s'] for r in g) / n:5.0f} "
+                       f"{sum(r['taken_ps'] for r in g) / n:9.0f} {sum(r['rite_ps'] for r in g) / n:9.0f} "
+                       f"{sum(r['rest_ps'] for r in g) / n:9.0f}")
+    s = rite_summary(rows)
+    nosplit = sum(1 for r in rows if not r["split"])
+    click.echo(f"pulls without a usable Rite split (no damage-taken rows, or they disagree with the encounter total): "
+               f"{nosplit}/{len(rows)}")
+    if s:
+        click.echo(f"per-Rite increment in raid damage per second (damage over time per Rite stack, {s['pulls']} pulls, "
+                   f"{s['rites']} Rites, {s['mean_players']:.1f} players): {s['per_rite_dps_increment']:.0f}/s "
+                   f"({s['per_rite_dps_increment_per_player']:.0f}/s per player; per pull p25 {s['per_stack_p25']:.0f}, "
+                   f"median {s['per_stack_median']:.0f}, p75 {s['per_stack_p75']:.0f})")
+        click.echo(f"burst per Rite: {s['burst_per_rite']:.0f} raid ({s['burst_per_rite_per_player']:.0f} per player); "
+                   f"a full {RITE_DOT_S:.0f} s Rite: {s['full_rite_damage']:.0f} raid")
+    else:
+        click.echo("no pull has a Rite split; the Rite increment is unknown")
+
+
 # ---------------------------------------------------------------- export
 
 SQL_HEAD = """-- DRAFT, not a migration: the bot damage model for the instance controller (dps-model export).
--- dps = coef_a + coef_b * x over a bot's seconds in the pull, single target; x is `item_level` or `primary`.
+-- dps = coef_a + coef_b * clamp(x, x_min, x_max) over a bot's seconds in the pull, single target; x is
+-- `item_level` or `primary`; x_min / x_max are the range the fit saw, and a loader clamps x to it (a straight line
+-- can be negative below it).
 -- build_key '*' is the spec-wide fit; a build row overrides it for bots on that build.
 CREATE TABLE IF NOT EXISTS `bot_dps_model` (
   `spec` INT UNSIGNED NOT NULL,
@@ -545,6 +865,8 @@ CREATE TABLE IF NOT EXISTS `bot_dps_model` (
   `x_kind` VARCHAR(8) NOT NULL DEFAULT 'ilvl',
   `coef_a` DOUBLE NOT NULL,
   `coef_b` DOUBLE NOT NULL,
+  `x_min` DOUBLE NOT NULL,
+  `x_max` DOUBLE NOT NULL,
   `n` INT UNSIGNED NOT NULL,
   `pulls` INT UNSIGNED NOT NULL,
   `spread` DOUBLE NOT NULL COMMENT 'residual standard deviation, dps',
@@ -555,27 +877,96 @@ CREATE TABLE IF NOT EXISTS `bot_dps_model_role` (
   `presence` DOUBLE NOT NULL,
   PRIMARY KEY (`role`)
 ) ENGINE=InnoDB;
+-- Healing: hps = coef_a + coef_b * clamp(x, x_min, x_max), effective healing (heals + absorbs) per second of a
+-- healer's time in the pull; overheal_share = overheal / (heals + overheal). The mana columns are NULL where the
+-- fit's rows carry no mana: mana_spent_ps (mana spent per second), mana_per_heal (mana per effective healing
+-- point), mana_regen_ps (regeneration per second beyond the logged energizes), mana_start / mana_end (the mean mana
+-- before the first and after the last mana change of the pull).
+CREATE TABLE IF NOT EXISTS `bot_heal_model` (
+  `spec` INT UNSIGNED NOT NULL,
+  `build_key` VARCHAR(64) NOT NULL DEFAULT '*',
+  `x_kind` VARCHAR(8) NOT NULL DEFAULT 'ilvl',
+  `coef_a` DOUBLE NOT NULL,
+  `coef_b` DOUBLE NOT NULL,
+  `x_min` DOUBLE NOT NULL,
+  `x_max` DOUBLE NOT NULL,
+  `n` INT UNSIGNED NOT NULL,
+  `pulls` INT UNSIGNED NOT NULL,
+  `spread` DOUBLE NOT NULL COMMENT 'residual standard deviation, hps',
+  `overheal_share` DOUBLE NOT NULL,
+  `mana_spent_ps` DOUBLE NULL,
+  `mana_per_heal` DOUBLE NULL,
+  `mana_regen_ps` DOUBLE NULL,
+  `mana_start` DOUBLE NULL,
+  `mana_end` DOUBLE NULL,
+  PRIMARY KEY (`spec`, `build_key`, `x_kind`)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `bot_heal_model_role` (
+  `role` VARCHAR(8) NOT NULL,
+  `presence` DOUBLE NOT NULL,
+  PRIMARY KEY (`role`)
+) ENGINE=InnoDB;
+-- Soulcoil Rite calibration: one row of the measured per-Rite figures (raid totals at `players` players).
+CREATE TABLE IF NOT EXISTS `bot_rite_model` (
+  `spell` INT UNSIGNED NOT NULL,
+  `per_stack_dps` DOUBLE NOT NULL COMMENT 'raid damage per second added by one Rite stack',
+  `burst` DOUBLE NOT NULL COMMENT 'raid burst damage of one Rite',
+  `dot_s` DOUBLE NOT NULL,
+  `players` DOUBLE NOT NULL,
+  `pulls` INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`spell`)
+) ENGINE=InnoDB;
 """
 
 
-def model_json(m, meta):
+def model_entries(m):
     ent = []
     for s, f in sorted(m["specs"].items()):
         ent.append({"spec": s, "spec_name": SPEC_NAMES.get(s), "build": "*", **f})
     for (s, b), f in sorted(m["builds"].items()):
         ent.append({"spec": s, "spec_name": SPEC_NAMES.get(s), "build": b, **f})
-    return {"meta": meta, "x": m["x"], "min_pulls": m["min_pulls"], "models": ent, "role_presence": m["uptime"]}
+    return ent
+
+
+def model_json(m, meta, healing=None, rite=None):
+    doc = {"meta": meta, "x": m["x"], "min_pulls": m["min_pulls"], "models": model_entries(m),
+           "role_presence": m["uptime"]}
+    if healing is not None:
+        doc["healing_models"] = model_entries(healing)
+        doc["healing_role_presence"] = healing["uptime"]
+    if rite is not None:
+        doc["rite"] = rite
+    return doc
 
 
 def sql_of(doc):
     q = lambda v: "'" + str(v).replace("'", "''") + "'"
-    out = [SQL_HEAD, "REPLACE INTO `bot_dps_model` (`spec`,`build_key`,`x_kind`,`coef_a`,`coef_b`,`n`,`pulls`,`spread`) VALUES"]
-    vals = [f"({e['spec']},{q(e['build'])},{q(doc['x'])},{e['a']:.6f},{e['b']:.6f},{e['n']},{e['pulls']},{e['sd']:.3f})"
-            for e in doc["models"]]
+    n = lambda v: "NULL" if v is None else f"{v:.6f}"
+    out = [SQL_HEAD, "REPLACE INTO `bot_dps_model` (`spec`,`build_key`,`x_kind`,`coef_a`,`coef_b`,`x_min`,`x_max`,"
+                     "`n`,`pulls`,`spread`) VALUES"]
+    vals = [f"({e['spec']},{q(e['build'])},{q(doc['x'])},{e['a']:.6f},{e['b']:.6f},{e['x_min']:.3f},{e['x_max']:.3f},"
+            f"{e['n']},{e['pulls']},{e['sd']:.3f})" for e in doc["models"]]
     out.append(",\n".join(vals) + ";" if vals else "-- no spec has enough pulls")
     if doc["role_presence"]:
         out.append("REPLACE INTO `bot_dps_model_role` (`role`,`presence`) VALUES")
         out.append(",\n".join(f"({q(k)},{v:.6f})" for k, v in sorted(doc["role_presence"].items())) + ";")
+    if doc.get("healing_models"):
+        out.append("REPLACE INTO `bot_heal_model` (`spec`,`build_key`,`x_kind`,`coef_a`,`coef_b`,`x_min`,`x_max`,`n`,"
+                   "`pulls`,`spread`,`overheal_share`,`mana_spent_ps`,`mana_per_heal`,`mana_regen_ps`,`mana_start`,"
+                   "`mana_end`) VALUES")
+        out.append(",\n".join(
+            f"({e['spec']},{q(e['build'])},{q(doc['x'])},{e['a']:.6f},{e['b']:.6f},{e['x_min']:.3f},{e['x_max']:.3f},"
+            f"{e['n']},{e['pulls']},{e['sd']:.3f},{e['overheal_share']:.6f},{n(e.get('mana_spent_ps'))},"
+            f"{n(e.get('mana_per_heal'))},{n(e.get('mana_regen_ps'))},{n(e.get('mana_start_mean'))},"
+            f"{n(e.get('mana_end_mean'))})" for e in doc["healing_models"]) + ";")
+        if doc.get("healing_role_presence"):
+            out.append("REPLACE INTO `bot_heal_model_role` (`role`,`presence`) VALUES")
+            out.append(",\n".join(f"({q(k)},{v:.6f})" for k, v in sorted(doc["healing_role_presence"].items())) + ";")
+    r = doc.get("rite")
+    if r:
+        out.append("REPLACE INTO `bot_rite_model` (`spell`,`per_stack_dps`,`burst`,`dot_s`,`players`,`pulls`) VALUES")
+        out.append(f"({RITE_SPELL},{r['per_rite_dps_increment']:.3f},{r['burst_per_rite']:.3f},{r['dot_s']:.1f},"
+                   f"{r['mean_players']:.2f},{r['pulls']});")
     return "\n".join(out) + "\n"
 
 
@@ -583,18 +974,25 @@ def sql_of(doc):
 @common
 @click.option("--out-dir", type=click.Path(path_type=Path), default=OUT, show_default=True)
 def export(rows_path, encounters, difficulty, x, results, since, out_dir):
-    """Write the model as JSON and a characters-DB SQL draft under tools/dps-model/out/."""
+    """Write the damage and healing models and the Rite calibration as JSON and a characters-DB SQL draft."""
     rows = prep(rows_path, encounters, difficulty, x, results, since)
     if not rows:
         raise Fail("no usable rows for that encounter/difficulty (dps-model collect)")
     m = fit_model(rows, x)
+    hrows = prep(rows_path, encounters, difficulty, x, results, since, "healing")
+    hm = fit_model(hrows, x, metric="healing") if hrows else None
+    doc0 = load_doc(rows_path)
+    rite = rite_summary(rite_stats(prep_pulls(rows_path, encounters, difficulty, results, since))) \
+        if doc0.get("pulls") else None
     meta = {"encounters": list(encounters), "difficulty": difficulty, "results": results.split(","),
-            "since": since, "rows": len(rows), "pulls": len({tuple(r["pull"]) for r in rows})}
-    doc = model_json(m, meta)
+            "since": since, "rows": len(rows), "pulls": len({tuple(r["pull"]) for r in rows}),
+            "healing_rows": len(hrows)}
+    doc = model_json(m, meta, hm, rite)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "model.json").write_text(json.dumps(doc, indent=1) + "\n")
     (out_dir / "model.sql").write_text(sql_of(doc))
-    click.echo(f"export: {len(doc['models'])} model rows -> {out_dir}/model.json, {out_dir}/model.sql")
+    click.echo(f"export: {len(doc['models'])} damage rows, {len(doc.get('healing_models', []))} healing rows"
+               f"{', Rite calibration' if rite else ''} -> {out_dir}/model.json, {out_dir}/model.sql")
 
 
 def main():
