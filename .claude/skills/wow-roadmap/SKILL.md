@@ -100,7 +100,8 @@ failed-landing lines.
 4. **Land.** A run whose report says `acceptance: pass` and whose review's verdict is solved is queued with no
    question: `roadmap queue add N --sha <reviewed tip>`. Otherwise the review goes to the user as text, then one
    AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
-   `Re-run`; `queue add` on `Approve…`. A head not named `i<N>` names its branch: `--kind slice --branch
+   `Re-run`; `queue add` on `Approve…`. In a supervisor loop (the `wow-supervise` skill), a solved review lands
+   without asking whenever the change moves the item toward retail, even while the item's acceptance still fails. A head not named `i<N>` names its branch: `--kind slice --branch
    slice/<name>` for a slice, `--branch work/<name>` for an Agent worktree (Claude Code names it, e.g.
    `agent-…`); otherwise the queue looks for `work/i<N>`; a vplan, if the item has one, must pass `roadmap vplan check N`.
    A slice item that needs a live config change carries it on a companion root-repo branch (default `work/i<N>`,
