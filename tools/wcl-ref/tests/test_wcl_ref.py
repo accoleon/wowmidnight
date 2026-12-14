@@ -471,6 +471,45 @@ def test_summarize_counts_one_cast_per_source_and_ability_within_the_window(ref)
     assert ref.summarize(evs, 0)["casts"] == 2
 
 
+def test_resources_store_the_healers_mana_and_rebuild_keeps_it(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    (tmp_path / "ref").mkdir()
+    path = tmp_path / "ref" / "3470-raid-finder-x.json"
+    path.write_text(json.dumps(dict(report="R", fight=7, encounter_name="Nek", duration_s=100.0, players=[
+        dict(name="Shaman-Restoration 1", actor_id=4, spec="Shaman-Restoration", role="healer"),
+        dict(name="Mage-Frost 1", actor_id=5, spec="Mage-Frost", role="dps")])))
+    cache = tmp_path / "cache"
+    put(cache, ref.q_fights("R"), {"reportData": {"report": {"fights": [
+        dict(id=7, encounterID=3470, difficulty=1, kill=True, startTime=1000, endTime=101000)]}}})
+    cast = lambda t, amount, cost=None, kind="cast": dict(
+        type=kind, timestamp=1000 + t * 1000, classResources=[dict(amount=amount, max=250000, type=0, **({"cost": cost} if cost else {}))])
+    put(cache, ref.q_player_resources("R", 7, 4, None, 101000), {"reportData": {"report": {"events": {"data": [
+        cast(1, 250000, 5000), cast(10, 100000), dict(cast(11, 99999), type="begincast"), cast(50, 40000, 20000), cast(90, 80000)],
+        "nextPageTimestamp": None}}}})
+    put(cache, ref.q_player_gains("R", 7, 4, None, 101000), {"reportData": {"report": {"events": {"data": [
+        dict(type="resourcechange", timestamp=20000, resourceChange=1200, waste=200, resourceChangeType=0),
+        dict(type="resourcechange", timestamp=30000, resourceChange=500, waste=0, resourceChangeType=1)], "nextPageTimestamp": None}}}})
+    monkeypatch.setenv("WCL_ENV", str(tmp_path / "missing.env"))
+    r = run_cli(ref, "resources", "3470", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    m = json.JSONDecoder().raw_decode(r.output)[0]["players"][0]["mana"]
+    assert [p["name"] for p in json.JSONDecoder().raw_decode(r.output)[0]["players"]] == ["Shaman-Restoration 1"]   # healers only
+    # readings (1, 250000) (10, 100000) (50, 40000) (90, 80000) held to 100 s; 25000 spent, 1000 energized (the waste and the other resource left out)
+    assert (m["start"], m["min"], m["end"], m["max"], m["spent"], m["energized"], m["gained"]) == (250000, 40000, 80000, 250000, 25000, 1000, 0)
+    stored = json.loads(path.read_text())["player_resources"]["Shaman-Restoration 1"]
+    assert stored["samples"][0] == [1.0, 250000] and stored["spent"] == 25000 and stored["casts"] == 4 and stored["costed"] == 2
+    # under the 50000 line (20 %): 6.7 s of the fall from 100000 at 10 s to 40000 at 50 s, 10 s of the rise to 80000 at 90 s
+    assert m["below_low_s"] == 16.7
+    r = run_cli(ref, "resources", "3470", "--offline", "--cache", str(tmp_path / "none"))
+    assert r.exception is None and "Shaman-Restoration 1" in r.output and "250000" in r.output
+    r = run_cli(ref, "resources", "3470", "--player", "Mage-Frost", "--offline")
+    assert isinstance(r.exception, ref.Fail) and "no stored mana" in str(r.exception)
+    ref.write(path.with_suffix(""), "t\n", {"report": "R", "fight": 7})
+    assert "Shaman-Restoration 1" in json.loads(path.read_text())["player_resources"]
+    ref.write(path.with_suffix(""), "t\n", {"report": "R2", "fight": 7})
+    assert "player_resources" not in json.loads(path.read_text())
+
+
 def test_buffs_stores_the_player_tables_and_rebuild_keeps_them(ref, tmp_path, monkeypatch):
     monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
     (tmp_path / "ref").mkdir()

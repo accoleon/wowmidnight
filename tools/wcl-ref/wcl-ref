@@ -34,7 +34,8 @@ taken, the damage and healing per ability with its casts, the cooldown casts and
 casts and the phases); `telemetry TARGET encounter ID --ref` reads it. The .stage is `stage-library from-report` of the
 same report and fight; it names the .json and gives each bot the label of its reference player. `buffs ENCOUNTER --player LABEL`
 stores the Buffs table of a reference player in the .json (`player_buffs`: per aura applications, per minute, uptime %;
-`rebuild` keeps it for the same report and fight; `--offline` reads it). Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs,
+`rebuild` keeps it for the same report and fight; `--offline` reads it). `resources ENCOUNTER` stores each healer's mana
+(`player_resources`: a reading per cast, the costs, the explicit gains) the same way. Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs,
 credentials come from ~/.config/wcl.env (never printed), and a command stops when fewer than --reserve points remain this
 hour (--wait sleeps to the reset instead).
 """
@@ -809,7 +810,7 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
 
 
 HAND_FIELDS = ("stage_starts", "avoidable")   # set by hand in the .json; `telemetry encounter --ref --stages` reads them
-STORED_FIELDS = ("player_buffs", "rank", "rank_by")   # written by `wcl-ref buffs`; kept by a rewrite of the same report and fight
+STORED_FIELDS = ("player_buffs", "player_resources", "rank", "rank_by")   # written by `wcl-ref buffs` and `resources`; kept by a rewrite of the same report and fight
 
 
 def write(stem, text, doc):
@@ -1659,6 +1660,114 @@ def buffs(encounter, difficulty, selector, players, offline, as_json, cache, res
         print(f"  {'spell':>8}  {'applications':>12}  {'/min':>6}  {'uptime%':>7}  name")
         for a in p["auras"]:
             print(f"  {a['spell']:>8}  {a['applications']:>12}  {a['per_min']:>6.2f}  {a['uptime_pct']:>7.1f}  {a['name']}")
+
+
+def q_player_resources(code, fid, actor, start=None, end=None):
+    """One player's cast events with `classResources` (each carries the mana the player held at the cast and the cast's mana cost)."""
+    return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Friendlies, sourceID: %d, fightIDs: [%d]%s, '
+            'includeResources: true, limit: 10000) { data nextPageTimestamp } } } }' % (code, actor, fid, span(None, start, end)))
+
+
+def q_player_gains(code, fid, actor, start=None, end=None):
+    """One player's `resourcechange` events (the explicit gains: Mana Spring Totem, Spiritbloom-style refunds, potions)."""
+    return ('{ reportData { report(code: "%s") { events(dataType: Resources, hostilityType: Friendlies, sourceID: %d, fightIDs: [%d]%s, '
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, actor, fid, span(None, start, end)))
+
+
+def resource_rows(casts, gains, t0_ms, mana_type=0):
+    """What is stored for one player's mana: `samples` ([seconds into the fight, mana at the cast]), `max`, `spent` (the sum of
+    the casts' mana costs, the `cost` of classResources), `energized` (the gains net of `waste`) and `casts` / `costed` (casts
+    with a mana reading / of them with a cost). None when no cast carries a mana reading."""
+    samples, spent, costed, mx = [], 0, 0, 0
+    for e in casts:
+        if e.get("type") != "cast":
+            continue
+        for r in e.get("classResources") or []:
+            if r.get("type") == mana_type:
+                samples.append([round((e["timestamp"] - t0_ms) / 1000, 2), r["amount"]])
+                mx = max(mx, r.get("max", 0))
+                if r.get("cost"):
+                    spent += r["cost"]
+                    costed += 1
+    if not samples:
+        return None
+    energized = sum(g["resourceChange"] - g.get("waste", 0) for g in gains
+                    if g.get("type") == "resourcechange" and g.get("resourceChangeType") == mana_type)
+    return dict(max=mx, samples=samples, spent=spent, energized=energized, casts=len(samples), costed=costed)
+
+
+def resource_summary(row, dur_s):
+    return wcllib.mana_summary([tuple(s) for s in row["samples"]], dur_s, row["max"], row["spent"], row["energized"])
+
+
+def print_resources(doc):
+    print(f"{doc.get('encounter_name')} {doc['difficulty']}: report {doc['report']} fight {doc['fight']}, {doc['duration_s']:.1f} s; "
+          f"mana from the casts' classResources (a reading per cast; the spent is the sum of the costs Warcraft Logs reports)")
+    for p in doc["players"]:
+        m = p["mana"]
+        print(f"\n{p['name']} (actor {p['actor']}): mana start {m['start']} ({m['start_pct']}%), min {m['min']} ({m['min_pct']}%), "
+              f"end {m['end']} ({m['end_pct']}%) of {m['max']}")
+        print(f"  spent {m['spent']}/min, gained {m['gained']}/min (energize {m['energized_per_min']}/min), "
+              f"{m['below_low_s']} s below {int(wcllib.MANA_LOW * 100)}% ({m['below_low_pct']}%), {m['samples']} readings")
+        print(f"  per {m['bucket_s']} s: " + " ".join(str(v) for v in m["series"]))
+
+
+@cli.command()
+@click.argument("encounter", type=int)
+@difficulty_option()
+@ref_option
+@click.option("--player", "players", metavar="LABEL[,LABEL]",
+              help="reference players by label or spec (default: every healer of the kill)")
+@click.option("--offline", is_flag=True, help="read only what an earlier run stored in the reference .json (no query)")
+@click.option("--json", "as_json", is_flag=True, help="one JSON document")
+@common_options
+def resources(encounter, difficulty, selector, players, offline, as_json, cache, reserve, wait):
+    """The mana of the reference healers of the stored reference kill of ENCOUNTER: start, minimum, end, mana spent and gained
+    per minute, seconds under 20 % and a series in 10 s buckets.
+
+    \b
+    The readings (`classResources` of each player's cast events: the mana held at the cast and its cost) and the explicit
+    gains (the Resources events) are stored in the reference .json (player_resources; `rebuild` keeps them), two queries
+    per player, so `telemetry encounter --ref --players` compares a bot's own mana with it and --offline answers without a query."""
+    path, difficulty, ref = stored_reference(encounter, difficulty, selector)
+    code, fid = ref["report"], ref["fight"]
+    if players:
+        want = [x.strip() for x in players.split(",") if x.strip()]
+        picked = [p for p in ref["players"] if p["name"] in want or p["spec"] in want]
+    else:
+        picked = [p for p in ref["players"] if p["role"] == "healer"]
+    if not picked:
+        raise Fail("no reference player matches" + (f" {players}" if players else " (the kill has no healer)"))
+    stored = ref.get("player_resources") or {}
+    dur_s = ref.get("table_duration_s") or ref["duration_s"]
+    doc = dict(encounter=encounter, encounter_name=ref.get("encounter_name"), difficulty=difficulty, report=code, fight=fid,
+               duration_s=dur_s, players=[])
+    if offline:
+        for p in picked:
+            if p["name"] not in stored:
+                raise Fail(f"{path.name} has no stored mana for {p['name']}: run without --offline once")
+    else:
+        w = make_client(cache, reserve, wait, False)
+        fight = fight_of(w, code, fid)
+        dur_s = (fight["endTime"] - fight["startTime"]) / 1000
+        doc["duration_s"] = dur_s
+        for p in picked:
+            casts = paged(w, lambda s, e: q_player_resources(code, fid, p["actor_id"], s, e), fight["endTime"])
+            gains = paged(w, lambda s, e: q_player_gains(code, fid, p["actor_id"], s, e), fight["endTime"])
+            row = resource_rows(casts, gains, fight["startTime"])
+            if row is None:
+                raise Fail(f"{p['name']}: no cast of the report carries a mana reading")
+            stored[p["name"]] = dict(row, duration_s=dur_s)
+        ref["player_resources"] = stored
+        path.write_text(json.dumps(ref, indent=1, ensure_ascii=False) + "\n")
+        print(w.points_line(), file=sys.stderr)
+    for p in picked:
+        doc["players"].append(dict(name=p["name"], spec=p["spec"], actor=p["actor_id"],
+                                   mana=resource_summary(stored[p["name"]], stored[p["name"]].get("duration_s", dur_s))))
+    if as_json:
+        print(json.dumps(doc, indent=1, ensure_ascii=False))
+        return
+    print_resources(doc)
 
 
 @cli.command()
