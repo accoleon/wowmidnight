@@ -64,7 +64,10 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   a lock, a member not in the world) fails the block's line with its reason; an id that is not such a dungeon,
   or a member list the dungeon cannot take, refuses the file. A `Group.finder.instant` row records the result,
   the dungeon, the members and `ms`. Without `finder`, a staged raid with `goal raiding` queues through its
-  leader after the stage ends (`BotLfgMgr::QueuePremadeRaids`).
+  leader after the stage ends (`BotLfgMgr::QueuePremadeRaids`). A `raid`/`party` block with `finder` sets
+  `goal none` on each member whose bot block has no `goal` line, so a staged finder bot never follows the
+  default questing route - not before the finder entry, not after the run ends or a restart tears it down; a
+  member's own `goal` line wins. The stage counts one extra line per such member.
 - **instance** `<mapId> <normal|heroic|mythic|DifficultyID>` (a `party` or `raid` block): the entry for content the
   dungeon finder does not offer (normal, heroic and mythic raids; mythic dungeons). Once the group is formed it
   sets the group's difficulty and enters the map at its entrance. A raid map takes difficulty 14 (`normal`), 15
