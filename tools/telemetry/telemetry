@@ -228,7 +228,7 @@ class Db:
 # ---------------------------------------------------------------- formatting
 
 
-RATIO_KEYS = ("eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs", "ks_vs", "hit_vs", "tgt_vs")
+RATIO_KEYS = ("amount_vs", "eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs", "ks_vs", "hit_vs", "tgt_vs")
 
 
 def fnum(v, nd=1):
@@ -1665,6 +1665,7 @@ def review_flag(key, r):
 
 REVIEW_CHECK = {
     "per-cast high": "per-cast high: check the spell's numbers (wowdb2 spell ID) and modifiers",
+    "amount high": "amount per second high: check the spell's numbers (wowdb2 spell ID), modifiers and what else credits it",
     "casts high": "casts high: check the spell's cooldown, cost and the rotation's gating (wowdb2 spell ID)",
     "dps high": "damage per second high: check the damage numbers and modifiers of the abilities above",
     "hps high": "healing per second high: check the healing numbers and modifiers of the abilities above",
@@ -1923,6 +1924,7 @@ def per_player_ref(db, rep, ref, names, cds):
 
 PAIR_CAST_BAND = 0.20    # casts of one ability within 20 % of the reference player's ...
 PAIR_AMOUNT_BAND = 0.25  # ... and the amount per cast off by more than 25 % is a gap
+PAIR_RATE_LOW, PAIR_RATE_HIGH = 0.80, 1.25   # amount per second of the fight, ours over the reference's: outside is a gap
 PAIR_MIN_SHARE = 1.0     # an ability is judged when it is at least this % of the reference player's damage (or healing)
 REF_HEADER_RX = re.compile(r"^#\s*reference:\s*(\S+)\s*$")
 REF_PLAYER_RX = re.compile(r"^#\s*reference-player:\s*(.+?)\s*$")
@@ -2029,9 +2031,20 @@ def ability_flag(o_casts, r_casts, o_amt, r_amt, r_share):
     return ""
 
 
-def pair_abilities(mine, theirs, kind, dur, top):
-    """Rows of one kind (damage, healing): per ability name casts and amount per cast, ours against the reference
-    player's, most of the reference's share first. `mine` = {name: dict(casts, amount)}, `theirs` the same."""
+def amount_flag(o_amt, r_amt, vs, r_share):
+    """The amount mark of one ability row (amount per second of each side's own fight): missing when ours is 0, amount low or
+    high when `vs` (ours over the reference's) is outside PAIR_RATE_LOW .. PAIR_RATE_HIGH; empty under PAIR_MIN_SHARE."""
+    if r_share < PAIR_MIN_SHARE or not r_amt:
+        return ""
+    if not o_amt:
+        return "missing"
+    return "" if vs is None else "amount low" if vs < PAIR_RATE_LOW else "amount high" if vs > PAIR_RATE_HIGH else ""
+
+
+def pair_abilities(mine, theirs, kind, dur, ref_dur):
+    """Rows of one kind (damage, healing): per ability name casts, amount per cast and amount per second (`dur` ours,
+    `ref_dur` the reference's), ours against the reference player's, most of the reference's share first. The flag is the
+    per-cast mark, else the amount mark. `mine` = {name: dict(casts, amount)}, `theirs` the same."""
     r_total = sum(v["amount"] for v in theirs.values()) or 0
     rows = []
     for name in set(mine) | set(theirs):
@@ -2040,9 +2053,13 @@ def pair_abilities(mine, theirs, kind, dur, top):
         rows.append(dict(kind=kind, ability=name, casts=o["casts"], ref_casts=r["casts"], amount=o["amount"], ref_amount=r["amount"],
                          per_cast=o["amount"] / o["casts"] if o["casts"] else None,
                          ref_per_cast=r["amount"] / r["casts"] if r["casts"] else None,
+                         per_s=o["amount"] / dur if dur else None, ref_per_s=r["amount"] / ref_dur if ref_dur else None,
                          share=share, flag=ability_flag(o["casts"], r["casts"], o["amount"], r["amount"], share)))
     for r in rows:
         r["per_cast_vs"] = ratio(r["per_cast"], r["ref_per_cast"])
+        r["amount_vs"] = ratio(r["per_s"], r["ref_per_s"])
+        r["amount_flag"] = amount_flag(r["amount"], r["ref_amount"], r["amount_vs"], r["share"])
+        r["flag"] = r["flag"] or r["amount_flag"]
     rows.sort(key=lambda r: (-r["share"], -r["amount"], r["ability"]))
     return rows
 
@@ -2177,8 +2194,9 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                 t = ref_ab[kind].setdefault(a["name"] or "?", dict(casts=0, amount=0))
                 t["casts"] += a.get("casts") or 0
                 t["amount"] += a["amount"]
-        ab = pair_abilities(mine["damage"], ref_ab["damage"], "damage", dur, top) + \
-            pair_abilities(mine["healing"], ref_ab["healing"], "healing", dur, top)
+        ref_s = ref.get("table_duration_s") or ref["duration_s"]
+        ab = pair_abilities(mine["damage"], ref_ab["damage"], "damage", dur, ref_s) + \
+            pair_abilities(mine["healing"], ref_ab["healing"], "healing", dur, ref_s)
         ab = [r for r in ab if r["amount"] or r["ref_amount"]]
         ab.sort(key=lambda r: (-r["share"], -r["amount"], r["kind"], r["ability"]))
         cd_ref = {}
@@ -2187,7 +2205,6 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
         for sid, c in rp_cd.items():
             if int(sid) in kept:
                 cd_ref[c["name"]] = cd_ref.get(c["name"], 0) + c["n"]
-        ref_s = ref.get("table_duration_s") or ref["duration_s"]
         cooldowns = [dict(ability=n, n=o["cooldowns"].get(n, 0), ref_n=cd_ref.get(n, 0),
                           per_min=per_minute(o["cooldowns"].get(n, 0), 1, dur), ref_per_min=per_minute(cd_ref.get(n, 0), 1, ref_s),
                           flag="missing" if cd_ref.get(n, 0) >= 1 and not o["cooldowns"].get(n, 0) else "")
@@ -2254,6 +2271,17 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                                  ref=f"{r['ref_casts']} casts, {r['ref_per_cast']:.0f} per cast",
                                  impact_ks=abs(r["per_cast"] - r["ref_per_cast"]) * r["casts"] / dur / 1000,
                                  note=f"amount per cast x{r['per_cast_vs']:.2f}"))
+        for r in ab:
+            if r["amount_flag"] and dur:
+                ours_txt, ref_txt = f"{r['per_s']:.0f} per s, {r['casts']} casts", f"{r['ref_per_s']:.0f} per s, {r['ref_casts']} casts"
+                ks = abs(r["per_s"] - r["ref_per_s"]) / 1000
+                if r["amount_flag"] == "amount high":
+                    gaps.append(review_gap("amount high", p["name"], label, pair["spec"], r["ability"], ours_txt, ref_txt, ks,
+                                           r["amount_vs"]))
+                else:
+                    gaps.append(dict(kind="amount", bot=p["name"], label=label, spec=pair["spec"], ability=r["ability"],
+                                     ours=ours_txt, ref=ref_txt, impact_ks=ks,
+                                     note="amount per second 0" if r["amount_flag"] == "missing" else f"amount per second x{r['amount_vs']:.2f}"))
         for c in cooldowns:
             if c["flag"]:
                 gaps.append(dict(kind="cooldown", bot=p["name"], label=label, spec=pair["spec"], ability=c["ability"],
@@ -2291,9 +2319,12 @@ def print_pairs(pp):
         rows = p["abilities"][:pp["top"]] if pp["top"] else p["abilities"]
         rows = [dict(r, mark="<<" if r["flag"] else "") for r in rows]
         table([("ability", "ability"), ("kind", "kind"), ("casts", "casts"), ("ref_casts", "ref_casts"), ("per_cast", "per_cast"),
-               ("ref_per_cast", "ref_per_cast"), ("ratio", "per_cast_vs"), ("share%", "share"), ("flag", "flag"), ("", "mark")],
+               ("ref_per_cast", "ref_per_cast"), ("ratio", "per_cast_vs"), ("per_s", "per_s"), ("ref_per_s", "ref_per_s"),
+               ("ratio_s", "amount_vs"), ("share%", "share"), ("flag", "flag"), ("", "mark")],
               [dict(r, per_cast=None if r["per_cast"] is None else round(r["per_cast"]),
-                    ref_per_cast=None if r["ref_per_cast"] is None else round(r["ref_per_cast"])) for r in rows]) if rows else \
+                    ref_per_cast=None if r["ref_per_cast"] is None else round(r["ref_per_cast"]),
+                    per_s=None if r["per_s"] is None else round(r["per_s"]),
+                    ref_per_s=None if r["ref_per_s"] is None else round(r["ref_per_s"])) for r in rows]) if rows else \
             print("  no abilities")
         if p["cooldowns"]:
             print("  cooldown casts (ours / reference): " + ", ".join(

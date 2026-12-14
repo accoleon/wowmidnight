@@ -165,13 +165,16 @@ files, else the `*.stage` files in the slice's `stage/` folder whose `# referenc
 bot with no label is listed as unpaired. Per pair it prints item level; the reference's stats (primary stat, crit, haste,
 mastery, versatility) and ours when `event` rows of type `stats` hold them (otherwise the footer says there are none); active
 time, damage and healing k/s; per ability (by name, damage and healing apart, our `source_entry` 0 rows only) casts and
-amount per cast beside the reference player's, most of the reference's share first, marked `per-cast low|high` (casts within
-20 % and amount per cast off by more than 25 %), `casts low|high` (further apart, reference casts 3 or more) or `missing`
-(none of ours, the ability 1 % or more of the reference's amount); cooldown casts (DB2 cooldown of 60 s or more) against the
+amount per cast and amount per second (each side's amount over its own fight duration: ours the encounter's, the
+reference's its table duration) beside the reference player's, most of the reference's share first, marked `per-cast low|high`
+(casts within 20 % and amount per cast off by more than 25 %), `casts low|high` (further apart, reference casts 3 or more),
+`missing` (ours 0, the ability 1 % or more of the reference's amount) or `amount low|high` (the ratio of amount per second
+outside 0.80 to 1.25, the ability 1 % or more of the reference's amount; a per-cast mark takes the column, `amount_flag` in
+`--json` keeps the amount mark; a row with no casts on either side is judged on amount alone); cooldown casts (DB2 cooldown of 60 s or more) against the
 reference's, `MISSING` for 0 against 1 or more; and the external buffs the reference player received (Power Infusion and the
 like, with the source spec and uptime) against the casts of that spell by our raid (the events DB holds no buff rows).
 The ranked list of gaps over the raid puts missing cooldowns and external buffs first (larger reference count first), then
-the per-cast gaps and the `review` entries by the k/s they move; `--json` carries the pairs and the gaps under `ref.pairs`.
+the per-cast and amount gaps and the `review` entries by the k/s they move; `--json` carries the pairs and the gaps under `ref.pairs`.
 Cooldown casts count the casts a player made itself. A spell another cast triggers (one with no cooldown row of its own,
 or one a SpellEffect of another spell the player cast triggers) is not a cast, in our events and in the reference alike.
 Each side is also shown as casts per player per minute of its own fight, with the ratio ours over the reference. A cooldown

@@ -943,7 +943,7 @@ def test_players_pair_by_stage_label(ref_db, ref_env, tmp_path):
     ss = ab[("Stormstrike", "damage")]
     # 1000000 over 20 casts = 50000 per cast against 80000: casts within 20 %, amount per cast off by 37.5 %
     assert (ss["casts"], ss["ref_casts"], ss["per_cast"], ss["ref_per_cast"], ss["flag"]) == (20, 20, 50000, 80000, "per-cast low")
-    assert ab[("Lightning Bolt", "damage")]["flag"] == ""            # 9 casts against 10, no damage row of its own
+    assert ab[("Lightning Bolt", "damage")]["flag"] == "missing"     # 9 casts against 10 but no damage row of its own: amount 0
     assert [a["ability"] for a in p["abilities"]][:2] == ["Stormstrike", "Lightning Bolt"]   # the reference's share first
     cd = {c["ability"]: c for c in p["cooldowns"]}
     assert (cd["Bloodlust"]["n"], cd["Bloodlust"]["ref_n"], cd["Bloodlust"]["flag"]) == (2, 4, "")
@@ -951,12 +951,13 @@ def test_players_pair_by_stage_label(ref_db, ref_env, tmp_path):
     assert [(b["buff"], b["ours_raid_casts"], b["flag"]) for b in p["buffs"]] == [("Power Infusion", 0, "missing")]
     # the gaps: the missing buff and cooldown first (larger reference count first), then the per-cast gap
     assert [(g["rank"], g["kind"], g["ability"]) for g in pp["gaps"]] == [
-        (1, "buff", "Power Infusion"), (2, "cooldown", "Guardian Spirit"), (3, "per-cast", "Stormstrike")]
+        (1, "buff", "Power Infusion"), (2, "cooldown", "Guardian Spirit"), (3, "per-cast", "Stormstrike"),
+        (4, "amount", "Lightning Bolt")]
     assert abs(pp["gaps"][2]["impact_ks"] - 30000 * 20 / 100 / 1000) < 1e-9
     assert "no `.bots stats` data" in pp["stats_note"]
     out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
     assert "Botty  Shaman-Enhancement  against Shaman-Enhancement 1" in out and "Guardian Spirit 0/1 (0.00/0.30 per min) MISSING" in out
-    assert "Biggest mechanical gaps over the raid: 3" in out
+    assert "Biggest mechanical gaps over the raid: 4" in out
 
 
 def test_players_find_the_stage_file_in_the_slice(ref_db, ref_env, tmp_path):
@@ -1072,6 +1073,30 @@ def test_ability_flag_rules(tel):
     assert f(10, 12, 100, 120, 50) == ""                      # 10 against 12 casts is within 20 %, the same amount per cast
     assert f(2, 10, 100, 500, 50) == "casts low" and f(20, 10, 100, 500, 50) == "casts high"
     assert f(0, 0, 0, 500, 50) == "missing" and f(0, 0, 0, 500, 0.5) == ""    # under 1 % of the reference's amount: not judged
+
+
+def test_amount_flag_and_rows(tel):
+    f = tel.amount_flag
+    assert f(0, 500, None, 50) == "missing" and f(0, 500, 0, 0.5) == "" and f(0, 0, None, 50) == ""
+    assert f(100, 100, 0.79, 50) == "amount low" and f(100, 100, 1.26, 50) == "amount high" and f(100, 100, 1.0, 50) == ""
+    # ours 100 over 10 s, the reference's 100 over 20 s: twice the amount per second, no casts on either side
+    rows = tel.pair_abilities({"Atonement": dict(casts=0, amount=100)}, {"Atonement": dict(casts=0, amount=100)}, "healing", 10, 20)
+    r = rows[0]
+    assert (r["per_s"], r["ref_per_s"], r["amount_vs"], r["flag"], r["amount_flag"]) == (10, 5, 2.0, "amount high", "amount high")
+    # a per-cast mark wins the flag column; the amount mark stays in amount_flag
+    rows = tel.pair_abilities({"A": dict(casts=10, amount=1000)}, {"A": dict(casts=10, amount=2000)}, "damage", 10, 10)
+    assert (rows[0]["flag"], rows[0]["amount_flag"]) == ("per-cast low", "amount low")
+
+
+def test_players_amount_gaps(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    db = pair_db(ref_db, tmp_path)
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]["pairs"]
+    for a in pp["pairs"][0]["abilities"]:
+        assert {"per_s", "ref_per_s", "amount_vs", "amount_flag"} <= set(a)
+    assert all(g["kind"] in ("amount", "per-cast", "review", "cooldown", "buff") for g in pp["gaps"])
+    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "ref_per_s" in out and "ratio_s" in out
 
 
 def test_read_stage_labels(tel, tmp_path):
@@ -1205,7 +1230,8 @@ def test_review_gap_kinds_ranked_with_the_rest(ref_db, ref_env, tmp_path):
     pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
     got = {(g["what"], g["ability"]): g for g in pp["pairs"]["gaps"] if g["kind"] == "review"}
     assert set(got) == {("per-cast high", "Stormstrike"), ("casts high", "Lightning Bolt"), ("dps high", "dps"),
-                        ("damage taken low", "dtps"), ("cooldown high", "Bloodlust")}
+                        ("damage taken low", "dtps"), ("cooldown high", "Bloodlust"),
+                        ("amount high", "Stormstrike")}     # 1000000 over 100 s against 600000 over 200 s
     ss = got[("per-cast high", "Stormstrike")]
     assert abs(ss["ratio"] - 50000 / 30000) < 1e-9 and abs(ss["impact_ks"] - 20000 * 20 / 100 / 1000) < 1e-9
     assert ss["note"] == "per-cast high: check the spell's numbers (wowdb2 spell ID) and modifiers"
@@ -1235,14 +1261,15 @@ def test_review_not_raised_inside_the_band(ref_db, ref_env, tmp_path):
     ref.write_text(json.dumps(doc))
     pp = json.loads(erun(pair_db(ref_db, tmp_path), env, "encounter", "1", "--json", "--ref", str(ref), "--players",
                          "--stage", str(stage)).stdout)["ref"]
-    assert [g for g in pp["pairs"]["gaps"] if g["kind"] == "review"] == []
-    assert [x for x in pp["review"] if x["scope"] == "bot"] == []
+    # the fixture's reference fight is twice as long, so only the amount per second differs
+    assert [g for g in pp["pairs"]["gaps"] if g["kind"] == "review" and g["what"] != "amount high"] == []
+    assert [x for x in pp["review"] if x["scope"] == "bot" and x["what"] != "amount high"] == []
 
 
 def test_review_gap_text(ref_db, ref_env, tmp_path):
     env, ref, stage = review_pair_ref(tmp_path, ref_env)
     out = erun(pair_db(ref_db, tmp_path), env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
-    assert "5 of them review" in out and "review: per-cast high" in out and "review: damage taken low" in out
+    assert "6 of them review" in out and "review: per-cast high" in out and "review: damage taken low" in out
 
 
 # ---------------------------------------------------------------- --stages: damage taken per encounter stage
