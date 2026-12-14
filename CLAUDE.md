@@ -32,8 +32,9 @@ Main CLIs: `tools/{roadmap/roadmap,traps/traps,status/status,usage/usage,observe
 
 ## Item work and cost
 
-The budget is the Claude plan quota (`tools/usage/usage now`). One session carries an item from claim to
-landing; parallel items run in separate sessions.
+The budget is the Claude plan quota (`tools/usage/usage now`). A main session carries one goal - an umbrella
+item or a run of related items - from claim to landing: it dispatches the runs, reviews them and lands them. It
+ends when the goal is met or the user ends it; parallel goals run in separate sessions.
 
 | work | how |
 |---|---|
@@ -56,5 +57,3 @@ Concise writing never limits how much code a review or a fix reads.
   A failed run is debugged in this session before the next Agent call.
 - **Up to 3 Claude Code sessions work items at once**; the number of slices on the machine is not a
   limit.
-- **One item per main session**: when an item lands, say the session should end; the roadmap record is the
-  hand-off.

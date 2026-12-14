@@ -29,7 +29,7 @@ Commands:
             characters (default 120) so the table stays an index - `show` carries the text
   search    every record whose id/aliases/qualifier/what/delivered/artifact matches a regex, across
             ALL regions
-  show      one record, all fields incl. its notes, oldest first (or --fields a,b; no cell cap unless --width is given)
+  show      one record, all fields, its newest notes and active decisions, oldest first (--full: every note; or --fields a,b; no cell cap unless --width is given)
   ids       one line per record: num, lifecycle, priority - the cheapest complete index
   add       mint a new item (the one create verb): --num (default next-id), --qualifier, --lifecycle
             (default open), --priority (default 3), --depends-on, --note, --what,
@@ -1869,6 +1869,10 @@ def cmd_ids(args):
     return EXIT_OK
 
 
+# `show` prints the newest notes and every active `decided:` note; `--full` prints every note.
+SHOW_NOTES = 8
+
+
 def cmd_show(args):
     records = load_master(_root)
     want = args.key.strip()
@@ -1902,8 +1906,15 @@ def cmd_show(args):
             if r.get("_blocks"):
                 say("  blocks    : " + ", ".join(f"#{n}" for n in r["_blocks"]))
             if r.get("notes"):
+                notes = r["notes"]
+                newest = {n["id"] for n in notes[-SHOW_NOTES:]}
+                shown = notes if getattr(args, "full", False) else [
+                    n for n in notes
+                    if n["id"] in newest or (n.get("superseded_by") is None and "decided:" in n["text"])]
                 say("  notes     :")
-                for n in r["notes"]:
+                if len(shown) < len(notes):
+                    say(f"    ({len(notes) - len(shown)} older notes hidden: `roadmap show {r['num']} --full`)")
+                for n in shown:
                     say("    " + note_line(n))
             say(f"  what      : {r['what']}")
             say(f"  delivered : {r['delivered']}")
