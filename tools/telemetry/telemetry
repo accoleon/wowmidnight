@@ -2041,6 +2041,22 @@ def amount_flag(o_amt, r_amt, vs, r_share):
     return "" if vs is None else "amount low" if vs < PAIR_RATE_LOW else "amount high" if vs > PAIR_RATE_HIGH else ""
 
 
+def merge_ref_abilities(abilities, our_spells=()):
+    """{name: dict(casts, amount)} of one reference player's abilities ({guid: ability}). Rows sharing a name add their
+    amount; the casts are one row's, not the sum (a second row of the same name repeats the first's casts): the row whose
+    guid is in `our_spells`, else the row with the most casts."""
+    out, pick = {}, {}
+    for guid, a in abilities.items():
+        name, casts = a["name"] or "?", a.get("casts") or 0
+        t = out.setdefault(name, dict(casts=0, amount=0))
+        t["amount"] += a["amount"]
+        key = (str(guid).isdigit() and int(guid) in our_spells, casts)
+        if name not in pick or key > pick[name]:
+            pick[name] = key
+            t["casts"] = casts
+    return out
+
+
 def pair_abilities(mine, theirs, kind, dur, ref_dur):
     """Rows of one kind (damage, healing): per ability name casts, amount per cast and amount per second (`dur` ours,
     `ref_dur` the reference's), ours against the reference player's, most of the reference's share first. The flag is the
@@ -2189,11 +2205,7 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
         mine = {k: {n: v for n, v in o[k].items() if v["amount"] or v["casts"]} for k in ("damage", "healing")}
         ref_ab = {}
         for kind in ("damage", "healing"):
-            ref_ab[kind] = {}
-            for a in (rp.get("abilities") or {}).get(kind, {}).values():
-                t = ref_ab[kind].setdefault(a["name"] or "?", dict(casts=0, amount=0))
-                t["casts"] += a.get("casts") or 0
-                t["amount"] += a["amount"]
+            ref_ab[kind] = merge_ref_abilities((rp.get("abilities") or {}).get(kind, {}), set(cast_by.get(p["guid"], {})))
         ref_s = ref.get("table_duration_s") or ref["duration_s"]
         ab = pair_abilities(mine["damage"], ref_ab["damage"], "damage", dur, ref_s) + \
             pair_abilities(mine["healing"], ref_ab["healing"], "healing", dur, ref_s)

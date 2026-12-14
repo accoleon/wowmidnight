@@ -1088,6 +1088,16 @@ def test_amount_flag_and_rows(tel):
     assert (rows[0]["flag"], rows[0]["amount_flag"]) == ("per-cast low", "amount low")
 
 
+def test_merge_ref_abilities_same_name(tel):
+    ab = {"51505": dict(name="Lava Burst", casts=37, amount=1000), "447419": dict(name="Lava Burst", casts=37, amount=500),
+          "9": dict(name="Other", casts=2, amount=5)}
+    m = tel.merge_ref_abilities(ab)
+    assert m["Lava Burst"] == dict(casts=37, amount=1500) and m["Other"] == dict(casts=2, amount=5)
+    ab["447419"]["casts"] = 40
+    assert tel.merge_ref_abilities(ab)["Lava Burst"]["casts"] == 40               # no spell of ours: the most casts
+    assert tel.merge_ref_abilities(ab, {51505})["Lava Burst"] == dict(casts=37, amount=1500)   # our spell's row wins
+
+
 def test_players_amount_gaps(ref_db, ref_env, tmp_path):
     env, ref, stage = pair_ref(tmp_path, ref_env)
     db = pair_db(ref_db, tmp_path)
