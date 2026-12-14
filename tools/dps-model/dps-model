@@ -1,0 +1,609 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""dps-model - a pre-pull damage projection per bot, learned from our bots' own recorded boss pulls.
+
+collect  walk the bots-events.sqlite files (evidence archives, live telemetry, set-aside files), read-only,
+         one row per bot per boss pull -> a JSON rows file
+fit      per spec (and per talent build where the data separates them): single-target dps against item level
+         (or primary stat); the raid projection is the sum over bots times a per-role presence factor
+check    leave-one-pull-out: projected vs measured per spec and per raid pull
+export   the model as JSON plus a SQL draft of a characters-DB table
+
+Everything is offline arithmetic over stored rows: no model call, no stack operation, SQLite opened mode=ro
+(immutable for a file with no live -wal). The projection is learned from what our bots did, rotation gaps
+included, not from a spec's theoretical maximum.
+"""
+import datetime
+import glob
+import hashlib
+import json
+import math
+import os
+import sqlite3
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "out"
+MIN_PULLS = 5          # a spec with fewer distinct pulls is `unknown`, never guessed
+TARGET_RAID = 0.15
+TARGET_SPEC = 0.25
+MIN_DURATION_S = 30.0
+
+SPEC_NAMES = {
+    62: "Arcane", 63: "Fire", 64: "Frost Mage", 65: "Holy Paladin", 66: "Protection Paladin", 70: "Retribution",
+    71: "Arms", 72: "Fury", 73: "Protection Warrior", 102: "Balance", 103: "Feral", 104: "Guardian",
+    105: "Restoration Druid", 250: "Blood", 251: "Frost DK", 252: "Unholy", 253: "Beast Mastery",
+    254: "Marksmanship", 255: "Survival", 256: "Discipline", 257: "Holy Priest", 258: "Shadow",
+    259: "Assassination", 260: "Outlaw", 261: "Subtlety", 262: "Elemental", 263: "Enhancement",
+    264: "Restoration Shaman", 265: "Affliction", 266: "Demonology", 267: "Destruction", 268: "Brewmaster",
+    269: "Windwalker", 270: "Mistweaver", 577: "Havoc", 581: "Vengeance", 1467: "Devastation",
+    1468: "Preservation", 1473: "Augmentation", 1480: "Devourer",
+}
+
+
+class Fail(click.ClickException):
+    exit_code = 2
+
+    def format_message(self):
+        return f"dps-model: {self.message}"
+
+    def show(self, file=None):
+        click.echo(self.format_message(), err=True)
+
+
+# ---------------------------------------------------------------- collect
+
+def main_checkout():
+    out = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    return Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else HERE.parents[1]
+
+
+def runtime_root():
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    return main_checkout().parent / "wowmidnight-runtime"
+
+
+def is_event_file(p):
+    n = p.name
+    return (n.endswith("bots-events.sqlite") or ".sqlite.v" in n) and not n.endswith(("-wal", "-shm"))
+
+
+def discover(root):
+    """Archive files, then live telemetry files (the current one and the set-aside siblings), read-only."""
+    found = []
+    for pat in ("stacks/evidence-archive-*/docs/evidence/**/bots-events.sqlite*",
+                "docs/evidence/**/bots-events.sqlite*"):
+        found += [Path(p) for p in glob.glob(str(root / pat), recursive=True)]
+    live = root / "logs/worldserver"
+    found += list(live.glob("bots-events.sqlite*"))
+    rt = runtime_root() / "logs/worldserver"
+    if rt.resolve() != live.resolve():
+        found += list(rt.glob("bots-events.sqlite*"))
+    for stack in glob.glob(str(root / "stacks/active/*/logs/worldserver/bots-events.sqlite*")):
+        found.append(Path(stack))
+    seen, out = set(), []
+    for p in sorted(found):
+        if is_event_file(p) and p.is_file() and p.resolve() not in seen:
+            seen.add(p.resolve())
+            out.append(p)
+    return out
+
+
+def open_ro(path):
+    wal = Path(f"{path}-wal")
+    live = wal.exists() and wal.stat().st_size > 0
+    mode = "mode=ro" if live else "mode=ro&immutable=1"
+    con = sqlite3.connect(f"file:{path}?{mode}", uri=True)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def talent_key(p):
+    """(build key, hero subtree): a named build keeps its name; an export string becomes `export:<sha1[:8]>`."""
+    mode, build = p.get("mode"), p.get("build") or ""
+    if mode == "named" and build:
+        return build, p.get("hero_subtree")
+    if build and build != "spec":
+        return "export:" + hashlib.sha1(build.encode()).hexdigest()[:8], p.get("hero_subtree")
+    return None, p.get("hero_subtree")
+
+
+def read_file(path):
+    """The pulls of one file: [pull dict with players]. A file without the encounter tables yields none."""
+    con = open_ro(path)
+    try:
+        tabs = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
+        if not {"encounter", "encounter_player", "encounter_target", "encounter_spell"} <= tabs:
+            return []
+        encs = con.execute("select * from encounter").fetchall()
+        if not encs:
+            return []
+        stats = defaultdict(dict)
+        for r in con.execute("select run_id,guid,payload from event where subsystem='Encounter' and feature='pull' "
+                             "and type='stats'"):
+            p = json.loads(r["payload"])
+            stats[(r["run_id"], p.get("encounter"))][r["guid"]] = p
+        talents = defaultdict(list)
+        for r in con.execute("select t,guid,payload from event where subsystem='Combat' and feature='spec' "
+                             "and type='talent' order by t"):
+            p = json.loads(r["payload"])
+            if p.get("phase", "commit") == "commit" and p.get("mode") in ("named", "export", "spec"):
+                talents[r["guid"]].append((r["t"], p))
+        pulls = []
+        for e in encs:
+            targets = [dict(t) for t in con.execute("select * from encounter_target where encounter=?", (e["id"],))]
+            dmg = {r["guid"]: r["a"] for r in con.execute(
+                "select guid,sum(amount) a from encounter_spell where encounter=? and kind='damage' group by guid",
+                (e["id"],))}
+            players = []
+            for p in con.execute("select * from encounter_player where encounter=?", (e["id"],)):
+                st = stats.get((e["run_id"], e["id"]), {}).get(p["guid"], {})
+                tk, hero = None, None
+                for t, tp in talents.get(p["guid"], []):
+                    if t <= e["opened_ms"] and tp.get("spec") == p["spec"]:
+                        tk, hero = talent_key(tp)
+                players.append({
+                    "guid": p["guid"], "name": p["name"], "class": p["class"], "spec": p["spec"], "role": p["role"],
+                    "is_bot": p["is_bot"], "strategy": p["strategy"], "item_level": p["item_level"],
+                    "present_ms": p["present_ms"], "active_ms": p["active_ms"], "deaths": p["deaths"],
+                    "damage": dmg.get(p["guid"], 0), "primary": st.get("primary"),
+                    "primary_value": st.get("primary_value"), "build": tk, "hero": hero,
+                })
+            pulls.append({"encounter": e["id"], "encounter_id": e["encounter_id"], "name": e["name"],
+                          "difficulty": e["difficulty"], "result": e["result"], "group_size": e["group_size"],
+                          "opened_ms": e["opened_ms"], "ended_ms": e["ended_ms"], "targets": targets,
+                          "players": players})
+        return pulls
+    finally:
+        con.close()
+
+
+def main_target(pull):
+    """The boss unit: the target named like the encounter, else the one players hurt most."""
+    ts = [t for t in pull["targets"] if t["damage_players"] > 0]
+    if not ts:
+        return None
+    named = [t for t in ts if t["name"] == pull["name"]]
+    return max(named or ts, key=lambda t: t["damage_players"])
+
+
+def pull_key(p):
+    return (p["encounter_id"], p["difficulty"], p["opened_ms"], p["ended_ms"])
+
+
+def rows_of(pull, source):
+    """One row per bot of a pull. Damage on the main target is the bot's total damage times the pull's
+    main-target share of player damage (the log keeps no damage per player per target)."""
+    mt = main_target(pull)
+    dur = (pull["ended_ms"] - pull["opened_ms"]) / 1000.0
+    total_players = sum(t["damage_players"] for t in pull["targets"])
+    share = mt["damage_players"] / total_players if mt and total_players else 0.0
+    bots = [p for p in pull["players"] if p["is_bot"]]
+    humans = len(pull["players"]) - len(bots)
+    out = []
+    for p in bots:
+        out.append({
+            "pull": list(pull_key(pull)), "encounter_id": pull["encounter_id"], "difficulty": pull["difficulty"],
+            "result": pull["result"], "duration_s": dur, "group_size": pull["group_size"], "humans": humans,
+            "boss_entry": mt["entry"] if mt else None, "boss_damage": mt["damage_players"] if mt else 0,
+            "all_damage": total_players, "main_share": share, "source": source,
+            **{k: p[k] for k in ("guid", "name", "spec", "role", "item_level", "present_ms", "active_ms", "deaths",
+                                 "damage", "primary", "primary_value", "build", "hero", "strategy")},
+        })
+    return out
+
+
+def collect_rows(files, root):
+    seen, rows, stats = {}, [], {"files": 0, "files_with_pulls": 0, "pulls_seen": 0, "duplicates": 0}
+    for f in files:
+        stats["files"] += 1
+        pulls = read_file(f)
+        if pulls:
+            stats["files_with_pulls"] += 1
+        try:
+            src = str(f.relative_to(root))
+        except ValueError:
+            src = str(f)
+        for pull in pulls:
+            stats["pulls_seen"] += 1
+            key = pull_key(pull)
+            names = tuple(sorted(p["name"] for p in pull["players"]))
+            if (key, names) in seen:
+                stats["duplicates"] += 1
+                continue
+            seen[(key, names)] = src
+            rows += rows_of(pull, src)
+    stats["pulls"] = len(seen)
+    return rows, stats
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Pre-pull damage projection per bot, learned from recorded pulls (offline, read-only)."""
+
+
+@cli.command()
+@click.option("--root", type=click.Path(path_type=Path), default=None, help="repo root (default: the main checkout)")
+@click.option("--source", "sources", multiple=True, type=click.Path(exists=True, path_type=Path),
+              help="an extra .sqlite file or directory to walk (repeatable); with --no-default only these")
+@click.option("--no-default", is_flag=True, help="skip the evidence archives and live telemetry")
+@click.option("--out", "out", type=click.Path(path_type=Path), default=OUT / "rows.json", show_default=True)
+def collect(root, sources, no_default, out):
+    """Walk the recorded pulls and write one row per bot per boss pull (deduplicated across archives)."""
+    root = root or main_checkout()
+    files = [] if no_default else discover(root)
+    for s in sources:
+        if s.is_dir():
+            files += [p for p in sorted(s.rglob("*")) if is_event_file(p)]
+        else:
+            files.append(s)
+    rows, st = collect_rows(files, root)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"stats": st, "rows": rows}))
+    click.echo(f"collect: {st['files']} files, {st['files_with_pulls']} with encounter tables, {st['pulls_seen']} "
+               f"pulls seen, {st['duplicates']} duplicates dropped, {st['pulls']} pulls, {len(rows)} bot rows -> {out}")
+    click.echo(coverage(rows))
+
+
+def coverage(rows):
+    by = defaultdict(set)
+    for r in rows:
+        by[(r["encounter_id"], r["difficulty"], r["result"])].add(tuple(r["pull"]))
+    lines = ["pulls by (encounter_id, difficulty, result):"]
+    for k, v in sorted(by.items()):
+        lines.append(f"  {k[0]} d{k[1]} {k[2]}: {len(v)}")
+    il = [r["item_level"] for r in rows if r["item_level"]]
+    if il:
+        lines.append(f"item level {min(il):.1f}..{max(il):.1f}")
+    for fld in ("primary_value", "build"):
+        lines.append(f"rows with {fld}: {sum(1 for r in rows if r[fld] is not None)}/{len(rows)}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- fit
+
+def usable(rows, encounters, difficulty, results=("kill",)):
+    out = []
+    for r in rows:
+        if encounters and r["encounter_id"] not in encounters:
+            continue
+        if difficulty is not None and r["difficulty"] != difficulty:
+            continue
+        if r["result"] not in results or r["duration_s"] < MIN_DURATION_S or r["present_ms"] <= 0:
+            continue
+        if not r["item_level"] or r["spec"] is None:
+            continue
+        out.append(r)
+    return out
+
+
+def xval(r, x):
+    return r["item_level"] if x == "ilvl" else r["primary_value"]
+
+
+def yval(r):
+    """Single-target damage per second over the bot's time in the pull: its damage times the pull's
+    main-target share, over present seconds."""
+    return r["damage"] * r["main_share"] / (r["present_ms"] / 1000.0)
+
+
+def ols(xs, ys):
+    """(a, b): y = a + b*x; a mean model (b = 0) when x barely varies, n < 8, or the slope is negative."""
+    n = len(ys)
+    my = sum(ys) / n
+    mx = sum(xs) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if n < 8 or sxx < 1e-9 or (max(xs) - min(xs)) < 8:
+        return my, 0.0
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    if b <= 0:
+        return my, 0.0
+    return my - b * mx, b
+
+
+def sd(v):
+    if len(v) < 2:
+        return 0.0
+    m = sum(v) / len(v)
+    return math.sqrt(sum((x - m) ** 2 for x in v) / (len(v) - 1))
+
+
+def fit_group(rs, x):
+    xs = [xval(r, x) for r in rs]
+    ys = [yval(r) for r in rs]
+    a, b = ols(xs, ys)
+    res = [y - (a + b * xv) for xv, y in zip(xs, ys)]
+    mean_y = sum(ys) / len(ys)
+    return {"n": len(rs), "pulls": len({tuple(r["pull"]) for r in rs}), "a": a, "b": b, "x": x,
+            "sd": sd(res), "sd_rel": sd(res) / mean_y if mean_y else 0.0, "mean_dps": mean_y,
+            "x_min": min(xs), "x_max": max(xs), "kind": "linear" if b else "mean"}
+
+
+def fit_model(rows, x="ilvl", min_pulls=MIN_PULLS):
+    """{"specs": {spec: fit}, "builds": {(spec, build): fit}, "uptime": {role: factor}}."""
+    rs = [r for r in rows if xval(r, x) is not None]
+    by_spec, by_build = defaultdict(list), defaultdict(list)
+    for r in rs:
+        by_spec[r["spec"]].append(r)
+        if r.get("build"):
+            by_build[(r["spec"], r["build"])].append(r)
+    specs = {s: fit_group(g, x) for s, g in by_spec.items() if len({tuple(r["pull"]) for r in g}) >= min_pulls}
+    builds = {}
+    for (s, b), g in by_build.items():
+        if s in specs and len({tuple(r["pull"]) for r in g}) >= min_pulls and len(g) < len(by_spec[s]):
+            builds[(s, b)] = fit_group(g, x)
+    # presence factor per role: damage-weighted share of the pull a bot is present for
+    num, den = defaultdict(float), defaultdict(float)
+    for r in rs:
+        d = r["damage"] * r["main_share"]
+        num[r["role"]] += d * min(1.0, (r["present_ms"] / 1000.0) / r["duration_s"])
+        den[r["role"]] += d
+    uptime = {k: num[k] / den[k] for k in num if den[k]}
+    return {"x": x, "min_pulls": min_pulls, "specs": specs, "builds": builds, "uptime": uptime}
+
+
+def predict(model, r):
+    """Projected single-target dps of a bot row, or None for `unknown` (its spec has too few pulls)."""
+    x = xval(r, model["x"])
+    f = model["builds"].get((r["spec"], r.get("build"))) or model["specs"].get(r["spec"])
+    if f is None or x is None:
+        return None
+    return max(0.0, f["a"] + f["b"] * x)
+
+
+def projected_raid(model, rs, duration_s):
+    """(sum of bot dps over the pull, unknown count): projection x the role's presence factor."""
+    tot, unk = 0.0, 0
+    for r in rs:
+        p = predict(model, r)
+        if p is None:
+            unk += 1
+        else:
+            tot += p * model["uptime"].get(r["role"], 1.0)
+    return tot, unk
+
+
+def sname(s):
+    return f"{SPEC_NAMES.get(s, 'spec')} ({s})"
+
+
+def load_rows(path):
+    if not path.is_file():
+        raise Fail(f"no rows file {path} (dps-model collect)")
+    return json.loads(path.read_text())["rows"]
+
+
+def common(f):
+    f = click.option("--rows", "rows_path", type=click.Path(path_type=Path), default=OUT / "rows.json",
+                     show_default=True)(f)
+    f = click.option("--encounter", "encounters", multiple=True, type=int, default=(3470,), show_default=True,
+                     help="encounter_id (repeatable)")(f)
+    f = click.option("--difficulty", type=int, default=17, show_default=True)(f)
+    f = click.option("--x", "x", type=click.Choice(["ilvl", "primary"]), default="ilvl", show_default=True)(f)
+    f = click.option("--since", default=None, help="only pulls opened on/after this UTC date (YYYY-MM-DD)")(f)
+    f = click.option("--results", default="kill", show_default=True, help="comma list of pull results to use")(f)
+    return f
+
+
+def prep(rows_path, encounters, difficulty, x, results, since=None):
+    rows = usable(load_rows(rows_path), set(encounters), difficulty, tuple(results.split(",")))
+    if since:
+        cut = datetime.datetime.fromisoformat(since).replace(tzinfo=datetime.UTC).timestamp() * 1000
+        rows = [r for r in rows if r["pull"][2] >= cut]
+    return [r for r in rows if xval(r, x) is not None]
+
+
+@cli.command()
+@common
+def fit(rows_path, encounters, difficulty, x, results, since):
+    """Per spec (and per build where it separates): dps = a + b * x; coefficients, n, spread."""
+    rows = prep(rows_path, encounters, difficulty, x, results, since)
+    if not rows:
+        raise Fail("no usable rows for that encounter/difficulty (dps-model collect)")
+    m = fit_model(rows, x)
+    click.echo(f"fit on {len(rows)} bot rows, {len({tuple(r['pull']) for r in rows})} pulls, x={x}; "
+               f"dps = a + b*x over present seconds, single target")
+    click.echo(f"{'spec':26} {'build':22} {'pulls':>5} {'n':>4} {'kind':6} {'a':>9} {'b':>8} {'mean':>8} "
+               f"{'sd':>7} {'sd%':>5}  x range")
+    allspec = sorted({r["spec"] for r in rows})
+    for s in allspec:
+        f = m["specs"].get(s)
+        if f is None:
+            n = len({tuple(r["pull"]) for r in rows if r["spec"] == s})
+            click.echo(f"{sname(s):26} {'*':22} {n:5} {'':4} unknown (fewer than {m['min_pulls']} pulls)")
+            continue
+        line(sname(s), "*", f)
+        for (bs, bk), bf in sorted(m["builds"].items()):
+            if bs == s:
+                line("", bk[:22], bf)
+    click.echo("presence factor per role: " + ", ".join(f"{k}={v:.3f}" for k, v in sorted(m["uptime"].items())))
+
+
+def line(name, build, f):
+    click.echo(f"{name:26} {build:22} {f['pulls']:5} {f['n']:4} {f['kind']:6} {f['a']:9.1f} {f['b']:8.2f} "
+               f"{f['mean_dps']:8.0f} {f['sd']:7.0f} {100 * f['sd_rel']:4.0f}%  {f['x_min']:.1f}..{f['x_max']:.1f}")
+
+
+# ---------------------------------------------------------------- check
+
+def loo(rows, x, min_pulls):
+    """Leave one pull out: refit without it, predict its rows. Yields (pull key, rows, model)."""
+    pulls = defaultdict(list)
+    for r in rows:
+        pulls[tuple(r["pull"])].append(r)
+    for key, rs in sorted(pulls.items()):
+        train = [r for r in rows if tuple(r["pull"]) != key]
+        yield key, rs, fit_model(train, x, min_pulls)
+
+
+def check_report(rows, x="ilvl", min_pulls=MIN_PULLS):
+    spec_acc = defaultdict(lambda: {"pred": 0.0, "meas": 0.0, "ape": [], "pulls": set(), "grp": []})
+    unknown_pulls = defaultdict(set)
+    raid = []
+    for key, rs, m in loo(rows, x, min_pulls):
+        grp = defaultdict(lambda: [0.0, 0.0])
+        for r in rs:
+            p = predict(m, r)
+            if p is None:
+                unknown_pulls[r["spec"]].add(key)
+                continue
+            y = yval(r)
+            a = spec_acc[r["spec"]]
+            a["pred"] += p
+            a["meas"] += y
+            a["pulls"].add(key)
+            grp[r["spec"]][0] += p
+            grp[r["spec"]][1] += y
+            if y > 0:
+                a["ape"].append(abs(p - y) / y)
+        for s, (gp, gm) in grp.items():
+            if gm > 0:
+                spec_acc[s]["grp"].append(abs(gp - gm) / gm)
+        proj, unk = projected_raid(m, rs, rs[0]["duration_s"])
+        r0 = rs[0]
+        meas = r0["boss_damage"] / r0["duration_s"]
+        raid.append({"pull": key, "bots": len(rs), "humans": r0["humans"], "proj": proj, "unknown": unk,
+                     "meas": meas, "err": (proj - meas) / meas if meas else None})
+    full = {s: len({tuple(r["pull"]) for r in rows if r["spec"] == s}) for s in {r["spec"] for r in rows}}
+    specs = []
+    for s, n in sorted(full.items()):
+        if n < min_pulls or s not in spec_acc:
+            specs.append({"spec": s, "pulls": n, "status": "unknown"})
+            continue
+        a = spec_acc[s]
+        err = (a["pred"] - a["meas"]) / a["meas"] if a["meas"] else None
+        specs.append({"spec": s, "pulls": n, "status": "ok", "n": len(a["ape"]), "agg_err": err,
+                      "mape": sum(a["ape"]) / len(a["ape"]) if a["ape"] else None,
+                      "pull_err": sum(a["grp"]) / len(a["grp"]) if a["grp"] else None,
+                      "pass": bool(a["grp"]) and sum(a["grp"]) / len(a["grp"]) <= TARGET_SPEC})
+    return specs, raid
+
+
+@cli.command()
+@common
+@click.option("--min-pulls", type=int, default=MIN_PULLS, show_default=True)
+@click.option("--list-pulls", is_flag=True, help="list every raid pull, not the worst 10")
+def check(rows_path, encounters, difficulty, x, results, since, min_pulls, list_pulls):
+    """Leave-one-pull-out: per-spec and per-raid-pull projected vs measured dps."""
+    rows = prep(rows_path, encounters, difficulty, x, results, since)
+    if not rows:
+        raise Fail("no usable rows for that encounter/difficulty (dps-model collect)")
+    specs, raid = check_report(rows, x, min_pulls)
+    click.echo(f"leave-one-pull-out, {len(rows)} bot rows, {len(raid)} pulls; spec target {TARGET_SPEC:.0%} "
+               f"(mean per-pull error of the spec's summed dps), raid target {TARGET_RAID:.0%}")
+    click.echo(f"{'spec':26} {'pulls':>5} {'rows':>5} {'bias':>7} {'pull err':>8} {'bot MAPE':>9}  verdict")
+    for s in specs:
+        if s["status"] == "unknown":
+            click.echo(f"{sname(s['spec']):26} {s['pulls']:5}  unknown (fewer than {min_pulls} pulls)")
+        else:
+            click.echo(f"{sname(s['spec']):26} {s['pulls']:5} {s['n']:5} {s['agg_err']:+7.1%} {s['pull_err']:8.1%} {s['mape']:9.1%}  "
+                       f"{'pass' if s['pass'] else 'FAIL'}")
+    click.echo("")
+    shown = [p for p in raid if p["err"] is not None]
+    if not list_pulls:
+        shown = sorted(shown, key=lambda p: -abs(p["err"]))[:10]
+        click.echo(f"worst {len(shown)} raid pulls by error (--list-pulls for all {len(raid)}):")
+    click.echo(f"{'pull (encounter,diff,opened_ms)':36} {'bots':>4} {'hum':>3} {'unk':>3} {'projected':>10} "
+               f"{'measured':>10} {'err':>7}  verdict")
+    full = [p for p in raid if p["unknown"] == 0 and p["humans"] == 0 and p["err"] is not None]
+    for p in shown:
+        k = f"{p['pull'][0]},{p['pull'][1]},{p['pull'][2]}"
+        if p["unknown"] or p["humans"]:
+            v = f"partial ({p['unknown']} bots unknown, {p['humans']} humans)"
+        else:
+            v = "pass" if abs(p["err"]) <= TARGET_RAID else "FAIL"
+        click.echo(f"{k:36} {p['bots']:4} {p['humans']:3} {p['unknown']:3} {p['proj']:10.0f} {p['meas']:10.0f} "
+                   f"{p['err']:+7.1%}  {v}")
+    if full:
+        ok = sum(1 for p in full if abs(p["err"]) <= TARGET_RAID)
+        mean_abs = sum(abs(p["err"]) for p in full) / len(full)
+        bias = sum(p["err"] for p in full) / len(full)
+        click.echo(f"raid pulls with every bot known: {len(full)}; within {TARGET_RAID:.0%}: {ok}; "
+                   f"mean |err| {mean_abs:.1%}; mean bias {bias:+.1%}")
+    else:
+        click.echo("no raid pull has every bot's spec known; no raid verdict")
+
+
+# ---------------------------------------------------------------- export
+
+SQL_HEAD = """-- DRAFT, not a migration: the bot damage model for the instance controller (dps-model export).
+-- dps = coef_a + coef_b * x over a bot's seconds in the pull, single target; x is `item_level` or `primary`.
+-- build_key '*' is the spec-wide fit; a build row overrides it for bots on that build.
+CREATE TABLE IF NOT EXISTS `bot_dps_model` (
+  `spec` INT UNSIGNED NOT NULL,
+  `build_key` VARCHAR(64) NOT NULL DEFAULT '*',
+  `x_kind` VARCHAR(8) NOT NULL DEFAULT 'ilvl',
+  `coef_a` DOUBLE NOT NULL,
+  `coef_b` DOUBLE NOT NULL,
+  `n` INT UNSIGNED NOT NULL,
+  `pulls` INT UNSIGNED NOT NULL,
+  `spread` DOUBLE NOT NULL COMMENT 'residual standard deviation, dps',
+  PRIMARY KEY (`spec`, `build_key`, `x_kind`)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `bot_dps_model_role` (
+  `role` VARCHAR(8) NOT NULL,
+  `presence` DOUBLE NOT NULL,
+  PRIMARY KEY (`role`)
+) ENGINE=InnoDB;
+"""
+
+
+def model_json(m, meta):
+    ent = []
+    for s, f in sorted(m["specs"].items()):
+        ent.append({"spec": s, "spec_name": SPEC_NAMES.get(s), "build": "*", **f})
+    for (s, b), f in sorted(m["builds"].items()):
+        ent.append({"spec": s, "spec_name": SPEC_NAMES.get(s), "build": b, **f})
+    return {"meta": meta, "x": m["x"], "min_pulls": m["min_pulls"], "models": ent, "role_presence": m["uptime"]}
+
+
+def sql_of(doc):
+    q = lambda v: "'" + str(v).replace("'", "''") + "'"
+    out = [SQL_HEAD, "REPLACE INTO `bot_dps_model` (`spec`,`build_key`,`x_kind`,`coef_a`,`coef_b`,`n`,`pulls`,`spread`) VALUES"]
+    vals = [f"({e['spec']},{q(e['build'])},{q(doc['x'])},{e['a']:.6f},{e['b']:.6f},{e['n']},{e['pulls']},{e['sd']:.3f})"
+            for e in doc["models"]]
+    out.append(",\n".join(vals) + ";" if vals else "-- no spec has enough pulls")
+    if doc["role_presence"]:
+        out.append("REPLACE INTO `bot_dps_model_role` (`role`,`presence`) VALUES")
+        out.append(",\n".join(f"({q(k)},{v:.6f})" for k, v in sorted(doc["role_presence"].items())) + ";")
+    return "\n".join(out) + "\n"
+
+
+@cli.command()
+@common
+@click.option("--out-dir", type=click.Path(path_type=Path), default=OUT, show_default=True)
+def export(rows_path, encounters, difficulty, x, results, since, out_dir):
+    """Write the model as JSON and a characters-DB SQL draft under tools/dps-model/out/."""
+    rows = prep(rows_path, encounters, difficulty, x, results, since)
+    if not rows:
+        raise Fail("no usable rows for that encounter/difficulty (dps-model collect)")
+    m = fit_model(rows, x)
+    meta = {"encounters": list(encounters), "difficulty": difficulty, "results": results.split(","),
+            "since": since, "rows": len(rows), "pulls": len({tuple(r["pull"]) for r in rows})}
+    doc = model_json(m, meta)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "model.json").write_text(json.dumps(doc, indent=1) + "\n")
+    (out_dir / "model.sql").write_text(sql_of(doc))
+    click.echo(f"export: {len(doc['models'])} model rows -> {out_dir}/model.json, {out_dir}/model.sql")
+
+
+def main():
+    try:
+        cli(standalone_mode=True)
+    except sqlite3.Error as e:
+        click.echo(f"dps-model: {e}", err=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
