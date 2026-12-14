@@ -756,6 +756,12 @@ class Suffix(unittest.TestCase):
         self.assertIn("raid Aaakb,Bbbkb,Longnamelokb\n", got)
         self.assertIn("  talents T\n", got)
 
+    def test_bots_escape_line_follows_its_bot(self):
+        got = sl.with_suffix("bot Longnamelong Orc Male Mage Fire 90\n  .bots give Longnamelong 241324 1\n"
+                             "  .bots give Stranger 241324 1\n", "kb")
+        self.assertIn("  .bots give Longnamelokb 241324 1\n", got)
+        self.assertIn("  .bots give Stranger 241324 1\n", got)
+
     def test_errors(self):
         with self.assertRaises(sl.StageError):
             sl.with_suffix(self.TEXT, "k1")

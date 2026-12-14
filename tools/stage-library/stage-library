@@ -2353,9 +2353,12 @@ NAME_MAX = 12   # the game's character-name limit
 NAME_LIST = re.compile(r"^(bot|party|raid)(\s+)([^\s,#]+(?:,\s*[^\s,#]+)*)(.*)$", re.IGNORECASE | re.DOTALL)
 
 
+BOTS_ESCAPE = re.compile(r"^(\s+\.bots\s+\S+\s+)(\S+)(.*)$", re.S)
+
+
 def with_suffix(text, suffix):
-    """The stage file text with `suffix` appended to every bot name: the names of each `bot`, `party` and `raid` line. A
-    name that would pass NAME_MAX characters is cut to fit before the suffix; two names that become one are an error."""
+    """The stage file text with `suffix` appended to every bot name: the names of each `bot`, `party` and `raid` line and
+    a `.bots <verb> <name>` line that names one of the bots. A name that would pass NAME_MAX characters is cut to fit before the suffix; two names that become one are an error."""
     if not suffix.isalpha():
         raise StageError("--suffix %r: letters only" % suffix)
     if len(suffix) >= NAME_MAX - 1:
@@ -2366,6 +2369,7 @@ def with_suffix(text, suffix):
 
     seen = {}
     out = []
+    escapes = []
     for line in text.splitlines(keepends=True):
         code, hash_, comment = line.partition("#")
         m = NAME_LIST.match(code) if not code[:1].isspace() else None
@@ -2378,7 +2382,16 @@ def with_suffix(text, suffix):
                     if seen.setdefault(r.lower(), n) != n:
                         raise StageError("bots %s and %s both become %s with --suffix %s" % (seen[r.lower()], n, r, suffix))
             code = "%s%s%s%s" % (m.group(1), m.group(2), ",".join(new), rest)
+        elif BOTS_ESCAPE.match(code):
+            escapes.append(len(out))
         out.append(code + hash_ + comment)
+    # A `.bots <verb> <name>` line in a bot block names the bot too: the renamed bot keeps it.
+    bots = {n.lower() for n in seen.values()}
+    for i in escapes:
+        code, hash_, comment = out[i].partition("#")
+        m = BOTS_ESCAPE.match(code)
+        if m.group(2).lower() in bots:
+            out[i] = "%s%s%s" % (m.group(1), rename(m.group(2)), m.group(3)) + hash_ + comment
     return "".join(out)
 
 
