@@ -36,7 +36,7 @@ Directory, `.toc` and SavedVariables names are all `WowTestHarness`; the client 
 `.../SavedVariables/WowTestHarness.lua`, the file `client.sh ... addon dump` reads. Enable it in the
 client's AddOns list (a fresh copy is on by default); `/wth status` proves it is loaded.
 
-`## Interface: 120105, 120107` — build `12.1.5.70448` reports `120105` (`select(4, GetBuildInfo())`,
+`## Interface: 120105, 120107` — build `12.1.7.71423` reports `120107` (`select(4, GetBuildInfo())`,
 the number its own Blizzard TOCs list); a list without it makes the client mark the addon INCOMPATIBLE,
 so RPC never loads and `.wth get` says WTHQ not registered. Keep the client's number in the list.
 

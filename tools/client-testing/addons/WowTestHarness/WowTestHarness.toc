@@ -6,7 +6,7 @@
 ## SavedVariables: WowTestHarnessDB
 ## X-Schema: wowtestharness/1
 ## X-Install: tools/client-testing/addons/WowTestHarness -> _retail_/Interface/AddOns/WowTestHarness
-## X-Interface: 120105 is what client 12.1.5.70448 reports (GetBuildInfo), 120107 kept for third-party-TOC parity; a mismatch makes the client mark the addon INCOMPATIBLE (item 560)
+## X-Interface: 120107 is what client 12.1.7.71423 reports (GetBuildInfo), 120105 kept for the previous 12.1.5 client; a mismatch makes the client mark the addon INCOMPATIBLE (item 560)
 Core.lua
 Modules/LFG.lua
 Modules/Overlay.lua

@@ -206,7 +206,7 @@ class PrimaryStat(unittest.TestCase):
         db, _ = data_and_resolver()
         agi = {"Hunter", "Rogue", "Demon Hunter"}
         agi_specs = {"Windwalker", "Brewmaster", "Feral", "Guardian", "Enhancement"}
-        strength = {"Warrior", "Death Knight"}
+        strength = {"Warrior", "Death Knight", "Traveler"}  # DB2 carries the Traveler specs as strength
         strength_specs = {"Retribution", "Protection"}
         for sid, s in db.specs.spec.items():
             cls = db.specs.class_name[s["class_id"]]
