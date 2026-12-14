@@ -1,0 +1,132 @@
+reference c8N64RMyFKbCwGJD#7: encounter 3421 The Twin Fangs, raid-finder, 25 players, kill 283.1 s, no wipe before it; phases at []; raid damage taken 797 k/s; deaths 8
+  raid damage done 1.96 M/s by target:
+    257361 Vexhul: 267.1 M
+    257368 Ithraz: 266.7 M
+    264023 Spawn of Vexhul: 21.5 M
+    cast 1288538 : n 9 [29.1, 32.5, 36.0, 105.3, 108.8, 112.3, 216.6, 220.1, 223.6]
+    cast 1289092 : n 18 [29.1, 32.5, 32.5, 32.5, 36.0, 36.0, 105.3, 108.8, 108.8, 112.3, 112.3, 112.3, 112.3, 112.3]
+    cast 1289192 : n 4 [11.0, 87.3, 198.5, 274.8]
+    cast 1289201 Caustic Globule: n 46 [15.4, 16.0, 16.1, 16.8, 17.4, 17.8, 19.0, 19.1, 19.6, 19.9, 20.0, 20.8, 22.5, 92.6]
+    cast 1289994 Caustic Deluge: n 52 [13.0, 13.4, 13.8, 14.2, 14.6, 15.0, 15.3, 15.7, 16.1, 16.5, 16.9, 17.2, 17.7, 89.3]
+    cast 1290336 : n 243 [15.4, 16.0, 16.1, 16.8, 17.4, 17.8, 19.0, 19.1, 19.6, 19.9, 20.0, 20.8, 22.5, 44.5]
+    cast 1290516 : n 3 [75.5, 151.8, 263.1]
+    cast 1290809 : n 3 [53.0, 129.3, 240.6]
+    cast 1290956 : n 3 [58.8, 135.0, 246.4]
+    cast 1291404 : n 3 [44.3, 120.5, 231.8]
+    cast 1291478 : n 15 [50.3, 51.3, 52.3, 58.3, 59.3, 126.5, 127.5, 128.5, 134.5, 237.8, 238.8, 239.8, 244.8, 246.8]
+    cast 1294293 : n 1 [172.5]
+    cast 1295107 Concentrated Spittle: n 3 [3.3, 192.8, 195.2]
+    cast 1295115 Clotted Bolt: n 8 [55.2, 57.6, 60.0, 62.4, 131.7, 134.1, 192.3, 194.8]
+    cast 1306872 : n 1 [168.5]
+    cast 1310360 : n 40 [11.0, 11.5, 12.1, 12.5, 13.0, 13.5, 14.0, 14.5, 15.0, 15.5, 16.0, 87.3, 87.8, 88.3]
+  damage done per player (24):
+    DeathKnight-Frost             294.8 k/s
+    Mage-Arcane                   237.0 k/s
+    Warlock-Demonology            178.8 k/s
+    Paladin-Retribution           176.2 k/s
+    Warlock-Destruction           114.5 k/s
+    Paladin-Retribution           103.6 k/s
+    Warrior-Fury                   96.3 k/s
+    Hunter-BeastMastery            88.5 k/s
+    Warrior-Fury                   79.9 k/s
+    Shaman-Elemental               79.7 k/s
+    Warlock-Demonology             71.2 k/s
+    Shaman-Elemental               60.3 k/s
+    Monk-Windwalker                58.2 k/s
+    Warlock-Affliction             54.3 k/s
+    DemonHunter-Devourer           52.5 k/s
+    Druid-Guardian                 44.7 k/s
+    Rogue-Subtlety                 43.4 k/s
+    Warrior-Protection             39.0 k/s
+    Warrior-Fury                   33.9 k/s
+    Rogue-Subtlety                 32.0 k/s
+    Priest-Discipline              12.0 k/s
+    Shaman-Restoration              4.1 k/s
+    Monk-Mistweaver                 4.0 k/s
+    Evoker-Preservation             2.3 k/s
+
+per role over 25 players, 283.1 s (summed k/s)
+  tank     2 players  damage     83.8  healing     66.7  taken    122.8
+  healer   5 players  damage     22.5  healing    531.2  taken    161.0
+  dps     18 players  damage   1855.1  healing    175.0  taken    513.4
+per spec (median k/s per player), median item level 288.0
+  Druid-Guardian            1  damage     44.7  healing     40.2  taken     75.2
+  Warrior-Protection        1  damage     39.0  healing     26.5  taken     47.6
+  Evoker-Preservation       1  damage      2.3  healing     59.7  taken     26.9
+  Monk-Mistweaver           1  damage      4.0  healing     85.8  taken     30.8
+  Priest-Discipline         1  damage     12.0  healing     90.3  taken     25.1
+  Shaman-Restoration        2  damage      2.0  healing    147.7  taken     39.1
+  DeathKnight-Frost         1  damage    294.8  healing     20.0  taken     34.3
+  DemonHunter-Devourer      1  damage     52.5  healing     12.9  taken     28.4
+  Hunter-BeastMastery       1  damage     88.5  healing      4.9  taken     27.6
+  Mage-Arcane               1  damage    237.0  healing     11.0  taken     30.0
+  Monk-Windwalker           1  damage     58.2  healing      5.5  taken     32.8
+  Paladin-Retribution       2  damage    139.9  healing     18.1  taken     31.2
+  Rogue-Subtlety            2  damage     37.7  healing      3.7  taken     17.1
+  Shaman-Elemental          2  damage     70.0  healing      3.2  taken     29.3
+  Warlock-Affliction        1  damage     54.3  healing      7.8  taken     22.5
+  Warlock-Demonology        2  damage    125.0  healing     10.0  taken     24.4
+  Warlock-Destruction       1  damage    114.5  healing     10.9  taken     30.6
+  Warrior-Fury              3  damage     79.9  healing     10.4  taken     34.8
+
+damage taken per second by ability (the kill)
+   1294976 Toxic Fumes                         331.4 k/s
+   1290480 Eternal Venom                       180.9 k/s
+         1 Melee                                64.4 k/s
+   1290878 Coiling Ichor                        50.9 k/s
+   1292806 Stir the Depths                      35.2 k/s
+   1290662 Ravenous Feast                       23.6 k/s
+   1310371 Stone Breaker                        19.2 k/s
+   1289237 Caustic Deluge                       13.9 k/s
+   1289201 Caustic Globule                      12.7 k/s
+   1293295 Corrosive Spit                       10.1 k/s
+   1308122 Venomous Emergence                    9.1 k/s
+   1294605 Vile Flood                            9.1 k/s
+   1295115 Clotted Bolt                          6.6 k/s
+   1292807 Stir the Depths                       5.1 k/s
+   1303196 Eternal Venom                         4.5 k/s
+   1289994 Caustic Deluge                        4.3 k/s
+   1309786 Refraction                            3.4 k/s
+   1295107 Concentrated Spittle                  2.9 k/s
+   1292552 Congealed Gore                        2.8 k/s
+   1306876 Sanguine Storm                        2.6 k/s
+    387846 Fel Armor                             2.2 k/s
+   1309471 Noxious Slick                         1.0 k/s
+   1292299 Seriously Sharp Seashell              0.6 k/s
+    361029 Time Dilation                         0.4 k/s
+   1302265 Omnium Folio                          0.3 k/s
+     32409 Shadow Word: Death                    0.1 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1291478 Corrosive Spit                     begun  22  completed  15  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1288538 Stone Breaker                      begun   9  completed   9  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1289192 Caustic Deluge                     begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1290516 Ravenous Feast                     begun   3  completed   3  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1290809 Coiling Ichor                      begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1291404 Venomous Emergence                 begun   3  completed   3  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1294293 Vile Flood                         begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 3, landed 0, not landed fraction 1.00
+
+  damage done by target per phase (M)
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      264023 Spawn of Vexhul              units   9, alive at the kill 0, median lifetime 15.1 s
+             unit 1: first event 44.0 s, death 55.9 s, lifetime 11.8 s
+             unit 2: first event 44.0 s, death 61.0 s, lifetime 17.0 s
+             unit 3: first event 44.9 s, death 60.0 s, lifetime 15.1 s
+             unit 4: first event 122.7 s, death 130.1 s, lifetime 7.4 s
+             unit 5: first event 122.7 s, death 138.5 s, lifetime 15.8 s
+             unit 6: first event 122.7 s, death 132.3 s, lifetime 9.6 s
+             unit 8: first event 233.9 s, death 245.4 s, lifetime 11.6 s
+             unit 9: first event 234.9 s, death 251.7 s, lifetime 16.9 s
+             unit 7: first event 236.3 s, death 252.1 s, lifetime 15.8 s
+      257361 Vexhul                       units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 0.5 s, alive at the kill
+      257368 Ithraz                       units   1, alive at the kill 0, median lifetime 267.6 s
+             unit 0: first event 0.6 s, death 268.1 s, lifetime 267.6 s
+
+enemy NPCs spawned (instances, groups)
+    264023 Spawn of Vexhul                     9    3
+    257361 Vexhul                              1    1
+    257368 Ithraz                              1    1

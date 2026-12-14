@@ -1,0 +1,128 @@
+reference YrXcwT3CxzbGtPQg#6: encounter 3421 The Twin Fangs, raid-finder, 25 players, kill 200.0 s, no wipe before it; phases at []; raid damage taken 967 k/s; deaths 0
+  raid damage done 2.74 M/s by target:
+    257361 Vexhul: 267.1 M
+    257368 Ithraz: 267.1 M
+    264023 Spawn of Vexhul: 14.3 M
+    cast 1288538 : n 6 [29.0, 32.5, 36.0, 105.3, 108.8, 112.3]
+    cast 1289092 : n 8 [29.0, 32.5, 36.0, 105.3, 108.8, 108.8, 112.3, 112.3]
+    cast 1289192 : n 2 [11.0, 87.3]
+    cast 1289201 Caustic Globule: n 22 [15.0, 15.2, 17.2, 18.1, 18.5, 19.8, 20.7, 21.9, 23.3, 24.2, 25.8, 93.6, 94.3, 94.5]
+    cast 1289994 Caustic Deluge: n 26 [13.0, 13.4, 13.8, 14.2, 14.6, 15.0, 15.3, 15.7, 16.1, 16.5, 16.9, 17.3, 17.6, 89.3]
+    cast 1290336 : n 224 [15.0, 15.2, 17.2, 18.1, 18.5, 19.8, 20.7, 21.9, 23.3, 23.8, 23.8, 23.8, 23.8, 23.8]
+    cast 1290516 : n 2 [75.5, 151.8]
+    cast 1290809 : n 2 [53.0, 129.3]
+    cast 1290956 : n 2 [58.8, 135.0]
+    cast 1291404 : n 2 [44.3, 120.5]
+    cast 1291478 : n 6 [50.3, 51.3, 52.3, 126.5, 127.5, 128.5]
+    cast 1294293 : n 1 [172.5]
+    cast 1295107 Concentrated Spittle: n 4 [23.9, 26.4, 28.8, 109.0]
+    cast 1306872 : n 1 [168.5]
+    cast 1310360 : n 22 [11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0, 14.5, 15.0, 15.5, 16.1, 87.3, 87.8, 88.3]
+  damage done per player (25):
+    Shaman-Enhancement            227.5 k/s
+    Mage-Arcane                   226.1 k/s
+    Shaman-Elemental              225.3 k/s
+    Paladin-Retribution           223.9 k/s
+    Shaman-Elemental              207.6 k/s
+    Paladin-Retribution           190.0 k/s
+    Paladin-Retribution           166.6 k/s
+    Mage-Arcane                   159.0 k/s
+    Druid-Balance                 155.1 k/s
+    Priest-Shadow                 144.2 k/s
+    Warlock-Demonology            132.2 k/s
+    Mage-Frost                    102.9 k/s
+    Druid-Balance                  99.6 k/s
+    Mage-Arcane                    93.5 k/s
+    Mage-Frost                     83.3 k/s
+    Warrior-Arms                   82.2 k/s
+    Paladin-Retribution            62.6 k/s
+    Druid-Guardian                 61.5 k/s
+    Paladin-Protection             48.8 k/s
+    Shaman-Restoration             20.0 k/s
+    Priest-Discipline              13.2 k/s
+    Druid-Restoration              12.9 k/s
+    Paladin-Holy                    2.2 k/s
+    Priest-Holy                     1.8 k/s
+    Druid-Restoration               0.3 k/s
+
+per role over 25 players, 200.0 s (summed k/s)
+  tank     2 players  damage    110.3  healing     80.5  taken    153.6
+  healer   6 players  damage     50.4  healing    750.0  taken    219.1
+  dps     17 players  damage   2581.7  healing    141.1  taken    594.1
+per spec (median k/s per player), median item level 321.0
+  Druid-Guardian            1  damage     61.5  healing     58.1  taken    121.6
+  Paladin-Protection        1  damage     48.8  healing     22.5  taken     32.0
+  Druid-Restoration         2  damage      6.6  healing    103.3  taken     38.4
+  Paladin-Holy              1  damage      2.2  healing     98.2  taken     34.3
+  Priest-Discipline         1  damage     13.2  healing     76.7  taken     31.7
+  Priest-Holy               1  damage      1.8  healing    190.2  taken     40.7
+  Shaman-Restoration        1  damage     20.0  healing    178.4  taken     35.6
+  Druid-Balance             2  damage    127.4  healing      5.5  taken     37.6
+  Mage-Arcane               3  damage    159.0  healing      4.1  taken     30.2
+  Mage-Frost                2  damage     93.1  healing      3.1  taken     31.8
+  Paladin-Retribution       4  damage    178.3  healing     11.5  taken     35.4
+  Priest-Shadow             1  damage    144.2  healing     26.0  taken     34.0
+  Shaman-Elemental          2  damage    216.5  healing      5.2  taken     33.7
+  Shaman-Enhancement        1  damage    227.5  healing      5.2  taken     35.1
+  Warlock-Demonology        1  damage    132.2  healing     11.2  taken     37.1
+  Warrior-Arms              1  damage     82.2  healing     11.4  taken     37.6
+
+damage taken per second by ability (the kill)
+   1294976 Toxic Fumes                         348.0 k/s
+   1290480 Eternal Venom                       300.4 k/s
+   1290878 Coiling Ichor                        66.2 k/s
+         1 Melee                                62.4 k/s
+   1290338 Caustic Globule                      37.0 k/s
+   1292806 Stir the Depths                      36.3 k/s
+   1290662 Ravenous Feast                       20.1 k/s
+   1289237 Caustic Deluge                       13.5 k/s
+   1310371 Stone Breaker                        10.7 k/s
+   1308122 Venomous Emergence                    9.5 k/s
+   1309786 Refraction                            8.8 k/s
+   1303196 Eternal Venom                         8.3 k/s
+   1289201 Caustic Globule                       8.3 k/s
+    210380 Blessing of Dawn                      7.9 k/s
+   1293295 Corrosive Spit                        5.6 k/s
+   1295107 Concentrated Spittle                  5.4 k/s
+   1289994 Caustic Deluge                        4.6 k/s
+   1292552 Congealed Gore                        3.3 k/s
+   1294605 Vile Flood                            3.0 k/s
+   1292807 Stir the Depths                       2.3 k/s
+   1306876 Sanguine Storm                        2.1 k/s
+   1292299 Seriously Sharp Seashell              1.3 k/s
+    387846 Fel Armor                             0.7 k/s
+     32409 Shadow Word: Death                    0.5 k/s
+   1302265 Omnium Folio                          0.5 k/s
+   1309471 Noxious Slick                         0.2 k/s
+   1290654 Ravenous Feast                        0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1291478 Corrosive Spit                     begun  10  completed   6  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1288538 Stone Breaker                      begun   6  completed   6  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1289192 Caustic Deluge                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1290516 Ravenous Feast                     begun   2  completed   2  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1290809 Coiling Ichor                      begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1291404 Venomous Emergence                 begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1294293 Vile Flood                         begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: none
+  kick casts 19, landed 0, not landed fraction 1.00
+
+  damage done by target per phase (M)
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      264023 Spawn of Vexhul              units   6, alive at the kill 0, median lifetime 9.1 s
+             unit 1: first event 44.5 s, death 52.8 s, lifetime 8.3 s
+             unit 2: first event 44.7 s, death 53.6 s, lifetime 8.9 s
+             unit 3: first event 45.2 s, death 54.3 s, lifetime 9.1 s
+             unit 4: first event 118.9 s, death 128.1 s, lifetime 9.2 s
+             unit 5: first event 119.9 s, death 130.2 s, lifetime 10.3 s
+             unit 6: first event 121.3 s, death 131.5 s, lifetime 10.2 s
+      257361 Vexhul                       units   1, alive at the kill 0, median lifetime 186.0 s
+             unit 0: first event 0.0 s, death 186.0 s, lifetime 186.0 s
+      257368 Ithraz                       units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 0.3 s, alive at the kill
+
+enemy NPCs spawned (instances, groups)
+    264023 Spawn of Vexhul                     6    2
+    257361 Vexhul                              1    1
+    257368 Ithraz                              1    1
