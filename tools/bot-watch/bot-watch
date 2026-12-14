@@ -10,8 +10,10 @@ a context packet and handles the stall in three stages: a triage without a model
 restage-only rule, a roadmap item a session or the merge queue holds that names the stall's quest; an open item nobody
 holds goes to the diagnosis, which claims it for the fix); a read-only diagnosis session (Sonnet by default,
 on the API key through `claude-api` or on the plan as `usage pace` chooses); and, only for a code fix, one plan-billed `claude -p` session that carries the diagnosis to a
-queued fix. It then waits for the landing, replays the restage steps, resumes the bot and polls again. The poll,
-the detector, the triage, the landing wait and the restage are fixed code.
+queued fix. A stall the bot cannot pass now is forwarded: GM commands move the bot past the quest and it keeps
+questing. A code fix forwards first and runs its session in the background while the polls go on; after its
+landing the bot is rewound to the quest only when the diagnosis said it needs it, and resumed in any case. The
+poll, the detector, the triage, the forward, the landing wait and the restage are fixed code.
 """
 
 import datetime
@@ -201,7 +203,7 @@ class Detector:
 
 # ---- the result line and restage steps ------------------------------------------------------
 
-STATUSES = ("queued", "restage_only", "give_up")
+STATUSES = ("queued", "restage_only", "forward", "give_up")
 
 
 def validate_step(step):
@@ -232,8 +234,20 @@ def validate_step(step):
     return step
 
 
+def _steps(obj, key):
+    """The validated step list under `key`; absent or null -> []."""
+    if obj.get(key) is None:
+        return []
+    steps = obj[key]
+    if not isinstance(steps, list):
+        raise ValueError(f"{key} is not a list")
+    return [validate_step(s) for s in steps]
+
+
 def parse_result(text):
-    """The last BOT_WATCH_RESULT line -> a validated dict; anything else -> give_up with the reason."""
+    """The last BOT_WATCH_RESULT line -> a validated dict; anything else -> give_up with the reason.
+
+    `after_landing` is present only when the line carries one (without it the diagnosis's list applies)."""
     last = None
     for ln in (text or "").splitlines():
         if ln.startswith(RESULT_PREFIX):
@@ -251,12 +265,14 @@ def parse_result(text):
         if not isinstance(note, str):
             raise ValueError("note is not a string")
         out = {"status": status, "note": note}
-        if status == "give_up":
+        if status in ("give_up", "forward"):
+            fwd = _steps(obj, "forward")
+            if fwd or status == "forward":
+                out["forward"] = fwd
             return out
-        steps = obj.get("restage", [])
-        if not isinstance(steps, list):
-            raise ValueError("restage is not a list")
-        out["restage"] = [validate_step(s) for s in steps]
+        out["restage"] = _steps(obj, "restage")
+        if obj.get("after_landing") is not None:
+            out["after_landing"] = _steps(obj, "after_landing")
         if status == "queued":
             item = obj.get("item")
             if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
@@ -267,7 +283,7 @@ def parse_result(text):
         return {"status": "give_up", "note": f"unparseable result line: {e}"}
 
 
-VERDICTS = ("restage_only", "code_fix", "give_up")
+VERDICTS = ("restage_only", "forward", "code_fix", "give_up")
 
 
 def _str_list(obj, key):
@@ -299,13 +315,14 @@ def parse_diagnosis(text):
             raise ValueError("note is not a string")
         out = {"verdict": verdict, "note": note}
         if verdict == "give_up":
+            fwd = _steps(obj, "forward")
+            if fwd:
+                out["forward"] = fwd
             return out
-        steps = obj.get("restage", [])
-        if not isinstance(steps, list):
-            raise ValueError("restage is not a list")
-        out["restage"] = [validate_step(st) for st in steps]
+        out["restage"] = _steps(obj, "restage")
         if verdict == "restage_only":
             return out
+        out["forward"] = _steps(obj, "forward")
         item = obj.get("item")
         if item is not None and (isinstance(item, bool) or not isinstance(item, int) or item <= 0):
             raise ValueError(f"item must be a positive integer or null: {item!r}")
@@ -313,7 +330,11 @@ def parse_diagnosis(text):
         if not isinstance(what, str):
             raise ValueError("what is not a string")
         if item is None and not what.strip():
-            raise ValueError("code_fix needs an item or a `what` for a new one")
+            raise ValueError(f"{verdict} needs an item or a `what` for a new one")
+        out.update(item=item, what=what)
+        if verdict == "forward":
+            return out
+        out["after_landing"] = _steps(obj, "after_landing")
         cause = obj.get("cause", "")
         if not isinstance(cause, str) or not cause.strip():
             raise ValueError("code_fix needs a cause")
@@ -323,7 +344,7 @@ def parse_diagnosis(text):
         trace = obj.get("trace", False)
         if not isinstance(trace, bool):
             raise ValueError("trace is not a boolean")
-        out.update(item=item, what=what, cause=cause, code_paths=_str_list(obj, "code_paths"),
+        out.update(cause=cause, code_paths=_str_list(obj, "code_paths"),
                    staging=_str_list(obj, "staging"), time_budget_min=budget, trace=trace)
         return out
     except ValueError as e:     # json.JSONDecodeError is a ValueError
@@ -406,7 +427,22 @@ class Live:
 
     def __init__(self, billing="plan"):
         self.billing = billing
-        self.last_cost = 0.0     # total_cost_usd of the last claude session's result event
+        self._local = threading.local()   # a fix session runs in its own thread beside a diagnosis
+        self.procs = set()                # running claude pids, killed on Ctrl-C
+        self.last_cost = 0.0
+
+    @property
+    def last_cost(self):
+        """total_cost_usd of this thread's last claude session's result event."""
+        return getattr(self._local, "cost", 0.0)
+
+    @last_cost.setter
+    def last_cost(self, usd):
+        self._local.cost = usd
+
+    def kill_sessions(self):
+        for pid in list(self.procs):
+            kill_tree(pid)
 
     def db(self, sql, database="characters"):
         rc, out, err = local[str(OBSERVE)]["live", "db", "--database", database, sql].run(retcode=None)
@@ -436,6 +472,17 @@ class Live:
             raise WatchError(f"roadmap search failed (rc {rc}): {(err or out).strip()[:300]}")
         return out
 
+    def roadmap_add(self, what, note):
+        """Mint an open P3 item; returns its number."""
+        rc, out, err = local[str(ROADMAP)]["--json", "add", "--what", what, "--priority", "3",
+                                           "--note", note].run(retcode=None)
+        if rc != 0:
+            raise WatchError(f"roadmap add failed (rc {rc}): {(err or out).strip()[:300]}")
+        try:
+            return int(json.loads(out)["num"])
+        except (ValueError, KeyError, TypeError) as e:
+            raise WatchError(f"roadmap add: no item number in the output ({e})")
+
     def item_lifecycle(self, item):
         """The roadmap item's lifecycle (read-only)."""
         rc, out, err = local[str(ROADMAP)]["--json", "show", str(item)].run(retcode=None)
@@ -460,6 +507,7 @@ class Live:
             if billing == "plan":
                 cmd = cmd.with_env(CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR))
             proc = cmd.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe)
+            self.procs.add(proc.pid)
             proc.stdin.write(prompt.encode())
             proc.stdin.close()
             timer = threading.Timer(CLAUDE_TIMEOUT_S, kill_tree, [proc.pid])
@@ -474,6 +522,7 @@ class Live:
                 timer.cancel()
                 if proc.poll() is None:   # an error or Ctrl-C here must not leave a billed session running
                     kill_tree(proc.pid)
+                self.procs.discard(proc.pid)
             if proc.returncode in (-9, -15) and renderer.result is None:
                 raise Stop(f"claude timed out after {CLAUDE_TIMEOUT_S // 3600} h (logs in {logdir})")
         self.last_cost = renderer.cost
@@ -564,6 +613,9 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
 ## Diagnosis (a read-only session wrote it; re-check a claim against the code before the slice relies on it)
 {diagnosis}
 
+## The bot
+{mode}
+
 ## Steps, in order
 1. Check the diagnosis against the code it names (`code_paths`), `bot_guide_step` in the characters DB (guide,
    step_order = the Zygor step number, action, quest_id, objective_index, npc_id, gameobject_id, spell_id,
@@ -587,14 +639,17 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
    a review that found no defect is the approval in this headless session. Do not wait for the landing; the
    calling script does.
 7. End with exactly one final line, `BOT_WATCH_RESULT ` followed by a JSON object:
-   {{"status": "queued", "item": N, "restage": [STEP...], "note": "..."}}
+   {{"status": "queued", "item": N, "restage": [STEP...], "after_landing": [STEP...], "note": "..."}}
    {{"status": "restage_only", "restage": [STEP...], "note": "..."}}   (no code change needed: a state/data fix on
    live, or a fix that already landed)
+   {{"status": "forward", "forward": [STEP...], "note": "..."}}   (no fix can be made now: the steps move the bot
+   past the quest and the item stays open; an empty list when the bot was already moved)
    {{"status": "give_up", "note": "..."}}
    Each STEP is one of {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
    {{"wait_online": true}} (polls characters.online=1 for up to 3 min), {{"sleep": seconds}}.
-   The script runs the steps in order after the landing and the live restart, then sends `.bots resume {bot}`
-   unless a step already did. An empty restage list means a plain resume. Start from the diagnosis's `restage`.
+   The script runs the steps in order, then sends `.bots resume {bot}` unless a step already did. An empty list
+   means a plain resume. Start from the diagnosis's `restage`, `forward` and `after_landing`; leave out
+   `after_landing` to keep the diagnosis's.
 
 ## Restage knowledge
 - `guide stage` needs the bot online with goal questing.
@@ -604,6 +659,16 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
 - A self-credited objective is undone by deleting its `character_queststatus_objectives` row.
 - A missing item is given by `.bots goal {bot} none`, `.bots resume {bot}`, wait_online,
   `.bots give {bot} <item> 1`, then `.bots goal {bot} questing`.
+
+## Forward knowledge (moving the bot past a stalled quest or guide step)
+- `.bots quest {bot} remove|complete|add|reward <questId>` needs the bot online. `remove` drops the quest (the
+  rewarded flag too); `complete` fills its objectives so the bot turns it in; `reward` also turns it in, adding
+  the quest first when the bot lacks it; `add` gives it back for a rewind.
+- `.bots guide stage {bot} <step_order> [guide key]` puts the bot on a Zygor step (the key defaults to its
+  current guide); it needs the bot online with goal questing and clears a stop itself.
+- For a stopped (offline) bot the order is `.bots goal {bot} none`, `.bots resume {bot}`, wait_online, the
+  `.bots quest` line, `.bots goal {bot} questing`, then `.bots guide stage {bot} <step_order>` on the first step
+  past the stalled quest.
 
 ## Constraints
 - Never create memory files.
@@ -625,7 +690,8 @@ The fix you queued for item {item} (bot {bot}, guid {guid}) failed to land. The 
 
 Diagnose the failure and correct the head (same constraints and steps 3-6 as before: slice review, rebase,
 migration check, acceptance, then `roadmap queue add {item} ...`); do not wait for the landing. End with exactly
-one final `BOT_WATCH_RESULT ` line (queued with item {item}, restage_only, or give_up), same JSON format as before.
+one final `BOT_WATCH_RESULT ` line (queued with item {item}, restage_only, forward or give_up), same JSON format as
+before.
 Constraints: never create memory files; no edits to CLAUDE.md, AGENTS.md, skills, docs/*.md, configs/*.conf,
 docker-compose.yml or local_sql_fixes/; roadmap records use neutral words; do not `git fetch` in trinitycore/.
 """
@@ -645,8 +711,19 @@ stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
    `tools/telemetry/telemetry live`; anything else is denied.
 2. Run `tools/roadmap/roadmap search` for the quest ids and the cause: an open or in-progress item that covers the
    stall is `item`; a delivered one is a regression and goes in `what`.
-3. Decide the verdict: `restage_only` (a state or data fix on live is enough, or the fix already landed),
-   `code_fix` (the bots branch or its SQL must change), `give_up` (no cause found, or it needs the user).
+3. Decide the verdict. The bot keeps leveling while a quest waits for its fix: move it past the quest rather
+   than leave it at the stall.
+   - `restage_only`: a state or data fix on live is enough, or the fix already landed.
+   - `forward`: the quest kills the bot (elites or a boss it cannot beat at its level), or no fix is known or
+     worth a fix session now. `forward` steps move the bot past the quest; the item covering the stall (`item`,
+     or a new one from `what`) stays open.
+   - `code_fix`: the bots branch or its SQL must change. Give `forward` steps too: the script runs them at once
+     and resumes the bot, and the fix session works in the background. `after_landing` steps rewind the bot to
+     the quest once the fix lands; give them only when the bot needs that quest (a prerequisite of a later
+     quest in its chain), else an empty list. With no `forward` steps the bot waits at the stall for the landing
+     and `restage` runs after it.
+   - `give_up`: no cause found, or it needs the user. Give `forward` steps when you can: the script moves the
+     bot on and keeps watching.
 
 ## Restage knowledge
 - `guide stage` needs the bot online with goal questing.
@@ -657,14 +734,28 @@ stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
 - A missing item is given by `.bots goal {bot} none`, `.bots resume {bot}`, wait_online,
   `.bots give {bot} <item> 1`, then `.bots goal {bot} questing`.
 
+## Forward knowledge (moving the bot past a stalled quest or guide step)
+- `.bots quest {bot} remove|complete|add|reward <questId>` needs the bot online. `remove` drops the quest (the
+  rewarded flag too); `complete` fills its objectives so the bot turns it in; `reward` also turns it in, adding
+  the quest first when the bot lacks it; `add` gives it back for a rewind.
+- `.bots guide stage {bot} <step_order> [guide key]` puts the bot on a Zygor step (the key defaults to its
+  current guide); it needs the bot online with goal questing and clears a stop itself.
+- For a stopped (offline) bot the order is `.bots goal {bot} none`, `.bots resume {bot}`, wait_online, the
+  `.bots quest` line, `.bots goal {bot} questing`, then `.bots guide stage {bot} <step_order>` on the first step
+  past the stalled quest.
+
 ## Output
 End with exactly one final line, `BOT_WATCH_DIAGNOSIS ` followed by a JSON object:
-{{"verdict": "restage_only"|"code_fix"|"give_up", "restage": [STEP...], "item": N or null, "what": "...",
-  "cause": "...", "code_paths": ["file:line", ...], "staging": ["stage-file or GM line", ...],
-  "time_budget_min": N, "trace": true|false, "note": "..."}}
-- `restage`: each STEP is {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
-  {{"wait_online": true}} or {{"sleep": seconds}}; the script runs them after any landing, then resumes the bot.
-- `item`: the existing open item that covers the stall, else null with `what` (one neutral sentence for a new item).
+{{"verdict": "restage_only"|"forward"|"code_fix"|"give_up", "restage": [STEP...], "forward": [STEP...],
+  "after_landing": [STEP...], "item": N or null, "what": "...", "cause": "...", "code_paths": ["file:line", ...],
+  "staging": ["stage-file or GM line", ...], "time_budget_min": N, "trace": true|false, "note": "..."}}
+- Each STEP is {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
+  {{"wait_online": true}} or {{"sleep": seconds}}; the script runs a list in order, then resumes the bot.
+- `restage`: the state fix (restage_only), or the steps after the landing when there are no `forward` steps.
+- `forward`: the steps that move the bot past the stalled quest now (forward, code_fix, give_up).
+- `after_landing`: the rewind after the fix lands (code_fix); empty when the bot does not need the quest.
+- `item`: the existing open item that covers the stall, else null with `what` (one neutral sentence for a new
+  item, naming the quest id); forward and code_fix need one of them.
 - `staging`: the lines the slice needs to reproduce the stall (stage-file lines or `.bots` GM lines).
 - `trace`: true only when the cause is not yet traced to code and the slice itself must trace it.
 - `note`: for give_up, why.
@@ -678,8 +769,18 @@ def build_diagnosis_prompt(bot, guid, packet):
     return DIAGNOSIS_PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR)
 
 
-def build_prompt(bot, guid, packet, diagnosis=None):
-    """The fix session's prompt (stage 3); `diagnosis` is a parse_diagnosis dict (None: a placeholder, for --dry-run)."""
+FIX_MODE_FORWARDED = (
+    "The script moved the bot past the stall with the diagnosis's `forward` steps; it keeps questing while you work. "
+    "After the landing and the live restart the script runs `after_landing` (the result line's when it carries one, "
+    "else the diagnosis's) and resumes the bot; `restage` is not run. A `forward` result needs no steps.")
+FIX_MODE_WAITING = (
+    "The bot waits at the stall. After the landing and the live restart the script runs the result's `restage` "
+    "steps and resumes the bot; a `forward` result's steps move it past the quest instead.")
+
+
+def build_prompt(bot, guid, packet, diagnosis=None, forwarded=False):
+    """The fix session's prompt (stage 3); `diagnosis` is a parse_diagnosis dict (None: a placeholder, for --dry-run);
+    `forwarded`: the bot was already moved past the stall."""
     d = diagnosis or {"verdict": "code_fix", "restage": [], "item": None, "what": "(from the diagnosis)",
                       "cause": "(from the diagnosis)", "code_paths": [], "staging": [], "time_budget_min": 60,
                       "trace": False}
@@ -692,7 +793,8 @@ def build_prompt(bot, guid, packet, diagnosis=None):
                  f"{d.get('what') or d['cause']}")
     slice_model = FIX_SLICE_OPUS.format(cause=d["cause"]) if d.get("trace") else FIX_SLICE_SONNET
     return PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR, claim=claim, slice_model=slice_model,
-                         diagnosis=json.dumps(d, indent=1), budget=d.get("time_budget_min") or 60)
+                         diagnosis=json.dumps(d, indent=1), budget=d.get("time_budget_min") or 60,
+                         mode=FIX_MODE_FORWARDED if forwarded else FIX_MODE_WAITING)
 
 
 # ---- the daily API spend ---------------------------------------------------------------------
@@ -952,11 +1054,253 @@ def run_diagnosis(live, args, bot, guid, packet, logdir, log=say):
     return parse_diagnosis(text)
 
 
-def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=time.sleep, state=None, rules=None):
-    """One stall: packet, triage, diagnosis, then restage or a plan-billed fix session, landing, restage.
+# ---- forward: move the bot past a stall --------------------------------------------------------
+
+def packet_cursor(packet):
+    """(quest id or None, Zygor step_order or None) of the bot's current step, from the packet's rows."""
+    quest = None
+    for r in parse_tsv(_section(packet, "bot_stopped:")):
+        v = r.get("quest_id", "")
+        if v.isdigit() and int(v) > 0:
+            quest = int(v)
+    if quest is None:
+        ids = packet_quest_ids(packet)
+        quest = int(ids[0]) if ids else None
+    order = None
+    for r in parse_tsv(_section(packet, "character_bot_route:")):
+        v = r.get("step_order", "")
+        if v.isdigit():
+            order = int(v)
+    return quest, order
+
+
+def default_forward(bot, packet):
+    """Remove the current quest and stage the next Zygor step; [] when the packet has no step_order."""
+    quest, order = packet_cursor(packet)
+    if order is None:
+        return []
+    steps = [{"console": f".bots goal {bot} none"}, {"console": f".bots resume {bot}"}, {"wait_online": True}]
+    if quest:
+        steps.append({"console": f".bots quest {bot} remove {quest}"})
+    return steps + [{"console": f".bots goal {bot} questing"}, {"console": f".bots guide stage {bot} {order + 1}"}]
+
+
+def run_forward(live, bot, guid, steps, step, state, sleep=time.sleep, log=say):
+    """Run forward steps; a failure is logged and counted per guide step, and the second one on a step stops the
+    run. Returns True when the steps ran."""
+    log(f"forward: {len(steps)} step(s) move {bot} past the stall at step {step if step is not None else '-'}")
+    try:
+        run_restage(live, bot, guid, steps, sleep, log)
+        return True
+    except (Stop, WatchError) as e:
+        fails = state.setdefault("forward_failures", {})
+        fails[step] = fails.get(step, 0) + 1
+        if fails[step] >= 2:
+            raise Stop(f"forwarding failed twice on step {step}: {e}")
+        log(f"forward failed on step {step} ({e}); polling again", fg=RED)
+        return False
+
+
+def mint_item(live, diag, bot, log=say):
+    """A forward verdict with no covering item: mint one from `what`, so the stall stays tracked."""
+    try:
+        num = live.roadmap_add(diag["what"], f"proposed: bot-watch moved {bot} past this stall; the quest waits for "
+                                             f"a fix. {diag.get('note') or ''}".strip())
+        diag["item"] = num
+        log(f"minted item {num}: {diag['what'][:160]}")
+    except WatchError as e:
+        log(f"could not mint an item for the stall ({e})", fg=RED)
+
+
+# ---- fix sessions: in the background while the bot keeps questing ------------------------------
+
+@dataclass
+class FixRequest:
+    diag: dict
+    packet: str
+    logdir: Path
+    step: int | None
+    forwarded: bool      # the bot was moved past the stall; False: it waits for the landing
+
+
+def fix_argv(args):
+    argv = ["-p", "--model", args["model"], "--permission-mode", args["permission_mode"], "--output-format",
+            "stream-json", "--verbose"]
+    if args.get("fix_billing", "plan") == "api":   # before --add-dir, which takes every argument after it
+        argv += ["--max-budget-usd", str(args.get("max_budget_usd") or DEFAULT_MAX_BUDGET_USD)]
+    for d in (STACKS_ACTIVE, ZYGOR_DIR):
+        if d.is_dir():
+            argv += ["--add-dir", str(d)]
+    return argv
+
+
+def fix_session(live, args, bot, guid, req, log=say):
+    """The plan-billed fix session, its landing wait and one follow-up after a failed landing. Touches no bot.
+    -> {"kind": "landed"|"result"|"failed", "res": parse_result dict, "note": ...}."""
+    billing = args.get("fix_billing", "plan")
+    argv = fix_argv(args)
+    log(f"asking claude to fix ({args['model']}, {billing}); slice model "
+        f"{'opus' if req.diag['trace'] else 'sonnet'}", fg=GREY)
+    res = claude_step(live, argv, build_prompt(bot, guid, req.packet, req.diag, req.forwarded), req.logdir,
+                      "claude-1", billing, log)
+    log(f"claude: {res['status']} - {res['note'][:200]}", fg=GREY)
+    if res["status"] != "queued":
+        return {"kind": "result", "res": res}
+    log(f"item {res['item']} queued; waiting for the landing")
+    landed, text = wait_landing(live, res["item"], log)
+    if not landed:
+        item = res["item"]
+        log(f"item {item} landing failed")
+        res = claude_step(live, argv, FOLLOWUP_PROMPT.format(item=item, bot=bot, guid=guid, failure=text),
+                          req.logdir, "claude-2", billing, log)
+        log(f"claude follow-up: {res['status']} - {res['note'][:200]}", fg=GREY)
+        if res["status"] != "queued":
+            return {"kind": "result", "res": res}
+        landed, text = wait_landing(live, res["item"], log)
+        if not landed:
+            return {"kind": "failed", "res": res,
+                    "note": f"item {res['item']} failed to land twice: {text.strip()[-300:]}"}
+    return {"kind": "landed", "res": res}
+
+
+def finish_fix(live, bot, guid, req, outcome, state, sleep=time.sleep, log=say):
+    """Act on an ended fix session in the main thread. Returns True when live restarted or the bot was moved.
+
+    A forwarded bot: a landing sleeps out the restart, runs `after_landing` (none: no rewind) and always resumes;
+    anything else leaves the bot where it is. A waiting bot: the old order (restage after the landing), and a
+    give_up or forward result moves it past the stall; with no forward step known the run stops."""
+    kind, res = outcome["kind"], outcome.get("res") or {}
+    if kind in ("error", "failed"):
+        if req.forwarded:
+            log(f"the fix session for the stall at step {req.step} ended without a landing: {outcome['note']}; "
+                "the item stays open", fg=RED)
+            return False
+        raise Stop(outcome["note"])
+    if kind == "landed":
+        log(f"item {res['item']} landed; sleeping {RESTART_SLEEP_S}s for the live restart")
+        sleep(RESTART_SLEEP_S)
+        if not req.forwarded:
+            run_restage(live, bot, guid, res["restage"], sleep, log)
+            return True
+        steps = res["after_landing"] if "after_landing" in res else req.diag.get("after_landing") or []
+        log(f"after the landing of item {res['item']}: " + (f"rewind with {len(steps)} step(s)" if steps else
+                                                             "no rewind") + f"; resuming {bot}")
+        try:
+            run_restage(live, bot, guid, steps, sleep, log)
+        except (Stop, WatchError) as e:
+            log(f"the steps after the landing failed ({e}); polling again", fg=RED)
+        return True
+    status = res["status"]
+    if req.forwarded:
+        if status == "restage_only" and res.get("after_landing"):
+            try:
+                run_restage(live, bot, guid, res["after_landing"], sleep, log)
+            except (Stop, WatchError) as e:
+                log(f"the fix session's after_landing steps failed ({e}); polling again", fg=RED)
+            return True
+        log(f"fix session: {status} - {res['note'][:200]}; {bot} is already past the stall", fg=GREY)
+        return False
+    if status == "restage_only":
+        run_restage(live, bot, guid, res["restage"], sleep, log)
+        return True
+    steps = res.get("forward") or default_forward(bot, req.packet)
+    if not steps:
+        raise Stop(f"claude {'gave up' if status == 'give_up' else 'said forward'}: {res['note']}; "
+                   "no forward step is known")
+    log(f"claude {status}: moving {bot} past the stall and watching on")
+    run_forward(live, bot, guid, steps, req.step, state, sleep, log)
+    return True
+
+
+class FixJob:
+    """One fix session in a daemon thread; `outcome` is set when it ends (an exception becomes kind error)."""
+
+    def __init__(self, req, fn):
+        self.req, self.outcome = req, None
+        self.thread = threading.Thread(target=self._run, args=(fn,), daemon=True, name="bot-watch-fix")
+        self.thread.start()
+
+    def _run(self, fn):
+        try:
+            self.outcome = fn(self.req)
+        except Exception as e:     # a session error must reach the main thread, not end the thread silently
+            self.outcome = {"kind": "error", "note": f"{type(e).__name__}: {e}"}
+
+    def done(self):
+        return not self.thread.is_alive()
+
+    def join(self):
+        self.thread.join()
+        return self.outcome
+
+
+class FixPipeline:
+    """At most `--max-parallel-fixes` fix sessions run at once; a fix asked for while they are all busy waits in
+    `pending` and starts when one ends. Outcomes are acted on in the main thread by `collect`."""
+
+    def __init__(self, live, args, bot, guid, state, sleep=time.sleep, log=say):
+        self.live, self.args, self.bot, self.guid, self.state = live, args, bot, guid, state
+        self.sleep, self.log = sleep, log
+        self.limit = args.get("max_parallel_fixes") or 1
+        self.running, self.pending = [], []
+
+    def _session(self, req):
+        return fix_session(self.live, self.args, self.bot, self.guid, req, self.log)
+
+    def _finish(self, req, outcome):
+        return finish_fix(self.live, self.bot, self.guid, req, outcome, self.state, self.sleep, self.log)
+
+    def _start(self):
+        while self.pending and len(self.running) < self.limit:
+            req = self.pending.pop(0)
+            self.log(f"fix session starts in the background (logs {req.logdir})", fg=GREY)
+            self.running.append(FixJob(req, self._session))
+
+    def submit(self, req):
+        self.pending.append(req)
+        if len(self.running) >= self.limit:
+            self.log(f"{len(self.running)} fix session(s) in flight (--max-parallel-fixes {self.limit}); this fix "
+                     "starts when one ends")
+        self._start()
+
+    def collect(self):
+        """Act on each ended session; True when one restarted live or moved the bot."""
+        moved = False
+        for job in [j for j in self.running if j.done()]:
+            self.running.remove(job)
+            moved = self._finish(job.req, job.join()) or moved
+        self._start()
+        return moved
+
+    def run_blocking(self, req):
+        """The bot waits at the stall: wait for a free slot, then run the session in the foreground."""
+        while len(self.running) >= self.limit:
+            job = self.running.pop(0)
+            self.log("waiting for the fix session in flight to end first")
+            self._finish(job.req, job.join())
+        return self._finish(req, self._session(req))
+
+    def drain(self, reason):
+        """At the end of the run: drop the fixes not started and wait for the running sessions to end."""
+        if self.pending:
+            self.log(f"{reason}: {len(self.pending)} queued fix(es) not started; their items stay open")
+            self.pending.clear()
+        for job in self.running:
+            if not job.done():
+                self.log(f"{reason}: waiting for the fix session in flight to end (Ctrl-C kills it)")
+            out = job.join()
+            self.log(f"fix session ended: {out['kind']} - {(out.get('note') or out.get('res', {}).get('note', ''))[:200]}",
+                     fg=GREY)
+        self.running.clear()
+
+
+def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=time.sleep, state=None, rules=None,
+                 pipeline=None):
+    """One stall: packet, triage, diagnosis, then a restage, a forward, or a forward plus a fix in the background.
 
     `state["covered"]` maps a signature to the owned item a triage found for it. Raises Stop to end the run."""
     state = state if state is not None else {}
+    pipeline = pipeline or FixPipeline(live, args, bot, guid, state, sleep, log)
     packet = build_packet(live, bot, guid, verdict, row)
     (logdir / "packet.txt").write_text(packet)
     t = triage(live, verdict, packet, load_rules() if rules is None else rules)
@@ -968,55 +1312,60 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
         run_restage(live, bot, guid, steps, sleep, log)
         return
     if t["kind"] == "item":
+        fwd = default_forward(bot, packet)
+        if fwd:
+            log(f"item {t['item']} is held by a session or the queue; moving {bot} past the stall")
+            run_forward(live, bot, guid, fwd, verdict.step, state, sleep, log)
+            return
         state.setdefault("covered", {})[verdict.signature] = t["item"]
         run_restage(live, bot, guid, [], sleep, log)
         return
     diag = run_diagnosis(live, args, bot, guid, packet, logdir, log)
     log(f"diagnosis: {diag['verdict']} - {(diag.get('cause') or diag.get('note') or '')[:200]}", fg=GREY)
-    if diag["verdict"] == "give_up":
-        raise Stop(f"diagnosis gave up: {diag['note']}")
     if diag["verdict"] == "restage_only":
         run_restage(live, bot, guid, diag["restage"], sleep, log)
         return
     if t.get("open_item") and not diag.get("item"):
         diag["item"] = t["open_item"]
-    billing = args.get("fix_billing", "plan")
-    argv = ["-p", "--model", args["model"], "--permission-mode", args["permission_mode"], "--output-format", "stream-json", "--verbose"]
-    if billing == "api":   # before --add-dir, which takes every argument after it
-        argv += ["--max-budget-usd", str(args.get("max_budget_usd") or DEFAULT_MAX_BUDGET_USD)]
-    for d in (STACKS_ACTIVE, ZYGOR_DIR):
-        if d.is_dir():
-            argv += ["--add-dir", str(d)]
-    log(f"asking claude to fix ({args['model']}, {billing}); slice model {'opus' if diag['trace'] else 'sonnet'}", fg=GREY)
-    res = claude_step(live, argv, build_prompt(bot, guid, packet, diag), logdir, "claude-1", billing, log)
-    log(f"claude: {res['status']} - {res['note'][:200]}", fg=GREY)
-    if res["status"] == "give_up":
-        raise Stop(f"claude gave up: {res['note']}")
-    if res["status"] == "queued":
-        log(f"item {res['item']} queued; waiting for the landing")
-        landed, text = wait_landing(live, res["item"], log)
-        if not landed:
-            item = res["item"]
-            log(f"item {item} landing failed")
-            res = claude_step(live, argv, FOLLOWUP_PROMPT.format(item=item, bot=bot, guid=guid, failure=text),
-                              logdir, "claude-2", billing, log)
-            log(f"claude follow-up: {res['status']} - {res['note'][:200]}", fg=GREY)
-            if res["status"] == "give_up":
-                raise Stop(f"claude gave up after a landing failure: {res['note']}")
-            if res["status"] == "queued":
-                landed, text = wait_landing(live, res["item"], log)
-                if not landed:
-                    raise Stop(f"item {res['item']} failed to land twice: {text.strip()[-300:]}")
-        if res["status"] == "queued":
-            log(f"item {res['item']} landed; sleeping {RESTART_SLEEP_S}s for the live restart")
-            sleep(RESTART_SLEEP_S)
-    run_restage(live, bot, guid, res["restage"], sleep, log)
+    fwd = diag.get("forward") or default_forward(bot, packet)
+    if diag["verdict"] in ("give_up", "forward"):
+        if not fwd:
+            what = "gave up" if diag["verdict"] == "give_up" else "said forward"
+            raise Stop(f"diagnosis {what}: {diag['note']}; no forward step is known")
+        if diag["verdict"] == "forward" and not diag.get("item"):
+            mint_item(live, diag, bot, log)
+        log(f"diagnosis {diag['verdict']}: moving {bot} past the stall and watching on")
+        run_forward(live, bot, guid, fwd, verdict.step, state, sleep, log)
+        return
+    req = FixRequest(diag, packet, logdir, verdict.step, forwarded=bool(fwd))
+    if fwd:
+        run_forward(live, bot, guid, fwd, verdict.step, state, sleep, log)
+        pipeline.submit(req)
+        return
+    log(f"no forward step is known: {bot} waits at the stall for the fix")
+    pipeline.run_blocking(req)
 
 
 def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=None):
-    fixes, strikes, last_fixed, state = 0, 0, None, {}
+    state = {}
+    pipeline = FixPipeline(live, args, bot, guid, state, sleep, say)
+    try:
+        code = _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline)
+    except Stop:
+        pipeline.drain("the run stops")
+        raise
+    pipeline.drain(f"{bot} is done")
+    return code
+
+
+def _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline):
+    fixes, strikes, last_fixed = 0, 0, None
     det = Detector(args["to_level"], args["dwell_min"] * 60)
     while True:
+        if pipeline.collect():     # a fix landed: live restarted and the bot was resumed
+            det = Detector(args["to_level"], args["dwell_min"] * 60)
+            strikes, last_fixed = 0, None
+            say("polling again")
         row = with_retries(lambda: poll_once(live, bot, guid), sleep, say, "poll")
         verdict = det.poll(row, clock())
         say(state_line(bot, row), RED if row.reason or (verdict is not None and verdict.kind != "done") else GREEN)
@@ -1054,7 +1403,7 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
         logdir = (logroot or RUNTIME_ROOT / "bot-watch") / bot / stamp
         logdir.mkdir(parents=True, exist_ok=True)
         say(f"{verdict.line()}; logs {logdir}", RED)
-        handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep, state)
+        handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep, state, pipeline=pipeline)
         det = Detector(args["to_level"], args["dwell_min"] * 60)
         if verdict.signature in state.get("covered", {}):   # a resume while a session holds the item is not a fix
             say("resumed once; polling again")
@@ -1121,16 +1470,21 @@ def check(bot, to_level, dwell_min):
               help="billing of the fix session (stage 3); the plan quota pays for the code fix")
 @click.option("--max-budget-usd", type=click.FloatRange(min=0.01), default=DEFAULT_MAX_BUDGET_USD, show_default=True,
               help="with --fix-billing api: the dollar cap of each fix session (one, or two after a failed landing)")
+@click.option("--max-parallel-fixes", type=click.IntRange(1), default=1, show_default=True,
+              help="fix sessions in flight at once; a fix asked for while they are busy starts when one ends")
 @click.option("--dry-run", is_flag=True, help="print the packet, the triage outcome and both prompts for the "
                                               "current state and run nothing")
 def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, diagnosis_model, diagnosis_billing,
-        diagnosis_budget_usd, daily_api_usd, fix_billing, max_budget_usd, dry_run):
+        diagnosis_budget_usd, daily_api_usd, fix_billing, max_budget_usd, max_parallel_fixes, dry_run):
     """Poll BOT until DONE, handling each stuck verdict in three stages: triage, diagnosis, fix.
 
-    Stops with exit 1 when the same stuck signature (kind, step, stop reason) returns right after a fix twice,
-    --max-fixes is reached, or a session gives up. A roadmap item that a session or the merge queue holds and that
-    names the stall's quest resumes the bot once; when the stall returns, the run waits (no cap) for the item to
-    leave its lifecycle. An open item nobody holds goes to the diagnosis, and the fix session claims it.
+    A forward verdict, a give_up and a code fix move the bot past the stalled quest and keep watching; a code fix
+    runs its session in the background. Stops with exit 1 when the same stuck signature (kind, step, stop reason)
+    returns right after a fix twice, --max-fixes is reached, forwarding fails twice on one step, or a give_up has
+    no forward step. A roadmap item that a session or the merge queue holds and that names the stall's quest
+    forwards the bot when its step is known, else resumes it once; when that stall returns, the run waits (no cap)
+    for the item to leave its lifecycle. An open item nobody holds goes to the diagnosis, and the fix session
+    claims it.
     """
     if not dry_run:
         for b in {diagnosis_billing, fix_billing}:
@@ -1154,7 +1508,8 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
     args = dict(to_level=to_level, interval=interval, dwell_min=dwell_min, model=model,
                 permission_mode=permission_mode, max_fixes=max_fixes, diagnosis_model=diagnosis_model,
                 diagnosis_billing=diagnosis_billing, diagnosis_budget_usd=diagnosis_budget_usd,
-                daily_api_usd=daily_api_usd, fix_billing=fix_billing, max_budget_usd=max_budget_usd)
+                daily_api_usd=daily_api_usd, fix_billing=fix_billing, max_budget_usd=max_budget_usd,
+                max_parallel_fixes=max_parallel_fixes)
     try:
         sys.exit(run_loop(live, args, bot, guid))
     except Stop as e:
@@ -1162,6 +1517,7 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
         click.echo(f"bot-watch: {e}", err=True)
         sys.exit(1)
     except KeyboardInterrupt:
+        live.kill_sessions()      # a fix session in a daemon thread would outlive the script
         sys.exit(130)
 
 
