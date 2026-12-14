@@ -50,6 +50,7 @@ bot Ziavluflou Troll Male Druid Guardian 90
     trinket1=,id=273796,bonus_id=13440/6652/12699/12846
     trinket2=,id=270173,bonus_id=6652/13334/12846
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=7981
+  .bots give Ziavluflou 241327 1
 
 # reference-player: Paladin-Protection 1
 bot Marchelx Tauren Male Paladin Protection 90
@@ -116,6 +117,7 @@ bot Gekrubreix BloodElf Female Paladin Holy 90
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=268210,bonus_id=6652/13335/12854,enchant_id=8689
     off_hand=,id=268196,bonus_id=6652/13335/12856
+  .bots give Gekrubreix 241324 1
 
 # reference-player: Druid-Restoration 1
 bot Hotrochak Tauren Male Druid Restoration 90
@@ -398,6 +400,7 @@ bot Laere BloodElf Male Hunter BeastMastery 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=268207,bonus_id=43/13334/13708/12854,enchant_id=8689
+  .bots give Laere 241322 1
 
 # reference-player: Paladin-Retribution 2
 bot Vidreimaen Tauren Female Paladin Retribution 90
@@ -571,6 +574,7 @@ bot Luglour Tauren Male Shaman Elemental 90
     trinket2=,id=273796,bonus_id=6652/12854
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268196,bonus_id=6652/13335/12854
+  .bots give Luglour 241324 1
 
 raid Ziavluflou,Marchelx,Flivarm,Gekrubreix,Hotrochak,Vlouren,Zothelx,Zelsux,Siselkriax,Giflu,Riacheifloum,Gliakoth,Garvlovlel,Teifei,Miabraetoun,Horvlifous,Laere,Vidreimaen,Feidreim,Glovlon,Lodatrax,Krosell,Mashorchos,Kozorm,Luglour
   finder 3316

@@ -71,6 +71,7 @@ bot Thaedrelx Dwarf Male DeathKnight Blood 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270165,bonus_id=6652/13334/12846
     main_hand=,id=193755,bonus_id=13440/6652/12701/12854,enchant_id=6241
+  .bots give Thaedrelx 241324 1
 
 # reference-player: Priest-Holy 1
 bot Flolarsiar Draenei Male Priest Holy 90
@@ -133,13 +134,14 @@ bot Hahorx Draenei Male Shaman Restoration 90
     hands=,id=271484,bonus_id=12850/6652/13335/13691/13697/1574
     waist=,id=244581,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
     legs=,id=271482,bonus_id=6652/13440/13693/13698/12846,enchant_id=7935
-    feet=,id=271440,bonus_id=6652/13662/13335/10844/12854,enchant_id=7963,crafted_stats=32/36 # crafted-stats-unlogged (residual crit 282 haste 193 mastery -39 versatility -124)
+    feet=,id=271440,bonus_id=6652/13662/13335/10844/12854,enchant_id=7963,crafted_stats=32/36 # crafted-stats-unlogged (residual crit 282 haste 197 mastery -30 versatility -124)
     finger1=,id=158366,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
     finger2=,id=251136,bonus_id=13440/6652/13668/12699/12853,enchant_id=7967,gem_id=240983
     trinket1=,id=273796,bonus_id=13440/6652/12699/12846
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268262,bonus_id=6652/13334/12854
+  .bots give Hahorx 241324 1
 
 # reference-player: Paladin-Holy 1
 # finder_role dps: healer spec past the wing's healer seats: 113 casts, 3.34M healing done
@@ -193,7 +195,7 @@ bot Bezeik NightElf Male Druid Restoration 90
   runes 1279599 1287555 1279609 1279614
   talents CkGAAAAAAAAAAAAAAAAAAAAAAYMmZZmZMzMmthZwsZsNmBAAAAAAAAAAbQzmZMNzgZMLjZmZYYGAAAAAAAAAAAAAmtZWa2mZzGzMzAzAjmBAYmBgB
   gear
-    head=,id=271438,bonus_id=6652/13696/13662/13335/12852/10844,enchant_id=7961,crafted_stats=36/32 # crafted-stats-unlogged (residual crit 59 haste 228 mastery 39 versatility -26)
+    head=,id=271438,bonus_id=6652/13696/13662/13335/12852/10844,enchant_id=7961,crafted_stats=36/32 # crafted-stats-unlogged (residual crit 59 haste 232 mastery 47 versatility -26)
     neck=,id=251142,bonus_id=13440/40/13668/12699/12846,gem_id=240898
     shoulder=,id=251223,bonus_id=13440/6652/13662/12699/12850,enchant_id=8031
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836
@@ -248,7 +250,7 @@ bot Briafaes Dwarf Female Priest Shadow 90
     hands=,id=271556,bonus_id=12846/6652/13440/13691/13697/1574
     waist=,id=272237,bonus_id=6652/13696/13662/12846
     legs=,id=271554,bonus_id=12846/6652/13693/13698/1574,enchant_id=7937
-    feet=,id=271435,bonus_id=6652/13662/13334/10844/12846,enchant_id=7963,crafted_stats=40/49 # crafted-stats-unlogged (residual crit -135 haste -83 mastery 95 versatility 284)
+    feet=,id=271435,bonus_id=6652/13662/13334/10844/12846,enchant_id=7963,crafted_stats=40/49 # crafted-stats-unlogged (residual crit -130 haste -83 mastery 95 versatility 291)
     finger1=,id=158366,bonus_id=13440/6652/13668/12699/12846,enchant_id=8023,gem_id=240914
     finger2=,id=275528,bonus_id=6652/13668/12838,enchant_id=8027,gem_id=240910
     trinket1=,id=251785,bonus_id=6652/12846
@@ -343,6 +345,7 @@ bot Brebroularx Dwarf Male Shaman Enhancement 90
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=251143,bonus_id=13440/6652/12701/12854,enchant_id=8689
     off_hand=,id=237845,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
+  .bots give Brebroularx 241322 1
 
 # reference-player: Druid-Balance 1
 bot Shasuhiath NightElf Male Druid Balance 90
@@ -365,6 +368,8 @@ bot Shasuhiath NightElf Male Druid Balance 90
     trinket2=,id=273796,bonus_id=13440/6652/12699/12852
     main_hand=,id=273778,bonus_id=6652/12854,enchant_id=8037
     off_hand=,id=273779,bonus_id=13440/6652/12699/12846
+  .bots give Shasuhiath 241322 1
+  .bots give Shasuhiath 241311 1
 
 # reference-player: Paladin-Retribution 2
 bot Tharmax Dwarf Female Paladin Retribution 90
@@ -432,6 +437,7 @@ bot Zeflarm Draenei Female Shaman Elemental 90
     trinket2=,id=273796,bonus_id=13440/6652/12699/12846
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=159664,bonus_id=13440/6652/12699/12846
+  .bots give Zeflarm 241327 1
 
 # reference-player: Mage-Arcane 1
 bot Batregler Human Female Mage Arcane 90
@@ -496,6 +502,7 @@ bot Bogil Gnome Female Mage Arcane 90
     trinket1=,id=250215,bonus_id=13440/6652/12699/12854
     trinket2=,id=270164,bonus_id=6652/13334/12851
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/13771/8960/8792/13836,enchant_id=8039
+  .bots give Bogil 241321 1
 
 # reference-player: Mage-Fire 1
 bot Keiheivlorl Draenei Male Mage Fire 90
@@ -518,6 +525,7 @@ bot Keiheivlorl Draenei Male Mage Fire 90
     trinket1=,id=241340,bonus_id=12214/13667/8960/12497/13751/14001
     trinket2=,id=245752,bonus_id=12245/13760/12497/13763/13762
     main_hand=,id=268205,bonus_id=6652/13333/12835
+  .bots give Keiheivlorl 241324 1
 
 # reference-player: Shaman-Elemental 1
 bot Serakrur Draenei Female Shaman Elemental 90

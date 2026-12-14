@@ -634,6 +634,35 @@ class FromReportRunes(unittest.TestCase):
 
 
 @needs_db2
+class FromReportFlasks(unittest.TestCase):
+    BLOOD_KNIGHTS = 1235110
+
+    def render(self, auras_of):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            players = sl.players_of(fx["player_details"])
+            events = [{"type": "combatantinfo", "sourceID": p["id"], "auras": auras_of(i)} for i, p in enumerate(players)]
+            put_cache(d, sl.q_combatant_info(fx["code"], fx["fight"]),
+                      {"reportData": {"report": {"events": {"data": events}}}})
+            return sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"], flasks=sl.Flasks())
+
+    def test_flask_aura_gives_its_item_and_no_aura_gives_none(self):
+        text = self.render(lambda i: [{"ability": 1459, "name": "Arcane Intellect"}] +
+                           ([{"ability": self.BLOOD_KNIGHTS, "name": "Flask of the Blood Knights"}] if i == 0 else []))
+        gives = re.findall(r"(?m)^  \.bots give (\w+) (\d+) 1$", text)
+        self.assertEqual(len(gives), 1)
+        self.assertEqual(gives[0][1], "241324")
+        first = re.findall(r"(?m)^bot (\w+) ", text)[0]
+        self.assertEqual(gives[0][0], first)
+        self.assertLess(text.index("bot %s " % first), text.index("  .bots give"))
+
+    def test_default_has_no_flask_line(self):
+        text, _ = FromReport.render(FromReport())
+        self.assertNotIn(".bots give", text)
+
+
+@needs_db2
 class ReferenceLabels(unittest.TestCase):
     """from-report --reference/--labels: the header names the reference .json, each bot's line has the label of its player."""
 
@@ -726,6 +755,12 @@ class Suffix(unittest.TestCase):
         self.assertIn("party Aaakb,Longnamelokb\n", got)
         self.assertIn("raid Aaakb,Bbbkb,Longnamelokb\n", got)
         self.assertIn("  talents T\n", got)
+
+    def test_bots_escape_line_follows_its_bot(self):
+        got = sl.with_suffix("bot Longnamelong Orc Male Mage Fire 90\n  .bots give Longnamelong 241324 1\n"
+                             "  .bots give Stranger 241324 1\n", "kb")
+        self.assertIn("  .bots give Longnamelokb 241324 1\n", got)
+        self.assertIn("  .bots give Stranger 241324 1\n", got)
 
     def test_errors(self):
         with self.assertRaises(sl.StageError):
