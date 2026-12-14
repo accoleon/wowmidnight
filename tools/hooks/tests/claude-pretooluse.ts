@@ -214,13 +214,12 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   console.log("FAIL render shape");
 }
 
-// model guard: opus wow_slice without a "## Trace" section asks
+// run guard: a wow_slice run on any model passes; an unattributed one is refused
 {
   const ag = (ti: Record<string, unknown>) => decide({ cwd: ROOT, tool_name: "Agent", tool_input: ti }, ROOT);
   const kind = (d: ReturnType<typeof decide>) => (d === undefined ? "none" : "deny" in d ? "deny" : "ask" in d ? "ask" : "context");
   const cases: [string, Record<string, unknown>, string][] = [
-    ["opus, no Trace", { subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" }, "deny"],
-    ["opus, Trace section", { subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "a\n## Trace\ncause" }, "none"],
+    ["opus", { subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" }, "none"],
     ["sonnet", { subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" }, "none"],
     ["absent model", { subagent_type: "wow_slice", description: "item 12 run", prompt: "x" }, "none"],
     ["wow_tooling opus", { subagent_type: "wow_tooling", model: "opus", description: "item 12 run", prompt: "x" }, "none"],
@@ -229,10 +228,10 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   for (const [n, ti, want] of cases) {
     const got = kind(ag(ti));
     if (got !== want) failed++;
-    console.log(`${got === want ? "ok  " : "FAIL"} model-guard: ${n} (want ${want}, got ${got})`);
+    console.log(`${got === want ? "ok  " : "FAIL"} run-guard: ${n} (want ${want}, got ${got})`);
   }
-  const r = JSON.parse(render(ag(cases[0][1])));
-  if (r.hookSpecificOutput?.permissionDecision !== "deny" || !String(r.hookSpecificOutput?.permissionDecisionReason).startsWith("model-guard:")) {
+  const r = JSON.parse(render(ag(cases[cases.length - 1][1])));
+  if (r.hookSpecificOutput?.permissionDecision !== "deny" || !String(r.hookSpecificOutput?.permissionDecisionReason).startsWith("run-guard:")) {
     failed++;
     console.log("FAIL render deny shape");
   }
@@ -262,7 +261,6 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
     ["usage fails: fail open", fake("fails", "exit 3"), slice, "none", ""],
     ["usage prints junk: fail open", fake("junk", "echo not-json"), slice, "none", ""],
     ["usage hangs: fail open within the timeout", fake("hangs", "sleep 5"), slice, "none", ""],
-    ["opus deny wins over the cap", fake("at2", `echo '${doc({ live_slices: 2 })}'`), { ...slice, model: "opus" }, "deny", "model-guard:"],
     ["item deny wins over the cap", fake("at3", `echo '${doc({ live_slices: 2 })}'`), { ...slice, description: "run" }, "deny", "run-guard:"],
     ["wow_tooling is not paced", fake("at4", `echo '${doc({ live_slices: 9 })}'`), { ...slice, subagent_type: "wow_tooling" }, "none", ""],
   ];

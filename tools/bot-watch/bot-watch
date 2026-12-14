@@ -671,9 +671,7 @@ End with exactly one final line, `BOT_WATCH_DIAGNOSIS ` followed by a JSON objec
 """
 
 FIX_SLICE_SONNET = "The slice model is sonnet."
-FIX_SLICE_OPUS = ("The cause is not traced yet: the slice model is opus, and the Agent prompt MUST hold a `## Trace` "
-                  "section naming the cause to trace ({cause}); a headless session cannot answer the confirmation "
-                  "an opus `wow_slice` call without one raises.")
+FIX_SLICE_OPUS = "The cause is not traced yet: the slice model is opus, and the Agent prompt names the cause to find ({cause})."
 
 
 def build_diagnosis_prompt(bot, guid, packet):

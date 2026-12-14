@@ -135,11 +135,6 @@ export function approvalsWriteRefusal(cmd: string): string | undefined {
   return undefined;
 }
 
-/** The reason a wow_slice run on opus without a "## Trace" section is refused. */
-export const OPUS_SLICE_DENY =
-  'model-guard: this wow_slice run is on opus but its prompt has no "## Trace" section naming the cause to trace. ' +
-  "Sonnet runs the mechanical loop; opus is for tracing a cause. " +
-  'Re-issue it with a "## Trace" section naming the cause, or on model sonnet.';
 
 /** The fields of `tools/usage/usage pace --json` the pace guard reads. */
 export type Pace = {
@@ -198,8 +193,8 @@ export function paceDecision(pace: Pace | undefined): Decision {
 }
 
 /**
- * The run guard for an Agent call: refuse an unattributed wow_* run and an opus wow_slice run without a
- * `## Trace` section; then the pace guard for a wow_slice run (`pace` is only called for one).
+ * The run guard for an Agent call: refuse an unattributed wow_* run; then the pace guard for a wow_slice run
+ * (`pace` is only called for one).
  */
 export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace | undefined = () => readPace(repoRoot())): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
@@ -210,8 +205,6 @@ export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace |
         `run-guard: a ${type} run must name its roadmap item (\`item N\`/\`#N\` in the description); ` +
         `\`tools/roadmap/roadmap add\` mints one.`,
     };
-  if (type === "wow_slice" && /opus/i.test(String(ti.model ?? "")) && !/^##\s*Trace\b/m.test(String(ti.prompt ?? "")))
-    return { deny: OPUS_SLICE_DENY };
   if (type === "wow_slice") return paceDecision(pace());
   return undefined;
 }

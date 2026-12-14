@@ -76,10 +76,8 @@ describe("run guard (roadmap 423)", () => {
     expect(agent({ subagent_type: "Explore", description: "find callers", prompt: "search" })).toBeUndefined();
   });
 
-  test("an opus wow_slice run without a Trace section is refused", () => {
-    const d = agent({ subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" });
-    expect(d !== undefined && "deny" in d && d.deny.startsWith("model-guard:")).toBe(true);
-    expect(JSON.parse(render(d)).hookSpecificOutput.permissionDecision).toBe("deny");
+  test("a wow_slice run on any model passes the run guard", () => {
+    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" })).toBeUndefined();
     expect(agent({ subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" })).toBeUndefined();
     expect(agent({ subagent_type: "wow_slice", description: "item 12 run", prompt: "x" })).toBeUndefined();
     expect(agent({ subagent_type: "wow_tooling", model: "opus", description: "item 12 run", prompt: "x" })).toBeUndefined();
@@ -89,7 +87,7 @@ describe("run guard (roadmap 423)", () => {
 
   test("an attributed Agent run passes unmarked", () => {
     expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toBeUndefined();
-    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "## Trace\ncause" })).toBeUndefined();
+    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "cause" })).toBeUndefined();
     expect(agent({ subagent_type: "general-purpose", description: "research", prompt: "for roadmap 401 only" })).toBeUndefined();
   });
 

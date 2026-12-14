@@ -1,6 +1,6 @@
 ---
 name: wow_slice
-description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with ./stack.sh, ./dev-loop.sh --stack, tools/observe/observe and ./client.sh - editing only the slice worktree, never the live stack or framework/work.sh. Use model sonnet for the mechanical loop; opus when the task is to trace a cause."
+description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with ./stack.sh, ./dev-loop.sh --stack, tools/observe/observe and ./client.sh - editing only the slice worktree, never the live stack or framework/work.sh. Use model opus when the run must find a cause, design a mechanism, or reconstruct retail behavior; sonnet when the change and its check are already specified."
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: sonnet
 ---
@@ -93,6 +93,10 @@ periodic save, `.save`/`saveall`).
   with the read that supports or kills it. Never start a long batch after a failed check or re-run an unchanged
   offline side.
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
+- **Hand off at the context limit.** When the run's context nears 150K tokens, finish the current step, commit,
+  hold the stack and end with the report and its `## Next` section. A long read (a video's frames, a source
+  sweep, a log window) goes into a committed notes file under `docs/evidence/<set>/`; the report names the file
+  instead of repeating it.
 - **Every tool call codes, stages or observes.** A wait is one `tools/observe/observe <slice> wait` or `wth`
   call with one named condition, never a bare `sleep`, a poll loop or a never-matching `--grep`; while a build
   or a bot's route runs, read the code and logs it will hit.
@@ -196,6 +200,9 @@ Verbatim proof: the command run and the log/DB line it produced. No paraphrase. 
 the `run-test` exit status and its `evidence:` path.
 ## Blockers
 What did not work, the exact error, and what it needs. Omit when nothing is blocked.
+## Next
+Present when the run handed off at the context limit: the open question, what was ruled out and the read
+that shows it, the files and evidence paths the next run reads first.
 
 acceptance: pass|fail|not-run
 

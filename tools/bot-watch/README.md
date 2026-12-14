@@ -70,8 +70,7 @@ the bot's last 60 `bots-events.sqlite` rows. Each triage outcome is one log line
 3. **Fix.** `restage_only` runs the diagnosis's restage steps and resumes the bot: no plan session. `give_up`
    stops the run. `code_fix` starts the plan-billed `claude -p` session (`--model`, `--fix-billing`) with the
    diagnosis and the packet: it claims the named item or mints one from `what`, runs the `wow_slice` (sonnet; opus
-   with a `## Trace` section naming the cause when `trace` is true, because a headless session cannot answer the
-   hook's confirmation), reviews the run, queues it and ends with `BOT_WATCH_RESULT {...}`: `queued` (item and
+   when `trace` is true, the cause not yet found in the code), reviews the run, queues it and ends with `BOT_WATCH_RESULT {...}`: `queued` (item and
    restage steps), `restage_only` or `give_up`. Restage steps: `{"db": "characters"|"world", "sql": ...}`,
    `{"console": ".bots ..."}`, `{"wait_online": true}`, `{"sleep": s}`.
 
