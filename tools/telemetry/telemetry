@@ -291,16 +291,45 @@ def real_casts(cds, counts, own_row):
             if not (own_row and not cds.own(sid)) and not any(q != sid and q in counts for q in cds.triggered_by(sid))}
 
 
-# A channel's aura script casts its tick spell on every period and no SpellEffect links the two, so the event data logs
-# each tick as a cast of the tick spell. Warcraft Logs counts only the channel: tick spell id -> channel spell id.
-SCRIPT_CHANNEL_TICKS = {1213649: 473728, 1214595: 473728}
+# A script casts a tick or helper spell on every period or proc, with no SpellEffect linking it to the spell the player
+# cast, so the event data logs each of those as a cast of the child spell. Warcraft Logs counts only the player's cast of the
+# parent: child spell id -> parent spell id (None for a helper with no player cast). No player casts a child spell itself,
+# so a child's cast rows are never casts, whether or not the parent's cast is logged under the id named here. The child's
+# damage and healing stay on its own row.
+SCRIPT_CAST_CHILDREN = {
+    1213649: 473728, 1214595: 473728,        # Void Ray ticks
+    81297: 26573,                            # Consecration
+    383346: 383344,                          # Expurgation
+    387113: 343527,                          # Execution Sentence expiry hit
+    73921: 73920,                            # Healing Rain
+    81269: 145205,                           # Efflorescence
+    81751: None,                             # Atonement
+    211545: 202770,                          # Fury of Elune
+    202497: None,                            # Shooting Stars
+    10444: None,                             # Flametongue Attack
+    195592: 187874,                          # Crash Lightning
+    469270: 466772,                          # Doom Winds
+    333977: None,                            # Fire Nova
+    198030: 198013,                          # Eye Beam
+    257045: 257044,                          # Rapid Fire
+    190357: 190356,                          # Blizzard
+    204069: 204066, 414613: 204066,          # Lunar Beam
+    1242475: 1241937,                        # Soul Immolation
+    406834: None, 406833: None,              # Crusading Strikes
+    1245577: None,                           # Soul Fragment counter
+    47753: None,                             # Divine Aegis
+    207640: None,                            # Abundance
+}
+
+# Warcraft Logs folds an overload into the spell that overloaded: overload spell id -> main spell id. The server logs no
+# cast of an overload, so the folding only adds its damage to the main ability's row.
+OVERLOAD_OF = {285466: 285452, 45284: 188196, 45297: 188443, 120588: 117014}
 
 
 def tick_cast_rows(rows):
-    """The (guid, source_entry, spell) keys of the `cast` rows that are a script channel's ticks (the same caster has a
-    cast row of the channel): their damage stays on the tick's row, but they are no casts."""
-    keys = {(r["guid"], r["source_entry"], r["spell"]) for r in rows if r["kind"] == "cast"}
-    return {k for k in keys if SCRIPT_CHANNEL_TICKS.get(k[2]) and (k[0], k[1], SCRIPT_CHANNEL_TICKS[k[2]]) in keys}
+    """The (guid, source_entry, spell) keys of the `cast` rows of a script's child spells: their damage stays on the child's
+    row, but they are no casts."""
+    return {(r["guid"], r["source_entry"], r["spell"]) for r in rows if r["kind"] == "cast" and r["spell"] in SCRIPT_CAST_CHILDREN}
 
 
 def per_minute(n, players, seconds):
@@ -1183,7 +1212,7 @@ def build_report(db, eid, names, player=None, top=10):
         elif r["kind"] == "taken":
             t["taken"] += damage_value(r)
             t["taken_abs"] += r["absorbed"]
-        elif r["kind"] == "cast" and (r["guid"], r["source_entry"], r["spell"]) not in ticks:
+        elif r["kind"] == "cast" and r["source_entry"] == 0 and (r["guid"], r["source_entry"], r["spell"]) not in ticks:
             t["casts"] += r["hits"]
     all_damage = sum(t["damage"] for t in tot.values())
     all_heal = sum(t["heal"] for t in tot.values())
@@ -2104,7 +2133,7 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
     ticks = tick_cast_rows(rows)
     spec_of = {p["guid"]: spec_name(p["spec"], p["class"]) for p in players}
     for r in rows:
-        nm = names.lookup(r["spell"])
+        nm = names.lookup(OVERLOAD_OF.get(r["spell"], r["spell"]))
         o = ours.setdefault(r["guid"], dict(damage={}, healing={}, cooldowns={}))
         if r["kind"] == "cast":
             if r["source_entry"] or (r["guid"], r["source_entry"], r["spell"]) in ticks:
