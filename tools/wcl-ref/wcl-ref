@@ -149,11 +149,14 @@ COMBINED = """query($c:String!,$f:[Int]!){reportData{report(code:$c){fights(figh
   casts: events(fightIDs:$f, dataType:Casts, hostilityType:Enemies, limit:5000){data}}}}"""
 
 
-def span(win, start=None):
+def span(win, start=None, end=None):
     """The `, startTime: S, endTime: E` arguments of a query over a window (start and end ms in report time; a boss of a Mythic+
-    run is a window of the run's fight), `start` replacing the window's own when paging; empty without a window."""
+    run is a window of the run's fight), `start` replacing the window's own when paging; empty without a window. A later page
+    (`start` given) always names its end (the window's, else `end`): a startTime alone returns no events."""
     if win is None:
-        return "" if start is None else ", startTime: %s" % start
+        if start is None:
+            return ""
+        return ", startTime: %s" % start + (", endTime: %s" % end if end is not None else "")
     return ", startTime: %s, endTime: %s" % (win[0] if start is None else start, win[1])
 
 
@@ -166,9 +169,9 @@ def q_table(code, fid, data_type, win=None):
     return '{ reportData { report(code: "%s") { table(dataType: %s, fightIDs: [%d]%s) } } }' % (code, data_type, fid, span(win))
 
 
-def q_events(code, fid, start, win=None):
+def q_events(code, fid, start, win=None, end=None):
     return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Friendlies, fightIDs: [%d]%s, limit: 10000) '
-            '{ data nextPageTimestamp } } } }' % (code, fid, span(win, start)))
+            '{ data nextPageTimestamp } } } }' % (code, fid, span(win, start, end)))
 
 
 # the kick spells of the player classes (Warcraft Logs ability ids): a cast of one with no `interrupt` event did not land
@@ -178,23 +181,23 @@ KICK_SPELLS = {1766: "Kick", 6552: "Pummel", 57994: "Wind Shear", 147362: "Count
                31935: "Avenger's Shield", 15487: "Silence", 386071: "Disrupting Shout", 89766: "Axe Toss", 132409: "Spell Lock"}
 
 
-def q_enemy_casts(code, fid, start, win=None):
+def q_enemy_casts(code, fid, start, win=None, end=None):
     """The enemies' begincast and cast events (the cast bars and their completions)."""
     return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Enemies, fightIDs: [%d]%s, limit: 10000) '
-            '{ data nextPageTimestamp } } } }' % (code, fid, span(win, start)))
+            '{ data nextPageTimestamp } } } }' % (code, fid, span(win, start, end)))
 
 
-def q_interrupts(code, fid, start, win=None):
+def q_interrupts(code, fid, start, win=None, end=None):
     """The `interrupt` events: sourceID the kicker, abilityGameID its kick, extraAbilityGameID the interrupted spell."""
     return ('{ reportData { report(code: "%s") { events(dataType: Interrupts, hostilityType: Friendlies, fightIDs: [%d]%s, '
-            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, span(win, start)))
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, span(win, start, end)))
 
 
-def q_kick_casts(code, fid, start, win=None):
+def q_kick_casts(code, fid, start, win=None, end=None):
     """The players' casts of kick spells."""
     return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Friendlies, fightIDs: [%d]%s, '
             'filterExpression: "ability.id in (%s)", limit: 10000) { data nextPageTimestamp } } } }'
-            % (code, fid, span(win, start), ",".join(str(k) for k in sorted(KICK_SPELLS))))
+            % (code, fid, span(win, start, end), ",".join(str(k) for k in sorted(KICK_SPELLS))))
 
 
 def q_actors(code):
@@ -215,9 +218,9 @@ def q_buff_table(code, fid, win=None):
         code, fid, span(win))
 
 
-def q_buff_events(code, fid, aid, start, win=None):
+def q_buff_events(code, fid, aid, start, win=None, end=None):
     return ('{ reportData { report(code: "%s") { events(dataType: Buffs, hostilityType: Friendlies, fightIDs: [%d], abilityID: %d%s, '
-            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, aid, span(win, start)))
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, aid, span(win, start, end)))
 
 
 def q_details(code, fid, win=None):
@@ -240,10 +243,9 @@ def q_target_table(code, fid, win):
 
 def q_unit_events(code, fid, data_type, start, end):
     """The enemy units' damage taken (their first event is when we first saw them) or their deaths. A `target.id` filter
-    expression returns no events for these, so every enemy event is read and the caller keeps the NPC actors. Only the
-    first page may omit `endTime`: a later page with a `startTime` alone is empty."""
+    expression returns no events for these, so every enemy event is read and the caller keeps the NPC actors."""
     return ('{ reportData { report(code: "%s") { events(dataType: %s, hostilityType: Enemies, fightIDs: [%d]%s, '
-            'limit: 10000) { data nextPageTimestamp } } } }' % (code, data_type, fid, ", startTime: %s, endTime: %s" % (start, end) if start else ""))
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, data_type, fid, span(None, start, end)))
 
 
 def report_of(w, query):
@@ -357,11 +359,12 @@ def pick_dungeon(w, enc, keystone, boss, dungeon):
     return dungeon_kills(w, enc, 1, keystone, boss, dungeon)[0]
 
 
-def paged(w, build_query):
-    """Every event of a paged events query."""
+def paged(w, build_query, end):
+    """Every event of a paged events query; `build_query(start, end)` names the fight's end on every page (a later page with
+    a startTime and no endTime returns nothing, which cut a long fight at its first 10000 events)."""
     out, start = [], None
     while True:
-        e = report_of(w, build_query(start))["events"]
+        e = report_of(w, build_query(start, end))["events"]
         out += e["data"]
         start = e.get("nextPageTimestamp")
         if not start:
@@ -374,15 +377,16 @@ def fetch_fight(w, code, fid, win=None):
     d = report_of(w, q_combined(code, fid, win))
     if win:
         d["fights"][0].update(startTime=win[0], endTime=win[1])
+    end = d["fights"][0]["endTime"]
     d["tables"] = {t: report_of(w, q_table(code, fid, t, win))["table"]["data"] for t in TABLES}
-    d["cast_events"] = paged(w, lambda start: q_events(code, fid, start, win))
+    d["cast_events"] = paged(w, lambda start, end: q_events(code, fid, start, win, end), end)
     d["actors"] = report_of(w, q_actors(code))["masterData"]["actors"]
     d["details"] = report_of(w, q_details(code, fid, win))["playerDetails"]["data"]["playerDetails"]
     held = [a for a in report_of(w, q_buff_table(code, fid, win))["table"]["data"]["auras"] if a["guid"] in EXTERNALS]
     d["buffs"] = dict(auras=[dict(guid=a["guid"], name=a["name"]) for a in held], events={})
     for a in held:
-        d["buffs"]["events"][str(a["guid"])] = paged(w, lambda start: q_buff_events(code, fid, a["guid"], start, win))
-    d["ability_names"], d["interrupt_events"] = fetch_interrupts(w, code, fid, win)
+        d["buffs"]["events"][str(a["guid"])] = paged(w, lambda start, end, a=a: q_buff_events(code, fid, a["guid"], start, win, end), end)
+    d["ability_names"], d["interrupt_events"] = fetch_interrupts(w, code, fid, win, end)
     d["spawns"] = None
     d["phase_tables"] = d["units"] = None
     if not win:   # enemyNPCs counts the whole fight: a dungeon boss's window has no count of its own
@@ -404,20 +408,20 @@ def fetch_units(w, code, fid, end):
     ids = {n["id"]: (n["gameID"], actors.get(n["id"], {}).get("name")) for n in report["fights"][0].get("enemyNPCs") or []}
     out = {}
     for kind, dt in (("damage_events", "DamageTaken"), ("deaths", "Deaths")):
-        out[kind] = paged(w, lambda start, dt=dt: q_unit_events(code, fid, dt, start, end))
+        out[kind] = paged(w, lambda start, e, dt=dt: q_unit_events(code, fid, dt, start, e), end)
     out["entries"] = {str(i): list(v) for i, v in ids.items()}
     return out
 
 
-def fetch_interrupts(w, code, fid, win=None):
+def fetch_interrupts(w, code, fid, win, end):
     """({ability id: name}, {enemy_casts, interrupts, kicks}) of a fight or window; (None, None) when an offline rebuild lacks
     those responses (the stored interrupt section stays)."""
     try:
         names = {a["gameID"]: a["name"] for a in report_of(w, q_ability_names(code))["masterData"]["abilities"]}
         return names, dict(
-            enemy_casts=paged(w, lambda start: q_enemy_casts(code, fid, start, win)),
-            interrupts=paged(w, lambda start: q_interrupts(code, fid, start, win)),
-            kicks=paged(w, lambda start: q_kick_casts(code, fid, start, win)))
+            enemy_casts=paged(w, lambda start, end: q_enemy_casts(code, fid, start, win, end), end),
+            interrupts=paged(w, lambda start, end: q_interrupts(code, fid, start, win, end), end),
+            kicks=paged(w, lambda start, end: q_kick_casts(code, fid, start, win, end), end))
     except Fail as e:
         if "--offline" not in str(e):
             raise
@@ -429,7 +433,7 @@ def pooled_interrupts(w, runs):
     window)]; each run's events are fetched here."""
     secs = []
     for code, fid, win in runs:
-        names, ev = fetch_interrupts(w, code, fid, win)
+        names, ev = fetch_interrupts(w, code, fid, win, win[1] if win else fight_of(w, code, fid)["endTime"])
         if ev is None:
             return None
         details = report_of(w, q_details(code, fid, win))["playerDetails"]["data"]["playerDetails"]
@@ -918,8 +922,8 @@ def q_actors_all(code):
             % code)
 
 
-def q_ability_events(code, fid, abilities, start, win=None):
-    after = span(win, start)
+def q_ability_events(code, fid, abilities, start, win=None, end=None):
+    after = span(win, start, end)
     return ('{ reportData { report(code: "%s") { events(dataType: All, fightIDs: [%d]%s, filterExpression: "ability.id in (%s)", '
             'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, after, ",".join(str(a) for a in abilities)))
 
@@ -970,16 +974,6 @@ def fight_of(w, code, fid):
         if f["id"] == fid:
             return f
     raise Fail(f"report {code} has no fight {fid}")
-
-
-def paged_events(w, build_query):
-    events, start = [], None
-    while True:
-        e = report_of(w, build_query(start))["events"]
-        events += e["data"]
-        start = e.get("nextPageTimestamp")
-        if not start:
-            return events
 
 
 def unit_names(w, code, fid):
@@ -1719,7 +1713,7 @@ def events(encounter, difficulty, selector, abilities, kills, rank_by, types, li
         if win:
             fight = dict(fight, startTime=win[0], endTime=win[1])
         units, ability_names = unit_names(w, code, fid)
-        raw = paged_events(w, lambda start: q_ability_events(code, fid, ids, start, win))
+        raw = paged(w, lambda start, end: q_ability_events(code, fid, ids, start, win, end), fight["endTime"])
         raw = [e for e in raw if e.get("abilityGameID") in ids and (want is None or e["type"] in want)]
         t0 = fight["startTime"]
         rows = [event_row(e, t0, units, ability_names) for e in sorted(raw, key=lambda e: e["timestamp"])]
