@@ -66,6 +66,8 @@ Run `tools/status/status` before acting on live state; never act on an earlier t
 
 ## Work routing
 
+- **A broad item runs as a supervisor loop** (`/wow-supervise N`, the `wow-supervise` skill): one session asks
+  the item's acceptance once, then dispatches, reviews and lands slice runs until the goal is met.
 - **A task that needs a real server run is a slice job** (the `wow_slice` agent).
 - **A landing is not done until the roadmap says so**: a slice or tooling run lands via `roadmap queue add N`
   after the session's review (the `wow-roadmap` skill). Main-session tooling work the user asked for lands

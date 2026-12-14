@@ -1,0 +1,53 @@
+---
+name: wow-supervise
+description: Run a supervisor loop on a broad roadmap item - ask the user its acceptance once, then dispatch, review and land slice runs continuously until the goal is met. Use when the user types /wow-supervise <item>, or asks to work an item in a loop, land automatically and keep working.
+argument-hint: <item> [goal]
+---
+
+# Supervisor loop
+
+A supervisor session owns one broad item (a raid, a dungeon, a leveling bot, a class's rotations) and keeps
+work running under the weekly pace: it dispatches `wow_slice` runs, reviews each one (the `wow-roadmap` skill),
+lands what improves the item and starts the next run, without waiting on the user between runs.
+
+## Start: one question round
+1. Read `tools/roadmap/roadmap show N`, `tools/usage/usage pace`, the stored references
+   (`tools/wcl-ref/wcl-ref show`, `docs/reference/`) and the items N waits on.
+2. One AskUserQuestion round, the default marked recommended, asking only what the item's `decided:` notes
+   leave open:
+   - **Goal and order**: the sub-goals in order (a boss, then the wing's next boss; a level band; a spec
+     group) and when the loop ends.
+   - **Acceptance** per sub-goal. Encounter default: a kill with no wipe; kill time between the reference and
+     the reference + 25%; each boss ability's casts, timing and damage taken within 0.75-1.33 of the reference
+     over the phases reached. Leveling default: the next level band with no GM help.
+   - **Reference**: default the top-ranked kill without wipes at the item's difficulty, pulled once and stored
+     under `docs/reference/wcl/`, the raid staged as that kill's players (`stage-library from-report`); several
+     references when variation between raids matters.
+   - **Milestone output**: a recorded take and upload when a sub-goal passes (default none).
+3. Record the answers as `decided:` notes on the item: they are the loop's contract.
+
+## The loop
+- **Keep the slice cap full**: while `usage pace` shows room, start the next run; a run's report wakes the
+  session. A gap a run surfaces gets its own run at once; a known gap with no run in flight is a stalled loop.
+- **Runs are slices of the item** (`i<N>` plus letters). A new item only for a separate concern (a tool,
+  another system), after `roadmap search` finds none open.
+- **Land without asking** every reviewed change that is solved for its own task and moves the item toward
+  retail. A fix that makes a mechanic more correct lands even when the measured result gets worse (a harder
+  boss, a slower kill); the gap it exposes is fixed in the bot framework, rotations, talents and guides,
+  never by weakening the mechanic.
+- **Measure every pull against the reference**: the encounter report (`tools/telemetry/telemetry ... --ref`) per
+  spec and role - damage, healing, damage taken, casts per minute, cooldowns, deaths, kill time. A bot that
+  beats its reference player is reviewed critically: it can hide missing mechanics, positioning or wrong
+  damage numbers.
+- **A sub-goal passes** on its acceptance: record it on the item, produce the milestone output, start the next
+  sub-goal the same way.
+- **Report at each landing** in text: what landed, the measured change against the reference, what runs next.
+  The user can redirect at any time.
+- **Ask only** when the acceptance itself is in question, a change needs a live-surface edit, or the pace has
+  no room for the rest of the week.
+
+## Leveling-bot variant
+Check the bot with `tools/observe/observe live` every few minutes. For each stall, find the cause, start its
+fix run, and move the bot past the quest by GM command (`.bots quest`, `.bots guide stage`) while the fix runs;
+rewind after the landing only when a later quest needs it. A long unattended watch runs from a terminal as
+`tools/bot-watch/bot-watch run <bot>`.
