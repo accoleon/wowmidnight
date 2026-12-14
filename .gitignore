@@ -105,3 +105,4 @@ __pycache__/
 # Claude Code: per-user settings and Agent-tool isolation worktrees
 /.claude/settings.local.json
 /.claude/worktrees/
+/tools/dps-model/out/rows.json
