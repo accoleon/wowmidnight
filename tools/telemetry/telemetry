@@ -293,9 +293,9 @@ def real_casts(cds, counts, own_row):
 
 # A script casts a tick or helper spell on every period or proc, with no SpellEffect linking it to the spell the player
 # cast, so the event data logs each of those as a cast of the child spell. Warcraft Logs counts only the player's cast of the
-# parent: child spell id -> parent spell id. A child's cast rows are no casts when the same caster has a cast row of the
-# parent; a child whose parent is None (a helper no player cast) is never a cast. The child's damage and healing stay on its
-# own row.
+# parent: child spell id -> parent spell id (None for a helper with no player cast). No player casts a child spell itself,
+# so a child's cast rows are never casts, whether or not the parent's cast is logged under the id named here. The child's
+# damage and healing stay on its own row.
 SCRIPT_CAST_CHILDREN = {
     1213649: 473728, 1214595: 473728,        # Void Ray ticks
     81297: 26573,                            # Consecration
@@ -327,11 +327,9 @@ OVERLOAD_OF = {285466: 285452, 45284: 188196, 45297: 188443, 120588: 117014}
 
 
 def tick_cast_rows(rows):
-    """The (guid, source_entry, spell) keys of the `cast` rows that are a script's child casts (the same caster has a cast
-    row of the parent, or the child has no parent): their damage stays on the child's row, but they are no casts."""
-    keys = {(r["guid"], r["source_entry"], r["spell"]) for r in rows if r["kind"] == "cast"}
-    return {k for k in keys if k[2] in SCRIPT_CAST_CHILDREN
-            and (not SCRIPT_CAST_CHILDREN[k[2]] or (k[0], k[1], SCRIPT_CAST_CHILDREN[k[2]]) in keys)}
+    """The (guid, source_entry, spell) keys of the `cast` rows of a script's child spells: their damage stays on the child's
+    row, but they are no casts."""
+    return {(r["guid"], r["source_entry"], r["spell"]) for r in rows if r["kind"] == "cast" and r["spell"] in SCRIPT_CAST_CHILDREN}
 
 
 def per_minute(n, players, seconds):

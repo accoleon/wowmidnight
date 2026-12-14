@@ -1417,10 +1417,10 @@ def test_real_casts_drop_triggered_spells(tel):
 
 def test_script_channel_ticks_are_no_casts(tel, ref_db, ref_env, tmp_path):
     """Void Ray (473728) cast 4 times; its script casts 1213649 80 times (damage 800000 over 80 hits). The ticks are casts of
-    the channel only: their damage stays, their casts do not count; a tick row of a caster without the channel row stays."""
+    the channel only: their damage stays, their casts do not count, also for a caster whose channel cast is not in the pull."""
     rows = [dict(guid=1, source_entry=0, spell=sp, kind="cast") for sp in (473728, 1213649)] + \
            [dict(guid=2, source_entry=0, spell=1213649, kind="cast"), dict(guid=1, source_entry=0, spell=1213649, kind="damage")]
-    assert tel.tick_cast_rows(rows) == {(1, 0, 1213649)}
+    assert tel.tick_cast_rows(rows) == {(1, 0, 1213649), (2, 0, 1213649)}
     db = pair_db(ref_db, tmp_path)
     env, _ = ref_env
     before = next(r for r in ereport(db, env)["damage"] if r["player"] == "Botty")["cpm"]
@@ -1436,11 +1436,12 @@ def test_script_channel_ticks_are_no_casts(tel, ref_db, ref_env, tmp_path):
 
 
 def test_script_child_casts_are_no_casts(tel):
-    """A child spell's cast rows are no casts when the same caster has the parent's cast row (Consecration 81297 under 26573);
-    a child without a parent (Atonement 81751) is never a cast; a plain spell and a child of another caster stay."""
+    """A child spell's cast rows are never casts (Consecration 81297, Lunar Beam 204069/414613, Atonement 81751), with or
+    without the parent's cast row for that caster (Healing Rain 73921 without 73920); the parent and a plain spell stay."""
     rows = [dict(guid=1, source_entry=0, spell=sp, kind="cast") for sp in (26573, 81297, 204066, 204069, 414613, 81751, 100)] + \
-           [dict(guid=2, source_entry=0, spell=sp, kind="cast") for sp in (81297, 81751)]
-    assert tel.tick_cast_rows(rows) == {(1, 0, 81297), (1, 0, 204069), (1, 0, 414613), (1, 0, 81751), (2, 0, 81751)}
+           [dict(guid=2, source_entry=0, spell=sp, kind="cast") for sp in (81297, 81751, 73921)]
+    assert tel.tick_cast_rows(rows) == {(1, 0, 81297), (1, 0, 204069), (1, 0, 414613), (1, 0, 81751), (2, 0, 81297),
+                                        (2, 0, 81751), (2, 0, 73921)}
     assert all(not v or v in (473728, 26573, 383344, 343527, 73920, 145205, 202770, 187874, 466772, 198013, 257044, 190356,
                               204066, 1241937) for v in tel.SCRIPT_CAST_CHILDREN.values())
 
