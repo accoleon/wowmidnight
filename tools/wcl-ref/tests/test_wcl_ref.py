@@ -1081,3 +1081,27 @@ def test_write_keeps_stored_phases_and_adds_when_the_rebuild_lacks_them(ref, tmp
     ref.write(stem, "t\n", dict(report="A", fight=1, damage_done=dict(amount=1)))
     kept = json.loads(stem.with_suffix(".json").read_text())
     assert kept["damage_done"]["phases"] == [dict(phase=1)] and kept["adds"] == [dict(entry=1)]
+
+
+def test_every_page_of_a_paged_query_names_the_fights_end(ref):
+    """A later page with a startTime and no endTime returns nothing: every paged query names the end from its second page on."""
+    builders = [lambda s, e: ref.q_events("C", 7, s, None, e), lambda s, e: ref.q_enemy_casts("C", 7, s, None, e),
+                lambda s, e: ref.q_interrupts("C", 7, s, None, e), lambda s, e: ref.q_kick_casts("C", 7, s, None, e),
+                lambda s, e: ref.q_buff_events("C", 7, 10060, s, None, e), lambda s, e: ref.q_ability_events("C", 7, [1], s, None, e),
+                lambda s, e: ref.q_unit_events("C", 7, "Deaths", s, e)]
+    for build in builders:
+        assert "endTime" not in build(None, 99) and "startTime: 50, endTime: 99" in build(50, 99)
+
+    class Pages:
+        def __init__(self):
+            self.queries = []
+
+        def query(self, q):
+            self.queries.append(q)
+            n = len(self.queries)
+            page = dict(data=[n], nextPageTimestamp=10 * n if n < 3 else None)
+            return dict(reportData=dict(report=dict(events=page)))
+
+    w = Pages()
+    assert ref.paged(w, lambda s, e: ref.q_events("C", 7, s, None, e), 99) == [1, 2, 3]
+    assert "startTime" not in w.queries[0] and all("endTime: 99" in q for q in w.queries[1:])
