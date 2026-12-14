@@ -325,6 +325,10 @@ class FakeLive:
         self.searches.append(pattern)
         return self.roadmap
 
+    def roadmap_add(self, what, note):
+        self.minted = getattr(self, "minted", []) + [(what, note)]
+        return 5000 + len(self.minted)
+
     def claude(self, argv, prompt, logdir, tag, billing=None):
         assert prompt not in argv
         if tag == "diagnosis":
@@ -905,3 +909,329 @@ def test_live_claude_stage_argv_and_stdin(tmp_path, monkeypatch):
     got = json.loads(got)
     assert stdin == "the prompt" and "the prompt" not in got
     assert got.index("--max-budget-usd") < got.index("--add-dir") and got.index("--allowedTools") < got.index("--add-dir")
+
+
+# ---- forward: the bot moves past a stall and keeps questing ---------------------------------
+
+import json as _json
+import threading as _threading
+import time as _time
+
+FWD = [{"console": ".bots goal Foo none"}, {"console": ".bots resume Foo"}, {"wait_online": True},
+       {"console": ".bots quest Foo remove 4242"}, {"console": ".bots goal Foo questing"},
+       {"console": ".bots guide stage Foo 64"}]
+REWIND = [{"db": "characters", "sql": "UPDATE character_bot_route SET step=1 WHERE guid=5"}]
+
+
+def cursor_live(rows=(STOPPED, DONE), *a, **kw):
+    """A FakeLive whose packet names quest 4242 (bot_stopped) and Zygor step_order 63 (character_bot_route)."""
+    live = FakeLive(rows, *a, **kw)
+    plain = live.db
+
+    def db(sql, database="characters"):
+        if sql.startswith("SELECT * FROM bot_stopped"):
+            live.dbs.append((database, sql))
+            return "guid\tstep\tquest_id\treason\n5\t4\t4242\tno path\n"
+        if sql.startswith("SELECT * FROM character_bot_route"):
+            live.dbs.append((database, sql))
+            return "guid\tguide_key\tstep\tstep_order\n5\tLeveling Guides\\\\X\t4\t63\n"
+        return plain(sql, database)
+
+    live.db = db
+    return live
+
+
+def test_packet_cursor_and_default_forward():
+    packet = ("bot_stopped:\nguid\tstep\tquest_id\treason\n5\t4\t4242\tr\n\n"
+              "character_bot_route:\nguid\tstep\tstep_order\n5\t4\t63\n\n")
+    assert bw.packet_cursor(packet) == (4242, 63)
+    assert bw.default_forward("Foo", packet) == FWD
+    assert bw.default_forward("Foo", "bot_stopped:\nguid\tquest_id\n5\t4242\n\n") == []   # no step_order
+
+
+def test_parse_forward_fields():
+    d = bw.parse_diagnosis(diag_json(verdict="forward", item=None, what="quest 4242 kills the bot", forward=FWD))
+    assert d == {"verdict": "forward", "note": "", "restage": [], "forward": FWD, "item": None,
+                 "what": "quest 4242 kills the bot"}
+    d = bw.parse_diagnosis(diag_json(verdict="code_fix", what="w", cause="c", forward=FWD, after_landing=REWIND))
+    assert d["forward"] == FWD and d["after_landing"] == REWIND
+    assert bw.parse_diagnosis(diag_json(verdict="code_fix", what="w", cause="c"))["after_landing"] == []
+    assert bw.parse_diagnosis(diag_json(verdict="give_up", note="n", forward=FWD))["forward"] == FWD
+    assert bw.parse_diagnosis(diag_json(verdict="forward", forward=FWD))["verdict"] == "give_up"   # no item or what
+    assert bw.parse_diagnosis(diag_json(verdict="forward", what="w", forward=[{"console": "x"}]))["verdict"] == "give_up"
+    assert bw.parse_result(line('{"status": "forward", "forward": [], "note": "n"}')) == \
+        {"status": "forward", "note": "n", "forward": []}
+    r = bw.parse_result(line(_json.dumps({"status": "queued", "item": 7, "after_landing": REWIND})))
+    assert r["after_landing"] == REWIND
+    assert "after_landing" not in bw.parse_result(line('{"status": "queued", "item": 7}'))
+
+
+def test_prompts_carry_the_forward_rules():
+    diag = bw.build_diagnosis_prompt("Bot", 1, "packet")
+    for text in ('"forward": [STEP...]', '"after_landing": [STEP...]', "`forward`: the quest kills the bot",
+                 ".bots guide stage Bot <step_order>", ".bots quest Bot remove|complete|add|reward"):
+        assert text in diag
+    fix = bw.build_prompt("Bot", 1, "packet", forwarded=True)
+    assert bw.FIX_MODE_FORWARDED in fix and '"status": "forward"' in fix and '"after_landing"' in fix
+    assert "Do not wait for the landing" in fix
+    assert bw.FIX_MODE_WAITING in bw.build_prompt("Bot", 1, "packet")
+
+
+def test_forward_verdict_runs_steps_and_resumes_without_a_fix_session(tmp_path):
+    live = cursor_live(diagnoses=[diag_json(verdict="forward", item=None, what="quest 4242 kills the bot at level 22",
+                                            forward=FWD, note="four elites hold the path")])
+    assert run(live, tmp_path) == 0
+    assert not live.prompts
+    assert live.consoles[1:6] == [s["console"] for s in FWD if "console" in s]
+    assert live.consoles.count(".bots resume Foo") == 1        # the forward resumed it: no second resume
+    assert live.minted[0][0] == "quest 4242 kills the bot at level 22"
+
+
+def test_forward_verdict_with_an_item_mints_nothing_and_takes_the_default_steps(tmp_path):
+    live = cursor_live(diagnoses=[diag_json(verdict="forward", item=900, forward=[])])
+    assert run(live, tmp_path) == 0
+    assert not getattr(live, "minted", []) and not live.prompts
+    assert ".bots guide stage Foo 64" in live.consoles and ".bots quest Foo remove 4242" in live.consoles
+
+
+def test_give_up_forwards_and_keeps_watching(tmp_path):
+    live = cursor_live(diagnoses=[diag_json(verdict="give_up", note="needs the user")])
+    assert run(live, tmp_path) == 0
+    assert ".bots guide stage Foo 64" in live.consoles and not live.prompts
+
+
+def test_give_up_uses_the_diagnosis_forward_steps(tmp_path):
+    steps = [{"console": ".bots guide stage Foo 70"}]
+    live = cursor_live(diagnoses=[diag_json(verdict="give_up", note="n", forward=steps)])
+    assert run(live, tmp_path) == 0
+    assert ".bots guide stage Foo 70" in live.consoles and ".bots guide stage Foo 64" not in live.consoles
+
+
+def test_fix_session_give_up_forwards_a_waiting_bot(tmp_path, monkeypatch):
+    """A code_fix with no forward step keeps the bot waiting; the fix session's give_up then forwards it."""
+    live = cursor_live([STOPPED, DONE], [result_json(status="give_up", note="no fix")],
+                       diagnoses=[DIAG_CODE_FIX])
+    calls = []      # the diagnosis's stage finds no default step; the fix's give_up finds one
+    monkeypatch.setattr(bw, "default_forward", lambda bot, packet: calls.append(1) or ([] if len(calls) == 1 else FWD))
+    assert run(live, tmp_path) == 0
+    assert [t for t, _ in live.prompts] == ["claude-1"] and ".bots guide stage Foo 64" in live.consoles
+
+
+class SlowFixLive:
+    """cursor_live whose fix sessions block until released; polls progress until `done_when` holds."""
+
+    def __init__(self, diagnoses, results, done_when, stalls=1):
+        self.live = cursor_live([STOPPED], list(results), diagnoses=list(diagnoses))
+        self.events = []                  # ("poll"|"fix-start"|"fix-end"|"console:<line>")
+        self.release = _threading.Event()
+        self.started = _threading.Event()
+        self.polls = 0
+        self.stalls = stalls
+        live, db, claude, console = self.live, self.live.db, self.live.claude, self.live.console
+
+        def poll_db(sql, database="characters"):
+            if sql.startswith("SELECT c.online"):
+                self.polls += 1
+                self.events.append("poll")
+                assert self.polls < 5000, "the run never ended"
+                if self.polls <= self.stalls:
+                    return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, STOPPED)) + "\n"
+                if done_when(self):
+                    return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, DONE)) + "\n"
+                if self.polls == self.stalls + 3:
+                    self.release.set()
+                return f"online\tlevel\txp\tx\ty\tmap\tstep\treason\n1\t10\t{1000 + self.polls}\t1\t1\t0\t70\t\n"
+            return db(sql, database)
+
+        def slow_claude(argv, prompt, logdir, tag, billing=None):
+            if tag != "diagnosis":
+                self.events.append("fix-start")
+                self.started.set()
+                assert self.release.wait(10)
+                out = claude(argv, prompt, logdir, tag, billing)
+                self.events.append("fix-end")
+                return out
+            return claude(argv, prompt, logdir, tag, billing)
+
+        def rec_console(ln):
+            self.events.append("console:" + ln)
+            return console(ln)
+
+        live.db, live.claude, live.console = poll_db, slow_claude, rec_console
+
+
+def run_spin(live, tmp_path, **over):
+    args = {**ARGS, **over}
+    bw.EVENTS_DB = tmp_path / "none.sqlite"
+    bw.SPEND_FILE = tmp_path / "spend.json"
+    bw.RULES_FILE = tmp_path / "no-rules.json"
+    return bw.run_loop(live, args, "Foo", 5, sleep=lambda s: _time.sleep(0.002), clock=lambda: 0.0,
+                       logroot=tmp_path / "logs")
+
+
+def diag_pipelined(after=None):
+    kw = dict(verdict="code_fix", item=None, what="quest 4242 stalls", cause="the router skips the step",
+              code_paths=["a.cpp:1"], staging=[], time_budget_min=45, trace=False, forward=FWD)
+    if after is not None:
+        kw["after_landing"] = after
+    return diag_json(**kw)
+
+
+def after_landing_resume(s):
+    """DONE once the bot was resumed after the landing (the forward's resume is the first)."""
+    return s.events.count("console:.bots resume Foo") >= 2
+
+
+def test_code_fix_forwards_first_and_polls_while_the_fix_runs(tmp_path):
+    s = SlowFixLive([diag_pipelined()], [result_json(status="queued", item=77)], after_landing_resume)
+    assert run_spin(s.live, tmp_path) == 0
+    ev = s.events
+    fwd_at = ev.index("console:.bots guide stage Foo 64")
+    start, end = ev.index("fix-start"), ev.index("fix-end")
+    assert fwd_at < start                                     # the forward ran before the fix session started
+    assert ev[start:end].count("poll") >= 2                   # the bot was polled while the fix ran
+    assert bw.FIX_MODE_FORWARDED in s.live.prompts[0][1][-1]
+    after = ev[end:]
+    assert "console:.bots resume Foo" in after                # the post-restart resume
+    assert not any(d[1].startswith("UPDATE character_bot_route") for d in s.live.dbs)   # no rewind given
+
+
+def test_after_landing_runs_only_when_given(tmp_path):
+    s = SlowFixLive([diag_pipelined(after=REWIND)], [result_json(status="queued", item=77)], after_landing_resume)
+    assert run_spin(s.live, tmp_path) == 0
+    assert ("characters", REWIND[0]["sql"]) in s.live.dbs
+    assert s.events.index("fix-end") < s.events.index("console:.bots resume Foo", s.events.index("fix-end"))
+
+
+def test_the_result_after_landing_overrides_the_diagnosis(tmp_path):
+    s = SlowFixLive([diag_pipelined(after=REWIND)], [result_json(status="queued", item=77, after_landing=[])],
+                    after_landing_resume)
+    assert run_spin(s.live, tmp_path) == 0
+    assert ("characters", REWIND[0]["sql"]) not in s.live.dbs
+
+
+def test_landing_sleeps_out_the_restart_before_the_resume(tmp_path):
+    slept = []
+    s = SlowFixLive([diag_pipelined()], [result_json(status="queued", item=77)], after_landing_resume)
+    args = {**ARGS}
+    bw.EVENTS_DB = tmp_path / "none.sqlite"
+    bw.SPEND_FILE = tmp_path / "spend.json"
+    bw.RULES_FILE = tmp_path / "no-rules.json"
+    assert bw.run_loop(s.live, args, "Foo", 5, sleep=lambda x: (slept.append(x), _time.sleep(0.002)),
+                       clock=lambda: 0.0, logroot=tmp_path / "logs") == 0
+    assert bw.RESTART_SLEEP_S in slept
+
+
+def test_a_fix_without_a_landing_leaves_the_forwarded_bot_alone(tmp_path, capsys):
+    s = SlowFixLive([diag_pipelined()], [result_json(status="give_up", note="no fix")],
+                    lambda s: "fix-end" in s.events and s.polls > 20)
+    assert run_spin(s.live, tmp_path) == 0
+    assert s.events.count("console:.bots resume Foo") == 1
+    assert "already past the stall" in capsys.readouterr().out
+
+
+def test_a_second_stall_while_a_fix_is_in_flight_waits_for_the_slot(tmp_path):
+    other = (0, 10, 5, 1, 1, 0, 9, "other")
+    s = SlowFixLive([diag_pipelined(), diag_pipelined()],
+                    [result_json(status="give_up", note="a"), result_json(status="give_up", note="b")],
+                    lambda s: s.events.count("fix-end") == 2 and s.polls > 40)
+    seen = {"n": 0}
+    base = s.live.db
+
+    def db(sql, database="characters"):     # the second poll is a second, different stall
+        if sql.startswith("SELECT c.online"):
+            seen["n"] += 1
+            if seen["n"] == 2:
+                s.events.append("poll")
+                return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, other)) + "\n"
+        return base(sql, database)
+
+    s.live.db = db
+    assert run_spin(s.live, tmp_path) == 0
+    ev = s.events
+    assert len(s.live.diag_calls) == 2
+    first_end = ev.index("fix-end")
+    assert ev.count("fix-start") == 2 and ev.index("fix-start", ev.index("fix-start") + 1) > first_end
+    assert ev.count("console:.bots guide stage Foo 64") == 2   # both stalls were forwarded
+
+
+def test_max_parallel_fixes_two_runs_both_at_once(tmp_path):
+    other = (0, 10, 5, 1, 1, 0, 9, "other")
+    s = SlowFixLive([diag_pipelined(), diag_pipelined()],
+                    [result_json(status="give_up", note="a"), result_json(status="give_up", note="b")],
+                    lambda s: s.events.count("fix-end") == 2 and s.polls > 40)
+    seen = {"n": 0}
+    base = s.live.db
+
+    def db(sql, database="characters"):
+        if sql.startswith("SELECT c.online"):
+            seen["n"] += 1
+            if seen["n"] == 2:
+                return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, other)) + "\n"
+        return base(sql, database)
+
+    s.live.db = db
+    assert run_spin(s.live, tmp_path, max_parallel_fixes=2) == 0
+    ev = s.events
+    assert ev.index("fix-start", ev.index("fix-start") + 1) < ev.index("fix-end")
+
+
+def test_forwarding_that_fails_twice_on_a_step_stops(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(bw, "WAIT_ONLINE_S", 0)
+    live = cursor_live([STOPPED], diagnoses=[diag_json(verdict="give_up", note="n")] * 3, online_after=10_000)
+    with pytest.raises(bw.Stop, match="forwarding failed twice on step 4"):
+        run(live, tmp_path)
+    assert "forward failed on step 4" in capsys.readouterr().out
+    assert len(live.diag_calls) == 2
+
+
+def test_give_up_without_a_known_step_still_stops(tmp_path):
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up", note="n")])
+    with pytest.raises(bw.Stop, match="no forward step is known"):
+        run(live, tmp_path)
+
+
+def test_a_forward_loop_on_the_same_signature_stops(tmp_path):
+    live = cursor_live([STOPPED], diagnoses=[diag_json(verdict="forward", item=900, forward=FWD)] * 5)
+    with pytest.raises(bw.Stop, match="came back after a fix twice"):
+        run(live, tmp_path)
+
+
+def test_max_fixes_counts_forwards(tmp_path):
+    other = (0, 10, 5, 1, 1, 0, 9, "other")
+    live = cursor_live([STOPPED, other], diagnoses=[diag_json(verdict="forward", item=900, forward=FWD)] * 3)
+    with pytest.raises(bw.Stop, match="--max-fixes 1"):
+        run(live, tmp_path, max_fixes=1)
+
+
+def test_a_held_item_with_a_known_step_forwards_instead_of_waiting(tmp_path):
+    live = cursor_live([STOPPED, DONE], roadmap=item_table("in-progress"))
+    assert run(live, tmp_path) == 0
+    assert ".bots guide stage Foo 64" in live.consoles and not live.diag_calls
+
+
+def test_the_run_waits_for_a_fix_in_flight_at_done(tmp_path):
+    def done_then_release(s):        # DONE arrives while the fix session still runs; it ends a moment later
+        if s.polls > 2 and s.started.is_set():
+            _threading.Timer(0.05, s.release.set).start()
+            return True
+        return False
+
+    s = SlowFixLive([diag_pipelined()], [result_json(status="give_up", note="n")], done_then_release)
+    assert run_spin(s.live, tmp_path) == 0
+    assert s.events[-1] == "fix-end"          # the release fires after DONE: run_loop returned only after it
+
+
+def test_live_last_cost_is_per_thread():
+    live = bw.Live()
+    live.last_cost = 1.5
+    seen = []
+    t = _threading.Thread(target=lambda: seen.append(live.last_cost))
+    t.start()
+    t.join()
+    assert seen == [0.0] and live.last_cost == 1.5
+
+
+def test_run_has_max_parallel_fixes_default_one():
+    opt = next(p for p in bw.run.params if p.name == "max_parallel_fixes")
+    assert opt.default == 1
