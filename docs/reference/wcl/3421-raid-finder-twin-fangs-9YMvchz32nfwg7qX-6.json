@@ -1,5 +1,5 @@
 {
- "schema": 3,
+ "schema": 4,
  "encounter_id": 3421,
  "encounter_name": "The Twin Fangs",
  "difficulty": "raid-finder",
@@ -475,7 +475,8 @@
     "amount": 915731,
     "per_s": 7481.768046080314
    }
-  ]
+  ],
+  "phases": []
  },
  "table_duration_s": 122.395,
  "median_item_level": 327,
@@ -4805,6 +4806,8 @@
   "1310287": "Flames of Ula'tek",
   "1310371": "Stone Breaker"
  },
+ "report_start_ms": 1791958947535,
+ "fight_start_ms": 378053,
  "interrupts": {
   "spells": {
    "1288538": {
@@ -4887,6 +4890,91 @@
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
  },
+ "adds": [
+  {
+   "entry": 264023,
+   "name": "Spawn of Vexhul",
+   "n": 6,
+   "alive_at_kill": 3,
+   "median_lifetime_s": 7.869999999999997,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 43.129,
+     "death_s": 50.689,
+     "lifetime_s": 7.560000000000002,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 43.518,
+     "death_s": 53.441,
+     "lifetime_s": 9.923000000000002,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 45.436,
+     "death_s": 53.306,
+     "lifetime_s": 7.869999999999997,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 118.927,
+     "death_s": null,
+     "lifetime_s": 3.4679999999999893,
+     "alive": true
+    },
+    {
+     "instance": 5,
+     "first_s": 120.762,
+     "death_s": null,
+     "lifetime_s": 1.6329999999999956,
+     "alive": true
+    },
+    {
+     "instance": 6,
+     "first_s": 120.912,
+     "death_s": null,
+     "lifetime_s": 1.4829999999999899,
+     "alive": true
+    }
+   ]
+  },
+  {
+   "entry": 257361,
+   "name": "Vexhul",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 121.973,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 0.022,
+     "death_s": 121.995,
+     "lifetime_s": 121.973,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 257368,
+   "name": "Ithraz",
+   "n": 1,
+   "alive_at_kill": 1,
+   "median_lifetime_s": null,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 2.221,
+     "death_s": null,
+     "lifetime_s": 120.17399999999999,
+     "alive": true
+    }
+   ]
+  }
+ ],
  "spawns": [
   {
    "entry": 264023,

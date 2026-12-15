@@ -4974,6 +4974,8 @@
   "1309786": "Refraction",
   "1310371": "Stone Breaker"
  },
+ "report_start_ms": 1792027366538,
+ "fight_start_ms": 430575,
  "interrupts": {
   "spells": {
    "1291478": {

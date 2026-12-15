@@ -105,6 +105,21 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
   interrupts per kicker spec: none
   kick casts 12, landed 0, not landed fraction 1.00
 
+  damage done by target per phase (M)
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      264023 Spawn of Vexhul              units   6, alive at the kill 3, median lifetime 7.9 s
+             unit 1: first event 43.1 s, death 50.7 s, lifetime 7.6 s
+             unit 2: first event 43.5 s, death 53.4 s, lifetime 9.9 s
+             unit 3: first event 45.4 s, death 53.3 s, lifetime 7.9 s
+             unit 4: first event 118.9 s, alive at the kill
+             unit 5: first event 120.8 s, alive at the kill
+             unit 6: first event 120.9 s, alive at the kill
+      257361 Vexhul                       units   1, alive at the kill 0, median lifetime 122.0 s
+             unit 0: first event 0.0 s, death 122.0 s, lifetime 122.0 s
+      257368 Ithraz                       units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 2.2 s, alive at the kill
+
 enemy NPCs spawned (instances, groups)
     264023 Spawn of Vexhul                     6    2
     257361 Vexhul                              1    1
