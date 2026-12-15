@@ -36,6 +36,21 @@ boot's lines are in the copy stamped at that restart.
 | Console commands | `BotCommands.cpp`, `BotRbac.h` (`wow-bot-commands`) |
 | Options | `configs/bots.d/bots.conf` (`wow-bot-config`) |
 
+### Where a change belongs
+
+Each fix goes in the layer that owns the behaviour, so one encounter's work never lands in shared bot code:
+
+| what the change is | where it goes |
+|---|---|
+| an encounter's own mechanics: a boss's abilities, timers, damage, adds, areas | the instance's boss script and its world SQL |
+| bot behaviour specific to one encounter: which tank holds which boss, swaps, soaks, stands, spreads, walk-outs, raid cooldown windows, kill order, hazard rows, nav links | the instance's guide file (`dungeon_guides/<instance>.guide`, `encounter` block), executed by the `BotInstanceController`'s lanes; a new need adds a general guide line and lane, never encounter ids or names in bot C++ |
+| a class, spec or item mechanic: a talent, proc, set bonus, pet or trinket | the class's spell script (`spell_<class>.cpp`), `spell_item.cpp` and their world SQL |
+| how a spec plays: its priority and gates | the rotation DSL (`contrib/bots/rotations/`, the `wow-rotation-dsl` skill) |
+| a mechanism every encounter uses: liquid avoidance, hazard shapes, reach, pending impacts, movement | the per-bot engine in `src/server/game/Bots/` |
+
+The Nek'zali the Soulcoiler block in `dungeon_guides/the-venomous-abyss.guide` is the worked example of an encounter
+built this way.
+
 ### Rules for creating and logging in a bot
 
 1. **Bot character names are alphabetic.** `Player::Create` does not run `ObjectMgr::CheckPlayerName`, but

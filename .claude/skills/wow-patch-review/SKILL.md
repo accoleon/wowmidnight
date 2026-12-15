@@ -32,6 +32,8 @@ Read the whole diff and the code around each hunk, then answer for each change:
 - **SQL**: the rows the statement changes against the rows the item means (run the `SELECT` form on the
   slice's DB), keys and joins, idempotency.
 - **Simpler**: duplicated logic, dead code, a TrinityCore helper that already does it.
+- **The layer**: each hunk sits in the layer that owns it (the `wow-bot-framework` skill, "Where a change belongs");
+  encounter-specific bot behaviour in per-bot C++ instead of the guide and the controller is a finding.
 
 ### The four landing classes
 
