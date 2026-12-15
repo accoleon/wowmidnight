@@ -2687,8 +2687,12 @@ def boss_casts_from_log(log_path, enc):
             elif cur is not None and " casts " in line and "[" in line:
                 m = BOSS_CAST_RX.search(line)
                 if m and m.group(1) == want[1] and m.group(3) == want[2]:
-                    c = cur["casts"].setdefault(int(m.group(6)), dict(name=m.group(7), t_s=[]))
-                    c["t_s"].append(float(m.group(2)))
+                    # one cast on several targets is one line per target at the same time: count it once per caster
+                    c = cur["casts"].setdefault(int(m.group(6)), dict(name=m.group(7), t_s=[], last={}))
+                    t, caster = float(m.group(2)), int(m.group(5))
+                    if c["last"].get(caster) != t:
+                        c["last"][caster] = t
+                        c["t_s"].append(t)
     if not pulls:
         return None
     dur = enc["duration_s"]
@@ -2705,7 +2709,8 @@ def cast_times_vs_ref(ours, ref, window_s, names):
     the first `window_s` seconds (the shorter of the two kills), count, first cast, mean interval between casts, and the
     ratios ours / reference of the count and the mean interval with the 0.75 .. 1.33 verdict (ref_flag)."""
     o = {int(k): dict(name=v.get("name"), t_s=[t for t in v["t_s"] if t <= window_s]) for k, v in ours.items()}
-    r = {int(k): dict(name=v.get("name") or names.lookup(int(k)), t_s=[t for t in v["t_s"] if t <= window_s])
+    # the reference lists a cast on several targets once per target at one time: count it once, as ours
+    r = {int(k): dict(name=v.get("name") or names.lookup(int(k)), t_s=sorted({t for t in v["t_s"] if t <= window_s}))
          for k, v in (ref.get("casts") or {}).items()}
     pairs = [(sid, [sid], [sid]) for sid in sorted(set(o) | set(r)) if sid in o and sid in r]
     left_o = {sid: v for sid, v in o.items() if sid not in r}
