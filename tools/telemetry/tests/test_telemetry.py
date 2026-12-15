@@ -2062,6 +2062,24 @@ def test_reference_without_phase_or_unit_fields_says_so(phase_db, ref_env):
     assert "the reference file has no `damage_done.phases`" in out and "the reference file has no `adds`" in out
 
 
+def test_ref_cast_times_use_the_reference_cast_starts(ref_db, ref_env, tmp_path):
+    env, ref = ref_env
+    doc = json.loads(Path(ref).read_text())
+    # Bite: two bars begun (5 s and 15 s), one completed: our script lines (5 s, 15 s) match the starts, not the completions
+    for v in doc["casts"].values():
+        v["start_t_s"] = list(v["t_s"])
+    doc["casts"]["603"]["start_t_s"] = [5.0, 15.0]
+    starts_ref = tmp_path / "3470-starts.json"
+    starts_ref.write_text(json.dumps(doc))
+    r = ref_report_of(ref_db, (env, str(starts_ref)))
+    rows = {x["spell"]: x for x in r["cast_times"]["rows"]}
+    assert (rows[603]["ref_n"], rows[603]["count_flag"], rows[603]["ref_times"]) == (2, "ok", [5.0, 15.0])
+    assert r["cast_times"]["reference_times"] == "starts" and "cast starts" in r["cast_times_note"]
+    # a reference without start_t_s: its completed casts, said so in the note
+    old = ref_report_of(ref_db, ref_env)
+    assert old["cast_times"]["reference_times"] == "completed" and "completed casts" in old["cast_times_note"]
+
+
 def test_ref_cast_times_text_and_missing_log(ref_db, ref_env):
     env, ref = ref_env
     out = erun(ref_db, env, "encounter", "1", "--ref", ref).stdout

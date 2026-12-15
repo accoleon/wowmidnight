@@ -488,6 +488,26 @@ def unit_key(e, side):
     return (e.get(side + "ID"), e.get(side + "Instance", 0))
 
 
+def enemy_cast_times(events, start_ms):
+    """({ability: completed cast times}, {ability: cast start times}) in s from the fight start. A start is a cast bar's begincast
+    (kept when the caster died before the bar finished) or the time of an instant cast (a cast no begincast precedes)."""
+    casts, starts = {}, {}
+    pending = set()   # (unit, ability) with a begincast no cast has completed yet
+    for ev in sorted(events, key=lambda e: e["timestamp"]):
+        aid, t_s = ev.get("abilityGameID"), round((ev["timestamp"] - start_ms) / 1000, 1)
+        key = (unit_key(ev, "source"), aid)
+        if ev.get("type") == "begincast":
+            starts.setdefault(aid, []).append(t_s)
+            pending.add(key)
+        elif ev.get("type") == "cast":
+            casts.setdefault(aid, []).append(t_s)
+            if key in pending:
+                pending.discard(key)   # the completion of a bar already counted at its begincast
+            else:
+                starts.setdefault(aid, []).append(t_s)   # an instant cast starts when it completes
+    return casts, starts
+
+
 def interrupt_section(events, t0, spec_of, names):
     """The interrupt section of a reference: per enemy spell the casts begun (begincast), completed (a later cast of the same
     spell by the same unit), interrupted (an `interrupt` event ends the bar), the interrupted fraction, the kicks fired at the
@@ -752,10 +772,7 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
     out.append(f"  raid damage done {sum(e['total'] for e in dd) / dur / 1e6:.2f} M/s by target:")
     for e in sorted(dd, key=lambda e: -e["total"])[:10]:
         out.append(f"    {e.get('guid')} {e.get('name')}: {e['total'] / 1e6:.1f} M")
-    casts = {}
-    for ev in d["casts"]["data"]:
-        if ev.get("type") == "cast":
-            casts.setdefault(ev["abilityGameID"], []).append(round((ev["timestamp"] - f["startTime"]) / 1000, 1))
+    casts, starts = enemy_cast_times(d["casts"]["data"], f["startTime"])
     names = {e["guid"]: e["name"] for e in ents}
     for aid, ts in sorted(casts.items()):
         out.append(f"    cast {aid} {names.get(aid, '')}: n {len(ts)} {ts[:14]}")
@@ -790,7 +807,8 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
                      for e in sorted(pl, key=lambda e: -e["total"])]),
         table_duration_s=tdur, median_item_level=statistics.median([p["item_level"] for p in players if p["item_level"]] or [0]),
         players=players,
-        casts={str(aid): dict(name=names.get(aid), n=len(ts), t_s=ts) for aid, ts in sorted(casts.items())},
+        casts={str(aid): dict(name=names.get(aid), n=len(casts.get(aid, [])), t_s=casts.get(aid, []), start_t_s=sorted(starts.get(aid, [])))
+               for aid in sorted(set(casts) | set(starts))},
         ability_names={str(k): v for k, v in sorted(names.items())})
     if d.get("report_start_ms") is not None:
         doc.update(report_start_ms=d["report_start_ms"], fight_start_ms=f["startTime"])
