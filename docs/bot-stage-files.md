@@ -38,6 +38,7 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   finder [<dungeonId>]           # optional: the formed group enters that finder dungeon at once
   instance <mapId> <normal|heroic|mythic|DifficultyID>   # optional, not with finder: the group enters that map
   cleared <DungeonEncounter id>[,...]   # optional, with finder or instance: those bosses are already dead
+  worldstate <id> <value>        # optional, with instance or cleared: a per-map world state on the group's instance
 ```
 
 - **include** merges the other file's blocks as if written at that point. Includes nest; an absolute path,
@@ -89,6 +90,9 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   not a DungeonEncounter row, an encounter of another map than the block's, an id listed twice, `cleared` given
   twice, or `cleared` without `finder` or `instance`. A staged group that `finder` or `instance` entered is
   exempt from the all-bot teardown until its run ends.
+- **worldstate** `<id> <value>` - with `instance` or `cleared`, sets that per-map world state (a `world_state` row
+  with MapIDs, e.g. Fury of the Dead 31740 on map 3004) on the group's instance map when the group is placed, before
+  the entry quests; a realm-wide state (no MapIDs) is refused. The reply carries `worldstate <id> = <value>`.
 - **finder_role** `tank|healer|dps`: the role the bot queues as in the dungeon finder, apart from its
   specialization (a Blood Death Knight in a damage seat). Allowed on a bot, in `defaults` and in templates; a role
   none of the class's specializations fills is refused. The finder's role check, a `finder` entry and the raid
