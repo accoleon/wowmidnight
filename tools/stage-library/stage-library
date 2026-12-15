@@ -2457,7 +2457,7 @@ def compose(texts):
         names = bot_names(text)
         if len({n.lower() for n in names}) != len(names):
             raise StageError("stage text %d names a bot twice" % (i + 1))
-        mapping = {}
+        mapping = {}   # lower-case old name -> new name
         for n in names:
             if n.lower() in used:
                 cand = None
@@ -2471,17 +2471,21 @@ def compose(texts):
                         break
                 if not cand:
                     raise StageError("no free spelling for the bot name %s" % n)
-                mapping[n] = cand
+                mapping[n.lower()] = cand
                 renamed.append((n, cand))
-        used |= {mapping.get(n, n).lower() for n in names}
+        used |= {mapping.get(n.lower(), n).lower() for n in names}
         if mapping:
             lines = []
             for line in text.splitlines(keepends=True):
                 code, hash_, comment = line.partition("#")
                 m = NAME_LIST.match(code) if not code[:1].isspace() else None
+                esc = BOTS_ESCAPE.match(code)
                 if m:
-                    names_ = [mapping.get(x.strip(), x.strip()) for x in m.group(3).split(",") if x.strip()]
+                    names_ = [mapping.get(x.strip().lower(), x.strip()) for x in m.group(3).split(",") if x.strip()]
                     code = "%s%s%s%s" % (m.group(1), m.group(2), ",".join(names_), m.group(4))
+                elif esc and esc.group(2).lower() in mapping:
+                    # a `.bots <verb> <name> ...` line of the bot's block follows the bot's new name
+                    code = "%s%s%s" % (esc.group(1), mapping[esc.group(2).lower()], esc.group(3))
                 lines.append(code + hash_ + comment)
             text = "".join(lines)
         out.append(text if text.endswith("\n") else text + "\n")

@@ -816,6 +816,28 @@ class Compose(unittest.TestCase):
         names = [n.lower() for n in sl.bot_names(text)]
         self.assertEqual(len(names), len(set(names)))
 
+    def test_a_respelled_bot_keeps_its_bots_lines_and_case_variants(self):
+        a = "bot Aaa Human Male Mage Frost 90\nbot Bbb Human Male Mage Frost 90\nraid Aaa,Bbb\n"
+        b = ("bot Zzz Human Male Mage Frost 90\n  .bots give Zzz 1 1\nbot Bbb Orc Male Mage Fire 90\n  .bots give bbb 241324 1  # flask\n"
+             "  .bots give Stranger 5 1\nraid Zzz,BBB\n")
+        text, renamed = sl.compose([a, b])
+        (old, new), = renamed
+        self.assertEqual(old, "Bbb")
+        self.assertIn("  .bots give %s 241324 1  # flask\n" % new, text)
+        self.assertIn("  .bots give Zzz 1 1\n", text)
+        self.assertIn("  .bots give Stranger 5 1\n", text)
+        self.assertIn("raid Zzz,%s\n" % new, text)
+        self.assertNotRegex(text, r"(?i)\.bots give bbb ")
+
+    def test_respelled_names_never_collide_across_three_files(self):
+        one = "bot Aaa Human Male Mage Frost 90\n  .bots give Aaa 1 1\n"
+        text, renamed = sl.compose([one, one, one])
+        names = [n.lower() for n in sl.bot_names(text)]
+        self.assertEqual(len(names), 3)
+        self.assertEqual(len(set(names)), 3)
+        for n in names:
+            self.assertIn("  .bots give %s 1 1\n" % [x for x in sl.bot_names(text) if x.lower() == n][0], text)
+
     def test_a_block_two_files_define_is_refused(self):
         with self.assertRaises(sl.StageError):
             sl.compose(["defaults\n  level 90\n" + self.A, "defaults\n  level 80\n" + self.B])

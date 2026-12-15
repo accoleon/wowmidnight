@@ -1180,3 +1180,15 @@ def test_every_page_of_a_paged_query_names_the_fights_end(ref):
     w = Pages()
     assert ref.paged(w, lambda s, e: ref.q_events("C", 7, s, None, e), 99) == [1, 2, 3]
     assert "startTime" not in w.queries[0] and all("endTime: 99" in q for q in w.queries[1:])
+
+
+def test_enemy_cast_times_keep_the_begincast_of_a_bar_that_never_completed(ref):
+    boss = dict(sourceID=1, sourceInstance=0)
+    evs = [dict(type="begincast", timestamp=1000, abilityGameID=5, **boss), dict(type="cast", timestamp=3000, abilityGameID=5, **boss),
+           dict(type="begincast", timestamp=5000, abilityGameID=5, **boss),                     # the caster died: no cast
+           dict(type="begincast", timestamp=7000, abilityGameID=5, sourceID=2, sourceInstance=0),
+           dict(type="cast", timestamp=9000, abilityGameID=5, sourceID=2, sourceInstance=0),
+           dict(type="cast", timestamp=4000, abilityGameID=6, **boss)]                         # instant: no begincast
+    casts, starts = ref.enemy_cast_times(evs, 0)
+    assert casts == {5: [3.0, 9.0], 6: [4.0]}
+    assert starts == {5: [1.0, 5.0, 7.0], 6: [4.0]}
