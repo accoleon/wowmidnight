@@ -112,6 +112,12 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
   creature nothing damaged is not seen) against the reference's `spawns` `instance_count`, per kill and per minute of each kill,
   the ratio of the two rates and a `low` / `high` / `missing` flag like the damage taken table. A reference file without
   `spawns` says so (`wcl-ref rebuild --online` writes it).
+- Boss cast timing (`--ref`, `ref.cast_times`): our boss's casts are not in the event log. They come from the boss script's
+  Server.log lines `[<DungeonEncounter> t=<s>s i<instance>] <boss> (<entry>) casts <spell> <name> on <target>` between the
+  pull's `BotEncounterReport` opened and closed lines, so only a pull of the current server run has them. Per spell id (a
+  leftover pair of the same name too) the table gives ours and the reference's cast times, count, first cast and mean
+  interval within the shorter of the two kills, and the ratio ours / reference of the count and of the mean interval with the
+  0.75 to 1.33 verdict. A cast on several targets at one time counts once.
 - Damage by target per phase (`phase_damage`; with `--ref`, `ref.phase_damage_vs_ref`): the players' `Combat.damage.done` rows on
   the pull's targets (their sums are the targets' `damage_players`; another party's bots are left out), summed per target entry in
   each phase. The server logs a phase change as a `stage` row of `encounter_note` (text `<from> -> <to> at <health>%`) and as the
