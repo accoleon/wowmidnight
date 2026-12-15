@@ -612,6 +612,14 @@ def ref_db(tmp_path_factory):
         (45_000, "stage", 1, "Stage One -> Stage Two")])
     con.commit()
     con.close()
+    # the boss script's Server.log lines: an earlier server run's encounter 1 (5 s, other casts) and this pull
+    head = "BotEncounterReport: encounter 1 'Nek'zali the Soulcoiler' (DungeonEncounter 3470) map 3004 instance 17 difficulty 17"
+    cast = lambda t, sid, name, inst=17: f"INFO The Venomous Abyss: [3470 t={t}s i{inst}] Boss (9001) casts {sid} {name} on Botty"
+    (path.parent / "Server.log").write_text("\n".join([
+        f"INFO {head} opened: 2 players", cast(1.0, 603, "Bite"), f"INFO {head} closed kill after 5.0 s: 2 players",
+        f"INFO {head} opened: 2 players", cast(5.0, 603, "Bite"), cast(15.0, 603, "Bite"), cast(5.0, 603, "Bite", 18),
+        cast(10.0, 1000, "Coil"), cast(70.0, 1000, "Coil"), cast(30.0, 1002, "Summon"), cast(1.0, 9999, "Fume"),
+        "INFO spells.cast GO caster=Botty spell=17 target=none", f"INFO {head} closed kill after 100.0 s: 2 players", ""]))
     return str(path)
 
 
@@ -682,7 +690,19 @@ def test_ref_damage_done_specs_casts_phases(ref_db, ref_env):
     casts = {c["spell"]: c for c in r["casts"]}
     assert casts[603]["in_table"] and not casts[1000]["in_table"]
     assert (casts[1000]["name"], casts[1000]["damage_as"], casts[1001]["damage_as"]) == ("Coil", "701", "")
-    assert r["cast_times"] is None and "no per-cast times" in r["cast_times_note"]
+    ct = r["cast_times"]
+    assert ct["window_s"] == 100.0 and "Server.log" in r["cast_times_note"]
+    rows = {x["spell"]: x for x in ct["rows"]}
+    # Bite: 2 casts against 1 (high); Coil 1000: 10 and 70 s (every 60 s) against 10 and 50 s (every 40 s): count ok, interval high
+    bite, coil = rows[603], rows[1000]
+    assert (bite["n"], bite["ref_n"], bite["count_vs"], bite["count_flag"], bite["interval_flag"]) == (2, 1, 2.0, "high", "n/a")
+    assert (bite["times"], bite["ref_times"]) == ([5.0, 15.0], [5.0])      # the other instance's and the other pull's lines are left out
+    assert (coil["count_flag"], coil["interval_s"], coil["ref_interval_s"], coil["interval_vs"], coil["interval_flag"]) == (
+        "ok", 60.0, 40.0, 1.5, "high")
+    assert (coil["first_s"], coil["ref_first_s"]) == (10.0, 10.0)
+    assert (rows[1002]["ref_spell"], rows[1002]["count_flag"]) == (1001, "ok")     # a name match of different ids
+    assert (rows[9999]["ref_spell"], rows[9999]["count_flag"]) == (None, "high")
+    assert [x["spell"] for x in ct["rows"]] == [603, 1000, 1002, 9999]            # the reference's first cast, ours-only last
     assert [(p["ref_t_s"], p["t_s"]) for p in r["phases"]] == [(0.0, 0.0), (40.0, 45.0)]
     assert [n["key"] for n in r["script_notes"]] == ["stage", "rite", "stage"]       # cooldown notes left out
 
@@ -2040,3 +2060,14 @@ def test_reference_without_phase_or_unit_fields_says_so(phase_db, ref_env):
     env, ref = ref_env
     out = erun(phase_db, env, "encounter", "1", "--ref", ref).stdout
     assert "the reference file has no `damage_done.phases`" in out and "the reference file has no `adds`" in out
+
+
+def test_ref_cast_times_text_and_missing_log(ref_db, ref_env):
+    env, ref = ref_env
+    out = erun(ref_db, env, "encounter", "1", "--ref", ref).stdout
+    sec = out.split("Boss cast timing against the reference")[1]
+    assert "both sides cut at 100.0 s, the shorter kill" in sec
+    assert "1002/1001" in sec and "  603 Bite: ours 5.0, 15.0; reference 5.0" in sec
+    (Path(ref_db).parent / "Server.log").unlink()
+    r = ref_report_of(ref_db, ref_env)
+    assert r["cast_times"] is None and "no boss cast lines" in r["cast_times_note"]
