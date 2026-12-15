@@ -229,7 +229,7 @@ class Db:
 # ---------------------------------------------------------------- formatting
 
 
-RATIO_KEYS = ("amount_vs", "eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs", "ks_vs", "hit_vs", "tgt_vs")
+RATIO_KEYS = ("count_vs", "interval_vs", "amount_vs", "eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs", "ks_vs", "hit_vs", "tgt_vs")
 
 
 def fnum(v, nd=1):
@@ -2659,6 +2659,103 @@ def spawns_vs_ref(targets, dur, ref):
     return sorted(out, key=lambda r: (-r["ref_units"], -r["units"], r["entry"]))
 
 
+BOSS_LOG_OPEN_RX = re.compile(r"BotEncounterReport: encounter (\d+) '.*' \(DungeonEncounter (\d+)\) map \d+ instance (\d+) "
+                              r"difficulty \d+ (opened|closed \w+ after ([\d.]+) s)")
+BOSS_CAST_RX = re.compile(r"\[(\d+) t=([\d.]+)s i(\d+)\] (.+?) \((\d+)\) casts (\d+) (.*?) on ")
+
+
+def boss_casts_from_log(log_path, enc):
+    """{spell id: {name, t_s: [s from the pull]}} of the boss script's `[<DungeonEncounter> t=<s>s i<instance>] <boss> (<entry>)
+    casts <spell> <name> on <target>` Server.log lines between the pull's `BotEncounterReport` opened and closed lines
+    (the `encounter` row id and the instance; the closed pull whose duration is nearest ours when the id repeats across
+    server runs). None when the file is missing or holds no such pull."""
+    if not log_path.is_file():
+        return None
+    want = (str(enc["id"]), str(enc["encounter_id"]), str(enc["instance_id"]))
+    pulls, cur = [], None
+    with open(log_path, errors="replace") as f:
+        for line in f:
+            if "BotEncounterReport: encounter" in line:
+                m = BOSS_LOG_OPEN_RX.search(line)
+                if not m or m.groups()[:3] != want:
+                    continue
+                if m.group(4) == "opened":
+                    cur = dict(casts={}, closed_s=None)
+                    pulls.append(cur)
+                elif cur is not None:
+                    cur["closed_s"], cur = float(m.group(5)), None
+            elif cur is not None and " casts " in line and "[" in line:
+                m = BOSS_CAST_RX.search(line)
+                if m and m.group(1) == want[1] and m.group(3) == want[2]:
+                    # one cast on several targets is one line per target at the same time: count it once per caster
+                    c = cur["casts"].setdefault(int(m.group(6)), dict(name=m.group(7), t_s=[], last={}))
+                    t, caster = float(m.group(2)), int(m.group(5))
+                    if c["last"].get(caster) != t:
+                        c["last"][caster] = t
+                        c["t_s"].append(t)
+    if not pulls:
+        return None
+    dur = enc["duration_s"]
+    best = min(pulls, key=lambda p: abs(p["closed_s"] - dur) if p["closed_s"] is not None and dur else 1e9)
+    return best["casts"]
+
+
+def mean_interval(ts):
+    return (ts[-1] - ts[0]) / (len(ts) - 1) if len(ts) > 1 else None
+
+
+def cast_times_vs_ref(ours, ref, window_s, names):
+    """One row per boss ability (spell id; a leftover pair of the same name too): our cast times and the reference's within
+    the first `window_s` seconds (the shorter of the two kills), count, first cast, mean interval between casts, and the
+    ratios ours / reference of the count and the mean interval with the 0.75 .. 1.33 verdict (ref_flag)."""
+    o = {int(k): dict(name=v.get("name"), t_s=[t for t in v["t_s"] if t <= window_s]) for k, v in ours.items()}
+    # the reference lists a cast on several targets once per target at one time: count it once, as ours
+    r = {int(k): dict(name=v.get("name") or names.lookup(int(k)), t_s=sorted({t for t in v["t_s"] if t <= window_s}))
+         for k, v in (ref.get("casts") or {}).items()}
+    pairs = [(sid, [sid], [sid]) for sid in sorted(set(o) | set(r)) if sid in o and sid in r]
+    left_o = {sid: v for sid, v in o.items() if sid not in r}
+    left_r = {sid: v for sid, v in r.items() if sid not in o}
+    by_name = {}
+    for sid, v in left_r.items():
+        by_name.setdefault((v["name"] or "").lower(), []).append(sid)
+    for sid, v in sorted(left_o.items()):
+        mates = by_name.get((v["name"] or "").lower()) if v["name"] else None
+        if mates:
+            pairs.append((sid, [sid], [mates.pop(0)]))
+        else:
+            pairs.append((sid, [sid], []))
+    used = {x for _, _, rs in pairs for x in rs}
+    pairs += [(sid, [], [sid]) for sid in sorted(left_r) if sid not in used]
+    rows = []
+    for sid, os_, rs in pairs:
+        ot = sorted(t for x in os_ for t in o[x]["t_s"])
+        rt = sorted(t for x in rs for t in r[x]["t_s"])
+        oi, ri = mean_interval(ot), mean_interval(rt)
+        name = (o[os_[0]]["name"] if os_ else None) or (r[rs[0]]["name"] if rs else None) or f"spell {sid}"
+        rows.append(dict(spell=sid, ref_spell=rs[0] if rs else None, name=name, n=len(ot), ref_n=len(rt),
+                         first_s=ot[0] if ot else None, ref_first_s=rt[0] if rt else None,
+                         interval_s=oi, ref_interval_s=ri, count_vs=ratio(len(ot), len(rt)),
+                         count_flag=ref_flag(len(ot), len(rt)), interval_vs=ratio(oi, ri),
+                         interval_flag=ref_flag(oi, ri) if oi is not None and ri is not None else "n/a",
+                         times=ot, ref_times=rt))
+    rows = [x for x in rows if x["n"] or x["ref_n"]]
+    return sorted(rows, key=lambda x: (x["ref_first_s"] if x["ref_first_s"] is not None else 1e9, x["first_s"] or 0, x["spell"]))
+
+
+def cast_times_section(db, e, ref, names):
+    """The --ref boss cast timing: our casts from the Server.log beside the event log against the reference's `casts`."""
+    log = db.path.parent / "Server.log"
+    if not ref.get("casts"):
+        return None, "the reference file has no boss `casts` (tools/wcl-ref/wcl-ref rebuild --online writes them)"
+    ours = boss_casts_from_log(log, e)
+    if ours is None:
+        return None, (f"no boss cast lines of this pull in {log}: the boss's casts are not in the event log; the script logs them to "
+                      "Server.log, which holds the current server run only")
+    window = min(e["duration_s"], ref["duration_s"])
+    return dict(window_s=window, source=str(log), rows=cast_times_vs_ref(ours, ref, window, names)), \
+        f"our casts: the boss script's Server.log lines; both sides cut at {window:.1f} s, the shorter kill"
+
+
 def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=(), top=10):
     """Every --ref comparison of one pull against the stored reference kill (plain arithmetic over both)."""
     e = rep["encounter"]
@@ -2709,6 +2806,7 @@ def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=()
     ref_only_specs = sorted(set(ref_specs) - set(ours_specs))
 
     casts = casts_vs_ref(ref, taken, names)
+    cast_times, cast_times_note = cast_times_section(db, e, ref, names)
     have_notes = db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'encounter_note'") is not None
     notes = db.q("SELECT * FROM encounter_note WHERE encounter = ? AND key != 'cooldown' ORDER BY t_ms", (eid,)) \
         if have_notes else []
@@ -2728,13 +2826,27 @@ def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=()
         file=str(ref_path), report=ref.get("report"), fight=ref.get("fight"), encounter_id=ref.get("encounter_id"),
         kill=kill_band(dur, e["result"], ref_s), damage_taken=taken, damage_taken_total=taken_total,
         damage_done=done, damage_done_targets=target_rows, spawns=spawns_vs_ref(targets, dur, ref), specs=spec_rows, ref_only_specs=ref_only_specs,
-        casts=casts, cast_times=None,
-        cast_times_note="our tables carry no per-cast times: encounter_spell `cast` rows count the players' own casts "
-        "and carry no time, and the boss's casts are not recorded",
+        casts=casts, cast_times=cast_times, cast_times_note=cast_times_note,
         phase_damage=pd, phase_damage_vs_ref=phases_vs_ref(pd, ref), adds_vs_ref=adds_vs_ref(rep["units"], ref),
         ref_units=ref.get("adds"),
         phases=phase_rows, players=players_ref, pairs=pairs, review=review_list(taken, taken_total, players_ref, pairs),
         script_notes=[dict(t=mmss(n["t_ms"] / 1000), t_s=n["t_ms"] / 1000, key=n["key"], text=n["text"]) for n in notes])
+
+
+def print_cast_times(r):
+    ct = r["cast_times"]
+    print(f"\nBoss cast timing against the reference ({r['cast_times_note']})")
+    if not ct:
+        return
+    print(f"count and mean interval ratio = ours / reference, ok within {REF_LOW} - {REF_HIGH}; times in s from the pull")
+    cut = lambda ts: ", ".join(f"{t:.1f}" for t in ts[:8]) + (", ..." if len(ts) > 8 else "")
+    rows = [dict(x, ids=str(x["spell"]) if x["ref_spell"] in (None, x["spell"]) else f"{x['spell']}/{x['ref_spell']}",
+                 t=cut(x["times"]), ref_t=cut(x["ref_times"])) for x in ct["rows"]]
+    table([("spell", "ids"), ("name", "name"), ("n", "n"), ("ref_n", "ref_n"), ("count", "count_vs"), ("flag", "count_flag"),
+           ("first", "first_s"), ("ref_first", "ref_first_s"), ("every", "interval_s"), ("ref_every", "ref_interval_s"),
+           ("every_vs", "interval_vs"), ("every_flag", "interval_flag")], rows)
+    for x in rows:
+        print(f"  {x['ids']} {x['name']}: ours {x['t'] or '-'}; reference {x['ref_t'] or '-'}")
 
 
 def print_players(pl):
@@ -2844,8 +2956,8 @@ def print_ref(r):
         table([("spell", "spell"), ("name", "name"), ("n", "n"), ("times", "times")], r["casts"])
     else:
         print("no rows")
-    print(f"ours: {r['cast_times_note']}. Below: our stage notes beside the reference phases, then the timed "
-          "boss-script notes.")
+    print_cast_times(r)
+    print("Below: our stage notes beside the reference phases, then the timed boss-script notes.")
     if r["phases"]:
         table([("phase", "phase"), ("ref_t", "ref_t"), ("ref_s", "ref_t_s"), ("t", "t"), ("s", "t_s")], r["phases"])
     else:
