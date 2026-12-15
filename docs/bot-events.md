@@ -117,7 +117,10 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
   pull's `BotEncounterReport` opened and closed lines, so only a pull of the current server run has them. Per spell id (a
   leftover pair of the same name too) the table gives ours and the reference's cast times, count, first cast and mean
   interval within the shorter of the two kills, and the ratio ours / reference of the count and of the mean interval with the
-  0.75 to 1.33 verdict. A cast on several targets at one time counts once.
+  0.75 to 1.33 verdict. A cast on several targets at one time counts once. Both sides are cast starts: ours are logged when
+  the script starts a cast, the reference's are a cast bar's begincast or an instant cast's time (`casts[].start_t_s`,
+  written by `wcl-ref fetch` and `rebuild`). A reference file without `start_t_s` falls back to its completed casts, which
+  miss a cast whose caster died before it finished; the report's note line says which.
 - Damage by target per phase (`phase_damage`; with `--ref`, `ref.phase_damage_vs_ref`): the players' `Combat.damage.done` rows on
   the pull's targets (their sums are the targets' `damage_players`; another party's bots are left out), summed per target entry in
   each phase. The server logs a phase change as a `stage` row of `encounter_note` (text `<from> -> <to> at <health>%`) and as the
