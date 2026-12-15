@@ -39,6 +39,7 @@ stores the Buffs table of a reference player in the .json (`player_buffs`: per a
 credentials come from ~/.config/wcl.env (never printed), and a command stops when fewer than --reserve points remain this
 hour (--wait sleeps to the reset instead).
 """
+import datetime
 import json
 import os
 import re
@@ -136,6 +137,10 @@ def q_spec_rankings(enc, wdiff, spec, metric):
 
 def q_name(enc):
     return "{ worldData { encounter(id: %d) { name } } }" % enc
+
+
+def q_report_start(code):
+    return '{ reportData { report(code: "%s") { startTime } } }' % code
 
 
 def q_fights(code):
@@ -388,6 +393,12 @@ def fetch_fight(w, code, fid, win=None):
     for a in held:
         d["buffs"]["events"][str(a["guid"])] = paged(w, lambda start, end, a=a: q_buff_events(code, fid, a["guid"], start, win, end), end)
     d["ability_names"], d["interrupt_events"] = fetch_interrupts(w, code, fid, win, end)
+    d["report_start_ms"] = None
+    try:
+        d["report_start_ms"] = report_of(w, q_report_start(code))["startTime"]
+    except Fail:
+        if not w.offline:
+            raise   # an offline rebuild lacking the response keeps the stored start
     d["spawns"] = None
     d["phase_tables"] = d["units"] = None
     if not win:   # enemyNPCs counts the whole fight: a dungeon boss's window has no count of its own
@@ -781,6 +792,8 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
         players=players,
         casts={str(aid): dict(name=names.get(aid), n=len(ts), t_s=ts) for aid, ts in sorted(casts.items())},
         ability_names={str(k): v for k, v in sorted(names.items())})
+    if d.get("report_start_ms") is not None:
+        doc.update(report_start_ms=d["report_start_ms"], fight_start_ms=f["startTime"])
     if sec:
         doc["interrupts"] = sec
     if d.get("phase_tables") is not None:
@@ -824,6 +837,9 @@ def write(stem, text, doc):
             doc.update({k: stored[k] for k in STORED_FIELDS if k in stored})
             if "interrupts" not in doc and "interrupts" in stored:   # an offline rebuild lacking those responses
                 doc["interrupts"] = stored["interrupts"]
+            for k in ("report_start_ms", "fight_start_ms"):
+                if k not in doc and k in stored:   # an offline rebuild lacking the report start
+                    doc[k] = stored[k]
             if "spawns" not in doc and "spawns" in stored:
                 doc["spawns"] = stored["spawns"]
             if "adds" not in doc and "adds" in stored:   # an offline rebuild lacking those responses
@@ -852,6 +868,51 @@ def parse_stem(stem):
     raise Fail(f"{stem}: no known difficulty after the encounter id")
 
 
+# map id -> (world state id, first weekly reset UTC, percent step per week, cap percent, buff name, the map's DungeonEncounter ids):
+# a raid buff that rises each weekly reset and that the server keeps in a world state per instance
+WEEKLY_BUFFS = {
+    3004: (31740, datetime.datetime(2026, 9, 15, 15, tzinfo=datetime.timezone.utc), 1, 15, "Fury of the Dead",
+           (3470, 3421, 3445, 3455, 3497, 3420, 3429, 3492)),
+}
+
+
+def weekly_buff(enc, at_ms):
+    """(world state id, week, percent, buff name) of the raid buff of the map of encounter `enc` on the absolute time `at_ms`
+    (epoch ms), or None for an encounter on a map without one or a time before its first reset."""
+    for state, first, step, cap, buff, encounters in WEEKLY_BUFFS.values():
+        if enc in encounters:
+            weeks = int((datetime.datetime.fromtimestamp(at_ms / 1000, datetime.timezone.utc) - first) // datetime.timedelta(days=7))
+            if weeks < 0:
+                return None
+            return state, weeks + 1, min(cap, step * (weeks + 1)), buff
+    return None
+
+
+def add_worldstate(out, doc):
+    """Put `worldstate <id> <percent>` into the group block of the .stage `out`, after its `cleared` line (else its `finder` or
+    `instance` line), for a fight on a map with a weekly raid buff; an existing worldstate line is replaced."""
+    if doc.get("report_start_ms") is None or doc.get("fight_start_ms") is None:
+        return
+    at = doc["report_start_ms"] + doc["fight_start_ms"]
+    found = weekly_buff(doc["encounter_id"], at)
+    if not found:
+        return
+    state, week, pct, buff = found
+    day = datetime.datetime.fromtimestamp(at / 1000, datetime.timezone.utc).date()
+    lines = [l for l in Path(out).read_text().split("\n") if not l.startswith("  worldstate ")]
+    last = max((i for i, l in enumerate(lines) if l.startswith(("raid ", "party "))), default=None)
+    if last is None:
+        return
+    end = last
+    for i in range(last + 1, len(lines)):
+        if lines[i].startswith(("  finder", "  instance", "  cleared")):
+            end = i
+    if end == last:
+        return
+    lines.insert(end + 1, f"  worldstate {state} {pct}  # {buff} week {week}, {day}")
+    Path(out).write_text("\n".join(lines))
+
+
 def stage_file(code, fid, out, offline, cache, reserve, wait, doc):
     """The .stage of the fight: its header names the .json and each bot is tagged with the label of its reference player
     (`players[].name` of the .json, found by the report's actor id)."""
@@ -869,6 +930,7 @@ def stage_file(code, fid, out, offline, cache, reserve, wait, doc):
         raise (BudgetExhausted if "points are spent" in p.stderr else Fail)(
             f"stage-library from-report {code} --fight {fid} failed: {p.stderr.strip().splitlines()[-1] if p.stderr.strip() else p.returncode}")
     print(p.stderr.strip())
+    add_worldstate(out, doc)
 
 
 def runtime_root():

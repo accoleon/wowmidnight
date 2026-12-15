@@ -1062,13 +1062,48 @@ def test_stored_venomous_abyss_stages_enter_their_wing_and_clear_the_bosses_befo
     # raid finder wing 3316 (Nek'zali, The Twin Fangs), 3317 (Entombed Sentinels, Vashnik), 3318, 3319
     assert stage_tail("3455-raid-finder-vashnik.stage") == ["  finder 3317", "  cleared 3445"]
     twin = stage_tail("3421-raid-finder-twin-fangs.stage")
-    assert twin[0] == "  finder 3316" and twin[1].startswith("  cleared 3470") and len(twin) == 2
+    assert twin[0] == "  finder 3316" and twin[1].startswith("  cleared 3470") and len(twin) == 3
+    assert twin[2].startswith("  worldstate 31740 5  # Fury of the Dead week 5, 2026-10-")
+    assert stage_tail("3421-raid-finder-twin-fangs-c8N64RMyFKbCwGJD-7.stage")[2].startswith("  worldstate 31740 7  # ")
     assert stage_tail("3470-raid-finder-nekzali.stage") == ["  finder 3316"]
     assert stage_tail("3445-raid-finder-entombed-sentinels.stage") == ["  finder 3317"]
     assert stage_tail("3492-raid-finder-ulatek.stage") == ["  finder 3319", "  cleared 3429"]
     # a report that starts at the fight: the journal order's bosses, said in a comment
     fallback = stage_tail("3420-raid-finder-sszorak.stage")
     assert fallback[0] == "  finder 3318" and fallback[1].startswith("  cleared 3497  # ") and "journal order" in fallback[1]
+
+
+def utc_ms(*a):
+    import datetime
+    return int(datetime.datetime(*a, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+
+
+def test_weekly_buff_percent_by_reset(ref):
+    reset = utc_ms(2026, 9, 15, 15)
+    assert ref.weekly_buff(3421, reset - 1) is None
+    assert ref.weekly_buff(3421, reset) == (31740, 1, 1, "Fury of the Dead")
+    assert ref.weekly_buff(3421, reset + 7 * 86400000 - 1)[1:3] == (1, 1)
+    assert ref.weekly_buff(3421, reset + 7 * 86400000)[1:3] == (2, 2)
+    assert ref.weekly_buff(3421, utc_ms(2026, 10, 14, 20))[1:3] == (5, 5)
+    assert ref.weekly_buff(3421, utc_ms(2026, 11, 1, 3))[1:3] == (7, 7)
+    assert ref.weekly_buff(3421, utc_ms(2027, 6, 1))[1:3] == (37, 15)   # capped
+    assert ref.weekly_buff(3208, reset) is None   # a map without the buff
+
+
+def test_worldstate_line_follows_cleared_or_finder(ref, tmp_path):
+    doc = dict(encounter_id=3421, report_start_ms=utc_ms(2026, 10, 14, 19), fight_start_ms=60000)
+    st = tmp_path / "a.stage"
+    st.write_text("bot x\n\nraid x\n  finder 3316\n  cleared 3470\n")
+    ref.add_worldstate(st, doc)
+    ref.add_worldstate(st, doc)   # idempotent
+    assert st.read_text() == ("bot x\n\nraid x\n  finder 3316\n  cleared 3470\n"
+                              "  worldstate 31740 5  # Fury of the Dead week 5, 2026-10-14\n")
+    st.write_text("raid x\n  finder 3316\n")
+    ref.add_worldstate(st, doc)
+    assert st.read_text().splitlines()[2].startswith("  worldstate 31740 5")
+    st.write_text("raid x\n  finder 3316\n")
+    ref.add_worldstate(st, dict(doc, encounter_id=3208))
+    assert st.read_text() == "raid x\n  finder 3316\n"
 
 
 def test_report_fights_query_is_the_text_stage_library_sends(ref):

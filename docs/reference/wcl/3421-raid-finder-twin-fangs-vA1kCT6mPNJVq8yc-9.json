@@ -5152,6 +5152,8 @@
   "1309471": "Noxious Slick",
   "1310371": "Stone Breaker"
  },
+ "report_start_ms": 1793193139732,
+ "fight_start_ms": 4193931,
  "interrupts": {
   "spells": {
    "1291478": {
