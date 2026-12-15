@@ -552,5 +552,81 @@ def test_encounter_id_given_twice_refuses(tmp_path):
     assert sql is None and any("encounter 50 is already given" in m for _p, _l, m in problems)
 
 
+TWINS = """\
+raid Test Raid
+map 901
+encounter 60 | Twins
+  boss 20 | the first twin
+  boss 21 | the second twin
+  tanks each_boss | one tank on each twin
+  tank_swap 900 stacks 3 per_boss close 4 | the slam's stacks
+  tank_soak 21 901 share 0.5 gap 2500 | the slam
+  still_home 20 | the first twin leaves home
+  stand between 20 21 gap 10 | both twins in reach
+  hazard 902 cast_line 903 | a line
+  hazard 904 aura 905 area_yd 8 | an area round the bearer
+  swim 1 2 3 to 4 5 6 radius 30 | out of the pool
+end
+"""
+
+
+def test_twins_lines_parse_and_emit_rows(tmp_path):
+    guide, problems = parse(TWINS, "t.guide")
+    assert not problems
+    enc = guide.encounters[0]
+    assert enc.tanks[1] == "each_boss"
+    assert enc.tank_swap[1:3] == (900, 3) and enc.tank_swap[5:7] == (True, 4.0)
+    assert enc.tank_soaks[0][1:5] == (21, 901, 0.5, 2500)
+    assert [r[1] for r in enc.still_homes] == [20]
+    assert enc.stand_pair[1:4] == (20, 21, 10.0)
+    assert [(h[1], h[2], h[3], h[4]) for h in enc.hazards] == [(902, "cast_line", 903, 0.0), (904, "aura", 905, 8.0)]
+    assert enc.swims[0][1:4] == ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), 30.0)
+    (tmp_path / "t.guide").write_text(TWINS)
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert not problems
+    assert "VALUES (60,'each_boss',1,4,'one tank on each twin');" in sql
+    assert "VALUES (60,0,21,901,0.5,2500,'the slam');" in sql
+    assert "VALUES (60,0,20,'the first twin leaves home');" in sql
+    assert "VALUES (60,20,21,10,'both twins in reach');" in sql
+    assert "OR `trigger_spell_id` IN (902,904);" in sql
+    assert "VALUES (904,'aura',905,0,8,'dungeon_guides/t.guide: an area round the bearer');" in sql
+    assert "(901,1,2,3,4,5,6,30,0,'swim','out of the pool',1,'dungeon_guides/t.guide')" in sql
+    assert "DELETE FROM `bot_nav_link` WHERE `kind` = 'swim' AND `created_by` LIKE 'dungeon\\_guides/%';" in sql
+    assert encounter_sql(tmp_path, str(engine)) == (sql, [])
+
+
+def test_va_twin_fangs_block():
+    guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
+    assert not problems
+    twins = {e.id: e for e in guide.encounters}[3421]
+    assert twins.tanks[1] == "each_boss" and twins.tank_swap[5:7] == (True, 4.0)
+    assert twins.tank_soaks[0][1:3] == (257368, 1288538)
+    assert [r[1] for r in twins.still_homes] == [257361] and twins.stand_pair[1:3] == (257361, 257368)
+    assert sorted(h[1] for h in twins.hazards) == [1290814, 1291478, 1294293]
+    assert len(twins.swims) == 70
+
+
+@pytest.mark.parametrize("edit, line, message", [
+    (("  tanks each_boss | one tank on each twin\n", ""), 7, "the encounter needs `tanks`"),
+    (("tanks each_boss", "tanks nearest"), 6, "unknown tank assignment 'nearest'"),
+    (("tank_soak 21", "tank_soak 22"), 8, "tank_soak caster 22 is not a `boss`"),
+    (("share 0.5", "share 2"), 8, "share is the part of the impact's radius"),
+    (("still_home 20", "still_home 22"), 9, "still_home 22 is not a `boss`"),
+    (("stand between 20 21", "stand between 20 20"), 10, "names two different bosses"),
+    (("stand between 20 21 gap 10", "stand between 20 21 10"), 10, "expected `stand between"),
+    (("stand between 20 21", "stand between 20 22"), 10, "stand between 22: not a `boss`"),
+    (("hazard 902 cast_line", "hazard 902 beam"), 11, "unknown hazard kind 'beam'"),
+    (("hazard 904 aura", "hazard 902 aura"), 12, "hazard 902 is listed twice"),
+    (("swim 1 2 3 to 4 5 6", "swim 1 2 3 to 1 2 3"), 13, "the same point"),
+    (("swim 1 2 3 to 4 5 6 radius 30", "swim 1 2 3 4 5 6"), 13, "expected `swim X Y Z to X Y Z radius R"),
+    (("  swim", "  walk_out 20 906 yards 8\n  swim"), 6, "`tanks` and `walk_out` do not go together"),
+])
+def test_twins_refusals_name_their_line(edit, line, message):
+    problems = refusal(TWINS.replace(*edit))
+    assert any(l == line and message in m for _p, l, m in problems), problems
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
