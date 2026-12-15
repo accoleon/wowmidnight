@@ -4370,5 +4370,411 @@
   }
  ],
  "rank": 1,
- "rank_by": "execution"
+ "rank_by": "execution",
+ "player_buffs": {
+  "Warrior-Arms 1": {
+   "duration_s": 141.211,
+   "auras": [
+    {
+     "spell": 1300670,
+     "name": "Winding Up",
+     "applications": 63,
+     "per_min": 26.77,
+     "uptime_pct": 80.0
+    },
+    {
+     "spell": 316440,
+     "name": "Martial Prowess",
+     "applications": 52,
+     "per_min": 22.09,
+     "uptime_pct": 65.0
+    },
+    {
+     "spell": 445584,
+     "name": "Executioner",
+     "applications": 29,
+     "per_min": 12.32,
+     "uptime_pct": 98.3
+    },
+    {
+     "spell": 199854,
+     "name": "Tactician",
+     "applications": 23,
+     "per_min": 9.77,
+     "uptime_pct": 20.1
+    },
+    {
+     "spell": 1241715,
+     "name": "Might of the Void",
+     "applications": 22,
+     "per_min": 9.35,
+     "uptime_pct": 63.6
+    },
+    {
+     "spell": 1295582,
+     "name": "Focus of Ula'tek",
+     "applications": 20,
+     "per_min": 8.5,
+     "uptime_pct": 68.4
+    },
+    {
+     "spell": 414407,
+     "name": "Veneration",
+     "applications": 18,
+     "per_min": 7.65,
+     "uptime_pct": 34.1
+    },
+    {
+     "spell": 386633,
+     "name": "Executioner's Precision",
+     "applications": 16,
+     "per_min": 6.8,
+     "uptime_pct": 32.0
+    },
+    {
+     "spell": 1287425,
+     "name": "Void-Touched Orbs",
+     "applications": 15,
+     "per_min": 6.37,
+     "uptime_pct": 8.9
+    },
+    {
+     "spell": 1287771,
+     "name": "Rune of Masterful Cunning",
+     "applications": 15,
+     "per_min": 6.37,
+     "uptime_pct": 95.5
+    },
+    {
+     "spell": 445606,
+     "name": "Imminent Demise",
+     "applications": 14,
+     "per_min": 5.95,
+     "uptime_pct": 73.2
+    },
+    {
+     "spell": 52437,
+     "name": "Sudden Death",
+     "applications": 13,
+     "per_min": 5.52,
+     "uptime_pct": 23.7
+    },
+    {
+     "spell": 1269394,
+     "name": "Master of Warfare",
+     "applications": 13,
+     "per_min": 5.52,
+     "uptime_pct": 88.4
+    },
+    {
+     "spell": 1292058,
+     "name": "Heroic Might",
+     "applications": 13,
+     "per_min": 5.52,
+     "uptime_pct": 66.2
+    },
+    {
+     "spell": 1269391,
+     "name": "Master of Warfare",
+     "applications": 12,
+     "per_min": 5.1,
+     "uptime_pct": 20.7
+    },
+    {
+     "spell": 458689,
+     "name": "Fierce Followthrough",
+     "applications": 11,
+     "per_min": 4.67,
+     "uptime_pct": 48.7
+    },
+    {
+     "spell": 392778,
+     "name": "Wild Strikes",
+     "applications": 10,
+     "per_min": 4.25,
+     "uptime_pct": 67.4
+    },
+    {
+     "spell": 465,
+     "name": "Devotion Aura",
+     "applications": 8,
+     "per_min": 3.4,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 208086,
+     "name": "Colossus Smash",
+     "applications": 8,
+     "per_min": 3.4,
+     "uptime_pct": 28.3
+    },
+    {
+     "spell": 373862,
+     "name": "Temporal Anomaly",
+     "applications": 8,
+     "per_min": 3.4,
+     "uptime_pct": 18.1
+    },
+    {
+     "spell": 364343,
+     "name": "Echo",
+     "applications": 5,
+     "per_min": 2.12,
+     "uptime_pct": 10.9
+    },
+    {
+     "spell": 390386,
+     "name": "Fury of the Aspects",
+     "applications": 5,
+     "per_min": 2.12,
+     "uptime_pct": 28.3
+    },
+    {
+     "spell": 202147,
+     "name": "Second Wind",
+     "applications": 4,
+     "per_min": 1.7,
+     "uptime_pct": 37.1
+    },
+    {
+     "spell": 431415,
+     "name": "Sun Sear",
+     "applications": 4,
+     "per_min": 1.7,
+     "uptime_pct": 6.6
+    },
+    {
+     "spell": 446035,
+     "name": "Bladestorm",
+     "applications": 4,
+     "per_min": 1.7,
+     "uptime_pct": 11.8
+    },
+    {
+     "spell": 446044,
+     "name": "Relentless Pursuit",
+     "applications": 4,
+     "per_min": 1.7,
+     "uptime_pct": 8.5
+    },
+    {
+     "spell": 1270731,
+     "name": "Violent Euphoria",
+     "applications": 4,
+     "per_min": 1.7,
+     "uptime_pct": 22.7
+    },
+    {
+     "spell": 1307910,
+     "name": "Venomcursed Critical Strike",
+     "applications": 4,
+     "per_min": 1.7,
+     "uptime_pct": 29.3
+    },
+    {
+     "spell": 366155,
+     "name": "Reversion",
+     "applications": 3,
+     "per_min": 1.27,
+     "uptime_pct": 14.2
+    },
+    {
+     "spell": 1229746,
+     "name": "Arcanoweave Insight",
+     "applications": 3,
+     "per_min": 1.27,
+     "uptime_pct": 33.0
+    },
+    {
+     "spell": 1241717,
+     "name": "Seraphic Barrier",
+     "applications": 3,
+     "per_min": 1.27,
+     "uptime_pct": 12.2
+    },
+    {
+     "spell": 1278914,
+     "name": "Dream Guide",
+     "applications": 3,
+     "per_min": 1.27,
+     "uptime_pct": 38.3
+    },
+    {
+     "spell": 1317581,
+     "name": "Venomcursed Ascendance",
+     "applications": 3,
+     "per_min": 1.27,
+     "uptime_pct": 22.8
+    },
+    {
+     "spell": 107574,
+     "name": "Avatar",
+     "applications": 2,
+     "per_min": 0.85,
+     "uptime_pct": 28.3
+    },
+    {
+     "spell": 262232,
+     "name": "War Machine",
+     "applications": 2,
+     "per_min": 0.85,
+     "uptime_pct": 11.3
+    },
+    {
+     "spell": 355941,
+     "name": "Dream Breath",
+     "applications": 2,
+     "per_min": 0.85,
+     "uptime_pct": 25.5
+    },
+    {
+     "spell": 367364,
+     "name": "Reversion",
+     "applications": 2,
+     "per_min": 0.85,
+     "uptime_pct": 18.2
+    },
+    {
+     "spell": 1287955,
+     "name": "Rune of Void-Tainted Shell",
+     "applications": 2,
+     "per_min": 0.85,
+     "uptime_pct": 14.2
+    },
+    {
+     "spell": 1126,
+     "name": "Mark of the Wild",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 1459,
+     "name": "Arcane Intellect",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 6673,
+     "name": "Battle Shout",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 23920,
+     "name": "Spell Reflection",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 3.6
+    },
+    {
+     "spell": 32216,
+     "name": "Victorious",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 14.2
+    },
+    {
+     "spell": 77764,
+     "name": "Stampeding Roar",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 5.7
+    },
+    {
+     "spell": 97463,
+     "name": "Rallying Cry",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 11.1
+    },
+    {
+     "spell": 200025,
+     "name": "Beacon of Virtue",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 6.4
+    },
+    {
+     "spell": 202164,
+     "name": "Bounding Stride",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 2.1
+    },
+    {
+     "spell": 260708,
+     "name": "Sweeping Strikes",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 21.2
+    },
+    {
+     "spell": 363534,
+     "name": "Rewind",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 1.6
+    },
+    {
+     "spell": 373267,
+     "name": "Lifebind",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 5.7
+    },
+    {
+     "spell": 385391,
+     "name": "Spell Reflection",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 3.6
+    },
+    {
+     "spell": 386164,
+     "name": "Battle Stance",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 386628,
+     "name": "Unhinged",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 462854,
+     "name": "Skyfury",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 1236994,
+     "name": "Potion of Recklessness",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 21.2
+    },
+    {
+     "spell": 1244157,
+     "name": "Piercing Howl",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 2.8
+    },
+    {
+     "spell": 1284643,
+     "name": "Hearty Well Fed",
+     "applications": 1,
+     "per_min": 0.42,
+     "uptime_pct": 100.0
+    }
+   ]
+  }
+ }
 }
