@@ -933,7 +933,7 @@ def rune_events(wcl, code, fight):
             return events
 
 
-ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_FLASK = 0, 3
+ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_POTION, ITEM_SUBCLASS_FLASK = 0, 1, 3
 
 
 class Flasks:
@@ -956,6 +956,36 @@ class Flasks:
             i = self.item.get(a.get("ability"))
             if i and i not in found:
                 found.append(i)
+        return found
+
+
+class Potions:
+    """`{on-use spell id: potion item id}` from DB2: ItemEffect.SpellID of an item of class 0 (consumable), subclass 1 (potion);
+    of the items that share a spell (the crafted qualities of one potion) the highest ItemSparse.ItemLevel."""
+
+    def __init__(self, dbc=DB2_DIR):
+        table = open_db2(dbc)
+        effect = {r.id: r["SpellID"] for r in table("ItemEffect").records}
+        item = table("Item").by_id
+        level = {r.id: r["ItemLevel"] for r in table("ItemSparse").records}
+        self.item = {}
+        for r in table("ItemXItemEffect").records:
+            spell, row = effect.get(r["ItemEffectID"]), item.get(r["ItemID"])
+            if not spell or not row or row["ClassID"] != ITEM_CLASS_CONSUMABLE or row["SubclassID"] != ITEM_SUBCLASS_POTION:
+                continue
+            if r["ItemID"] not in level:
+                continue
+            had = self.item.get(spell)
+            if had is None or (level[r["ItemID"]], r["ItemID"]) > (level[had], had):
+                self.item[spell] = r["ItemID"]
+
+    def of_casts(self, cast_counts):
+        """`[(potion item id, uses)]` of a reference player's `cast_counts` ({spell id: {"n": uses}}), in spell order."""
+        found = []
+        for spell, c in sorted((cast_counts or {}).items(), key=lambda kv: int(kv[0])):
+            i = self.item.get(int(spell))
+            if i:
+                found.append((i, int(c.get("n") or 1)))
         return found
 
 
@@ -1235,14 +1265,15 @@ def group_lines(wcl, specs, code, fight, wcl_difficulty, encounter):
 # ---------------------------------------------------------------------------
 
 def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
-                  gear_stats=None, runes=False, ref_players=None, flasks=None):
+                  gear_stats=None, runes=False, ref_players=None, flasks=None, potions=None):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
     the bot's line). `runes` adds each bot's `runes` line, read from the fight's Omnium Folio rune events; a fight with no
     rune event at all gets no line (the bots take their spec's default build). `ref_players` is the reference .json's `players`:
     with `labels`, a bot whose reference player queued off its spec's role (more spec roles than the finder dungeon's seats)
     gets a `finder_role` line and a `#` comment with the evidence. `flasks` (a Flasks) adds a `.bots give <bot> <item> 1` line
-    for each flask aura its player had at the pull (CombatantInfo)."""
+    for each flask aura its player had at the pull (CombatantInfo). `potions` (a Potions) with `labels` and `ref_players` adds a
+    `.bots give <bot> <item> <uses>` line for each potion its reference player drank in the fight (its `cast_counts`)."""
     code = valid_code(code)
     info = wcl.query(q_fight(code, fight))["reportData"]["report"]["fights"]
     if not info:
@@ -1254,6 +1285,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         raise StageError("fight %d of %s has no players" % (fight, code))
     rune_log = rune_events(wcl, code, fight) if runes else []
     flask_log = flask_items(wcl, flasks, code, fight) if flasks else {}
+    drank = {p["name"]: potions.of_casts(p.get("cast_counts")) for p in ref_players or []} if potions else {}
     faction = faction_for(code, fight)
     used = set()
     bots = []
@@ -1267,6 +1299,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         name = gen_name("%s|%d|%d" % (code, fight, i), used, avoid=[p.get("name", "")])
         bots.append({"name": name, "label": (labels or {}).get(str(p.get("id"))),
                      "flasks": flask_log.get(p.get("id"), []),
+                     "potions": drank.get((labels or {}).get(str(p.get("id"))), []),
                      "runes": rune_build(rune_log, p.get("id")) if rune_log else None, "race": race, "gender": gender,
                      "faction": faction.capitalize() if both_factions(specs, race) else None,
                      "class": specs.class_word(spec),
@@ -1314,6 +1347,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             lines.append("  runes " + (" ".join(str(i) for i in b["runes"][0]) or "none"))
         lines.extend(block_lines(b["spec_name"], b["lo"], b["marks"])[1:])
         lines.extend("  .bots give %s %d 1" % (b["name"], i) for i in b["flasks"])
+        lines.extend("  .bots give %s %d %d" % (b["name"], i, n) for i, n in b["potions"])
         lines.append("")
     names = ",".join(b["name"] for b in bots)
     lines.append(("party " if len(bots) <= 5 else "raid ") + names)
@@ -2555,8 +2589,12 @@ def main():
                   help="write each bot's `runes` line from the fight's Omnium Folio rune events (one extra events query)")
     @click.option("--flasks/--no-flasks", default=True, show_default=True,
                   help="write `.bots give <bot> <flask item> 1` for each flask aura a player had at the pull (one extra events query)")
+    @click.option("--potions/--no-potions", default=True, show_default=True,
+                  help="with --labels and --reference-file, write `.bots give <bot> <potion item> <uses>` for each potion the bot's "
+                       "reference player drank in the fight")
     @with_common
-    def from_report(code, fight, out, level, reference, labels, reference_file, runes, flasks, offline, cache, reserve, wait, dbc):
+    def from_report(code, fight, out, level, reference, labels, reference_file, runes, flasks, potions, offline, cache, reserve, wait,
+                    dbc):
         """One logged fight as a stage file: a bot per player and a raid (or party) block."""
         wcl = make_wcl(offline, cache, reserve, wait)
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
@@ -2564,6 +2602,7 @@ def main():
                              labels=json.loads(Path(labels).read_text()) if labels else None,
                              gear_stats=GearStats(Path(dbc)), runes=runes,
                              flasks=Flasks(Path(dbc)) if flasks else None,
+                             potions=Potions(Path(dbc)) if potions and reference_file else None,
                              ref_players=json.loads(Path(reference_file).read_text()).get("players") if reference_file else None)
         if out:
             Path(out).write_text(text)

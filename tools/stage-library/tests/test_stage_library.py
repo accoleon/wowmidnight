@@ -663,6 +663,32 @@ class FromReportFlasks(unittest.TestCase):
 
 
 @needs_db2
+class FromReportPotions(unittest.TestCase):
+    RECKLESSNESS, LIGHTS_POTENTIAL = 1236994, 1236616
+
+    def test_potions_map_the_spell_to_its_item(self):
+        p = sl.Potions()
+        self.assertEqual(p.item.get(self.RECKLESSNESS), 241289)
+        self.assertEqual(p.item.get(self.LIGHTS_POTENTIAL), 241309)
+        self.assertEqual(p.of_casts({str(self.LIGHTS_POTENTIAL): {"n": 2}, "1459": {"n": 9}}), [(241309, 2)])
+
+    def test_reference_player_potion_gives_its_item(self):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            players = sl.players_of(fx["player_details"])
+            labels = {str(p["id"]): "P%d" % i for i, p in enumerate(players)}
+            ref = [{"name": "P0", "spec": "Mage-Arcane", "cast_counts": {str(self.RECKLESSNESS): {"name": "Potion of Recklessness", "n": 1}}},
+                   {"name": "P1", "spec": "Mage-Arcane", "cast_counts": {"1459": {"name": "Arcane Intellect", "n": 1}}}]
+            text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"], labels=labels,
+                                    ref_players=ref, potions=sl.Potions())
+        gives = re.findall(r"(?m)^  \.bots give (\w+) (\d+) (\d+)$", text)
+        self.assertEqual(len(gives), 1)
+        self.assertEqual(gives[0][1:], ("241289", "1"))
+        self.assertEqual(gives[0][0], re.findall(r"(?m)^bot (\w+) ", text)[0])
+
+
+@needs_db2
 class ReferenceLabels(unittest.TestCase):
     """from-report --reference/--labels: the header names the reference .json, each bot's line has the label of its player."""
 
