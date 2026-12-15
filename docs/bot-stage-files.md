@@ -77,9 +77,15 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
 - **cleared** `<DungeonEncounter id>[,<id>...]` (with `finder` or `instance` in the same block): the bosses the
   group has already killed. Once the group is in the instance, each listed boss is killed through its own script
   (`Unit::Kill` on its creatures, so its death handler, boss state and follow-up spawns run); a boss with no loaded
-  creature gets its boss state set to done and its creatures despawned. The group is then placed at the spawn of the
-  last cleared boss, and the bots' guided dungeon run starts after that boss's guide order instead of at the
-  entrance. Each boss reports whether it was killed or its state was set. A refusal fails the file: an id that is
+  creature gets its boss state set to done and its creatures despawned. After the listed bosses die, `cleared` also
+  kills every hostile creature outside an encounter, and the creatures in its formation or linked respawn. That covers
+  creatures within the run's pull range plus the group's gather radius of the navmesh path from the group's respawn
+  point (the dungeon entrance), through the cleared bosses, to the next boss. It also covers those within the boss
+  room clear range of that boss. The next boss is the guide's next Kill order; with no guide, it is the one open boss.
+  The group stands on that order's last path waypoint, outside the encounter's aggro reach, and its guided run starts
+  at that order. Encounter creatures, unlisted bosses and the next boss's encounter are never killed. When no next
+  boss can be picked, the group stands at the last cleared boss. Each boss reports whether it was killed or its state
+  was set. A refusal fails the file: an id that is
   not a DungeonEncounter row, an encounter of another map than the block's, an id listed twice, `cleared` given
   twice, or `cleared` without `finder` or `instance`. A staged group that `finder` or `instance` entered is
   exempt from the all-bot teardown until its run ends.
