@@ -1,0 +1,1365 @@
+{
+ "name": "venomous-abyss-lfr-wing1",
+ "scenario_id": null,
+ "quest_id": null,
+ "source": "https://www.youtube.com/watch?v=fHeIvIFODbA",
+ "item": 1823,
+ "actors": {
+  "Zul'jarra": {
+   "idx": 0,
+   "creature_id": 259319,
+   "note": "our spawn 259319; retail id not verified"
+  },
+  "Orweyna": {
+   "idx": 1,
+   "creature_id": null,
+   "note": "no Orweyna spawn on map 3004 in our world DB; candidates 259414 / 259839 (not verified)"
+  },
+  "Nek'zali the Soulcoiler": {
+   "idx": 2,
+   "creature_id": 259927
+  },
+  "Furious Amani": {
+   "idx": 3,
+   "creature_id": 263972
+  },
+  "Enraged Amani": {
+   "idx": 4,
+   "creature_id": 263973
+  },
+  "Restless Amani": {
+   "idx": 5,
+   "creature_id": 263974,
+   "note": "speaking spirit 263974 beside Furious/Enraged Amani 263972/263973 (not verified); the combat add is 261509"
+  },
+  "Summoner Jawae": {
+   "idx": 6,
+   "creature_id": null,
+   "note": "Summoner Jawae 263473 or 254020 (not verified); the encounter add is Echo of Jawae 263050"
+  }
+ },
+ "chains": {
+  "93994": [
+   {
+    "line": 93994,
+    "broadcast_text_id": 312330,
+    "next": 93995,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 93995,
+    "broadcast_text_id": 312329,
+    "next": 93996,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 93996,
+    "broadcast_text_id": 314052,
+    "next": 93997,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 93997,
+    "broadcast_text_id": 314053,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "94001": [
+   {
+    "line": 94001,
+    "broadcast_text_id": 312331,
+    "next": 94002,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 94002,
+    "broadcast_text_id": 312332,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "92663": [
+   {
+    "line": 92663,
+    "broadcast_text_id": 312407,
+    "next": 92664,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92664,
+    "broadcast_text_id": 312412,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "92665": [
+   {
+    "line": 92665,
+    "broadcast_text_id": 312408,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "92666": [
+   {
+    "line": 92666,
+    "broadcast_text_id": 312409,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "92673": [
+   {
+    "line": 92673,
+    "broadcast_text_id": 312410,
+    "next": 92674,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92674,
+    "broadcast_text_id": 312411,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "91742": [
+   {
+    "line": 91742,
+    "broadcast_text_id": 310493,
+    "next": 91743,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 91743,
+    "broadcast_text_id": 310494,
+    "next": 91744,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 91744,
+    "broadcast_text_id": 310495,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "93213": [
+   {
+    "line": 93213,
+    "broadcast_text_id": 312988,
+    "next": 92901,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92901,
+    "broadcast_text_id": 312995,
+    "next": 93214,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 93214,
+    "broadcast_text_id": 312987,
+    "next": 93215,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 93215,
+    "broadcast_text_id": 312989,
+    "next": 92903,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92903,
+    "broadcast_text_id": 313000,
+    "next": 92902,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92902,
+    "broadcast_text_id": 312996,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "92940": [
+   {
+    "line": 92940,
+    "broadcast_text_id": 313068,
+    "next": 92941,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92941,
+    "broadcast_text_id": 313069,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "97721": [
+   {
+    "line": 97721,
+    "broadcast_text_id": 313070,
+    "next": 97722,
+    "speech_type": 1,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 97722,
+    "broadcast_text_id": 313232,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "92968": [
+   {
+    "line": 92968,
+    "broadcast_text_id": 312997,
+    "next": 92969,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 92969,
+    "broadcast_text_id": 312998,
+    "next": 0,
+    "speech_type": 1,
+    "additional_duration_ms": 0
+   }
+  ],
+  "94003": [
+   {
+    "line": 94003,
+    "broadcast_text_id": 312999,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "94004": [
+   {
+    "line": 94004,
+    "broadcast_text_id": 312345,
+    "next": 94005,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 94005,
+    "broadcast_text_id": 312343,
+    "next": 94006,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 94006,
+    "broadcast_text_id": 312348,
+    "next": 94007,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 94007,
+    "broadcast_text_id": 312351,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ]
+ },
+ "events": [
+  {
+   "key": "line:314052#1",
+   "t": 8.85,
+   "kind": "line",
+   "text": "Now we know it was to hide de Soulcoiler's unspeakable rituals--and de body of Ula'tek.",
+   "source": "speech+chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 314052,
+   "db_text": "Now we know it was to hide de Soulcoiler's unspeakable rituals--and de body of Ula'tek.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344902
+   ],
+   "conversation_line_id": 93996,
+   "chain_head": 93994,
+   "chain_index": 2,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "video starts mid-chain 93994 (Orweyna 312330, Zul'jarra 312329 precede 0:00); the raid is at the entrance arch fighting the entrance pack Venomfang Juggernaut (0:10-0:16, frames t0012-0016)",
+    "confidence": 0.3,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "trigger before the video: instance entry or the first steps into the entry corridor"
+  },
+  {
+   "key": "line:314053#1",
+   "t": 12.47,
+   "kind": "line",
+   "text": "And my brother has dug it all up again! Dey were all buried for a reason, Zul'jan! What have you got yourself into?",
+   "source": "speech+chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 314053,
+   "db_text": "And my brother has dug it all up again! Dey were all buried for a reason, Zul'jan! What have you got yourself into?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344658
+   ],
+   "conversation_line_id": 93997,
+   "chain_head": 93994,
+   "chain_index": 3,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 3620,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 93997 of 93996",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312331#1",
+   "t": 18.0,
+   "kind": "line",
+   "text": "We've awakened de spirits!",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 312331,
+   "db_text": "We've awakened de spirits!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345055
+   ],
+   "conversation_line_id": 94001,
+   "chain_head": 94001,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 5530,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "chat 0:18, the frame the player passes the entrance arch into The Soulcoil Well (sheet_12 0:18: blue cavern); the entrance pack was being killed 0:12-0:16",
+    "confidence": 0.6,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "conversation 94001 at entering The Soulcoil Well (area trigger or the entrance pack's death)"
+  },
+  {
+   "key": "line:312332#1",
+   "t": 18.5,
+   "kind": "line",
+   "text": "There is a dark presence. One I know well. Nek'zali--the one who raised Ula'tek--is here!",
+   "source": "speech+chat",
+   "speaker": "Orweyna",
+   "broadcast_text_id": 312332,
+   "db_text": "There is a dark presence. One I know well. Nek'zali--the one who raised Ula'tek--is here!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344995
+   ],
+   "conversation_line_id": 94002,
+   "chain_head": 94001,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 500,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 94002 of 94001 (AdditionalDuration 1000)",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312407#1",
+   "t": 31.3,
+   "kind": "line",
+   "text": "Heh heh. So... you have come again?",
+   "source": "speech+chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312407,
+   "db_text": "Heh heh. So... you have come again?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344786
+   ],
+   "conversation_line_id": 92663,
+   "chain_head": 92663,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 12800,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "0:31 while the raid fights the Soulcoil Well trash (Venomfang Assassin, Juggernaut) on the way to Nek'zali; she is not in combat (pulled ~0:57)",
+    "confidence": 0.4,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "pre-pull taunt: proximity/area trigger or a trash pack kill"
+  },
+  {
+   "key": "line:312412#1",
+   "t": 33.92,
+   "kind": "line",
+   "text": "Flesh, breath, and bone. You think yourselves masters of what sleeps below.",
+   "source": "speech+chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312412,
+   "db_text": "Flesh, breath, and bone. You think yourselves masters of what sleeps below.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344752
+   ],
+   "conversation_line_id": 92664,
+   "chain_head": 92663,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 2620,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92664",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312408#1",
+   "t": 42.72,
+   "kind": "line",
+   "text": "Dey thought their bones could hold me. But bones... crumble. Coils... only loosen with time.",
+   "source": "speech+chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312408,
+   "db_text": "Dey thought their bones could hold me. But bones... crumble. Coils... only loosen with time.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344707
+   ],
+   "conversation_line_id": 92665,
+   "chain_head": 92665,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 8800,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "0:42.7, single-line conversation 92665 during the Soulcoil Well trash; second pre-pull taunt",
+    "confidence": 0.3,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "pre-pull taunt; each could follow a trash pack's death"
+  },
+  {
+   "key": "line:312409#1",
+   "t": 50.38,
+   "kind": "line",
+   "text": "Mmm... de coils still hum with power. Even stone got a memory.",
+   "source": "speech+chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312409,
+   "db_text": "Mmm... de coils still hum with power. Even stone got a memory.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344878
+   ],
+   "conversation_line_id": 92666,
+   "chain_head": 92666,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 7660,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "0:50.4, single-line conversation 92666; third pre-pull taunt",
+    "confidence": 0.3,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "pre-pull taunt"
+  },
+  {
+   "key": "line:312410#1",
+   "t": 59.0,
+   "kind": "line",
+   "text": "Dey buried me with de loa I gave them...",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312410,
+   "db_text": "Dey buried me with de loa I gave them...",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344705
+   ],
+   "conversation_line_id": 92673,
+   "chain_head": 92673,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 8620,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "0:59, Nek'zali at 99% at 1:00 (ov_0 1:00): the pull",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "encounter start (aggro) - conversation 92673"
+  },
+  {
+   "key": "line:312411#1",
+   "t": 60.0,
+   "kind": "line",
+   "text": "But now dey are trapped with me!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312411,
+   "db_text": "But now dey are trapped with me!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344678
+   ],
+   "conversation_line_id": 92674,
+   "chain_head": 92673,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92674",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:310491#1",
+   "t": 62.0,
+   "kind": "line",
+   "text": "De first coil unwinds. De temple draws breath once more...",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 310491,
+   "db_text": "De first coil unwinds. De temple draws breath once more...",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344696
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "1:02, 2-3 s into the fight; a lone line with no ConversationLine row",
+    "confidence": 0.3,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "creature_text; probably the first Stage One ability (Soulcoil Ignition on the boss's cast bar at 1:00)"
+  },
+  {
+   "key": "line:310493#1",
+   "t": 75.0,
+   "kind": "line",
+   "text": "Soulcoilers!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 310493,
+   "db_text": "Soulcoilers!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344950
+   ],
+   "conversation_line_id": 91742,
+   "chain_head": 91742,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 13000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "1:15, conversation 91742 (yell chain of 3)",
+    "confidence": 0.3,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "a Stage One cast, likely the call that precedes the Restless Amani"
+  },
+  {
+   "key": "line:310494#1",
+   "t": 77.0,
+   "kind": "line",
+   "text": "You remember de rhythm, don't you?",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 310494,
+   "db_text": "You remember de rhythm, don't you?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345084
+   ],
+   "conversation_line_id": 91743,
+   "chain_head": 91742,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 91743",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:310495#1",
+   "t": 81.0,
+   "kind": "line",
+   "text": "You are still de coils. Let de rhythm turn.",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 310495,
+   "db_text": "You are still de coils. Let de rhythm turn.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345072
+   ],
+   "conversation_line_id": 91744,
+   "chain_head": 91742,
+   "chain_index": 2,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 4000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 91744",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312988#1",
+   "t": 98.0,
+   "kind": "line",
+   "text": "We believed ya, Soulcoiler!",
+   "source": "chat",
+   "speaker": "Furious Amani",
+   "broadcast_text_id": 312988,
+   "db_text": "We believed ya, Soulcoiler!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345046,
+    345047
+   ],
+   "conversation_line_id": 93213,
+   "conversation_line_alts": [
+    97187
+   ],
+   "chain_head": 93213,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 17000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "1:38, right after the boss warning 'The [Restless Amani] awaken!' (chat_g 1:44)",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "the first Restless Amani summon (1290322); the speaking spirits are Furious Amani 263972 / Enraged Amani 263973 / Restless Amani 263974"
+  },
+  {
+   "key": "line:312995#1",
+   "t": 99.0,
+   "kind": "line",
+   "text": "I remember your screams, old ones! You didn't want to die for Her, did you?",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312995,
+   "db_text": "I remember your screams, old ones! You didn't want to die for Her, did you?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344811
+   ],
+   "conversation_line_id": 92901,
+   "chain_head": 93213,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92901",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312987#1",
+   "t": 105.0,
+   "kind": "line",
+   "text": "Ya said it was for da Empire...",
+   "source": "chat",
+   "speaker": "Enraged Amani",
+   "broadcast_text_id": 312987,
+   "db_text": "Ya said it was for da Empire...",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345066,
+    345067
+   ],
+   "conversation_line_id": 93214,
+   "conversation_line_alts": [
+    97189
+   ],
+   "chain_head": 93213,
+   "chain_index": 2,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 6000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 93214",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312989#1",
+   "t": 109.0,
+   "kind": "line",
+   "text": "For de Loa... for de glory...",
+   "source": "chat",
+   "speaker": "Restless Amani",
+   "broadcast_text_id": 312989,
+   "db_text": "For de Loa... for de glory...",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344753,
+    344754
+   ],
+   "conversation_line_id": 93215,
+   "chain_head": 93213,
+   "chain_index": 3,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 4000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 93215",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:313000#1",
+   "t": 115.0,
+   "kind": "line",
+   "text": "Ula'tek brought de Amani salvation. You sealed Her away with your lives! Now I unseal you!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 313000,
+   "db_text": "Ula'tek brought de Amani salvation. You sealed Her away with your lives! Now I unseal you!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345029
+   ],
+   "conversation_line_id": 92903,
+   "conversation_line_alts": [
+    97190
+   ],
+   "chain_head": 93213,
+   "chain_index": 4,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 6000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92903",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312996#1",
+   "t": 119.0,
+   "kind": "line",
+   "text": "Come now, you guard-dogs... bite de hand dat buried you!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312996,
+   "db_text": "Come now, you guard-dogs... bite de hand dat buried you!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344688
+   ],
+   "conversation_line_id": 92902,
+   "chain_head": 93213,
+   "chain_index": 5,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 4000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92902",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:313238#1",
+   "t": 135.0,
+   "kind": "line",
+   "text": "Oooh... You feel de coils slither in?",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 313238,
+   "db_text": "Oooh... You feel de coils slither in?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344912
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 16000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "2:15, lone line (no ConversationLine row)",
+    "confidence": 0.3,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "creature_text; a Stage One ability"
+  },
+  {
+   "key": "line:313068#1",
+   "t": 150.0,
+   "kind": "line",
+   "text": "Jawae!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 313068,
+   "db_text": "Jawae!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344861
+   ],
+   "conversation_line_id": 92940,
+   "chain_head": 92940,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 15000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "2:30, the Intermission (Ritual of Awakening at 50%): Echoes of Jawae appear",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "conversation 92940 Nek'zali 'Jawae!' -> 'Rise!'"
+  },
+  {
+   "key": "line:313070#1",
+   "t": 152.0,
+   "kind": "line",
+   "text": "Hah... de Soulcoilers.. still coilin' tight together...",
+   "source": "chat",
+   "speaker": "Summoner Jawae",
+   "broadcast_text_id": 313070,
+   "db_text": "Hah... de Soulcoilers.. still coilin' tight together...",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344779
+   ],
+   "conversation_line_id": 97721,
+   "chain_head": 97721,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 1,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "2:32, Summoner Jawae answers between 'Jawae!' and 'Rise!' (chat_j 2:32)",
+    "confidence": 0.6,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "conversation 97721 spoken by Summoner Jawae (263473 or 254020): starts when an Echo of Jawae is summoned"
+  },
+  {
+   "key": "line:313069#1",
+   "t": 152.5,
+   "kind": "line",
+   "text": "Rise!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 313069,
+   "db_text": "Rise!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344930
+   ],
+   "conversation_line_id": 92941,
+   "chain_head": 92940,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 500,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92941",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:313232#1",
+   "t": 158.0,
+   "kind": "line",
+   "text": "You think you will face only one of me? I'll have you seein' double!",
+   "source": "chat",
+   "speaker": "Summoner Jawae",
+   "broadcast_text_id": 313232,
+   "db_text": "You think you will face only one of me? I'll have you seein' double!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345085
+   ],
+   "conversation_line_id": 97722,
+   "chain_head": 97721,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 5500,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 97722 (6 s after 313070)",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312997#1",
+   "t": 226.0,
+   "kind": "line",
+   "text": "Dey made me de last coil... de livin' seal 'round her prison.",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312997,
+   "db_text": "Dey made me de last coil... de livin' seal 'round her prison.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344706
+   ],
+   "conversation_line_id": 92968,
+   "chain_head": 92968,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 68000,
+   "trigger": {
+    "guess": "stage_change",
+    "evidence": "3:46, after the Intermission's second Restless Amani wave; Stage Two",
+    "confidence": 0.6,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "conversation 92968 at Stage Two (Intermission ends)"
+  },
+  {
+   "key": "line:312998#1",
+   "t": 231.0,
+   "kind": "line",
+   "text": "I suffer... I serve... now Ula'tek will rise again!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312998,
+   "db_text": "I suffer... I serve... now Ula'tek will rise again!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344813
+   ],
+   "conversation_line_id": 92969,
+   "chain_head": 92968,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 5000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 92969",
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:313229#1",
+   "t": 234.0,
+   "kind": "line",
+   "text": "Awaken, Ula'tek! Awaken!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 313229,
+   "db_text": "Awaken, Ula'tek! Awaken!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345113,
+    345114
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 3000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "3:54, 3 s after 312998; a lone line (no ConversationLine row, Text=Text1, SoundKit 345113/345114)",
+    "confidence": 0.5,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "creature_text yell following conversation 92968"
+  },
+  {
+   "key": "line:312996#2",
+   "t": 259.0,
+   "kind": "line",
+   "text": "Come now, you guard-dogs... bite de hand dat buried you!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 312996,
+   "db_text": "Come now, you guard-dogs... bite de hand dat buried you!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344688
+   ],
+   "conversation_line_id": 92902,
+   "chain_head": 93213,
+   "chain_index": 5,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 1,
+   "delay_from_prev_ms": 25000,
+   "trigger": {
+    "guess": "stage_change",
+    "confidence": 0.4,
+    "evidence": "4:19, alone after a Restless Amani warning in Stage Two (chat_i 4:22): no 313000 before it",
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "the same line as conversation 93213's last line, alone: a second Restless Amani summon line"
+  },
+  {
+   "key": "line:313227#1",
+   "t": 289.0,
+   "kind": "line",
+   "text": "Ula'tek!",
+   "source": "chat",
+   "speaker": "Nek'zali the Soulcoiler",
+   "broadcast_text_id": 313227,
+   "db_text": "Ula'tek!",
+   "confidence": 0.7,
+   "alts": [
+    316961
+   ],
+   "sound_kit_ids": [
+    345143,
+    345144
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 30000,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "4:49, the death yell 'Ula'tek!' just before 'You are now saved to this instance' (chat_j 5:00)",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "id ambiguous: 313227 (Text=Text1, SoundKit 345143/345144) or 316961 (Text1, SoundKit 353001)"
+  },
+  {
+   "key": "line:312999#1",
+   "t": 290.0,
+   "kind": "line",
+   "text": "Maybe now de spirits will finally rest.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 312999,
+   "db_text": "Maybe now de spirits will finally rest.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344874
+   ],
+   "conversation_line_id": 94003,
+   "chain_head": 94003,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "4:50, Zul'jarra after Nek'zali's death (conversation 94003)",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true
+  },
+  {
+   "key": "line:312345#1",
+   "t": 410.0,
+   "kind": "line",
+   "text": "Ula'tek's influence here is overwhelming. Dark acts have stained this place.",
+   "source": "chat",
+   "speaker": "Orweyna",
+   "broadcast_text_id": 312345,
+   "db_text": "Ula'tek's influence here is overwhelming. Dark acts have stained this place.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    345030
+   ],
+   "conversation_line_id": 97054,
+   "conversation_line_alts": [
+    97054
+   ],
+   "chain_head": 97054,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 120000,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "6:50, 4 s after 'Discovery: [Waystone]' (6:46) as the raid passes the door the Blood Altar opened (t0409, t0412)",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "the two-line conversation 97054 (312345 -> 312343), not 94004 (which goes on with 312348 'Ula'tek's venom blocks our path' and 312351): 312348 is not said in the video"
+  },
+  {
+   "key": "line:312343#1",
+   "t": 415.0,
+   "kind": "line",
+   "text": "De heart of de temple. Dis must be where de Soulcoilers performed their rituals.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 312343,
+   "db_text": "De heart of de temple. Dis must be where de Soulcoilers performed their rituals.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    344697
+   ],
+   "conversation_line_id": 97055,
+   "conversation_line_alts": [
+    97055
+   ],
+   "chain_head": 97054,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 5000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor 97055 of 97054",
+    "edited": true
+   },
+   "confirmed": true
+  }
+ ],
+ "units": [
+  {
+   "type": "conversation",
+   "chain_head": 93994,
+   "events": [
+    "line:314052#1",
+    "line:314053#1"
+   ],
+   "n": 0
+  },
+  {
+   "type": "conversation",
+   "chain_head": 94001,
+   "events": [
+    "line:312331#1",
+    "line:312332#1"
+   ],
+   "n": 1
+  },
+  {
+   "type": "conversation",
+   "chain_head": 92663,
+   "events": [
+    "line:312407#1",
+    "line:312412#1"
+   ],
+   "n": 2
+  },
+  {
+   "type": "conversation",
+   "chain_head": 92665,
+   "events": [
+    "line:312408#1"
+   ],
+   "n": 3
+  },
+  {
+   "type": "conversation",
+   "chain_head": 92666,
+   "events": [
+    "line:312409#1"
+   ],
+   "n": 4
+  },
+  {
+   "type": "conversation",
+   "chain_head": 92673,
+   "events": [
+    "line:312410#1",
+    "line:312411#1"
+   ],
+   "n": 5
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:310491#1"
+   ],
+   "n": 6
+  },
+  {
+   "type": "conversation",
+   "chain_head": 91742,
+   "events": [
+    "line:310493#1",
+    "line:310494#1",
+    "line:310495#1"
+   ],
+   "n": 7
+  },
+  {
+   "type": "conversation",
+   "chain_head": 93213,
+   "events": [
+    "line:312988#1",
+    "line:312995#1",
+    "line:312987#1",
+    "line:312989#1",
+    "line:313000#1",
+    "line:312996#1",
+    "line:312996#2"
+   ],
+   "n": 8
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:313238#1"
+   ],
+   "n": 9
+  },
+  {
+   "type": "conversation",
+   "chain_head": 92940,
+   "events": [
+    "line:313068#1",
+    "line:313069#1"
+   ],
+   "n": 10
+  },
+  {
+   "type": "conversation",
+   "chain_head": 97721,
+   "events": [
+    "line:313070#1",
+    "line:313232#1"
+   ],
+   "n": 11
+  },
+  {
+   "type": "conversation",
+   "chain_head": 92968,
+   "events": [
+    "line:312997#1",
+    "line:312998#1"
+   ],
+   "n": 12
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:313229#1"
+   ],
+   "n": 13
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:313227#1"
+   ],
+   "n": 14
+  },
+  {
+   "type": "conversation",
+   "chain_head": 94003,
+   "events": [
+    "line:312999#1"
+   ],
+   "n": 15
+  },
+  {
+   "type": "conversation",
+   "chain_head": 94004,
+   "events": [
+    "line:312345#1",
+    "line:312343#1"
+   ],
+   "n": 16
+  }
+ ],
+ "orphaned": []
+}
