@@ -132,12 +132,14 @@ end
 The tank lane (`BotTankOrders`, the instance controller) runs an encounter with `tanks each_boss`: one party tank
 holds each engaged boss (the boss's current tank first), and the lane's taunt orders carry out the `tank_swap` (a boss
 whose tank carries `stacks` of the aura goes to a tank with fewer than half; `per_boss` counts only the stacks the boss
-itself applied, never during a `hold` cast or a tank soak set) and the taunt back that leaves each tank one boss. A boss
-that holds its ground (no combat movement) is taunted from inside its melee reach less `close` yards. `tank_soak`
+itself applied, never during a `hold` cast or a tank soak set) and the taunt back that leaves each tank one boss. At the
+pull each boss is taunted once by its lane tank (an opening taunt), even when it is already the boss's victim; the
+own-target and peel taunts leave the lane's bosses to it. A boss that holds its ground (no combat movement) is taunted from inside its melee reach less `close` yards. `tank_soak`
 orders the tank an impact of `SPELL` is announced for (the boss script's pending impact; else the caster's tank) into
 it, within `share` of its radius, until it lands; between impacts of one set (`gap` ms apart at most, default 2500) it
 holds by the last. `still_home` orders the boss's tank to its home, within its melee reach, while the script holds the
-boss farther away than that. `stand between` gives the melee members (and the tanks, when both bosses hold their
+boss farther away than that; the order outranks a front arc whose reach from its caster ends short of the home spot.
+`stand between` gives the melee members (and the tanks, when both bosses hold their
 ground) a pair stand order in the positions lane at a spot that reaches both bosses, out of every ground hazard, front
 shape and harmful liquid. The lane takes no walk-out or carried-aura taunt: a block with `tanks` has no `walk_out` or
 `carried`. Without `tanks` a `tank_swap` is each tank's own (the per-bot swap).
