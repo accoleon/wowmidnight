@@ -118,7 +118,7 @@ class BillingChoice(unittest.TestCase):
         for k in ("billing_choice", "billing_reason", "slice_cap", "slice_room", "api_slice_cap", "api_slice_room",
                   "live_slices", "live_slices_plan", "live_slices_api", "billing_config"):
             self.assertIn(k, d)
-        self.assertEqual(d["billing_config"]["sessions"], "auto")
+        self.assertEqual(d["billing_config"]["sessions"], "plan")
 
 
 class SliceCaps(unittest.TestCase):
@@ -237,12 +237,12 @@ class Cli(unittest.TestCase):
     def test_session_auto_follows_the_policy_and_the_config(self):
         self.fake("claude-api")
         self.fake("claude")
-        rc, out, err = self.usage("session", "x")             # no reading, no spend: api pace 0.0 < 1.0
-        self.assertTrue(out.startswith("claude-api"), (out, err))
-        (self.t / "rt" / "usage" / "api-credit.json").write_text(json.dumps({"billing": {"sessions": "plan"}}))
-        rc, out, err = self.usage("session", "x")
+        rc, out, err = self.usage("session", "x")             # the default config: billing.sessions plan
         self.assertTrue(out.startswith("claude "), (out, err))
         self.assertIn("config's billing.sessions", err)
+        (self.t / "rt" / "usage" / "api-credit.json").write_text(json.dumps({"billing": {"sessions": "auto"}}))
+        rc, out, err = self.usage("session", "x")             # no reading, no spend: api pace 0.0 < 1.0
+        self.assertTrue(out.startswith("claude-api"), (out, err))
         self.env["WOW_CLAUDE_BILLING"] = "api"
         self.assertTrue(self.usage("session", "x")[1].startswith("claude-api"))
 

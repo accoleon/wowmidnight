@@ -38,6 +38,7 @@ tools/tdb-port/* | tools/tdb-port/tests/selftest.sh ; @cross
 tools/boss-event-compiler/* | tools/boss-event-compiler/tests/selftest.sh ; python3 tools/tests/boss-event-ref.py ; @cross
 tools/guide-compiler/* | tools/guide-compiler/tests/selftest.sh ; python3 tools/tests/guide-action-sync.py --fixtures ; @cross
 tools/research/* | tools/research/tests/selftest.sh ; @cross
+tools/dispatch/* | tools/dispatch/tests/selftest.sh ; @cross
 tools/leveling/* | tools/leveling/tests/selftest.sh ; @cross
 tools/youtube-upload/* | tools/youtube-upload/tests/selftest.sh ; @cross
 tools/video-recon/* | python3 tools/tests/video-recon.py ; @cross

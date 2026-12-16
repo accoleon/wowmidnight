@@ -15,7 +15,7 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 | `usage handback <item>` | close that item's open main segment (no item = exit 2; no mark = exit 2). `--main [--session S]` closes every open main segment (of that session) |
 | `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%` since the mark's first reading, or "5h window reset during run" |
 | `usage delta <item> --json` | one entry per main segment: `started_at`, `ended_at`, `model`, `usd`, `duration_s`, `note`, `models` |
-| `usage agents <item> [--json]` | the Agent-tool subagent transcripts that name the item (see below) |
+| `usage agents <item> [--json]` | the Agent-tool subagent transcripts that name the item, then its `tools/dispatch/dispatch` runs (see below) |
 | `usage on-prompt` / `on-session-end` | the UserPromptSubmit / SessionEnd hooks |
 
 No `rate_limits` in the input (API-key session) -> "unavailable", exit 3.
@@ -39,7 +39,8 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
      1.0, the credit is spent down: `api`; when both, the one further behind its pace (a tie: `plan`);
   3. else `api` when `api_pace` is under `plan_pace` (an unknown plan pace counts as 1.0), else `plan`.
 - **per-tool billing:** `billing` in the config maps `research`, `bot-watch`, `queue-judge` and `sessions` to
-  `api`, `plan` or `auto` (`pace --json` carries it as `billing_config`). One helper, `tools/lib/claude_billing.py`,
+  `api`, `plan` or `auto` (`pace --json` carries it as `billing_config`; the default is `auto` for each tool and
+  `plan` for `sessions`). One helper, `tools/lib/claude_billing.py`,
   resolves it for research, bot-watch, the queue drainer's judge and `usage session`: an explicit flag, then
   `WOW_CLAUDE_BILLING`, then the tool's config entry, then `billing_choice`; `auto` or an unset source falls through,
   an unreadable pace is `plan`.
@@ -59,14 +60,21 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
   session is still running (as `tools/progress/progress`; `tools/lib/claude_sessions.py`: a registered session
   whose pid is gone or has another start time has ended its runs; an unregistered parent keeps a run live for 20
   minutes after its last write). A run counts under its parent session's config dir: `live_slices_api`
-  (`~/.claude-api`) and `live_slices_plan` (any other); `live_slices` is the total. `slice_room = slice_cap -
+  (`~/.claude-api`) and `live_slices_plan` (any other); `live_slices` is the total. A live `wow_slice` run of
+  `tools/dispatch/dispatch` (its registry, `$RUNTIME_ROOT/dispatch/`) counts in `live_slices_api`; `wow_tooling`
+  runs count nowhere. `slice_room = slice_cap -
   live_slices_plan` and `api_slice_room = api_slice_cap - live_slices_api`. The PreToolUse hook asks before a
   `wow_slice` Agent call when the room of the session's own billing (its `CLAUDE_CONFIG_DIR`) is 0 or less;
-  item-watch starts plan sessions and reads `slice_room`.
+  item-watch starts plan sessions and reads `slice_room`. In a plan session the hook first redirects a
+  `wow_slice`/`wow_tooling` Agent call to `tools/dispatch/dispatch` while `billing_choice` is api and
+  `api_slice_room` is above 0 (`tools/dispatch/README.md`).
+- **dispatch caps:** `dispatch_cap_usd` (default `{"opus": 10, "sonnet": 5}`, carried in `pace --json`) is the
+  `--max-budget-usd` of a dispatched run per model.
 
 Config: `$RUNTIME_ROOT/usage/api-credit.json`, written with the defaults when missing (`monthly_usd` 200,
 `refill_day` 10, `tz` America/Los_Angeles, `base_slices` 3, `bands` `[[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]]`,
-`min_slices` 1, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
+`min_slices` 1, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
+`api_session_model` opus, `dispatch_cap_usd`; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
 `api $S/$M · room R` segment (the spend summed from the ledger since `cycle_start`).
 
 ## Run rows
@@ -88,7 +96,11 @@ from that history.
 directory name), `agent` (`agentType`), `model`, `route` (sonnet|opus|haiku|other), first/last timestamp,
 `duration_s`, `tool_calls`, `models` (per-model tokens) and `in_main_segment` (the item's mark had a segment open
 in that session at the subagent's first entry). `roadmap record` writes the segments as `route main` rows with the
-`$` and the subagents as `agent:<id>` rows with tokens and times and no `$`.
+`$` and the subagents as `agent:<id>` rows with tokens and times and no `$`. Then every `tools/dispatch/dispatch`
+run of the item (`tools/lib/dispatch_registry.py`): `agent_id` `dispatch-<run>`, `session` its session id, the
+times, tool calls and tokens of its own session transcript (`<config_dir>/projects/*/<session id>.jsonl`; the
+registry's times before it exists), `in_main_segment` false, plus `dispatch_run`, `live` and `usd` (the run's
+ledger cost).
 
 ## Per-model tokens
 

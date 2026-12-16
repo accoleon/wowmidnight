@@ -6,11 +6,14 @@
 """progress - what are the Claude Code Agent runs of this repo doing right now.
 
 A plain read of the subagent transcripts (`<config>/projects/<project-dir>/<session>/subagents/agent-<id>.jsonl`
-with its `.meta.json`) plus one read-only `docker ps` per slice. No model call.
+with its `.meta.json`) and of the runs tools/dispatch/dispatch registered (`$RUNTIME_ROOT/dispatch/<run>/meta.json`,
+their session transcripts `<config>/projects/*/<session_id>.jsonl`), plus one read-only `docker ps` per slice.
+No model call.
 """
 
 import datetime
 import json
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field
@@ -23,6 +26,7 @@ from plumbum.commands.processes import CommandNotFound
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "lib"))
 import claude_sessions  # noqa: E402  (whether a run's parent Claude Code session is still running)
+import dispatch_registry  # noqa: E402  (the runs tools/dispatch/dispatch started)
 
 LA = ZoneInfo("America/Los_Angeles")
 QUIET_S = 10 * 60
@@ -66,6 +70,11 @@ def repo_root() -> Path:
 
 def project_prefix(root: Path) -> str:
     return re.sub(r"[/.]", "-", str(root))
+
+
+def default_dispatch_dir() -> Path:
+    runtime = os.environ.get("RUNTIME_ROOT") or str(repo_root().parent / "wowmidnight-runtime")
+    return dispatch_registry.runs_dir(runtime)
 
 
 def default_configs() -> list[Path]:
@@ -157,15 +166,26 @@ def registry_of(jsonl: Path, cache: dict | None) -> dict | None:
     return cache[cfg]
 
 
-def load_run(jsonl: Path, now: datetime.datetime, registries: dict | None = None) -> Run:
-    meta_path = jsonl.with_suffix(".meta.json")
-    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-    run = Run(agent_id=jsonl.stem.removeprefix("agent-"), path=str(jsonl), agent_type=meta.get("agentType", ""),
+def load_run(jsonl: Path | None, now: datetime.datetime, registries: dict | None = None,
+             dispatched: dict | None = None) -> Run:
+    """A subagent transcript's run; with `dispatched` (a dispatch registry record) the run of that record, whose
+    transcript (None before Claude Code writes it) is its own session's and whose liveness is the registry's."""
+    if dispatched is not None:
+        meta = {"agentType": dispatched.get("agent", ""), "model": dispatched.get("model", ""),
+                "description": dispatched.get("description", ""), "finished": bool(dispatched.get("ended_at"))}
+        started = parse_ts(dispatched.get("started_at"))
+        mtime = jsonl.stat().st_mtime if jsonl else (started.timestamp() if started else now.timestamp())
+        agent_id = f"dispatch-{dispatched['run']}"
+    else:
+        meta_path = jsonl.with_suffix(".meta.json")
+        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        mtime, agent_id = jsonl.stat().st_mtime, jsonl.stem.removeprefix("agent-")
+    run = Run(agent_id=agent_id, path=str(jsonl or ""), agent_type=meta.get("agentType", ""),
               model=meta.get("model", ""), description=meta.get("description", ""),
-              finished=bool(meta.get("finished")), mtime=jsonl.stat().st_mtime)
+              finished=bool(meta.get("finished")), mtime=mtime)
     prompt, calls, seen, texts = "", [], set(), []
     first = last = None
-    for line in jsonl.read_text(errors="replace").splitlines():
+    for line in jsonl.read_text(errors="replace").splitlines() if jsonl else ():
         try:
             rec = json.loads(line)
         except json.JSONDecodeError:
@@ -183,7 +203,7 @@ def load_run(jsonl: Path, now: datetime.datetime, registries: dict | None = None
                     calls.append(summarize_call(b))
                 elif b.get("type") == "text" and b.get("text", "").strip():
                     texts.append(b["text"].strip())
-    run.item = find_item(run.description, prompt)
+    run.item = dispatched["item"] if dispatched and dispatched.get("item") else find_item(run.description, prompt)
     run.slice = find_slice(prompt)
     run.tool_calls = len(calls)
     run.tail = calls
@@ -191,6 +211,9 @@ def load_run(jsonl: Path, now: datetime.datetime, registries: dict | None = None
     lines = [ln.strip() for ln in (texts[-1] if texts else "").splitlines() if ln.strip()]
     run.last_text = lines[-1][:200] if lines else ""
     run.final_line = lines[0][:200] if lines else ""
+    if dispatched is not None:
+        first = parse_ts(dispatched.get("started_at")) or first
+        last = parse_ts(dispatched.get("ended_at")) if run.finished else last
     first = first or datetime.datetime.fromtimestamp(run.mtime, datetime.UTC)
     last = last or first
     run.started, run.last_ts = first.isoformat(), last.isoformat()
@@ -202,6 +225,8 @@ def load_run(jsonl: Path, now: datetime.datetime, registries: dict | None = None
     age = max(0.0, now.timestamp() - run.mtime)
     if run.finished:
         run.state = "done"
+    elif dispatched is not None:
+        run.state = "live" if dispatch_registry.is_live(dispatched) else "ended"
     elif claude_sessions.parent_gone(jsonl, run.mtime, now.timestamp(), registry_of(jsonl, registries)):
         run.state = "ended"
     elif age > STALE_S:
@@ -209,14 +234,21 @@ def load_run(jsonl: Path, now: datetime.datetime, registries: dict | None = None
     return run
 
 
-def collect(configs, prefix, now, since_h, show_all, item, tail) -> list[Run]:
+def discover_dispatched(dispatch_dir: Path | None, configs: list[Path]) -> list[tuple[Path | None, dict]]:
+    if dispatch_dir is None:
+        return []
+    return [(dispatch_registry.transcript(m, configs), m) for m in dispatch_registry.load_runs(dispatch_dir)]
+
+
+def collect(configs, prefix, now, since_h, show_all, item, tail, dispatch_dir=None) -> list[Run]:
     runs = []
     registries: dict = {}
     horizon = now.timestamp() - max(since_h * 3600, STALE_S)
-    for jsonl in discover(configs, prefix):
-        if jsonl.stat().st_mtime < horizon:   # neither live, stale nor recent: never shown, so never parsed
+    found = [(j, None) for j in discover(configs, prefix)] + discover_dispatched(dispatch_dir, configs)
+    for jsonl, dispatched in found:
+        if dispatched is None and jsonl.stat().st_mtime < horizon:   # never shown, so never parsed
             continue
-        run = load_run(jsonl, now, registries)
+        run = load_run(jsonl, now, registries, dispatched)
         recent = now.timestamp() - run.mtime <= since_h * 3600
         if item is not None:
             if run.item != item or (run.state != "live" and not recent):
@@ -263,12 +295,15 @@ def render(run: Run) -> str:
 @click.option("--config-dir", "config_dirs", multiple=True, type=click.Path(path_type=Path),
               help="Claude config dir (repeatable); default ~/.claude-personal and ~/.claude-api.")
 @click.option("--project-prefix", "prefix", help="Project dir name prefix; default derived from the repo root.")
+@click.option("--dispatch-dir", type=click.Path(path_type=Path),
+              help="The tools/dispatch/dispatch registry; default $RUNTIME_ROOT/dispatch.")
 @click.option("--now", "now_s", hidden=True, help="ISO time to use as now (tests).")
-def main(item, show_all, as_json, since_h, tail, config_dirs, prefix, now_s):
-    """Progress of the live Claude Code Agent runs started from this repo."""
+def main(item, show_all, as_json, since_h, tail, config_dirs, prefix, dispatch_dir, now_s):
+    """Progress of the live Claude Code Agent runs started from this repo, and of the dispatched runs."""
     now = parse_ts(now_s) if now_s else datetime.datetime.now(datetime.UTC)
     configs = list(config_dirs) or default_configs()
-    runs = collect(configs, prefix or project_prefix(repo_root()), now, since_h, show_all, item, tail)
+    runs = collect(configs, prefix or project_prefix(repo_root()), now, since_h, show_all, item, tail,
+                   dispatch_dir or default_dispatch_dir())
     if as_json:
         click.echo(json.dumps([asdict(r) for r in runs], indent=2))
     elif runs:

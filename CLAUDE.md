@@ -43,6 +43,7 @@ ends when the goal is met or the user ends it; parallel goals run in separate se
 | a wide search | `Explore` |
 | Warcraft Logs data (a kill, its players, casts, damage, gear) | `tools/wcl-ref/wcl-ref`, `tools/telemetry/telemetry … --ref`, `tools/stage-library/stage-library from-report`, `tools/spawn-recon/spawn-recon logs` |
 | web research (wowhead, Icy Veins, SimulationCraft, third-party cores, addons) | `tools/research/research "<question>"` with Bash `run_in_background` (Sonnet on the API credits, capped), then read its findings file |
+| a wow_slice or wow_tooling run the pace bills to the API (the PreToolUse hook denies the Agent call with `dispatch-redirect` and the command) | run the given `tools/dispatch/dispatch run …` as one Bash call with `run_in_background`; review its report as an Agent run's; `tools/dispatch/dispatch resume <run>` sends a follow-up |
 | the state of a running Agent run | `tools/progress/progress` (`--item N`) before reading its transcript |
 
 Concise writing never limits how much code a review or a fix reads.
