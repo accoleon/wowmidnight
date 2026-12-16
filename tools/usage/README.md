@@ -6,8 +6,10 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 | command | does |
 |---|---|
 | `usage now [--json]` | weekly percent (and the 5h one on a plan that has it; else `h5` is null), resets, reading age (warns on stderr >120 s) |
-| `usage pace [--json]` | the pacing governor (below): plan and API paces, `billing_choice`, `slice_cap`, `live_slices`, `slice_room` |
+| `usage pace [--json]` | the pacing governor (below): plan and API paces, `billing_choice`, `billing_reason`, `slice_cap`, `live_slices`, `slice_room`, `api_slice_cap`, `api_slice_room` |
 | `usage ledger add --tool T --cost USD [--model M] [--note N]` | append one API-billed run to `$RUNTIME_ROOT/usage/api-ledger.jsonl` (`{ts, tool, cost_usd, model, note}`) |
+| `usage ledger session --session S --cost USD [--model M]` | append the API-billed session's cost since its last row (tool `session`); the status line calls it |
+| `usage session [--billing auto\|api\|plan] [ARGS...]` | exec Claude Code on the plan or the API key per the `sessions` billing (below) |
 | `usage ledger show [--cycle] [--json]` | the ledger rows and their total; `--cycle`: since the last credit refill |
 | `usage mark <item> start\|show` | open (or resume) the item's main mark, `$STATE/usage-marks/<item>.json` (local, not committed); `start` takes `--model M` and `--from-transcript [--transcript P]`; `--route main` is accepted and ignored |
 | `usage handback <item>` | close that item's open main segment (no item = exit 2; no mark = exit 2). `--main [--session S]` closes every open main segment (of that session) |
@@ -30,20 +32,40 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
   (`plan_pace` null, `plan_unknown` says why): no throttling from it, so no slice cap.
 - **api:** `api_pace = api_spent / (monthly_usd * cycle_elapsed)` over the ledger rows since the last refill (00:00
   `tz` on `refill_day`); 1.0 in the cycle's first hour. `api_left`, `cycle_start`, `next_refill`.
-- **billing_choice:** `api` when `api_pace` is under `plan_pace` (an unknown plan pace counts as 1.0) and more than
-  $5 is left, else `plan`. `WOW_CLAUDE_BILLING=auto` (the default of research, the bot-watch diagnosis and the
-  queue drainer's judge) takes it.
+- **billing_choice** (with `billing_reason`, the rule that decided), first match:
+  1. `plan` when $5 or less of the credit is left, or `api_pace` is over `api_pace_ceiling` (1.1);
+  2. when the plan week resets within `plan_spend_down_h` (24) hours and `plan_pace` is under 1.0, the plan is
+     spent down: `plan`; when the credit refills within `api_spend_down_days` (3) days and `api_pace` is under
+     1.0, the credit is spent down: `api`; when both, the one further behind its pace (a tie: `plan`);
+  3. else `api` when `api_pace` is under `plan_pace` (an unknown plan pace counts as 1.0), else `plan`.
+- **per-tool billing:** `billing` in the config maps `research`, `bot-watch`, `queue-judge` and `sessions` to
+  `api`, `plan` or `auto` (`pace --json` carries it as `billing_config`). One helper, `tools/lib/claude_billing.py`,
+  resolves it for research, bot-watch, the queue drainer's judge and `usage session`: an explicit flag, then
+  `WOW_CLAUDE_BILLING`, then the tool's config entry, then `billing_choice`; `auto` or an unset source falls through,
+  an unreadable pace is `plan`.
+- **session launcher:** `usage session [--billing auto|api|plan] [ARGS...]` execs `claude-api` (the API key) or
+  `claude` under `CLAUDE_CONFIG_DIR=~/.claude-personal` (the plan), passing every ARG through (`--bg`, `-p`, a
+  prompt); one stderr line names the choice and its reason. Without `claude-api` on PATH the choice is `plan`.
+- **API session ledger:** the status line of a session whose config dir is `~/.claude-api` (what the `claude-api`
+  wrapper sets; `ANTHROPIC_API_KEY` alone is not used, a shell can export it without billing the session) runs
+  `usage ledger session`, which appends the cost since the session's last row (tool `session`; the mark is
+  `$STATE/ledger-marks/<session_id>`, so redraws add only the new spend). research, bot-watch and the drainer write
+  their own rows; their `-p` sessions have no status line, so no spend is counted twice.
 - **slices:** `slice_cap = base_slices + ` the delta of the first `bands` entry whose pace the plan's pace is
-  under (at or above the last: the last delta), never under `min_slices`; `live_slices` counts the `wow_slice`
-  subagent transcripts written in the last 6 h whose `.meta.json` is not finished and whose parent Claude Code session is still running (as
-  `tools/progress/progress`; `tools/lib/claude_sessions.py`: a registered session whose pid is gone or has another
-  start time has ended its runs; an unregistered parent keeps a run live for 20 minutes after its last write);
-  `slice_room = slice_cap - live_slices`. The PreToolUse hook asks before a `wow_slice` Agent call when the room
-  is 0 or less.
+  under (at or above the last: the last delta), never under `min_slices`; `api_slice_cap` is the same with
+  `api_bands` (default: the same bands) applied to `api_pace` (always known). `live_slices` counts the `wow_slice`
+  subagent transcripts written in the last 6 h whose `.meta.json` is not finished and whose parent Claude Code
+  session is still running (as `tools/progress/progress`; `tools/lib/claude_sessions.py`: a registered session
+  whose pid is gone or has another start time has ended its runs; an unregistered parent keeps a run live for 20
+  minutes after its last write). A run counts under its parent session's config dir: `live_slices_api`
+  (`~/.claude-api`) and `live_slices_plan` (any other); `live_slices` is the total. `slice_room = slice_cap -
+  live_slices_plan` and `api_slice_room = api_slice_cap - live_slices_api`. The PreToolUse hook asks before a
+  `wow_slice` Agent call when the room of the session's own billing (its `CLAUDE_CONFIG_DIR`) is 0 or less;
+  item-watch starts plan sessions and reads `slice_room`.
 
 Config: `$RUNTIME_ROOT/usage/api-credit.json`, written with the defaults when missing (`monthly_usd` 200,
 `refill_day` 10, `tz` America/Los_Angeles, `base_slices` 3, `bands` `[[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]]`,
-`min_slices` 1). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
+`min_slices` 1, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
 `api $S/$M · room R` segment (the spend summed from the ledger since `cycle_start`).
 
 ## Run rows

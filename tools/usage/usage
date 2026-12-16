@@ -29,8 +29,15 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       left; config $RUNTIME_ROOT/usage/api-credit.json (written with defaults when
                                       missing); writes $STATE/usage-pace.json for the status line; --prompt-line
                                       prints at most one line for a prompt hook while the plan is off pace
+  usage session [--billing auto|api|plan] [ARGS...]
+                                      exec Claude Code on the plan (`claude` under ~/.claude-personal) or the API key
+                                      (`claude-api`) per the `sessions` billing; ARGS pass through; one stderr line
+                                      names the choice and its reason
   usage ledger add --tool T --cost USD [--model M] [--note N]
                                       append one API-billed run to $RUNTIME_ROOT/usage/api-ledger.jsonl
+  usage ledger session --session S --cost USD [--model M]
+                                      append the API-billed session's cost since its last row (tool `session`); the
+                                      status line calls it on every redraw of a `claude-api` session
   usage ledger show [--cycle] [--json]
                                       the ledger rows and their total (--cycle: since the last credit refill)
 
@@ -51,6 +58,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -75,6 +83,7 @@ HISTORY_MAX_GAP_S = 900      # a history reading older than this before the aske
 SNAP_KEYS = ("ts", "h5", "wk", "h5_resets_at", "wk_resets_at", "usd", "session_id", "model")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import claude_billing  # noqa: E402  (flag > $WOW_CLAUDE_BILLING > config > billing_choice)
 import claude_sessions  # noqa: E402  (whether a run's parent Claude Code session is still running)
 
 
@@ -794,6 +803,9 @@ WEEK_S = 7 * 86400
 PACE_EARLY_S = 3600          # in a cycle's first hour the pace is undefined and read as 1.0
 PLAN_STALE_S = 3600          # an older plan reading leaves the plan pace unknown: no throttling from it
 API_MIN_LEFT_USD = 5.0       # billing_choice is never api with less credit left than this
+API_CONFIG_DIR = ".claude-api"       # the config dir of `claude-api` sessions (API key billing)
+PLAN_CONFIG_DIR = ".claude-personal"   # the config dir of plan sessions
+BILLING_TOOLS = ("research", "bot-watch", "queue-judge", "sessions")
 LIVE_RUN_S = 6 * 3600        # a subagent transcript unwritten for longer is not a live run (tools/progress STALE_S)
 # A run whose parent Claude Code session is gone is not live (tools/lib/claude_sessions.py).
 SLICE_AGENT = "wow_slice"
@@ -805,10 +817,18 @@ CREDIT_DEFAULTS = {
                  "`pace --prompt-line` prints its line only when the plan's pace is over prompt_line_over or under "
                  "prompt_line_under. first_cycle {start, end} (YYYY-MM-DD, 00:00 `tz`) is a cycle that does not "
                  "follow refill_day, e.g. a credit claimed mid-month whose first refill is the following month's "
-                 "refill_day; it applies while start <= now < end."),
+                 "refill_day; it applies while start <= now < end. "
+                 "api_slice_cap is slice_cap with api_bands applied to the API credit's pace. billing_choice is never "
+                 "api above api_pace_ceiling or with $5 or less left; it is plan when the plan week resets within "
+                 "plan_spend_down_h hours under pace, api when the refill is within api_spend_down_days days under "
+                 "pace (the one further behind when both), else the one further behind its pace. billing maps a "
+                 "tool (research, bot-watch, queue-judge, sessions) to api, plan or auto."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
     "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
+    "api_bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]],
+    "api_pace_ceiling": 1.1, "plan_spend_down_h": 24, "api_spend_down_days": 3,
+    "billing": {"research": "auto", "bot-watch": "auto", "queue-judge": "auto", "sessions": "auto"},
 }
 PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
 PROMPT_LINE = ("pace: plan weekly {wk:.0f}% used, {plan:.2f}× of even pace; API ${spent:.2f} of ${monthly:.0f} this "
@@ -918,11 +938,13 @@ def cycle_pace(used, budget, elapsed_s, length_s):
     return used / (budget * min(1.0, elapsed_s / length_s))
 
 
-def slice_cap(plan_pace, cfg):
-    if plan_pace is None:
+def slice_cap(pace, cfg, key="bands"):
+    """base_slices + the delta of the first band (`bands`, or `api_bands`) whose pace `pace` is under; None for an
+    unknown pace."""
+    if pace is None:
         return None
-    bands = cfg["bands"] or [[0, 0]]
-    delta = next((d for thr, d in bands if plan_pace < thr), bands[-1][1])
+    bands = cfg[key] or [[0, 0]]
+    delta = next((d for thr, d in bands if pace < thr), bands[-1][1])
     return max(int(cfg["min_slices"]), int(cfg["base_slices"]) + int(delta))
 
 
@@ -941,11 +963,16 @@ def slice_roots():
 
 
 def live_slices(now, roots=None):
-    """wow_slice runs in flight, as tools/progress/progress finds live runs: a subagent transcript written in the
+    """The wow_slice runs in flight, plan and API together (see live_slices_split)."""
+    return sum(live_slices_split(now, roots).values())
+
+
+def live_slices_split(now, roots=None):
+    """{"plan": n, "api": m}: wow_slice runs in flight, as tools/progress/progress finds live runs: a subagent transcript written in the
     last 6 h whose .meta.json is not finished and whose parent session is still running (a registered live
     session, or an unregistered one with a transcript written in the last 20 min). Only those transcripts' meta
-    files are read."""
-    n = 0
+    files are read. A run counts under the billing of its parent session's config dir (~/.claude-api: api)."""
+    n = {"plan": 0, "api": 0}
     registries = {}
     for root in slice_roots() if roots is None else roots:
         for p in glob.glob(os.path.join(root, "*", "subagents", "agent-*.jsonl")):
@@ -963,13 +990,49 @@ def live_slices(now, roots=None):
             except (OSError, ValueError):
                 continue
             if isinstance(meta, dict) and meta.get("agentType") == SLICE_AGENT and not meta.get("finished"):
-                n += 1
+                n["api" if cfg.name == API_CONFIG_DIR else "plan"] += 1
     return n
+
+
+def cfg_billing(cfg):
+    """The per-tool billing map of the config: only known tools with api|plan|auto."""
+    b = cfg.get("billing")
+    return {k: v for k, v in (b if isinstance(b, dict) else {}).items() if k in BILLING_TOOLS and v in ("api", "plan", "auto")}
+
+
+def billing_choice(plan_pace, plan_resets_h, api_pace, api_left, refill_in_days, cfg):
+    """-> (billing, reason). Never api above `api_pace_ceiling` or with $5 or less left. The plan is spent down when
+    its week resets within `plan_spend_down_h` hours under pace; the API credit when its refill is within
+    `api_spend_down_days` days under pace; both: the one further behind. Else the one further behind its pace
+    (an unknown plan pace counts as 1.0)."""
+    ceiling = float(cfg["api_pace_ceiling"])
+    if api_left <= API_MIN_LEFT_USD:
+        return "plan", f"api: ${api_left:.2f} left, at most ${API_MIN_LEFT_USD:.0f}"
+    if api_pace > ceiling:
+        return "plan", f"api: pace {api_pace:.2f} is over the ceiling {ceiling:.2f}"
+    plan_down = (plan_pace is not None and plan_pace < 1.0 and plan_resets_h is not None
+                 and plan_resets_h <= float(cfg["plan_spend_down_h"]))
+    api_down = api_pace < 1.0 and refill_in_days <= float(cfg["api_spend_down_days"])
+    if plan_down and api_down:
+        if api_pace < plan_pace:
+            return "api", (f"both spend down: api pace {api_pace:.2f} is further behind than the plan's "
+                           f"{plan_pace:.2f}")
+        return "plan", (f"both spend down: plan pace {plan_pace:.2f} is further behind than the api's "
+                        f"{api_pace:.2f}")
+    if plan_down:
+        return "plan", f"the plan week resets in {plan_resets_h:.1f}h at pace {plan_pace:.2f}: spend it down"
+    if api_down:
+        return "api", f"the credit refills in {refill_in_days:.1f}d at pace {api_pace:.2f}: spend it down"
+    plan_cmp = plan_pace if plan_pace is not None else 1.0
+    if api_pace < plan_cmp:
+        return "api", f"api pace {api_pace:.2f} is behind the plan's {plan_cmp:.2f}"
+    return "plan", f"plan pace {plan_cmp:.2f} is at or behind the api's {api_pace:.2f}"
 
 
 def pace_data(q, cfg, rows, live, now):
     """The `pace --json` document from a quota reading (or None), the credit config, the ledger rows and the live
     wow_slice count; pure."""
+    live = live if isinstance(live, dict) else {"plan": live, "api": 0}
     plan = {"wk_used": None, "week_elapsed": None, "plan_pace": None, "reading_age_s": None, "plan_unknown": None}
     if q is None:
         plan["plan_unknown"] = "no plan reading"
@@ -988,13 +1051,18 @@ def pace_data(q, cfg, rows, live, now):
     spent = round(sum(r["cost_usd"] for r in rows if start <= r["ts_s"] <= now), 6)
     api_pace = round(cycle_pace(spent, monthly, now - start, nxt - start), 4)
     api_left = round(monthly - spent, 6)
-    plan_cmp = plan["plan_pace"] if plan["plan_pace"] is not None else 1.0
-    choice = "api" if api_pace < plan_cmp and api_left > API_MIN_LEFT_USD else "plan"
+    plan_resets_h = None if q is None or q["wk_resets_at"] <= now else round((q["wk_resets_at"] - now) / 3600, 2)
+    choice, reason = billing_choice(plan["plan_pace"], plan_resets_h, api_pace, api_left, (nxt - now) / 86400, cfg)
     cap = slice_cap(plan["plan_pace"], cfg)
+    api_cap = slice_cap(api_pace, cfg, "api_bands")
+    total = live["plan"] + live["api"]
     return {**plan, "api_spent": spent, "monthly_usd": monthly, "cycle_start": iso(start), "next_refill": iso(nxt),
             "cycle_elapsed": round((now - start) / (nxt - start), 4), "api_pace": api_pace, "api_left": api_left,
-            "billing_choice": choice, "slice_cap": cap, "live_slices": live,
-            "slice_room": None if cap is None else cap - live, "ledger": ledger_path(), "generated_at": iso(now)}
+            "plan_resets_in_h": plan_resets_h, "billing_choice": choice, "billing_reason": reason,
+            "billing_config": cfg_billing(cfg), "slice_cap": cap, "live_slices": total,
+            "live_slices_plan": live["plan"], "live_slices_api": live["api"],
+            "slice_room": None if cap is None else cap - live["plan"], "api_slice_cap": api_cap,
+            "api_slice_room": api_cap - live["api"], "ledger": ledger_path(), "generated_at": iso(now)}
 
 
 def write_pace_cache(doc):
@@ -1048,7 +1116,7 @@ def cmd_prompt_line():
         cfg = load_credit()
         doc = cached_pace(now)
         if doc is None:
-            doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices(now), now)
+            doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices_split(now), now)
             write_pace_cache(doc)
         line = prompt_line(doc, cfg)
         if line:
@@ -1063,7 +1131,7 @@ def cmd_pace(args):
         return cmd_prompt_line()
     now = time.time()
     cfg = load_credit()
-    doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices(now), now)
+    doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices_split(now), now)
     write_pace_cache(doc)
     if args.json:
         print(json.dumps(doc))
@@ -1077,9 +1145,78 @@ def cmd_pace(args):
     print(f"api:  ${doc['api_spent']:.2f} of ${doc['monthly_usd']:.0f} spent, "
           f"{doc['cycle_elapsed'] * 100:.0f}% of the cycle elapsed, pace {doc['api_pace']:.2f} of even, "
           f"${doc['api_left']:.2f} left; refills {local_time(doc['next_refill'], cfg['tz'])}")
-    print(f"billing_choice: {doc['billing_choice']}")
+    print(f"billing_choice: {doc['billing_choice']} ({doc['billing_reason']})")
     cap = "no cap" if doc["slice_cap"] is None else f"cap {doc['slice_cap']}, room {doc['slice_room']}"
-    print(f"slices: {doc['live_slices']} live wow_slice runs, {cap}")
+    print(f"slices: {doc['live_slices']} live wow_slice runs, {cap} (plan sessions: {doc['live_slices_plan']} live); "
+          f"api: cap {doc['api_slice_cap']}, room {doc['api_slice_room']} ({doc['live_slices_api']} live)")
+    return EXIT_OK
+
+
+def session_command(billing):
+    """-> (argv prefix, env overrides) that start Claude Code on `billing`."""
+    if billing == "api":
+        return ["claude-api"], {}
+    return ["claude"], {"CLAUDE_CONFIG_DIR": os.path.join(os.path.expanduser("~"), PLAN_CONFIG_DIR)}
+
+
+def cmd_session(args):
+    """exec Claude Code on the billing the `sessions` policy picks; the choice and its reason go to stderr."""
+    explicit = None if args.billing == "auto" else args.billing
+    cfg = load_credit()
+    now = time.time()
+    doc = None
+    if not explicit and not claude_billing._norm(os.environ.get(claude_billing.BILLING_ENV)):
+        doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices_split(now), now)
+    choice = claude_billing.resolve("sessions", explicit, doc=doc)
+    billing = choice.billing
+    if billing == "api" and shutil.which("claude-api") is None:
+        billing, why = "plan", f"{choice.reason}; claude-api is not on PATH"
+    else:
+        why = choice.reason
+    print(f"usage session: {billing} ({why})", file=sys.stderr)
+    argv, env = session_command(billing)
+    os.environ.update(env)
+    if billing == "plan":
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+    try:
+        os.execvp(argv[0], argv + list(args.claude_args))
+    except OSError as exc:
+        print(f"usage: session: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+def cmd_ledger_session(args):
+    """Append the session's cost since its last ledger row (tool `session`): the mark under $STATE/ledger-marks
+    holds the cost already recorded, so every status-line redraw adds only the new spend. A cost below the mark
+    is a counter that restarted from zero (a resumed session id), so the whole cost is new spend."""
+    import fcntl
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", args.session):
+        return EXIT_USAGE
+    marks = os.path.join(state_dir(), "ledger-marks")
+    os.makedirs(marks, exist_ok=True)
+    with open(os.path.join(marks, args.session), "a+") as mark:
+        fcntl.flock(mark, fcntl.LOCK_EX)
+        mark.seek(0)
+        try:
+            seen = float(mark.read().strip() or 0)
+        except ValueError:
+            seen = 0.0
+        delta = round(args.cost - seen if args.cost >= seen else args.cost, 6)
+        if delta > 0:
+            row = {"ts": iso(time.time()), "tool": "session", "cost_usd": delta, "model": args.model or "",
+                   "note": args.session}
+            path = ledger_path()
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "a") as f:
+                    f.write(json.dumps(row) + "\n")
+            except OSError as exc:
+                print(f"usage: ledger session: {exc}", file=sys.stderr)
+                return EXIT_USAGE
+        if args.cost != seen:
+            mark.seek(0)
+            mark.truncate()
+            mark.write(repr(args.cost))
     return EXIT_OK
 
 
@@ -1163,6 +1300,10 @@ def build_parser():
                    help="at most one context line for a prompt hook, only while the plan's pace is outside "
                         "[prompt_line_under, prompt_line_over]; reuses a fresh pace cache; always exits 0")
     s.set_defaults(fn=cmd_pace)
+    s = sub.add_parser("session", help="exec Claude Code on the plan or the API key per the sessions billing")
+    s.add_argument("--billing", choices=("auto", "api", "plan"), default="auto")
+    s.add_argument("claude_args", nargs="*", help="passed to claude unchanged (main() splits them off first)")
+    s.set_defaults(fn=cmd_session)
     s = sub.add_parser("ledger", help="the local ledger of API-billed headless runs")
     lsub = s.add_subparsers(dest="ledger_cmd", required=True)
     a = lsub.add_parser("add", help="append one API-billed run")
@@ -1171,6 +1312,11 @@ def build_parser():
     a.add_argument("--model")
     a.add_argument("--note")
     a.set_defaults(fn=cmd_ledger_add)
+    a = lsub.add_parser("session", help="append an API-billed session's new cost (the status line calls it)")
+    a.add_argument("--session", required=True)
+    a.add_argument("--cost", type=nonneg_float, required=True, help="the session's cost.total_cost_usd so far")
+    a.add_argument("--model")
+    a.set_defaults(fn=cmd_ledger_session)
     a = lsub.add_parser("show", help="the ledger rows and their total")
     a.add_argument("--cycle", action="store_true", help="only the current credit cycle (since the last refill)")
     a.add_argument("--json", action="store_true")
@@ -1178,8 +1324,27 @@ def build_parser():
     return p
 
 
+def split_session_argv(argv):
+    """`session [--billing X] ARGS...` -> (argv up to the billing option, ARGS): everything after the leading
+    --billing option goes to claude untouched, so `--bg` and `-p` need no `--`."""
+    head, rest = argv[:1], argv[1:]
+    if rest[:1] == ["--billing"] and len(rest) >= 2:
+        head, rest = head + rest[:2], rest[2:]
+    elif rest[:1] and rest[0].startswith("--billing="):
+        head, rest = head + rest[:1], rest[1:]
+    if rest[:1] == ["--"]:
+        rest = rest[1:]
+    return head, rest
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    passthrough = []
+    if argv[:1] == ["session"]:
+        argv, passthrough = split_session_argv(argv)
     args = build_parser().parse_args(argv)
+    if passthrough or args.cmd == "session":
+        args.claude_args = passthrough
     return args.fn(args)
 
 

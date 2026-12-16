@@ -140,4 +140,22 @@ contains "extract --stop-live refreshes" "yes" "$(posttool './extract-client-dat
 contains "git status does not" "no" "$(posttool 'git status --short')"
 exit_is "hook exits 0 on an empty stdin" 0 "$(: | "$HOOK"; echo $?)"
 unset WOW_REFRESH_CMD
+
+# ---- API session ledger: a session under ~/.claude-api adds only the cost since its last ledger row; a plan
+# session (any other config dir) writes none
+export RUNTIME_ROOT="$TMP/rt"
+export WOW_USAGE_CMD="$HERE/../../usage/usage"
+LED="$RUNTIME_ROOT/usage/api-ledger.jsonl"
+sess() { # cost -> the status line of session s1 at that cost
+    sl "$(printf '{"session_id":"s1","model":{"id":"m"},"cost":{"total_cost_usd":%s}}' "$1")"
+}
+export CLAUDE_CONFIG_DIR="$TMP/home/.claude-personal"
+sess 0.5
+[ -e "$LED" ] && had_row=yes || had_row=no
+contains "a plan session writes no ledger row" "no" "$had_row"
+export CLAUDE_CONFIG_DIR="$TMP/home/.claude-api"
+sess 0.5; sess 0.5; sess 1.25; sess 1.25
+contains "api session rows: the deltas only" "0.5,0.75" "$(jq -sr 'map(.cost_usd) | join(",")' "$LED")"
+contains "api session rows carry tool session" "session" "$(jq -sr 'map(.tool) | unique | join(",")' "$LED")"
+unset CLAUDE_CONFIG_DIR RUNTIME_ROOT WOW_USAGE_CMD
 finish statusline

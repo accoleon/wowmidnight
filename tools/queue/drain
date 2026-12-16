@@ -76,6 +76,7 @@ SCHEDULED_RE = re.compile(r"(>=|≥|at least)\s*24\s*h|24\s*h(ours)?\s+(later|af
                           re.I)
 
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import claude_billing  # noqa: E402
 import landing_lock  # noqa: E402
 import vplan_steps  # noqa: E402
 
@@ -807,16 +808,16 @@ class Drain:
         return doc if isinstance(doc, dict) else {}
 
     def judge_billing(self):
-        """-> (billing "api" | "plan", run now). A plan-billed judge waits while the weekly pace is over
-        QUOTA_JUDGE_MAX_PACE; an API-billed one is capped per call instead."""
-        if self.billing == "api":
+        """-> (billing "api" | "plan", run now). The billing is claude_billing's (the $WOW_CLAUDE_BILLING value, else the
+        config's billing.queue-judge, else `usage pace`'s billing_choice). A plan-billed judge waits while the weekly
+        pace is over QUOTA_JUDGE_MAX_PACE; an API-billed one is capped per call instead."""
+        choice = claude_billing.resolve("queue-judge", None if self.billing == "auto" else self.billing,
+                                        self.usage)
+        if choice.billing == "api":
             return "api", True
-        doc = self.pace()
-        billing = "api" if self.billing == "auto" and doc.get("billing_choice") == "api" else "plan"
-        if billing == "api":
-            return billing, True
+        doc = choice.doc if choice.doc is not None else self.pace()
         p = doc.get("plan_pace")
-        return billing, not (isinstance(p, (int, float)) and p > QUOTA_JUDGE_MAX_PACE)
+        return "plan", not (isinstance(p, (int, float)) and p > QUOTA_JUDGE_MAX_PACE)
 
     @staticmethod
     def judge_output(out):

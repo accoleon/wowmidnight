@@ -101,6 +101,18 @@ printf '%s' "$in" | jq -c --argjson now "$now" 'select(.rate_limits.seven_day) |
 if [ "$(stat -c %s "$hist" 2>/dev/null || echo 0)" -gt 4000000 ]; then
   tail -n 20000 "$hist" >"$hist.tmp" 2>/dev/null && mv -f "$hist.tmp" "$hist"
 fi
+# API ledger: a session billed to the API key (its config dir is ~/.claude-api, which the `claude-api` wrapper sets
+# and a plan session never has; ANTHROPIC_API_KEY can be exported in a shell without billing the session) adds its
+# cost since its last ledger row, so interactive API sessions count against the credit like the headless tools do
+case "${CLAUDE_CONFIG_DIR:-}" in
+  */.claude-api|*/.claude-api/)
+    IFS=$'\t' read -r l_session l_cost l_model < <(printf '%s' "$in" | jq -r \
+      '[.session_id // "", (.cost.total_cost_usd // 0), (.model.id // "")] | @tsv' 2>/dev/null)
+    if [ -n "${l_session:-}" ] && [ "${l_cost:-0}" != 0 ]; then
+      timeout 5 "${WOW_USAGE_CMD:-$ROOT/tools/usage/usage}" ledger session --session "$l_session" --cost "$l_cost" \
+        --model "${l_model:-}" </dev/null >/dev/null 2>&1 || true
+    fi ;;
+esac
 line="wow: status pending…"; [ -f "$cache" ] && line=$(cat "$cache")
 # live uptime (item 491): the cache holds `up@<StartedAt epoch>`; render it now, red < 5 min, orange
 # 5-15 min, green after (a crash loop never leaves red)

@@ -201,6 +201,7 @@ def test_auto_is_the_default_and_takes_the_pace_choice(env, monkeypatch):
 
 
 def test_auto_plan_choice_and_unreadable_pace_fall_to_the_plan(env, monkeypatch):
+    monkeypatch.delenv("WOW_CLAUDE_BILLING")
     install(env, "claude", FAKE_OK)
     install(env, "claude-api", FAKE_OK)
     monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "plan"}')
@@ -212,7 +213,19 @@ def test_auto_plan_choice_and_unreadable_pace_fall_to_the_plan(env, monkeypatch)
     assert usage_log(env) == ["pace --json", "pace --json"]
 
 
+def test_config_billing_beats_the_pace_choice_and_the_flag_beats_the_config(env, monkeypatch):
+    monkeypatch.delenv("WOW_CLAUDE_BILLING")
+    install(env, "claude-api", FAKE_OK)
+    install(env, "claude", FAKE_OK)
+    monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "api", "billing_config": {"research": "plan"}}')
+    assert invoke("q1").exit_code == 0
+    assert invoke("q2", "--billing", "api").exit_code == 0
+    runs = sorted((env / "runtime" / "research").iterdir())
+    assert [json.loads((d / "meta.json").read_text())["billing"] for d in runs] == ["plan", "api"]
+
+
 def test_auto_api_choice_without_the_wrapper_falls_to_the_plan(env, monkeypatch):
+    monkeypatch.delenv("WOW_CLAUDE_BILLING")
     install(env, "claude", FAKE_OK)
     monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "api"}')
     monkeypatch.setattr(rs.shutil, "which", lambda name: None if name == "claude-api" else "/bin/" + name)

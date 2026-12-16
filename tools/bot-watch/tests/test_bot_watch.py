@@ -838,6 +838,16 @@ def test_auto_diagnosis_billing_takes_the_pace_choice(tmp_path, monkeypatch, pac
     assert usage_calls(tmp_path)[0] == "pace --json"
 
 
+def test_config_billing_for_bot_watch_beats_the_pace_choice(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
+    monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "api", "billing_config": {"bot-watch": "plan"}}')
+    monkeypatch.setattr(bw.shutil, "which", lambda name: "/bin/" + name)
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path, diagnosis_billing="auto")
+    assert live.diag_calls[0][2] == "plan"
+
+
 def test_auto_api_choice_still_honours_the_daily_cap(tmp_path, monkeypatch):
     import json
     monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))

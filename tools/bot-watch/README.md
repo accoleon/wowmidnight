@@ -60,8 +60,8 @@ the bot's last 60 `bots-events.sqlite` rows. Each triage outcome is one log line
    dontAsk`, `--max-budget-usd`) whose tools are Read, Grep, Glob, `tools/roadmap/roadmap search|show`,
    `tools/traps/traps search|show`, `tools/observe/observe live db|logs` and `tools/telemetry/telemetry live`.
    `--diagnosis-billing auto` (the default) asks `tools/usage/usage pace` per diagnosis and takes its
-   `billing_choice`: the API key through `claude-api` when the monthly credit is further behind its pace than the
-   plan's weekly limit, else the plan; `api` or `plan` pin it.
+   billing (`WOW_CLAUDE_BILLING`, then the config's `billing.bot-watch`, then `billing_choice`: the API key through
+   `claude-api` or the plan, by `tools/usage/README.md`'s rule); `api` or `plan` pin it.
    It ends with `BOT_WATCH_DIAGNOSIS {json}` (the last such line wins; an unparseable line is `give_up`):
    `verdict` (`restage_only`, `forward`, `code_fix`, `give_up`), `restage` (steps), `forward` (steps that move
    the bot past the stalled quest now), `after_landing` (steps that rewind it to the quest after the fix lands;
