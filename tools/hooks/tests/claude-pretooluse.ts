@@ -62,6 +62,10 @@ check("slice: rg naming dev-loop.sh", bash("rg -n stack dev-loop.sh stack.sh", "
 check("slice: stack.sh new", bash("./stack.sh new myslice --bots 2", "wow_slice"), "allow");
 check("slice: stack.sh template", bash("./stack.sh template", "wow_slice"), "deny");
 check("tooling: stack.sh template", bash("./stack.sh template --with-client", "wow_tooling"), "deny");
+check("slice: dispatch run", bash("tools/dispatch/dispatch run --agent wow_slice --model opus --description 'item 1' --prompt-file p.md", "wow_slice"), "deny");
+check("tooling: dispatch resume", bash("cd x && ./tools/dispatch/dispatch resume r1 --prompt hi", "wow_tooling"), "deny");
+check("slice: dispatch show reads", bash("tools/dispatch/dispatch show r1", "wow_slice"), "allow");
+check("slice: grep the dispatcher", bash("grep -n run tools/dispatch/dispatch", "wow_slice"), "allow");
 check("tooling: stack.sh", bash("./stack.sh list", "wow_tooling"), "deny");
 check("tooling: bun test", bash("bun run tools/hooks/tests/claude-pretooluse.ts", "wow_tooling"), "allow");
 // item 447: command position only - the recorded false refusals stay allowed, the real verbs stay refused

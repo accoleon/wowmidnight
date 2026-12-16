@@ -30,6 +30,8 @@ lands what improves the item and starts the next run, without waiting on the use
 - **Keep the slice cap full**: while `usage pace` shows room for this session's billing (`slice_room` on the plan,
   `api_slice_room` in a `claude-api` session), start the next run; a run's report wakes the
   session. A gap a run surfaces gets its own run at once; a known gap with no run in flight is a stalled loop.
+- A run the hook redirects to the API (`dispatch-redirect`) runs from the given Bash command with
+  `run_in_background`; the loop waits for its exit notification and reviews it like an Agent run.
 - **Runs are slices of the item** (`i<N>` plus letters). A new item only for a separate concern (a tool,
   another system), after `roadmap search` finds none open.
 - **Land without asking** every reviewed change that is solved for its own task and moves the item toward

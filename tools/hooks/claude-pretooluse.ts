@@ -339,6 +339,11 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; raw?: RegExp; why: string }[] = [
     why: "dev-loop without --stack builds and deploys the live stack",
   },
   { re: /\bstack\.sh\s+template\b/, why: "stack.sh template stops the live worldserver" },
+  // Command position only: `rg pat tools/dispatch/dispatch` reads the script; `list`/`show` only read the registry.
+  {
+    re: /(?:^|[\n;&|(]|\$\()\s*(?:(?:sudo|nohup|time|env|bash|sh|exec|python3?|timeout\s+(?:-\S+\s+)*\S+|\w+=\S*)\s+)*(?:\S*\/)?dispatch\/dispatch\s+(?:run|resume)\b/,
+    why: "starting or resuming an API run is the main session's: report the need to the parent",
+  },
 ];
 
 // What a source-only tooling agent never runs (`.claude/agents/wow_tooling.md` boundaries).
