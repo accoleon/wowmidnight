@@ -11,7 +11,7 @@ tools/research/research show 20261208
 ```
 
 - Billing: `--billing auto` (default; the `WOW_CLAUDE_BILLING` variable sets the default) takes
-  `tools/usage/usage pace`'s `billing_choice` (plan when the pace cannot be read or `claude-api` is missing).
+  the billing resolved by `tools/lib/claude_billing.py` (flag, `WOW_CLAUDE_BILLING`, the config's `billing.research`, then `usage pace`'s `billing_choice`; plan when the pace cannot be read or `claude-api` is missing).
   `--billing api` runs the per-user `claude-api` wrapper, which bills the Anthropic API key (see
   `docs/operations.md`, "Headless Claude billing"); the tool refuses with a message when `claude-api` is not on
   PATH. `--billing plan` runs `claude` with `CLAUDE_CONFIG_DIR=~/.claude-personal`. An API-billed run's

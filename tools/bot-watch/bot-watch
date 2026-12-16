@@ -34,6 +34,8 @@ import psutil
 from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import claude_billing  # noqa: E402
 RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or "/home/accoleon/wowmidnight-runtime")
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 ROADMAP = ROOT / "tools" / "roadmap" / "roadmap"
@@ -811,16 +813,13 @@ def usage_argv():
 
 
 def pace_billing():
-    """The billing `usage pace --json` chooses (whichever of the plan and the API credit is further behind its
-    pace); plan when the pace cannot be read or the `claude-api` wrapper is missing."""
-    try:
-        p = subprocess.run(usage_argv() + ["pace", "--json"], capture_output=True, text=True, timeout=30)
-        choice = json.loads(p.stdout).get("billing_choice") if p.returncode == 0 else None
-    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
-        choice = None
+    """The billing of an auto diagnosis through tools/lib/claude_billing (flag > $WOW_CLAUDE_BILLING > the config's
+    billing.bot-watch > `usage pace`'s billing_choice); plan when the pace cannot be read or the `claude-api`
+    wrapper is missing."""
+    choice = claude_billing.resolve("bot-watch", None, usage_argv()).billing
     if choice == "api" and shutil.which(CLAUDE_CMDS["api"]) is None:
         return "plan"
-    return choice if choice in CLAUDE_CMDS else "plan"
+    return choice
 
 
 def ledger_add(usd, model, note, log=say):

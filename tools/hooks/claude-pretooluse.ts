@@ -146,7 +146,17 @@ export type Pace = {
   slice_cap?: number | null;
   live_slices?: number;
   slice_room?: number | null;
+  api_pace?: number;
+  api_slice_cap?: number;
+  live_slices_plan?: number;
+  live_slices_api?: number;
+  api_slice_room?: number;
 };
+
+/** The billing of this session: `api` when its config dir is `~/.claude-api` (the `claude-api` wrapper sets it), else `plan`. */
+export function sessionBilling(env: NodeJS.ProcessEnv = process.env): "api" | "plan" {
+  return /(^|\/)\.claude-api\/?$/.test(env.CLAUDE_CONFIG_DIR ?? "") ? "api" : "plan";
+}
 
 /**
  * The reason shown when a wow_slice run would exceed the slice cap the plan's weekly pace allows. A headless
@@ -155,6 +165,12 @@ export type Pace = {
 export const PACE_GUARD_ASK =
   "pace-guard: {live} wow_slice runs are live and the plan's weekly pace ({pace}) allows {cap}. " +
   "Wait for a running slice to finish before starting another; approve only to start it anyway.";
+/** The ask of an API-billed session: the cap comes from the API credit's pace and counts the runs of API sessions. */
+export const PACE_GUARD_ASK_API =
+  "pace-guard: {live} wow_slice runs of API-billed sessions are live and the API credit's pace ({pace}) allows {cap}. " +
+  "Wait for a running slice to finish before starting another; approve only to start it anyway.";
+/** The context added to a wow_slice run of an API-billed session under its cap. */
+export const PACE_CONTEXT_API = "pace: API ${spent} of ${monthly} this cycle ({pace} of even); room for {room} more slice runs.";
 /** The context added to a wow_slice run under the cap. */
 export const PACE_CONTEXT = "pace: weekly {wk}% used ({pace} of even), API ${spent} of ${monthly} this cycle; room for {room} more slice runs.";
 /** The context added when the plan's pace is unknown (no reading, or a stale one): no cap applies. */
@@ -179,9 +195,15 @@ export function readPace(root: string): Pace | undefined {
 }
 
 /** The pace guard of a wow_slice Agent call: ask at or over the cap, else name the headroom; no reading, no decision. */
-export function paceDecision(pace: Pace | undefined): Decision {
+export function paceDecision(pace: Pace | undefined, billing: "api" | "plan" = sessionBilling()): Decision {
   if (!pace || typeof pace.live_slices !== "number") return undefined;
   const money = { spent: (pace.api_spent ?? 0).toFixed(2), monthly: Math.round(pace.monthly_usd ?? 0) };
+  if (billing === "api" && typeof pace.api_slice_cap === "number" && typeof pace.api_pace === "number") {
+    const live = pace.live_slices_api ?? 0;
+    if (live >= pace.api_slice_cap)
+      return { ask: fill(PACE_GUARD_ASK_API, { live, pace: `${pace.api_pace.toFixed(2)} of even`, cap: pace.api_slice_cap }) };
+    return { context: fill(PACE_CONTEXT_API, { ...money, pace: pace.api_pace.toFixed(2), room: pace.api_slice_cap - live }) };
+  }
   if (typeof pace.plan_pace !== "number" || typeof pace.slice_cap !== "number")
     return { context: fill(PACE_CONTEXT_UNKNOWN, { ...money, why: pace.plan_unknown ?? "no reading" }) };
   const p = pace.plan_pace.toFixed(2);
