@@ -1132,7 +1132,7 @@ def event_row(e, t0, units, abilities):
     row = dict(t_s=(e["timestamp"] - t0) / 1000, type=e["type"], source=units.get(e.get("sourceID"), "-" if e.get("sourceID") in (None, -1) else str(e["sourceID"])),
                target=units.get(e.get("targetID"), "-" if e.get("targetID") in (None, -1) else str(e["targetID"])),
                ability=e.get("abilityGameID"), ability_name=abilities.get(e.get("abilityGameID"), ""))
-    for k in ("amount", "absorbed", "unmitigatedAmount", "x", "y"):
+    for k in ("amount", "absorbed", "unmitigatedAmount", "x", "y", "stack"):
         if e.get(k) is not None:
             row[k] = e[k]
     return row
