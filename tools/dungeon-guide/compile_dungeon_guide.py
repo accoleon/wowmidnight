@@ -159,7 +159,8 @@ class Encounter:
     ordinal: int = 0
     units: dict = field(default_factory=dict)       # kind -> [(line, entry, comment)]
     shield: tuple | None = None                     # (line, spell, comment)
-    soaks: list = field(default_factory=list)       # (line, caster, spell, radius, soakers, at_caster, comment)
+    soaks: list = field(default_factory=list)       # (line, caster, spell, radius, soakers, at_caster, comment,
+    #                                                    areatrigger, prefer_low_aura)
     tank_swap: tuple | None = None                  # (line, aura, stacks, [hold spells], comment)
     no_go: tuple | None = None                      # (line, radius, comment)
     stand: tuple | None = None                      # (line, {key: value}, comment)
@@ -573,20 +574,28 @@ def _parse_encounter_line(enc, word, rest):
         _want(t, 1, "shield AURA_SPELL | name")
         enc.shield = (line, _uint(t[0], "aura spell"), comment)
     elif word == "soak":
-        usage = "soak CASTER_ENTRY SPELL radius R soakers N [at_caster] | name"
-        at_caster = bool(t) and t[-1] == "at_caster"
-        if at_caster:
+        usage = "soak CASTER_ENTRY SPELL radius R soakers N [prefer_low AURA] [at_caster|areatrigger] | name"
+        flags = []
+        while t and t[-1] in ("at_caster", "areatrigger"):
+            if t[-1] in flags:
+                raise _Bad(f"`{t[-1]}` is given twice")
+            flags.append(t[-1])
             t = t[:-1]
+        if len(flags) > 1:
+            raise _Bad("a soak is `at_caster` or `areatrigger`, not both")
         if len(t) < 2:
             raise _Bad(f"expected `{usage}`")
-        f = _pairs(t[2:], ("radius", "soakers"), usage)
-        if set(f) != {"radius", "soakers"}:
+        f = _pairs(t[2:], ("radius", "soakers", "prefer_low"), usage)
+        if not {"radius", "soakers"} <= set(f):
             raise _Bad(f"expected `{usage}`")
         soakers = _uint(f["soakers"], "soakers", 40)
         if not soakers:
             raise _Bad("soakers must be at least 1")
+        prefer_low = _uint(f["prefer_low"], "prefer_low aura") if "prefer_low" in f else 0
+        if "prefer_low" in f and not prefer_low:
+            raise _Bad("prefer_low needs an aura spell id")
         enc.soaks.append((line, _uint(t[0], "caster entry"), _uint(t[1], "cast spell"), _yards(f["radius"], "radius"),
-                          soakers, at_caster, comment))
+                          soakers, "at_caster" in flags, comment, "areatrigger" in flags, prefer_low))
     elif word == "tank_swap":
         usage = "tank_swap AURA stacks N [hold SPELL[,SPELL]] [per_boss] [close YD] | name"
         if len(t) < 1:
@@ -1121,6 +1130,8 @@ ENCOUNTER_TABLES = (
      "  `radius` FLOAT NOT NULL,\n"
      "  `soakers` TINYINT UNSIGNED NOT NULL,\n"
      "  `at_caster` TINYINT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `areatrigger` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the circles are the areatriggers cast_spell created',\n"
+     "  `prefer_low_aura` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the soakers with the fewest stacks of this aura first',\n"
      "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
      "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: soaks';\n"),
@@ -1233,6 +1244,7 @@ def encounter_spells(enc):
     if enc.shield:
         out.append((enc.shield[0], enc.shield[1], "shield"))
     out += [(r[0], r[2], "soak spell") for r in enc.soaks]
+    out += [(r[0], r[8], "soak prefer_low aura") for r in enc.soaks if r[8]]
     if enc.tank_swap:
         out.append((enc.tank_swap[0], enc.tank_swap[1], "tank_swap aura"))
         out += [(enc.tank_swap[0], h, "tank_swap hold") for h in enc.tank_swap[3]]
@@ -1329,6 +1341,23 @@ def check_engine(path, problems):
             problems.add(path, 1, f"the engine's {what} {name!r} is not in the guide vocabulary (compile_dungeon_guide.py)")
 
 
+# Columns added to an encounter table after it was first created: CREATE TABLE IF NOT EXISTS keeps an older table as it
+# is, so each is added only when missing and the migration re-runs.
+ENCOUNTER_ADDED_COLUMNS = (
+    ("bot_encounter_soak", "areatrigger",
+     "TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the circles are the areatriggers cast_spell created'' AFTER `at_caster`"),
+    ("bot_encounter_soak", "prefer_low_aura",
+     "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the soakers with the fewest stacks of this aura first'' AFTER `areatrigger`"),
+)
+
+
+def _add_column_sql(table, column, definition):
+    return ("SET @c := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            f"AND TABLE_NAME = '{table}' AND COLUMN_NAME = '{column}');\n"
+            f"SET @s := IF(@c = 0, 'ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}', 'DO 0');\n"
+            "PREPARE stmt FROM @s;\nEXECUTE stmt;\nDEALLOCATE PREPARE stmt;\n")
+
+
 def _uint_list(values):
     return ",".join(map(str, values))
 
@@ -1340,6 +1369,7 @@ def encounter_sql(guides):
         if g.encounters:
             out.append(f"-- {g.name} (map {g.map_id}): dungeon_guides/{os.path.basename(g.path)} sha256 {g.sha}\n")
     out += [ddl for _t, ddl in ENCOUNTER_TABLES]
+    out += [_add_column_sql(t, c, d) for t, c, d in ENCOUNTER_ADDED_COLUMNS]
     out += [f"DELETE FROM `{t}`;\n" for t, _ddl in reversed(ENCOUNTER_TABLES)]
     # The guide's hazard and swim rows live in tables other sources write too: the rows of a guide carry its file, and
     # each run deletes those and the ids the guides name again.
@@ -1367,10 +1397,11 @@ def encounter_sql(guides):
                 for i, (_l, entry, comment) in enumerate(enc.units.get(kind, [])):
                     out.append("INSERT INTO `bot_encounter_unit` (dungeon_encounter_id,kind,idx,entry,comment) VALUES "
                                "(%d,%s,%d,%d,%s);\n" % (enc.id, q(kind), i, entry, q(comment[:255])))
-            for i, (_l, caster, spell, radius, soakers, at_caster, comment) in enumerate(enc.soaks):
+            for i, (_l, caster, spell, radius, soakers, at_caster, comment, areatrigger, prefer_low) in enumerate(enc.soaks):
                 out.append("INSERT INTO `bot_encounter_soak` (dungeon_encounter_id,idx,caster_entry,cast_spell,radius,"
-                           "soakers,at_caster,comment) VALUES (%d,%d,%d,%d,%s,%d,%d,%s);\n"
-                           % (enc.id, i, caster, spell, _fexact(radius), soakers, int(at_caster), q(comment[:255])))
+                           "soakers,at_caster,areatrigger,prefer_low_aura,comment) VALUES (%d,%d,%d,%d,%s,%d,%d,%d,%d,%s);\n"
+                           % (enc.id, i, caster, spell, _fexact(radius), soakers, int(at_caster), int(areatrigger), prefer_low,
+                              q(comment[:255])))
             if enc.tank_swap:
                 for i, spell in enumerate(enc.tank_swap[3]):
                     out.append("INSERT INTO `bot_encounter_hold_cast` (dungeon_encounter_id,idx,cast_spell,comment) VALUES "

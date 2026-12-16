@@ -606,6 +606,53 @@ def test_va_twin_fangs_block():
     assert [r[1] for r in twins.still_homes] == [257361] and twins.stand_pair[1:3] == (257361, 257368)
     assert sorted(h[1] for h in twins.hazards) == [1290814, 1291478, 1294293]
     assert len(twins.swims) == 70
+    assert [r[1:6] + r[7:9] for r in twins.soaks] == [(257361, 1289993, 2.5, 1, False, True, 1290336)]
+
+
+SOAKS = """\
+raid Test Raid
+map 901
+encounter 61 | Soaks
+  boss 20 | the boss
+  soak 30 910 radius 10 soakers 15 | a circle on its target
+  soak 30 911 radius 10 soakers 11 at_caster | a circle round its caster
+  soak 20 912 radius 2.5 soakers 1 prefer_low 913 areatrigger | a globule
+end
+"""
+
+
+def test_soak_areatrigger_and_prefer_low_parse_and_emit_rows(tmp_path):
+    guide, problems = parse(SOAKS, "s.guide")
+    assert not problems
+    enc = guide.encounters[0]
+    assert [r[1:6] + r[7:9] for r in enc.soaks] == [(30, 910, 10.0, 15, False, False, 0), (30, 911, 10.0, 11, True, False, 0),
+                                                    (20, 912, 2.5, 1, False, True, 913)]
+    (tmp_path / "s.guide").write_text(SOAKS)
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert not problems
+    assert "soakers,at_caster,areatrigger,prefer_low_aura,comment) VALUES (61,0,30,910,10,15,0,0,0,'a circle on its target');" in sql
+    assert "VALUES (61,1,30,911,10,11,1,0,0,'a circle round its caster');" in sql
+    assert "VALUES (61,2,20,912,2.5,1,0,1,913,'a globule');" in sql
+    assert "`prefer_low_aura` INT UNSIGNED NOT NULL DEFAULT 0" in sql
+    # An older table gains the columns once; the migration re-runs.
+    assert ("AND TABLE_NAME = 'bot_encounter_soak' AND COLUMN_NAME = 'areatrigger');\n"
+            "SET @s := IF(@c = 0, 'ALTER TABLE `bot_encounter_soak` ADD COLUMN `areatrigger` TINYINT") in sql
+    assert "ADD COLUMN `prefer_low_aura` INT UNSIGNED NOT NULL DEFAULT 0" in sql
+    assert sql.index("ADD COLUMN `prefer_low_aura`") < sql.index("INSERT INTO `bot_encounter_soak`")
+
+
+@pytest.mark.parametrize("edit, message", [
+    (("prefer_low 913 areatrigger", "prefer_low 913 areatrigger at_caster"), "not both"),
+    (("prefer_low 913 areatrigger", "prefer_low 913 areatrigger areatrigger"), "is given twice"),
+    (("prefer_low 913", "prefer_low 0"), "prefer_low needs an aura spell id"),
+    (("prefer_low 913", "prefer_low"), "expected `soak CASTER_ENTRY SPELL"),
+    (("prefer_low 913", "prefer_high 913"), "unknown field 'prefer_high'"),
+])
+def test_soak_option_refusals_name_their_line(edit, message):
+    problems = refusal(SOAKS.replace(*edit))
+    assert any(l == 7 and message in m for _p, l, m in problems), problems
 
 
 @pytest.mark.parametrize("edit, line, message", [

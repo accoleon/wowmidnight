@@ -151,6 +151,8 @@ end
 # 1.5 s cast, the next a few yards from the last: the tank stands in each (a slam that strikes no player strikes the
 # whole raid), and keeps Ithraz through the set. Each slam leaves a 90 s stack of 1289092 (+33% Stone Breaker damage
 # taken) from Ithraz: the other tank takes Ithraz after a set's three hits, and the tank it left takes Vexhul back.
+# Each acid splash of Vexhul's Caustic Deluge forms a Caustic Globule where it lands: one member (not a tank, the fewest
+# Eternal Venom stacks first) touches each and takes its stack alone, or after 10 s it ruptures and every player takes one.
 # Ithraz's Submerge at 162.5 s leads to Vexhul's Vile Flood: Vexhul rises in the centre hole and casts its torrent from
 # there, while its tank waits by its home for its return; a raid cooldown covers the torrent, 9 to 21 s after the
 # Submerge. The melee stand where they reach both twins. A player who falls into the venom swims to the platform's edge
@@ -162,6 +164,7 @@ encounter 3421 | The Twin Fangs
   tanks each_boss | one tank on each twin
   tank_swap 1289092 stacks 3 per_boss close 4 | Stone Breaker vulnerability, Ithraz's own stacks
   tank_soak 257368 1288538 share 0.5 gap 2500 | Stone Breaker: the slam strikes its tank, or the whole raid
+  soak 257361 1289993 radius 2.5 soakers 1 prefer_low 1290336 areatrigger | Caustic Globule: one member touches each globule (areatrigger 42396) before it ruptures on the raid
   still_home 257361 | Vexhul: away in the centre hole for Vile Flood
   stand between 257361 257368 gap 10 | the melee spot that reaches both twins
   raid_cooldown 1308556 from 9000 to 21000 | Vile Flood: Ithraz's Submerge, then Vexhul's 4 s Vile Flood cast and its 14 s torrent
