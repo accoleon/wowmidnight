@@ -2941,7 +2941,9 @@ def stack_sources_vs_ref(db, rep, ref, offline, difficulty):
         except Fail as x:
             note = str(x)
         rows = []
-        for src in sorted(set(ours_n) | set(ref_n), key=lambda k: (k is None, -(ref_n.get(k, 0)), -(ours_n.get(k, 0)), k or 0)):
+        # Every source a grant line of the encounter names keeps its row, a source this pull never granted (a rupture no
+        # pull of this run had in it, say) at 0.
+        for src in sorted(set(ours_n) | set(ref_n) | set(info), key=lambda k: (k is None, -(ref_n.get(k, 0)), -(ours_n.get(k, 0)), k or 0)):
             i = info.get(src, dict(name="no source event" if src is None else str(src), avoidable=None))
             pm, rpm = ours_n.get(src, 0) / dur * 60 if dur else 0, ref_n.get(src, 0) / ref_s * 60 if ref_s else 0
             rows.append(dict(source=src, name=i["name"], avoidable=i["avoidable"], n=ours_n.get(src, 0), ref_n=ref_n.get(src, 0),
