@@ -2154,6 +2154,7 @@ def venom_db(tmp_path_factory):
         grant(50.0, "casts", "Humecg", 1308122, "Venomous Emergence", "unavoidable", 1),
         grant(12.0, "casts", "Botcg", 1289201, "Caustic Globule", "unavoidable", 5, inst=18),
         grant(14.0, "casts", "Botcg", 1293295, "Corrosive Spit", "avoidable", 6, inst=18),
+        grant(16.0, "applies", "Botcg", 1290338, "Caustic Globule", "unavoidable", 7, inst=18),
         f"INFO {head} closed kill after 100.0 s: 2 players", ""]))
     return str(path)
 
@@ -2191,7 +2192,11 @@ def test_stack_sources_split_grants_and_damage(venom_db, venom_env):
     # reference: 200000 VE, 400000 half VE half splash, 200000 no source -> VE 400000 = 2.0 k/s, every stack 4.0 k/s
     assert (ve["ks"], splash["ks"], rows[1289201]["ks"], ve["ref_ks"], splash["ref_ks"], rows[None]["ref_ks"]) == (
         3.0, 1.0, 1.0, 2.0, 1.0, 1.0)
-    assert a["unavoidable"] == [1289201, 1308122]
+    # the rupture of a globule nobody touched (1290338) is a source of another pull only: its row stays, at 0, unavoidable
+    rupture = rows[1290338]
+    assert (rupture["n"], rupture["ref_n"], rupture["name"], rupture["avoidable"], rupture["ks"], rupture["flag"]) == (
+        0, 0, "Caustic Globule", False, 0.0, "ok")
+    assert a["unavoidable"] == [1289201, 1290338, 1308122]
     assert (a["unavoidable_ks"], a["ref_unavoidable_ks"], a["unavoidable_vs"], a["unavoidable_flag"]) == (4.0, 2.0, 2.0, "high")
     assert (a["total_ks"], a["ref_total_ks"], a["total_vs"], a["total_flag"]) == (5.0, 4.0, 1.25, "ok")
     # the cast row counts the `casts` lines of this instance, not the splash's `applies` line
@@ -2203,7 +2208,7 @@ def test_stack_sources_text_and_without_grant_lines(venom_db, venom_env, ref_db,
     env, ref = venom_env
     out = erun(venom_db, env, "encounter", "1", "--ref", ref).stdout
     sec = out.split("Stacks of 1290336 Eternal Venom granted per source against the reference")[1]
-    assert "1290480 Eternal Venom from unavoidable stacks (1289201, 1308122): 4.00 k/s against the reference 2.00 k/s: ratio 2.00 high" in sec
+    assert "1290480 Eternal Venom from unavoidable stacks (1289201, 1290338, 1308122): 4.00 k/s against the reference 2.00 k/s: ratio 2.00 high" in sec
     assert "1290480 Eternal Venom from every stack: 5.00 k/s against the reference 4.00 k/s: ratio 1.25 ok" in sec
     assert "no source event" in sec and "unavoidable" in sec
     # a pull without grant lines has no section
@@ -2219,4 +2224,4 @@ def test_stack_sources_reference_side_failure_is_a_note(venom_db, venom_env, tmp
     r = json.loads(erun(venom_db, {**env, "TELEMETRY_WCL_REF": str(bad)}, "encounter", "1", "--json", "--ref", ref).stdout)["ref"]
     (a,) = r["stack_sources"]
     assert "not cached" in a["note"] and a["unavoidable_flag"] == "n/a" and a["unavoidable_ks"] == 4.0
-    assert {x["source"]: x["ref_n"] for x in a["rows"]} == {1308122: 0, 1289994: 0, 1289201: 0}
+    assert {x["source"]: x["ref_n"] for x in a["rows"]} == {1308122: 0, 1289994: 0, 1289201: 0, 1293295: 0, 1290338: 0}
