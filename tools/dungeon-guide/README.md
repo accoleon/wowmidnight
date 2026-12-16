@@ -111,7 +111,7 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   intercept 261763 | name                        # adds a damage dealer steps on
   spread 261509 | name                           # walking adds the damage dealers split over
   shield 1289696 | name                          # the boss's shield aura while the priority adds live
-  soak CASTER SPELL radius YD soakers N [at_caster] | name
+  soak CASTER SPELL radius YD soakers N [prefer_low AURA] [at_caster|areatrigger] | name
   tank_swap AURA stacks N [hold SPELL[,SPELL]] [per_boss] [close YD] | name
   no_go YD | name                                # a disk round the boss's home nobody stands in
   stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE
@@ -128,6 +128,13 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   swim X Y Z to X Y Z radius R | comment         # a bot_nav_link swim row (a fallen member swims out)
 end
 ```
+
+The soak lane (`BotSoakOrders`, the instance controller) answers each `soak` circle with `soakers` living non-tank
+members: by default the circle forms on the member a creature of `CASTER` casts `SPELL` at; `at_caster` puts it round the
+casting creature; `areatrigger` makes each areatrigger the caster's `SPELL` created a circle round itself, answered until
+it is gone (the areatrigger's script reports the member that touched it), and one a scripted impact still to land covers
+gets its soaker once the impacts are over or 6 s of it are left. `prefer_low AURA` takes the members with the fewest
+stacks of `AURA` first, the nearest first among equals.
 
 The tank lane (`BotTankOrders`, the instance controller) runs an encounter with `tanks each_boss`: one party tank
 holds each engaged boss (the boss's current tank first), and the lane's taunt orders carry out the `tank_swap` (a boss
