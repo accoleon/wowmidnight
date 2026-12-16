@@ -162,7 +162,7 @@ encounter 3421 | The Twin Fangs
   boss 257368 | Ithraz
   priority 264023 | Spawn of Vexhul
   tanks each_boss | one tank on each twin
-  tank_swap 1289092 stacks 3 per_boss close 4 | Stone Breaker vulnerability, Ithraz's own stacks
+  tank_swap 1289092 stacks 2 per_boss close 4 | Stone Breaker vulnerability, Ithraz's own stacks; 2 so a set whose roar left one slam unsoaked still swaps
   tank_soak 257368 1288538 share 0.5 gap 2500 | Stone Breaker: the slam strikes its tank, or the whole raid
   soak 257361 1289993 radius 2.5 soakers 1 prefer_low 1290336 areatrigger | Caustic Globule: one member touches each globule (areatrigger 42396) before it ruptures on the raid
   still_home 257361 | Vexhul: away in the centre hole for Vile Flood
