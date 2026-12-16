@@ -220,7 +220,59 @@ class Cli(unittest.TestCase):
         (d / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": session, "procStart": proc_start}))
 
     def live(self):
-        return us.live_slices(time.time(), [str(self.t / "cfg" / "projects" / "proj")])
+        return us.live_slices(time.time(), [str(self.t / "cfg" / "projects" / "proj")], self.t / "rt" / "dispatch")
+
+    def put_dispatched(self, name, agent, pid, proc_start, ended=None):
+        d = self.t / "rt" / "dispatch" / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "meta.json").write_text(json.dumps({"agent": agent, "item": 1, "pid": pid, "proc_start": proc_start,
+                                                 "ended_at": ended, "session_id": f"sid-{name}"}))
+
+    def test_live_dispatched_slices_count_as_api(self):
+        me, start = os.getpid(), claude_sessions.proc_start(os.getpid())
+        self.put_dispatched("live", "wow_slice", me, start)
+        self.put_dispatched("done", "wow_slice", me, start, ended="2026-12-01T00:00:00Z")
+        self.put_dispatched("dead", "wow_slice", 2 ** 22 + 12345, start)
+        self.put_dispatched("tool", "wow_tooling", me, start)    # wow_tooling counts nowhere, as Agent-tool runs
+        self.put_run("a", "wow_slice", session="headless", age=60)
+        n = us.live_slices_split(time.time(), [str(self.t / "cfg" / "projects" / "proj")], self.t / "rt" / "dispatch")
+        self.assertEqual(n, {"plan": 1, "api": 1})
+        self.register("alive", me, start)
+        self.put_reading(30, us.WEEK_S / 2)
+        rc, out, err = self.run_usage("pace", "--json")
+        d = json.loads(out)
+        self.assertEqual((rc, d["live_slices_api"], d["api_slice_room"] == d["api_slice_cap"] - 1), (0, 1, True), err)
+        self.assertEqual(d["dispatch_cap_usd"], {"opus": 10, "sonnet": 5})
+
+    def test_agents_lists_dispatched_runs_from_the_registry_and_transcript(self):
+        cfg = self.t / "api"
+        (cfg / "projects" / "-repo").mkdir(parents=True)
+        lines = [{"type": "user", "timestamp": "2026-12-01T10:00:00Z", "message": {"content": "Item 1: go"}},
+                 {"type": "assistant", "timestamp": "2026-12-01T10:05:00Z",
+                  "message": {"id": "m1", "model": "claude-opus-5-5", "stop_reason": "tool_use",
+                              "usage": {"input_tokens": 3, "output_tokens": 40},
+                              "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}]}}]
+        (cfg / "projects" / "-repo" / "sid-r1.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+        d = self.t / "rt" / "dispatch" / "r1"
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text(json.dumps({"agent": "wow_slice", "model": "opus", "item": 1, "session_id": "sid-r1",
+                                                "config_dir": str(cfg), "started_at": "2026-12-01T09:59:00Z",
+                                                "ended_at": "2026-12-01T10:06:00Z", "cost_usd": 2.5}))
+        d = self.t / "rt" / "dispatch" / "r2"     # another item's run, and a run with no transcript yet
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text(json.dumps({"agent": "wow_slice", "item": 2, "session_id": "sid-r2",
+                                                "config_dir": str(cfg), "started_at": "2026-12-01T09:59:00Z"}))
+        rc, out, err = self.run_usage("agents", "1", "--json")
+        rows = json.loads(out)["agents"]
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual((r["agent_id"], r["agent"], r["route"], r["tool_calls"], r["usd"], r["live"], r["in_main_segment"]),
+                         ("dispatch-r1", "wow_slice", "opus", 1, 2.5, False, False))
+        self.assertEqual((r["started_at"], r["ended_at"], r["models"][0]["output_tokens"]),
+                         ("2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", 40))
+        rc, out, _ = self.run_usage("agents", "2")
+        self.assertIn("dispatch-r2 wow_slice other 2026-12-01T09:59:00Z 0s 0 tool calls (dispatched; $ unknown)", out)
 
     def test_live_slices_follow_the_parent_session(self):
         me = os.getpid()

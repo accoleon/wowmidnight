@@ -1,0 +1,435 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""dispatch - run a wow_slice or wow_tooling job as a headless `claude-api` process billed to the API credit.
+
+`dispatch run --agent A --model M --description "... item N ..." --prompt-file F` starts
+`claude-api -p --agent A --model M --session-id <uuid> --max-budget-usd <cap> --output-format json`, blocks until it
+ends and prints the report path, the session id, the cost and the exit status. A wow_tooling run gets its own
+worktree (`tools/isolate/isolate create`, branch `work/<name>`). The run dir `$RUNTIME_ROOT/dispatch/<run>/` holds
+the prompts, the raw output, the reports and `meta.json` (the registry: tools/lib/dispatch_registry.py). Every
+invocation appends a `usage` ledger row (tool `dispatch-<agent>`), a failed or capped one too.
+`resume <run>` continues the session with a follow-up under a fresh cap; `list` and `show` print the runs.
+"""
+
+import datetime
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import click
+import psutil
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import claude_billing  # noqa: E402  (`usage pace --json`)
+import claude_sessions  # noqa: E402  (proc_start)
+import dispatch_registry as reg  # noqa: E402
+
+AGENTS = ("wow_slice", "wow_tooling")
+MODELS = ("opus", "sonnet")
+CAP_DEFAULTS = {"opus": 10.0, "sonnet": 5.0}   # the config's dispatch_cap_usd overrides (usage pace --json)
+PERMISSION_MODES = ("auto", "dontAsk")
+CLAUDE_API = "claude-api"
+USAGE_ENV = "WOW_USAGE_CMD"
+ISOLATE_ENV = "WOW_ISOLATE_CMD"
+REPO_ENV = "WOW_DISPATCH_REPO"
+ITEM_RE = re.compile(r"\b(?:item|roadmap)\s+#?(\d{2,4})\b|(?:^|[\s(])#(\d{2,4})\b", re.I)
+EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
+
+
+class DispatchError(click.ClickException):
+    """A refusal or a setup failure: `dispatch: <reason>` on stderr, exit 2."""
+    exit_code = EXIT_USAGE
+
+    def show(self, file=None):
+        click.echo(f"dispatch: {self.message}", err=True)
+
+
+def runtime_root():
+    return Path(os.environ.get("RUNTIME_ROOT") or main_checkout().parent / "wowmidnight-runtime")
+
+
+def runs_dir():
+    return reg.runs_dir(runtime_root())
+
+
+def main_checkout():
+    """The main checkout of this repo ($WOW_DISPATCH_REPO overrides): a worktree's `.git` file names it."""
+    env = os.environ.get(REPO_ENV)
+    if env:
+        return Path(env)
+    git = ROOT / ".git"
+    if git.is_file():
+        m = re.match(r"gitdir:\s*(.+)", git.read_text().strip())
+        if m:
+            p = Path(m.group(1).strip())
+            p = p if p.is_absolute() else (ROOT / p).resolve()
+            if p.parent.name == "worktrees":
+                return p.parents[2]
+    return ROOT
+
+
+def usage_argv():
+    env = os.environ.get(USAGE_ENV)
+    return env.split() if env else [str(ROOT / "tools" / "usage" / "usage")]
+
+
+def isolate_argv():
+    env = os.environ.get(ISOLATE_ENV)
+    return env.split() if env else [str(main_checkout() / "tools" / "isolate" / "isolate")]
+
+
+def item_of(text):
+    nums = {int(a or b) for a, b in ITEM_RE.findall(text or "")}
+    return nums.pop() if len(nums) == 1 else None
+
+
+def agent_tools(agent):
+    """The `tools:` line of the agent's definition (`.claude/agents/<agent>.md`), or None when it has none."""
+    for base in (main_checkout(), ROOT):
+        f = base / ".claude" / "agents" / f"{agent}.md"
+        if f.is_file():
+            head = f.read_text().split("\n---", 1)[0]
+            m = re.search(r"^tools:\s*(.+)$", head, re.M)
+            return ",".join(t.strip() for t in m.group(1).split(",") if t.strip()) if m else None
+    return None
+
+
+def cap_for(model, doc):
+    caps = (doc or {}).get("dispatch_cap_usd")
+    v = caps.get(model) if isinstance(caps, dict) else None
+    return float(v) if isinstance(v, (int, float)) and v > 0 else CAP_DEFAULTS[model]
+
+
+def room_refusal(doc):
+    """Why the API has no room for another run, or None. An unreadable pace refuses too: the room is unknown."""
+    if doc is None:
+        return "the pace cannot be read (`usage pace --json`), so the API slice room is unknown"
+    room = doc.get("api_slice_room")
+    if not isinstance(room, (int, float)):
+        return "the pace has no api_slice_room"
+    if room <= 0:
+        return (f"the API slice room is {room} ({doc.get('live_slices_api', '?')} live API wow_slice runs, cap "
+                f"{doc.get('api_slice_cap', '?')})")
+    return None
+
+
+def build_argv(agent, model, cap, permission_mode, tools, session_id=None, resume=None):
+    argv = ["-p", "--agent", agent, "--model", model, "--max-budget-usd", f"{cap:g}", "--output-format", "json",
+            "--permission-mode", permission_mode, "--permission-prompts", "none"]
+    argv += ["--resume", resume] if resume else ["--session-id", session_id]
+    if tools:
+        argv += ["--tools", tools]
+        if permission_mode == "dontAsk":
+            argv += ["--allowedTools", tools]
+    return argv
+
+
+def iso(ts=None):
+    return datetime.datetime.fromtimestamp(time.time() if ts is None else ts, datetime.UTC).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+
+
+def save_meta(rundir, meta):
+    tmp = rundir / f"{reg.META}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps({k: v for k, v in meta.items() if k not in ("run", "dir")}, indent=2) + "\n")
+    os.replace(tmp, rundir / reg.META)
+
+
+def ledger_add(cost, model, note, agent):
+    """One ledger row per invocation; a failed write is reported and never fails the run."""
+    try:
+        p = subprocess.run(usage_argv() + ["ledger", "add", "--tool", f"dispatch-{agent}", "--cost", f"{cost:.6f}",
+                                           "--model", model, "--note", note], capture_output=True, text=True,
+                           timeout=30)
+        if p.returncode != 0:
+            raise OSError((p.stderr or p.stdout).strip()[:200] or f"exit {p.returncode}")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        click.echo(f"dispatch: ledger write failed: {exc}", err=True)
+
+
+def kill_tree(pid):
+    try:
+        procs = psutil.Process(pid).children(recursive=True)[::-1] + [psutil.Process(pid)]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+
+
+def parse_result(raw):
+    """The `--output-format json` result object, or None (a crash prints none). The last JSON object line wins."""
+    for line in reversed(raw.decode("utf-8", "replace").strip().splitlines()):
+        try:
+            doc = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(doc, list):   # some versions print the message list; the result is its last entry
+            doc = next((x for x in reversed(doc) if isinstance(x, dict) and x.get("type") == "result"), None)
+        if isinstance(doc, dict):
+            return doc
+    return None
+
+
+def invoke(rundir, meta, argv, prompt, n, timeout_s):
+    """Run claude-api once (cwd = the run's cwd, prompt on stdin), registering its pid while it runs. Returns the
+    invocation record."""
+    out_f, err_f = rundir / f"out-{n}.json", rundir / f"err-{n}.log"
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR")}
+    started = time.time()
+    timed_out, interrupted = [], []
+    with out_f.open("wb") as fo, err_f.open("wb") as fe:
+        proc = subprocess.Popen([CLAUDE_API, *argv], cwd=meta["cwd"], stdin=subprocess.PIPE, stdout=fo, stderr=fe,
+                                env=env, start_new_session=True)
+        meta.update(pid=proc.pid, proc_start=claude_sessions.proc_start(proc.pid), ended_at=None, status="running")
+        save_meta(rundir, meta)
+        timer = threading.Timer(timeout_s, lambda: (timed_out.append(True), kill_tree(proc.pid)))
+        timer.start()
+        try:
+            try:
+                proc.stdin.write(prompt.encode())
+                proc.stdin.close()
+            except BrokenPipeError:   # the process exited before reading its prompt: its output says why
+                pass
+            proc.wait()
+        except (KeyboardInterrupt, SystemExit):   # Ctrl-C or SIGTERM: the run is killed, its row still written
+            interrupted.append(True)
+        finally:
+            timer.cancel()
+            if proc.poll() is None:   # an error, Ctrl-C or SIGTERM here must not leave a billed session running
+                kill_tree(proc.pid)
+                proc.wait()
+    result = parse_result(out_f.read_bytes())
+    cost = (result or {}).get("total_cost_usd")
+    text = (result or {}).get("result")
+    ok = proc.returncode == 0 and result is not None and not result.get("is_error") and isinstance(text, str)
+    subtype = (result or {}).get("subtype") or ""
+    status = ("ok" if ok else "killed" if interrupted else "timeout" if timed_out else "cap" if "budget" in subtype
+              else "failed")
+    report = rundir / f"report-{n}.md"
+    body = text if isinstance(text, str) and text.strip() else (
+        f"(no result: {status}, exit {proc.returncode}; stderr tail: {stderr_tail(err_f)})")
+    report.write_text(body if body.endswith("\n") else body + "\n")
+    shutil.copyfile(report, rundir / "report.md")
+    return {"n": n, "started_at": iso(started), "ended_at": iso(), "exit_code": proc.returncode, "status": status,
+            "subtype": subtype, "cost_usd": cost if isinstance(cost, (int, float)) else None,
+            "num_turns": (result or {}).get("num_turns"), "report": str(report)}
+
+
+def stderr_tail(f):
+    lines = f.read_text(errors="replace").strip().splitlines()
+    return " | ".join(lines[-3:])[:400] or "-"
+
+
+def finish(rundir, meta, inv, cap):
+    meta.setdefault("invocations", []).append({**inv, "cap_usd": cap})
+    meta.update(ended_at=inv["ended_at"], status=inv["status"], report=inv["report"],
+                cost_usd=round(sum(i.get("cost_usd") or 0 for i in meta["invocations"]), 6))
+    save_meta(rundir, meta)
+    cost = inv["cost_usd"]
+    note = f"{meta['run']} #{inv['n']} {inv['status']}" + ("" if cost is not None else " cost unknown: no result")
+    ledger_add(cost or 0.0, meta["model"], note, meta["agent"])
+    click.echo(f"report: {inv['report']}")
+    click.echo(f"session: {meta['session_id']}")
+    click.echo(f"cost: {'$%.4f' % cost if cost is not None else 'unknown'} (cap ${cap:g})")
+    click.echo(f"status: {inv['status']} (exit {inv['exit_code']})")
+    if meta.get("branch"):
+        click.echo(f"worktree: {meta['cwd']} (branch {meta['branch']})")
+    return EXIT_OK if inv["status"] == "ok" else EXIT_FAIL
+
+
+def read_prompt(prompt_file, prompt):
+    if bool(prompt_file) == bool(prompt):
+        raise click.UsageError("give exactly one of --prompt-file and --prompt")
+    text = Path(prompt_file).read_text() if prompt_file else prompt
+    if not text.strip():
+        raise click.UsageError("the prompt is empty")
+    return text
+
+
+def gate(doc, ignore_room):
+    why = room_refusal(doc)
+    if why and not ignore_room:
+        raise DispatchError(f"refused: {why}; wait for a running API slice, or pass --ignore-room to start anyway")
+
+
+def make_worktree(name):
+    """`isolate create <name> --ref main` from the main checkout -> (path, branch)."""
+    p = subprocess.run(isolate_argv() + ["create", name, "--ref", "main"], cwd=main_checkout(), capture_output=True,
+                       text=True, timeout=300)
+    path = main_checkout() / ".claude" / "worktrees" / name
+    if p.returncode != 0 or not path.is_dir():
+        raise DispatchError(f"isolate create {name} failed: {(p.stderr or p.stdout).strip()[-400:] or p.returncode}")
+    return path, f"work/{name}"
+
+
+def on_sigterm(_signum, _frame):
+    raise SystemExit(143)   # unwinds through invoke's finally, which kills the claude process tree
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Run wow_slice / wow_tooling jobs as headless claude-api processes billed to the API credit."""
+
+
+COMMON = [
+    click.option("--max-budget-usd", "cap", type=float, help="Spend cap; default the config's dispatch_cap_usd."),
+    click.option("--permission-mode", type=click.Choice(PERMISSION_MODES), default="auto", show_default=True,
+                 help="auto: the auto-mode classifier reviews each call (as for an Agent-tool run of an auto-mode "
+                      "session); dontAsk: the agent's tool list is pre-approved, anything else is denied."),
+    click.option("--timeout-min", type=float, default=360.0, show_default=True),
+    click.option("--ignore-room", is_flag=True, help="Start even when the API slice room is 0 or unknown."),
+]
+
+
+def common(f):
+    for opt in reversed(COMMON):
+        f = opt(f)
+    return f
+
+
+@cli.command()
+@click.option("--agent", type=click.Choice(AGENTS), required=True)
+@click.option("--model", type=click.Choice(MODELS), default="sonnet", show_default=True)
+@click.option("--description", required=True, help="Names the item: `item N` or `#N`.")
+@click.option("--prompt-file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--prompt", help="The task text (instead of --prompt-file).")
+@common
+def run(agent, model, description, prompt_file, prompt, cap, permission_mode, timeout_min, ignore_room):
+    """Start one run and block until it ends."""
+    text = read_prompt(prompt_file, prompt)
+    item = item_of(description) or item_of(text)
+    if item is None:
+        raise click.UsageError("the description (or prompt) must name exactly one item: `item N` or `#N`")
+    if shutil.which(CLAUDE_API) is None:
+        raise DispatchError(f"`{CLAUDE_API}` is not on PATH")
+    doc = claude_billing.pace_doc(usage_argv())
+    gate(doc, ignore_room)
+    cap = cap if cap and cap > 0 else cap_for(model, doc)
+    session_id = str(uuid.uuid4())
+    name = f"{datetime.datetime.now(datetime.UTC).strftime('%Y%m%dT%H%M%SZ')}-{agent}-i{item}-{session_id[:6]}"
+    rundir = runs_dir() / name
+    rundir.mkdir(parents=True)
+    meta = {"run": name, "agent": agent, "model": model, "item": item, "description": description,
+            "session_id": session_id, "config_dir": str(Path.home() / ".claude-api"), "cwd": str(main_checkout()),
+            "worktree": None, "branch": None, "permission_mode": permission_mode, "started_at": iso(),
+            "ended_at": None, "status": "starting", "pid": None, "proc_start": None, "invocations": []}
+    if agent == "wow_tooling":
+        wt_name = f"dispatch-i{item}-{session_id[:8]}"
+        try:
+            path, branch = make_worktree(wt_name)
+        except DispatchError:
+            save_meta(rundir, {**meta, "status": "failed", "ended_at": iso()})
+            raise
+        meta.update(cwd=str(path), worktree=wt_name, branch=branch)
+        text = (f"{text.rstrip()}\n\nYour worktree: `{path}` on branch `{branch}` (made for this run, from main). "
+                "Work and commit only there.\n")
+    (rundir / "prompt-1.md").write_text(text)
+    save_meta(rundir, meta)
+    click.echo(f"dispatch: {rundir} (session {session_id}, {agent} {model}, cap ${cap:g})")
+    sys.stdout.flush()
+    argv = build_argv(agent, model, cap, permission_mode, agent_tools(agent), session_id=session_id)
+    sys.exit(finish(rundir, meta, invoke(rundir, meta, argv, text, 1, timeout_min * 60), cap))
+
+
+def find_run(prefix):
+    runs = reg.load_runs(runs_dir())
+    exact = [m for m in runs if m["run"] == prefix or m.get("session_id") == prefix]
+    hits = exact or [m for m in runs if m["run"].startswith(prefix)]
+    if not hits:
+        raise click.UsageError(f"no run matches {prefix!r}")
+    if len(hits) > 1:
+        raise click.UsageError(f"{prefix!r} is ambiguous: {', '.join(m['run'] for m in hits[:5])}")
+    return hits[0]
+
+
+@cli.command()
+@click.argument("run_name")
+@click.option("--prompt-file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--prompt", help="The follow-up text (instead of --prompt-file).")
+@click.option("--model", type=click.Choice(MODELS), help="Default: the run's model.")
+@common
+def resume(run_name, prompt_file, prompt, model, cap, permission_mode, timeout_min, ignore_room):
+    """Continue a finished run's session with a follow-up, under a fresh cap."""
+    text = read_prompt(prompt_file, prompt)
+    meta = find_run(run_name)
+    if reg.is_live(meta):
+        raise DispatchError(f"{meta['run']} is still running (pid {meta['pid']})")
+    if not Path(meta["cwd"]).is_dir():
+        raise DispatchError(f"the run's directory {meta['cwd']} is gone; its session cannot be resumed there")
+    if shutil.which(CLAUDE_API) is None:
+        raise DispatchError(f"`{CLAUDE_API}` is not on PATH")
+    doc = claude_billing.pace_doc(usage_argv())
+    gate(doc, ignore_room)
+    model = model or meta["model"]
+    meta["model"] = model
+    cap = cap if cap and cap > 0 else cap_for(model, doc)
+    rundir = Path(meta["dir"])
+    n = len(meta.get("invocations") or []) + 1
+    (rundir / f"prompt-{n}.md").write_text(text)
+    click.echo(f"dispatch: resume {meta['run']} #{n} (session {meta['session_id']}, cap ${cap:g})")
+    sys.stdout.flush()
+    argv = build_argv(meta["agent"], model, cap, permission_mode, agent_tools(meta["agent"]),
+                      resume=meta["session_id"])
+    sys.exit(finish(rundir, meta, invoke(rundir, meta, argv, text, n, timeout_min * 60), cap))
+
+
+def state(meta):
+    return "live" if reg.is_live(meta) else (meta.get("status") if meta.get("ended_at") else "ended")
+
+
+@cli.command("list")
+@click.option("-n", "limit", type=int, default=20, show_default=True)
+@click.option("--item", type=int, help="Only the runs of item N.")
+@click.option("--json", "as_json", is_flag=True)
+def list_runs(limit, item, as_json):
+    """Recent runs: name, state, agent, model, item, cost, description."""
+    runs = [m for m in reg.load_runs(runs_dir()) if item is None or m.get("item") == item][::-1][:limit]
+    if as_json:
+        click.echo(json.dumps([{**m, "state": state(m)} for m in runs], indent=2))
+        return
+    for m in runs:
+        cost = m.get("cost_usd")
+        click.echo(f"{m['run']}  {state(m):<8} {m.get('model', ''):<6} "
+                   f"{'$%.2f' % cost if isinstance(cost, (int, float)) else '-':>7}  {m.get('description', '')}")
+
+
+@cli.command()
+@click.argument("run_name")
+def show(run_name):
+    """A run's registry record and its latest report."""
+    meta = find_run(run_name)
+    for k in ("run", "agent", "model", "item", "description", "session_id", "cwd", "branch", "started_at",
+              "ended_at", "cost_usd"):
+        if meta.get(k) is not None:
+            click.echo(f"{k}: {meta[k]}")
+    click.echo(f"state: {state(meta)}")
+    for inv in meta.get("invocations") or []:
+        cost = inv.get("cost_usd")
+        click.echo(f"#{inv['n']} {inv['status']} exit {inv['exit_code']} "
+                   f"{'$%.4f' % cost if cost is not None else 'cost unknown'} (cap ${inv.get('cap_usd', 0):g}) "
+                   f"{inv['report']}")
+    rep = Path(meta["dir"]) / "report.md"
+    if rep.is_file():
+        click.echo("")
+        click.echo(rep.read_text(), nl=False)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, on_sigterm)
+    cli()

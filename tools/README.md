@@ -9,6 +9,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `bot-config/` | `tools/bot-config/wow-bot-config show Bot.AutoLogin.Max` | a `Bot.*` option from its home `configs/bots.d/bots.conf` (the key's own comment block + value); `where <Key>` finds the C++ read sites |
 | `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | image/dev-loop build plumbing: source staging, persistent build dir, build-marker protocol |
 | `client-testing/` | `python3 tools/client-testing/read-state.py` | decode the addon's encoded state bar (`window-probe.py` checks the client window geometry) |
+| `dispatch/` | `tools/dispatch/dispatch run --agent wow_slice --model sonnet --description "item N: ..." --prompt-file F` | a `wow_slice`/`wow_tooling` run as a headless `claude-api` process billed to the API credit (the PreToolUse hook redirects a plan session's Agent call to it while the pace picks the API); `resume`, `list`, `show` |
 | `dungeon-recon/` | `tools/dungeon-recon/dungeon-recon place DenOfNalorakk --map 2825 --target live --missing` | dungeon creature spawn drafts with no sniff: Wowhead map points through UiMapAssignment, packs and counts from Mythic Dungeon Tools, navmesh z, a validate measure against the spawned ids |
 | `dungeon-scout/` | `tools/dungeon-scout/dungeon-scout casters` | kickable-caster ranking and tuning audit for a slice's dungeon finders |
 | `framework/` | `tools/framework/framework integration report` | the `bots` framework landing surface: `integration`, `promotion`, `prune`, `cores` |

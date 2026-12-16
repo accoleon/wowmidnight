@@ -17,7 +17,8 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       them into item_runs
   usage agents <item> [--json]        the Agent-tool subagent transcripts that name the item: id, agent type, model,
                                       times, tool calls, per-model tokens, and whether the parent session had a main
-                                      segment of the item open at the subagent's start - roadmap writes them into item_runs
+                                      segment of the item open at the subagent's start - roadmap writes them into item_runs;
+                                      then the item's tools/dispatch/dispatch runs (registry + ~/.claude-api transcript)
   usage on-prompt | on-session-end    the UserPromptSubmit / SessionEnd hooks (hook JSON on stdin; always exit 0)
   usage models [--rows FILE|-]        per-model tokens (input/output/cache_read/cache_create) of Claude Code
                                       transcripts in a time window: `delta --json` attaches them to every segment;
@@ -85,6 +86,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import claude_billing  # noqa: E402  (flag > $WOW_CLAUDE_BILLING > config > billing_choice)
 import claude_sessions  # noqa: E402  (whether a run's parent Claude Code session is still running)
+import dispatch_registry  # noqa: E402  (the runs tools/dispatch/dispatch started)
 
 
 def history_path():
@@ -783,6 +785,32 @@ def agent_runs(item, m=None):
                         "route": _family(meta.get("model"), *(x["model_id"] for x in models)),
                         "started_at": iso(first), "ended_at": iso(last), "duration_s": max(0, int(last - first)),
                         "tool_calls": tools, "models": models, "in_main_segment": covered})
+    return out + dispatched_runs(item)
+
+
+def dispatched_runs(item, dispatched=None):
+    """One dict per tools/dispatch/dispatch run of `item` (its registry), in the shape of agent_runs: the times,
+    tool calls and tokens from its session transcript under the run's config dir (~/.claude-api), the registry's
+    times before the transcript exists. `usd` is the run's ledger cost (its own process, never part of a main
+    segment); `dispatch_run` names it."""
+    out = []
+    for meta in dispatch_registry.load_runs(dispatched or dispatch_dir()):
+        if meta.get("item") != int(item):
+            continue
+        path = dispatch_registry.transcript(meta)
+        first, last, tools = _sub_facts(str(path)) if path else (None, None, 0)
+        first = first if first is not None else _ts(meta.get("started_at"))
+        if first is None:
+            continue
+        last = last if last is not None else (_ts(meta.get("ended_at")) or first)
+        models = sum_models(transcript_messages(str(path))[1], 0, None) if path else []
+        out.append({"agent_id": f"dispatch-{meta['run']}", "session": meta.get("session_id") or "",
+                    "agent": meta.get("agent") or "", "model": meta.get("model") or "",
+                    "route": _family(meta.get("model"), *(x["model_id"] for x in models)),
+                    "started_at": iso(first), "ended_at": iso(last), "duration_s": max(0, int(last - first)),
+                    "tool_calls": tools, "models": models, "in_main_segment": False,
+                    "dispatch_run": meta["run"], "live": dispatch_registry.is_live(meta),
+                    "usd": meta.get("cost_usd"), "transcript": str(path) if path else None})
     return out
 
 
@@ -793,7 +821,10 @@ def cmd_agents(args):
     else:
         for r in rows:
             print(f"{r['agent_id']} {r['agent'] or '-'} {r['route']} {r['started_at']} {r['duration_s']}s "
-                  f"{r['tool_calls']} tool calls" + (" (in the main segment)" if r["in_main_segment"] else ""))
+                  f"{r['tool_calls']} tool calls" + (" (in the main segment)" if r["in_main_segment"] else "")
+                  + (f" (dispatched{', live' if r['live'] else ''}; "
+                     f"{'$%.4f' % r['usd'] if isinstance(r['usd'], (int, float)) else '$ unknown'})"
+                     if r.get("dispatch_run") else ""))
     return EXIT_OK
 
 
@@ -824,14 +855,15 @@ CREDIT_DEFAULTS = {
                  "pace (the one further behind when both), else the one further behind its pace. billing maps a "
                  "tool (research, bot-watch, queue-judge, sessions) to api, plan or auto. api_session_model is the --model "
                  "`usage session` gives a claude-api session that names none (its config dir's default model applies "
-                 "when empty)."),
+                 "when empty). dispatch_cap_usd is the --max-budget-usd of a tools/dispatch/dispatch run, per model."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
     "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
     "api_bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]],
     "api_pace_ceiling": 1.1, "plan_spend_down_h": 24, "api_spend_down_days": 3,
-    "billing": {"research": "auto", "bot-watch": "auto", "queue-judge": "auto", "sessions": "auto"},
+    "billing": {"research": "auto", "bot-watch": "auto", "queue-judge": "auto", "sessions": "plan"},
     "api_session_model": "opus",
+    "dispatch_cap_usd": {"opus": 10, "sonnet": 5},
 }
 PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
 PROMPT_LINE = ("pace: plan weekly {wk:.0f}% used, {plan:.2f}× of even pace; API ${spent:.2f} of ${monthly:.0f} this "
@@ -965,17 +997,23 @@ def slice_roots():
     return out
 
 
-def live_slices(now, roots=None):
+def live_slices(now, roots=None, dispatched=None):
     """The wow_slice runs in flight, plan and API together (see live_slices_split)."""
-    return sum(live_slices_split(now, roots).values())
+    return sum(live_slices_split(now, roots, dispatched).values())
 
 
-def live_slices_split(now, roots=None):
+def dispatch_dir():
+    return str(dispatch_registry.runs_dir(runtime_root()))
+
+
+def live_slices_split(now, roots=None, dispatched=None):
     """{"plan": n, "api": m}: wow_slice runs in flight, as tools/progress/progress finds live runs: a subagent transcript written in the
     last 6 h whose .meta.json is not finished and whose parent session is still running (a registered live
     session, or an unregistered one with a transcript written in the last 20 min). Only those transcripts' meta
-    files are read. A run counts under the billing of its parent session's config dir (~/.claude-api: api)."""
-    n = {"plan": 0, "api": 0}
+    files are read. A run counts under the billing of its parent session's config dir (~/.claude-api: api).
+    A live wow_slice run of tools/dispatch/dispatch (its registry, `dispatched` or $RUNTIME_ROOT/dispatch) is api;
+    wow_tooling runs count nowhere, dispatched or not."""
+    n = {"plan": 0, "api": len(dispatch_registry.live_runs(dispatched or dispatch_dir(), SLICE_AGENT))}
     registries = {}
     for root in slice_roots() if roots is None else roots:
         for p in glob.glob(os.path.join(root, "*", "subagents", "agent-*.jsonl")):
@@ -1065,7 +1103,8 @@ def pace_data(q, cfg, rows, live, now):
             "billing_config": cfg_billing(cfg), "slice_cap": cap, "live_slices": total,
             "live_slices_plan": live["plan"], "live_slices_api": live["api"],
             "slice_room": None if cap is None else cap - live["plan"], "api_slice_cap": api_cap,
-            "api_slice_room": api_cap - live["api"], "ledger": ledger_path(), "generated_at": iso(now)}
+            "api_slice_room": api_cap - live["api"], "dispatch_cap_usd": cfg.get("dispatch_cap_usd"),
+            "ledger": ledger_path(), "generated_at": iso(now)}
 
 
 def write_pace_cache(doc):

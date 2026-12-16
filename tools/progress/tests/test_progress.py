@@ -88,8 +88,8 @@ def cfg(tmp_path, monkeypatch):
 
 
 def run_cli(cfg, *args):
-    r = CliRunner().invoke(pg.main, ["--config-dir", str(cfg), "--project-prefix", PREFIX, "--now",
-                                     NOW.isoformat(), *args])
+    r = CliRunner().invoke(pg.main, ["--config-dir", str(cfg), "--project-prefix", PREFIX, "--dispatch-dir",
+                                     str(cfg.parent / "dispatch"), "--now", NOW.isoformat(), *args])
     assert r.exit_code == 0, r.output
     return r.output
 
@@ -246,6 +246,49 @@ def test_unregistered_parent_is_live_only_while_written(cfg):
     runs = {r["agent_id"]: r for r in js(cfg)}
     assert runs["head1"]["state"] == "live"
     assert runs["head2"]["state"] == "ended"
+
+
+def dispatched(cfg, name, item, minutes_ago_start, ended_minutes_ago=None, live=False, transcript=True, agent="wow_slice"):
+    """A tools/dispatch/dispatch registry record and (optionally) its session transcript under cfg/projects/<any>/."""
+    sid = f"sid-{name}"
+    d = cfg.parent / "dispatch" / name
+    d.mkdir(parents=True)
+    meta = {"agent": agent, "model": "opus", "item": item, "description": f"item {item}: dispatched",
+            "session_id": sid, "config_dir": str(cfg), "started_at": ts(minutes_ago_start),
+            "ended_at": ts(ended_minutes_ago) if ended_minutes_ago is not None else None,
+            "pid": os.getpid() if live else 2**22 + 12345, "proc_start": pg.claude_sessions.proc_start(os.getpid())}
+    (d / "meta.json").write_text(json.dumps(meta))
+    if transcript:
+        p = cfg / "projects" / "-home-test-repo--claude-worktrees-dispatch-x"
+        p.mkdir(parents=True, exist_ok=True)
+        recs = [{"type": "user", "timestamp": ts(minutes_ago_start), "message": {"content": "Item. Slice name: dsl\n2 h budget"}},
+                {"type": "assistant", "timestamp": ts(2), "message": {"content": [
+                    {"type": "tool_use", "id": "x1", "name": "Bash", "input": {"command": "./stack.sh new dsl"}}]}},
+                {"type": "assistant", "timestamp": ts(1), "message": {"content": [{"type": "text", "text": "building"}]}}]
+        f = p / f"{sid}.jsonl"
+        f.write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+        mt = (NOW - datetime.timedelta(minutes=1)).timestamp()
+        os.utime(f, (mt, mt))
+
+
+def test_dispatched_runs_from_the_registry(cfg):
+    dispatched(cfg, "d-live", 1846, 30, live=True)
+    dispatched(cfg, "d-done", 1846, 300, ended_minutes_ago=200)
+    dispatched(cfg, "d-killed", 1846, 30)                         # no ended_at and a dead pid: not live
+    dispatched(cfg, "d-new", 1846, 1, live=True, transcript=False)  # started, no transcript yet
+    dispatched(cfg, "d-other", 77, 30, live=True)
+    runs = {r["agent_id"]: r for r in js(cfg, "--item", "1846")}
+    assert set(runs) == {"dispatch-d-live", "dispatch-d-done", "dispatch-d-killed", "dispatch-d-new"}
+    live = runs["dispatch-d-live"]
+    assert (live["state"], live["item"], live["agent_type"], live["model"], live["tool_calls"], live["slice"],
+            live["budget_s"], live["last_text"]) == ("live", 1846, "wow_slice", "opus", 1, "dsl", 7200, "building")
+    assert live["elapsed_s"] == 30 * 60
+    assert runs["dispatch-d-done"]["state"] == "done" and runs["dispatch-d-done"]["elapsed_s"] == 100 * 60
+    assert runs["dispatch-d-killed"]["state"] == "ended"
+    assert runs["dispatch-d-new"]["state"] == "live" and runs["dispatch-d-new"]["tool_calls"] == 0
+    default = {r["agent_id"] for r in js(cfg)}
+    assert {"dispatch-d-live", "dispatch-d-new", "dispatch-d-other"} <= default and "dispatch-d-done" not in default
+    assert "item 1846 · wow_slice · opus · item 1846: dispatched" in run_cli(cfg, "--item", "1846")
 
 
 if __name__ == "__main__":

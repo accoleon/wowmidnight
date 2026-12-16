@@ -20,6 +20,10 @@
  *   * the run guard: every slice/tooling run is attributed to a roadmap item. A `wow_*` Agent call whose
  *     description (or, failing that, prompt) names no `item N`/`#N` is refused; an attributed call passes
  *     (`roadmap record` reads the item's subagent transcripts through `usage agents`).
+ *   * the dispatch redirect: a wow_slice/wow_tooling Agent call of a session that is not on the API is denied
+ *     while `usage pace --json` has `billing_choice` api and `api_slice_room` above 0: its prompt goes to a file
+ *     and the denial names the `tools/dispatch/dispatch run` command that starts it as a headless `claude-api`
+ *     process (an Agent-tool subagent bills its parent session's way). An unreadable pace never redirects.
  *   * the pace guard: a wow_slice Agent call runs `tools/usage/usage pace --json` (`WOW_USAGE_CMD` overrides);
  *     at or over the slice cap the plan's weekly pace allows it asks, under it the call carries the headroom as
  *     context; a failed or slow reading makes no decision.
@@ -31,7 +35,7 @@
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Approval, approvalsFile } from "./approval-record.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -66,19 +70,23 @@ export function itemOf(text: string): number | undefined {
 
 /**
  * A subagent's task: the first user message of its transcript, `<session dir>/subagents/agent-<agent_id>.jsonl`
- * beside the parent's `transcript_path` (or that path itself when it is the subagent's); undefined when unreadable.
+ * beside the parent's `transcript_path` (or that path itself when it is the subagent's); for a top-level session
+ * started with an agent definition (`claude -p --agent wow_slice`, a dispatched run: `agent_type`, no `agent_id`)
+ * the first user message of its own `transcript_path`; undefined when unreadable.
  */
 export function subagentPrompt(input: HookInput): string | undefined {
-  if (!input.transcript_path || !input.agent_id || !/^[\w-]+$/.test(input.agent_id)) return undefined;
-  const own = `agent-${input.agent_id}.jsonl`;   // the path may already be the subagent's own transcript
-  const file = input.transcript_path.endsWith(`/${own}`)
-    ? input.transcript_path
-    : join(input.transcript_path.replace(/\.jsonl$/, ""), "subagents", own);
+  if (!input.transcript_path) return undefined;
+  let file = input.transcript_path;
+  if (input.agent_id) {
+    if (!/^[\w-]+$/.test(input.agent_id)) return undefined;
+    const own = `agent-${input.agent_id}.jsonl`;   // the path may already be the subagent's own transcript
+    if (!file.endsWith(`/${own}`)) file = join(file.replace(/\.jsonl$/, ""), "subagents", own);
+  } else if (!input.agent_type) return undefined;
   try {
     for (const line of readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
-      const o = JSON.parse(line) as { type?: string; message?: { content?: unknown } };
-      if (o.type !== "user") continue;
+      const o = JSON.parse(line) as { type?: string; isMeta?: boolean; message?: { content?: unknown } };
+      if (o.type !== "user" || o.isMeta) continue;
       const c = o.message?.content;
       if (typeof c === "string") return c;
       if (Array.isArray(c)) return c.map((x) => (x && typeof x === "object" && "text" in x ? String((x as { text: unknown }).text) : "")).join("\n");
@@ -151,6 +159,8 @@ export type Pace = {
   live_slices_plan?: number;
   live_slices_api?: number;
   api_slice_room?: number;
+  billing_choice?: string;
+  billing_reason?: string;
 };
 
 /** The billing of this session: `api` when its config dir is `~/.claude-api` (the `claude-api` wrapper sets it), else `plan`. */
@@ -214,11 +224,70 @@ export function paceDecision(pace: Pace | undefined, billing: "api" | "plan" = s
   };
 }
 
+/** The agents a plan session's Agent call hands to tools/dispatch/dispatch when the pace picks the API. */
+const DISPATCH_AGENTS = new Set(["wow_slice", "wow_tooling"]);
+
+/** The dispatcher's --model for an Agent call's `model` (both agent files default to sonnet); undefined: none fits. */
+export function dispatchModel(model: unknown): "opus" | "sonnet" | undefined {
+  if (model === undefined || model === null || model === "") return "sonnet";
+  const m = String(model).toLowerCase();
+  return m.includes("opus") ? "opus" : m.includes("sonnet") ? "sonnet" : undefined;
+}
+
 /**
- * The run guard for an Agent call: refuse an unattributed wow_* run; then the pace guard for a wow_slice run
- * (`pace` is only called for one).
+ * Whether an Agent call goes to the dispatcher: a wow_slice/wow_tooling call of a session not itself on the API,
+ * a readable pace with `billing_choice` api and `api_slice_room` above 0, and a model the dispatcher runs.
  */
-export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace | undefined = () => readPace(repoRoot())): Decision {
+export function shouldRedirect(type: string, model: unknown, pace: Pace | undefined, billing: "api" | "plan"): boolean {
+  if (!DISPATCH_AGENTS.has(type) || billing === "api" || !pace) return false;
+  if (pace.billing_choice !== "api" || typeof pace.api_slice_room !== "number" || pace.api_slice_room <= 0) return false;
+  return dispatchModel(model) !== undefined;
+}
+
+/** A shell word: single-quoted unless it is plain. */
+export function shellQuote(s: string): string {
+  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The runtime root: $RUNTIME_ROOT, else `wowmidnight-runtime` beside the main checkout. */
+export function runtimeRoot(root: string): string {
+  const main = root.replace(/\/\.(?:claude|omp)\/worktrees\/[^/]+\/?$/, "");
+  return process.env.RUNTIME_ROOT || join(dirname(main), "wowmidnight-runtime");
+}
+
+export const DISPATCH_REDIRECT =
+  "dispatch-redirect: the pace bills this run to the API credit ({reason}; room for {room} more API slice runs), " +
+  "and an Agent-tool run bills this session's plan. Start it as a headless claude-api run instead: one Bash call " +
+  "with run_in_background true, then wait for its exit notification (it prints the report path, session id, cost " +
+  "and status; `{dispatch} show <run>` prints the report):\n{command}";
+
+/** The redirect's denial: the call's prompt written under `<runtime>/dispatch/prompts/`, and the command. */
+export function redirectDecision(ti: Record<string, unknown>, pace: Pace, root: string, now = new Date()): Decision {
+  const type = String(ti.subagent_type);
+  const model = dispatchModel(ti.model)!;
+  const description = String(ti.description ?? "");
+  const item = itemOf(description) ?? itemOf(String(ti.prompt ?? ""));
+  const dir = join(runtimeRoot(root), "dispatch", "prompts");
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const file = join(dir, `${stamp}-${type}-i${item}-${Math.random().toString(16).slice(2, 8)}.md`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, String(ti.prompt ?? ""));
+  } catch {
+    return undefined;   // no prompt file, no redirect: the plan's own guard decides
+  }
+  const dispatch = join(root.replace(/\/\.(?:claude|omp)\/worktrees\/[^/]+\/?$/, ""), "tools/dispatch/dispatch");
+  const command = [dispatch, "run", "--agent", type, "--model", model, "--description", description, "--prompt-file", file]
+    .map(shellQuote).join(" ");
+  return { deny: fill(DISPATCH_REDIRECT, { reason: pace.billing_reason ?? "billing_choice api", room: pace.api_slice_room ?? 0, dispatch, command }) };
+}
+
+/**
+ * The run guard for an Agent call: refuse an unattributed wow_* run; then the dispatch redirect for a
+ * wow_slice/wow_tooling run of a plan session; then the pace guard for a wow_slice run (`pace` is read once, and
+ * only for those agents).
+ */
+export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace | undefined = () => readPace(repoRoot()), billing: "api" | "plan" = sessionBilling(), root: string = repoRoot()): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
   const item = itemOf(String(ti.description ?? "")) ?? itemOf(String(ti.prompt ?? ""));
   if (item === undefined && type.startsWith("wow_"))
@@ -227,7 +296,13 @@ export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace |
         `run-guard: a ${type} run must name its roadmap item (\`item N\`/\`#N\` in the description); ` +
         `\`tools/roadmap/roadmap add\` mints one.`,
     };
-  if (type === "wow_slice") return paceDecision(pace());
+  if (!DISPATCH_AGENTS.has(type)) return undefined;
+  const doc = pace();
+  if (shouldRedirect(type, ti.model, doc, billing)) {
+    const d = redirectDecision(ti, doc!, root);
+    if (d) return d;
+  }
+  if (type === "wow_slice") return paceDecision(doc, billing);
   return undefined;
 }
 
@@ -440,7 +515,7 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     return undefined;
   }
 
-  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, () => readPace(root));
+  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, () => readPace(root), sessionBilling(), root);
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");

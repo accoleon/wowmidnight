@@ -14,6 +14,10 @@ read-only `docker ps` per live slice.
 - The first user record is the run's prompt: the item number, the slice name (`Slice name: X`, `slice-iNNNN`,
   `./stack.sh new X`, `stacks/active/X`) and the time budget (`Time budget: 3 h`, `budget: 90 min`,
   `2 h wall clock`, `45 minutes`) come from it; the item number also from the description.
+- The runs `tools/dispatch/dispatch` started: each `$RUNTIME_ROOT/dispatch/<run>/meta.json` (`--dispatch-dir`
+  overrides) and its session transcript `<config>/projects/*/<session id>.jsonl`. The id is `dispatch-<run>`, the
+  item, agent, model and description come from the record, and the run is live while the registry's pid runs
+  (`tools/lib/dispatch_registry.py`); a record with no `ended_at` and a dead pid is `[ended: ...]`.
 - The slice's container status: `docker ps -a --filter name=wow-<slice>-worldserver --format '{{.Status}}'`.
   No docker, no slice or no container prints `-`.
 

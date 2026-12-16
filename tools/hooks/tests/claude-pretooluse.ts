@@ -5,10 +5,10 @@
  *
  * Drives `decide()` directly (no session, no model) over the command shapes each rule exists for.
  */
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PACE_GUARD_ASK, decide, render, type HookInput } from "../claude-pretooluse.ts";
+import { PACE_GUARD_ASK, agentRunDecision, decide, render, shellQuote, subagentPrompt, type HookInput, type Pace } from "../claude-pretooluse.ts";
 import { NUDGE_AFTER, dbCallsIn, runKey } from "../observe-db-nudge.ts";
 
 const ROOT = process.cwd();
@@ -308,6 +308,63 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   process.env.WOW_USAGE_CMD = "/nonexistent/usage";
   if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// dispatch redirect: a plan session's wow_slice/wow_tooling Agent call goes to tools/dispatch/dispatch while the
+// pace picks the API and the API slice room is above 0; the pace is injected, the prompt file lands in a temp runtime
+{
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-redirect-"));
+  const savedRuntime = process.env.RUNTIME_ROOT;
+  process.env.RUNTIME_ROOT = dir;
+  const base: Pace = { wk_used: 40, plan_pace: 0.9, plan_unknown: null, api_spent: 10, monthly_usd: 200, slice_cap: 4, live_slices: 1,
+    slice_room: 3, api_pace: 0.4, api_slice_cap: 4, live_slices_api: 1, api_slice_room: 3, billing_choice: "api", billing_reason: "api pace 0.40 is behind the plan's 0.90" };
+  const slice = { subagent_type: "wow_slice", description: "item 12: fix it's thing", prompt: "Item 12.\n## Staging\n```\n.learn 1\n```\n" };
+  const kind = (d: ReturnType<typeof agentRunDecision>) => (d === undefined ? "none" : "deny" in d ? "deny" : "ask" in d ? "ask" : "context");
+  const msg = (d: ReturnType<typeof agentRunDecision>) => (d === undefined ? "" : "deny" in d ? d.deny : "ask" in d ? d.ask : d.context);
+  const cases: [string, Record<string, unknown>, Pace | undefined, "api" | "plan", string, string][] = [
+    ["api choice, room: redirect", slice, base, "plan", "deny", "dispatch-redirect:"],
+    ["wow_tooling redirects too", { ...slice, subagent_type: "wow_tooling", model: "opus" }, base, "plan", "deny", "dispatch-redirect:"],
+    ["plan choice: the plan's guard", slice, { ...base, billing_choice: "plan" }, "plan", "context", "pace: weekly"],
+    ["api room 0: the plan's guard", slice, { ...base, api_slice_room: 0 }, "plan", "context", "pace: weekly"],
+    ["api room 0, plan at cap: ask", slice, { ...base, api_slice_room: 0, live_slices: 4 }, "plan", "ask", "pace-guard:"],
+    ["unreadable pace: no redirect", slice, undefined, "plan", "none", ""],
+    ["an API session: no redirect", slice, base, "api", "context", "pace: API"],
+    ["a haiku model: no redirect", { ...slice, model: "haiku" }, base, "plan", "context", "pace: weekly"],
+    ["general-purpose: never", { subagent_type: "general-purpose", description: "item 12", prompt: "x" }, base, "plan", "none", ""],
+    ["item deny wins", { ...slice, description: "run", prompt: "x" }, base, "plan", "deny", "run-guard:"],
+  ];
+  for (const [n, ti, pace, billing, want, text] of cases) {
+    const d = agentRunDecision(ti, () => pace, billing, ROOT);
+    const ok = kind(d) === want && msg(d).startsWith(text);
+    if (!ok) failed++;
+    console.log(`${ok ? "ok  " : "FAIL"} dispatch-redirect: ${n} (want ${want}, got ${kind(d)}: ${msg(d).split("\n")[0]})`);
+  }
+  // the command: agent, model (default sonnet, the agent files' frontmatter), description, the prompt file
+  const d = agentRunDecision(slice, () => base, "plan", ROOT);
+  const cmd = msg(d).split("\n").pop()!;
+  const files = readdirSync(join(dir, "dispatch", "prompts"));
+  const file = join(dir, "dispatch", "prompts", files.find((f) => f.includes("wow_slice-i12"))!);
+  const main = ROOT.replace(/\/\.(?:claude|omp)\/worktrees\/[^/]+\/?$/, "");   // the main checkout's dispatcher
+  const want = `${main}/tools/dispatch/dispatch run --agent wow_slice --model sonnet --description ${shellQuote(slice.description)} --prompt-file ${file}`;
+  const cmdOk = cmd === want && readFileSync(file, "utf8") === slice.prompt && msg(d).includes("run_in_background")
+    && shellQuote("it's") === `'it'\\''s'`;
+  if (!cmdOk) failed++;
+  console.log(`${cmdOk ? "ok  " : "FAIL"} dispatch-redirect: the command names agent, model, description and prompt file (${cmd})`);
+  const opus = msg(agentRunDecision({ ...slice, model: "opus" }, () => base, "plan", ROOT));
+  const opusOk = opus.includes("--model opus");
+  if (!opusOk) failed++;
+  console.log(`${opusOk ? "ok  " : "FAIL"} dispatch-redirect: the Agent call's model is kept`);
+  // a dispatched run is a top-level session started with --agent: its own transcript's first prompt is the task
+  const tr = join(dir, "top.jsonl");
+  writeFileSync(tr, [JSON.stringify({ type: "user", isMeta: true, message: { content: "hook context" } }),
+    JSON.stringify({ type: "user", message: { content: slice.prompt } })].join("\n") + "\n");
+  const topOk = subagentPrompt({ agent_type: "wow_slice", transcript_path: tr }) === slice.prompt
+    && subagentPrompt({ transcript_path: tr }) === undefined;
+  if (!topOk) failed++;
+  console.log(`${topOk ? "ok  " : "FAIL"} dispatch-redirect: a top-level wow_slice session reads its task from its own transcript`);
+  if (savedRuntime === undefined) delete process.env.RUNTIME_ROOT;
+  else process.env.RUNTIME_ROOT = savedRuntime;
   rmSync(dir, { recursive: true, force: true });
 }
 
