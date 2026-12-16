@@ -2664,14 +2664,14 @@ BOSS_LOG_OPEN_RX = re.compile(r"BotEncounterReport: encounter (\d+) '.*' \(Dunge
 BOSS_CAST_RX = re.compile(r"\[(\d+) t=([\d.]+)s i(\d+)\] (.+?) \((\d+)\) casts (\d+) (.*?) on ")
 
 
-def boss_casts_from_log(log_path, enc):
-    """{spell id: {name, t_s: [s from the pull]}} of the boss script's `[<DungeonEncounter> t=<s>s i<instance>] <boss> (<entry>)
-    casts <spell> <name> on <target>` Server.log lines between the pull's `BotEncounterReport` opened and closed lines
-    (the `encounter` row id and the instance; the closed pull whose duration is nearest ours when the id repeats across
-    server runs). None when the file is missing or holds no such pull."""
+def boss_pull_lines(log_path, enc):
+    """The Server.log lines of the pull's boss script (`[<DungeonEncounter> t=<s>s i<instance>] ...`) between its
+    `BotEncounterReport` opened and closed lines (the `encounter` row id and the instance; the closed pull whose duration is
+    nearest ours when the id repeats across server runs). None when the file is missing or holds no such pull."""
     if not log_path.is_file():
         return None
     want = (str(enc["id"]), str(enc["encounter_id"]), str(enc["instance_id"]))
+    tag = f"[{want[1]} t="
     pulls, cur = [], None
     with open(log_path, errors="replace") as f:
         for line in f:
@@ -2680,24 +2680,39 @@ def boss_casts_from_log(log_path, enc):
                 if not m or m.groups()[:3] != want:
                     continue
                 if m.group(4) == "opened":
-                    cur = dict(casts={}, closed_s=None)
+                    cur = dict(lines=[], closed_s=None)
                     pulls.append(cur)
                 elif cur is not None:
                     cur["closed_s"], cur = float(m.group(5)), None
-            elif cur is not None and " casts " in line and "[" in line:
-                m = BOSS_CAST_RX.search(line)
-                if m and m.group(1) == want[1] and m.group(3) == want[2]:
-                    # one cast on several targets is one line per target at the same time: count it once per caster
-                    c = cur["casts"].setdefault(int(m.group(6)), dict(name=m.group(7), t_s=[], last={}))
-                    t, caster = float(m.group(2)), int(m.group(5))
-                    if c["last"].get(caster) != t:
-                        c["last"][caster] = t
-                        c["t_s"].append(t)
+            elif cur is not None and tag in line and f"s i{want[2]}]" in line:
+                cur["lines"].append(line)
     if not pulls:
         return None
     dur = enc["duration_s"]
     best = min(pulls, key=lambda p: abs(p["closed_s"] - dur) if p["closed_s"] is not None and dur else 1e9)
-    return best["casts"]
+    return best["lines"]
+
+
+def boss_casts_from_log(log_path, enc):
+    """{spell id: {name, t_s: [s from the pull]}} of the boss script's `[<DungeonEncounter> t=<s>s i<instance>] <boss> (<entry>)
+    casts <spell> <name> on <target>` Server.log lines of the pull (boss_pull_lines). None when the file is missing or holds no
+    such pull."""
+    lines = boss_pull_lines(log_path, enc)
+    if lines is None:
+        return None
+    casts = {}
+    for line in lines:
+        if " casts " not in line:
+            continue
+        m = BOSS_CAST_RX.search(line)
+        if m and m.group(1) == str(enc["encounter_id"]) and m.group(3) == str(enc["instance_id"]):
+            # one cast on several targets is one line per target at the same time: count it once per caster
+            c = casts.setdefault(int(m.group(6)), dict(name=m.group(7), t_s=[], last={}))
+            t, caster = float(m.group(2)), int(m.group(5))
+            if c["last"].get(caster) != t:
+                c["last"][caster] = t
+                c["t_s"].append(t)
+    return casts
 
 
 def mean_interval(ts):
@@ -2762,6 +2777,197 @@ def cast_times_section(db, e, ref, names):
     return dict(window_s=window, source=str(log), reference_times="starts" if starts else "completed",
                 rows=cast_times_vs_ref(ours, ref, window, names)), \
         f"our casts: the boss script's Server.log lines, logged when it starts the cast; reference: {side}; both sides cut at {window:.1f} s, the shorter kill"
+
+
+# A stack grant of the boss script: `[<DungeonEncounter> t=<s>s i<instance>] <caster> (<entry>) casts|applies <aura> <name> on
+# <player> - source <spell> <name>, avoidable|unavoidable, <n> stack(s)` (`applies`: the source spell applies the stack
+# without a cast of the aura).
+STACK_GRANT_RX = re.compile(r"\[(\d+) t=([\d.]+)s i(\d+)\] .+? \(\d+\) (casts|applies) (\d+) (.*?) on (\S+) - source (\d+) (.*?), "
+                            r"(avoidable|unavoidable), (\d+) stack")
+STACK_MATCH_S = 0.06     # a reference stack and its source's event on the same player lie within this
+
+
+def stack_grants_from_log(log_path, enc):
+    """[{t_s, aura, aura_name, player, source, source_name, avoidable, stacks, cast}] of the pull's stack grant lines."""
+    lines = boss_pull_lines(log_path, enc)
+    out = []
+    for line in lines or ():
+        if " - source " not in line:
+            continue
+        m = STACK_GRANT_RX.search(line)
+        if m and m.group(1) == str(enc["encounter_id"]) and m.group(3) == str(enc["instance_id"]):
+            out.append(dict(t_s=float(m.group(2)), cast=m.group(4) == "casts", aura=int(m.group(5)), aura_name=m.group(6),
+                            player=m.group(7), source=int(m.group(8)), source_name=m.group(9),
+                            avoidable=m.group(10) == "avoidable", stacks=int(m.group(11))))
+    return out
+
+
+def source_shares(grants, ticks):
+    """{source: damage} of the tick damage `ticks` [(t_s, player, amount)] split by the sources of the bearer's stacks at the
+    tick: `grants` [(t_s, player, source, stacks after the grant)] in time order. A grant to n stacks keeps (n - 1) / n of
+    each earlier source's share and adds 1 / n of its own; a stack lost takes its share of every source, so the shares change
+    only at a grant. A tick before any grant on its player is `None`'s."""
+    by_player = {}
+    for t, who, src, n in sorted(grants, key=lambda g: g[0]):
+        by_player.setdefault(who, []).append((t, src, max(1, n)))
+    out = {}
+    for who in {w for _, w, _ in ticks}:
+        gs, i, share = by_player.get(who, []), 0, {}
+        for t, _, amount in sorted(x for x in ticks if x[1] == who):
+            while i < len(gs) and gs[i][0] <= t:
+                _, src, n = gs[i]
+                share = {k: v * (n - 1) / n for k, v in share.items()} if n > 1 else {}
+                share[src] = share.get(src, 0.0) + 1 / n
+                i += 1
+            if not share:
+                out[None] = out.get(None, 0) + amount
+            for k, v in share.items():
+                out[k] = out.get(k, 0) + amount * v / sum(share.values())
+    return out
+
+
+def wcl_ref_events(ref, difficulty, ability, types, offline):
+    """The stored reference kill's events of one ability (types: comma-separated wcl-ref --type) through wcl-ref events.
+    TELEMETRY_WCL_REF names another wcl-ref executable (a test's stand-in)."""
+    exe = os.environ.get("TELEMETRY_WCL_REF") or str(WCL_REF)
+    cmd = [exe, "events", str(ref["encounter_id"]), "--difficulty", difficulty, "--ability", str(ability), "--limit", "0", "--json"]
+    if ref.get("report") and ref.get("fight"):
+        cmd += ["--ref", f"{ref['report']}#{ref['fight']}"]
+    if types:
+        cmd += ["--type", types]
+    if offline:
+        cmd.append("--offline")
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise Fail(f"wcl-ref events for ability {ability} failed: {(p.stderr or p.stdout).strip()[-300:]}")
+    try:
+        return json.loads(p.stdout[p.stdout.index("{"):])["kills"][0]["events"]
+    except (ValueError, KeyError, IndexError):
+        raise Fail(f"wcl-ref events for ability {ability}: no JSON kill in the output")
+
+
+def ref_stack_grants(ref, difficulty, aura, sources, tick, offline):
+    """(grants [(t_s, player, source or None, stacks after)], ticks [(t_s, player, amount + absorbed)], aura casts per source)
+    of the reference kill: every apply of `aura` on a player (applydebuff/applybuff: 1 stack; ...stack: its `stack`, else one
+    more than the player held), its source the `sources` spell whose damage or apply event on the same player lies nearest
+    within STACK_MATCH_S, else None."""
+    aura_ev = wcl_ref_events(ref, difficulty, aura, None, offline)
+    src_ev = {s: wcl_ref_events(ref, difficulty, s, "damage,applydebuff,applybuff", offline) for s in sorted(sources)}
+    tick_ev = wcl_ref_events(ref, difficulty, tick, "damage", offline) if tick else []
+    marks = {}
+    for s, evs in src_ev.items():
+        for e in evs:
+            marks.setdefault(e["target"], []).append((e["t_s"], s))
+    held, grants, cast_src = {}, [], {}
+    for e in sorted(aura_ev, key=lambda e: e["t_s"]):
+        who, kind = e["target"], e["type"]
+        if "#" not in who:
+            continue
+        near = [(abs(t - e["t_s"]), s) for t, s in marks.get(who, ()) if abs(t - e["t_s"]) <= STACK_MATCH_S]
+        src = min(near)[1] if near else None
+        if kind == "cast":
+            cast_src[src] = cast_src.get(src, 0) + 1
+        elif kind in ("applydebuff", "applybuff"):
+            held[who] = 1
+            grants.append((e["t_s"], who, src, 1))
+        elif kind in ("applydebuffstack", "applybuffstack"):
+            n = e.get("stack") or held.get(who, 0) + 1
+            if n > held.get(who, 0):
+                grants.append((e["t_s"], who, src, n))
+            held[who] = n
+        elif kind in ("removedebuffstack", "removebuffstack"):
+            held[who] = e.get("stack") or max(0, held.get(who, 0) - 1)
+        elif kind in ("removedebuff", "removebuff"):
+            held[who] = 0
+    ticks = [(e["t_s"], e["target"], (e.get("amount") or 0) + (e.get("absorbed") or 0)) for e in tick_ev if "#" in e["target"]]
+    return grants, ticks, cast_src
+
+
+def stack_sources_vs_ref(db, rep, ref, offline, difficulty):
+    """Per stacking aura the boss script grants with a source (STACK_GRANT_RX lines): the stacks granted per source spell,
+    ours against the reference kill (per minute), and the damage of the aura's tick spell (the reference's damage-taken row
+    of the aura's name) split by its stacks' sources (source_shares): unavoidable-only and total k/s against the reference.
+    None when the pull has no grant line."""
+    e = rep["encounter"]
+    grants = stack_grants_from_log(db.path.parent / "Server.log", e)
+    if not grants:
+        return None
+    by_spell = {int(k): v for k, v in ref["damage_taken"]["by_spell"].items()}
+    dur, ref_s = e["duration_s"], ref["duration_s"]
+    enc = db.one("SELECT * FROM encounter WHERE id = ?", (e["id"],))
+    pname = {p["guid"]: p["name"] for p in db.q("SELECT guid, name FROM encounter_player WHERE encounter = ?", (e["id"],))}
+    out = []
+    for aura in sorted({g["aura"] for g in grants}):
+        mine = [g for g in grants if g["aura"] == aura]
+        aname = mine[0]["aura_name"]
+        tick = next((k for k, v in sorted(by_spell.items()) if k != aura and v.get("name") == aname), None)
+        info = {}
+        for g in mine:
+            info.setdefault(g["source"], dict(name=g["source_name"], avoidable=g["avoidable"]))
+        ticks = []
+        if tick and pname:
+            marks = ",".join("?" * len(pname))
+            for r in db.q("SELECT t, guid, payload FROM event WHERE subsystem = 'Combat' AND feature = 'damage' AND type = 'taken' "
+                          f"AND t BETWEEN ? AND ? AND guid IN ({marks})", (enc["opened_ms"], enc["ended_ms"], *pname)):
+                j = json.loads(r["payload"])
+                if j.get("spell") == tick:
+                    ticks.append(((r["t"] - enc["opened_ms"]) / 1000, pname[r["guid"]], (j.get("damage") or 0) + (j.get("absorbed") or 0)))
+        ours_dmg = source_shares([(g["t_s"], g["player"], g["source"], g["stacks"]) for g in mine], ticks)
+        ours_n = Counter(g["source"] for g in mine)
+        ours_casts = Counter(g["source"] for g in mine if g["cast"])
+        note = None
+        ref_n, ref_dmg, ref_casts = Counter(), {}, {}
+        try:
+            rg, rt, ref_casts = ref_stack_grants(ref, difficulty, aura, set(info), tick, offline)
+            ref_n = Counter(g[2] for g in rg)
+            ref_dmg = source_shares(rg, rt)
+        except Fail as x:
+            note = str(x)
+        rows = []
+        for src in sorted(set(ours_n) | set(ref_n), key=lambda k: (k is None, -(ref_n.get(k, 0)), -(ours_n.get(k, 0)), k or 0)):
+            i = info.get(src, dict(name="no source event" if src is None else str(src), avoidable=None))
+            pm, rpm = ours_n.get(src, 0) / dur * 60 if dur else 0, ref_n.get(src, 0) / ref_s * 60 if ref_s else 0
+            rows.append(dict(source=src, name=i["name"], avoidable=i["avoidable"], n=ours_n.get(src, 0), ref_n=ref_n.get(src, 0),
+                             casts=ours_casts.get(src, 0), ref_casts=ref_casts.get(src, 0),
+                             per_min=round(pm, 2), ref_per_min=round(rpm, 2), vs_ref=ratio(pm, rpm), flag=ref_flag(pm, rpm),
+                             ks=round(ours_dmg.get(src, 0) / dur / 1000, 2) if dur else 0,
+                             ref_ks=round(ref_dmg.get(src, 0) / ref_s / 1000, 2) if ref_s else 0))
+        unav = {k for k, v in info.items() if v["avoidable"] is False}
+
+        def rate(d, keys, s):
+            return sum(v for k, v in d.items() if keys is None or k in keys) / s / 1000 if s else 0.0
+        u, ru = rate(ours_dmg, unav, dur), rate(ref_dmg, unav, ref_s)
+        t, rt_ = rate(ours_dmg, None, dur), rate(ref_dmg, None, ref_s)
+        out.append(dict(aura=aura, name=aname, tick=tick, rows=rows, note=note,
+                        unavoidable=sorted(unav), unavoidable_ks=round(u, 2), ref_unavoidable_ks=round(ru, 2),
+                        unavoidable_vs=ratio(u, ru), unavoidable_flag=ref_flag(u, ru) if not note else "n/a",
+                        total_ks=round(t, 2), ref_total_ks=round(rt_, 2), total_vs=ratio(t, rt_),
+                        total_flag=ref_flag(t, rt_) if not note else "n/a"))
+    return out
+
+
+def print_stack_sources(r):
+    ss = r.get("stack_sources")
+    if not ss:
+        return
+    for a in ss:
+        print(f"\nStacks of {a['aura']} {a['name']} granted per source against the reference (ours: the boss script's grant lines; "
+              f"reference: each apply of {a['aura']} on a player, its source the source spell's event on that player within "
+              f"{int(STACK_MATCH_S * 1000)} ms; casts = the grants that are a cast of {a['aura']}; k/s = the damage of "
+              f"{a['tick']} split by the bearer's stacks per source; ratio = ours per minute / reference per minute; "
+              f"low < {REF_LOW}, high > {REF_HIGH})")
+        if a["note"]:
+            print(f"reference side unavailable: {a['note']}")
+        table([("source", "source"), ("name", "name"), ("class", "cls"), ("n", "n"), ("ref_n", "ref_n"), ("casts", "casts"),
+               ("ref_casts", "ref_casts"), ("/min", "per_min"), ("ref_/min", "ref_per_min"), ("ratio", "vs_ref"), ("flag", "flag"),
+               ("k/s", "ks"), ("ref_k/s", "ref_ks")],
+              [dict(x, source=x["source"] or "-", cls={True: "avoidable", False: "unavoidable"}.get(x["avoidable"], "-"))
+               for x in a["rows"]])
+        print(f"{a['tick']} {a['name']} from unavoidable stacks ({', '.join(str(x) for x in a['unavoidable']) or 'none'}): "
+              f"{a['unavoidable_ks']:.2f} k/s against the reference {a['ref_unavoidable_ks']:.2f} k/s: ratio "
+              f"{fnum(a['unavoidable_vs'], 2)} {a['unavoidable_flag']}")
+        print(f"{a['tick']} {a['name']} from every stack: {a['total_ks']:.2f} k/s against the reference {a['ref_total_ks']:.2f} k/s: "
+              f"ratio {fnum(a['total_vs'], 2)} {a['total_flag']}")
 
 
 def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=(), top=10):
@@ -2965,6 +3171,7 @@ def print_ref(r):
     else:
         print("no rows")
     print_cast_times(r)
+    print_stack_sources(r)
     print("Below: our stage notes beside the reference phases, then the timed boss-script notes.")
     if r["phases"]:
         table([("phase", "phase"), ("ref_t", "ref_t"), ("ref_s", "ref_t_s"), ("t", "t"), ("s", "t_s")], r["phases"])
@@ -3381,7 +3588,11 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   band R .. R x 1.25; damage taken by ability in Warcraft Logs' grouping (ability id alone, melee = 1,
                   amount + absorbed), every row, per second beside the reference, flagged missing / low (< 0.75) /
                   high (> 1.33) / ok; raid damage done, by target and per spec; enemy NPC spawns per entry (units per
-                  kill and per minute against the reference's `spawns`); the reference's boss cast timeline
+                  kill and per minute against the reference's `spawns`); the reference's boss cast timeline; when the
+                  boss script logs stack grants with their source (`... - source <spell> <name>, avoidable|unavoidable,
+                  <n> stack(s)`), the stacks granted per source against the reference's (each apply matched to its
+                  source's event on the player, through wcl-ref events) and the aura's tick damage split by its stacks'
+                  sources: unavoidable-only and total k/s against the reference
     --compare     ID is A,B[,C], pulls of this target (ID) or another (SLICE:ID): per spec the players and damage,
                   healing and damage taken per player and second; per spec and spell the casts, amount per cast and
                   amount (every pull in its own column group); damage taken by ability per second
@@ -3436,8 +3647,9 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
         cds = SpellCooldowns()
         rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds, players, stage_files, top)
         rep["ref"]["interrupts"] = ref_interrupts(rep["interrupts"], ref_doc)
+        token = dname or REF_DIFFICULTY.get(rep["encounter"]["difficulty"]) or ref_doc.get("difficulty")
+        rep["ref"]["stack_sources"] = stack_sources_vs_ref(db, rep, ref_doc, offline, token)
         if stages:
-            token = dname or REF_DIFFICULTY.get(rep["encounter"]["difficulty"]) or ref_doc.get("difficulty")
             rep["ref"]["stages"] = stages_vs_ref(db, rep, ref_doc, names, roster, avoidable_ids, offline, token)
         names.save()
         cds.save()

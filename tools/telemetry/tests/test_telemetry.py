@@ -2089,3 +2089,129 @@ def test_ref_cast_times_text_and_missing_log(ref_db, ref_env):
     (Path(ref_db).parent / "Server.log").unlink()
     r = ref_report_of(ref_db, ref_env)
     assert r["cast_times"] is None and "no boss cast lines" in r["cast_times_note"]
+
+
+# ---------------------------------------------------------------- stacks granted per source
+
+VENOM_FAKE_WCL_REF = '''#!/usr/bin/env python3
+import json, sys
+ability = int(sys.argv[sys.argv.index("--ability") + 1])
+def ev(t, kind, tgt, ab, **kw):
+    return dict(t_s=t, type=kind, source="Vexhul", target=tgt, ability=ab, ability_name="x", **kw)
+W, M = "Warrior-Arms#1", "Mage-Frost#2"
+EVENTS = {
+    # Warrior: Venomous Emergence's stack at 10 s (a cast), the splash's second at 20 s; Mage: a stack no source event matches
+    1290336: [ev(10.0, "cast", W, 1290336), ev(10.0, "applydebuff", W, 1290336),
+              ev(20.0, "applydebuffstack", W, 1290336, stack=2), ev(30.0, "applydebuff", M, 1290336),
+              ev(60.0, "removedebuff", W, 1290336)],
+    1308122: [ev(10.02, "damage", W, 1308122, amount=5000)],
+    1289994: [ev(20.0, "damage", W, 1289994, amount=5000)],
+    1290480: [ev(15.0, "damage", W, 1290480, amount=150_000, absorbed=50_000), ev(25.0, "damage", W, 1290480, amount=400_000),
+              ev(35.0, "damage", M, 1290480, amount=200_000)],
+}
+print("points used: 0 (cached)", file=sys.stderr)
+print(json.dumps(dict(kills=[dict(events=EVENTS.get(ability, []))])))
+'''
+VENOM_DOC = dict(REF_DOC, encounter_id=3421, duration_s=200.0, damage_taken=dict(REF_DOC["damage_taken"], by_spell={
+    **REF_DOC["damage_taken"]["by_spell"], "1290480": ref_ability("Eternal Venom", 800_000, 3, 2, source="Vexhul")}),
+    casts={"1290336": dict(name=None, n=1, t_s=[10.0])})
+
+
+@pytest.fixture(scope="module")
+def venom_db(tmp_path_factory):
+    """Encounter 1 (3421, instance 17): a 100 s kill; Botcg (guid 1) and Humecg (2). Eternal Venom grant lines: Botcg Venomous
+    Emergence (1 stack) at 10 s and the Caustic Deluge splash (2 stacks, no cast) at 20 s; Humecg Caustic Globule at 30 s, then
+    Venomous Emergence at 50 s to 1 stack (the earlier stack was lost). Ticks of 1290480: Botcg 15 s 100000, 25 s 200000;
+    Humecg 35 s 100000, 55 s 100000."""
+    path = tmp_path_factory.mktemp("venom") / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA +
+                      "CREATE TABLE encounter_note (encounter INTEGER, t_ms INTEGER, key TEXT, value REAL, text TEXT);")
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    con.execute("INSERT INTO encounter VALUES (1, 1, 3004, 17, 17, 3421, 'The Twin Fangs', 0, 2, ?, ?, 'kill')", (E0, E0 + 100_000))
+    con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, 1, 73, 'tank', 1, '', 300.0, 100000, 90000, 0)",
+                    [(1, "Botcg"), (2, "Humecg")])
+    for g, n in ((1, "Botcg"), (2, "Humecg")):
+        con.execute("INSERT INTO bot VALUES (?, ?, 1, 1)", (g, n))
+    for sec, guid, amount, absorbed in ((15, 1, 60_000, 40_000), (25, 1, 200_000, 0), (35, 2, 100_000, 0), (55, 2, 100_000, 0)):
+        con.execute("INSERT INTO event (run_id, t, guid, subsystem, feature, type, by, payload) VALUES (1, ?, ?, 'Combat', "
+                    "'damage', 'taken', 'bot', ?)", (E0 + sec * 1000, guid, json.dumps(
+                        dict(source="Vexhul", source_entry=257367, spell=1290480, kind="spell", outcome="normal", damage=amount,
+                             absorbed=absorbed))))
+    con.commit()
+    con.close()
+    head = "BotEncounterReport: encounter 1 'The Twin Fangs' (DungeonEncounter 3421) map 3004 instance 17 difficulty 17"
+    grant = lambda t, verb, who, sid, name, cls, n, inst=17: (
+        f"INFO The Venomous Abyss: [3421 t={t}s i{inst}] Vexhul (257367) {verb} 1290336 Eternal Venom on {who} - source {sid} "
+        f"{name}, {cls}, {n} stack(s)")
+    (path.parent / "Server.log").write_text("\n".join([
+        f"INFO {head} opened: 2 players",
+        grant(10.0, "casts", "Botcg", 1308122, "Venomous Emergence", "unavoidable", 1),
+        grant(20.0, "applies", "Botcg", 1289994, "Caustic Deluge", "avoidable", 2),
+        grant(30.0, "casts", "Humecg", 1289201, "Caustic Globule", "unavoidable", 1),
+        grant(50.0, "casts", "Humecg", 1308122, "Venomous Emergence", "unavoidable", 1),
+        grant(12.0, "casts", "Botcg", 1289201, "Caustic Globule", "unavoidable", 5, inst=18),
+        f"INFO {head} closed kill after 100.0 s: 2 players", ""]))
+    return str(path)
+
+
+@pytest.fixture
+def venom_env(ref_env, tmp_path):
+    env, _ = ref_env
+    fake = tmp_path / "fake-wcl-ref"
+    fake.write_text(VENOM_FAKE_WCL_REF)
+    fake.chmod(0o755)
+    ref = tmp_path / "3421-test.json"
+    ref.write_text(json.dumps(VENOM_DOC))
+    return {**env, "TELEMETRY_WCL_REF": str(fake)}, str(ref)
+
+
+def test_stack_sources_split_grants_and_damage(venom_db, venom_env):
+    r = ref_report_of(venom_db, venom_env)
+    (a,) = r["stack_sources"]
+    assert (a["aura"], a["name"], a["tick"], a["note"]) == (1290336, "Eternal Venom", 1290480, None)
+    rows = {x["source"]: x for x in a["rows"]}
+    # ours over 100 s, the reference over 200 s: Venomous Emergence 2 grants (1.2/min) against 1 (0.3/min)
+    ve = rows[1308122]
+    assert (ve["n"], ve["ref_n"], ve["casts"], ve["ref_casts"], ve["per_min"], ve["ref_per_min"], ve["vs_ref"], ve["flag"]) == (
+        2, 1, 2, 1, 1.2, 0.3, 4.0, "high")
+    splash = rows[1289994]
+    assert (splash["n"], splash["ref_n"], splash["casts"], splash["avoidable"]) == (1, 1, 0, True)
+    assert (rows[1289201]["n"], rows[1289201]["ref_n"], rows[1289201]["avoidable"]) == (1, 0, False)
+    # the reference's Mage stack has no source event within 60 ms
+    assert (rows[None]["n"], rows[None]["ref_n"], rows[None]["name"]) == (0, 1, "no source event")
+    # ours: Botcg 15 s 100000 all Venomous Emergence, 25 s 200000 half each; Humecg 35 s 100000 Caustic Globule, 55 s 100000
+    # Venomous Emergence (one stack: the earlier share is gone) -> VE 300000, CG 100000, splash 100000 = 5.0 k/s, 4.0 unavoidable
+    # reference: 200000 VE, 400000 half VE half splash, 200000 no source -> VE 400000 = 2.0 k/s, every stack 4.0 k/s
+    assert (ve["ks"], splash["ks"], rows[1289201]["ks"], ve["ref_ks"], splash["ref_ks"], rows[None]["ref_ks"]) == (
+        3.0, 1.0, 1.0, 2.0, 1.0, 1.0)
+    assert a["unavoidable"] == [1289201, 1308122]
+    assert (a["unavoidable_ks"], a["ref_unavoidable_ks"], a["unavoidable_vs"], a["unavoidable_flag"]) == (4.0, 2.0, 2.0, "high")
+    assert (a["total_ks"], a["ref_total_ks"], a["total_vs"], a["total_flag"]) == (5.0, 4.0, 1.25, "ok")
+    # the cast row counts the `casts` lines of this instance, not the splash's `applies` line
+    ct = {x["spell"]: x for x in r["cast_times"]["rows"]}
+    assert ct[1290336]["times"] == [10.0, 30.0, 50.0] and ct[1290336]["ref_n"] == 1
+
+
+def test_stack_sources_text_and_without_grant_lines(venom_db, venom_env, ref_db, ref_env):
+    env, ref = venom_env
+    out = erun(venom_db, env, "encounter", "1", "--ref", ref).stdout
+    sec = out.split("Stacks of 1290336 Eternal Venom granted per source against the reference")[1]
+    assert "1290480 Eternal Venom from unavoidable stacks (1289201, 1308122): 4.00 k/s against the reference 2.00 k/s: ratio 2.00 high" in sec
+    assert "1290480 Eternal Venom from every stack: 5.00 k/s against the reference 4.00 k/s: ratio 1.25 ok" in sec
+    assert "no source event" in sec and "unavoidable" in sec
+    # a pull without grant lines has no section
+    assert ref_report_of(ref_db, ref_env)["stack_sources"] is None
+    assert "granted per source" not in erun(ref_db, ref_env[0], "encounter", "1", "--ref", ref_env[1]).stdout
+
+
+def test_stack_sources_reference_side_failure_is_a_note(venom_db, venom_env, tmp_path):
+    env, ref = venom_env
+    bad = tmp_path / "bad-wcl-ref"
+    bad.write_text("#!/bin/sh\necho 'not cached' >&2\nexit 2\n")
+    bad.chmod(0o755)
+    r = json.loads(erun(venom_db, {**env, "TELEMETRY_WCL_REF": str(bad)}, "encounter", "1", "--json", "--ref", ref).stdout)["ref"]
+    (a,) = r["stack_sources"]
+    assert "not cached" in a["note"] and a["unavoidable_flag"] == "n/a" and a["unavoidable_ks"] == 4.0
+    assert {x["source"]: x["ref_n"] for x in a["rows"]} == {1308122: 0, 1289994: 0, 1289201: 0}

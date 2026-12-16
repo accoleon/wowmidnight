@@ -1192,3 +1192,12 @@ def test_enemy_cast_times_keep_the_begincast_of_a_bar_that_never_completed(ref):
     casts, starts = ref.enemy_cast_times(evs, 0)
     assert casts == {5: [3.0, 9.0], 6: [4.0]}
     assert starts == {5: [1.0, 5.0, 7.0], 6: [4.0]}
+
+
+def test_event_row_keeps_the_stack_count(ref):
+    units, names = {1: "Boss", 2: "Priest-Discipline#2"}, {1290336: "Eternal Venom"}
+    row = ref.event_row(dict(timestamp=1500, type="applydebuffstack", sourceID=1, targetID=2, abilityGameID=1290336, stack=3),
+                        1000, units, names)
+    assert (row["t_s"], row["type"], row["target"], row["stack"]) == (0.5, "applydebuffstack", "Priest-Discipline#2", 3)
+    assert "stack" not in ref.event_row(dict(timestamp=1000, type="damage", sourceID=1, targetID=2, abilityGameID=1290336,
+                                             amount=5), 1000, units, names)
