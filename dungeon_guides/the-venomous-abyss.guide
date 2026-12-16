@@ -17,7 +17,7 @@ map 3004
 # landing (107-112, z 540) and the Juggernauts at the Soulcoil Well (160-174, z 522); Nek'zali the Soulcoiler is
 # pulled from the entrance side of the well. Then on east past the Juggernauts and Seers (292-299), the Writhing
 # Behemoth (350, 24), the pack at (364-369), round the south side of the pillar wall at x 380, past Gorefang the Reaver
-# (409) and down the ramp into the Pit of Fangs (z 465) and across its venom pool: the Venomfang Infusers (587, +-6), the Hatchlings of Vexhul
+# (409) and down the ramp into the Pit of Fangs (z 465) and over the causeway across its venom pool: the Venomfang Infusers (587, +-6), the Hatchlings of Vexhul
 # and The Twin Fangs (691, +-16). Points from the item 1721 raid finder walk and the navmesh (data/mmaps), trash from
 # the wing's spawns (the instance keeps only the trash spawn points of the wing's sections).
 wing 3316 | The Soulcoilers
@@ -38,15 +38,29 @@ walk 330 0 520 2606 | the hall
 walk 366 0 516.4 2606 | the Juggernauts and Assassin
 walk 378 -40 516.6 2606 | round the south side of the pillar wall
 walk 416 -10.7 516.7 2606 | Gorefang the Reaver
+kill 261492 409 0 2606 | Gorefang the Reaver
+# The door at the head of the stair down to the Pit of Fangs (x 458) is shut until the Blood Sacrificed bar (world state
+# 31579) reaches 100: the raid kills the Venomfang Juggernaut that guards it, then every member that does not heal
+# channels Sacrifice at the Blood Sacrifice Altar (a channelled click: a held use) while the healers heal the bleed. The
+# door opens four seconds after the bar is full.
+gate 257361 31579 100
+with creature 266208 | Blood Sacrifice Altar
 walk 452 -13 511 2606 | the head of the ramp
 walk 479 -5.7 508.5 2606 | the ramp
 walk 512 0.4 484.8 2606 | the ramp, lower
-# The Deadly Venom pool (liquid 1294, surface z 466.2, spell 1315732) fills the floor at the foot of the ramp from x 543
-# to 560 across its width: the floor point stands on the dry west bank, so the walk on to the Infusers crosses the pool
-# to a dry end and the liquid step-out lets it through; a point in the pool would turn every leg back to the bank.
-walk 540 3 468.4 2607 | the floor of the Pit of Fangs, west of the venom pool
+# The Deadly Venom pool (liquid 1294, surface z 466.2, spell 1315732) fills the floor at the foot of the ramp from x 542
+# to 561 across its width; the Pit of Fangs Causeway (gameobject 99138508, x 528.3..574.2, y -15.7..15.7, top z 467.8) spans
+# it on the centre line. The floor point is the causeway's south end on the stair foot and the next its north end on the
+# platform edge, both dry: the leg between them runs on the causeway's top (PathGenerator puts a point on a liquid's
+# navmesh surface onto a gameobject floor over it), and a point in the pool would turn every leg back to the bank.
+walk 540 0 468.0 2607 | the floor of the Pit of Fangs: the causeway's south end at the foot of the stair
+walk 564 0 467.8 2607 | the causeway's north end at the platform's south edge
 walk 587 0 468.4 2607 | the Venomfang Infusers
-walk 640 0 464.5 2607 | the Hatchlings of Vexhul
+# The platform is a triangle (base x 563..590, apex north at x 688) round a venom pool of its own (x 592..640, |y| <= 18
+# at its base, closing to the north tip at x 640): the walk goes up its west side, the side's middle, not along the pool.
+walk 604 42 468.4 2607 | the platform's west side, past the venom in its middle
+walk 622 33 468.4 2607 | the west side
+walk 646 12 468.4 2607 | the Hatchlings of Vexhul, north of the venom in the platform's middle
 # The Twin Fangs: the step names Vexhul, so the instance route's boss row carries a creature name the raid finder wing
 # filter knows.
 kill 257361 691 0 2607 | Vexhul
