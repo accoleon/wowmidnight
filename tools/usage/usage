@@ -1188,7 +1188,7 @@ def cmd_session(args):
 def cmd_ledger_session(args):
     """Append the session's cost since its last ledger row (tool `session`): the mark under $STATE/ledger-marks
     holds the cost already recorded, so every status-line redraw adds only the new spend. A cost below the mark
-    (a restarted session id's counter) resets the mark and writes nothing."""
+    is a counter that restarted from zero (a resumed session id), so the whole cost is new spend."""
     import fcntl
     if not re.fullmatch(r"[A-Za-z0-9._-]+", args.session):
         return EXIT_USAGE
@@ -1201,7 +1201,7 @@ def cmd_ledger_session(args):
             seen = float(mark.read().strip() or 0)
         except ValueError:
             seen = 0.0
-        delta = round(args.cost - seen, 6)
+        delta = round(args.cost - seen if args.cost >= seen else args.cost, 6)
         if delta > 0:
             row = {"ts": iso(time.time()), "tool": "session", "cost_usd": delta, "model": args.model or "",
                    "note": args.session}
@@ -1213,7 +1213,7 @@ def cmd_ledger_session(args):
             except OSError as exc:
                 print(f"usage: ledger session: {exc}", file=sys.stderr)
                 return EXIT_USAGE
-        if delta != 0:
+        if args.cost != seen:
             mark.seek(0)
             mark.truncate()
             mark.write(repr(args.cost))

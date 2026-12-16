@@ -214,12 +214,12 @@ class Cli(unittest.TestCase):
         self.assertEqual({r["tool"] for r in self.rows()}, {"session"})
         self.assertEqual(set(self.rows()[0]), {"ts", "tool", "cost_usd", "model", "note"})
 
-    def test_ledger_session_marks_are_per_session_and_a_lower_cost_resets(self):
+    def test_ledger_session_marks_are_per_session_and_a_lower_cost_restarts_the_counter(self):
         self.usage("ledger", "session", "--session", "a", "--cost", "2")
         self.usage("ledger", "session", "--session", "b", "--cost", "3")
-        self.usage("ledger", "session", "--session", "a", "--cost", "1")      # below the mark: no row
+        self.usage("ledger", "session", "--session", "a", "--cost", "1")      # below the mark: a restarted counter, all new
         self.usage("ledger", "session", "--session", "a", "--cost", "1.5")
-        self.assertEqual([(r["note"], r["cost_usd"]) for r in self.rows()], [("a", 2.0), ("b", 3.0), ("a", 0.5)])
+        self.assertEqual([(r["note"], r["cost_usd"]) for r in self.rows()], [("a", 2.0), ("b", 3.0), ("a", 1.0), ("a", 0.5)])
         self.assertEqual(self.usage("ledger", "session", "--session", "../x", "--cost", "1")[0], 2)
 
     def test_session_explicit_api_and_plan(self):
