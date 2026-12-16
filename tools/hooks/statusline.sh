@@ -69,24 +69,25 @@ lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$now" \
     | lab($n + " ") + ratepct(.used_percentage|floor; $ra; $window; $guard)
       + (if $ra then " " + c(36) + "↻" + ($ra|left) + rs else "" end);
   [seg("seven_day"; "wk"; 604800; $gwk)] | join(c(2) + " · " + rs)' 2>/dev/null)
-# API credit and slice room: the cycle start, credit and slice room from the cache `usage pace` writes (the
+# API credit and slice room (the plan's, then the API credit's for dispatched runs): the cycle start, credit and slice room from the cache `usage pace` writes (the
 # PreToolUse pace guard and statusline-refresh.sh run it), the spend summed from the ledger since that start
 pace="$STATE/usage-pace.json"
 api=""
 if [ -f "$pace" ]; then
-  IFS=$'\t' read -r p_start p_monthly p_room p_ledger < <(jq -r \
-    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // ""] | @tsv' "$pace" 2>/dev/null)
+  IFS=$'\t' read -r p_start p_monthly p_room p_ledger p_aroom < <(jq -r \
+    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // "", (.api_slice_room // "-")] | @tsv' "$pace" 2>/dev/null)
   spent=0
   if [ -n "${p_ledger:-}" ] && [ -f "$p_ledger" ]; then
     spent=$(jq -nR --arg start "${p_start:-}" \
       '[inputs | fromjson? | select(type == "object" and (.ts // "") >= $start) | (.cost_usd // 0)] | add // 0' \
       "$p_ledger" 2>/dev/null || echo 0)
   fi
-  api=$(jq -nr --argjson nc "$nc" --argjson now "$now" --argjson sustain "$RATE_SUSTAINABLE" --argjson spent "${spent:-0}" --arg monthly "${p_monthly:-0}" --arg room "${p_room:--}" "$JQDEF"'
+  api=$(jq -nr --argjson nc "$nc" --argjson now "$now" --argjson sustain "$RATE_SUSTAINABLE" --argjson spent "${spent:-0}" --arg monthly "${p_monthly:-0}" --arg room "${p_room:--}" --arg aroom "${p_aroom:--}" "$JQDEF"'
     def money: (. * 100 | round) as $c | "\($c / 100 | floor)." + ($c % 100 | tostring | if length < 2 then "0" + . else . end);
     lab("api ") + "$" + ($spent | money) + lab("/$" + $monthly)
       + (if $room == "-" then "" else c(2) + " · " + rs + lab("room ")
-           + c(if ($room | tonumber) <= 0 then 31 else 32 end) + $room + rs end)' 2>/dev/null)
+           + c(if ($room | tonumber) <= 0 then 31 else 32 end) + $room + rs end)
+      + (if $aroom == "-" then "" else lab(" api ") + c(if ($aroom | tonumber) <= 0 then 31 else 32 end) + $aroom + rs end)' 2>/dev/null)
 fi
 mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
 # quota history (roadmap 423): one line per reading, so `usage` can price any past interval (the main-work
