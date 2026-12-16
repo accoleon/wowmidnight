@@ -564,7 +564,7 @@ encounter 60 | Twins
   still_home 20 | the first twin leaves home
   stand between 20 21 gap 10 | both twins in reach
   hazard 902 cast_line 903 | a line
-  hazard 904 aura 905 area_yd 8 | an area round the bearer
+  hazard 904 aura 905 area_yd 8 drop_edge | an area round the bearer
   swim 1 2 3 to 4 5 6 radius 30 | out of the pool
 end
 """
@@ -580,6 +580,7 @@ def test_twins_lines_parse_and_emit_rows(tmp_path):
     assert [r[1] for r in enc.still_homes] == [20]
     assert enc.stand_pair[1:4] == (20, 21, 10.0)
     assert [(h[1], h[2], h[3], h[4]) for h in enc.hazards] == [(902, "cast_line", 903, 0.0), (904, "aura", 905, 8.0)]
+    assert [h[7] for h in enc.hazards] == [False, True]
     assert enc.swims[0][1:4] == ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), 30.0)
     (tmp_path / "t.guide").write_text(TWINS)
     engine = tmp_path / "BotEncounter.cpp"
@@ -590,8 +591,9 @@ def test_twins_lines_parse_and_emit_rows(tmp_path):
     assert "VALUES (60,0,21,901,0.5,2500,'the slam');" in sql
     assert "VALUES (60,0,20,'the first twin leaves home');" in sql
     assert "VALUES (60,20,21,10,'both twins in reach');" in sql
+    assert "ADD COLUMN `drop_edge` TINYINT" in sql
     assert "OR `trigger_spell_id` IN (902,904);" in sql
-    assert "VALUES (904,'aura',905,0,8,'dungeon_guides/t.guide: an area round the bearer');" in sql
+    assert "VALUES (904,'aura',905,0,8,1,'dungeon_guides/t.guide: an area round the bearer');" in sql
     assert "(901,1,2,3,4,5,6,30,0,'swim','out of the pool',1,'dungeon_guides/t.guide')" in sql
     assert "DELETE FROM `bot_nav_link` WHERE `kind` = 'swim' AND `created_by` LIKE 'dungeon\\_guides/%';" in sql
     assert encounter_sql(tmp_path, str(engine)) == (sql, [])
@@ -665,6 +667,7 @@ def test_soak_option_refusals_name_their_line(edit, message):
     (("stand between 20 21 gap 10", "stand between 20 21 10"), 10, "expected `stand between"),
     (("stand between 20 21", "stand between 20 22"), 10, "stand between 22: not a `boss`"),
     (("hazard 902 cast_line", "hazard 902 beam"), 11, "unknown hazard kind 'beam'"),
+    (("hazard 902 cast_line 903", "hazard 902 cast_line 903 drop_edge"), 11, "`drop_edge` is for an `aura` hazard"),
     (("hazard 904 aura", "hazard 902 aura"), 12, "hazard 902 is listed twice"),
     (("swim 1 2 3 to 4 5 6", "swim 1 2 3 to 1 2 3"), 13, "the same point"),
     (("swim 1 2 3 to 4 5 6 radius 30", "swim 1 2 3 4 5 6"), 13, "expected `swim X Y Z to X Y Z radius R"),

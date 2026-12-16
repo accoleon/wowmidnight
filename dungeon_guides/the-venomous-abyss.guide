@@ -170,7 +170,7 @@ encounter 3421 | The Twin Fangs
   raid_cooldown 1308556 from 9000 to 21000 | Vile Flood: Ithraz's Submerge, then Vexhul's 4 s Vile Flood cast and its 14 s torrent
   hazard 1291478 cast_line 1293295 | Spawn of Vexhul: Corrosive Spit, a 60 yd line toward the target (areatrigger 42733)
   hazard 1294293 cast_line 1294605 | Vexhul: Vile Flood, a 45 yd wedge toward the target (areatrigger 42841)
-  hazard 1290814 aura 1290878 area_yd 8 | Ithraz: Coiling Ichor, 1290878 within 8 yd of the bearer for 12 s, a Congealed Gore pool at the bearer on expiry
+  hazard 1290814 aura 1290878 area_yd 8 drop_edge | Ithraz: Coiling Ichor, 1290878 within 8 yd of the bearer for 12 s, a Congealed Gore pool at the bearer on expiry
   swim 531 -3.3 444.8 to 536 -2.6 468.8 radius 30 | the bed at 182 deg round the arena to the platform edge; a fallen player swims up and climbs out
   swim 545 -3.5 444.8 to 539 -2.5 468.6 radius 30 | the bed at 182 deg round the arena to the platform edge; a fallen player swims up and climbs out
   swim 558 -3.1 444.8 to 563 -2.9 468.1 radius 30 | the bed at 182 deg round the arena to the platform edge; a fallen player swims up and climbs out
