@@ -80,8 +80,12 @@ STAND_ANGLES = ("bearing", "ranged_arc", "healer_arc")
 CARRIED_KEYS = ("min", "dispel_min", "dispel_clear", "burst", "burst_delay_ms", "dispel_wait_left_ms")
 CARRIED_INTS = ("burst", "burst_delay_ms", "dispel_wait_left_ms")
 ENCOUNTER_WORDS = ("boss", "priority", "intercept", "spread", "shield", "soak", "tank_swap", "no_go", "stand", "carried",
-                   "arena", "walk_out", "raid_cooldown", "tactic")
-SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried", "arena")
+                   "arena", "walk_out", "raid_cooldown", "tactic", "tanks", "tank_soak", "still_home", "hazard", "swim")
+SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried", "arena", "tanks")
+# `tanks`: how the controller's tank lane (BotTankOrders) assigns the party's tanks to the encounter's bosses.
+TANK_ASSIGNS = ("each_boss",)
+# `hazard`: the bot_hazard_spell_area trigger kinds (BotHazardMgr).
+HAZARD_KINDS = ("aura", "cast", "cast_spots", "cast_line")
 RAID_ONLY_WORDS = ("raid", "map", "encounter", "end", "wing")
 # The lines a raid file's `wing` block holds: a raid finder wing's own guide.
 WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill")
@@ -164,6 +168,12 @@ class Encounter:
     walk_outs: list = field(default_factory=list)   # (line, caster, spell, yards, comment)
     raid_cooldowns: list = field(default_factory=list)  # (line, spell, from_ms, to_ms, comment)
     tactics: list = field(default_factory=list)     # (line, verb, target, roles, conditions, gap_ms, comment)
+    tanks: tuple | None = None                      # (line, assign, comment)
+    tank_soaks: list = field(default_factory=list)  # (line, caster, spell, share, gap_ms, comment)
+    still_homes: list = field(default_factory=list) # (line, boss entry, comment)
+    stand_pair: tuple | None = None                 # (line, boss a, boss b, gap yd, comment)
+    hazards: list = field(default_factory=list)     # (line, trigger spell, kind, area spell, area_yd, gather entry, comment)
+    swims: list = field(default_factory=list)       # (line, (x, y, z), (x, y, z), radius, comment)
 
 
 @dataclass
@@ -578,17 +588,19 @@ def _parse_encounter_line(enc, word, rest):
         enc.soaks.append((line, _uint(t[0], "caster entry"), _uint(t[1], "cast spell"), _yards(f["radius"], "radius"),
                           soakers, at_caster, comment))
     elif word == "tank_swap":
-        usage = "tank_swap AURA stacks N [hold SPELL[,SPELL]] | name"
+        usage = "tank_swap AURA stacks N [hold SPELL[,SPELL]] [per_boss] [close YD] | name"
         if len(t) < 1:
             raise _Bad(f"expected `{usage}`")
-        f = _pairs(t[1:], ("stacks", "hold"), usage)
+        per_boss = "per_boss" in t[1:]
+        f = _pairs([x for x in t[1:] if x != "per_boss"], ("stacks", "hold", "close"), usage)
         if "stacks" not in f:
             raise _Bad(f"expected `{usage}`")
         stacks = _uint(f["stacks"], "stacks", 255)
         if not stacks:
             raise _Bad("stacks must be at least 1")
         holds = [_uint(x, "hold spell") for x in f["hold"].split(",")] if "hold" in f else []
-        enc.tank_swap = (line, _uint(t[0], "aura spell"), stacks, holds, comment)
+        close = _yards(f["close"], "close") if "close" in f else 0.0
+        enc.tank_swap = (line, _uint(t[0], "aura spell"), stacks, holds, comment, per_boss, close)
     elif word == "no_go":
         _want(t, 1, "no_go RADIUS | name")
         radius = _yards(t[0], "no_go radius")
@@ -603,6 +615,16 @@ def _parse_encounter_line(enc, word, rest):
         if radius <= 0:
             raise _Bad("arena radius must be positive")
         enc.arena = (line, _num(t[0], "arena x"), _num(t[1], "arena y"), radius, comment)
+    elif word == "stand" and t and t[0] == "between":
+        usage = "stand between BOSS_ENTRY BOSS_ENTRY gap YD | name"
+        if enc.stand_pair is not None:
+            raise _Bad(f"`stand between` is already given on line {enc.stand_pair[0]} (one per encounter)")
+        if len(t) != 5 or t[3] != "gap":
+            raise _Bad(f"expected `{usage}`")
+        a, b = _uint(t[1], "boss entry"), _uint(t[2], "boss entry")
+        if a == b:
+            raise _Bad("`stand between` names two different bosses")
+        enc.stand_pair = (line, a, b, _yards(t[4], "gap"), comment)
     elif word == "stand":
         usage = "stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE"
         f = _pairs(t, STAND_KEYS, usage)
@@ -631,6 +653,49 @@ def _parse_encounter_line(enc, word, rest):
         if hi < lo:
             raise _Bad(f"the window ends ({hi} ms) before it starts ({lo} ms)")
         enc.raid_cooldowns.append((line, _uint(t[0], "cast spell"), lo, hi, comment))
+    elif word == "tanks":
+        _want(t, 1, "tanks ASSIGN | name")
+        if t[0] not in TANK_ASSIGNS:
+            raise _Bad(f"unknown tank assignment {t[0]!r} (one of {', '.join(TANK_ASSIGNS)})")
+        enc.tanks = (line, t[0], comment)
+    elif word == "tank_soak":
+        usage = "tank_soak CASTER_ENTRY SPELL [share F] [gap MS] | name"
+        if len(t) < 2:
+            raise _Bad(f"expected `{usage}`")
+        f = _pairs(t[2:], ("share", "gap"), usage)
+        share = _num(f["share"], "share") if "share" in f else 0.5
+        if not 0.0 < share <= 1.0:
+            raise _Bad("share is the part of the impact's radius the tank stands within: above 0, at most 1")
+        gap = _uint(f["gap"], "gap") if "gap" in f else 2500
+        enc.tank_soaks.append((line, _uint(t[0], "caster entry"), _uint(t[1], "cast spell"), share, gap, comment))
+    elif word == "still_home":
+        _want(t, 1, "still_home BOSS_ENTRY | name")
+        entry = _uint(t[0], "boss entry")
+        if any(r[1] == entry for r in enc.still_homes):
+            raise _Bad(f"still_home {entry} is listed twice")
+        enc.still_homes.append((line, entry, comment))
+    elif word == "hazard":
+        usage = "hazard TRIGGER_SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] | comment"
+        if len(t) < 3:
+            raise _Bad(f"expected `{usage}`")
+        if t[1] not in HAZARD_KINDS:
+            raise _Bad(f"unknown hazard kind {t[1]!r} (one of {', '.join(HAZARD_KINDS)})")
+        f = _pairs(t[3:], ("area_yd", "gather"), usage)
+        trigger = _uint(t[0], "trigger spell")
+        if any(r[1] == trigger for r in enc.hazards):
+            raise _Bad(f"hazard {trigger} is listed twice")
+        enc.hazards.append((line, trigger, t[1], _uint(t[2], "area spell"),
+                            _yards(f["area_yd"], "area_yd") if "area_yd" in f else 0.0,
+                            _uint(f["gather"], "gather entry") if "gather" in f else 0, comment))
+    elif word == "swim":
+        usage = "swim X Y Z to X Y Z radius R | comment"
+        if len(t) != 9 or t[3] != "to" or t[7] != "radius":
+            raise _Bad(f"expected `{usage}`")
+        src = tuple(_num(v, "from") for v in t[0:3])
+        dst = tuple(_num(v, "to") for v in t[4:7])
+        if src == dst:
+            raise _Bad("a swim link's two mouths are the same point")
+        enc.swims.append((line, src, dst, _yards(t[8], "radius"), comment))
     elif word == "tactic":
         usage = "tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS] | comment"
         if len(t) < 2:
@@ -669,6 +734,28 @@ def _close_encounter(enc, path, problems):
             enc.carried[2].get(k) for k in ("min", "dispel_min", "dispel_clear")):
         problems.add(path, enc.carried[0], "the carried aura's distances are from the no-go disk's centre: the encounter "
                                            "needs `no_go`")
+    bosses = {u[1] for u in enc.units.get("boss", [])}
+    lane_lines = [(r[0], "tank_soak") for r in enc.tank_soaks] + [(r[0], "still_home") for r in enc.still_homes]
+    if enc.tank_swap is not None and (enc.tank_swap[5] or enc.tank_swap[6]):
+        lane_lines.append((enc.tank_swap[0], "tank_swap per_boss/close"))
+    if enc.tanks is None:
+        for line, what in lane_lines:
+            problems.add(path, line, f"`{what}` is carried out by the controller's tank lane: the encounter needs `tanks`")
+    else:
+        for rule, what in ((enc.carried, "carried"), (enc.walk_outs[0] if enc.walk_outs else None, "walk_out")):
+            if rule is not None:
+                problems.add(path, enc.tanks[0], f"the tank lane takes no `{what}` taunt: `tanks` and `{what}` do not go "
+                                                 "together")
+    for line, caster, *_rest in enc.tank_soaks:
+        if caster not in bosses:
+            problems.add(path, line, f"tank_soak caster {caster} is not a `boss` of the encounter (the soak goes to its tank)")
+    for line, entry, _c in enc.still_homes:
+        if entry not in bosses:
+            problems.add(path, line, f"still_home {entry} is not a `boss` of the encounter")
+    if enc.stand_pair is not None:
+        for entry in enc.stand_pair[1:3]:
+            if entry not in bosses:
+                problems.add(path, enc.stand_pair[0], f"stand between {entry}: not a `boss` of the encounter")
     for line, verb, target, *_rest in enc.tactics:
         if target in SPREAD_TARGETS and not enc.units.get("spread"):
             problems.add(path, line, f"tactic target {target} picks among the encounter's walking adds: it needs a "
@@ -1089,11 +1176,54 @@ ENCOUNTER_TABLES = (
 )
 
 
+ENCOUNTER_TABLES += (
+    ("bot_encounter_tanks",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_tanks` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `assign` VARCHAR(16) NOT NULL COMMENT 'each_boss',\n"
+     "  `swap_per_boss` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the tank swap stacks count per boss that applied them',\n"
+     "  `swap_close_yd` FLOAT NOT NULL DEFAULT 0 COMMENT 'a boss that holds its ground is taunted from inside its melee reach less this',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: the controller tank lane';\n"),
+    ("bot_encounter_tank_soak",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_tank_soak` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `caster_entry` INT UNSIGNED NOT NULL,\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL COMMENT 'the spell of the impacts the script announces for the tank',\n"
+     "  `share` FLOAT NOT NULL DEFAULT 0.5 COMMENT 'the part of the impact radius the tank stands within',\n"
+     "  `gap_ms` INT UNSIGNED NOT NULL DEFAULT 2500 COMMENT 'the impacts of one set land this far apart at most',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: tank soaks';\n"),
+    ("bot_encounter_still_home",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_still_home` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `boss_entry` INT UNSIGNED NOT NULL,\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: bosses whose tank waits at their home';\n"),
+    ("bot_encounter_stand_pair",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_stand_pair` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `boss_a` INT UNSIGNED NOT NULL,\n"
+     "  `boss_b` INT UNSIGNED NOT NULL,\n"
+     "  `gap_yd` FLOAT NOT NULL COMMENT 'the bosses bodies lie within this of each other',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: the melee stand that reaches two bosses';\n"),
+)
+
+
 def encounter_entries(enc):
     """[(line, entry, what)] of every creature entry the block names."""
     out = [(u[0], u[1], kind) for kind, units in enc.units.items() for u in units]
     out += [(r[0], r[1], "soak caster") for r in enc.soaks]
     out += [(r[0], r[1], "walk_out caster") for r in enc.walk_outs]
+    out += [(r[0], r[1], "tank_soak caster") for r in enc.tank_soaks]
+    out += [(r[0], r[5], "hazard gather") for r in enc.hazards if r[5]]
     return out
 
 
@@ -1112,6 +1242,9 @@ def encounter_spells(enc):
             out.append((enc.carried[0], enc.carried[2]["burst"], "carried burst"))
     out += [(r[0], r[2], "walk_out spell") for r in enc.walk_outs]
     out += [(r[0], r[1], "raid_cooldown spell") for r in enc.raid_cooldowns]
+    out += [(r[0], r[2], "tank_soak spell") for r in enc.tank_soaks]
+    out += [(r[0], r[1], "hazard trigger spell") for r in enc.hazards]
+    out += [(r[0], r[3], "hazard area spell") for r in enc.hazards]
     return out
 
 
@@ -1208,6 +1341,12 @@ def encounter_sql(guides):
             out.append(f"-- {g.name} (map {g.map_id}): dungeon_guides/{os.path.basename(g.path)} sha256 {g.sha}\n")
     out += [ddl for _t, ddl in ENCOUNTER_TABLES]
     out += [f"DELETE FROM `{t}`;\n" for t, _ddl in reversed(ENCOUNTER_TABLES)]
+    # The guide's hazard and swim rows live in tables other sources write too: the rows of a guide carry its file, and
+    # each run deletes those and the ids the guides name again.
+    hazard_ids = sorted({r[1] for g in guides for enc in g.encounters for r in enc.hazards})
+    out.append("DELETE FROM `bot_hazard_spell_area` WHERE `comment` LIKE 'dungeon\\_guides/%'"
+               + (f" OR `trigger_spell_id` IN ({_uint_list(hazard_ids)})" if hazard_ids else "") + ";\n")
+    out.append("DELETE FROM `bot_nav_link` WHERE `kind` = 'swim' AND `created_by` LIKE 'dungeon\\_guides/%';\n")
     for g in guides:
         for enc in g.encounters:
             stand = enc.stand[1] if enc.stand else {}
@@ -1247,6 +1386,35 @@ def encounter_sql(guides):
                 _l, ax, ay, radius, comment = enc.arena
                 out.append("INSERT INTO `bot_encounter_arena` (dungeon_encounter_id,x,y,radius,comment) VALUES "
                            "(%d,%s,%s,%s,%s);\n" % (enc.id, _fexact(ax), _fexact(ay), _fexact(radius), q(comment[:255])))
+            if enc.tanks:
+                swap = enc.tank_swap
+                out.append("INSERT INTO `bot_encounter_tanks` (dungeon_encounter_id,assign,swap_per_boss,swap_close_yd,"
+                           "comment) VALUES (%d,%s,%d,%s,%s);\n" % (enc.id, q(enc.tanks[1]), int(bool(swap and swap[5])),
+                                                                    _fexact(swap[6] if swap else 0.0), q(enc.tanks[2][:255])))
+            for i, (_l, caster, spell, share, gap, comment) in enumerate(enc.tank_soaks):
+                out.append("INSERT INTO `bot_encounter_tank_soak` (dungeon_encounter_id,idx,caster_entry,cast_spell,share,"
+                           "gap_ms,comment) VALUES (%d,%d,%d,%d,%s,%d,%s);\n"
+                           % (enc.id, i, caster, spell, _fexact(share), gap, q(comment[:255])))
+            for i, (_l, entry, comment) in enumerate(enc.still_homes):
+                out.append("INSERT INTO `bot_encounter_still_home` (dungeon_encounter_id,idx,boss_entry,comment) VALUES "
+                           "(%d,%d,%d,%s);\n" % (enc.id, i, entry, q(comment[:255])))
+            if enc.stand_pair:
+                _l, a, b, gap, comment = enc.stand_pair
+                out.append("INSERT INTO `bot_encounter_stand_pair` (dungeon_encounter_id,boss_a,boss_b,gap_yd,comment) "
+                           "VALUES (%d,%d,%d,%s,%s);\n" % (enc.id, a, b, _fexact(gap), q(comment[:255])))
+            source = "dungeon_guides/" + os.path.basename(g.path)
+            for _l, trigger, kind, area, area_yd, gather, comment in enc.hazards:
+                out.append("INSERT INTO `bot_hazard_spell_area` (trigger_spell_id,trigger_kind,area_spell_id,gather_entry,"
+                           "area_yd,comment) VALUES (%d,%s,%d,%d,%s,%s);\n"
+                           % (trigger, q(kind), area, gather, _fexact(area_yd), q(f"{source}: {comment}"[:255])))
+            if enc.swims:
+                rows = [f"({g.map_id},{_fexact(a[0])},{_fexact(a[1])},{_fexact(a[2])},{_fexact(b[0])},{_fexact(b[1])},"
+                        f"{_fexact(b[2])},{_fexact(radius)},0,'swim',{q(comment[:255])},1,{q(source[:64])})"
+                        for _l, a, b, radius, comment in enc.swims]
+                out.append("INSERT INTO `bot_nav_link` (map_id,from_x,from_y,from_z,to_x,to_y,to_z,radius,bidirectional,kind,"
+                           "comment,verified,created_by) VALUES\n  " + ",\n  ".join(rows) + "\nAS `new` ON DUPLICATE KEY UPDATE "
+                           "`radius` = `new`.`radius`, `bidirectional` = `new`.`bidirectional`, `kind` = `new`.`kind`, "
+                           "`comment` = `new`.`comment`, `verified` = `new`.`verified`, `created_by` = `new`.`created_by`;\n")
             for i, (_l, verb, target, roles, conds, gap, comment) in enumerate(enc.tactics):
                 out.append("INSERT INTO `bot_encounter_tactic` (dungeon_encounter_id,idx,verb,target,roles,conditions,"
                            "bot_gap_ms,comment) VALUES (%d,%d,%s,%s,%s,%s,%d,%s);\n"
@@ -1411,7 +1579,12 @@ def _finish(args, srcdir, guides, sql, problems):
                 print(f"  encounter {enc.id} {enc.label} (map {g.map_id}, {_rel(g.path)}): {units}; {len(enc.soaks)} soak, "
                       f"{len(enc.walk_outs)} walk_out, {len(enc.raid_cooldowns)} raid_cooldown, {len(enc.tactics)} tactic"
                       f"{', arena' if enc.arena else ''}{', no_go' if enc.no_go else ''}{', stand' if enc.stand else ''}{', carried' if enc.carried else ''}"
-                      f"{', tank_swap' if enc.tank_swap else ''}{', shield' if enc.shield else ''}")
+                      f"{', tank_swap' if enc.tank_swap else ''}{', shield' if enc.shield else ''}"
+                      f"{', tanks ' + enc.tanks[1] if enc.tanks else ''}"
+                      f"{f', {len(enc.tank_soaks)} tank_soak' if enc.tank_soaks else ''}"
+                      f"{f', {len(enc.still_homes)} still_home' if enc.still_homes else ''}"
+                      f"{', stand between' if enc.stand_pair else ''}"
+                      f"{f', {len(enc.hazards)} hazard' if enc.hazards else ''}{f', {len(enc.swims)} swim' if enc.swims else ''}")
     return _write_or_check(args, sql, out, sum(len(g.encounters) for g in guides))
 
 

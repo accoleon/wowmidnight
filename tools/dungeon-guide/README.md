@@ -112,7 +112,7 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   spread 261509 | name                           # walking adds the damage dealers split over
   shield 1289696 | name                          # the boss's shield aura while the priority adds live
   soak CASTER SPELL radius YD soakers N [at_caster] | name
-  tank_swap AURA stacks N [hold SPELL[,SPELL]] | name
+  tank_swap AURA stacks N [hold SPELL[,SPELL]] [per_boss] [close YD] | name
   no_go YD | name                                # a disk round the boss's home nobody stands in
   stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE
   carried AURA min YD dispel_min YD dispel_clear YD [burst SPELL burst_delay_ms MS] [dispel_wait_left_ms MS] | name
@@ -120,8 +120,27 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   walk_out CASTER SPELL yards YD | name
   raid_cooldown SPELL from MS to MS | name
   tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS]
+  tanks each_boss | name                         # the controller's tank lane holds one party tank on each boss
+  tank_soak CASTER SPELL [share F] [gap MS] | name   # the caster's tank stands in each impact of SPELL announced for it
+  still_home BOSS | name                         # the boss's tank waits by its home while the script holds it away
+  stand between BOSS BOSS gap YD | name          # the melee spot that reaches two bosses whose bodies lie within YD
+  hazard SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] | comment   # a bot_hazard_spell_area row
+  swim X Y Z to X Y Z radius R | comment         # a bot_nav_link swim row (a fallen member swims out)
 end
 ```
+
+The tank lane (`BotTankOrders`, the instance controller) runs an encounter with `tanks each_boss`: one party tank
+holds each engaged boss (the boss's current tank first), and the lane's taunt orders carry out the `tank_swap` (a boss
+whose tank carries `stacks` of the aura goes to a tank with fewer than half; `per_boss` counts only the stacks the boss
+itself applied, never during a `hold` cast or a tank soak set) and the taunt back that leaves each tank one boss. A boss
+that holds its ground (no combat movement) is taunted from inside its melee reach less `close` yards. `tank_soak`
+orders the tank an impact of `SPELL` is announced for (the boss script's pending impact; else the caster's tank) into
+it, within `share` of its radius, until it lands; between impacts of one set (`gap` ms apart at most, default 2500) it
+holds by the last. `still_home` orders the boss's tank to its home, within its melee reach, while the script holds the
+boss farther away than that. `stand between` gives the melee members (and the tanks, when both bosses hold their
+ground) a pair stand order in the positions lane at a spot that reaches both bosses, out of every ground hazard, front
+shape and harmful liquid. The lane takes no walk-out or carried-aura taunt: a block with `tanks` has no `walk_out` or
+`carried`. Without `tanks` a `tank_swap` is each tank's own (the per-bot swap).
 
 An ANGLE carries its unit: `180deg` or `1.22rad`. The tactic vocabulary is C++ in `BotEncounter.cpp`, named here:
 verbs `slow root stun knockback grip`; target selectors `walking_add` (the encounter's walking spread add in reach,
@@ -134,11 +153,19 @@ healer melee ranged damage`; condition `not_slowed`.
 | `bot_encounter_unit` | `kind` boss / priority / intercept / spread, in line order |
 | `bot_encounter_soak`, `bot_encounter_hold_cast`, `bot_encounter_walk_out`, `bot_encounter_raid_cooldown`, `bot_encounter_tactic` | one per rule, in line order |
 | `bot_encounter_arena` | one per block with an `arena` line |
+| `bot_encounter_tanks` | one per block with a `tanks` line, with the `tank_swap` line's `per_boss` and `close` |
+| `bot_encounter_tank_soak`, `bot_encounter_still_home` | one per rule, in line order |
+| `bot_encounter_stand_pair` | one per block with a `stand between` line |
+| `bot_hazard_spell_area` | one per `hazard` line, its comment `dungeon_guides/<file>: ...` |
+| `bot_nav_link` | one per `swim` line, `kind = 'swim'`, `created_by = 'dungeon_guides/<file>'`, upserted on the table's unique key |
 
 The migration creates the tables (`CREATE TABLE IF NOT EXISTS`), deletes every row and inserts the blocks of every file
-again (re-running changes nothing). Compile checks, each refusing the whole run with `file:line: what`: an unknown
+again (re-running changes nothing). Of `bot_hazard_spell_area` it deletes the rows a guide wrote (their comment) and the
+trigger ids the `hazard` lines name, of `bot_nav_link` the swim rows a guide wrote; the rows of other sources stay. Compile checks, each refusing the whole run with `file:line: what`: an unknown
 line or field, a repeated one-per-block line, a value out of range, a block with no `boss`, a `stand` (or a carried
-aura's distances) without `no_go`, a walking-add tactic without a `spread` line, an encounter id given twice; and,
+aura's distances) without `no_go`, a `tank_soak`, `still_home` or `tank_swap ... per_boss|close` without `tanks`, `tanks`
+with `walk_out` or `carried`, a `tank_soak` caster, `still_home` or `stand between` entry that is not a `boss` of the
+block, a `stand between` of one boss twice, an unknown `hazard` kind, a `swim` link whose mouths are one point, a walking-add tactic without a `spread` line, an encounter id given twice; and,
 unless `--offline`: a creature entry missing from `world.creature_template`, a spell id missing from the client
 `SpellName`, an encounter id that is not a client `DungeonEncounter` of the file's map, and a tactic verb, selector,
 role or condition the engine's `BotEncounter.cpp` (`--engine`, default `trinitycore/src/server/game/Bots/`) does not
