@@ -2103,9 +2103,10 @@ EVENTS = {
     # Warrior: Venomous Emergence's stack at 10 s (a cast), the splash's second at 20 s; Mage: a stack no source event matches
     1290336: [ev(10.0, "cast", W, 1290336), ev(10.0, "applydebuff", W, 1290336),
               ev(20.0, "applydebuffstack", W, 1290336, stack=2), ev(30.0, "applydebuff", M, 1290336),
-              ev(60.0, "removedebuff", W, 1290336)],
+              ev(60.0, "removedebuff", W, 1290336), ev(90.0, "applydebuffstack", M, 1290336, stack=2)],
     1308122: [ev(10.02, "damage", W, 1308122, amount=5000)],
     1289994: [ev(20.0, "damage", W, 1289994, amount=5000)],
+    1293295: [ev(90.0, "damage", M, 1293295, amount=5000)],
     1290480: [ev(15.0, "damage", W, 1290480, amount=150_000, absorbed=50_000), ev(25.0, "damage", W, 1290480, amount=400_000),
               ev(35.0, "damage", M, 1290480, amount=200_000)],
 }
@@ -2152,6 +2153,7 @@ def venom_db(tmp_path_factory):
         grant(30.0, "casts", "Humecg", 1289201, "Caustic Globule", "unavoidable", 1),
         grant(50.0, "casts", "Humecg", 1308122, "Venomous Emergence", "unavoidable", 1),
         grant(12.0, "casts", "Botcg", 1289201, "Caustic Globule", "unavoidable", 5, inst=18),
+        grant(14.0, "casts", "Botcg", 1293295, "Corrosive Spit", "avoidable", 6, inst=18),
         f"INFO {head} closed kill after 100.0 s: 2 players", ""]))
     return str(path)
 
@@ -2179,8 +2181,11 @@ def test_stack_sources_split_grants_and_damage(venom_db, venom_env):
     splash = rows[1289994]
     assert (splash["n"], splash["ref_n"], splash["casts"], splash["avoidable"]) == (1, 1, 0, True)
     assert (rows[1289201]["n"], rows[1289201]["ref_n"], rows[1289201]["avoidable"]) == (1, 0, False)
-    # the reference's Mage stack has no source event within 60 ms
+    # the reference's Mage stack at 30 s has no source event within 60 ms; its second, at 90 s, is Corrosive Spit's, a source only
+    # another pull of the log names (instance 18)
     assert (rows[None]["n"], rows[None]["ref_n"], rows[None]["name"]) == (0, 1, "no source event")
+    spit = rows[1293295]
+    assert (spit["n"], spit["ref_n"], spit["name"], spit["avoidable"], spit["ks"]) == (0, 1, "Corrosive Spit", True, 0.0)
     # ours: Botcg 15 s 100000 all Venomous Emergence, 25 s 200000 half each; Humecg 35 s 100000 Caustic Globule, 55 s 100000
     # Venomous Emergence (one stack: the earlier share is gone) -> VE 300000, CG 100000, splash 100000 = 5.0 k/s, 4.0 unavoidable
     # reference: 200000 VE, 400000 half VE half splash, 200000 no source -> VE 400000 = 2.0 k/s, every stack 4.0 k/s

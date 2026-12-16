@@ -2802,6 +2802,21 @@ def stack_grants_from_log(log_path, enc):
     return out
 
 
+def stack_sources_in_log(log_path, encounter_id):
+    """{aura: {source: (name, avoidable)}} of every grant line of the DungeonEncounter in the Server.log, any pull: the source
+    spells the reference's stacks are matched against, so a source no stack of this pull came from still has its row."""
+    out = {}
+    if not log_path.is_file():
+        return out
+    with open(log_path, errors="replace") as f:
+        for line in f:
+            if " - source " in line and f"[{encounter_id} t=" in line:
+                m = STACK_GRANT_RX.search(line)
+                if m:
+                    out.setdefault(int(m.group(5)), {}).setdefault(int(m.group(8)), (m.group(9), m.group(10) == "avoidable"))
+    return out
+
+
 def source_shares(grants, ticks):
     """{source: damage} of the tick damage `ticks` [(t_s, player, amount)] split by the sources of the bearer's stacks at the
     tick: `grants` [(t_s, player, source, stacks after the grant)] in time order. A grant to n stacks keeps (n - 1) / n of
@@ -2884,14 +2899,16 @@ def ref_stack_grants(ref, difficulty, aura, sources, tick, offline):
 
 
 def stack_sources_vs_ref(db, rep, ref, offline, difficulty):
-    """Per stacking aura the boss script grants with a source (STACK_GRANT_RX lines): the stacks granted per source spell,
-    ours against the reference kill (per minute), and the damage of the aura's tick spell (the reference's damage-taken row
+    """Per stacking aura the boss script grants with a source (STACK_GRANT_RX lines): the stacks granted per source spell
+    (the sources of every pull of the encounter in the log: stack_sources_in_log), ours against the reference kill (per minute), and the damage of the aura's tick spell (the reference's damage-taken row
     of the aura's name) split by its stacks' sources (source_shares): unavoidable-only and total k/s against the reference.
     None when the pull has no grant line."""
     e = rep["encounter"]
-    grants = stack_grants_from_log(db.path.parent / "Server.log", e)
+    log = db.path.parent / "Server.log"
+    grants = stack_grants_from_log(log, e)
     if not grants:
         return None
+    known = stack_sources_in_log(log, e["encounter_id"])
     by_spell = {int(k): v for k, v in ref["damage_taken"]["by_spell"].items()}
     dur, ref_s = e["duration_s"], ref["duration_s"]
     enc = db.one("SELECT * FROM encounter WHERE id = ?", (e["id"],))
@@ -2901,7 +2918,7 @@ def stack_sources_vs_ref(db, rep, ref, offline, difficulty):
         mine = [g for g in grants if g["aura"] == aura]
         aname = mine[0]["aura_name"]
         tick = next((k for k, v in sorted(by_spell.items()) if k != aura and v.get("name") == aname), None)
-        info = {}
+        info = {src: dict(name=name, avoidable=av) for src, (name, av) in known.get(aura, {}).items()}
         for g in mine:
             info.setdefault(g["source"], dict(name=g["source_name"], avoidable=g["avoidable"]))
         ticks = []
