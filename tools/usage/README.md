@@ -45,7 +45,8 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
   an unreadable pace is `plan`.
 - **session launcher:** `usage session [--billing auto|api|plan] [ARGS...]` execs `claude-api` (the API key) or
   `claude` under `CLAUDE_CONFIG_DIR=~/.claude-personal` (the plan), passing every ARG through (`--bg`, `-p`, a
-  prompt); one stderr line names the choice and its reason. Without `claude-api` on PATH the choice is `plan`.
+  prompt); one stderr line names the choice and its reason. Without `claude-api` on PATH the choice is `plan`. An
+  API session gets `--model <api_session_model>` (default `opus`) unless ARGS name a `--model`.
 - **API session ledger:** the status line of a session whose config dir is `~/.claude-api` (what the `claude-api`
   wrapper sets; `ANTHROPIC_API_KEY` alone is not used, a shell can export it without billing the session) runs
   `usage ledger session`, which appends the cost since the session's last row (tool `session`; the mark is

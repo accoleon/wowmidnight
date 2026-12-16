@@ -822,13 +822,16 @@ CREDIT_DEFAULTS = {
                  "api above api_pace_ceiling or with $5 or less left; it is plan when the plan week resets within "
                  "plan_spend_down_h hours under pace, api when the refill is within api_spend_down_days days under "
                  "pace (the one further behind when both), else the one further behind its pace. billing maps a "
-                 "tool (research, bot-watch, queue-judge, sessions) to api, plan or auto."),
+                 "tool (research, bot-watch, queue-judge, sessions) to api, plan or auto. api_session_model is the --model "
+                 "`usage session` gives a claude-api session that names none (its config dir's default model applies "
+                 "when empty)."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
     "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
     "api_bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]],
     "api_pace_ceiling": 1.1, "plan_spend_down_h": 24, "api_spend_down_days": 3,
     "billing": {"research": "auto", "bot-watch": "auto", "queue-judge": "auto", "sessions": "auto"},
+    "api_session_model": "opus",
 }
 PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
 PROMPT_LINE = ("pace: plan weekly {wk:.0f}% used, {plan:.2f}× of even pace; API ${spent:.2f} of ${monthly:.0f} this "
@@ -1161,10 +1164,11 @@ def cmd_pace(args):
     return EXIT_OK
 
 
-def session_command(billing):
-    """-> (argv prefix, env overrides) that start Claude Code on `billing`."""
+def session_command(billing, model=""):
+    """-> (argv prefix, env overrides) that start Claude Code on `billing`; `model` is the --model of an API
+    session (empty: none)."""
     if billing == "api":
-        return ["claude-api"], {}
+        return ["claude-api"] + (["--model", model] if model else []), {}
     return ["claude"], {"CLAUDE_CONFIG_DIR": os.path.join(os.path.expanduser("~"), PLAN_CONFIG_DIR)}
 
 
@@ -1183,7 +1187,8 @@ def cmd_session(args):
     else:
         why = choice.reason
     print(f"usage session: {billing} ({why})", file=sys.stderr)
-    argv, env = session_command(billing)
+    named = any(a == "--model" or a.startswith("--model=") for a in args.claude_args)
+    argv, env = session_command(billing, "" if named else str(cfg.get("api_session_model") or ""))
     os.environ.update(env)
     if billing == "plan":
         os.environ.pop("ANTHROPIC_API_KEY", None)
