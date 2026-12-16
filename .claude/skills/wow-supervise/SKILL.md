@@ -27,7 +27,8 @@ lands what improves the item and starts the next run, without waiting on the use
 3. Record the answers as `decided:` notes on the item: they are the loop's contract.
 
 ## The loop
-- **Keep the slice cap full**: while `usage pace` shows room, start the next run; a run's report wakes the
+- **Keep the slice cap full**: while `usage pace` shows room for this session's billing (`slice_room` on the plan,
+  `api_slice_room` in a `claude-api` session), start the next run; a run's report wakes the
   session. A gap a run surfaces gets its own run at once; a known gap with no run in flight is a stalled loop.
 - **Runs are slices of the item** (`i<N>` plus letters). A new item only for a separate concern (a tool,
   another system), after `roadmap search` finds none open.
@@ -43,8 +44,8 @@ lands what improves the item and starts the next run, without waiting on the use
   sub-goal the same way.
 - **Report at each landing** in text: what landed, the measured change against the reference, what runs next.
   The user can redirect at any time.
-- **Ask only** when the acceptance itself is in question, a change needs a live-surface edit, or the pace has
-  no room for the rest of the week.
+- **Ask only** when the acceptance itself is in question, a change needs a live-surface edit, or neither
+  budget has room for the rest of the week.
 
 ## Leveling-bot variant
 Check the bot with `tools/observe/observe live` every few minutes. For each stall, find the cause, start its

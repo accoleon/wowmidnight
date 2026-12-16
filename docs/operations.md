@@ -163,16 +163,20 @@ yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
 ## Headless Claude billing
 
-Headless jobs bill whichever of two refilling budgets is further behind its pace: the plan's weekly limit and the
-Anthropic API key's monthly credit (`tools/usage/usage pace`; 1.0 is even use over the cycle). `WOW_CLAUDE_BILLING=auto`
-is the default of research, the bot-watch diagnosis and the queue drainer's judge, and takes `pace`'s `billing_choice`;
-`api` or `plan` pins it. API-billed runs go through the `claude-api` wrapper with a `--max-budget-usd` cap: 1 per judge
+Claude runs bill one of two refilling budgets: the plan's weekly limit and the Anthropic API key's monthly credit
+(`tools/usage/usage pace`; 1.0 is even use over the cycle). `billing_choice` picks the budget further behind its
+pace, never the API above `api_pace_ceiling` or with $5 or less left, and spends down whichever budget is under pace
+close to its reset (`tools/usage/README.md`); the config's `billing` map pins one tool to `api` or `plan`.
+`WOW_CLAUDE_BILLING=auto` is the default of research, the bot-watch diagnosis and the queue drainer's judge, and takes
+`billing_choice`; `api` or `plan` pins it. API-billed runs go through the `claude-api` wrapper with a `--max-budget-usd` cap: 1 per judge
 call, 2 per diagnosis, 3 per research run; each one's `total_cost_usd` is appended to
 `$RUNTIME_ROOT/usage/api-ledger.jsonl` (`usage ledger show --cycle`). The credit, its refill day, a first cycle that
 does not follow it, and the slice bands are in `$RUNTIME_ROOT/usage/api-credit.json`. A plan-billed judge is deferred
 while the plan's weekly pace is above 1.3. bot-watch also keeps its local-day API cap (`--daily-api-usd`,
 `spend.json`); its fix session bills the plan unless `--fix-billing api`. The queue daemon inherits the environment of
-the session that starts it. Interactive sessions and their Agent-tool subagents always bill the plan.
+the session that starts it. Interactive sessions and their Agent-tool subagents bill what the session started on:
+`tools/usage/usage session [ARGS]` starts `claude-api` or a plan `claude` from the `sessions` billing, and a
+`claude-api` session's status line appends its cost to the ledger.
 
 The wrapper is per-user setup outside the repo: `~/.local/bin/claude-api` reads the key from
 `~/.config/anthropic/api-key` (mode 600; `CLAUDE_API_KEY_FILE` names another file), refuses to run without one, and

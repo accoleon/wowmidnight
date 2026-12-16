@@ -155,11 +155,18 @@ class PromptLine(unittest.TestCase):
         return {**d, **over}
 
     def test_over_and_under_print_the_line(self):
-        over = us.prompt_line(self.doc(60), CFG)      # pace 1.2 > 1.15; cap 2, live 1
+        over = us.prompt_line(self.doc(60), CFG, "plan")   # pace 1.2 > 1.15; cap 2, live 1
         self.assertEqual(over, "pace: plan weekly 60% used, 1.20× of even pace; API $31.00 of $200 this cycle "
                                "(0.32× of even), refills 2027-01-10; room for 1 more slice runs - size parallel work "
                                "to fit, prefer sonnet unless a cause must be traced.")
         self.assertIn("plan weekly 30% used, 0.60× of even pace", us.prompt_line(self.doc(30), CFG))
+
+    def test_an_api_session_shows_the_api_room(self):
+        line = us.prompt_line(self.doc(60, api_slice_room=4), CFG, "api")
+        self.assertIn("room for 4 more slice runs under the API credit's cap (this session bills the API)", line)
+        self.assertEqual(us.session_billing({"CLAUDE_CONFIG_DIR": "/home/u/.claude-api/"}), "api")
+        self.assertEqual(us.session_billing({"CLAUDE_CONFIG_DIR": "/home/u/.claude-personal"}), "plan")
+        self.assertEqual(us.session_billing({}), "plan")
 
     def test_inside_the_thresholds_prints_nothing(self):
         for wk in (40, 50, 57.5):                      # 0.8, 1.0, 1.15: the bounds are inside

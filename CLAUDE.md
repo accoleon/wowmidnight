@@ -48,8 +48,10 @@ ends when the goal is met or the user ends it; parallel goals run in separate se
 Concise writing never limits how much code a review or a fix reads.
 
 - **Every `wow_*` Agent call names its item**: exactly one `item N`/`#N` in the description.
-- **The plan's weekly pace caps the live `wow_slice` runs** (`tools/usage/usage pace`): the PreToolUse hook asks before
-  a run past the cap and names the room under it; wait for a running slice before starting another.
+- **The weekly pace caps the live `wow_slice` runs per billing** (`tools/usage/usage pace`): a plan session's runs
+  count against the plan's cap, a `claude-api` session's against the API credit's cap; the PreToolUse hook asks
+  before a run past the session's cap and names its room; wait for a running slice before starting another. A goal
+  session starts with `tools/usage/usage session`, which bills it to the budget `billing_choice` picks.
 - **The Agent prompt is the run's task**: the cause or code path, the observable, a `## Staging` block, the
   time budget. Nothing is stored as a brief.
 - **The session that ran it reviews it** as its critical reviewer: whether the branch's C++ and SQL make

@@ -832,7 +832,7 @@ CREDIT_DEFAULTS = {
 }
 PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
 PROMPT_LINE = ("pace: plan weekly {wk:.0f}% used, {plan:.2f}× of even pace; API ${spent:.2f} of ${monthly:.0f} this "
-               "cycle ({api:.2f}× of even), refills {refill}; room for {room} more slice runs - size parallel work to "
+               "cycle ({api:.2f}× of even), refills {refill}; room for {room} more slice runs{room_of} - size parallel work to "
                "fit, prefer sonnet unless a cause must be traced.")
 
 
@@ -1095,8 +1095,15 @@ def cached_pace(now):
     return None
 
 
-def prompt_line(doc, cfg):
-    """The context line for a prompt hook, or "" while the plan's pace is inside [under, over], unknown or stale."""
+def session_billing(env=None):
+    """`api` when this process runs in a `claude-api` session (its config dir is ~/.claude-api), else `plan`."""
+    d = (os.environ if env is None else env).get("CLAUDE_CONFIG_DIR") or ""
+    return "api" if os.path.basename(d.rstrip("/")) == API_CONFIG_DIR else "plan"
+
+
+def prompt_line(doc, cfg, billing=None):
+    """The context line for a prompt hook, or "" while the plan's pace is inside [under, over], unknown or stale.
+    The room is the one of the session's billing: the API credit's cap in a `claude-api` session."""
     p = doc.get("plan_pace")
     if not isinstance(p, (int, float)) or doc.get("plan_unknown") or (doc.get("reading_age_s") or 0) > PLAN_STALE_S:
         return ""
@@ -1104,9 +1111,11 @@ def prompt_line(doc, cfg):
         return ""
     from zoneinfo import ZoneInfo
     refill = datetime.fromtimestamp(_ts(doc["next_refill"]), ZoneInfo(cfg["tz"])).strftime("%Y-%m-%d")
-    room = doc.get("slice_room")
+    api_session = (billing or session_billing()) == "api" and doc.get("api_slice_room") is not None
+    room = doc.get("api_slice_room") if api_session else doc.get("slice_room")
     return PROMPT_LINE.format(wk=doc["wk_used"], plan=p, spent=doc["api_spent"], monthly=doc["monthly_usd"],
-                              api=doc["api_pace"], refill=refill, room=max(0, room) if room is not None else "any")
+                              api=doc["api_pace"], refill=refill, room=max(0, room) if room is not None else "any",
+                              room_of=" under the API credit's cap (this session bills the API)" if api_session else "")
 
 
 def cmd_prompt_line():
