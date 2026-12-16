@@ -173,7 +173,7 @@ class Encounter:
     tank_soaks: list = field(default_factory=list)  # (line, caster, spell, share, gap_ms, comment)
     still_homes: list = field(default_factory=list) # (line, boss entry, comment)
     stand_pair: tuple | None = None                 # (line, boss a, boss b, gap yd, comment)
-    hazards: list = field(default_factory=list)     # (line, trigger spell, kind, area spell, area_yd, gather entry, comment)
+    hazards: list = field(default_factory=list)     # (line, trigger spell, kind, area spell, area_yd, gather entry, comment, drop_edge)
     swims: list = field(default_factory=list)       # (line, (x, y, z), (x, y, z), radius, comment)
 
 
@@ -684,18 +684,24 @@ def _parse_encounter_line(enc, word, rest):
             raise _Bad(f"still_home {entry} is listed twice")
         enc.still_homes.append((line, entry, comment))
     elif word == "hazard":
-        usage = "hazard TRIGGER_SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] | comment"
+        usage = "hazard TRIGGER_SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] [drop_edge] | comment"
+        drop_edge = bool(t) and t[-1] == "drop_edge"
+        if drop_edge:
+            t = t[:-1]
         if len(t) < 3:
             raise _Bad(f"expected `{usage}`")
         if t[1] not in HAZARD_KINDS:
             raise _Bad(f"unknown hazard kind {t[1]!r} (one of {', '.join(HAZARD_KINDS)})")
+        if drop_edge and t[1] != "aura":
+            raise _Bad("`drop_edge` is for an `aura` hazard: the bearer carries the aura's area to the floor's edge")
         f = _pairs(t[3:], ("area_yd", "gather"), usage)
         trigger = _uint(t[0], "trigger spell")
         if any(r[1] == trigger for r in enc.hazards):
             raise _Bad(f"hazard {trigger} is listed twice")
         enc.hazards.append((line, trigger, t[1], _uint(t[2], "area spell"),
                             _yards(f["area_yd"], "area_yd") if "area_yd" in f else 0.0,
-                            _uint(f["gather"], "gather entry") if "gather" in f else 0, comment))
+                            _uint(f["gather"], "gather entry") if "gather" in f else 0, comment,
+                            drop_edge))
     elif word == "swim":
         usage = "swim X Y Z to X Y Z radius R | comment"
         if len(t) != 9 or t[3] != "to" or t[7] != "radius":
@@ -1348,6 +1354,8 @@ ENCOUNTER_ADDED_COLUMNS = (
      "TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the circles are the areatriggers cast_spell created'' AFTER `at_caster`"),
     ("bot_encounter_soak", "prefer_low_aura",
      "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the soakers with the fewest stacks of this aura first'' AFTER `areatrigger`"),
+    ("bot_hazard_spell_area", "drop_edge",
+     "TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the bearer carries the aura to the outer edge of the floor, away from earlier drops'' AFTER `area_yd`"),
 )
 
 
@@ -1434,10 +1442,10 @@ def encounter_sql(guides):
                 out.append("INSERT INTO `bot_encounter_stand_pair` (dungeon_encounter_id,boss_a,boss_b,gap_yd,comment) "
                            "VALUES (%d,%d,%d,%s,%s);\n" % (enc.id, a, b, _fexact(gap), q(comment[:255])))
             source = "dungeon_guides/" + os.path.basename(g.path)
-            for _l, trigger, kind, area, area_yd, gather, comment in enc.hazards:
+            for _l, trigger, kind, area, area_yd, gather, comment, drop_edge in enc.hazards:
                 out.append("INSERT INTO `bot_hazard_spell_area` (trigger_spell_id,trigger_kind,area_spell_id,gather_entry,"
-                           "area_yd,comment) VALUES (%d,%s,%d,%d,%s,%s);\n"
-                           % (trigger, q(kind), area, gather, _fexact(area_yd), q(f"{source}: {comment}"[:255])))
+                           "area_yd,drop_edge,comment) VALUES (%d,%s,%d,%d,%s,%d,%s);\n"
+                           % (trigger, q(kind), area, gather, _fexact(area_yd), int(drop_edge), q(f"{source}: {comment}"[:255])))
             if enc.swims:
                 rows = [f"({g.map_id},{_fexact(a[0])},{_fexact(a[1])},{_fexact(a[2])},{_fexact(b[0])},{_fexact(b[1])},"
                         f"{_fexact(b[2])},{_fexact(radius)},0,'swim',{q(comment[:255])},1,{q(source[:64])})"

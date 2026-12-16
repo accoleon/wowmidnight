@@ -124,10 +124,13 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   tank_soak CASTER SPELL [share F] [gap MS] | name   # the caster's tank stands in each impact of SPELL announced for it
   still_home BOSS | name                         # the boss's tank waits by its home while the script holds it away
   stand between BOSS BOSS gap YD | name          # the melee spot that reaches two bosses whose bodies lie within YD
-  hazard SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] | comment   # a bot_hazard_spell_area row
+  hazard SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] [drop_edge] | comment   # a bot_hazard_spell_area row
   swim X Y Z to X Y Z radius R | comment         # a bot_nav_link swim row (a fallen member swims out)
 end
 ```
+
+`drop_edge` (an `aura` hazard only) marks an aura whose area lands at its bearer on expiry and builds up where it lands: the
+bearer carries it to the outer edge of the walkable floor, away from earlier drops of the same aura (`bot_hazard_spell_area.drop_edge`).
 
 The soak lane (`BotSoakOrders`, the instance controller) answers each `soak` circle with `soakers` living non-tank
 members: by default the circle forms on the member a creature of `CASTER` casts `SPELL` at; `at_caster` puts it round the
