@@ -82,6 +82,12 @@ when a cast meets a server spline, "You are now Away: AFK", and the talent manag
 The camera character queues as tank (a tank spec at the content's level and item level); a request that names
 only bots, or a raid, still uses the self-bot tank.
 
+**Staged raid or party (a stage file's roster).** The camera is one of the roster's own tanks, not the client's
+character: after staging, the tank that is not the run's puller is logged out, moved from its bot account to the
+client's game account (CLIENT_ACCOUNT_ID) in the slice's characters DB, `ui-seed`ed, and the client logs in as it;
+`.bots self on <name>` hands it back to the bot AI. The group keeps the roster's size (25 in raid finder); no member
+is added.
+
 **Viewpoint camera (only when asked for).** When a request asks for an outside camera: the client
 character is a GM outside the group (`.gm on`, `.gm visible off`) and `.bots view <bot>` puts its camera on
 the bot (`Player::SetViewpoint`, as Mind Vision does); `BotMgr` teleports the observer onto every map and
