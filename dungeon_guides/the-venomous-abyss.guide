@@ -57,9 +57,23 @@ walk 540 0 468.0 2607 | the floor of the Pit of Fangs: the causeway's south end 
 walk 564 0 467.8 2607 | the causeway's north end at the platform's south edge
 walk 587 0 468.4 2607 | the Venomfang Infusers
 # The platform is a triangle (base x 563..590, apex north at x 688) round a venom pool of its own (x 592..640, |y| <= 18
-# at its base, closing to the north tip at x 640): the walk goes up its west side, the side's middle, not along the pool.
+# at its base, closing to the north tip at x 640). Its trash stands in packs on both sides: a pair of Venomfang Infusers
+# at each end of the base (y -60, y +60), two Venomfang Juggernauts with two Venomfang Seers on each side (x 606-618,
+# y -28..-47 and +32..+45), and Hatchlings of Vexhul over the venom: the walk passes within a taunt's reach of each
+# (30 yd), and one the tank cannot walk to, or one 42-44 yd from a twin whose melee spot would pull the twin, is pulled
+# to the raid by the tank's taunt. The raid clears the east side first, then crosses
+# back along the base and clears the west side up to the Hatchlings north of the middle pool, so every pack is dead
+# before the twins are pulled; the fights stay 60 yd or more from them.
+walk 578 -42 468.4 2607 | the platform's east end: the Venomfang Infusers there
+walk 600 -40 468.4 2607 | the east side: the Venomfang Juggernauts and Seers
+walk 612 -44 468.4 2607 | the east side's edge: the Hatchling of Vexhul over the venom beyond it
+walk 632 -30 468.4 2607 | the east side, 61 yd from Vexhul: the Hatchling of Vexhul over the venom 44 yd from it, pulled by a taunt
+walk 578 42 468.4 2607 | the platform's west end: the Venomfang Infusers there
 walk 604 42 468.4 2607 | the platform's west side, past the venom in its middle
+walk 612 45 468.4 2607 | the west side's edge: the Hatchling of Vexhul over the venom beyond it
 walk 622 33 468.4 2607 | the west side
+walk 633 36 468.4 2607 | the west side, 61 yd from Ithraz: the Hatchling of Vexhul over the venom 42 yd from it, pulled by a taunt
+walk 640 32 468.4 2607 | the west side's end, 54 yd from Ithraz: the Hatchling of Vexhul over the venom 41 yd from it is 24 yd off, in walk-clear range, pulled by a taunt
 walk 646 12 468.4 2607 | the Hatchlings of Vexhul, north of the venom in the platform's middle
 # The Twin Fangs: the step names Vexhul, so the instance route's boss row carries a creature name the raid finder wing
 # filter knows.
