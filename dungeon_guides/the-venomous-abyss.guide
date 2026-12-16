@@ -17,7 +17,7 @@ map 3004
 # landing (107-112, z 540) and the Juggernauts at the Soulcoil Well (160-174, z 522); Nek'zali the Soulcoiler is
 # pulled from the entrance side of the well. Then on east past the Juggernauts and Seers (292-299), the Writhing
 # Behemoth (350, 24), the pack at (364-369), round the south side of the pillar wall at x 380, past Gorefang the Reaver
-# (409) and down the ramp into the Pit of Fangs (z 465): the Venomfang Infusers (587, +-6), the Hatchlings of Vexhul
+# (409) and down the ramp into the Pit of Fangs (z 465) and across its venom pool: the Venomfang Infusers (587, +-6), the Hatchlings of Vexhul
 # and The Twin Fangs (691, +-16). Points from the item 1721 raid finder walk and the navmesh (data/mmaps), trash from
 # the wing's spawns (the instance keeps only the trash spawn points of the wing's sections).
 wing 3316 | The Soulcoilers
@@ -41,7 +41,10 @@ walk 416 -10.7 516.7 2606 | Gorefang the Reaver
 walk 452 -13 511 2606 | the head of the ramp
 walk 479 -5.7 508.5 2606 | the ramp
 walk 512 0.4 484.8 2606 | the ramp, lower
-walk 547 2.4 467.3 2607 | the floor of the Pit of Fangs
+# The Deadly Venom pool (liquid 1294, surface z 466.2, spell 1315732) fills the floor at the foot of the ramp from x 543
+# to 560 across its width: the floor point stands on the dry west bank, so the walk on to the Infusers crosses the pool
+# to a dry end and the liquid step-out lets it through; a point in the pool would turn every leg back to the bank.
+walk 540 3 468.4 2607 | the floor of the Pit of Fangs, west of the venom pool
 walk 587 0 468.4 2607 | the Venomfang Infusers
 walk 640 0 464.5 2607 | the Hatchlings of Vexhul
 # The Twin Fangs: the step names Vexhul, so the instance route's boss row carries a creature name the raid finder wing
