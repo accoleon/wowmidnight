@@ -739,4 +739,4 @@ def test_offline_emits_no_pull_rows(tmp_path):
 def test_den_pull_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert len(guide.pulls) == 14 and sum(len(p.spawns) for p in guide.pulls) == 111
+    assert len(guide.pulls) == 14 and sum(len(p.spawns) for p in guide.pulls) == 118
