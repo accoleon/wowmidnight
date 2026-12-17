@@ -18,7 +18,7 @@ captures it with `wf-recorder` on the GPU's NVENC encoder, inside the client con
 | bitrate | 45M at 4k, 12M up to 1080p | `record start` picks it from the resolution |
 | overlay | none | `./client.sh <slice> launch --no-harness` |
 | meters | Damage Done and Healing Done windows of the built-in damage meter down the left side under the raid frames | `./client.sh <slice> ui-seed <camera character>` before it logs in; see *The meters* |
-| camera | the self-bot tank: the client's own character, in the tank role, is driven by the bot AI as a group member, so the video shows the tank's own view, party/raid frames and meters | see *The camera* |
+| camera | the self-bot tank: the client's own character, in the tank role, is driven by the bot AI as a group member, so the video shows the tank's own view, party/raid frames and meters; a roster camera is `./client.sh <slice> camera <character>` | see *The camera* |
 | start | the moment the character is in the world, before the group finder opens | `record start` right after `launch`, before `enter-world` |
 | stop | 5 s after the final boss dies | see *The end signal* |
 
@@ -82,11 +82,10 @@ when a cast meets a server spline, "You are now Away: AFK", and the talent manag
 The camera character queues as tank (a tank spec at the content's level and item level); a request that names
 only bots, or a raid, still uses the self-bot tank.
 
-**Staged raid or party (a stage file's roster).** The camera is one of the roster's own tanks, not the client's
-character: after staging, the tank that is not the run's puller is logged out, moved from its bot account to the
-client's game account (CLIENT_ACCOUNT_ID) in the slice's characters DB, `ui-seed`ed, and the client logs in as it;
-`.bots self on <name>` hands it back to the bot AI. The group keeps the roster's size (25 in raid finder); no member
-is added.
+**Staged raid or party (a stage file's roster).** The camera is any roster member, of any role, or the self-bot.
+`./client.sh <slice> camera <name>` logs it out (`.bots logout`), moves it to the client's game account
+(CLIENT_ACCOUNT_ID; skipped when it is already there), seeds it, launches the client, picks it, enters the world and
+runs `.bots self on <name>`. The group keeps the roster's size (25 in raid finder); no member is added.
 
 **Viewpoint camera (only when asked for).** When a request asks for an outside camera: the client
 character is a GM outside the group (`.gm on`, `.gm visible off`) and `.bots view <bot>` puts its camera on
@@ -107,6 +106,9 @@ the world to the stop, unless the request says otherwise.
   the What's New popup does not open. It writes the character's client files and the slice's account data rows,
   so any character works, a bot character included. A character is seeded while it is logged out: the client
   reads these files at login and writes them back at logout.
+* `ui-seed` writes under the game account the client logs in with and records `<name> <account>`, so it holds
+  whether it runs before or after the account move; `enter-world` warns and `record start` refuses (`--force`
+  overrides) when the online account differs from the seeded one.
 * `record start` refuses until `ui-seed` has run on the slice (`--force` overrides), and `enter-world` warns when
   the character that came online is not the seeded one.
 * The layout is changed only by editing `tools/client-ui/recording/` (or seeding from a character arranged in Edit
