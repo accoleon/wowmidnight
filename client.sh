@@ -84,8 +84,8 @@ CLIENT_OPS=(
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
     "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560)"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
-    "ui-seed|<character>|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording (tools/client-ui/seed); run it before launch or before enter-world"
-    "camera|<character> [--wait SECS]|make a roster member the recording camera: .bots logout, move it to the client's game account (skipped when it is already there), ui-seed it under that account, launch (replacing a running client), pick it, enter the world and .bots self on"
+    "ui-seed|<character> [--pitch N]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording (tools/client-ui/seed); run it before launch or before enter-world"
+    "camera|<character> [--wait SECS] [--pitch N] [--instance-wait SECS]|make a roster member the recording camera: wait until it is in the raid instance (a bot logged out before it enters loses its seat; --instance-wait 0 skips), .bots logout, move it to the client's game account with .character changeaccount (skipped when it is already there), ui-seed it under that account, launch (replacing a running client), pick it, enter the world and .bots self on"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); prints the paths"
@@ -1435,12 +1435,14 @@ type)
 
 ui-seed)
     shift || true
+    seed_pitch=()
+    if [ "${1:-}" = --pitch ]; then seed_pitch=(--pitch "${2:?--pitch needs a number}"); shift 2; fi
     [ $# -eq 1 ] || die "ui-seed takes one character name"
     # The seed is written under the game account the client logs in with (world_probe's), not the account
     # the character is on right now: the client reads that account's WTF tree and its account data rows.
     read -r sdb sacct <<<"$(world_probe)"
     [ "${sacct:-0}" != "0" ] || sacct=""
-    "$ROOT/tools/client-ui/seed" "$FILES/WTF" "${sdb:-wow-$slice-db}" "$1" ${sacct:+"$sacct"}
+    "$ROOT/tools/client-ui/seed" ${seed_pitch[@]+"${seed_pitch[@]}"} "$FILES/WTF" "${sdb:-wow-$slice-db}" "$1" ${sacct:+"$sacct"}
     mkdir -p "$SDIR"
     printf '%s%s\n' "$1" "${sacct:+ $sacct}" > "$SDIR/ui-seed"      # record start and enter-world check the camera against it
     ;;
@@ -1449,7 +1451,8 @@ camera)
     shift || true
     wait_s=90
     cam=""
-    while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; -*) die "unknown option for camera: $1" ;; *) [ -z "$cam" ] || die "camera takes one character name"; cam="$1" ;; esac; shift; done
+    cam_pitch=(); inst_wait=120
+    while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; --pitch) cam_pitch=(--pitch "${2:?--pitch needs a number}"); shift ;; --instance-wait) inst_wait="${2:?}"; shift ;; -*) die "unknown option for camera: $1" ;; *) [ -z "$cam" ] || die "camera takes one character name"; cam="$1" ;; esac; shift; done
     [[ "$cam" =~ ^[A-Za-z]+$ ]] || die "usage: client.sh <slice> camera <character>  (letters only)"
     CLIENT_SELF="${CLIENT_SELF:-$ROOT/client.sh}"
     read -r pdb pacct <<<"$(world_probe)"
@@ -1460,6 +1463,18 @@ camera)
     IFS=$'\t' read -r cguid cacct conline <<<"$crow"
     log "camera $cam (guid $cguid, account $cacct, client account $pacct)"
     if [ "$cacct" != "$pacct" ]; then
+        if [ "$conline" = 1 ] && [ "$inst_wait" != 0 ]; then
+            # A roster bot logged out before it has entered the raid's instance loses its seat: wait for the
+            # server's entered-map line or the character row's instance id, then let the entry settle.
+            info "camera step 0: wait up to ${inst_wait}s for $cam to be in the raid instance (--instance-wait 0 skips)"
+            slog="$ROOT/stacks/active/$cons/logs/worldserver/Server.log"
+            in_instance() {
+                { [ -f "$slog" ] && grep -qE "Player $cam entered map [0-9]+ instance [0-9]+" "$slog"; } ||
+                    [ "$(dbq "$pdb" -N -B characters -e "SELECT instance_id FROM characters WHERE guid=$cguid AND online=1" 2>/dev/null | tr -dc 0-9)" -gt 0 ] 2>/dev/null
+            }
+            wait_until "$inst_wait" in_instance || die "$cam is not in an instance map after ${inst_wait}s (no 'Player $cam entered map' line in $slog, no instance id on its character row) - a bot logged out before it enters the raid loses its seat; wait for it to enter, or pass --instance-wait 0 to log it out anyway"
+            sleep "${CAMERA_INSTANCE_SETTLE:-10}"
+        fi
         info "camera step 1: .bots logout $cam"
         if [ "$conline" = 1 ]; then
             "$ROOT/tools/observe/observe" "$cons" console ".bots logout $cam" >/dev/null || die "console: .bots logout $cam failed"
@@ -1467,14 +1482,18 @@ camera)
             wait_until 30 char_offline || die "$cam is still online 30 s after .bots logout"
         fi
         info "camera step 2: move $cam from account $cacct to account $pacct"
-        dbq "$pdb" characters -e "UPDATE characters SET account=$pacct WHERE guid=$cguid AND online=0" || die "the account move failed"
+        pname="$(dbq "$pdb" -N -B auth -e "SELECT username FROM auth.account WHERE id = $pacct" 2>/dev/null | head -1 | tr -d '\r')"
+        [ -n "$pname" ] || die "no game account $pacct in $pdb"
+        "$ROOT/tools/observe/observe" "$cons" console ".character changeaccount $cam $pname" >/dev/null || die "console: .character changeaccount $cam $pname failed"
+        now_acct="$(dbq "$pdb" -N -B characters -e "SELECT account FROM characters WHERE guid=$cguid" 2>/dev/null | tr -dc 0-9)"
+        [ "$now_acct" = "$pacct" ] || die "the account move failed: $cam is on account '${now_acct:-?}', not $pacct, after .character changeaccount $cam $pname"
         ATT_DRY=0
         for a in "$cacct" "$pacct"; do attach_numchars "$pdb" "$a" || true; done
     else
         info "camera step 1-2: $cam is already on the client's account $pacct - no logout, no move"
     fi
     info "camera step 3: ui-seed $cam under account $pacct"
-    "$CLIENT_SELF" "$slice" ui-seed "$cam"
+    "$CLIENT_SELF" "$slice" ui-seed ${cam_pitch[@]+"${cam_pitch[@]}"} "$cam"
     info "camera step 4: launch (a running client is replaced)"
     "$CLIENT_SELF" "$slice" launch --no-harness
     info "camera step 5: pick $cam in the character list"

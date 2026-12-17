@@ -11,7 +11,11 @@
 #   1. ui-seed before the move writes the client files and the account data rows under the client's
 #      account, and records "<character> <account>";
 #   2. after the move the seed is in effect (same account, no mismatch);
-#   3. camera runs its steps in order: logout, move, seed, launch, pick, enter-world, self on;
+#   3. camera runs its steps in order: logout, move (the GM command .character changeaccount), seed,
+#      launch, pick, enter-world, self on;
+#   3b. camera waits until the character is in the raid instance before .bots logout, and stops with a clear
+#      message at the timeout; --pitch reaches the seeded CVars and the default pitch is unchanged;
+#   3c. the seed also writes the client-wide splashScreenNormal that closes the What's New panel;
 #   4. a seed recorded for another account is refused by `record start` (--force records anyway) and
 #      warned about by `enter-world`.
 # Offline: no real docker, no client, no stack.
@@ -69,7 +73,9 @@ case "${1:-}" in
             *"SELECT username FROM auth.account WHERE id = "*) id="${sql##*= }"; printf '%s#1\n' "$id" ;;
             *"SELECT guid, account, online FROM characters"*) printf '5\t%s\t%s\n' "$acct" "$online" ;;
             *"SELECT online FROM characters WHERE guid"*) printf '%s\n' "$online" ;;
-            *"UPDATE characters SET account="*) n="${sql#*account=}"; printf '%s\n' "${n%% *}" > "$DBDIR/acct"; printf 'DB %s\n' "$sql" >> "$LOG" ;;
+            *"SELECT account FROM characters WHERE guid"*) printf '%s\n' "$acct" ;;
+            *"SELECT instance_id FROM characters"*) [ -f "$DBDIR/inst" ] && cat "$DBDIR/inst" || printf '0\n' ;;
+            *"UPDATE characters SET account="*) printf 'DB %s\n' "$sql" >> "$LOG" ;;
             *"GROUP_CONCAT"*) [ "$acct" = 1 ] && [ -f "$DBDIR/ingame" ] && printf 'Gortrude\n' ;;
             *"COUNT(*)"*) [ "$acct" = 1 ] && [ -f "$DBDIR/ingame" ] && printf '1\n' || printf '0\n' ;;
             *) printf 'DB %s\n' "$sql" >> "$LOG" ;;
@@ -84,7 +90,10 @@ chmod +x "$BIN/docker"
 cat > "$ROOT/tools/observe/observe" <<'STUB'
 #!/usr/bin/env bash
 printf 'CONSOLE %s\n' "$*" >> "$LOG"
-case "$3" in .bots\ logout*) printf '0\n' > "$DBDIR/online" ;; esac
+case "$3" in
+    .bots\ logout*) printf '0\n' > "$DBDIR/online" ;;
+    .character\ changeaccount*) [ -f "$DBDIR/nomove" ] || printf '1\n' > "$DBDIR/acct" ;;
+esac
 exit 0
 STUB
 chmod +x "$ROOT/tools/observe/observe"
@@ -128,15 +137,40 @@ rm -f "$DBDIR/ingame"
 
 echo "--- 3. camera runs its steps in order ---"
 setdb acct 47; setdb online 1; : > "$LOG"; rm -rf "$RET/WTF/Account"; : > "$SDIR/ui-seed"
-run_client fakecam camera Gortrude --wait 1
+run_client fakecam camera Gortrude --wait 1 --instance-wait 0
 [ "$RC" = 0 ] && ok "camera exits 0" || { bad "camera exit ($RC)"; printf '%s\n' "$OUT"; }
-order="$(grep -oE 'CONSOLE [^ ]+ console \.bots logout|DB UPDATE characters SET account=1|SQL REPLACE INTO characters.account_data|CLIENT fakecam (launch|screen|enter-world)|CONSOLE [^ ]+ console \.bots self on' "$LOG" | sed -E 's/CONSOLE [^ ]+ console //; s/ fakecam//' | tr '\n' '|')"
-want='.bots logout|DB UPDATE characters SET account=1|SQL REPLACE INTO characters.account_data|CLIENT launch|CLIENT screen|CLIENT enter-world|.bots self on|'
+order="$(grep -oE 'CONSOLE [^ ]+ console \.bots logout|CONSOLE [^ ]+ console \.character changeaccount Gortrude 1#1|SQL REPLACE INTO characters.account_data|CLIENT fakecam (launch|screen|enter-world)|CONSOLE [^ ]+ console \.bots self on' "$LOG" | sed -E 's/CONSOLE [^ ]+ console //; s/ fakecam//' | tr '\n' '|')"
+want='.bots logout|.character changeaccount Gortrude 1#1|SQL REPLACE INTO characters.account_data|CLIENT launch|CLIENT screen|CLIENT enter-world|.bots self on|'
 [ "$order" = "$want" ] && ok "logout, move, seed, launch, list, enter-world, self on" || { bad "order was: $order"; }
 grep -q 'cameraSavedDistance' "$CHAR/config-cache.wtf" && ok "the seed landed under the client's account" || bad "no seed under Account/1#1"
 
-echo "--- 4. camera skips the move for a character already on the client's account ---"
+echo "--- 3b. camera waits for the raid instance, takes --pitch, and checks the move ---"
+setdb acct 47; setdb online 1; : > "$LOG"; rm -f "$DBDIR/inst"
+run_client fakecam camera Gortrude --wait 1 --instance-wait 2
+[ "$RC" != 0 ] && ok "camera stops when the character never enters an instance" || bad "camera went on without an instance"
+contains "is not in an instance map after 2s" "$OUT" "with a clear message"
+absent "bots logout" "$(cat "$LOG")" "and no logout was sent"
+printf '1234\n' > "$DBDIR/inst"; : > "$LOG"; rm -rf "$RET/WTF/Account"
+CAMERA_INSTANCE_SETTLE=0 run_client fakecam camera Gortrude --wait 1 --instance-wait 5 --pitch 55
+[ "$RC" = 0 ] && ok "camera goes on once the character row has an instance id" || { bad "camera exit ($RC)"; printf '%s\n' "$OUT"; }
+grep -q 'CLIENT fakecam ui-seed --pitch 55 Gortrude' "$LOG" && ok "camera passes --pitch to ui-seed" || bad "no --pitch in the ui-seed call"
+grep -q 'cameraSavedPitch "55"' "$CHAR/config-cache.wtf" && ok "the client file holds pitch 55" || bad "pitch 55 not in the client file"
+grep -q 'cameraSavedPitch \\\\*"*55' "$LOG" || grep -q "SET cameraSavedPitch 55\|cameraSavedPitch \"55\"" "$LOG" && ok "and the account data row" || bad "pitch 55 not in the account data row"
+rm -f "$DBDIR/inst"
+setdb acct 47; setdb online 1; : > "$LOG"; : > "$DBDIR/nomove"
+run_client fakecam camera Gortrude --wait 1 --instance-wait 0
+[ "$RC" != 0 ] && contains "the account move failed" "$OUT" "a move that did not take stops camera" || bad "camera ignored a failed move"
+rm -f "$DBDIR/nomove"
 : > "$LOG"
+OUT="$("$ROOT/tools/client-ui/seed" "$RET/WTF" --files-only 1#1 Realm Gortrude 2>&1)" || true
+grep -q 'cameraSavedPitch "23.000000"' "$CHAR/config-cache.wtf" && ok "the default seed keeps pitch 23" || bad "default pitch changed"
+
+echo "--- 3c. the seed writes the client-wide splash CVar ---"
+grep -q 'SET splashScreenNormal "5"' "$RET/WTF/Config.wtf" && ok "Config.wtf holds splashScreenNormal" || bad "no splashScreenNormal in Config.wtf"
+grep -q 'SET portal' "$RET/WTF/Config.wtf" && ok "and keeps its other lines" || bad "Config.wtf lost its portal line"
+
+echo "--- 4. camera skips the move for a character already on the client's account ---"
+setdb acct 1; setdb online 0; : > "$LOG"
 run_client fakecam camera Gortrude --wait 1
 absent "bots logout" "$(cat "$LOG")" "no logout"
 absent "UPDATE characters SET account" "$(cat "$LOG")" "no move"
