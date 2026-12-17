@@ -3,7 +3,8 @@
 Reference for judging the bot Mistweaver's heal amounts and rotation. Sources:
 - the client DB2 (`dev-tools/wowdb2/bin/wowdb2 spell <id>`);
 - Blizzard's hotfix posts on the US forums;
-- Icy Veins' Mistweaver guides (overview, rotation, talents, easy mode), saved from a normal browser;
+- Icy Veins' Mistweaver guides (overview, rotation, talents, easy mode), saved from a normal browser:
+  https://www.icy-veins.com/wow/mistweaver-monk-pve-healing-guide (the overview; the other pages are linked from it);
 - a `tools/research` run.
 
 ## Spell data (DB2)

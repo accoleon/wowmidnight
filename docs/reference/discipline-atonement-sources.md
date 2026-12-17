@@ -65,6 +65,8 @@ the Shadow, Collapsing Void). Voidweaver is the stronger hero tree for raids; Or
 
 ## Icy Veins (patch 12.1.7 guides, pages saved by the user from a normal browser)
 
+Source: https://www.icy-veins.com/wow/discipline-priest-pve-healing-guide (the overview; the rotation, talents and easy-mode pages are linked from it).
+
 - **Atonement transfer:** the passive Atonement (81749) effect 0 is 46% in the client DB2, matching the hotfix Icy
   Veins relays ("Atonement now transfers 46% of damage into healing (was 32%)", with Discipline damage reduced).
   Effect 1 (5) is the count past which more Atonements are worth less: "Atonement scaling has been adjusted to fall
