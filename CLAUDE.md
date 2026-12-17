@@ -50,8 +50,9 @@ Concise writing never limits how much code a review or a fix reads.
 
 - **Every `wow_*` Agent call names its item**: exactly one `item N`/`#N` in the description.
 - **The weekly pace caps the live `wow_slice` runs per billing** (`tools/usage/usage pace`): a plan session's runs
-  count against the plan's cap, a `claude-api` session's against the API credit's cap; the PreToolUse hook asks
-  before a run past the session's cap and names its room; wait for a running slice before starting another. A goal
+  count against the plan's cap, a `claude-api` session's against the API credit's cap; the PreToolUse hook refuses
+  a run past the session's cap with a `pace-wait` reason and names its room under the cap; the loop keeps working
+  and makes the call again when a slice reports or room opens. A goal
   session runs on the plan; the hook sends a run to the API credit when `billing_choice` picks it
   (`tools/dispatch/dispatch`).
 - **The Agent prompt is the run's task**: the cause or code path, the observable, a `## Staging` block, the
