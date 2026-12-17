@@ -5,7 +5,7 @@ lieu of sniffs): when each voiced line, scenario stage, gossip window and zone c
 `hotfixes.broadcast_text` / `ScenarioStep` rows they are.
 
 ```bash
-V=/home/accoleon/wowmidnight-runtime/reference-media/void-elf-unlock-lDTOdlIA0bQ.mp4
+V=$RUNTIME_ROOT/reference/media/void-elf-unlock-lDTOdlIA0bQ.mp4
 tools/video-recon/video-recon run $V --start 453 --scenario-id 1410 --seed-ids 143630-143700 \
     --player-name Stivenlol --broadcast-dump /path/broadcast_text.tsv \
     --prompt "Alleria Windrunner, Magister Umbric, Nether-Prince Durzaan, Nhr'ghesh, Telogrus"
@@ -20,7 +20,7 @@ Outputs go to `--out` (default `build/video-recon/`, git-ignored): `audio.wav`, 
 | `ocr VIDEO --start S --end E --fps 1 [--layout NAME] [--regions FILE] [--keep-frames]` | one ffmpeg pass cuts 5 regions, tesseract per sample (identical frames reuse their text) | ~100 s |
 | `merge` | derive changes from the OCR, match to the game rows, write the timeline; re-run it freely (no video, no GPU) | ~10-20 s with a TDB dump |
 | `run [--layout NAME] [--regions FILE] [--item N]` | all three; `--item` is recorded in `run.json` for `spec` | |
-| `fetch URL --name N [--start --end] [--cookies-from-browser BROWSER[:PROFILE] \| --no-cookies]` | yt-dlp 1080p mp4 -> `/home/accoleon/wowmidnight-runtime/reference-media/N-<id>.mp4`; prints a Media manifest row for `docs/reference/N.md`; skipped when the file and its `.sha256` sidecar match; yt-dlp reads browser cookies (default `firefox`, env `VIDEO_RECON_COOKIES_FROM_BROWSER`, `--no-cookies` to drop) | network |
+| `fetch URL --name N [--start --end] [--cookies-from-browser BROWSER[:PROFILE] \| --no-cookies]` | yt-dlp 1080p mp4 -> `$RUNTIME_ROOT/reference/media/N-<id>.mp4`; prints a Media manifest row for `docs/reference/N.md`; skipped when the file and its `.sha256` sidecar match; yt-dlp reads browser cookies (default `firefox`, env `VIDEO_RECON_COOKIES_FROM_BROWSER`, `--no-cookies` to drop) | network |
 | `spec --out DIR [--item N]` | `timeline.json` -> `spec.json`: events with chain/ConversationLine ids, delays, trigger guesses (+evidence, alternatives), `confirmed: null`; re-running keeps reviewer edits | ~3 s |
 | `drafts --out DIR [--item N]` | reviewed `spec.json` -> `DIR/drafts/{conversation,creature_text,skipped}.sql` (placeholders, triggers as comments) | instant |
 | `look VIDEO\|URL --question Q (--start S --end E [--fps 1] \| --at T,T,...) [--crop x,y,w,h] [--model HF_ID]` | ask a local vision model the question about each sampled frame -> `look.json`, `look.md` (see below) | uv + model load ~5 s (cached weights), then ~2 s per full 1080p frame (7B), ~0.2 s per small crop |
@@ -40,7 +40,7 @@ tools/video-recon/video-recon look https://youtu.be/Yge9HQFnKEQ --start 620 --en
 
 - Frames come from ffmpeg (`--fps` over `--start..--end` in one pass, or one seek per `--at` second), cropped
   with `--crop x,y,w,h` (video pixels), into `OUT/frames/`. A URL is fetched like `fetch` (only the sampled
-  section, `--name` prefix, browser cookies) into `--media-dir` (default the reference-media dir); times stay video seconds.
+  section, `--name` prefix, browser cookies) into `--media-dir` (default the reference/media dir); times stay video seconds.
 - The model runs in llama.cpp's `llama-server`, started by the command on a free `127.0.0.1` port and stopped at
   the end of the run, so the GPU is free again afterwards (no standing server). Each frame is one
   `/v1/chat/completions` request (temperature 0, `--max-tokens` 64) with the frame as a base64 `image_url`.

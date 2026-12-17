@@ -97,4 +97,4 @@ filled urn.
 
 | url | file | sha256 | duration (s) | section |
 |---|---|---|---|---|
-| https://youtu.be/nVNY_9VSfgo | /home/accoleon/wowmidnight-runtime/reference-media/den-of-nalorakk-hoardmonger-nVNY_9VSfgo.mp4 | 69ad7141fea880229b46e165677ed80ddc4cc98e22d7ad197164a1661ba485f2 | 1860.2 | 455-490 s |
+| https://youtu.be/nVNY_9VSfgo | $RUNTIME_ROOT/reference/media/den-of-nalorakk-hoardmonger-nVNY_9VSfgo.mp4 | 69ad7141fea880229b46e165677ed80ddc4cc98e22d7ad197164a1661ba485f2 | 1860.2 | 455-490 s |

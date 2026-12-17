@@ -37,7 +37,7 @@ function hasExplicitPathArg(cmd: string): boolean {
       continue;
     }
     // Absolute tokens stay refused on purpose (reconsidered 2026-10-03): counting them let
-    // `grep -rn pat /home/accoleon` pass, a walk of the repo's *parent* that includes the 126 GB
+    // `grep -rn pat /home/<user>` pass, a walk of the repo's *parent* that includes the 126 GB
     // runtime trees. The recorded `cd "$HOME"` false block is fixed by the `$HOME`/`~` expansion in
     // `scopedDirs`, whose following path tokens are relative to the expanded directory.
     if (!token.includes("/") || token.startsWith("/") || token.startsWith("-")) continue;

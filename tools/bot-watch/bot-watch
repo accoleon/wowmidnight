@@ -36,7 +36,15 @@ from plumbum import local
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import claude_billing  # noqa: E402
-RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or "/home/accoleon/wowmidnight-runtime")
+def _runtime_root_default(root):
+    """`wowmidnight-runtime` beside the main checkout (a linked worktree resolves through git)."""
+    out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    main = Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else Path(root)
+    return main.parent / "wowmidnight-runtime"
+
+
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or _runtime_root_default(ROOT))
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 ROADMAP = ROOT / "tools" / "roadmap" / "roadmap"
 EVENTS_DB = ROOT / "logs" / "worldserver" / "bots-events.sqlite"
@@ -628,7 +636,7 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
    {slice_model} It must NOT run in the background: headless `-p` ends when the main turn ends, so wait for the
    agent.
 4. Review the diff as critical reviewer: `git -C <tree> diff bots...HEAD`, where the tree is
-   /home/accoleon/wowmidnight-runtime/stacks/active/<slice>/tree; a clean `git status --short`; check the
+   $RUNTIME_ROOT/stacks/active/<slice>/tree; a clean `git status --short`; check the
    slice report's claims against the slice's raw logs.
 5. `git rebase bots` in the tree. Run `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If a
    migration id is not newer than live's newest applied

@@ -3923,7 +3923,7 @@ def backup_install():
     os.makedirs(_unit_dir(), exist_ok=True)
     for u in BACKUP_UNITS:
         with open(os.path.join(src_dir, u), encoding="utf-8") as fh:
-            text = fh.read().replace("/home/accoleon/wowmidnight", main)
+            text = fh.read().replace("%h/wowmidnight", main)
         dst = os.path.join(_unit_dir(), u)
         if os.path.islink(dst):
             os.remove(dst)

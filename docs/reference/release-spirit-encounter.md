@@ -46,8 +46,8 @@ The client's strings are in `GlobalStrings.db2` (`DEATH_RELEASE` "Release Spirit
 
 | url | file | sha256 | duration (s) | section |
 |---|---|---|---|---|
-| https://youtu.be/4pKc26UTiGQ | /home/accoleon/wowmidnight-runtime/reference-media/release-spirit-encounter-4pKc26UTiGQ.mp4 | f0d26b8c61a6182e81994febf72d0c733ad73ad178670a7ba787e33c4d6ff9ed | 323.1 | whole |
+| https://youtu.be/4pKc26UTiGQ | $RUNTIME_ROOT/reference/media/release-spirit-encounter-4pKc26UTiGQ.mp4 | f0d26b8c61a6182e81994febf72d0c733ad73ad178670a7ba787e33c4d6ff9ed | 323.1 | whole |
 
-Frame sheets: `/home/accoleon/wowmidnight-runtime/evidence/i1643/release-spirit-video/` (`pop_1-3.png` 1 fps
+Frame sheets: `$RUNTIME_ROOT/evidence/i1643/release-spirit-video/` (`pop_1-3.png` 1 fps
 popup crops 85-323 s; `start_fine.png` and `end_fine.png` at 6 fps; full frames at 318 s, 321.5 s and the
 last frame).

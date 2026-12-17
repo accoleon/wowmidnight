@@ -23,8 +23,8 @@ checkout name is an **absolute symlink** into it, so a copy of the checkout carr
 the trees:
 
 ```
-/home/accoleon/wowmidnight-runtime/{client,data,mysql,tdb,logs,stacks/...}  # the real trees
-/home/accoleon/wowmidnight/{client,data,mysql,tdb,logs,stacks/active,...}  # absolute symlinks
+$RUNTIME_ROOT/{client,data,mysql,tdb,logs,stacks/...}  # the real trees
+<checkout>/{client,data,mysql,tdb,logs,stacks/active,...}  # absolute symlinks
 ```
 
 `stacks/*.yml`, `stacks/README.md` and `initdb/` stay in the checkout; everything generated, large or third-party lives under `$RUNTIME_ROOT`.

@@ -7,7 +7,7 @@ The on-demand home for detail the compact contract ([`AGENTS.md`](../AGENTS.md))
 ## Build / run / verify
 
 ```bash
-cd /home/accoleon/wowmidnight
+cd "$(git rev-parse --show-toplevel)"
 
 # --- status / drift -------------------------------------------------------
 tools/status/status  # the whole status set in one call (compose ps, work.sh status/check, the
@@ -150,7 +150,7 @@ against `refs/heads/bots` (slice: the tree's HEAD). It is the same code as the p
 ## Ports and accounts (static)
 
 Ports (chosen to coexist with the AzerothCore stack at
-`/home/accoleon/WoWWrath/azerothcore-wotlk`): **1119** bnetserver auth, **8181** LoginREST, **8185**
+`<checkout of the AzerothCore stack>`): **1119** bnetserver auth, **8181** LoginREST, **8185**
 worldserver, **8086** worldserver aux/metric, **3307** MySQL (3306 inside the compose network).
 AzerothCore keeps 3724/8085/3306/7878/8081/8082. Test account `test@test` / `test`, game acct `1#1`,
 GM level 3. Live config: `configs/bots.d/bots.conf` (the framework's `Bot.*` keys;

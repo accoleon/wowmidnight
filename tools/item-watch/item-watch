@@ -27,7 +27,15 @@ import psutil
 from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or "/home/accoleon/wowmidnight-runtime")
+def _runtime_root_default(root):
+    """`wowmidnight-runtime` beside the main checkout (a linked worktree resolves through git)."""
+    out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    main = Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else Path(root)
+    return main.parent / "wowmidnight-runtime"
+
+
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or _runtime_root_default(ROOT))
 STATE_ROOT = RUNTIME_ROOT / "item-watch"
 STACKS_ACTIVE = RUNTIME_ROOT / "stacks" / "active"
 ROADMAP = ROOT / "tools" / "roadmap" / "roadmap"

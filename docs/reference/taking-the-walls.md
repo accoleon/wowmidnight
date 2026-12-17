@@ -38,4 +38,4 @@ do not show whether one stands at (2260.87, 2354.88), 31 yd from the point.
 
 | url | file | sha256 | duration (s) | section |
 |---|---|---|---|---|
-| https://www.youtube.com/watch?v=Lnu_PkAD4FM | /home/accoleon/wowmidnight-runtime/reference-media/taking-the-walls-Lnu_PkAD4FM.mp4 | 94aaffc47fa22ffe2770136abfa234dcf51846de3eb036f326965662c7f418a0 | 303.1 | whole |
+| https://www.youtube.com/watch?v=Lnu_PkAD4FM | $RUNTIME_ROOT/reference/media/taking-the-walls-Lnu_PkAD4FM.mp4 | 94aaffc47fa22ffe2770136abfa234dcf51846de3eb036f326965662c7f418a0 | 303.1 | whole |

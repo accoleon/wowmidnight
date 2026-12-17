@@ -4,12 +4,24 @@ broadcast-id disambiguation, spec.json build/merge, SQL drafts. The CLI lives in
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from collections import defaultdict
 from pathlib import Path
 
-MEDIA_DIR = Path("/home/accoleon/wowmidnight-runtime/reference-media")
+def _runtime_root():
+    """$RUNTIME_ROOT, else `wowmidnight-runtime` beside the main checkout (a linked worktree resolves through git)."""
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    here = Path(__file__).resolve().parent
+    out = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    main = Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else here.parents[1]
+    return main.parent / "wowmidnight-runtime"
+
+
+MEDIA_DIR = _runtime_root() / "reference" / "media"
 
 
 # ----------------------------------------------------------------------------- fetch

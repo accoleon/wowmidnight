@@ -235,6 +235,6 @@ ConversationLine row is creature_text material. "Ours" = a row in our world DB (
 
 ## Media manifest (untracked)
 
-| file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
+| file (in `$RUNTIME_ROOT/reference/media/`) | source | sha256 | notes |
 |---|---|---|---|
 | `venomous-abyss-lfr-wing1-fHeIvIFODbA.mp4` | https://www.youtube.com/watch?v=fHeIvIFODbA (yt-dlp) | `95fccb61a9d0c5bee4491a657949db814d4815be7de6c05ee129f1230abb67be` | 1920x1080, 13:52; raid finder The Soulcoilers, hunter's view, joined in progress |

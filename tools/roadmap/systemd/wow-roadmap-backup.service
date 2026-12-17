@@ -3,5 +3,5 @@ Description=Online backup of the roadmap master (48 hourly + 14 daily kept; item
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/accoleon/wowmidnight
-ExecStart=/home/accoleon/wowmidnight/tools/roadmap/roadmap backup
+WorkingDirectory=%h/wowmidnight
+ExecStart=%h/wowmidnight/tools/roadmap/roadmap backup

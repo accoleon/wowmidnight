@@ -126,9 +126,9 @@ retail shapes are not known, so the outlines above are the closest source.
 
 | file | url | sha256 |
 |---|---|---|
-| reference-media/den-winds-a-Yge9HQFnKEQ.mp4 | https://www.youtube.com/watch?v=Yge9HQFnKEQ | d07a601d5fa559135b2f8e7ca41e534e75e5355bb7108bd68e01f07758f8504c |
-| reference-media/den-winds-b-zjeg6sqM_eo.mp4 | https://www.youtube.com/watch?v=zjeg6sqM_eo | e829a9a88aee62e94f8b6b6bbd6227121ce11d658a58276bc82e0be5f33beaa9 |
-| reference-media/den-winds-c-b4pW6VCz4Zs.mp4 | https://www.youtube.com/watch?v=b4pW6VCz4Zs | 9b238657936a36c27ca22faaafe089e5cf2a62cf7860e00d5c118181fcb89fcd |
+| reference/media/den-winds-a-Yge9HQFnKEQ.mp4 | https://www.youtube.com/watch?v=Yge9HQFnKEQ | d07a601d5fa559135b2f8e7ca41e534e75e5355bb7108bd68e01f07758f8504c |
+| reference/media/den-winds-b-zjeg6sqM_eo.mp4 | https://www.youtube.com/watch?v=zjeg6sqM_eo | e829a9a88aee62e94f8b6b6bbd6227121ce11d658a58276bc82e0be5f33beaa9 |
+| reference/media/den-winds-c-b4pW6VCz4Zs.mp4 | https://www.youtube.com/watch?v=b4pW6VCz4Zs | 9b238657936a36c27ca22faaafe089e5cf2a62cf7860e00d5c118181fcb89fcd |
 
 ## Mythic+ videos D-G (second recon)
 
@@ -299,7 +299,7 @@ is marked **observed** (video + time `m:ss`) or **inferred**.
 
 | file | url | sha256 |
 |---|---|---|
-| reference-media/den-winds-d-4AJLs8k_3Dg.mp4 | https://www.youtube.com/watch?v=4AJLs8k_3Dg | 9c02482ed1ec53b752e641b823a3a0f0822734d41a23684fc2be7f55a2cac768 |
-| reference-media/den-winds-e--MuXQmuXYA0.mp4 | https://www.youtube.com/watch?v=-MuXQmuXYA0 | 911372bbf08e19bcb6da68cbf55dbde092f16f696593447edc340a6b4fef2c5f |
-| reference-media/den-winds-f-UFyzkhkLk8Y.mp4 | https://www.youtube.com/watch?v=UFyzkhkLk8Y | 02a76fc067bd87c3299109ea8fb48be982edc047b990ee4e2d87910033071f68 |
-| reference-media/den-winds-g-lVyntSZCU-A.mp4 | https://www.youtube.com/watch?v=lVyntSZCU-A | 9321d7685d96ba915bc573b563ea9967bfbd62d7de2add5f27014b7776ee0094 |
+| reference/media/den-winds-d-4AJLs8k_3Dg.mp4 | https://www.youtube.com/watch?v=4AJLs8k_3Dg | 9c02482ed1ec53b752e641b823a3a0f0822734d41a23684fc2be7f55a2cac768 |
+| reference/media/den-winds-e--MuXQmuXYA0.mp4 | https://www.youtube.com/watch?v=-MuXQmuXYA0 | 911372bbf08e19bcb6da68cbf55dbde092f16f696593447edc340a6b4fef2c5f |
+| reference/media/den-winds-f-UFyzkhkLk8Y.mp4 | https://www.youtube.com/watch?v=UFyzkhkLk8Y | 02a76fc067bd87c3299109ea8fb48be982edc047b990ee4e2d87910033071f68 |
+| reference/media/den-winds-g-lVyntSZCU-A.mp4 | https://www.youtube.com/watch?v=lVyntSZCU-A | 9321d7685d96ba915bc573b563ea9967bfbd62d7de2add5f27014b7776ee0094 |

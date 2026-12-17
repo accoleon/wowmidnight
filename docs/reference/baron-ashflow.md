@@ -28,4 +28,4 @@ south-east of Wingrest Embassy, map coordinates 73, 33).
 
 | url | file | sha256 | duration (s) | section |
 |---|---|---|---|---|
-| https://www.youtube.com/watch?v=T5LKIYI9Sa0 | /home/accoleon/wowmidnight-runtime/reference-media/baron-ashflow-T5LKIYI9Sa0.mp4 | bd8d56c8871ca59dca949cc88409d9836203d12caef36e3888814c00ac6acb15 | 163.9 | whole |
+| https://www.youtube.com/watch?v=T5LKIYI9Sa0 | $RUNTIME_ROOT/reference/media/baron-ashflow-T5LKIYI9Sa0.mp4 | bd8d56c8871ca59dca949cc88409d9836203d12caef36e3888814c00ac6acb15 | 163.9 | whole |

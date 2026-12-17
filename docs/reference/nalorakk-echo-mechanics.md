@@ -46,7 +46,7 @@ and whether an Echo vanishes at its second hit or at the end of the channel.
 
 ## Media manifest (untracked)
 
-Files are in `/home/accoleon/wowmidnight-runtime/reference-media/`.
+Files are in `$RUNTIME_ROOT/reference/media/`.
 
 | file | url | sha256 |
 |---|---|---|
