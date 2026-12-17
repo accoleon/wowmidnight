@@ -190,9 +190,57 @@ wtf_set() { # wtf_set <Config.wtf> <KEY> <VALUE>
 compose_files() { # compose_files <name>
     local mode
     printf '%s\n' -f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml" -f "$STACKS/compose.client-sway.yml"
+    # A stack with a STACK_SUBNET in its .env pins its project network to that /24 (stacks/compose.slice-net.yml);
+    # one without keeps the daemon's pick, so a network that already exists is never reconfigured.
+    grep -q '^STACK_SUBNET=' "$(env_file "$1")" 2>/dev/null && printf '%s\n' -f "$STACKS/compose.slice-net.yml"
     mode="$(sed -n 's/^CLIENT_DISPLAY_MODE=//p' "$(env_file "$1")" 2>/dev/null | tail -1 || true)"
     [ "$mode" = wayland ] && printf '%s\n' -f "$STACKS/compose.client-wayland.yml"
     return 0
+}
+
+# slice_network <name> - the slice's compose project network (project wow-<name>, network key trinitycore).
+slice_network() { printf 'wow-%s_trinitycore\n' "$1"; }
+
+# STACK_SUBNET_POOL - the range the per-stack /24 networks are cut from (override in the environment).
+# Docker's own default pool hands every network a /16 from 172.17-31/16 and 192.168/16 (as /20), about 31
+# networks in all; a stack needs one address (the db container owns the namespace the rest join).
+STACK_SUBNET_POOL="${STACK_SUBNET_POOL:-10.200.0.0/14}"
+
+# alloc_stack_subnet - print the first /24 of STACK_SUBNET_POOL that overlaps no existing docker network (read-only
+# `docker network ls`/`inspect`) and no STACK_SUBNET already written to a stack's .env; rc 1 when the pool is full.
+alloc_stack_subnet() {
+    local used="" ids
+    ids="$(docker network ls -q 2>/dev/null || true)"
+    # shellcheck disable=SC2086
+    [ -z "$ids" ] || used="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' $ids 2>/dev/null || true)"
+    used="$used $(sed -n 's/^STACK_SUBNET=//p' "$ACTIVE"/*/.env 2>/dev/null | tr '\n' ' ')"
+    local -a used_a; read -r -d '' -a used_a <<< "$used" || true
+    python3 -I - "$STACK_SUBNET_POOL" "${used_a[@]}" <<'PY'
+import ipaddress, sys
+pool = ipaddress.ip_network(sys.argv[1])
+used = []
+for a in sys.argv[2:]:
+    try:
+        used.append(ipaddress.ip_network(a, strict=False))
+    except ValueError:
+        pass
+for net in pool.subnets(new_prefix=24):
+    if not any(net.version == u.version and net.overlaps(u) for u in used):
+        print(net)
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# ensure_stack_subnet <name> - give a stack that has no STACK_SUBNET one, but only while its project network does
+# not exist: an existing network keeps the daemon's pick (compose would otherwise see a changed network config).
+ensure_stack_subnet() {
+    local name="$1" f sub; f="$(env_file "$name")"
+    [ -f "$f" ] || return 0
+    grep -q '^STACK_SUBNET=' "$f" && return 0
+    docker network inspect "$(slice_network "$name")" >/dev/null 2>&1 && return 0
+    sub="$(alloc_stack_subnet)" || { printf 'warning: no free /24 in %s - stack %s uses the daemon default network\n' "$STACK_SUBNET_POOL" "$name" >&2; return 0; }
+    printf 'STACK_SUBNET=%s\n' "$sub" >> "$f"
 }
 
 # ensure_stage_dir <name> - the slice's stage directory (mounted at /stage) exists and its .env names

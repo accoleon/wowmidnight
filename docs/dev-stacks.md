@@ -124,7 +124,10 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
                                     # `./stack.sh new slice-foo --stage raid.stage` stages at first boot
 ./stack.sh hold slice-foo "item N: <one line>"   # hand back: mark 'awaiting review' (stops the
                                     # session sweeps reaping it; ./stack.sh release slice-foo drops it)
-./stack.sh down slice-foo           # stop the containers without destroying the stack
+./stack.sh down slice-foo           # remove the containers and the stack's network, keep the stack (datadir, configs, logs,
+                                    # deploy dir); `up` recreates them
+./stack.sh prune-networks           # list wow-* networks with no stack directory and no running container
+                                    # (--remove deletes them)
 ./stack.sh rm slice-foo             # tear down: containers, datadir, worktree; branch kept
                                     # unless it is already an ancestor of bots (or `--drop-branch`).
                                     # The orchestrator's reap; a slice runs it only on "reap when done"
@@ -636,3 +639,16 @@ through the roadmap's transit; `framework/work.sh integrate|promote` does not). 
 `framework/lib/guards.mjs`; `framework/work.sh` is the guard backend that runs it, and
 `tools/framework/framework` drives `work.sh`, so both refuse exactly the same things. `work.sh`'s own
 commands are in [`framework/README.md`](../framework/README.md).
+
+## Stack networks
+
+A stack's compose project network (`wow-<name>_trinitycore`) lives as long as the network exists, not as long as
+the stack runs. `down` runs `compose down`, which removes the containers and the network (it used to run
+`compose stop`, which keeps both, so every held stack kept an address pool slice), and `up` recreates them;
+`rm` also removes the network by name. A stack gets its own /24 from `STACK_SUBNET_POOL` (default
+`10.200.0.0/14`, 1024 stacks) instead of a /16 from the daemon's default pool, which holds about 31 networks:
+`new` records it as `STACK_SUBNET` in the stack's `.env` and `stacks/compose.slice-net.yml` applies it. A stack
+created before that has no `STACK_SUBNET`; `up` gives it one only while its network does not exist, so an
+existing network is never reconfigured. `prune-networks` lists the `wow-*` networks that no stack directory
+owns and no running container uses; `--remove` deletes them (a leftover of a reaped stack or of an old
+`new --help`).

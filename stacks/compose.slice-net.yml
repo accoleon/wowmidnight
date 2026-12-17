@@ -1,0 +1,8 @@
+# A slice stack's project network on its own /24 (STACK_SUBNET in the stack's .env, allocated by stack.sh from
+# STACK_SUBNET_POOL), instead of a /16 from the daemon's default address pool. Added to the compose files only for
+# a stack whose .env carries STACK_SUBNET (tools/stack/lib.sh compose_files).
+networks:
+  trinitycore:
+    ipam:
+      config:
+        - subnet: ${STACK_SUBNET}
