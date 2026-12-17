@@ -10,7 +10,7 @@ in src/server/game/Bots/*.h, a trailing comment on its declaration or a comment 
   // bot-state: teardown <Class>::<Function>     erased by that function (reached from BOT_TEARDOWN)
   // bot-state: lock <mutexMember|world-thread>  per-bot data owned by the member's own lock / the world thread
   // bot-state: kept <mutexMember|world-thread> <reason words>   survives a logout on purpose
-  // bot-state: owner <Type>                     a member of a nested type whose owner is torn down
+  // bot-state: owner <Type> [- <note>]          a member of a nested type whose owner is torn down
 
 Findings, printed `path:line member: reason` (exit 1 on any):
   1. a guid-keyed container without a tag, or with a malformed one (or a tag that sits on no declaration)
@@ -271,9 +271,9 @@ def parse_tag(body):
             return None, "kept has no reason words"
         return kind, rest[0], " ".join(rest[1:])
     if kind == "owner":
-        if len(rest) != 1 or not re.fullmatch(IDENT, rest[0]):
-            return None, "owner wants `<Type>`"
-        return kind, rest[0], ""
+        if not rest or not re.fullmatch(IDENT, rest[0]) or (len(rest) > 1 and (rest[1] != "-" or len(rest) < 3)):
+            return None, "owner wants `<Type>` or `<Type> - <note>`"
+        return kind, rest[0], " ".join(rest[2:])
     return None, f"unknown tag kind '{kind}'"
 
 
@@ -560,6 +560,9 @@ def fixtures():
         ("a kept without reason words fails", mutate(HP, "kept world-thread a hold released by the finder", "kept world-thread"),
          "_held: malformed tag: kept has no reason words"),
         ("an owner without its type fails", mutate(HP, "owner Walk", "owner Stroll"), "Seen: owner Stroll: no struct/class Stroll"),
+        ("an owner with a note passes", mutate(HP, "owner Walk", "owner Walk - boss -> last seen"), None),
+        ("an owner with words but no dash fails", mutate(HP, "owner Walk", "owner Walk boss"),
+         "Seen: malformed tag: owner wants"),
         ("a teardown member missing from CountBotState fails", mutate(CP, "_nextMs.count(guid) + ", ""),
          "_nextMs: not named in BotFooMgr::CountBotState"),
         ("a kept member missing from CountBotState fails", mutate(CP, "kept = _roster.count(guid) + _held.count(guid);", "kept = _held.count(guid);"),
