@@ -642,13 +642,10 @@ commands are in [`framework/README.md`](../framework/README.md).
 
 ## Stack networks
 
-A stack's compose project network (`wow-<name>_trinitycore`) lives as long as the network exists, not as long as
-the stack runs. `down` runs `compose down`, which removes the containers and the network (it used to run
-`compose stop`, which keeps both, so every held stack kept an address pool slice), and `up` recreates them;
-`rm` also removes the network by name. A stack gets its own /24 from `STACK_SUBNET_POOL` (default
-`10.200.0.0/14`, 1024 stacks) instead of a /16 from the daemon's default pool, which holds about 31 networks:
-`new` records it as `STACK_SUBNET` in the stack's `.env` and `stacks/compose.slice-net.yml` applies it. A stack
-created before that has no `STACK_SUBNET`; `up` gives it one only while its network does not exist, so an
-existing network is never reconfigured. `prune-networks` lists the `wow-*` networks that no stack directory
-owns and no running container uses; `--remove` deletes them (a leftover of a reaped stack or of an old
-`new --help`).
+A stack's compose project network (`wow-<name>_trinitycore`) exists while the stack is up. `down` runs `compose
+down`, which removes the containers and the network; `up` recreates them; `rm` also removes the network by name. A
+stack gets its own /24 from `STACK_SUBNET_POOL` (default `10.200.0.0/14`, 1024 stacks) instead of a /16 from the
+daemon's default pool, which holds about 31 networks: `new` records it as `STACK_SUBNET` in the stack's `.env` and
+`stacks/compose.slice-net.yml` applies it. A stack with no `STACK_SUBNET` gets one at its next `up` while its
+network does not exist; an existing network is never reconfigured. `prune-networks` lists the `wow-*` networks that
+no stack directory owns and no running container uses; `--remove` deletes them.
