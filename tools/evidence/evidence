@@ -198,6 +198,10 @@ def migrate(mode):
         raise click.UsageError("give --check or --apply")
     moves, notes, rmdirs = plan_migration()
     bad = [m for m in moves if m.src.lstat().st_dev != nearest_dev(m.dst.parent)]
+    dsts = [m.dst for m in moves]
+    clash = sorted({d for d in dsts if dsts.count(d) > 1 or os.path.lexists(d)})
+    for d in clash:
+        print(f"refused: target {d} exists or is planned twice (a rename would replace it)")
     total = 0
     for m in moves:
         size = tree_bytes(m.src) if mode == "check" else 0
@@ -214,7 +218,9 @@ def migrate(mode):
               f"{len(notes)} conflicts, {len(bad)} cross-device refusals")
         if not moves:
             print("nothing to migrate")
-        sys.exit(2 if bad else 0)
+        sys.exit(2 if bad or clash else 0)
+    if clash:
+        raise ToolError("refusing to move: a target exists or is planned twice")
     if bad:
         raise ToolError("refusing to move: some sources are on another filesystem than their target")
     for m in moves:
