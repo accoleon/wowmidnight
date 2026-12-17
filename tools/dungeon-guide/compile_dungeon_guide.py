@@ -88,7 +88,7 @@ TANK_ASSIGNS = ("each_boss",)
 HAZARD_KINDS = ("aura", "cast", "cast_spots", "cast_line")
 RAID_ONLY_WORDS = ("raid", "map", "encounter", "end", "wing")
 # The lines a raid file's `wing` block holds: a raid finder wing's own guide.
-WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill")
+WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill", "pull")
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +126,15 @@ class GateUse:
     menu: int | None
     option: int | None
     comment: str
+
+
+@dataclass
+class Pull:
+    """A `pull CHAIN spawn S[,S...] | label` line: the creature spawns one chained pull gathers."""
+    line: int
+    chain: int
+    spawns: list
+    label: str
 
 
 @dataclass
@@ -196,6 +205,8 @@ class Guide:
     uses: list = field(default_factory=list)
     gates: list = field(default_factory=list)
     kills: list = field(default_factory=list)
+    pulls: list = field(default_factory=list)
+    pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
     encounters: list = field(default_factory=list)
     wings: list = field(default_factory=list)       # a raid: its raid finder wing guides (Guide, kind wing)
 
@@ -498,8 +509,25 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                             _int(t[3], "UiMap id"), radius, label, list(pending)))
         pending.clear()
         return "kill"
+    if word == "pull":
+        head, label = _split_label(rest)
+        t = head.split(None, 2)
+        if len(t) != 3 or t[1] != "spawn":
+            raise _Bad("expected `pull CHAIN spawn SPAWN[,SPAWN...] | label`")
+        chain = _uint(t[0], "chain id")
+        spawns = [_uint(x, "spawn id", 0xFFFFFFFFFFFFFFFF) for x in t[2].replace(" ", "").split(",")]
+        if len(set(spawns)) != len(spawns):
+            raise _Bad("a spawn is listed twice in the pull")
+        for other in g.pulls:
+            if other.chain == chain:
+                raise _Bad(f"chain {chain} is already given on line {other.line}")
+            if set(other.spawns) & set(spawns):
+                raise _Bad(f"spawn {sorted(set(other.spawns) & set(spawns))[0]} already belongs to chain "
+                           f"{other.chain} (line {other.line})")
+        g.pulls.append(Pull(lineno, chain, spawns, label))
+        return prev
     raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, walk, kill, "
-               "wing, encounter)")
+               "pull, wing, encounter)")
 
 
 # ---------------------------------------------------------------------------
@@ -827,6 +855,14 @@ class World:
             out.setdefault(int(r[0]), []).append((float(r[1]), float(r[2]), float(r[3])))
         return out
 
+    def creature_spawn_entries(self, map_id, spawn_ids):
+        """spawn id (creature.guid) -> creature entry, of the spawns on the map."""
+        if not spawn_ids:
+            return {}
+        rows = self.q("SELECT guid, id FROM creature WHERE map = %d AND guid IN (%s)"
+                      % (map_id, ",".join(map(str, sorted(spawn_ids)))))
+        return {int(r[0]): int(r[1]) for r in rows}
+
     def gameobject_entries(self, entries):
         if not entries:
             return set()
@@ -866,6 +902,12 @@ def check_world(guide, world, uimap_index, problems):
             problems.add(path, k.line, f"kill entry {k.entry} is not in world.creature_template")
         elif k.entry not in spawns:
             problems.add(path, k.line, f"kill entry {k.entry} ({names[k.entry]}) has no spawn on map {guide.map_id}")
+    have = world.creature_spawn_entries(guide.map_id, {sp for p in guide.pulls for sp in p.spawns})
+    guide.pull_entries = have
+    for p in guide.pulls:
+        for sp in p.spawns:
+            if sp not in have:
+                problems.add(path, p.line, f"pull spawn {sp} is not a creature spawn on map {guide.map_id}")
     uses = _uses_of(guide)
     creature_ids = {e for _l, t, e, _m, _o in uses if t == "creature"}
     object_ids = {e for _l, t, e, _m, _o in uses if t == "gameobject"}
@@ -1018,6 +1060,19 @@ WING_COLUMN_SQL = (
     "PREPARE stmt FROM @s;\nEXECUTE stmt;\nDEALLOCATE PREPARE stmt;\n")
 
 
+# `bot_dungeon_pull_chain`: the spawns one chained pull gathers (BotDungeonMgr::ChainBegin).
+PULL_CHAIN_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_pull_chain` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `chain` INT UNSIGNED NOT NULL,\n"
+    "  `ordinal` INT UNSIGNED NOT NULL,\n"
+    "  `spawn_id` BIGINT UNSIGNED NOT NULL,\n"
+    "  `entry` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+    "  PRIMARY KEY (`map_id`, `chain`, `ordinal`),\n"
+    "  UNIQUE KEY `spawn` (`map_id`, `spawn_id`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the spawns one chained pull gathers (dungeon guide)';\n")
+
+
 def guide_sql(guide, names, spawns, entrance, offline):
     base = STEP_ID_BASE + guide.map_id * STEPS_PER_MAP
     m = guide.map_id
@@ -1076,6 +1131,13 @@ def guide_sql(guide, names, spawns, entrance, offline):
                            "gossip_option_id,ws_id,ws_value,comment) VALUES (%d,%d,%s,%d,%s,%s,%d,%d,%s);\n"
                            % (m, gate.boss, q(u.type), u.entry, q(u.menu), q(u.option), gate.ws_id, gate.ws_value,
                               q(u.comment[:255])))
+    if not offline:
+        rows = [f"({m}, {p.chain}, {n}, {sp}, {body.pull_entries[sp]})" for body in _bodies(guide) for p in body.pulls
+                for n, sp in enumerate(p.spawns)]
+        if any(b.pulls for b in _bodies(guide)):
+            out.append(f"DELETE FROM `bot_dungeon_pull_chain` WHERE `map_id` = {m};\n")
+            out.append("INSERT INTO `bot_dungeon_pull_chain` (`map_id`, `chain`, `ordinal`, `spawn_id`, `entry`) VALUES\n"
+                       + ",\n".join(rows) + ";\n")
     return "".join(out)
 
 
@@ -1084,6 +1146,8 @@ def render(compiled, offline):
             "edit.\n-- Idempotent: each guide's rows of its map are deleted and inserted again.\n")
     if any(g.wings for g, *_rest in compiled):
         head += WING_COLUMN_SQL
+    if not offline and any(b.pulls for g, *_rest in compiled for b in _bodies(g)):
+        head += PULL_CHAIN_SQL
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)
 
 

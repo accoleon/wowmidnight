@@ -215,6 +215,10 @@ if "FROM creature_template" in sql:
     for e in ids(sql):
         if str(e) in cfg["names"]:
             print(f"{e}\\t{cfg['names'][str(e)]}")
+elif "guid IN" in sql:
+    for g in ids(sql):
+        if str(g) in cfg.get("pulls", {}):
+            print(f"{g}\\t{cfg['pulls'][str(g)]}")
 elif "FROM creature WHERE" in sql:
     for e in ids(sql):
         for x, y, z in cfg["spawns"].get(str(e), []):
@@ -437,13 +441,13 @@ def test_va_wing_3316_guide_rows():
     guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
     assert not problems
     assert [(w.lfg_dungeon, w.name) for w in guide.wings] == [(3316, "The Venomous Abyss: The Soulcoilers")]
-    assert [k.entry for k in guide.wings[0].kills] == [259927, 257361]
+    assert [k.entry for k in guide.wings[0].kills] == [259927, 261492, 257361]
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
     assert "ADD COLUMN `lfg_dungeon_id`" in sql
     assert "DELETE FROM bot_guide_step WHERE instance_map = 3004 AND source <> 'native';" in sql
     assert ("INSERT INTO bot_dungeon_guide (instance_map,lfg_dungeon_id,source,guide,map_name,ui_maps,floors,faction,"
             "level_min,level_max,boss_count) VALUES (3004,3316,'native','The Venomous Abyss: The Soulcoilers',"
-            "'The Venomous Abyss','2606,2607',2,'Both',NULL,NULL,2);") in sql
+            "'The Venomous Abyss','2606,2607',2,'Both',NULL,NULL,3);") in sql
 
 
 WINGS = """\
@@ -680,3 +684,59 @@ def test_twins_refusals_name_their_line(edit, line, message):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+# -- the `pull` line ----------------------------------------------------------------------------------------
+
+
+PULLS = SMALL + "pull 11 spawn 5001,5002 | first pack\npull 12 spawn 5003 | second\n"
+
+
+def test_pull_line_parses_in_order():
+    guide, problems = parse(PULLS)
+    assert not problems
+    assert [(p.line, p.chain, p.spawns, p.label) for p in guide.pulls] == [
+        (15, 11, [5001, 5002], "first pack"), (16, 12, [5003], "second")]
+
+
+@pytest.mark.parametrize("line,fragment", [
+    ("pull 11 5001", "expected `pull CHAIN spawn"),
+    ("pull x spawn 5001", "chain id"),
+    ("pull 11 spawn 5001,5001", "listed twice"),
+    ("pull 11 spawn 5009", "chain 11 is already given on line 15"),
+    ("pull 13 spawn 5002", "spawn 5002 already belongs to chain 11"),
+])
+def test_pull_refusals_name_their_line(line, fragment):
+    problems = refusal(SMALL + "pull 11 spawn 5001,5002 | a\n" + line + "\n")
+    assert problems[0][1] == 16 and fragment in problems[0][2]
+
+
+def test_pull_rows_are_emitted_with_the_world_entries(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5002": 701, "5003": 702}
+    compiled, problems, _r = online(tmp_path, world=world, text=PULLS)
+    assert not problems.items, problems.items
+    sql = cdg.render(compiled, False)
+    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_pull_chain`" in sql
+    assert ("DELETE FROM `bot_dungeon_pull_chain` WHERE `map_id` = 900;\n"
+            "INSERT INTO `bot_dungeon_pull_chain` (`map_id`, `chain`, `ordinal`, `spawn_id`, `entry`) VALUES\n"
+            "(900, 11, 0, 5001, 700),\n(900, 11, 1, 5002, 701),\n(900, 12, 0, 5003, 702);\n") in sql
+    assert cdg.render(compiled, False) == sql
+
+
+def test_refuses_a_pull_spawn_missing_on_the_map(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5003": 702}
+    _c, problems, _r = online(tmp_path, world=world, text=PULLS)
+    assert [(p[1], p[2]) for p in problems.items] == [(15, "pull spawn 5002 is not a creature spawn on map 900")]
+
+
+def test_offline_emits_no_pull_rows(tmp_path):
+    (tmp_path / "t.guide").write_text(PULLS)
+    assert "bot_dungeon_pull_chain" not in offline_sql(tmp_path)
+
+
+def test_den_pull_lines():
+    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
+    assert not problems
+    assert len(guide.pulls) == 14 and sum(len(p.spawns) for p in guide.pulls) == 111

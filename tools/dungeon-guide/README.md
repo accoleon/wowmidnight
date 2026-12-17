@@ -36,6 +36,7 @@ gate 241812 28803 6                # boss entry, world state id, value (done whe
 with creature 244941 | comment     # an entry the party uses for the gate (gameobject|creature [gossip M O])
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
+pull CHAIN spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
 tip ROLE text                      # ROLE = EVERYONE | TANK | HEALER | DAMAGE, or `-` for none
 ```
 
@@ -49,6 +50,7 @@ For each file, the migration deletes the map's native rows and inserts them agai
 | source line | rows |
 |---|---|
 | `kill`, `tip` | `bot_guide_step`, `source = 'native'`, ids `1000000000 + map * 1000 + n`; a tip row carries its kill's order, floor and point (an intro tip has none) |
+| `pull` | `bot_dungeon_pull_chain` (`map_id`, `chain`, `ordinal` = position in the line, `spawn_id`, `entry` from `world.creature`); the map's rows are deleted and inserted again; the label is documentation only; not emitted by `--offline` |
 | `walk` | `bot_guide_step_path` rows of the next kill step, in order (`map_id`, `x`, `y`, `loc_uimap`) |
 | `use` | `bot_nav_link`, `kind = 'use'`, `verified = 1`, `created_by = 'native:<file name>'` |
 | `gate` + `with` | `bot_dungeon_gate` |
@@ -64,6 +66,7 @@ Each refuses the whole run (exit 1, nothing written) with `file:line: what`:
 - a leg is not FOLLOWABLE under `dev-tools/nav-links` (each consecutive walk pair, and the last walk to the kill
   point at its nearest spawn's z);
 - a kill entry missing from `world.creature_template` or without a spawn on the instance map;
+- a `pull` spawn that is not a `world.creature` spawn on the instance map;
 - a floor's UiMap that is not a UiMap of the instance map (client DB2 `UiMapAssignment`, through `dev-tools/wowdb2`);
 - a use or gate-use entry missing from `gameobject_template` / `creature_template`, or a gossip menu + option
   missing from `gossip_menu_option`;

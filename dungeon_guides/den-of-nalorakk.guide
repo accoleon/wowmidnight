@@ -31,6 +31,11 @@ with creature 245698 | Salmon Pool
 with creature 245716 | Barrel of Apples (4 spawns inside the Barrel of Apples gameobjects)
 with creature 245821 | Food Offering urns (6 spawns, spawned at Offerings Acquired 6/6)
 
+# The dream trash pulls before the Hoardmonger.
+pull 11 spawn 11000551,11000553,11000557,11000558,11000562,11000564,11000566,11000567,11000579,11000580,11000585,11000591,11000592,11000593 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
+pull 12 spawn 11000510,11000513,11000540,11000596 | reference pull 1: Keen-Eyed Striker x2, Thornclaw Gatherer x2;  4 spawns, centre (4259, -4998), span 104 yd, link 60 yd
+pull 21 spawn 11000505,11000525,11000529,11000530,11000535,11000541,11000565,11000608,11000611,11000613,11000618,11000619 | reference pull 2: Curious Yearling x6, Earthwhisper Tender x1, Spirit of Hunger x2, Territorial Matriarch x2, Thornclaw Gatherer x1; 12 spawns, centre (4178, -5099), span 138 yd, link 90 yd
+
 # No walk: the gate's offering uses drive this stretch.
 kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
 tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
@@ -51,6 +56,15 @@ walk 4462.3 -5453.7 97.38 2514 | Enduring Winter middle
 walk 4503.0 -5367.7 84.43 2514 | Enduring Winter upper
 walk 4503.0 -5336.4 80.65 2514 | The Winter Squall and Avatar of Determination
 walk 4587.1 -5213.5 52.4 2514 | Sentinel of Winter arena
+# The valley and Enduring Winter trash pulls.
+pull 51 spawn 12195003,12195004,12195005,12195006,12195007,12195008,12195009,12195010,12195011,12195012,12195013,12195015,12195016,12195017,12195019,12195020,12195021,12195027,12195028,12195089,12195090 | reference pull 5: Curious Yearling x8, Earthwhisper Tender x3, Keen-Eyed Striker x2, Territorial Matriarch x3, Thornclaw Gatherer x5; 21 spawns, centre (4241, -5473), span 83 yd, link 40 yd
+pull 52 spawn 11000501,11000517,11000519,11000532,11000537 | reference pull 5: Curious Yearling x3, Territorial Matriarch x2;  5 spawns, centre (4161, -4998), span 13 yd, link 40 yd
+pull 61 spawn 12195022,12195023,12195024,12195031,12195032,12195033,12195034,12195035,12195039,12195040,12195041,12195042,12195043,12195047,12195048,12195049 | reference pull 6: Curious Yearling x6, Frostfang x5, Keen-Eyed Striker x1, Terra Rumbler x1, Territorial Matriarch x3; 16 spawns, centre (4301, -5620), span 98 yd, link 40 yd
+pull 62 spawn 12195050,12195053,12195054,12195055 | reference pull 6: Frostfang x1, Terra Rumbler x3;  4 spawns, centre (4421, -5577), span 62 yd, link 40 yd
+pull 71 spawn 12195062,12195063,12195064,12195066,12195067,12195068,12195069 | reference pull 7: Frostfang x3, Glacial Revenant x3, Terra Rumbler x1;  7 spawns, centre (4468, -5470), span 63 yd, link 40 yd
+pull 72 spawn 12195052,12195056,12195057,12195058 | reference pull 7: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1;  4 spawns, centre (4424, -5518), span 31 yd, link 40 yd
+pull 81 spawn 12195071,12195072,12195074,12195075,12195077,12195078,12195080,12195081,12195082,12195083,12195084,12195085,12195086 | reference pull 8: Avatar of Determination x1, Frigid Mauler x4, Frostfang x4, Glacial Revenant x2, Terra Rumbler x2; 13 spawns, centre (4510, -5373), span 102 yd, link 40 yd
+
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall tornadoes wander the arena. Stack up to gather them in one place, then rotate around the room to stay out of their path.
 tip EVERYONE Move out of the Shattering Frostspike circles; the creatures they spawn leave a snowdrift on death that slows anyone standing in it.
@@ -70,6 +84,12 @@ walk 4910.2 -4863.9 -50.41 2513 | grizzled warbringers and mystic
 walk 4954.7 -4853.3 -23.92 2513 | Vine Door
 walk 4986.0 -4845.5 -23.33 2513 | Loa Speaker Nanea
 walk 5016.0 -4846.0 -23.33 2513 | Nalorakk arena
+# The Heart of Rage trash pulls: the spawns one pull gathers (bot_dungeon_pull_chain; chain id = reference pull x 10 + rank).
+pull 111 spawn 11000452,11000468,11000493 | reference pull 11: Ruthless Totemcaller x1, Stormbound Mystic x2;  3 spawns, centre (4619, -4894), span 11 yd, link 60 yd
+pull 112 spawn 11000460,11000470,11000483 | reference pull 11: Grizzled Warbringer x1, Stormbound Mystic x2;  3 spawns, centre (4818, -4869), span 82 yd, link 60 yd
+pull 113 spawn 11000481,11000482,11000486 | reference pull 11: Grizzled Warbringer x2, Stormbound Mystic x1;  3 spawns, centre (4937, -4855), span 8 yd, link 60 yd
+pull 114 spawn 11000643,11000645 | reference pull 11: Bonded Beasttamer x1, Loyal Saberfang x1;  2 spawns, centre (4695, -4885), span 3 yd, link 60 yd
+
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
