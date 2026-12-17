@@ -25,8 +25,9 @@
  *     and the denial names the `tools/dispatch/dispatch run` command that starts it as a headless `claude-api`
  *     process (an Agent-tool subagent bills its parent session's way). An unreadable pace never redirects.
  *   * the pace guard: a wow_slice Agent call runs `tools/usage/usage pace --json` (`WOW_USAGE_CMD` overrides);
- *     at or over the slice cap the plan's weekly pace allows it asks, under it the call carries the headroom as
- *     context; a failed or slow reading makes no decision.
+ *     at or over the session's slice cap it is denied with a wait reason (a deny returns to the model and the
+ *     session keeps working; an ask re-prompts on every call and its refusal interrupts the turn), under it the
+ *     call carries the headroom as context; a failed or slow reading makes no decision.
  *   * the queue-add guard: `roadmap queue add N` passes when the item's last run reported
  *     `acceptance: pass`, or when this session holds the user's `Approve…` answer naming item N.
  *   * the resume guard (`resume-rules.ts`): a SendMessage to a finished wow_slice run whose transcript is over
@@ -172,16 +173,27 @@ export function sessionBilling(env: NodeJS.ProcessEnv = process.env): "api" | "p
 }
 
 /**
- * The reason shown when a wow_slice run would exceed the slice cap the plan's weekly pace allows. A headless
- * `claude -p` session turns the ask into a deny and reads this reason, so it also reads as a refusal.
+ * The denial of a wow_slice run at or over the session's slice cap. It is a deny, not an ask: the session keeps
+ * its loop going and retries the same call once a slice finishes or the pace shows room.
  */
-export const PACE_GUARD_ASK =
-  "pace-guard: {live} wow_slice runs are live and the plan's weekly pace ({pace}) allows {cap}. " +
-  "Wait for a running slice to finish before starting another; approve only to start it anyway.";
-/** The ask of an API-billed session: the cap comes from the API credit's pace and counts the runs of API sessions. */
-export const PACE_GUARD_ASK_API =
-  "pace-guard: {live} wow_slice runs of API-billed sessions are live and the API credit's pace ({pace}) allows {cap}. " +
-  "Wait for a running slice to finish before starting another; approve only to start it anyway.";
+export const PACE_GUARD_WAIT =
+  "pace-wait: {live} wow_slice runs of plan sessions are live and the plan's weekly pace ({pace}) allows {cap}, so this run is not " +
+  "started yet. This is a wait, not a failure and not a question for the user: keep the loop going (review and land " +
+  "finished runs), then make this same Agent call again when a running slice of this session reports, or when room " +
+  "opens. With no slice of this session running, wait for room with one Bash call, run_in_background true:\n{wait}";
+/** The denial of an API-billed session at its cap: the cap comes from the API credit's pace and counts the runs of API sessions. */
+export const PACE_GUARD_WAIT_API =
+  "pace-wait: {live} wow_slice runs of API-billed sessions are live and the API credit's pace ({pace}) allows {cap}, " +
+  "so this run is not started yet. This is a wait, not a failure and not a question for the user: keep the loop " +
+  "going (review and land finished runs), then make this same Agent call again when a running slice of this session " +
+  "reports, or when room opens. With no slice of this session running, wait for room with one Bash call, " +
+  "run_in_background true:\n{wait}";
+
+/** The background command that exits once `usage pace --json` shows room in `field` (`slice_room` or `api_slice_room`). */
+export function paceWaitCommand(field: "slice_room" | "api_slice_room", root: string = repoRoot()): string {
+  const usage = join(root.replace(/\/\.(?:claude|omp)\/worktrees\/[^/]+\/?$/, ""), "tools/usage/usage");
+  return `until [ "$(${usage} pace --json | jq -r '.${field} // 0')" -gt 0 ] 2>/dev/null; do sleep 60; done; ${usage} pace`;
+}
 /** The context added to a wow_slice run of an API-billed session under its cap. */
 export const PACE_CONTEXT_API = "pace: API ${spent} of ${monthly} this cycle ({pace} of even); room for {room} more slice runs.";
 /** The context added to a wow_slice run under the cap. */
@@ -207,23 +219,28 @@ export function readPace(root: string): Pace | undefined {
   }
 }
 
-/** The pace guard of a wow_slice Agent call: ask at or over the cap, else name the headroom; no reading, no decision. */
-export function paceDecision(pace: Pace | undefined, billing: "api" | "plan" = sessionBilling()): Decision {
+/** The pace guard of a wow_slice Agent call: deny with a wait at or over the cap, else name the headroom; no reading, no decision. */
+export function paceDecision(pace: Pace | undefined, billing: "api" | "plan" = sessionBilling(), root: string = repoRoot()): Decision {
   if (!pace || typeof pace.live_slices !== "number") return undefined;
   const money = { spent: (pace.api_spent ?? 0).toFixed(2), monthly: Math.round(pace.monthly_usd ?? 0) };
   if (billing === "api" && typeof pace.api_slice_cap === "number" && typeof pace.api_pace === "number") {
     const live = pace.live_slices_api ?? 0;
     if (live >= pace.api_slice_cap)
-      return { ask: fill(PACE_GUARD_ASK_API, { live, pace: `${pace.api_pace.toFixed(2)} of even`, cap: pace.api_slice_cap }) };
+      return {
+        deny: fill(PACE_GUARD_WAIT_API, {
+          live, pace: `${pace.api_pace.toFixed(2)} of even`, cap: pace.api_slice_cap, wait: paceWaitCommand("api_slice_room", root),
+        }),
+      };
     return { context: fill(PACE_CONTEXT_API, { ...money, pace: pace.api_pace.toFixed(2), room: pace.api_slice_cap - live }) };
   }
   if (typeof pace.plan_pace !== "number" || typeof pace.slice_cap !== "number")
     return { context: fill(PACE_CONTEXT_UNKNOWN, { ...money, why: pace.plan_unknown ?? "no reading" }) };
   const p = pace.plan_pace.toFixed(2);
-  if (pace.live_slices >= pace.slice_cap)
-    return { ask: fill(PACE_GUARD_ASK, { live: pace.live_slices, pace: `${p} of even`, cap: pace.slice_cap }) };
+  const live = pace.live_slices_plan ?? pace.live_slices;   // the plan cap counts plan sessions' runs, as slice_room does
+  if (live >= pace.slice_cap)
+    return { deny: fill(PACE_GUARD_WAIT, { live, pace: `${p} of even`, cap: pace.slice_cap, wait: paceWaitCommand("slice_room", root) }) };
   return {
-    context: fill(PACE_CONTEXT, { ...money, wk: Math.round(pace.wk_used ?? 0), pace: p, room: pace.slice_cap - pace.live_slices }),
+    context: fill(PACE_CONTEXT, { ...money, wk: Math.round(pace.wk_used ?? 0), pace: p, room: pace.slice_cap - live }),
   };
 }
 
@@ -305,7 +322,7 @@ export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace |
     const d = redirectDecision(ti, doc!, root);
     if (d) return d;
   }
-  if (type === "wow_slice") return paceDecision(doc, billing);
+  if (type === "wow_slice") return paceDecision(doc, billing, root);
   return undefined;
 }
 

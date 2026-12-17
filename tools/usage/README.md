@@ -63,8 +63,10 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
   (`~/.claude-api`) and `live_slices_plan` (any other); `live_slices` is the total. A live `wow_slice` run of
   `tools/dispatch/dispatch` (its registry, `$RUNTIME_ROOT/dispatch/`) counts in `live_slices_api`; `wow_tooling`
   runs count nowhere. `slice_room = slice_cap -
-  live_slices_plan` and `api_slice_room = api_slice_cap - live_slices_api`. The PreToolUse hook asks before a
-  `wow_slice` Agent call when the room of the session's own billing (its `CLAUDE_CONFIG_DIR`) is 0 or less;
+  live_slices_plan` and `api_slice_room = api_slice_cap - live_slices_api`. The PreToolUse hook denies a
+  `wow_slice` Agent call with a `pace-wait` reason when the room of the session's own billing (its
+  `CLAUDE_CONFIG_DIR`) is 0 or less: the session keeps working and calls again once a slice reports or the room
+  opens (the reason carries a background wait on `pace --json`);
   item-watch starts plan sessions and reads `slice_room`. In a plan session the hook first redirects a
   `wow_slice`/`wow_tooling` Agent call to `tools/dispatch/dispatch` while `billing_choice` is api and
   `api_slice_room` is above 0 (`tools/dispatch/README.md`).

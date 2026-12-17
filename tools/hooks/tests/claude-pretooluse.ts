@@ -6,9 +6,10 @@
  * Drives `decide()` directly (no session, no model) over the command shapes each rule exists for.
  */
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PACE_GUARD_ASK, agentRunDecision, decide, render, shellQuote, subagentPrompt, type HookInput, type Pace } from "../claude-pretooluse.ts";
+import { PACE_GUARD_WAIT, agentRunDecision, decide, render, shellQuote, subagentPrompt, type HookInput, type Pace } from "../claude-pretooluse.ts";
 import { NUDGE_AFTER, dbCallsIn, runKey } from "../observe-db-nudge.ts";
 
 const ROOT = process.cwd();
@@ -242,7 +243,7 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   }
 }
 
-// pace guard: a fake `usage` prints the pace document; ask at/over the cap, context under it, fail open otherwise
+// pace guard: a fake `usage` prints the pace document; a wait deny at/over the cap, context under it, fail open otherwise
 {
   const dir = mkdtempSync(join(tmpdir(), "pace-guard-"));
   const fake = (name: string, body: string): string => {
@@ -260,9 +261,11 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   const cases: [string, string, Record<string, unknown>, string, string][] = [
     ["under the cap: context", fake("under", `echo '${doc({})}'`), slice, "context",
       "pace: weekly 40% used (1.21 of even), API $12.50 of $200 this cycle; room for 1 more slice runs."],
-    ["at the cap: ask", fake("at", `echo '${doc({ live_slices: 2, slice_room: 0 })}'`), slice, "ask",
-      "pace-guard: 2 wow_slice runs are live and the plan's weekly pace (1.21 of even) allows 2. Wait for a running slice to finish before starting another; approve only to start it anyway."],
-    ["over the cap: ask", fake("over", `echo '${doc({ live_slices: 5, slice_room: -3 })}'`), slice, "ask", "pace-guard: 5 wow_slice runs"],
+    ["at the cap: wait deny", fake("at", `echo '${doc({ live_slices: 2, slice_room: 0 })}'`), slice, "deny",
+      "pace-wait: 2 wow_slice runs of plan sessions are live and the plan's weekly pace (1.21 of even) allows 2, so this run is not started yet."],
+    ["over the cap: wait deny", fake("over", `echo '${doc({ live_slices: 5, slice_room: -3 })}'`), slice, "deny", "pace-wait: 5 wow_slice runs"],
+    ["API dispatch runs do not fill the plan cap", fake("mixed", `echo '${doc({ live_slices: 3, live_slices_plan: 1, live_slices_api: 2, slice_room: 1 })}'`),
+      slice, "context", "pace: weekly 40% used (1.21 of even), API $12.50 of $200 this cycle; room for 1 more slice runs."],
     ["unknown plan pace: context, no cap", fake("unknown", `echo '${doc({ plan_pace: null, slice_cap: null, slice_room: null, plan_unknown: "the reading is 2h0m old", live_slices: 9 })}'`),
       slice, "context", "pace: the plan's weekly pace is unknown (the reading is 2h0m old), so no slice cap applies; API $12.50 of $200 this cycle."],
     ["usage fails: fail open", fake("fails", "exit 3"), slice, "none", ""],
@@ -287,7 +290,7 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   const apiDoc = (o: Record<string, unknown>) => doc({ api_pace: 0.4, api_slice_cap: 4, live_slices_api: 1, api_slice_room: 3, live_slices: 2, slice_room: 0, ...o });
   const apiCases: [string, string, string, string][] = [
     ["api session under its cap: context", apiDoc({}), "context", "pace: API $12.50 of $200 this cycle (0.40 of even); room for 3 more slice runs."],
-    ["api session at its cap: ask", apiDoc({ live_slices_api: 4, api_slice_room: 0 }), "ask", "pace-guard: 4 wow_slice runs of API-billed sessions are live and the API credit's pace (0.40 of even) allows 4."],
+    ["api session at its cap: wait deny", apiDoc({ live_slices_api: 4, api_slice_room: 0 }), "deny", "pace-wait: 4 wow_slice runs of API-billed sessions are live and the API credit's pace (0.40 of even) allows 4,"],
     ["api session ignores a full plan cap", apiDoc({ live_slices: 9, slice_cap: 2, slice_room: -7 }), "context", "pace: API"],
   ];
   for (const [n, body, want, text] of apiCases) {
@@ -300,16 +303,24 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
     console.log(`${ok ? "ok  " : "FAIL"} pace-guard: ${n} (want ${want}, got ${got}: ${msg})`);
   }
   process.env.CLAUDE_CONFIG_DIR = "/home/u/.claude-personal";
-  if (!PACE_GUARD_ASK.startsWith("pace-guard:")) {
+  if (!PACE_GUARD_WAIT.startsWith("pace-wait:")) {
     failed++;
     console.log("FAIL pace-guard constant");
   }
   process.env.WOW_USAGE_CMD = fake("render", `echo '${doc({ live_slices: 2 })}'`);
   const r = JSON.parse(render(ag(slice)));
-  if (r.hookSpecificOutput?.permissionDecision !== "ask" || !String(r.hookSpecificOutput?.permissionDecisionReason).startsWith("pace-guard:")) {
+  const reason = String(r.hookSpecificOutput?.permissionDecisionReason);
+  if (r.hookSpecificOutput?.permissionDecision !== "deny" || !reason.startsWith("pace-wait:") || !/until \[ .*pace --json \| jq -r '\.slice_room \/\/ 0'/.test(reason)) {
     failed++;
-    console.log("FAIL pace-guard render ask shape");
+    console.log(`FAIL pace-guard render deny shape with the wait command: ${reason}`);
   }
+  // the wait command exits once the pace shows room
+  const waitRoom = fake("room", `echo '${doc({ live_slices: 1, slice_room: 1 })}'`);
+  const waited = spawnSync("bash", ["-c", reason.split("\n").pop()!.replaceAll(/[^\s"(]+\/tools\/usage\/usage/g, waitRoom)], { encoding: "utf8", timeout: 5_000 });
+  if (waited.status !== 0) {
+    failed++;
+    console.log(`FAIL pace-guard wait command with room: status ${waited.status} ${waited.stderr}`);
+  } else console.log("ok   pace-guard: the wait command exits once the pace shows room");
   process.env.WOW_USAGE_CMD = "/nonexistent/usage";
   if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
@@ -332,7 +343,7 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
     ["wow_tooling redirects too", { ...slice, subagent_type: "wow_tooling", model: "opus" }, base, "plan", "deny", "dispatch-redirect:"],
     ["plan choice: the plan's guard", slice, { ...base, billing_choice: "plan" }, "plan", "context", "pace: weekly"],
     ["api room 0: the plan's guard", slice, { ...base, api_slice_room: 0 }, "plan", "context", "pace: weekly"],
-    ["api room 0, plan at cap: ask", slice, { ...base, api_slice_room: 0, live_slices: 4 }, "plan", "ask", "pace-guard:"],
+    ["api room 0, plan at cap: wait deny", slice, { ...base, api_slice_room: 0, live_slices: 4 }, "plan", "deny", "pace-wait:"],
     ["unreadable pace: no redirect", slice, undefined, "plan", "none", ""],
     ["an API session: no redirect", slice, base, "api", "context", "pace: API"],
     ["a haiku model: no redirect", { ...slice, model: "haiku" }, base, "plan", "context", "pace: weekly"],
