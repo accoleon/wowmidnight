@@ -1873,6 +1873,95 @@ def cmd_ids(args):
 SHOW_NOTES = 8
 
 
+HANDOFF_NOTES = 5
+STAGE_FILE_RE = re.compile(r"[\w./-]+\.stage\b")
+
+
+def _git_out(repo, *argv):
+    """stdout of `git -C repo argv`, or None when the call fails (no repo, unknown ref, no such path)."""
+    try:
+        out = subprocess.run(["git", "-C", repo, *argv], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+def _slice_bases(name):
+    """`i1847d` -> [`i1847d`, `i1847`]: the slice, then each shorter name its evidence directory may carry."""
+    names = [name]
+    while True:
+        shorter = re.sub(r"[-_]?[A-Za-z0-9]$", "", names[-1])
+        if shorter == names[-1] or not re.search(r"\d", shorter):
+            return names
+        names.append(shorter)
+
+
+def _next_section(readme):
+    """The last `## Next...` section of an evidence README (heading included), or ''."""
+    found = ""
+    for m in re.finditer(r"^##\s+Next\b.*?(?=^##\s|\Z)", readme, re.M | re.S):
+        found = m.group(0).rstrip()
+    return found
+
+
+def handoff_text(rec, name, root, note_count=HANDOFF_NOTES):
+    """The prompt `handoff` prints: Done-when, newest notes, branch + commits, evidence path + Next, stage files."""
+    tree = os.path.join(root, "trinitycore")
+    branch = f"slice/{name}"
+    tip = (_git_out(tree, "rev-parse", branch) or "").strip()
+    if not tip:
+        die_usage(f"no branch {branch} in {tree}")
+    commits = (_git_out(tree, "log", "--oneline", f"bots..{branch}") or "").strip().splitlines()
+    evidence, readme = None, ""
+    for base in _slice_bases(name):
+        rel = f"docs/evidence/{base}/README.md"
+        text = _git_out(tree, "show", f"{branch}:{rel}")
+        if text is not None:
+            evidence, readme = rel, text
+            break
+    notes = [n for n in rec.get("notes") or [] if n.get("superseded_by") is None]
+    first = next((i for i, n in enumerate(notes) if re.search(rf"\b{re.escape(name)}\b", n["text"])), None)
+    # the last note_count notes, reaching back to the first note naming the slice, at most twice note_count
+    start = len(notes) - note_count if first is None else min(first, len(notes) - note_count)
+    shown = notes[max(start, 0):][-2 * note_count:]
+    files = []
+    for text in [readme] + [n["text"] for n in shown]:
+        for f in STAGE_FILE_RE.findall(text):
+            if f not in files:
+                files.append(f)
+    tracked = (_git_out(tree, "ls-tree", "-r", "--name-only", branch) or "").splitlines()
+    lines = [f"# Fresh round for item {rec['num']}, slice {name}", "",
+             "Continue the work of an earlier wow_slice run on this item; its transcript is not available, so this "
+             "prompt carries what it left.", "", "## Done-when", "", rec["what"], "", "## Latest notes (newest last)", ""]
+    lines += [note_line(n) for n in shown] or ["(none)"]
+    lines += ["", "## Branch", "", f"- branch `{branch}` in trinitycore, tip {tip}"]
+    lines += [f"- on {branch}, not on bots ({len(commits)}):"] + [f"  - {c}" for c in commits]
+    lines += ["", "## Evidence", ""]
+    if evidence:
+        lines += [f"- `{evidence}` (on {branch}; `git -C trinitycore show {branch}:{evidence}`)"]
+        nxt = _next_section(readme)
+        lines += ["", nxt] if nxt else ["- no `## Next` section in it"]
+    else:
+        lines += [f"- no docs/evidence/<slice>/README.md on {branch}"]
+    lines += ["", "## Stage files", ""]
+    for f in files:
+        match = [t for t in tracked if t == f or t.endswith("/" + os.path.basename(f))]
+        lines.append(f"- `{f}`" + (f" (on {branch}: {match[0]})" if match else ""))
+    if not files:
+        lines.append("- none named in the README or the notes shown")
+    lines += ["", "## Task", "", "(fill in: the review's findings and what this round changes)", ""]
+    return "\n".join(lines)
+
+
+def cmd_handoff(args):
+    records = load_master(_root)
+    hits = match_records(records, str(args.num))
+    if not hits:
+        die_usage(f"no item matches {args.num!r}")
+    say(handoff_text(hits[0], args.slice, _root, args.notes))
+    return EXIT_OK
+
+
 def cmd_show(args):
     records = load_master(_root)
     want = args.key.strip()
@@ -4141,6 +4230,13 @@ def build_parser():
     s = sub.add_parser("show", parents=[common, display], help="one record, all fields")
     s.add_argument("key", help="item number (or a legacy alias such as 234-first-half)")
     s.set_defaults(fn=cmd_show)
+
+    s = sub.add_parser("handoff", parents=[common],
+                       help="print a fresh wow_slice prompt for sending a reviewed slice back (reads only)")
+    s.add_argument("num", type=int, help="the item number")
+    s.add_argument("--slice", required=True, help="the slice name (branch slice/<name> in trinitycore)")
+    s.add_argument("--notes", type=int, default=HANDOFF_NOTES, help="most notes to print (default %(default)s)")
+    s.set_defaults(fn=cmd_handoff)
 
     # `rank` was replaced by `priority` (schema 2); an old habit gets the new flag named, not argparse's
     # bare "unrecognized arguments".

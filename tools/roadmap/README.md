@@ -20,6 +20,7 @@ tools/roadmap/roadmap search lfg           # regex over key/id/what/delivered/ar
 tools/roadmap/roadmap ids                  # num, lifecycle, priority - one line each; the cheapest complete index
 tools/roadmap/roadmap show 417             # one record by number (a legacy alias like 234-first-half also works)
 tools/roadmap/roadmap show 234 --fields what,delivered
+tools/roadmap/roadmap handoff 234 --slice i234a   # a fresh wow_slice prompt for a send-back: Done-when, latest notes, branch + commits, evidence README Next, stage files, an empty ## Task (reads only)
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor" --priority 2 --depends-on 375   # mint an item
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "<what shipped>"
 tools/roadmap/roadmap record 234 --lifecycle in-progress  # edit ONE record's fields

@@ -29,6 +29,8 @@
  *     context; a failed or slow reading makes no decision.
  *   * the queue-add guard: `roadmap queue add N` passes when the item's last run reported
  *     `acceptance: pass`, or when this session holds the user's `Approve…` answer naming item N.
+ *   * the resume guard (`resume-rules.ts`): a SendMessage to a finished wow_slice run whose transcript is over
+ *     100k tokens is refused with the `roadmap handoff N --slice X` command for a fresh run; a running run passes.
  *   * the observe nudge (`observe-db-nudge.ts`): a wow_slice run's single `observe <slice> db` calls are
  *     counted; past the threshold the call is allowed with a warning pointing to one `observe <slice> check`.
  *
@@ -37,6 +39,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Approval, approvalsFile } from "./approval-record.ts";
+import { resumeRefusal } from "./resume-rules.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
@@ -518,6 +521,11 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
         return { deny: `subagent-guard (${agent}): a source-only tooling agent runs no game stack; runtime acceptance is a wow_slice job.` };
     }
     return undefined;
+  }
+
+  if (tool === "SendMessage") {
+    const r = resumeRefusal(ti.to, input.transcript_path, itemOf);
+    return r ? { deny: r } : undefined;
   }
 
   if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, () => readPace(root), sessionBilling(), root);
