@@ -84,7 +84,8 @@ CLIENT_OPS=(
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
     "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560)"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
-    "ui-seed|<character>|give the camera character the recording UI before it logs in: the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording (tools/client-ui/seed); run it before launch or before enter-world"
+    "ui-seed|<character>|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording (tools/client-ui/seed); run it before launch or before enter-world"
+    "camera|<character> [--wait SECS]|make a roster member the recording camera: .bots logout, move it to the client's game account (skipped when it is already there), ui-seed it under that account, launch (replacing a running client), pick it, enter the world and .bots self on"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); prints the paths"
@@ -804,6 +805,19 @@ world_probe() {
     fi
 }
 
+# The camera seed record, "<character> <game account id>" in $SDIR/ui-seed: written by `ui-seed`, read by
+# `enter-world` and `record start`.  A file with the name only (no account) skips the account checks.
+seed_mismatch() { # seed_mismatch - the reason the seed is not in effect for the client's account, or nothing
+    local sname="" sacct="" pdb pacct
+    [ -s "$SDIR/ui-seed" ] || return 0
+    read -r sname sacct < "$SDIR/ui-seed" || true
+    read -r pdb pacct <<<"$(world_probe)"
+    if [ -n "$sacct" ] && [ "${pacct:-0}" != "0" ] && [ "$sacct" != "$pacct" ]; then
+        printf 'the recording UI was seeded for %s under game account %s, but the client logs in on account %s (the client reads that account'"'"'s WTF tree)' "$sname" "$sacct" "$pacct"
+    fi
+    return 0
+}
+
 attach_op() {
     local target="" want_char="" acct="obs@obs:obs" email pass wtf="$FILES/WTF/Config.wtf"
     ATT_DRY=0
@@ -1294,6 +1308,11 @@ record)
         [[ "$bitrate" =~ ^[0-9]+[kKmM]?$ ]] || die "record start: --bitrate is a number with an optional k or m (got '$bitrate')"
         bits="$bitrate"
         case "$bitrate" in *[kK]) bits=$(( ${bitrate%?} * 1000 )) ;; *[mM]) bits=$(( ${bitrate%?} * 1000000 )) ;; esac
+        seed_why="$(seed_mismatch)"
+        if [ -n "$seed_why" ]; then
+            [ "$force" = 1 ] || die "record start: $seed_why - run ./client.sh $slice ui-seed <character>, log out and enter again (or --force)"
+            info "warning: $seed_why (--force)"
+        fi
         geometry_gate record "$force"
         harness_warning record
         # A take is made with the recording UI (meters, layout, no What's New popup): `ui-seed` writes it
@@ -1417,9 +1436,62 @@ type)
 ui-seed)
     shift || true
     [ $# -eq 1 ] || die "ui-seed takes one character name"
-    "$ROOT/tools/client-ui/seed" "$FILES/WTF" "wow-$slice-db" "$1"
+    # The seed is written under the game account the client logs in with (world_probe's), not the account
+    # the character is on right now: the client reads that account's WTF tree and its account data rows.
+    read -r sdb sacct <<<"$(world_probe)"
+    [ "${sacct:-0}" != "0" ] || sacct=""
+    "$ROOT/tools/client-ui/seed" "$FILES/WTF" "${sdb:-wow-$slice-db}" "$1" ${sacct:+"$sacct"}
     mkdir -p "$SDIR"
-    printf '%s\n' "$1" > "$SDIR/ui-seed"      # record start and enter-world check the camera against it
+    printf '%s%s\n' "$1" "${sacct:+ $sacct}" > "$SDIR/ui-seed"      # record start and enter-world check the camera against it
+    ;;
+
+camera)
+    shift || true
+    wait_s=90
+    cam=""
+    while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; -*) die "unknown option for camera: $1" ;; *) [ -z "$cam" ] || die "camera takes one character name"; cam="$1" ;; esac; shift; done
+    [[ "$cam" =~ ^[A-Za-z]+$ ]] || die "usage: client.sh <slice> camera <character>  (letters only)"
+    CLIENT_SELF="${CLIENT_SELF:-$ROOT/client.sh}"
+    read -r pdb pacct <<<"$(world_probe)"
+    [ "${pacct:-0}" != "0" ] || die "slice '$slice' has no CLIENT_ACCOUNT_ID in its .env - the camera needs the client's game account"
+    cons="${pdb#wow-}"; cons="${cons%-db}"
+    crow="$(dbq "$pdb" -N -B characters -e "SELECT guid, account, online FROM characters WHERE name='$cam' AND deleteInfos_Name IS NULL LIMIT 1" 2>/dev/null | head -1 | tr -d '\r')"
+    [ -n "$crow" ] || die "no character $cam in $pdb"
+    IFS=$'\t' read -r cguid cacct conline <<<"$crow"
+    log "camera $cam (guid $cguid, account $cacct, client account $pacct)"
+    if [ "$cacct" != "$pacct" ]; then
+        info "camera step 1: .bots logout $cam"
+        if [ "$conline" = 1 ]; then
+            "$ROOT/tools/observe/observe" "$cons" console ".bots logout $cam" >/dev/null || die "console: .bots logout $cam failed"
+            char_offline() { [ "$(dbq "$pdb" -N -B characters -e "SELECT online FROM characters WHERE guid=$cguid" 2>/dev/null | tr -dc 0-9)" = 0 ]; }
+            wait_until 30 char_offline || die "$cam is still online 30 s after .bots logout"
+        fi
+        info "camera step 2: move $cam from account $cacct to account $pacct"
+        dbq "$pdb" characters -e "UPDATE characters SET account=$pacct WHERE guid=$cguid AND online=0" || die "the account move failed"
+        ATT_DRY=0
+        for a in "$cacct" "$pacct"; do attach_numchars "$pdb" "$a" || true; done
+    else
+        info "camera step 1-2: $cam is already on the client's account $pacct - no logout, no move"
+    fi
+    info "camera step 3: ui-seed $cam under account $pacct"
+    "$CLIENT_SELF" "$slice" ui-seed "$cam"
+    info "camera step 4: launch (a running client is replaced)"
+    "$CLIENT_SELF" "$slice" launch --no-harness
+    info "camera step 5: pick $cam in the character list"
+    "$CLIENT_SELF" "$slice" screen --wait-for character-list --timeout 60 --no-shot || info "warning: the character list was not confirmed"
+    lc="$(printf '%s' "$cam" | tr '[:upper:]' '[:lower:]')"
+    if [ -f "$ROOT/tools/client-testing/actions/character-pick-$lc.txt" ]; then
+        "$CLIENT_SELF" "$slice" client-actions "character-pick-$lc"
+    else
+        info "no recorded pick action character-pick-$lc: the client's default selection is entered"
+    fi
+    info "camera step 6: enter-world"
+    "$CLIENT_SELF" "$slice" enter-world --wait "$wait_s"
+    got="$(online_names "$pdb" "$pacct" 2>/dev/null)"
+    case ",$got," in *",$cam,"*) ;; *) die "the client entered the world as '$got', not $cam - log out, pick $cam in the list and run enter-world" ;; esac
+    info "camera step 7: .bots self on $cam"
+    "$ROOT/tools/observe/observe" "$cons" console ".bots self on $cam" >/dev/null || die "console: .bots self on $cam failed"
+    info "camera: $cam is the camera - ./client.sh $slice record start"
     ;;
 
 enter-world)
@@ -1448,9 +1520,12 @@ enter-world)
     if wait_until "$wait_s" in_world; then
         read -r pdb pacct <<<"$(world_probe)"
         info "in world: $(online_names "$pdb" "$pacct" 2>/dev/null) is online"
-        if [ -s "$SDIR/ui-seed" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$(cat "$SDIR/ui-seed")"; then
-            info "WARNING: the recording UI was seeded for $(cat "$SDIR/ui-seed"), not this character - log out, ui-seed it, and enter again"
+        seeded_name=""; [ ! -s "$SDIR/ui-seed" ] || read -r seeded_name _ < "$SDIR/ui-seed" || true
+        if [ -n "$seeded_name" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$seeded_name"; then
+            info "WARNING: the recording UI was seeded for $seeded_name, not this character - log out, ui-seed it, and enter again"
         fi
+        seed_why="$(seed_mismatch)"
+        [ -z "$seed_why" ] || info "WARNING: $seed_why - ui-seed it again (it writes under the client's account), log out and enter again"
         info "screenshot: ./client.sh $slice shot --name in-world"
     else
         info "world entry not confirmed in ${wait_s}s - characters.online is still 0 for the client's account"
