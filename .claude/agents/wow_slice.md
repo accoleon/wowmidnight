@@ -13,6 +13,10 @@ never build, restart, query or reach it. You are the only writer of this slice; 
 A slice is where you fix the defect the task names: read the code path, change it, build, and run the
 task's check to show the fix works. The defect was already seen on live; do not measure it again.
 
+On a slice an earlier run worked, read `tools/roadmap/roadmap show N --full` and the slice's
+`docs/evidence/<slice>/README.md` before changing anything: they hold the earlier rounds' results, the
+review and what was ruled out.
+
 <contract>
 Under Claude Code the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes and any
 Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:

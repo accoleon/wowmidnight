@@ -95,8 +95,9 @@ failed-landing lines.
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
    and committed on the slice branch in this session, and the new tip is reviewed.
-   A report with a `## Next` section is continued by a new `wow_slice` run on the same slice whose prompt carries
-   that section.
+   A run that goes another round (a report with a `## Next` section, or a not-solved review) is continued by a
+   new `wow_slice` run on the same slice, never by a message to the finished run: its prompt is
+   `roadmap handoff N --slice <slice>` plus the review's findings.
 4. **Land.** A run whose report says `acceptance: pass` and whose review's verdict is solved is queued with no
    question: `roadmap queue add N --sha <reviewed tip>`. Otherwise the review goes to the user as text, then one
    AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
