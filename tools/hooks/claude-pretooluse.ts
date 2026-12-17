@@ -550,11 +550,11 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     if (!agent) return undefined;
     if (LIVE_SURFACE.test(rel))
       return { deny: `subagent-guard (${agent}): ${rel} is a live surface; only the main session changes it, with the user's approval.` };
-    // A slice owns stacks/active/<slice>/ and the raw-evidence archive, nothing else in the shared checkout.
-    if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/") && !/^stacks\/evidence-archive-[^/]+\//.test(rel))
+    // A slice owns stacks/active/<slice>/ in the shared checkout; its raw evidence lives outside it, under $RUNTIME_ROOT/evidence/.
+    if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/"))
       return {
         deny:
-          `subagent-guard (${agent}): a slice owns stacks/active/<slice>/ and stacks/evidence-archive-*/ only; ` +
+          `subagent-guard (${agent}): a slice owns stacks/active/<slice>/ and $RUNTIME_ROOT/evidence/ only; ` +
           `report the ${rel} change to the parent.`,
       };
     return undefined;

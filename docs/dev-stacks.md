@@ -10,12 +10,10 @@ stacks/
   db-template/               # the DB snapshot every slice clones   (./stack.sh template)
   client-template/           # the client + Wine prefix snapshot    (./stack.sh template --with-client)
   compose.slice.yml          # the portless compose file
-  evidence-archive-<date>/   # raw evidence windows cited by RAW-WINDOWS.md manifests — NOT a stack, never reaped
 ```
 
 Only `stacks/active/` is a stack inventory: `stack.sh list|rm` and the orphan sweeps are confined to
-it, so the templates and the evidence archives are structurally unreachable rather than name-pattern
-protected.
+it, so the templates are structurally unreachable rather than name-pattern protected.
 
 ### The runtime trees are symlinks out of the checkout
 
@@ -29,7 +27,7 @@ the trees:
 /home/accoleon/wowmidnight/{client,data,mysql,tdb,logs,stacks/active,...}  # absolute symlinks
 ```
 
-`stacks/*.yml`, `stacks/README.md`, `stacks/evidence-archive-*/` and `initdb/` stay in the checkout.
+`stacks/*.yml`, `stacks/README.md` and `initdb/` stay in the checkout; everything generated, large or third-party lives under `$RUNTIME_ROOT`.
 
 `./tools/stack/runtime-relocate.sh --check|--apply|--undo` moves them and reverses it (it refuses to run
 while a stack is up, and asserts that every move kept the moved tree's **own** inode). Three rules for
@@ -50,10 +48,22 @@ anything that touches these names:
 `client-evidence/` with it, so **write the evidence you want to keep into the slice's committed branch
 or the run's report before the reap.**
 
-Evidence sets, raw windows and the `stacks/evidence-archive-<date>/` archive: the tree's rule is
+### What lives where
+
+| kind | home |
+|---|---|
+| code, configs, instructions, curated references (`docs/reference/*.md`), committed evidence sets (`docs/evidence/<set>/`, no file over 1 MiB) | the checkout (git) |
+| raw evidence windows: logs, telemetry databases, frames, videos, core dumps | `$RUNTIME_ROOT/evidence/<set>/`, cited by the set's `RAW-WINDOWS.md` (path + md5) |
+| saved web pages, retail videos, third-party source trees | `$RUNTIME_ROOT/reference/{pages,media,cores}/` |
+| research runs, tool caches | `$RUNTIME_ROOT/research/`, `$RUNTIME_ROOT/cache/` |
+| benchmarks and probes | `$RUNTIME_ROOT/bench/<name>/` |
+
+Evidence sets and raw windows: the tree's rule is
 [`trinitycore/docs/evidence/README.md`](../trinitycore/docs/evidence/README.md); the root repo's exception is
-[`docs/evidence/README.md`](evidence/README.md). An archive survives `rm --all` because its top level has no
-`.env`, `configs/` or `mysql/` (trap `evidence-archive-predicate`); keep that shape.
+[`docs/evidence/README.md`](evidence/README.md). `tools/evidence/evidence prune` removes a set's raw windows once its item is verified or
+closed and the retention window has passed. A telemetry database is archived once, as the run's final copy, compressed
+(`<name>.sqlite.zst`); `telemetry` reads it directly. A recorded video is kept until `tools/youtube-upload` records its upload.
+An old `stacks/evidence-archive-…` citation resolves with `tools/evidence/evidence resolve`.
 
 ## Topology
 

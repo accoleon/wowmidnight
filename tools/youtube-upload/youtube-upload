@@ -10,10 +10,13 @@
 # ///
 """Upload videos to the user's YouTube channel through the official YouTube Data API v3."""
 
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import click
@@ -46,6 +49,32 @@ def normalize_handle(handle: str) -> str:
     if not h or any(c.isspace() or c == "/" for c in h):
         raise ToolError(f"invalid channel handle {handle!r}")
     return "@" + h
+
+
+def runtime_root() -> Path:
+    """$RUNTIME_ROOT, else `wowmidnight-runtime` beside the main checkout (a linked worktree resolves through git)."""
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    here = Path(__file__).resolve().parent
+    out = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    main = Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else here.parents[1]
+    return main.parent / "wowmidnight-runtime"
+
+
+def record_upload(path: Path, video_id: str) -> Path:
+    """Append {path, sha256, video_id, time} to `$RUNTIME_ROOT/youtube/uploads.jsonl` (`tools/evidence/evidence prune` reads it)."""
+    sha = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            sha.update(chunk)
+    ledger = runtime_root() / "youtube" / "uploads.jsonl"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"path": str(path.resolve()), "sha256": sha.hexdigest(), "video_id": video_id,
+             "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    with ledger.open("a") as f:
+        f.write(json.dumps(entry) + "\n")
+    return ledger
 
 
 def env_path() -> Path:
@@ -372,6 +401,7 @@ def upload(file, channel, title, description, description_file, visibility, cate
     if problems:
         raise ToolError(f"video {video_id} ({video_url(video_id)}): " + "; ".join(problems))
     print("verified: visibility, title and description match the request")
+    print(f"recorded: {record_upload(file, video_id)}")
 
 
 @cli.command()

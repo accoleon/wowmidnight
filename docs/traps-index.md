@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-76 records: 11 guard, 46 advisory, 19 enforced.
+75 records: 10 guard, 46 advisory, 19 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -18,8 +18,8 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-second-launch-dies` | Client slice input and rendering | enforced | `client.sh:WORLD_USED` | `tools/client-testing/tests/launch-world-used.sh` |
 | `commit-before-reap` | Container, stack and agent lifecycle | enforced | `stack.sh:worktree_dirty` | `tools/stack/tests/rm-guard.sh` |
 | `slice-stale-seeded-build` | Container, stack and agent lifecycle | enforced | `tools/stack/lib.sh:ensure_slice_rev` | `tools/stack/tests/slice-rev-guard.sh` |
-| `evidence-raw-window-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
-| `evidence-tree-top-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
+| `evidence-raw-window-R` | Evidence landings | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
+| `evidence-tree-top-R` | Evidence landings | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `integrate-named-integrated` | Log-reading guardrails and work.sh integration | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
 | `character-staging-db-gm` | Reading server state, logs and character rows | enforced | `tools/hooks/slice-rules.ts` | `tools/hooks/tests/slice-rules.ts` |
 | `observe-console-eof-stops-worldserver` | Reading server state, logs and character rows | enforced | `tools/observe/observe:op_console` | `tools/tests/observe-console-eof.sh` |
@@ -34,7 +34,6 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
 | `stack-sweep-resumed-stack` | Container, stack and agent lifecycle | guard | `stack.sh` | — |
-| `evidence-archive-predicate` | Evidence archive and reap predicates | guard | `stack.sh:orphan_stack_dirs` | — |
 | `conf-dir-recursive` | Framework config and RBAC | guard | `framework/lib/guards.mjs:confScanVerdict` | — |
 | `force-recreate-restores-image` | Image builds, recreate and rebuild cost | guard | `dev-loop.sh` | — |
 | `bind-mount-mv-exdev` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |

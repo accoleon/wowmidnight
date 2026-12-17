@@ -1041,7 +1041,7 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       blockers.push(
         `${s.name} would commit ${s.rawWindows.length} raw window(s) into ${cfg.tree}/docs/evidence/ (${s.rawWindows
           .slice(0, 3)
-          .join(", ")}${s.rawWindows.length > 3 ? ", …" : ""}) - the tree keeps the conclusion, the recipe and the curated excerpts, never the window: move each one to \`stacks/evidence-archive-<date>/docs/evidence/<set>/\`, leave the set a RAW-WINDOWS.md citing path + md5, and land the conclusion (\`${cfg.tree}/docs/evidence/README.md\`)`,
+          .join(", ")}${s.rawWindows.length > 3 ? ", …" : ""}) - the tree keeps the conclusion, the recipe and the curated excerpts, never the window: move each one to \`$RUNTIME_ROOT/evidence/<set>/\`, leave the set a RAW-WINDOWS.md citing path + md5, and land the conclusion (\`${cfg.tree}/docs/evidence/README.md\`)`,
       );
 
     if (s.commentMarkers?.length) {
@@ -1064,7 +1064,7 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       blockers.push(
         `${s.name} would add ${s.topAdds.length} top-level entr(ies) to ${cfg.tree}/ that the tree does not own (${s.topAdds
           .slice(0, 3)
-          .join(", ")}${s.topAdds.length > 3 ? ", …" : ""}) - ${cfg.tree}/'s top level is ${cfg.upstream}'s plus ${cfg.treeExtraTop.join(", ")} (the tree's evidence home): land prose at \`${cfg.tree}/docs/evidence/<set>/\` (TREE-relative - never a second \`trinitycore/\` directory inside the tree, your worktree root already IS the tree), put a raw window in \`stacks/evidence-archive-<date>/\` with a RAW-WINDOWS.md row, and read \`${cfg.tree}/docs/evidence/README.md\``,
+          .join(", ")}${s.topAdds.length > 3 ? ", …" : ""}) - ${cfg.tree}/'s top level is ${cfg.upstream}'s plus ${cfg.treeExtraTop.join(", ")} (the tree's evidence home): land prose at \`${cfg.tree}/docs/evidence/<set>/\` (TREE-relative - never a second \`trinitycore/\` directory inside the tree, your worktree root already IS the tree), put a raw window in \`$RUNTIME_ROOT/evidence/<set>/\` with a RAW-WINDOWS.md row, and read \`${cfg.tree}/docs/evidence/README.md\``,
       );
   }
 
@@ -1075,7 +1075,7 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
     warnings.push(
       `${cfg.tree}/'s own top level carries ${d.tree.topStrays.length} entr(ies) ${cfg.upstream} does not (${d.tree.topStrays
         .slice(0, 6)
-        .join(", ")}${d.tree.topStrays.length > 6 ? ", …" : ""}) - only ${cfg.treeExtraTop.join(", ")} belongs there (the tree's evidence home): each is an evidence stray from a landing or a direct commit, so land it at its real path or archive it under \`stacks/evidence-archive-<date>/\`, never delete it`,
+        .join(", ")}${d.tree.topStrays.length > 6 ? ", …" : ""}) - only ${cfg.treeExtraTop.join(", ")} belongs there (the tree's evidence home): each is an evidence stray from a landing or a direct commit, so land it at its real path or archive it under \`$RUNTIME_ROOT/evidence/<set>/\`, never delete it`,
     );
 
   const wf = wowdb2Finding(d.wowdb2, cfg, false);

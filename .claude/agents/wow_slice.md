@@ -19,9 +19,9 @@ review and what was ruled out.
 
 <contract>
 Under Claude Code the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes and any
-Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:
-- **You own `stacks/active/<slice>/` and nothing else**, plus the raw-evidence archive
-  `stacks/evidence-archive-<date>/`. The live `configs/`, the live `trinitycore/` tree and root-repo `tools/**`,
+Edit/Write outside `stacks/active/` and `$RUNTIME_ROOT/evidence/<set>/`; these are the rules a slice can still break:
+- **You own `stacks/active/<slice>/` and nothing else**, plus the raw-evidence home
+  `$RUNTIME_ROOT/evidence/<set>/`. The live `configs/`, the live `trinitycore/` tree and root-repo `tools/**`,
   `dev-tools/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
   without `--stack`, no `./build-trinitycore.sh`, no `framework/work.sh integrate|publish|promote`
@@ -37,8 +37,9 @@ Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are t
   so the next `./dev-loop.sh --stack <slice>` boot applies it through the real updater. Never hand-apply:
   read the `updates` row back.
 - **Evidence paths are tree-relative** (the worktree root IS the tree): a set goes in `docs/evidence/<set>/`
-  inside the worktree, never `trinitycore/docs/evidence/`. A raw `*.log`/`*.png` never goes in the tree:
-  archive it under `stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave a `RAW-WINDOWS.md` in the
+  inside the worktree, never `trinitycore/docs/evidence/`. A raw window (`*.log`, `*.png`, a telemetry database, a video, a core dump) never goes in the tree.
+  Archive a telemetry database once, as the run's final copy, with `zstd`; an intermediate copy is the final one cut at an earlier `run_id`.
+  Archive it under `$RUNTIME_ROOT/evidence/<set>/` and leave a `RAW-WINDOWS.md` in the
   set citing path + md5. Add no top-level entry to the tree: `framework/work.sh integrate` refuses both
   (traps `evidence-raw-window-R`, `evidence-tree-top-R`; reader `tree/docs/evidence/README.md`).
 </contract>

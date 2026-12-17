@@ -1,0 +1,519 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""evidence - where generated, large and third-party data lives under $RUNTIME_ROOT, and its retention.
+
+  evidence migrate --check|--apply   move the raw-evidence archives (stacks/evidence-archive-<tag>/), saved web
+                                     pages, retail videos, third-party cores and the mmapbench tree to their homes
+  evidence resolve <old path>        the current path of a file a RAW-WINDOWS.md cites by an old path
+  evidence report [--days N]         what `prune` would remove, per set; sets without a parsable item are listed
+  evidence prune [--apply]           remove those raw windows (a dry run without --apply), one PRUNED.md line each
+  evidence du [--line]               bytes per top-level $RUNTIME_ROOT directory (cached; --fresh rescans)
+
+Homes: raw evidence `$RUNTIME_ROOT/evidence/<set>/` (a name collision becomes `<set>@<tag>`), saved web pages
+`reference/pages/`, retail videos `reference/media/`, third-party sources `reference/cores/`, benchmarks
+`bench/<name>/`. Every move is a rename on one filesystem (a cross-device move is refused, never copied) and is
+appended to `$RUNTIME_ROOT/evidence/INDEX.tsv` as `old path<TAB>new path`.
+"""
+import errno
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import click
+
+RETENTION_DAYS = 30
+ARCHIVE_PREFIX = "evidence-archive-"
+RAW_NAMES = re.compile(r"(\.(log|png|jpe?g|tga|bmp|gif|sqlite|sqlite-wal|sqlite-shm|zst|gz|dmp|pcap)|\.log\.\d+)$", re.I)
+VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
+ITEM_RX = re.compile(r"^(?:item-?|i)(\d+)(?!\d)", re.I)
+DU_CACHE_SECONDS = 3600
+CLOSED = ("verified", "closed")
+
+
+class ToolError(Exception):
+    """A known failure: printed as `evidence: <reason>`, exit 2."""
+
+
+def checkout_root() -> Path:
+    if os.environ.get("EVIDENCE_CHECKOUT"):
+        return Path(os.environ["EVIDENCE_CHECKOUT"])
+    here = Path(__file__).resolve().parent
+    out = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    return Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else here.parents[1]
+
+
+def runtime_root() -> Path:
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    return checkout_root().parent / "wowmidnight-runtime"
+
+
+def evidence_root() -> Path:
+    return runtime_root() / "evidence"
+
+
+def human(n: float) -> str:
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(n) < 1024 or unit == "TiB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
+def tree_bytes(p: Path) -> int:
+    """Apparent bytes of a file or tree (`du -sb`; symlinks are not followed)."""
+    if p.is_symlink():
+        return 0
+    r = subprocess.run(["du", "-sb", "--", str(p)], capture_output=True, text=True)
+    return int(r.stdout.split()[0]) if r.stdout.strip() else 0
+
+
+# ------------------------------------------------------------------ migrate
+
+class Move:
+    def __init__(self, src: Path, dst: Path, old: str, link_back: bool = False):
+        self.src, self.dst, self.old, self.link_back = src, dst, old, link_back
+
+
+def nearest_dev(p: Path) -> int:
+    while not p.exists():
+        p = p.parent
+    return p.stat().st_dev
+
+
+def plan_migration():
+    """(moves, notes, rmdirs): what `migrate` would do now, from the trees as they are."""
+    ck, rt, ev = checkout_root(), runtime_root(), evidence_root()
+    moves: list[Move] = []
+    notes: list[str] = []
+    rmdirs: list[Path] = []
+    taken: set[Path] = set()
+
+    def claim(dst: Path) -> Path:
+        taken.add(dst)
+        return dst
+
+    def free(dst: Path) -> bool:
+        return not os.path.lexists(dst) and dst not in taken
+
+    def set_target(name: str, tag: str) -> Path:
+        dst = ev / name
+        if free(dst):
+            return claim(dst)
+        n = 1
+        while True:
+            dst = ev / (f"{name}@{tag}" + (f".{n}" if n > 1 else ""))
+            if free(dst):
+                return claim(dst)
+            n += 1
+
+    def move_dir(src: Path, dst: Path, old: str, link_back: bool = False):
+        if not os.path.lexists(src) or (src.is_symlink() and link_back):
+            return
+        if free(dst):
+            moves.append(Move(src, claim(dst), old, link_back))
+            return
+        for child in sorted(src.iterdir()):
+            target = dst / child.name
+            if free(target):
+                moves.append(Move(child, claim(target), f"{old}/{child.name}"))
+            else:
+                notes.append(f"conflict: {target} exists; {child} stays")
+
+    archives = []
+    seen: set[Path] = set()
+    for base in (ck / "stacks", rt / "stacks"):
+        if not base.is_dir():
+            continue
+        for d in sorted(base.glob(ARCHIVE_PREFIX + "*")):
+            real = d.resolve()
+            if d.is_dir() and not d.is_symlink() and real not in seen:
+                seen.add(real)
+                archives.append(d)
+    archives.sort(key=lambda d: d.name[len(ARCHIVE_PREFIX):].replace("-", ""))
+    for d in archives:
+        tag = d.name[len(ARCHIVE_PREFIX):] or "nodate"
+        old_base = f"stacks/{d.name}"
+        docs_ev = d / "docs" / "evidence"
+        if docs_ev.is_dir():
+            for child in sorted(docs_ev.iterdir()):
+                moves.append(Move(child, set_target(child.name, tag), f"{old_base}/docs/evidence/{child.name}"))
+            rmdirs.append(docs_ev)
+        others = []
+        for top in sorted(d.iterdir()):
+            if top.name == "docs":
+                others += [c for c in sorted(top.iterdir()) if c.name != "evidence"]
+                rmdirs.append(top)
+            else:
+                others.append(top)
+        for o in others:
+            rel = o.relative_to(d)
+            moves.append(Move(o, claim(ev / f"_archive@{tag}" / rel), f"{old_base}/{rel}"))
+        rmdirs.append(d)
+
+    ref = ck / "docs" / "reference"
+    if ref.is_dir():
+        tracked = set(subprocess.run(["git", "-C", str(ck), "ls-files", "--", "docs/reference"],
+                                     capture_output=True, text=True).stdout.splitlines())
+        for p in sorted(ref.iterdir()):
+            page = p.suffix.lower() in (".html", ".htm") or (p.is_dir() and p.name.endswith("_files"))
+            if page and not any(t == f"docs/reference/{p.name}" or t.startswith(f"docs/reference/{p.name}/")
+                                for t in tracked):
+                moves.append(Move(p, claim(rt / "reference" / "pages" / p.name), f"docs/reference/{p.name}"))
+    move_dir(rt / "reference-media", rt / "reference" / "media", "reference-media")
+    move_dir(ck / "third-party-cores", rt / "reference" / "cores", "third-party-cores", link_back=True)
+    move_dir(rt / "mmapbench", rt / "bench" / "mmapbench", "mmapbench")
+    return moves, notes, rmdirs
+
+
+def index_append(old: str, new: Path) -> None:
+    ev = evidence_root()
+    ev.mkdir(parents=True, exist_ok=True)
+    with (ev / "INDEX.tsv").open("a") as f:
+        f.write(f"{old}\t{new}\n")
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Where generated, large and third-party data lives, and its retention."""
+
+
+@cli.command()
+@click.option("--check", "mode", flag_value="check", help="Print the plan and byte counts; change nothing.")
+@click.option("--apply", "mode", flag_value="apply", help="Do the moves.")
+def migrate(mode):
+    """Move the archives, saved pages, retail videos, cores and the mmapbench tree to their homes."""
+    if not mode:
+        raise click.UsageError("give --check or --apply")
+    moves, notes, rmdirs = plan_migration()
+    bad = [m for m in moves if m.src.lstat().st_dev != nearest_dev(m.dst.parent)]
+    dsts = [m.dst for m in moves]
+    clash = sorted({d for d in dsts if dsts.count(d) > 1 or os.path.lexists(d)})
+    for d in clash:
+        print(f"refused: target {d} exists or is planned twice (a rename would replace it)")
+    total = 0
+    for m in moves:
+        size = tree_bytes(m.src) if mode == "check" else 0
+        total += size
+        print(f"{'move' if mode == 'check' else 'moving'}  {m.src}  ->  {m.dst}" + (f"  ({human(size)})" if mode == "check" else ""))
+    for n in notes:
+        print(n)
+    for m in bad:
+        print(f"refused: {m.src} and {m.dst} are on different filesystems (a move is a rename, never a copy)")
+    if mode == "check":
+        sets = sum(1 for m in moves if m.dst.parent == evidence_root())
+        print(f"plan: {len(moves)} moves ({sets} into evidence/), {human(total)}, "
+              f"{sum(1 for d in rmdirs if d.is_dir())} archive dirs to remove when empty, "
+              f"{len(notes)} conflicts, {len(bad)} cross-device refusals")
+        if not moves:
+            print("nothing to migrate")
+        sys.exit(2 if bad or clash else 0)
+    if clash:
+        raise ToolError("refusing to move: a target exists or is planned twice")
+    if bad:
+        raise ToolError("refusing to move: some sources are on another filesystem than their target")
+    for m in moves:
+        m.dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.rename(m.src, m.dst)
+        except OSError as e:
+            if e.errno == errno.EXDEV:
+                raise ToolError(f"{m.src} -> {m.dst}: cross-device rename refused (not copying)")
+            raise ToolError(f"{m.src} -> {m.dst}: {e.strerror}")
+        index_append(m.old, m.dst)
+        if m.link_back:
+            os.symlink(m.dst, m.src)
+    for d in rmdirs:
+        if d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+    print(f"moved {len(moves)}; {len(notes)} conflicts left in place")
+
+
+# ------------------------------------------------------------------ resolve
+
+def read_index() -> list[tuple[str, str]]:
+    f = evidence_root() / "INDEX.tsv"
+    if not f.is_file():
+        return []
+    return [tuple(line.split("\t", 1)) for line in f.read_text().splitlines() if "\t" in line]
+
+
+def normalize_old(path: str) -> str:
+    for base in (str(checkout_root()), str(runtime_root())):
+        if path.startswith(base + "/"):
+            path = path[len(base) + 1:]
+    return path.removeprefix("./")
+
+
+def resolve_path(old: str) -> Path | None:
+    old = normalize_old(old)
+    hits = [(o, n) for o, n in read_index() if old == o or old.startswith(o + "/")]
+    cands = []
+    if hits:
+        o, n = max(hits, key=lambda h: len(h[0]))
+        cands.append(Path(n + old[len(o):]))
+    m = re.match(rf"stacks/{ARCHIVE_PREFIX}([^/]*)/docs/evidence/([^/]+)(/.*)?$", old)
+    if m:
+        tag, name, rest = m[1], m[2], m[3] or ""
+        cands += [evidence_root() / f"{name}{rest}", evidence_root() / f"{name}@{tag}{rest}"]
+    for c in cands:
+        for variant in (c, Path(f"{c}.zst")):
+            if variant.exists():
+                return variant
+    return None
+
+
+@cli.command()
+@click.argument("old_path")
+def resolve(old_path):
+    """Print the current path of a file cited by an old path (`.zst` when the plain file is gone)."""
+    p = resolve_path(old_path)
+    if p is None:
+        print(f"evidence: no current path for {old_path} (INDEX.tsv has no entry, or the file was pruned: see the set's PRUNED.md)",
+              file=sys.stderr)
+        sys.exit(1)
+    print(p)
+
+
+# ------------------------------------------------------------------ report / prune
+
+def roadmap_cmd() -> list[str]:
+    return [os.environ.get("EVIDENCE_ROADMAP") or str(Path(__file__).resolve().parents[1] / "roadmap" / "roadmap")]
+
+
+def roadmap_lifecycles() -> dict[int, str]:
+    r = subprocess.run([*roadmap_cmd(), "ids"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise ToolError(f"roadmap ids failed: {r.stderr.strip() or r.returncode}")
+    out = {}
+    for line in r.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].isdigit():
+            out[int(parts[0])] = parts[1]
+    return out
+
+
+def closed_since(item: int) -> datetime | None:
+    """When the item last reached verified/closed (its newest such lifecycle event in `roadmap log`)."""
+    r = subprocess.run([*roadmap_cmd(), "log", str(item), "--limit", "400"], capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        m = re.match(r"(\S+)\s.*lifecycle: '[^']*' -> '(?:verified|closed)'", line)
+        if m:
+            return datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return None
+
+
+def upload_ledger() -> list[dict]:
+    f = runtime_root() / "youtube" / "uploads.jsonl"
+    out = []
+    if f.is_file():
+        for line in f.read_text().splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return out
+
+
+def sha256_of(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def set_files(entry: Path):
+    if entry.is_file():
+        yield entry
+        return
+    for dp, _dn, fn in os.walk(entry):
+        for n in sorted(fn):
+            yield Path(dp) / n
+
+
+def analyse(days: int, now: datetime):
+    """[(set name, item, lifecycle, since, [(file, bytes, reason)], raw bytes, verdict)] for every evidence set."""
+    ev = evidence_root()
+    if not ev.is_dir():
+        return []
+    lifecycles = roadmap_lifecycles()
+    ledger = upload_ledger()
+    by_name: dict[str, list[dict]] = {}
+    for e in ledger:
+        by_name.setdefault(Path(e.get("path", "")).name, []).append(e)
+    since_cache: dict[int, datetime | None] = {}
+    rows = []
+    for entry in sorted(ev.iterdir()):
+        if entry.name == "INDEX.tsv":
+            continue
+        m = ITEM_RX.match(entry.name.split("@")[0])
+        item = int(m[1]) if m else None
+        life = lifecycles.get(item) if item is not None else None
+        since = None
+        if life in CLOSED:
+            if item not in since_cache:
+                since_cache[item] = closed_since(item)
+            since = since_cache[item]
+        old_enough = since is not None and now - since >= timedelta(days=days)
+        cands, raw_bytes = [], 0
+        for f in set_files(entry):
+            is_video = f.suffix.lower() in VIDEO_EXT
+            is_core = f.name.startswith("core.")
+            if not (is_video or is_core or RAW_NAMES.search(f.name)):
+                continue
+            size = f.stat().st_size
+            raw_bytes += size
+            if item is None:
+                continue
+            reason = None
+            if is_core and life == "closed":
+                reason = "core dump of a closed item"
+            elif life in CLOSED and old_enough:
+                reason = f"item {item} {life} since {since:%Y-%m-%d}"
+            if reason is None and is_video and f.name in by_name:
+                digest = sha256_of(f)
+                hit = next((e for e in by_name[f.name] if e.get("sha256") == digest), None)
+                if hit:
+                    reason = f"uploaded as {hit.get('video_id')}"
+            if reason:
+                cands.append((f, size, reason))
+        if item is None:
+            verdict = "no parsable item: reported, never pruned"
+        elif life is None:
+            verdict = f"item {item} is not in the roadmap"
+        elif life not in CLOSED:
+            verdict = f"item {item} is {life}"
+        elif since is None:
+            verdict = f"item {item} {life}: no lifecycle event dates it"
+        elif not old_enough:
+            verdict = f"item {item} {life} {(now - since).days} days: inside the {days}-day window"
+        else:
+            verdict = f"item {item} {life} since {since:%Y-%m-%d}"
+        rows.append((entry, item, life, since, cands, raw_bytes, verdict))
+    return rows
+
+
+def now_utc() -> datetime:
+    return datetime.fromisoformat(os.environ["EVIDENCE_NOW"]) if os.environ.get("EVIDENCE_NOW") else datetime.now(timezone.utc)
+
+
+days_option = click.option("--days", type=click.IntRange(min=0), default=RETENTION_DAYS, show_default=True,
+                           help="Retention window after the item is verified or closed.")
+
+
+def print_report(rows) -> int:
+    total = 0
+    for entry, item, life, _since, cands, raw, verdict in rows:
+        if not raw:
+            continue
+        prunable = sum(c[1] for c in cands)
+        total += prunable
+        print(f"{entry.name}\traw {human(raw)}\tprunable {human(prunable)}\t{verdict}")
+    unparsed = [r[0].name for r in rows if r[1] is None]
+    if unparsed:
+        print("no parsable item (never pruned): " + ", ".join(unparsed))
+    print(f"total prunable: {human(total)}")
+    return total
+
+
+@cli.command()
+@days_option
+def report(days):
+    """Per set: raw bytes, bytes `prune` would remove, and why."""
+    print_report(analyse(days, now_utc()))
+
+
+@cli.command()
+@days_option
+@click.option("--apply", "apply_", is_flag=True, help="Remove the files (without it: a dry run).")
+def prune(days, apply_):
+    """Remove the raw windows `report` lists, writing a PRUNED.md line per removal."""
+    rows = analyse(days, now_utc())
+    print_report(rows)
+    if not apply_:
+        print("dry run: nothing removed (--apply removes)")
+        return
+    stamp = now_utc().strftime("%Y-%m-%d")
+    removed = freed = 0
+    for entry, _i, _l, _s, cands, _raw, _v in rows:
+        if not cands:
+            continue
+        if entry.is_dir():
+            log = entry / "PRUNED.md"
+            lines = [] if log.exists() else ["# Raw windows pruned", ""]
+        else:
+            log, lines = None, []
+        for f, size, reason in cands:
+            rel = f.name if entry.is_file() else str(f.relative_to(entry))
+            f.unlink()
+            removed += 1
+            freed += size
+            lines.append(f"- {stamp}: removed `{rel}` ({size} bytes): {reason}")
+        if log is not None:
+            with log.open("a") as fh:
+                fh.write("\n".join(lines) + "\n")
+            for dp, dn, fn in os.walk(entry, topdown=False):
+                if dp != str(entry) and not dn and not fn:
+                    os.rmdir(dp)
+    print(f"removed {removed} files, {human(freed)}")
+
+
+# ------------------------------------------------------------------ du
+
+def runtime_du(fresh: bool) -> dict[str, int]:
+    rt = runtime_root()
+    cache = rt / "cache" / "evidence-du.json"
+    if not fresh and cache.is_file() and time.time() - cache.stat().st_mtime < DU_CACHE_SECONDS:
+        return json.loads(cache.read_text())
+    sizes = {p.name: tree_bytes(p) for p in sorted(rt.iterdir())}
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(sizes))
+    return sizes
+
+
+@cli.command()
+@click.option("--line", is_flag=True, help="One line: the filesystem's free space and the three largest directories.")
+@click.option("--fresh", is_flag=True, help="Rescan instead of using a scan under an hour old.")
+def du(line, fresh):
+    """Bytes per top-level $RUNTIME_ROOT directory."""
+    sizes = runtime_du(fresh)
+    ranked = sorted(sizes.items(), key=lambda kv: (-kv[1], kv[0]))
+    if line:
+        fs = shutil.disk_usage(runtime_root())
+        top = ", ".join(f"{n} {human(b)}" for n, b in ranked[:3])
+        print(f"disk: {human(fs.free)} free of {human(fs.total)} ({fs.used * 100 // fs.total}% used); largest in runtime root: {top}")
+        return
+    for n, b in ranked:
+        print(f"{b}\t{n}")
+
+
+def main() -> int:
+    try:
+        cli(standalone_mode=False)
+    except ToolError as e:
+        print(f"evidence: {e}", file=sys.stderr)
+        return 2
+    except click.ClickException as e:
+        e.show()
+        return e.exit_code
+    except click.exceptions.Exit as e:
+        return e.exit_code
+    except click.Abort:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

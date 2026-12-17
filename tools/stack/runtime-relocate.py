@@ -28,8 +28,7 @@ server, and the server died ~90 s later with ~2 minutes of character state lost.
 rename and this script refuses to let one pass silently: it uses os.rename (never shutil.move), and
 a cross-device rename (EXDEV) is a loud failure, never a copy.
 
-What it does NOT move: `stacks/*.yml` and `stacks/README.md` (tracked), `stacks/evidence-archive-*/`
-(a curated evidence set committed files cite by path and hash) and `initdb/` (small, mounted by the
+What it does NOT move: `stacks/*.yml` and `stacks/README.md` (tracked) and `initdb/` (small, mounted by the
 db container).
 
 Consequences a caller has to honour - see tools/stack/runtime-trees.sh and stack.sh:

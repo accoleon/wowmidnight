@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 HOME = Path.home()
-RT = Path(os.environ.get("MMAPBENCH_ROOT", HOME / "wowmidnight-runtime" / "mmapbench"))
+RT = Path(os.environ.get("MMAPBENCH_ROOT", HOME / "wowmidnight-runtime" / "bench" / "mmapbench"))
 SRC = Path(os.environ.get("MMAPBENCH_SRC", RT / "tc"))
 DATA = Path(os.environ.get("MMAPBENCH_DATA", HOME / "wowmidnight" / "data"))
 IMAGE = "trinitycore/circle-ci:debian-13-builder-mold"
