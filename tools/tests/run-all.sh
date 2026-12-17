@@ -78,6 +78,9 @@ SH_ALL=(
     # the container, and a launch that never presents says so instead of reading as a login problem -
     # against a stub docker that records the compose calls, docker-free, ~2 s, so full tier only.
     tools/client-testing/tests/launch-world-used.sh
+    # The recording camera (item 1853): ui-seed writes under the client's account whatever order the account move
+    # runs in, `camera` runs its steps in order, record start refuses a wrong-account seed - fake docker, ~2 s.
+    tools/client-testing/tests/camera-seed.sh
     # The observe console caps + cancellation contract: a fake docker, but a real `script`/`setsid`
     # so the pty child actually dies; docker-free, ~13 s (it waits out the idle/watchdog deadlines),
     # so full tier only.

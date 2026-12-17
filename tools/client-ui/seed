@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # tools/client-ui/seed - give the camera character the recording UI layout before the client logs in.
 #
-#   seed <WTF dir> <db container> <character>   client files and the slice's account data rows
+#   seed <WTF dir> <db container> <character> [<account id>]   client files and the slice's account data rows
+#       <account id> is the game account the client logs in with; the account-keyed files and rows are
+#       written under it, whatever account the character is on at seed time (so a seed run before the
+#       character moves to the client's account still holds after the move). Without it the character's
+#       current account is used.
 #   seed <WTF dir> --files-only <account dir> <realm> <character>   client files only (a template tree)
 #
 # The layout (tools/client-ui/recording/) is the built-in damage meter with a Damage Done window and a
@@ -25,7 +29,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 seed="$here/recording"
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-[ $# -ge 3 ] || die "usage: seed <WTF dir> <db container> <character> | seed <WTF dir> --files-only <account dir> <realm> <character>"
+[ $# -ge 3 ] || die "usage: seed <WTF dir> <db container> <character> [<account id>] | seed <WTF dir> --files-only <account dir> <realm> <character>"
 wtf="$1"; shift
 [ -d "$wtf" ] || die "no WTF dir $wtf"
 
@@ -67,13 +71,19 @@ if [ "$1" = --files-only ]; then
     exit 0
 fi
 
-db="$1" character="$2"
+db="$1" character="$2" target="${3:-}"
+[ -z "$target" ] || [[ "$target" =~ ^[0-9]+$ ]] || die "account id is a number (got '$target')"
 q() { docker exec "$db" mysql -u"${DB_USER:-root}" -p"${DB_PASS:-trinitycore}" -N -B -e "$1" 2>/dev/null; }
 realm="$(q "SELECT name FROM auth.realmlist ORDER BY id LIMIT 1")"
 [ -n "$realm" ] || die "no realm in $db"
 row="$(q "SELECT a.id, a.username, c.guid, c.name FROM characters.characters c JOIN auth.account a ON a.id = c.account WHERE c.name = '${character//\'/}' AND c.deleteInfos_Name IS NULL LIMIT 1")"
 [ -n "$row" ] || die "no character $character in $db"
 IFS=$'\t' read -r id username guid name <<<"$row"
+if [ -n "$target" ] && [ "$target" != "$id" ]; then
+    username="$(q "SELECT username FROM auth.account WHERE id = $target")"
+    [ -n "$username" ] || die "no game account $target in $db"
+    id="$target"
+fi
 
 now="$(date +%s)"
 hex() { xxd -p "$1" | tr -d '\n'; }
@@ -89,4 +99,4 @@ seed_character "$wtf/Account/$username/$realm/$name"
         printf "UPDATE characters.character_account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET %s \"[^\"]*\"\\\\n', ''), 'SET %s %s\\\\n') WHERE guid = %s AND type = 1;" "$now" "$cvar" "$cvar" "$value" "$guid"
     done < "$seed/character/cvars.wtf"
 } | docker exec -i "$db" mysql -u"${DB_USER:-root}" -p"${DB_PASS:-trinitycore}" 2>/dev/null
-printf 'seeded %s (account %s, realm %s)\n' "$name" "$username" "$realm"
+printf 'seeded %s (account %s, realm %s, account id %s)\n' "$name" "$username" "$realm" "$id"
