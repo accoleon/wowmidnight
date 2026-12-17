@@ -20,7 +20,10 @@ export type ResumeEnv = { limitTokens?: number };
 
 type Rec = { type?: string; message?: { role?: string; stop_reason?: string | null; content?: unknown } };
 
-/** Whether a transcript's text ends on a final assistant report: last record an assistant end_turn with no tool_use. */
+/**
+ * Whether a transcript's text ends on a final report: its last assistant record calls SubagentHandback (the run's
+ * hand-back, followed only by that call's result), or is an end_turn with no tool_use.
+ */
 export function endsFinished(jsonl: string): boolean {
   const lines = jsonl.split("\n").filter((l) => l.trim());
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -30,19 +33,25 @@ export function endsFinished(jsonl: string): boolean {
     } catch {
       return false;
     }
-    if (o.type !== "assistant" && o.type !== "user") continue;   // bookkeeping records (summary, system) do not count
-    if (o.type !== "assistant") return false;
+    if (o.type !== "assistant" && o.type !== "user") continue;   // bookkeeping records (attachment, summary, system) do not count
     const c = o.message?.content;
-    const tools = Array.isArray(c) && c.some((x) => x && typeof x === "object" && (x as { type?: string }).type === "tool_use");
+    const parts = Array.isArray(c) ? (c as { type?: string; name?: string }[]).filter((x) => x && typeof x === "object") : [];
+    if (o.type === "user") {
+      if (parts.length && parts.every((x) => x.type === "tool_result")) continue;   // a tool's result: look at the call
+      return false;   // a new prompt or message: the run was resumed
+    }
+    if (parts.some((x) => x.type === "tool_use" && x.name === "SubagentHandback")) return true;
+    const tools = parts.some((x) => x.type === "tool_use");
     return !tools && o.message?.stop_reason === "end_turn";
   }
   return false;
 }
 
-/** The slice a run's prompt names (`Slice name: X`, `./stack.sh new X`, `stacks/active/X`, `slice-iNNNN`). */
+/** The slice a run's prompt names (`Slice name: X`, a leading `Slice iNNNNx`, `./stack.sh new X`, `stacks/active/X`, `slice-iNNNN`). */
 export function sliceOf(prompt: string): string | undefined {
   const m =
     /Slice name:\s*`?([\w-]+)/i.exec(prompt) ??
+    /^Slice (i\d+\w*)\b/m.exec(prompt) ??
     /stack\.sh\s+new\s+([\w-]+)/.exec(prompt) ??
     /stacks\/active\/([\w-]+)/.exec(prompt) ??
     /\bslice-(i\d+\w*)/.exec(prompt);

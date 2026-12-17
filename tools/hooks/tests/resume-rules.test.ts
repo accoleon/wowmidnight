@@ -10,6 +10,8 @@ import { endsFinished, sliceOf } from "../resume-rules.ts";
 const user = (text: string) => JSON.stringify({ type: "user", message: { role: "user", content: text } });
 const toolUse = JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", name: "Bash" }] } });
 const toolResult = JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", content: "ok" }] } });
+const handback = JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", name: "SubagentHandback" }] } });
+const attachment = JSON.stringify({ type: "attachment" });
 const report = JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "acceptance: pass" }] } });
 
 /** A parent session transcript path with one subagent (meta + transcript of `bytes` bytes of filler). */
@@ -73,8 +75,11 @@ describe("resume guard", () => {
 
   test("endsFinished and sliceOf", () => {
     expect(endsFinished([toolUse, report].join("\n"))).toBe(true);
-    expect(endsFinished([report, toolResult].join("\n"))).toBe(false);
+    expect(endsFinished([toolUse, toolResult, handback, toolResult, attachment].join("\n"))).toBe(true);
+    expect(endsFinished([handback, toolResult, user("next round")].join("\n"))).toBe(false);
+    expect(endsFinished([toolUse, toolResult].join("\n"))).toBe(false);
     expect(endsFinished(toolUse)).toBe(false);
+    expect(sliceOf("Slice i1777k for item 1777. Base: bots tip.")).toBe("i1777k");
     expect(sliceOf("run ./stack.sh new i9z --stage x")).toBe("i9z");
     expect(sliceOf("no slice here")).toBeUndefined();
   });
