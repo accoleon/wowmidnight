@@ -28,7 +28,7 @@ case "${1:-} ${2:-}" in
         shift 2
         case "$*" in
             *Labels*) n="${*: -1}"; awk -F'\t' -v n="$n" '$2 == n { print $3 }' "$FAKE_NETS" ;;
-            *Subnet*) awk -F'\t' '{ print $4 }' "$FAKE_NETS" ;;
+            *Subnet*) awk -F'\t' '{ print $2, $4 }' "$FAKE_NETS" ;;
             *) n="${*: -1}"; awk -F'\t' -v n="$n" '$2 == n { f = 1 } END { exit !f }' "$FAKE_NETS" || exit 1 ;;
         esac ;;
     "ps -q") n="${*: -1}"; n="${n#network=}"; grep -qx "$n" "$FAKE_BUSY" && echo abc123 || true ;;
@@ -107,5 +107,39 @@ ok "prune-networks dry run lists only the orphan"
 grep -qx 'network rm wow---help_trinitycore' "$FAKE_LOG" || fail "--remove missed wow---help_trinitycore"
 grep -qx 'network rm wow-old_trinitycore' "$FAKE_LOG" || fail "--remove missed wow-old_trinitycore"
 ok "prune-networks --remove removes only the three orphans"
+
+# 7. concurrent allocations get different /24s (the lock serialises pick + write)
+: > "$FAKE_NETS"
+for i in 1 2 3 4 5 6; do mkstack c$i; done
+for i in 1 2 3 4 5 6; do "$S" up c$i >/dev/null 2>&1 & done
+wait
+subs="$(cat "$TMP"/repo/stacks/active/c?/.env | sed -n 's/^STACK_SUBNET=//p' | sort)"
+[ "$(printf '%s\n' "$subs" | grep -c .)" = 6 ] || fail "not every stack got a subnet: $subs"
+[ "$(printf '%s\n' "$subs" | sort -u | wc -l)" = 6 ] || fail "concurrent allocations collided: $subs"
+ok "six concurrent allocations get six different /24s"
+
+# 8. up reallocates a colliding subnet while the stack's network is absent
+: > "$FAKE_NETS"
+mkstack d1; mkstack d2
+printf 'STACK_SUBNET=10.200.0.0/24\n' >> "$TMP/repo/stacks/active/d1/.env"
+printf 'STACK_SUBNET=10.200.0.0/24\n' >> "$TMP/repo/stacks/active/d2/.env"
+"$S" up d2 >"$TMP/up.out" 2>&1 || true
+d2="$(sed -n 's/^STACK_SUBNET=//p' "$TMP/repo/stacks/active/d2/.env")"
+[ -n "$d2" ] && [ "$d2" != 10.200.0.0/24 ] || fail "colliding subnet not reallocated: $d2 $(cat "$TMP/up.out")"
+[ "$(grep -c '^STACK_SUBNET=' "$TMP/repo/stacks/active/d2/.env")" = 1 ] || fail "duplicate STACK_SUBNET lines"
+ok "up reallocates a subnet that another stack's .env holds"
+
+# 9. a collision with another network, with the stack's own network present, fails clearly
+mkstack d3
+printf 'STACK_SUBNET=10.201.0.0/24\n' >> "$TMP/repo/stacks/active/d3/.env"
+printf 'n9\twow-d3_trinitycore\twow-d3\t10.201.0.0/24\nn8\twow-other_trinitycore\twow-other\t10.201.0.0/24\n' > "$FAKE_NETS"
+if "$S" up d3 >"$TMP/up.out" 2>&1; then fail "up with a colliding live network succeeded"; fi
+grep -q 'collides' "$TMP/up.out" || fail "no clear collision message: $(cat "$TMP/up.out")"
+grep -qx 'STACK_SUBNET=10.201.0.0/24' "$TMP/repo/stacks/active/d3/.env" || fail "d3 subnet was rewritten"
+# the stack's own network alone is no collision
+printf 'n9\twow-d3_trinitycore\twow-d3\t10.201.0.0/24\n' > "$FAKE_NETS"
+"$S" up d3 >"$TMP/up.out" 2>&1 || true
+grep -q 'collides' "$TMP/up.out" && fail "own network counted as a collision"
+ok "up fails clearly on a collision with an existing network, and ignores the stack's own"
 
 printf '\n%d checks passed\n' "$pass"
