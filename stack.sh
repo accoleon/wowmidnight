@@ -106,9 +106,17 @@
 #                                          those, prints each bot's predicted Dungeon Finder seat (guid
 #                                          order + class roles), then waits until `.bots list` shows
 #                                          exactly that set in world twice 40 s apart (default 300 s)
-#   ./stack.sh up|down <name>              start/stop without destroying (`up` refuses a stack whose
-#                                          running worldserver is not its tree's HEAD - the seeded
-#                                          host build; trap slice-stale-seeded-build)
+#   ./stack.sh up|down <name>              start / stop without destroying: `down` removes the stack's
+#                                          containers and its project network (the datadir, configs, logs
+#                                          and deploy dir stay), `up` recreates them and restores the
+#                                          deployed binaries (`up` refuses a stack whose running
+#                                          worldserver is not its tree's HEAD - the seeded host build;
+#                                          trap slice-stale-seeded-build). Each stack's network is its own
+#                                          /24 from STACK_SUBNET_POOL (default 10.200.0.0/14), recorded as
+#                                          STACK_SUBNET in the stack's .env, not a /16 of the daemon's pool
+#   ./stack.sh prune-networks [--remove]   the wow-* project networks that have no stack directory under
+#                                          stacks/active/ and no running container: listed (dry run), and
+#                                          removed only with --remove
 #   ./stack.sh rev <name>                  the running worldserver's revision vs the tree's HEAD
 #   ./stack.sh opcode-trace <name> [on|off|status]
 #                                          the slice's opt-in packet trace (item 562): logger
@@ -937,6 +945,9 @@ PROTON_TOOL=$PROTON_TOOL
 # --- the container-local compositor's config (mounted read-only by compose) ---
 CLIENT_SWAY_CONFIG=./etc/sway/config
 EOF
+    # A project network left by an earlier stack of this name (no container on it) would keep its old subnet.
+    docker network rm "$(slice_network "$name")" >/dev/null 2>&1 || true
+    ensure_stack_subnet "$name"
 
     # 5. a note for whoever lands in this directory in six weeks
     cat > "$dir/README.md" <<EOF
@@ -1627,12 +1638,16 @@ compose_up_tolerant() {
 }
 
 cmd_up() {
-    local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
+    local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; ensure_stack_subnet "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
     if slice_client_pending "$n"; then slice_client_setup "$n"; fi
     restore_slice_deploy "$n"
     wait_world_ready "$n"; ensure_slice_rev "$n"
 }
-cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
+# down removes the stack's containers and its project network (the network holds an address pool slice for as long
+# as it exists, and a held stack stays down for days); `up` recreates both. Nothing durable lives in the containers:
+# the datadir, configs, logs and deploy dir are bind mounts, and `up` puts the deployed binaries back
+# (restore_slice_deploy). The builder is not a compose service and is untouched.
+cmd_down() { local n="$1"; require_stack "$n"; compose "$n" down; }
 
 # rev <name> - the running worldserver's revision against the tree's HEAD (trap
 # slice-stale-seeded-build). `up` runs the same check; this is the standalone form, and the shape the
@@ -2186,6 +2201,8 @@ cmd_rm() {
     log "Tearing down stack '$name'"
     compose "$name" down --remove-orphans >/dev/null 2>&1 || true
     docker rm -f "wow-$name-db" "wow-$name-worldserver" "wow-$name-bnetserver" "wow-$name-client" "wow-$name-builder" >/dev/null 2>&1 || true
+    # `compose down` cannot name the network of a stack whose .env is gone, so remove it by name as well.
+    docker network rm "$(slice_network "$name")" >/dev/null 2>&1 || true
     # Its own build directory (stacks/active/<name>/build) leaves with the stack directory at the
     # bottom of this function - it is a host dir now, not a docker volume, so there is no volume to
     # remove here. The ccache volume is shared with every stack and stays.
@@ -2230,6 +2247,47 @@ cmd_rm() {
     log "Stack '$name' removed"
 }
 
+# prune-networks [--remove] - the wow-* compose project networks no stack owns: no directory under stacks/active/
+# for the project and no running container on the network. Lists them; --remove deletes them. Networks outside the
+# `wow-` prefix (the live stack's `wowmidnight_*`) are never candidates.
+cmd_prune_networks() {
+    local remove=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --remove) remove=1 ;;
+            --dry-run) remove=0 ;;
+            *) die "unknown option for prune-networks: $1 (usage: stack.sh prune-networks [--remove])" ;;
+        esac; shift
+    done
+    local net project stack found=0 removed=0 kept=0
+    while IFS= read -r net; do
+        case "$net" in wow-*) ;; *) continue ;; esac
+        project="$(docker network inspect -f '{{index .Labels "com.docker.compose.project"}}' "$net" 2>/dev/null || true)"
+        [ -n "$project" ] || project="${net%%_*}"
+        case "$project" in wow-*) ;; *) continue ;; esac
+        stack="${project#wow-}"
+        [ -n "$stack" ] || continue
+        if [ -d "$ACTIVE/$stack" ]; then kept=$((kept + 1)); continue; fi
+        if [ -n "$(docker ps -q --filter "network=$net" 2>/dev/null || true)" ]; then
+            info "keep   $net (a running container is on it)"; kept=$((kept + 1)); continue
+        fi
+        found=$((found + 1))
+        if [ "$remove" = 1 ]; then
+            if docker network rm "$net" >/dev/null 2>&1; then info "removed $net"; removed=$((removed + 1))
+            else info "failed  $net (docker network rm refused it)"; fi
+        else
+            info "orphan $net (no stack '$stack' under stacks/active/)"
+        fi
+    done < <(docker network ls --format '{{.Name}}' --filter 'name=^wow-' 2>/dev/null || true)
+    if [ "$remove" = 1 ]; then
+        info "prune-networks: removed $removed of $found orphan network(s); $kept kept"
+    elif [ "$found" -gt 0 ]; then
+        info "prune-networks: $found orphan network(s) - dry run; remove them with: ./stack.sh prune-networks --remove"
+    else
+        info "prune-networks: no orphan networks ($kept owned or in use)"
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # `--` immediately after the sub-command ends its option parsing, so a stack whose name begins with
 # '-' is addressable everywhere a name is taken (`./stack.sh logs -- --weird worldserver`). Paid here
@@ -2258,6 +2316,7 @@ case "${1:-}" in
     release)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_release "${1:?usage: stack.sh release <name>}" ;;
     client)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_client "$@" ;;
     rm)       shift; cmd_rm "$@" ;;
+    prune-networks) shift; cmd_prune_networks "$@" ;;
     ""|-h|--help|help) usage ;;
     *) die "unknown command '$1' (./stack.sh help)" ;;
 esac
