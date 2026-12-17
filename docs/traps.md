@@ -4,7 +4,7 @@
 - [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotations and the dungeon finder](#bot-rotations-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run)
 - [Container, stack and agent lifecycle](#container-stack-and-agent-lifecycle) · [Slice SQL mounts and the updater](#slice-sql-mounts-and-the-updater) · [Reading server state, logs and character rows](#reading-server-state-logs-and-character-rows)
 - [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
-- [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
+- [Framework config and RBAC](#framework-config-and-rbac) · [Evidence landings](#evidence-landings) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
 - [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise) · [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters)
 - [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Slice test diagnostics](#slice-test-diagnostics)
 - [Tool authoring and stub hosts](#tool-authoring-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
@@ -208,9 +208,8 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
   either way. RBAC loads per world *socket* (a fresh socket or `.reload rbac` re-reads it), and only a
   client answers it (the console bypasses RBAC).
 
-## Evidence archive and reap predicates
+## Evidence landings
 
-- **An evidence archive survives `stack.sh rm --all` by its shape** ([`dev-stacks.md`](dev-stacks.md), *Layout*).
 - **A tree landing never adds a raw window or a top-level entry**: the tree's rule is
   `trinitycore/docs/evidence/README.md`; the root repo's exception is [`evidence/README.md`](evidence/README.md).
 

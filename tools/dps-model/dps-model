@@ -36,6 +36,9 @@ from pathlib import Path
 
 import click
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import zstcache  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 MIN_PULLS = 5          # a spec with fewer distinct pulls is `unknown`, never guessed
@@ -85,15 +88,14 @@ def runtime_root():
 
 def is_event_file(p):
     n = p.name
-    return (n.endswith("bots-events.sqlite") or ".sqlite.v" in n) and not n.endswith(("-wal", "-shm"))
+    return (n.endswith(("bots-events.sqlite", "bots-events.sqlite.zst")) or ".sqlite.v" in n) and not n.endswith(("-wal", "-shm"))
 
 
 def discover(root):
     """Archive files, then live telemetry files (the current one and the set-aside siblings), read-only."""
     found = []
-    for pat in ("stacks/evidence-archive-*/docs/evidence/**/bots-events.sqlite*",
-                "docs/evidence/**/bots-events.sqlite*"):
-        found += [Path(p) for p in glob.glob(str(root / pat), recursive=True)]
+    for base, pat in ((runtime_root(), "evidence/**/bots-events.sqlite*"), (root, "docs/evidence/**/bots-events.sqlite*")):
+        found += [Path(p) for p in glob.glob(str(base / pat), recursive=True)]
     live = root / "logs/worldserver"
     found += list(live.glob("bots-events.sqlite*"))
     rt = runtime_root() / "logs/worldserver"
@@ -110,6 +112,8 @@ def discover(root):
 
 
 def open_ro(path):
+    if zstcache.is_zst(path):
+        path = zstcache.materialize(Path(path), runtime_root())
     wal = Path(f"{path}-wal")
     live = wal.exists() and wal.stat().st_size > 0
     mode = "mode=ro" if live else "mode=ro&immutable=1"

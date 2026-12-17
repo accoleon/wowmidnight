@@ -153,9 +153,8 @@
 # one place this file has to honour is the `-RH` in the copiers, annotated below.
 #
 # stacks/active/ is the cleanup boundary: `rm`, `rm --all` and the unregistered-skeleton sweep only
-# ever look inside it. The templates (`stacks/db-template`, `stacks/client-template`) and the one
-# curated `stacks/evidence-archive-20260930/` stay directly under stacks/ - structurally unreachable
-# from a teardown, and the paths the docs cite still resolve.
+# ever look inside it. The templates (`stacks/db-template`, `stacks/client-template`) stay directly
+# under stacks/ - structurally unreachable from a teardown.
 #
 # A reaped stack no longer leaves a `stacks/<name>-logs-<stamp>/` archive behind (user decision,
 # 2026-10-01: 232 of them had accumulated, 17 GB, 87% of it `DBErrors.log` rotations). See cmd_rm.
@@ -175,7 +174,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACKS="$ROOT/stacks"
-# Live slice stacks live under stacks/active/; the templates and the curated evidence archive stay
+# Live slice stacks live under stacks/active/; the templates stay
 # directly under stacks/ (`$STACKS`), so nothing that cleans up a stack can reach them. See the header.
 ACTIVE="$STACKS/active"
 TREE="$ROOT/trinitycore"
@@ -1067,7 +1066,7 @@ cmd_live() {
 # ---------------------------------------------------------------------------
 cmd_list() {
     shopt -s nullglob
-    # stacks/active/ is the whole inventory: the templates and the evidence archive live beside it
+    # stacks/active/ is the whole inventory: the templates live beside it
     # and are never stacks (`list` reports the DB template separately, below).
     local dirs=("$ACTIVE"/*/)
     shopt -u nullglob

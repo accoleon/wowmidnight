@@ -1621,9 +1621,25 @@ def test_cooldown_per_minute_and_flag(tel):
     assert tel.cooldown_flag(0.5, 1.0) == "low" and tel.cooldown_flag(1.0, 0) == "high" and tel.cooldown_flag(0, 1.0) == ""
 
 
+def test_sqlite_zst_reads_through_the_cache(db, tmp_path):
+    zst = tmp_path / "bots-events.sqlite.zst"
+    subprocess.run(["zstd", "-q", "-o", str(zst), str(db)], check=True)
+    env = {**os.environ, "RUNTIME_ROOT": str(tmp_path / "rt")}
+    plain = subprocess.run([str(CLI), str(db), "runs"], capture_output=True, text=True, env=env)
+    packed = subprocess.run([str(CLI), str(zst), "runs"], capture_output=True, text=True, env=env)
+    assert packed.returncode == 0, packed.stderr
+    cached = list((tmp_path / "rt" / "cache" / "telemetry-zst").glob("*/bots-events.sqlite"))
+    assert len(cached) == 1
+    assert packed.stdout.replace(str(cached[0]), str(db)) == plain.stdout
+    mtime = cached[0].stat().st_mtime_ns
+    subprocess.run([str(CLI), str(zst), "runs"], capture_output=True, text=True, env=env, check=True)
+    assert cached[0].stat().st_mtime_ns == mtime
+
+
 def test_archived_encounter_counts_real_casts(tel):
     root = Path(CLI).resolve().parents[2]
-    archive = Path("/home/accoleon/wowmidnight/stacks/evidence-archive-20261210/docs/evidence/i1723c/bots-events.sqlite")
+    evidence = tel.runtime_root() / "evidence" / "i1723c"
+    archive = next((p for p in (evidence / "bots-events.sqlite", evidence / "bots-events.sqlite.zst") if p.is_file()), evidence / "bots-events.sqlite")
     ref = root / "docs" / "reference" / "wcl" / "3470-raid-finder-nekzali-Qd8PDF6ZC7MtLWXG-22.json"
     try:
         tel.open_db2("SpellName")

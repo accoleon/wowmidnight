@@ -241,7 +241,7 @@ echo "--- 8b. a raw window in docs/evidence refuses; the conclusion alone does n
 g integration --root "$ROOT" --check --branches slice/rawwindow --json > "$FIX/out.json"; rc=$?
 check "check exit 1 on a raw window" "$rc" "1"
 has "the raw-window blocker names the window" "docs/evidence/set-a/shot.png"
-has "the raw-window blocker names the remedy" "evidence-archive"
+has "the raw-window blocker names the remedy" "RUNTIME_ROOT/evidence"
 out="$(g integration --root "$ROOT" --targets --branches slice/rawwindow 2>/dev/null)"; rc=$?
 check "--targets exits 1 on a raw window" "$rc" "1"
 check "--targets prints nothing for a refused branch" "$out" ""
@@ -286,7 +286,7 @@ top_sha="$(git -C trinitycore rev-parse bots)"
 g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
 check "a committed top-level stray is a warning, not a refusal" "$rc" "0"
 has "the committed-stray warning names the entry" "EVIDENCE-waitfor.md"
-has "the committed-stray warning names the archive" "evidence-archive"
+has "the committed-stray warning names the archive" "RUNTIME_ROOT/evidence"
 git -C trinitycore reset -q --hard "$top_sha"
 
 echo "--- 9. upstream moved: behind refuses; --rebase is the distinct real check ---"

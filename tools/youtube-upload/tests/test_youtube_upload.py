@@ -1,5 +1,6 @@
 """Offline tests for tools/youtube-upload/youtube-upload: fake service objects, temp HOME, no network."""
 
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -26,6 +27,7 @@ def yu():
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("RUNTIME_ROOT", str(tmp_path / "runtime"))
     return tmp_path
 
 
@@ -213,6 +215,11 @@ def test_upload_sends_body_and_verifies(yu, home, tmp_path):
     assert mfu.call_args.kwargs == {"chunksize": 64 * 1024 * 1024, "resumable": True}
     assert "https://www.youtube.com/watch?v=VID1" in r.output
     assert "verified" in r.output
+    entry = json.loads((home / "runtime" / "youtube" / "uploads.jsonl").read_text())
+    assert entry["video_id"] == "VID1"
+    assert entry["path"] == str(Path(media(tmp_path)).resolve())
+    assert entry["sha256"] == hashlib.sha256(b"x" * 10).hexdigest()
+    assert entry["time"].endswith("Z")
 
 
 def test_upload_default_visibility_is_private_and_always_sent(yu, home, tmp_path):
@@ -235,6 +242,7 @@ def test_upload_visibility_mismatch_fails(yu, home, tmp_path):
                                        "--description", "D", "--visibility", "public"])
     assert isinstance(r.exception, yu.ToolError)
     assert "set visibility 'private', requested 'public'" in str(r.exception)
+    assert not (home / "runtime" / "youtube" / "uploads.jsonl").exists()
 
 
 def test_verify_round_trip_and_processing(yu):

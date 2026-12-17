@@ -9,7 +9,8 @@ Read-only: opens the SQLite file with mode=ro (worldserver may be writing it; WA
 computes plain arithmetic over them; it labels no causes. Every summary prints the command that lists
 the rows it summed. `sqlite3 -readonly <file>` reads the same file.
 
-TARGET is `live`, a slice name (stacks/active/<slice>) or a path to a .sqlite file: the current file.
+TARGET is `live`, a slice name (stacks/active/<slice>) or a path to a .sqlite file: the current file. A
+`<name>.sqlite.zst` archive is decompressed once to a cache under $RUNTIME_ROOT/cache/telemetry-zst/ and read from there.
 
 Set-aside files: a worldserver start renames an old-schema or over-age file to `<file>.v<N>.<stamp>` and
 starts a new one. `telemetry TARGET files` lists the current file and every set-aside one (oldest first).
@@ -68,6 +69,7 @@ import click
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lib"))
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
+import zstcache  # noqa: E402  (a `.sqlite.zst` archive opened through a decompressed cache)
 LOCAL_TZ = ZoneInfo("America/Los_Angeles")
 CLASSES = ("dead", "transit", "combat", "retreat", "rest", "cast", "walking", "moving_other", "standing",
            "unclassified")
@@ -101,7 +103,7 @@ def runtime_root():
 
 
 def resolve_file(target):
-    if "/" in target or target.endswith(".sqlite"):
+    if "/" in target or target.endswith((".sqlite", ".sqlite.zst")):
         path = Path(target)
     elif target == "live":
         path = main_checkout() / EVENT_FILE
@@ -112,6 +114,11 @@ def resolve_file(target):
         path = stack / EVENT_FILE
     if not path.is_file():
         raise Fail(f"no event log at {path}")
+    if zstcache.is_zst(path):
+        try:
+            return zstcache.materialize(path, runtime_root())
+        except (OSError, RuntimeError) as e:
+            raise Fail(f"cannot open {path}: {e}")
     return path
 
 

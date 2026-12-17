@@ -113,7 +113,8 @@ check("slice: edit own tree", edit(`${ROOT}/stacks/active/myslice/tree/src/a.cpp
 check("slice: edit tools", edit(`${ROOT}/tools/observe/observe`, "wow_slice"), "deny");
 check("slice: edit live conf", edit(`${ROOT}/configs/worldserver.conf`, "wow_slice"), "deny");
 check("slice: scratch outside repo", edit("/tmp/x/notes.md", "wow_slice"), "allow");
-check("slice: edit evidence archive", edit(`${ROOT}/stacks/evidence-archive-20261021/docs/evidence/s/RAW-WINDOWS.md`, "wow_slice"), "allow");
+check("slice: edit evidence home", edit(`/home/x/wowmidnight-runtime/evidence/s/RAW-WINDOWS.md`, "wow_slice"), "allow");
+check("slice: edit old evidence archive path", edit(`${ROOT}/stacks/evidence-archive-20261021/docs/evidence/s/RAW-WINDOWS.md`, "wow_slice"), "deny");
 check("slice: edit other stacks dir", edit(`${ROOT}/stacks/db-template/x`, "wow_slice"), "deny");
 check("tooling: edit tools", edit(`${ROOT}/tools/observe/observe`, "wow_tooling"), "allow");
 check("tooling: edit trinitycore", edit(`${ROOT}/trinitycore/src/a.cpp`, "wow_tooling"), "deny");

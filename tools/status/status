@@ -58,10 +58,11 @@ PROBES: list[tuple[str, str]] = [
     ("slices", "./stack.sh list"),
     ("live-drift", "./stack.sh live"),
     ("builder", "./dev-loop.sh --status"),
+    ("disk", "tools/evidence/evidence du --line"),
 ]
 
 
-PROBE_TIMEOUT = {"slice-hygiene": "30"}
+PROBE_TIMEOUT = {"slice-hygiene": "30", "disk": "180"}
 
 
 def first_error_line(data: bytes) -> str:

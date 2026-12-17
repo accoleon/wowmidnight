@@ -7,8 +7,7 @@
 # `stacks/` - is ~285 GB. Since 2026-10-01 it lives OUTSIDE the checkout, in RUNTIME_ROOT, and the
 # checkout carries one symlink per name, so anything that copies the checkout copies links (the
 # harness's `isolated: true` worker copies walk git-ignored trees; a `cp -a` of the root used to be
-# 165 GB). Not relocated: `stacks/*.yml` and `stacks/README.md` (tracked), `stacks/evidence-archive-*/`
-# (a curated evidence set committed files cite by path) and `initdb/`.
+# 165 GB). Not relocated: `stacks/*.yml` and `stacks/README.md` (tracked) and `initdb/`.
 #
 # Two rules for every caller:
 #   * READING or WRITING *through* the checkout path is always right - the shell, `docker`,

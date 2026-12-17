@@ -32,7 +32,7 @@
  *                        line each with its shortstat; `stat` adds the per-file stat. Read-only.
  *
  * Every pull that moves a HEAD appends `{date, name, from, to}` (full shas) to the gitignored ledger
- * `third-party-cores/.pull-log.jsonl`; `mine` reads each core's last entry from it (item 568, user
+ * `.pull-log.jsonl` in the cores directory ($THIRD_PARTY_CORES, else `reference/cores` under the runtime root); `mine` reads each core's last entry from it (item 568, user
  * 2026-10-16: a ledger, not ORIG_HEAD, which any later merge/reset in the checkout moves).
  *
  * The update is `git merge --ff-only @{u}`, with one fallback: a depth-1 mirror cannot always
@@ -51,7 +51,7 @@
  */
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
@@ -62,7 +62,7 @@ export const OPS = ["pull", "status", "mine"] as const;
 /// `depth1` is how the mirrors were cloned (a depth-1 clone cannot fast-forward). `frozen` is a
 /// checkout with no remote at all: reported, never fetched, pulled or mined.
 type Core = { name: string; dir: string; url: string; branch: string; depth1: boolean; frozen?: boolean };
-const CORES: readonly Core[] = [
+const CORE_LIST: readonly Core[] = [
   {
     name: "RoleplayCore",
     dir: "third-party-cores/RoleplayCore",
@@ -147,7 +147,15 @@ const CORES: readonly Core[] = [
 const MAX_SUBJECTS = 5;
 const MAX_DIRTY_PATHS = 3;
 /// The pull ledger `mine` reads its ranges from (gitignored with the cores).
-const LEDGER = "third-party-cores/.pull-log.jsonl";
+const CORES_PREFIX = "third-party-cores/";
+
+/// The directory the cores live in: $THIRD_PARTY_CORES, else `reference/cores` under the runtime root
+/// ($RUNTIME_ROOT, else `wowmidnight-runtime` beside the main checkout).
+function coresBase(cwd: string): string {
+  if (process.env.THIRD_PARTY_CORES) return process.env.THIRD_PARTY_CORES;
+  const main = cwd.replace(/\/\.(?:claude|omp)\/worktrees\/[^/]+\/?$/, "");
+  return join(process.env.RUNTIME_ROOT || join(dirname(main), "wowmidnight-runtime"), "reference", "cores");
+}
 /// Where "already ours" is decided: subjects reachable from these refs of the framework clone.
 const OURS_DIR = "trinitycore";
 const OURS_REFS = ["bots", "origin/master"];
@@ -175,6 +183,9 @@ type Report = {
 };
 
 const factory: CustomToolFactory = (pi) => {
+  const base = coresBase(pi.cwd);
+  const CORES = CORE_LIST.map((c) => ({ ...c, dir: join(base, c.dir.slice(CORES_PREFIX.length)) }));
+  const LEDGER_PATH = resolve(pi.cwd, join(base, ".pull-log.jsonl"));
   /// One git call, never throwing: a non-zero exit is data here (a missing upstream and an
   /// unreachable remote are both part of the report, not a failure of the tool).
   async function git(cwd: string, args: string[], signal?: AbortSignal) {
@@ -189,7 +200,7 @@ const factory: CustomToolFactory = (pi) => {
   /// Each core's newest ledger entry (the pull ledger is append-only, so the last line wins).
   function lastPulls(): Map<string, LedgerEntry> {
     const last = new Map<string, LedgerEntry>();
-    const path = join(pi.cwd, LEDGER);
+    const path = LEDGER_PATH;
     if (!existsSync(path)) return last;
     for (const line of readFileSync(path, "utf8").split("\n")) {
       try {
@@ -269,7 +280,7 @@ const factory: CustomToolFactory = (pi) => {
       }
     }
     if (unrecorded.length) {
-      lines.push(`no pull recorded in ${LEDGER}: ${unrecorded.join(", ")} (--core NAME --since <sha> mines one by hand)`);
+      lines.push(`no pull recorded in ${LEDGER_PATH}: ${unrecorded.join(", ")} (--core NAME --since <sha> mines one by hand)`);
     }
     lines.push("", `${minable.length - unrecorded.length} core(s) mined: ${total} fork-only commit(s)`);
     return text(lines.join("\n"));
@@ -442,7 +453,7 @@ const factory: CustomToolFactory = (pi) => {
             const newFull = (await git(core.dir, ["rev-parse", "HEAD"], signal)).out;
             const entry: LedgerEntry = { date: new Date().toISOString(), name: core.name, from: oldFull, to: newFull };
             try {
-              appendFileSync(join(pi.cwd, LEDGER), `${JSON.stringify(entry)}\n`);
+              appendFileSync(LEDGER_PATH, `${JSON.stringify(entry)}\n`);
             } catch (e) {
               report.updated += ` (ledger not written: ${(e as Error).message})`;
             }

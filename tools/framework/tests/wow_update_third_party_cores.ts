@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { z } from "zod";
 import factory from "../lib/wow_update_third_party_cores.ts";
 
+// The tool resolves cores under $THIRD_PARTY_CORES; the fixtures name them relative to the repo root.
+process.env.THIRD_PARTY_CORES = "third-party-cores";
+
 /**
  * Selftest for the `cores` concern of `wow_framework` — the adapter's own decision, not git's.
  * It locks the three things the module promises: a clean, expected, behind checkout is
