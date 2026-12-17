@@ -13,7 +13,7 @@ heroic amounts; they are quoted only to show what each spell does.
 
 ### Videos
 
-| id | url | what it is | window used | media file (reference-media/) | sha256 |
+| id | url | what it is | window used | media file (reference/media/) | sha256 |
 |---|---|---|---|---|---|
 | A | <https://www.youtube.com/watch?v=S9gpwDAzYGE> | narrated normal and raid finder guide, one narrator ("V") | 0:00-4:31 (all of it) | `nekzali-guide-S9gpwDAzYGE.mp4` | `6cb2baa469fcd893f34b692ccb12e5ffc1c5e21e9bc5b4e86f98c9175cd12459` |
 | B | <https://www.youtube.com/watch?v=c_nOTzW1sJ0> | narrated wing-1 guide, normal and heroic footage with spell tooltips, mechanics first and then duties by role | 0:15-4:22 (Nek'zali); The Twin Fangs follow from 4:22 | `nekzali-guide-b-c_nOTzW1sJ0.mp4` | `84710de2c0a6bd7cf524c288a5a424dd061bd0d938019de3c8ecc7eb85994f79` |

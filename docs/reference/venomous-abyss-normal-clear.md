@@ -155,4 +155,4 @@ Observations:
 
 | url | file | sha256 | seconds | window |
 |---|---|---|---|---|
-| https://www.youtube.com/watch?v=VE5KyPRIoFY | /home/accoleon/wowmidnight-runtime/reference-media/venomous-abyss-normal-VE5KyPRIoFY.mp4 | e8cdae74f82dc448c209f79c230bf766470e3801c25e880ade80cd45c60a2b40 | 6059.2 | whole |
+| https://www.youtube.com/watch?v=VE5KyPRIoFY | $RUNTIME_ROOT/reference/media/venomous-abyss-normal-VE5KyPRIoFY.mp4 | e8cdae74f82dc448c209f79c230bf766470e3801c25e880ade80cd45c60a2b40 | 6059.2 | whole |

@@ -7,7 +7,7 @@ description: Reconstruct a quest/scenario/cutscene from a retail gameplay video 
 
 `tools/video-recon/video-recon` (uv script; `--help` per command). It answers *what was said, by whom, in which
 order, after what* - **not** positions or paths (use Zygor guides + DB2 for those). Outputs go to
-`build/video-recon/<name>/` (git-ignored); media goes to `/home/accoleon/wowmidnight-runtime/reference-media/`,
+`build/video-recon/<name>/` (git-ignored); media goes to `$RUNTIME_ROOT/reference/media/`,
 never the repo. The reviewed result is committed flat under `docs/reference/` (below). Flags, regions, matching
 and host notes: `tools/video-recon/README.md` and `--help` per command.
 
@@ -21,8 +21,8 @@ Runs on the host GPU (faster-whisper ~20 s, OCR ~100 s for a 10 minute window); 
 
 ```bash
 T=tools/video-recon/video-recon; N=void-elf-unlock; O=build/video-recon/$N
-$T fetch <url> --name $N   # yt-dlp -> reference-media/$N-<id>.mp4 + a manifest row (idempotent)
-V=/home/accoleon/wowmidnight-runtime/reference-media/$N-<id>.mp4
+$T fetch <url> --name $N   # yt-dlp -> reference/media/$N-<id>.mp4 + a manifest row (idempotent)
+V=$RUNTIME_ROOT/reference/media/$N-<id>.mp4
 $T speech $V --start 453 --end 1062 --out $O --prompt "Alleria Windrunner, Magister Umbric"   # whisper large-v3
 $T ocr    $V --start 453 --end 1062 --out $O   # 1 fps, 1920x1080 regions (--layout blizzplanet for a right-hand gossip panel; README)
 $T merge  --out $O --broadcast-dump bt.tsv --dbc <dbc dir> --seed-ids 143630-143700 --player-name <char> --scenario-id 1410
@@ -45,7 +45,7 @@ sign-in or age check downloads; `--no-cookies` fetches without them.
   -> `--creature-text-dump`; `SELECT entry,name FROM creature_template` -> `--names`.
 - **quest scope** (optional): TSV `QuestID<TAB>BroadcastTextID` -> `--quest N --quest-bt-dump`.
 - **client DB2** (`ConversationLine`, `ScenarioStep`): read through `dev-tools/wowdb2` with `--dbc <dir>`
-  (a worktree has no `data/`: use `/home/accoleon/wowmidnight/data/dbc/enUS`), or `--conversation-json` from
+  (a worktree has no `data/`: use `<main checkout>/data/dbc/enUS`), or `--conversation-json` from
   `wowdb2 --json find ConversationLine --limit 1000000`.
 
 ## Reading the output

@@ -87,7 +87,7 @@ Zygor's walkthrough
 
 ## Media manifest (untracked)
 
-| file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
+| file (in `$RUNTIME_ROOT/reference/media/`) | source | sha256 | notes |
 |---|---|---|---|
 | `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
 | `void-elf-unlock-9-sogHGbDw4.mkv` | https://www.youtube.com/watch?v=9-sogHGbDw4 (manual download; yt-dlp gets 403 without a PO token) | `00cd7abc02c4debb0479b59d8e43fe8694786cb28ce933070065def9f5277917` | 1920x1080, 20:22; level 90 Midnight run, minimap coordinates + chat timestamps |

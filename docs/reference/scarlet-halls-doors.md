@@ -36,8 +36,8 @@ TrinityCore tree does today.
 
 | file | url | sha256 |
 |---|---|---|
-| `reference-media/scarlet-halls-NFTCQoC-zGg.mp4` | https://www.youtube.com/watch?v=NFTCQoC-zGg | fd2cfd92e35f238920ae909712d7a18576b492a9e77d8e6e9416fe93a1335847 |
-| `reference-media/scarlet-halls-Sj4x4Ma_xHM.mp4` | https://www.youtube.com/watch?v=Sj4x4Ma_xHM | 2cdff785a38792baf5328ee25735396d741adf0904f506be495ba8fa9bd05615 |
-| `reference-media/scarlet-halls-r9a9QRC4gpU.mp4` | https://www.youtube.com/watch?v=r9a9QRC4gpU | 6c7bff733a476cac5cc9a2a73d73bb04e5ed0aec0aa782da31d0d5fa8d1e9b5c |
-| `reference-media/scarlet-halls-Sj4x4Ma_xHM-gate-233-236.jpg` | frames 233, 234.5, 235.5, 236.5 s of video 2 | d9a61e3876e9a130667d250d05b8e2f10db769e08ededb316e6cf5e2e23fea19 |
-| `reference-media/scarlet-halls-Sj4x4Ma_xHM-gate-238.jpg` | frame 238 s of video 2 | a787bf960ffc52fa71465a6fe68c32b0bf50d3942080b163af24ce3bb5ba5940 |
+| `reference/media/scarlet-halls-NFTCQoC-zGg.mp4` | https://www.youtube.com/watch?v=NFTCQoC-zGg | fd2cfd92e35f238920ae909712d7a18576b492a9e77d8e6e9416fe93a1335847 |
+| `reference/media/scarlet-halls-Sj4x4Ma_xHM.mp4` | https://www.youtube.com/watch?v=Sj4x4Ma_xHM | 2cdff785a38792baf5328ee25735396d741adf0904f506be495ba8fa9bd05615 |
+| `reference/media/scarlet-halls-r9a9QRC4gpU.mp4` | https://www.youtube.com/watch?v=r9a9QRC4gpU | 6c7bff733a476cac5cc9a2a73d73bb04e5ed0aec0aa782da31d0d5fa8d1e9b5c |
+| `reference/media/scarlet-halls-Sj4x4Ma_xHM-gate-233-236.jpg` | frames 233, 234.5, 235.5, 236.5 s of video 2 | d9a61e3876e9a130667d250d05b8e2f10db769e08ededb316e6cf5e2e23fea19 |
+| `reference/media/scarlet-halls-Sj4x4Ma_xHM-gate-238.jpg` | frame 238 s of video 2 | a787bf960ffc52fa71465a6fe68c32b0bf50d3942080b163af24ce3bb5ba5940 |

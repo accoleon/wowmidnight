@@ -39,7 +39,7 @@ header `SET @GUID := ?;`, and only columns that exist in the live `creature`/`ga
 (`SHOW COLUMNS`).
 
 ## Cache and wowhead
-`/home/accoleon/wowmidnight-runtime/cache/wowhead/{npc,object}/<id>.html.gz` (a plain `.html` is read
+`$RUNTIME_ROOT/cache/wowhead/{npc,object}/<id>.html.gz` (a plain `.html` is read
 too). Live fetches are paced >= 2.0 s apart; a 403/429 or Cloudflare challenge stops the run with
 `spawn-scout: wowhead refused (<code>)`, exit 2, keeping the cache. 404/410 cache an empty page.
 Zone % -> world uses `UiMapAssignment` through `dev-tools/wowdb2` (inverse of

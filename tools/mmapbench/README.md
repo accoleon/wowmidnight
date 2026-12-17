@@ -1,8 +1,8 @@
 # mmapbench
 
 Benchmark/profiling harness for `mmaps_generator` vs the experiment copy `mmaps_generator_fast`
-(tree `/home/accoleon/wowmidnight-runtime/bench/mmapbench/tc`, branch `exp/mmapsfast535`). Work root
-`/home/accoleon/wowmidnight-runtime/bench/mmapbench/` (override `MMAPBENCH_ROOT`, `MMAPBENCH_SRC`,
+(tree `$RUNTIME_ROOT/bench/mmapbench/tc`, branch `exp/mmapsfast535`). Work root
+`$RUNTIME_ROOT/bench/mmapbench/` (override `MMAPBENCH_ROOT`, `MMAPBENCH_SRC`,
 `MMAPBENCH_DATA`): `build/<variant>/{bin,lib,b,ccache}`, `corpus.json`, `out/`, `results/`,
 `compare.json`, `report.md`. `--help` on each subcommand.
 

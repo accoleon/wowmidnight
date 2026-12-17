@@ -118,6 +118,10 @@ SH_ALL=(
     # The queue's clang-tidy gate (tools/tidy/tidy): offline, a fake container.
     tools/tests/tidy.sh
     tools/tests/arg-guard.sh
+    # No literal /home/<user> path in a tracked file outside docs/evidence and local_sql_fixes.
+    tools/tests/no-home-paths.sh
+    # bootstrap.sh against local bare repositories (fresh clone, idempotence, refusals): no network.
+    tools/stack/tests/bootstrap.sh
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh
     tools/selfupdate/tests/order.sh
@@ -262,6 +266,10 @@ SH_FAST=(
     # The queue's clang-tidy gate (tools/tidy/tidy): offline, a fake container.
     tools/tests/tidy.sh
     tools/tests/arg-guard.sh
+    # No literal /home/<user> path in a tracked file outside docs/evidence and local_sql_fixes.
+    tools/tests/no-home-paths.sh
+    # bootstrap.sh against local bare repositories (fresh clone, idempotence, refusals): no network.
+    tools/stack/tests/bootstrap.sh
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh
     tools/selfupdate/tests/order.sh

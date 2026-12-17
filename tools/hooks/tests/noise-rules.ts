@@ -17,7 +17,7 @@ import { bashRefusal } from "../noise-rules.ts";
 
 const REPO = new URL("../../../", import.meta.url).pathname.replace(/\/+$/, "");
 process.chdir(REPO);
-const at = (cmd: string): string => cmd.replaceAll("/home/accoleon/wowmidnight", REPO);
+const at = (cmd: string): string => cmd.replaceAll("@REPO@", REPO);
 
 /** The `cd <dir> &&` target of a case, expanded enough to check it exists here. */
 function cdTarget(cmd: string): string | undefined {
@@ -31,16 +31,16 @@ function cdTarget(cmd: string): string | undefined {
 
 /** Scoped searches and bounded reads: allowed. */
 const SCOPED: string[] = ([
-  'cd /home/accoleon/wowmidnight/trinitycore/src/server && grep -rn "SameParty\\|MyParty\\|\\.Me = " game/LFG/ game/Server/Packets/LFGPackets.cpp | head -40',
-  'cd /home/accoleon/wowmidnight/trinitycore/src/server && grep -rn "void Player::Kill\\|EnvironmentalDamage" game/Entities/ --include=*.cpp | head -20',
-  'cd /home/accoleon/wowmidnight/trinitycore/src/server && grep -rn "HandleBotOutgoingPacket" game/ --include=*.cpp | head -50',
-  'cd /home/accoleon/wowmidnight/trinitycore/src/server/scripts && grep -rn "SetBossNumber" EasternKingdoms/Gnomeregan/ | head -5',
-  'cd /home/accoleon/wowmidnight/third-party-cores/Voidspark && grep -rln "lfg_dungeon_template" sql/ | head',
-  'cd /home/accoleon/wowmidnight/tools/client-testing/addons/WowTestHarness && grep -rn "queue" Modules/ | head -20',
-  'cd /home/accoleon/wowmidnight/tools/client-testing/addons/WowTestHarness && grep -rn "WTH.RegisterCommand" . | head -40',
-  'cd /home/accoleon/wowmidnight/.claude/skills && grep -rn "QueueWithoutPlayer" . | cut -c1-200 | head -30',
-  'cd /home/accoleon/wowmidnight/third-party-cores/stefalwow && grep -rn "1246832" --include=*.cpp --include=*.h . | head -40',
-  'cd /home/accoleon/wowmidnight/dev-tools/quest-ledger && grep -rn "26674" . | head',
+  'cd @REPO@/trinitycore/src/server && grep -rn "SameParty\\|MyParty\\|\\.Me = " game/LFG/ game/Server/Packets/LFGPackets.cpp | head -40',
+  'cd @REPO@/trinitycore/src/server && grep -rn "void Player::Kill\\|EnvironmentalDamage" game/Entities/ --include=*.cpp | head -20',
+  'cd @REPO@/trinitycore/src/server && grep -rn "HandleBotOutgoingPacket" game/ --include=*.cpp | head -50',
+  'cd @REPO@/trinitycore/src/server/scripts && grep -rn "SetBossNumber" EasternKingdoms/Gnomeregan/ | head -5',
+  'cd @REPO@/third-party-cores/Voidspark && grep -rln "lfg_dungeon_template" sql/ | head',
+  'cd @REPO@/tools/client-testing/addons/WowTestHarness && grep -rn "queue" Modules/ | head -20',
+  'cd @REPO@/tools/client-testing/addons/WowTestHarness && grep -rn "WTH.RegisterCommand" . | head -40',
+  'cd @REPO@/.claude/skills && grep -rn "QueueWithoutPlayer" . | cut -c1-200 | head -30',
+  'cd @REPO@/third-party-cores/stefalwow && grep -rn "1246832" --include=*.cpp --include=*.h . | head -40',
+  'cd @REPO@/dev-tools/quest-ledger && grep -rn "26674" . | head',
   'grep -rn "bots" docs/',
   'grep -rn "bots" trinitycore/src/server/game/Bots',
   "docker logs --tail 50 wowmidnight-worldserver",
@@ -49,16 +49,16 @@ const SCOPED: string[] = ([
 
 /** Root walks, streams and raw reads of the big logs: refused. */
 const REFUSED: string[] = ([
-  'cd /home/accoleon/wowmidnight && grep -rn "bots" . 2>/dev/null | head',
-  'cd /home/accoleon/wowmidnight && grep -rl "LFGDungeonReadyPopup" --include=*.lua . | head -20',
+  'cd @REPO@ && grep -rn "bots" . 2>/dev/null | head',
+  'cd @REPO@ && grep -rl "LFGDungeonReadyPopup" --include=*.lua . | head -20',
   'cd . && grep -rn "bots" .',
-  'cd /home/accoleon/wowmidnight/ && grep -rn "bots" .',
+  'cd @REPO@/ && grep -rn "bots" .',
   'grep -rn "bots" .',
   "tail -f logs/worldserver/Server.log",
   "docker logs wowmidnight-worldserver",
   "find / -name wow.exe",
   "cat logs/worldserver/DBErrors.log",
-  'grep -rn "bots" /home/accoleon/wowmidnight/docs',
+  'grep -rn "bots" @REPO@/docs',
 ] as string[]).map(at);
 
 let failures = 0;

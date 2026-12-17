@@ -73,7 +73,7 @@ refusals for a subagent's live routes still apply.
 
 ## State and logs
 
-`$RUNTIME_ROOT/item-watch/<YYYYmmdd-HHMMSS>/` (`RUNTIME_ROOT` defaults to `/home/accoleon/wowmidnight-runtime`):
+`$RUNTIME_ROOT/item-watch/<YYYYmmdd-HHMMSS>/` (`RUNTIME_ROOT` defaults to `wowmidnight-runtime` beside the main checkout):
 
 - `state.json`: the options and, per item, `status` (`pending`, `running`, `queued`, `landed`, `hold`, `give_up`,
   `skipped`), `attempts`, `followups`, `sessions`, `sha`, `outcome` and `note`. Written after every change.

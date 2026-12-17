@@ -1174,7 +1174,7 @@ def main():
                   help="yt-dlp's BROWSER[:PROFILE] to read cookies from (sign-in / age-checked videos)")
     @click.option("--no-cookies", is_flag=True, help="pass no cookies to yt-dlp")
     def fetch(url, name, start, end, media_dir, cookies_from_browser, no_cookies):
-        """yt-dlp a video (1080p mp4) into the runtime reference-media dir; prints the Media manifest row."""
+        """yt-dlp a video (1080p mp4) into the runtime reference/media dir; prints the Media manifest row."""
         try:
             m = reconlib.fetch(url, name, start, end, media_dir,
                                cookies_from_browser=None if no_cookies else cookies_from_browser)

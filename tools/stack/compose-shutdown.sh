@@ -13,7 +13,7 @@
 # exactly that set (nothing, if the stack was already down).
 set -euo pipefail
 
-repo=/home/accoleon/wowmidnight
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 state="${STATE_DIRECTORY:-/var/lib/wowmidnight-compose}/running-services"
 compose=(docker compose --project-directory "$repo" -f "$repo/docker-compose.yml" --profile '*')
 

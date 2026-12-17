@@ -34,7 +34,7 @@ cross-check each line.
 
 ## Media manifest (untracked)
 
-| file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
+| file (in `$RUNTIME_ROOT/reference/media/`) | source | sha256 | notes |
 |---|---|---|---|
 | `den-of-nalorakk-a-a1zlQ8wL5Ak.mp4` | https://www.youtube.com/watch?v=a1zlQ8wL5Ak (yt-dlp) | `541c8360206e9167eda8af8dc2dde36e0383e0fe3b0abe9a85a1c27a7b59d9d9` | 1920x1080, 15:57; Normal, follower dungeon, chat frame readable |
 | `den-of-nalorakk-b-nVNY_9VSfgo.mp4` | https://www.youtube.com/watch?v=nVNY_9VSfgo (yt-dlp) | `06d7fc1d919632fc9f605c8955d703f0df23ecbb853f80b5a51ce0f6ed1650a9` | 1920x1080, 31:00; Normal, five-player finder party, voiced + talking heads |

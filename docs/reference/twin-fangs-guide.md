@@ -7,7 +7,7 @@ heroic; its tooltip numbers show what a spell does, not raid finder amounts.
 
 ## 1. Source
 
-| id | url | window | media file (reference-media/) | outputs |
+| id | url | window | media file (reference/media/) | outputs |
 |---|---|---|---|---|
 | B | <https://www.youtube.com/watch?v=c_nOTzW1sJ0> | 4:22-8:52 (The Twin Fangs; Nek'zali is `venomous-abyss-nekzali-guide.md`) | `nekzali-guide-b-c_nOTzW1sJ0.mp4` | `$RUNTIME_ROOT/evidence/i1712-video/guide-b/` (speech.json, ocr.json, contact sheets every 3 s, `sheetN.jpg` covers 262+30N to 292+30N s) |
 | G | <https://www.youtube.com/watch?v=fHeIvIFODbA> | the pre-pull countdown at the Pit of Fangs | `venomous-abyss-lfr-wing1-fHeIvIFODbA.mp4` | raid finder |

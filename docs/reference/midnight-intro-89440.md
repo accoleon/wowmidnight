@@ -32,4 +32,4 @@ Void Manifestation 244096 x1.
 
 | url | file | sha256 | duration (s) | section |
 |---|---|---|---|---|
-| https://www.youtube.com/watch?v=-fPyK9RVJl4 | /home/accoleon/wowmidnight-runtime/reference-media/midnight-intro-89440--fPyK9RVJl4.mp4 | a8a0ed99dc03d39a64e98b060613955f6acba15497704ad446c23b7617420ad2 | 112.2 | whole |
+| https://www.youtube.com/watch?v=-fPyK9RVJl4 | $RUNTIME_ROOT/reference/media/midnight-intro-89440--fPyK9RVJl4.mp4 | a8a0ed99dc03d39a64e98b060613955f6acba15497704ad446c23b7617420ad2 | 112.2 | whole |

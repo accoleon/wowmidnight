@@ -17,6 +17,7 @@ classifier, SQL rendering) can be exercised by tests/ with the standard library 
 import gzip
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -44,7 +45,7 @@ SHARED = shared_root()
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 DB2_DIR = SHARED / "data" / "dbc" / "enUS"
 SCRIPTS_DIR = SHARED / "trinitycore" / "src" / "server" / "scripts"
-CACHE = Path("/home/accoleon/wowmidnight-runtime/cache/wowhead")
+CACHE = Path(os.environ.get("RUNTIME_ROOT") or SHARED.parent / "wowmidnight-runtime") / "cache" / "wowhead"
 PACE_SECONDS = 2.0
 GUIDE_DISAGREE_YD = 40.0
 NEAR_YD = 50.0

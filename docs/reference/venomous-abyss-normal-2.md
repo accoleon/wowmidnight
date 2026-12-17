@@ -76,4 +76,4 @@ bloodvenom rains." 312399. Nek'zali: "De first coil unwinds..." 310491, "...livi
 
 | url | file | sha256 | duration (s) | section |
 |---|---|---|---|---|
-| https://www.youtube.com/watch?v=tLSeCUWDgGc | /home/accoleon/wowmidnight-runtime/reference-media/venomous-abyss-normal-2-tLSeCUWDgGc.mp4 | b12ec5e8fa5d981038fe0e2571da323024d4adaaaa6ff623f06ac833bf829cb0 | 9264.4 | whole |
+| https://www.youtube.com/watch?v=tLSeCUWDgGc | $RUNTIME_ROOT/reference/media/venomous-abyss-normal-2-tLSeCUWDgGc.mp4 | b12ec5e8fa5d981038fe0e2571da323024d4adaaaa6ff623f06ac833bf829cb0 | 9264.4 | whole |

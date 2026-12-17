@@ -26,7 +26,7 @@ services:
     ports:
       - "13306:3306"
     volumes:
-      - /home/accoleon/wowmidnight-runtime/stefalwow/mysql:/var/lib/mysql
+      - ${RUNTIME_ROOT:-../wowmidnight-runtime}/stefalwow/mysql:/var/lib/mysql
     networks:
       - stefalwow
     healthcheck:
@@ -53,8 +53,8 @@ services:
     tty: true
     volumes:
       - ./data:/trinity/data:ro
-      - /home/accoleon/wowmidnight-runtime/stefalwow/configs:/etc/stefalwow:ro
-      - /home/accoleon/wowmidnight-runtime/stefalwow/logs:/logs
+      - ${RUNTIME_ROOT:-../wowmidnight-runtime}/stefalwow/configs:/etc/stefalwow:ro
+      - ${RUNTIME_ROOT:-../wowmidnight-runtime}/stefalwow/logs:/logs
       # The fork's own sql/ tree (base/, custom/world incl. FSB/, updates/*), mounted
       # at the compile-time source directory baked into the binaries by
       # docker/Dockerfile.stefalwow (`cmake -S /src` -> TRINITY_BUILD_CMAKE_SOURCE_DIRECTORY
@@ -80,8 +80,8 @@ services:
     entrypoint: ["/usr/local/bin/bnetserver"]
     command: ["-c", "/etc/stefalwow/bnetserver.conf"]
     volumes:
-      - /home/accoleon/wowmidnight-runtime/stefalwow/configs:/etc/stefalwow:ro
-      - /home/accoleon/wowmidnight-runtime/stefalwow/logs:/logs
+      - ${RUNTIME_ROOT:-../wowmidnight-runtime}/stefalwow/configs:/etc/stefalwow:ro
+      - ${RUNTIME_ROOT:-../wowmidnight-runtime}/stefalwow/logs:/logs
     ports:
       - "18086:1119"
     depends_on:

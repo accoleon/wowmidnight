@@ -14,6 +14,7 @@ Run: `uv run --script tools/guide-compiler/tests/test_item1100.py`. Fixtures onl
 import importlib.util
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -67,7 +68,9 @@ def test_unreadable_spell_effects_keep_every_spellclick():
 
 
 def test_real_spell_effects_heal_vs_ride():
-    dbc = "/home/accoleon/wowmidnight/data/dbc/enUS"
+    here = Path(__file__).resolve()
+    root = Path(*here.parts[: here.parts.index(".claude")]) if ".claude" in here.parts else here.parents[3]
+    dbc = str(root / "data" / "dbc" / "enUS")
     if not os.path.isdir(dbc):
         pytest.skip("no client DB2s")
     effects = cg.load_spell_ride_effects(dbc)

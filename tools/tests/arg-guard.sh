@@ -24,6 +24,7 @@ scripts=(
     update-client.sh
     update-tdb.sh
     update-trinitycore.sh
+    bootstrap.sh
     tools/selfupdate/selfupdate
     extract-client-data.sh
 )
