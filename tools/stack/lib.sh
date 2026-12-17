@@ -206,15 +206,29 @@ slice_network() { printf 'wow-%s_trinitycore\n' "$1"; }
 # networks in all; a stack needs one address (the db container owns the namespace the rest join).
 STACK_SUBNET_POOL="${STACK_SUBNET_POOL:-10.200.0.0/14}"
 
-# alloc_stack_subnet - print the first /24 of STACK_SUBNET_POOL that overlaps no existing docker network (read-only
-# `docker network ls`/`inspect`) and no STACK_SUBNET already written to a stack's .env; rc 1 when the pool is full.
-alloc_stack_subnet() {
-    local used="" ids
+# stack_subnets_in_use <name> - the subnets other stacks and docker networks hold, one per word: every docker
+# network except <name>'s own project network, and every other stack's .env STACK_SUBNET.
+stack_subnets_in_use() {
+    local name="${1:-}" own="" ids line f
+    [ -z "$name" ] || own="$(slice_network "$name")"
     ids="$(docker network ls -q 2>/dev/null || true)"
     # shellcheck disable=SC2086
-    [ -z "$ids" ] || used="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' $ids 2>/dev/null || true)"
-    used="$used $(sed -n 's/^STACK_SUBNET=//p' "$ACTIVE"/*/.env 2>/dev/null | tr '\n' ' ')"
-    local -a used_a; read -r -d '' -a used_a <<< "$used" || true
+    [ -z "$ids" ] || docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' $ids 2>/dev/null |
+        while read -r line; do
+            [ "${line%% *}" = "$own" ] || printf '%s\n' "${line#* }"
+        done || true
+    for f in "$ACTIVE"/*/.env; do
+        [ -f "$f" ] || continue
+        [ "$f" = "$(env_file "$name")" ] || sed -n 's/^STACK_SUBNET=//p' "$f"
+    done
+    return 0
+}
+
+# alloc_stack_subnet [name] - print the first /24 of STACK_SUBNET_POOL that overlaps no other docker network
+# (read-only `docker network ls`/`inspect`) and no other stack's STACK_SUBNET; rc 1 when the pool is full.
+# Callers hold the subnet lock (with_subnet_lock) from this pick through writing the choice to the stack's .env.
+alloc_stack_subnet() {
+    local -a used_a; read -r -d '' -a used_a <<< "$(stack_subnets_in_use "${1:-}" | tr '\n' ' ')" || true
     python3 -I - "$STACK_SUBNET_POOL" "${used_a[@]}" <<'PY'
 import ipaddress, sys
 pool = ipaddress.ip_network(sys.argv[1])
@@ -232,15 +246,57 @@ sys.exit(1)
 PY
 }
 
-# ensure_stack_subnet <name> - give a stack that has no STACK_SUBNET one, but only while its project network does
-# not exist: an existing network keeps the daemon's pick (compose would otherwise see a changed network config).
+# subnet_collides <name> <cidr> - rc 0 when <cidr> overlaps a subnet another stack or network holds.
+subnet_collides() {
+    local -a used_a; read -r -d '' -a used_a <<< "$(stack_subnets_in_use "$1" | tr '\n' ' ')" || true
+    python3 -I - "$2" "${used_a[@]}" <<'PY'
+import ipaddress, sys
+try:
+    me = ipaddress.ip_network(sys.argv[1], strict=False)
+except ValueError:
+    sys.exit(0)
+for a in sys.argv[2:]:
+    try:
+        u = ipaddress.ip_network(a, strict=False)
+    except ValueError:
+        continue
+    if u.version == me.version and me.overlaps(u):
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# ensure_stack_subnet <name> - give a stack a STACK_SUBNET that no other stack or docker network holds, but only
+# while its project network does not exist (an existing network keeps the daemon's pick, as compose would
+# otherwise see a changed network config). A recorded subnet that collides is replaced while the network is
+# absent; with the network present the collision is an error (rc 1). The pick and the .env write happen under
+# one flock on $STACKS/.subnet.lock, so concurrent `new`/`up` calls see each other's choice.
 ensure_stack_subnet() {
-    local name="$1" f sub; f="$(env_file "$name")"
+    local name="$1" f; f="$(env_file "$name")"
     [ -f "$f" ] || return 0
-    grep -q '^STACK_SUBNET=' "$f" && return 0
-    docker network inspect "$(slice_network "$name")" >/dev/null 2>&1 && return 0
-    sub="$(alloc_stack_subnet)" || { printf 'warning: no free /24 in %s - stack %s uses the daemon default network\n' "$STACK_SUBNET_POOL" "$name" >&2; return 0; }
-    printf 'STACK_SUBNET=%s\n' "$sub" >> "$f"
+    mkdir -p "$STACKS"
+    (
+        flock 8
+        local cur sub netexists=0
+        docker network inspect "$(slice_network "$name")" >/dev/null 2>&1 && netexists=1
+        cur="$(sed -n 's/^STACK_SUBNET=//p' "$f" | tail -1)"
+        if [ -n "$cur" ]; then
+            subnet_collides "$name" "$cur" || exit 0
+            if [ "$netexists" = 1 ]; then
+                printf 'error: stack %s subnet %s collides with another stack or docker network, and its network %s exists - run "./stack.sh down %s", then "./stack.sh up %s" to reallocate\n' \
+                    "$name" "$cur" "$(slice_network "$name")" "$name" "$name" >&2
+                exit 1
+            fi
+            sub="$(alloc_stack_subnet "$name")" || { printf 'error: stack %s subnet %s collides and no free /24 is left in %s\n' "$name" "$cur" "$STACK_SUBNET_POOL" >&2; exit 1; }
+            sed -i '/^STACK_SUBNET=/d' "$f"
+            printf 'STACK_SUBNET=%s\n' "$sub" >> "$f"
+            printf 'stack %s: subnet %s collided, reallocated to %s\n' "$name" "$cur" "$sub" >&2
+            exit 0
+        fi
+        [ "$netexists" = 1 ] && exit 0
+        sub="$(alloc_stack_subnet "$name")" || { printf 'warning: no free /24 in %s - stack %s uses the daemon default network\n' "$STACK_SUBNET_POOL" "$name" >&2; exit 0; }
+        printf 'STACK_SUBNET=%s\n' "$sub" >> "$f"
+    ) 8>"$STACKS/.subnet.lock"
 }
 
 # ensure_stage_dir <name> - the slice's stage directory (mounted at /stage) exists and its .env names
