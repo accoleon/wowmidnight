@@ -104,6 +104,9 @@ export function commentLang(path) {
  * @returns {{file: string, line: number, marker: string, text: string}[]}
  */
 export function addedCommentHits(diff, langOf = commentLang) {
+  // A line the same diff also removes is moved, not added: its comment is the original author's.
+  const removed = new Set();
+  for (const raw of diff.split("\n")) if (raw.startsWith("-") && !raw.startsWith("--- ")) removed.add(raw.slice(1).trim());
   const out = [];
   let file = "";
   let lang;
@@ -129,7 +132,8 @@ export function addedCommentHits(diff, langOf = commentLang) {
     if (ln !== prev + 1) inBlock = false;
     const r = commentOfLine(line, lang, inBlock);
     inBlock = r.inBlock;
-    for (const marker of markersInComment(r.text)) out.push({ file, line: ln, marker, text: line.trim() });
+    if (!removed.has(line.trim()))
+      for (const marker of markersInComment(r.text)) out.push({ file, line: ln, marker, text: line.trim() });
     prev = ln;
     ln++;
   }

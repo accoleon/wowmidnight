@@ -56,6 +56,12 @@ ok(codeCommentMarkers("-- run 12 data\nSELECT '-- item 12';\nINSERT INTO t VALUE
 ok(codeCommentMarkers("INSERT INTO t VALUES ('a\\'s b', '-- item 471');", "sql").length === 0, "selftest: sql backslash-escaped quote keeps the string open");
 ok(codeCommentMarkers("INSERT INTO t VALUES ('a\\'s b', 'x'); -- item 471", "sql").join() === "item 471", "selftest: sql comment after a backslash-escaped string is found");
 
+{
+  const moved = "diff --git a/a.cpp b/a.cpp\n--- a/a.cpp\n+++ b/a.cpp\n@@ -3 +2,0 @@\n-    return 1; // as of patch 12.0.1\n@@ -9,0 +8,2 @@\n+    return 1; // as of patch 12.0.1\n+    return 2; // item 1143\n";
+  const got = addedCommentHits(moved, () => "cpp").map((h) => h.marker).join();
+  ok(got === "item 1143", `selftest: a line the diff moves is not an added marker, a new one is (${got})`);
+}
+
 // The diff reader and the integration blocker, against a throwaway repository.
 const scratch = mkdtempSync(join(tmpdir(), "code-comment-markers-"));
 try {
