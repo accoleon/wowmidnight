@@ -1911,7 +1911,7 @@ def handoff_text(rec, name, root, note_count=HANDOFF_NOTES):
     tip = (_git_out(tree, "rev-parse", branch) or "").strip()
     if not tip:
         die_usage(f"no branch {branch} in {tree}")
-    commits = (_git_out(tree, "log", "--oneline", f"bots..{branch}") or "").strip().splitlines()
+    commits = (_git_out(tree, "log", "--oneline", "--cherry-pick", "--right-only", "--no-merges", f"bots...{branch}") or "").strip().splitlines()
     evidence, readme = None, ""
     for base in _slice_bases(name):
         rel = f"docs/evidence/{base}/README.md"
