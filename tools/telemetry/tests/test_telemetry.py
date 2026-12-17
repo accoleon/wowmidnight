@@ -2225,3 +2225,46 @@ def test_stack_sources_reference_side_failure_is_a_note(venom_db, venom_env, tmp
     (a,) = r["stack_sources"]
     assert "not cached" in a["note"] and a["unavoidable_flag"] == "n/a" and a["unavoidable_ks"] == 4.0
     assert {x["source"]: x["ref_n"] for x in a["rows"]} == {1308122: 0, 1289994: 0, 1289201: 0, 1293295: 0, 1290338: 0}
+
+
+# ---------------------------------------------------------------- ours phases cut at the spell the reference's phase starts at
+
+def load_telemetry():
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    spec = importlib.util.spec_from_loader("telemetry_mod", SourceFileLoader("telemetry_mod", str(CLI)))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_cut_bounds_at_casts():
+    tel = load_telemetry()
+    bounds = [("Stage One", 0.0, 38.0), ("Intermission", 38.0, 107.0), ("Stage Two", 107.0, 146.0)]
+    casts = {1295196: {"t_s": [61.7, 90.0]}, 5: {"t_s": [1.0]}}
+    nb, cut = tel.cut_bounds_at_casts(bounds, casts, {2: 1295196})
+    # phase 2 starts at the first cast of the spell; phase 1 ends there; phase 3 is untouched
+    assert nb == [("Stage One", 0.0, 61.7), ("Intermission", 61.7, 107.0), ("Stage Two", 107.0, 146.0)]
+    assert cut == {2: (1295196, 61.7)}
+    # no cast of the spell, or a cast outside the phase's span: the stage notes stand
+    assert tel.cut_bounds_at_casts(bounds, {}, {2: 1295196}) == (bounds, {})
+    assert tel.cut_bounds_at_casts(bounds, {1295196: {"t_s": [120.0]}}, {2: 1295196}) == (bounds, {})
+    assert tel.cut_bounds_at_casts(bounds, None, {2: 1295196}) == (bounds, {})
+    assert 3470 in tel.REF_PHASE_SPELLS and tel.REF_PHASE_SPELLS[3470] == {2: 1295196}
+
+
+def test_ref_phase_two_cut_at_the_reference_spell(ref_db, ref_env, tmp_path):
+    env, ref = ref_env
+    d = tmp_path / "cut"
+    d.mkdir()
+    shutil.copy(ref_db, d / "bots-events.sqlite")
+    head = "BotEncounterReport: encounter 1 'Nek'zali the Soulcoiler' (DungeonEncounter 3470) map 3004 instance 17 difficulty 17"
+    (d / "Server.log").write_text("\n".join([
+        f"INFO {head} opened: 2 players",
+        "INFO The Venomous Abyss: [3470 t=30.0s i17] Boss (9001) casts 1295196 Tether of Awakening on Botty",
+        f"INFO {head} closed kill after 100.0 s: 2 players", ""]))
+    r = json.loads(erun(str(d / "bots-events.sqlite"), env, "encounter", "1", "--json", "--ref", ref).stdout)["ref"]
+    # the stage note says phase 2 at 45 s; the first Tether of Awakening cast is at 30 s
+    assert [(p["start_s"], p["end_s"]) for p in r["phase_damage"]["phases"]] == [(0.0, 30.0), (30.0, 100.0)]
+    assert "the first cast of 1295196" in r["phase_damage"]["source"]
+    assert [(p["ref_t_s"], p["t_s"]) for p in r["phases"]] == [(0.0, 0.0), (40.0, 30.0)]

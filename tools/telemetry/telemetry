@@ -2495,6 +2495,30 @@ def pull_damage(db, enc, players, targets):
     return out
 
 
+# Per DungeonEncounter, the spell whose first cast starts a phase (by phase number) where the reference cuts that phase: Warcraft
+# Logs' phase boundary carries no spell and its stored casts omit it, so the spell is recorded here from the reference's own
+# event at the boundary. Raid finder Nek'zali's phase 2 starts at the first Tether of Awakening 1295196, about 23 s after our
+# Intermission note (the Ritual of Awakening cast). A phase not listed keeps its stage note.
+REF_PHASE_SPELLS = {3470: {2: 1295196}}
+
+
+def cut_bounds_at_casts(bounds, casts, spells):
+    """(bounds, cut): the stage `bounds` [(stage, lo_s, hi_s)] with the start of phase n moved to the first cast time of
+    spells[n] in `casts` ({spell: {t_s: [...]}} of boss_casts_from_log), the previous phase ending there; `cut` is
+    {n: (spell, t_s)} of the phases moved. A phase whose spell was not cast, or whose cast does not lie after the previous
+    phase's start and before the next phase's end, keeps its note."""
+    out, cut = [list(b) for b in bounds], {}
+    for n, spell in sorted(spells.items()):
+        ts = (casts or {}).get(spell, {}).get("t_s") or []
+        if n < 2 or n > len(out) or not ts:
+            continue
+        t = min(ts)
+        if out[n - 2][1] < t < out[n - 1][2]:
+            out[n - 2][2] = out[n - 1][1] = t
+            cut[n] = (spell, t)
+    return [tuple(b) for b in out], cut
+
+
 def phase_starts(bounds, events, ref, end_s):
     """(starts, labels, source) of the pull's phases. The server logs a phase change as a `stage` encounter note
     ("<from> -> <to> at <health>%", and the Server.log line `stage <from> -> <to>`); a pull with those has one phase per stage.
@@ -3050,6 +3074,16 @@ def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=()
     for r in phase_rows:
         r["ref_t"], r["t"] = mmss(r["ref_t_s"]), mmss(r["t_s"])
     pd = rep["phase_damage"]
+    spells = REF_PHASE_SPELLS.get(e["encounter_id"])
+    if spells and pd["source"] == "stage notes":   # cut ours at the spell the reference's phase starts at
+        nb, cut = cut_bounds_at_casts(rep["_bounds"], boss_casts_from_log(db.path.parent / "Server.log", e), spells)
+        if cut:
+            pd = damage_by_phase(rep["_events"], [b[1] for b in nb], [b[0] for b in nb],
+                                 "stage notes, phase " + ", ".join(f"{n} at the first cast of {sp}" for n, (sp, _) in sorted(cut.items())),
+                                 dur, entry_name)
+            for n, (_, t) in cut.items():
+                if n <= len(phase_rows):
+                    phase_rows[n - 1]["t_s"], phase_rows[n - 1]["t"] = t, mmss(t)
     if pd["source"] == "none":   # no stage notes: cut the pull by the reference's boss health bands
         starts, labels, source = phase_starts(rep["_bounds"], rep["_events"], ref, dur)
         pd = damage_by_phase(rep["_events"], starts, labels, source, dur, entry_name)
