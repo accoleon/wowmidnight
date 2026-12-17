@@ -1921,8 +1921,9 @@ def handoff_text(rec, name, root, note_count=HANDOFF_NOTES):
             break
     notes = [n for n in rec.get("notes") or [] if n.get("superseded_by") is None]
     first = next((i for i, n in enumerate(notes) if re.search(rf"\b{re.escape(name)}\b", n["text"])), None)
-    shown = notes[first:] if first is not None else notes
-    shown = shown[-note_count:]
+    # the last note_count notes, reaching back to the first note naming the slice, at most twice note_count
+    start = len(notes) - note_count if first is None else min(first, len(notes) - note_count)
+    shown = notes[max(start, 0):][-2 * note_count:]
     files = []
     for text in [readme] + [n["text"] for n in shown]:
         for f in STAGE_FILE_RE.findall(text):

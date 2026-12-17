@@ -38,7 +38,7 @@ def test_handoff_prints_every_section(master, root, cli):
     assert rc == 0, err
     tip = subprocess.run(["git", "-C", str(repo), "rev-parse", "slice/i9a"], capture_output=True, text=True).stdout.strip()
     assert "Done when the boss dies" in out
-    assert "round 1 of i9a" in out and "review i9a" in out and "old note before" not in out
+    assert "round 1 of i9a" in out and "review i9a" in out and "old note before" in out  # the last notes include decisions made before the slice
     assert out.index("round 1 of i9a") < out.index("review i9a")
     assert f"tip {tip}" in out
     assert "slice work (item 9)" in out and "(1)" in out
