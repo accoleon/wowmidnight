@@ -1500,7 +1500,7 @@ stage_camera_seed() {
     fi
     "$ROOT/client.sh" "$name" ui-seed "$cam" ||
         info "warning: the UI seed for camera $cam failed - run ./client.sh $name ui-seed $cam before launch"
-    info "camera $cam: ./client.sh $name launch --no-harness && ./client.sh $name enter-world (the self-bot turns on once it is in the world)"
+    info "camera $cam: ./client.sh $name launch --no-harness --character $cam && ./client.sh $name enter-world (the self-bot turns on once it is in the world)"
 }
 
 # stage_gate <file> - `stage-library check` of the file; rc 1 (with its findings) when a line fails to parse or
