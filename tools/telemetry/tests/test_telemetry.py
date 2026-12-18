@@ -2284,3 +2284,60 @@ def test_ref_phase_two_cut_at_the_reference_spell(ref_db, ref_env, tmp_path):
     assert [(p["start_s"], p["end_s"]) for p in r["phase_damage"]["phases"]] == [(0.0, 30.0), (30.0, 100.0)]
     assert "the first cast of 1295196" in r["phase_damage"]["source"]
     assert [(p["ref_t_s"], p["t_s"]) for p in r["phases"]] == [(0.0, 0.0), (40.0, 30.0)]
+
+
+# ---------------------------------------------------------------- wait
+
+WAIT_ENC = (
+    "CREATE TABLE encounter (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, map INTEGER, instance_id INTEGER, difficulty INTEGER, "
+    "encounter_id INTEGER, name TEXT, lfg_dungeon INTEGER, group_size INTEGER, opened_ms INTEGER, ended_ms INTEGER, result TEXT);")
+
+
+def wait_db(tmp_path, runs_end=(), encounters=()):
+    path = tmp_path / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + WAIT_ENC)
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc', NULL)", (T0,))
+    for t, ended_by in runs_end:
+        con.execute("INSERT INTO event (run_id, t, subsystem, feature, type, by, payload) VALUES (1, ?, 'Group', 'run', 'end', 'framework', ?)",
+                    (t, json.dumps({"ended_by": ended_by, "done": 1, "total": 1, "pulls": 3, "seconds": 90})))
+    for i, (eid, opened, ended, result) in enumerate(encounters, 1):
+        con.execute("INSERT INTO encounter VALUES (?, 1, 0, 0, 1, ?, 'Boss', 0, 5, ?, ?, ?)", (i, eid, opened, ended, result))
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def test_wait_kill_ignores_rows_before_since(tmp_path):
+    db = wait_db(tmp_path, encounters=[(100, T0, T0 + 5000, "kill"), (100, T0 + 20000, T0 + 40000, "wipe"),
+                                       (100, T0 + 50000, T0 + 90000, "kill"), (200, T0 + 50000, T0 + 95000, "kill")])
+    since = "2027-01-15T08:00:30Z"  # T0 + 30 s (T0 = 2027-01-15T08:00:00Z)
+    r = json.loads(run(db, "wait", "kill", "100", "--since", since, "--timeout", "3", "--json").stdout)
+    assert r["t_ms"] == T0 + 90000 and r["encounter_id"] == 100 and r["ended_by"] == "kill" and r["t_utc"].endswith("08:01:30.000Z")
+    p = run(db, "wait", "pull", "100", "--since", since, "--timeout", "3")
+    assert "UTC /" in p.stdout and "pull" in p.stdout and "08:00:50.000" in p.stdout
+
+
+def test_wait_timeout_exits_1(tmp_path):
+    db = wait_db(tmp_path, encounters=[(100, 1000, 5000, "kill")])
+    p = run(db, "wait", "kill", "100", "--timeout", "1", rc=1)  # default --since is now: the old row does not match
+    assert "timeout" in p.stderr
+
+
+def test_wait_run_end_matches_finished_and_finder_complete(tmp_path):
+    db = wait_db(tmp_path, runs_end=[(T0 + 1000, "no_human"), (T0 + 2000, "wipe_policy"), (T0 + 3000, "finder_complete")])
+    r = json.loads(run(db, "wait", "run-end", "--since", "boot", "--timeout", "3", "--json").stdout)
+    assert r["t_ms"] == T0 + 3000 and r["ended_by"] == "finder_complete" and r["done"] == 1
+    sub = tmp_path / "b"
+    sub.mkdir()
+    db = wait_db(sub, runs_end=[(T0 + 1000, "finished")])
+    r = json.loads(run(db, "wait", "run-end", "--since", "boot", "--timeout", "3", "--json").stdout)
+    assert r["ended_by"] == "finished" and "PST" in run(db, "wait", "run-end", "--since", "boot").stdout
+
+
+def test_wait_usage_errors_exit_2(tmp_path):
+    db = wait_db(tmp_path)
+    run(db, "wait", "kill", rc=2)
+    run(db, "wait", "run-end", "5", rc=2)
+    run(db, "wait", "run-end", "--since", "yesterday-ish", rc=2)
+    run("no-such-slice-xyz", "wait", "run-end", rc=2)
