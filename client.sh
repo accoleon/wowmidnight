@@ -92,7 +92,7 @@ CLIENT_OPS=(
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
     "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, login-glue, loading, unknown)"
     "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
-    "type|[--raw] <text...>|type text (opens the chat box around it, so an in-game /wth command can be run; --raw types into the already-focused edit box with no Return)"
+    "type|[--raw] [--no-verify] <text...>|type text into the chat box and send it, so a GM or /wth command runs; in world with the harness loaded it reads the box over .wth first (closes a box left open, refuses when another edit box holds focus) and withholds the Return and exits 1 when the box does not hold the text; --raw types into the already-focused edit box with no Return"
     "click|<x> <y> [left, middle, right]|warp the seat pointer to a pixel and send the button"
     "move|<x> <y>|warp the seat pointer to a pixel"
     "button|<left, middle, right> <press, release>|send a bare button event at the current position"
@@ -1417,20 +1417,72 @@ key)
 
 type)
     shift || true
-    raw=0; [ "${1:-}" = --raw ] && { raw=1; shift; }
-    [ $# -gt 0 ] || die "usage: client.sh <slice> type [--raw] <text...>"
+    raw=0; verify=1
+    while [ $# -gt 0 ]; do
+        case "$1" in --raw) raw=1 ;; --no-verify) verify=0 ;; *) break ;; esac
+        shift
+    done
+    [ $# -gt 0 ] || die "usage: client.sh <slice> type [--raw] [--no-verify] <text...>"
     text="$*"
     if [ "$raw" = 1 ]; then
         # --raw: into the control that already has focus (an edit box the caller clicked), no Return
-        # around it - the chat wrapper below sends its first Return to that box instead (item 461)
+        # around it - the chat wrapper below sends its first Return to that box instead
         keyinject_do type "$text"
         echo typed raw
-    else
-        # the chat box has to be opened around the text, through keyinject; the settle before the text is
-        # deliberate - an unpaced command loses its command word
-        keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
-        echo typed
+        exit 0
     fi
+    # The check reads the chat box over .wth, which answers only from an in-world client with the harness
+    # loaded; at the glue screens `type` is the Return that enters the world, so it goes unchecked there.
+    if [ "$verify" = 1 ] && ! grep -qx 'harness=on' "$SDIR/launch-mode" 2>/dev/null; then
+        verify=0; info "type: unchecked (the client was launched without the harness, so .wth cannot read the chat box)"
+    elif [ "$verify" = 1 ] && ! in_world; then
+        verify=0; info "type: unchecked (no character in world, so .wth cannot read the chat box)"
+    fi
+    if [ "$verify" = 0 ]; then
+        # the settle before the text is deliberate - an unpaced command loses its command word
+        keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
+        echo "typed (unchecked)"
+        exit 0
+    fi
+    read -r pdb pacct <<<"$(world_probe)"
+    cons="${pdb#wow-}"; cons="${cons%-db}"
+    tchar="$(online_names "$pdb" "$pacct" 2>/dev/null | tr -d '\r' | cut -d, -f1)"
+    [ -n "$tchar" ] || die "type: no online character on game account $pacct in $pdb - nothing typed"
+    # one JSON object: t = the active chat box's text, hf = it holds keyboard focus, kf = the focused frame
+    type_state() {
+        local out
+        out="$("$ROOT/tools/observe/observe" "$cons" wth --timeout 10 eval "$tchar" \
+            'local e=ChatEdit_GetActiveWindow() local f=GetCurrentKeyBoardFocus() return {t=e and e:GetText(),hf=e and e:HasFocus() or false,kf=f and f:GetName()}')" || return 1
+        printf '%s\n' "$out" | tail -1
+    }
+    jget() { # jget <json> <key> - results[0][key]; booleans as true/false, absent as empty
+        python3 -Ic 'import json,sys
+r=json.loads(sys.argv[1])["results"][0]
+v=r.get(sys.argv[2]) if isinstance(r,dict) else None
+print("" if v is None else (str(v).lower() if isinstance(v,bool) else v))' "$1" "$2"
+    }
+    st="$(type_state)" || die "type: no .wth answer from $tchar on $cons - nothing typed"
+    # A chat box left open turns the opening Return into a send or close, and the text then reaches the
+    # world as key bindings; Escape closes it (the focused box takes the key, so no Game Menu opens).
+    if [ "$(jget "$st" hf)" = true ]; then
+        keyinject_do key k:1 >/dev/null
+        st="$(type_state)" || die "type: no .wth answer from $tchar after closing the open chat box - nothing typed"
+    fi
+    kf="$(jget "$st" kf)"
+    [ -z "$kf" ] || die "type: keyboard focus is held by '$kf', not the world - nothing typed"
+    keyinject_do key k:28 sleep 600 type "$text" >/dev/null
+    # the next `type` closes a box this leaves open, so the box is left as it is
+    st="$(type_state)" || die "type: no .wth answer from $tchar after typing - Return withheld"
+    got="$(jget "$st" t)"
+    if [ "$(jget "$st" hf)" != true ]; then
+        die "type: the chat box did not take focus (focus '$(jget "$st" kf)'), so the text went elsewhere - Return withheld"
+    fi
+    if [ "$got" != "$text" ]; then
+        keyinject_do key k:1 >/dev/null
+        die "type: the chat box holds '$got', not '$text' - Escape sent, Return withheld"
+    fi
+    keyinject_do key k:28 >/dev/null
+    echo typed
     ;;
 
 ui-seed)
