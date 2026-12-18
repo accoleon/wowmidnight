@@ -87,8 +87,8 @@
 #                                          not ok/exists. Exit 0 only with 0 failed/refused/timed out;
 #                                          1 otherwise; 2 on a usage error. `new ... --stage <file>
 #                                          [--suffix X]` (or `--ref ...` as above) checks the file the same way, sets
-#                                          Bot.Stage.File so the first boot runs it, waits for the done
-#                                          line, prints the time from `new` to staged and exits 1 when
+#                                          Bot.Stage.File so the first boot on the slice's database runs
+#                                          it (a restart does not re-run it), waits for the done line, prints the time from `new` to staged and exits 1 when
 #                                          a line failed, was refused or timed out.
 #   ./stack.sh exec  <name> <cmd...>      docker exec inside the worldserver (a tty only when the
 #                                          caller has one; otherwise tools/observe/observe exec)
