@@ -85,7 +85,6 @@ CLIENT_OPS=(
     "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first)"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
     "ui-seed|<character> [--view raid, party, close]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording, no What's New panel (latestSplashScreen above every splash id), the camera view preset from tools/client-ui/recording/views.txt (default party) (tools/client-ui/seed); run it before launch or before enter-world"
-    "camera|<character> [--wait SECS] [--view raid, party, close] [--instance-wait SECS]|make a roster member the recording camera: wait until it is in the raid instance (a bot logged out before it enters loses its seat; --instance-wait 0 skips), .bots logout, move it to the client's game account with .character changeaccount (skipped when it is already there), ui-seed it under that account (--view), launch --no-harness --character it (replacing a running client; the secure carrier selects it in the list), enter the world and .bots self on"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online); exit 1 when it is not the launch --character name"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); record start clears the damage meter's sessions through the secure carrier (.wth do meterreset, refused without it unless --force); prints the paths"
@@ -298,7 +297,7 @@ meter_reset() { # meter_reset <force:0|1> - clear the damage meter's sessions th
     local force="$1" pdb pacct who out cons sessions
     case "$(launch_field mods)" in Interface|Full) ;; *)
         [ "$force" = 1 ] && { info "warning: the client was launched without the secure carrier - the meter's sessions are not cleared (--force)"; return 0; }
-        die "record start: the client was launched without the secure carrier, which clears the meter's sessions - launch --character <name> (camera does), or --force" ;; esac
+        die "record start: the client was launched without the secure carrier, which clears the meter's sessions - launch --character <name>, or --force" ;; esac
     read -r pdb pacct <<<"$(world_probe)"
     who="$(online_names "$pdb" "$pacct" 2>/dev/null | tr -d '\r' | cut -d, -f1)"
     [ -n "$who" ] || die "record start: no character is online on the client's account $pacct"
@@ -1544,65 +1543,6 @@ ui-seed)
     "$ROOT/tools/client-ui/seed" ${seed_view[@]+"${seed_view[@]}"} "$FILES/WTF" "${sdb:-wow-$slice-db}" "$1" ${sacct:+"$sacct"}
     mkdir -p "$SDIR"
     printf '%s%s\n' "$1" "${sacct:+ $sacct}" > "$SDIR/ui-seed"      # record start and enter-world check the camera against it
-    ;;
-
-camera)
-    shift || true
-    wait_s=90
-    cam=""
-    cam_view=(); inst_wait=120
-    while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; --view) cam_view=(--view "${2:?--view needs a view name}"); shift ;; --instance-wait) inst_wait="${2:?}"; shift ;; -*) die "unknown option for camera: $1" ;; *) [ -z "$cam" ] || die "camera takes one character name"; cam="$1" ;; esac; shift; done
-    [[ "$cam" =~ ^[A-Za-z]+$ ]] || die "usage: client.sh <slice> camera <character>  (letters only)"
-    CLIENT_SELF="${CLIENT_SELF:-$ROOT/client.sh}"
-    read -r pdb pacct <<<"$(world_probe)"
-    [ "${pacct:-0}" != "0" ] || die "slice '$slice' has no CLIENT_ACCOUNT_ID in its .env - the camera needs the client's game account"
-    cons="${pdb#wow-}"; cons="${cons%-db}"
-    crow="$(dbq "$pdb" -N -B characters -e "SELECT guid, account, online FROM characters WHERE name='$cam' AND deleteInfos_Name IS NULL LIMIT 1" 2>/dev/null | head -1 | tr -d '\r')"
-    [ -n "$crow" ] || die "no character $cam in $pdb"
-    IFS=$'\t' read -r cguid cacct conline <<<"$crow"
-    log "camera $cam (guid $cguid, account $cacct, client account $pacct)"
-    if [ "$cacct" != "$pacct" ]; then
-        if [ "$conline" = 1 ] && [ "$inst_wait" != 0 ]; then
-            # A roster bot logged out before it has entered the raid's instance loses its seat: wait for the
-            # server's entered-map line or the character row's instance id, then let the entry settle.
-            info "camera step 0: wait up to ${inst_wait}s for $cam to be in the raid instance (--instance-wait 0 skips)"
-            slog="$ROOT/stacks/active/$cons/logs/worldserver/Server.log"
-            in_instance() {
-                { [ -f "$slog" ] && grep -qE "Player $cam entered map [0-9]+ instance [0-9]+" "$slog"; } ||
-                    [ "$(dbq "$pdb" -N -B characters -e "SELECT instance_id FROM characters WHERE guid=$cguid AND online=1" 2>/dev/null | tr -dc 0-9)" -gt 0 ] 2>/dev/null
-            }
-            wait_until "$inst_wait" in_instance || die "$cam is not in an instance map after ${inst_wait}s (no 'Player $cam entered map' line in $slog, no instance id on its character row) - a bot logged out before it enters the raid loses its seat; wait for it to enter, or pass --instance-wait 0 to log it out anyway"
-            sleep "${CAMERA_INSTANCE_SETTLE:-10}"
-        fi
-        info "camera step 1: .bots logout $cam"
-        if [ "$conline" = 1 ]; then
-            "$ROOT/tools/observe/observe" "$cons" console ".bots logout $cam" >/dev/null || die "console: .bots logout $cam failed"
-            char_offline() { [ "$(dbq "$pdb" -N -B characters -e "SELECT online FROM characters WHERE guid=$cguid" 2>/dev/null | tr -dc 0-9)" = 0 ]; }
-            wait_until 30 char_offline || die "$cam is still online 30 s after .bots logout"
-        fi
-        info "camera step 2: move $cam from account $cacct to account $pacct"
-        pname="$(dbq "$pdb" -N -B auth -e "SELECT username FROM auth.account WHERE id = $pacct" 2>/dev/null | head -1 | tr -d '\r')"
-        [ -n "$pname" ] || die "no game account $pacct in $pdb"
-        "$ROOT/tools/observe/observe" "$cons" console ".character changeaccount $cam $pname" >/dev/null || die "console: .character changeaccount $cam $pname failed"
-        now_acct="$(dbq "$pdb" -N -B characters -e "SELECT account FROM characters WHERE guid=$cguid" 2>/dev/null | tr -dc 0-9)"
-        [ "$now_acct" = "$pacct" ] || die "the account move failed: $cam is on account '${now_acct:-?}', not $pacct, after .character changeaccount $cam $pname"
-        ATT_DRY=0
-        for a in "$cacct" "$pacct"; do attach_numchars "$pdb" "$a" || true; done
-    else
-        info "camera step 1-2: $cam is already on the client's account $pacct - no logout, no move"
-    fi
-    info "camera step 3: ui-seed $cam under account $pacct"
-    "$CLIENT_SELF" "$slice" ui-seed ${cam_view[@]+"${cam_view[@]}"} "$cam"
-    info "camera step 4-5: launch with the secure carrier, which selects $cam in the character list (a running client is replaced)"
-    "$CLIENT_SELF" "$slice" launch --no-harness --character "$cam"
-    "$CLIENT_SELF" "$slice" screen --wait-for character-list --timeout 60 || info "warning: the character list was not confirmed"
-    info "camera step 6: enter-world"
-    "$CLIENT_SELF" "$slice" enter-world --wait "$wait_s"
-    got="$(online_names "$pdb" "$pacct" 2>/dev/null)"
-    case ",$got," in *",$cam,"*) ;; *) die "the client entered the world as '$got', not $cam - log out, pick $cam in the list and run enter-world" ;; esac
-    info "camera step 7: .bots self on $cam"
-    "$ROOT/tools/observe/observe" "$cons" console ".bots self on $cam" >/dev/null || die "console: .bots self on $cam failed"
-    info "camera: $cam is the camera - ./client.sh $slice record start"
     ;;
 
 enter-world)
