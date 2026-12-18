@@ -1521,9 +1521,11 @@ def export(encounter, code, fid, ranked, rank_by, difficulty, out, store, replac
             if not fight["encounterID"]:
                 raise Fail(f"{code}#{fid} is not an encounter fight")
             level = None
-            if fight["difficulty"] == 10:   # a Mythic+ run: one fight for the whole dungeon, stored whole (no .stage)
+            if fight["difficulty"] == 10 and (level := report_of(w, q_keystone(code, fid))["fights"][0]["keystoneLevel"]):
+                # a Mythic+ run: one fight for the whole dungeon, stored whole (no .stage); Mythic 0 carries no keystone level
                 diff, no_stage = "dungeon-mythic-plus", True
-                level = report_of(w, q_keystone(code, fid))["fights"][0]["keystoneLevel"]
+            elif fight["difficulty"] == 10:   # a Mythic 0 boss fight
+                diff = "dungeon-mythic"
             else:
                 try:
                     diff = wcllib.difficulty_name(fight["difficulty"], Fail, numeric=True)
