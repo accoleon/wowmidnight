@@ -361,6 +361,17 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.state()["phases"]["trim"]["status"], "skip")
         self.assertFalse(any(k == "ffmpeg" for k, _, _ in shell.calls))
 
+    def test_carrier_installed_once(self):
+        shell = FakeShell(self.root)
+        self.run_take(shell)
+        self.assertIn("client addon install", [k for k, _, _ in shell.calls])
+        flags = self.root / "stacks/active/s1/client/_retail_/Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
+        flags.parent.mkdir(parents=True)
+        flags.write_text('local WTH_PICK_NAME = "Taketank"\n')
+        again = FakeShell(self.root)
+        self.assertEqual(take.Run(take.parse_take(self.file), "s1", again, out=self.out).go(), 0)
+        self.assertNotIn("client addon install", [k for k, _, _ in again.calls])
+
     def test_wait_since_is_the_record_start(self):
         shell = FakeShell(self.root)
         self.run_take(shell)

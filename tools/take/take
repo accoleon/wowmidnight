@@ -800,6 +800,10 @@ class Run:
     def observe(self, *args, **kw):
         return self.cmd([ROOT / "tools/observe/observe", self.slice, *args], **kw)
 
+    def client_files(self):
+        rel = self.env_file().get("CLIENT_DIR", f"./stacks/active/{self.slice}/client")
+        return ROOT / rel.removeprefix("./") / "_retail_"
+
     def env_file(self):
         out = {}
         f = self.dir / ".env"
@@ -902,7 +906,11 @@ class Run:
 
     def phase_launch(self):
         t = self.take
-        self.client("addon", "install", "--secure", what="client.sh addon install --secure")
+        # `addon install` also puts the harness back in Interface/AddOns, which every --no-harness launch parks again:
+        # the carrier is installed once per client tree.
+        carrier = self.client_files() / "Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
+        if not (carrier.is_file() and "local WTH_PICK_NAME = " in carrier.read_text(errors="replace")):
+            self.client("addon", "install", "--secure", what="client.sh addon install --secure")
         self.observe("mark", "--log", "Bots.log", self.take_dir / "bots.cursor", what="observe mark")
         self.client("launch", "--no-harness", "--character", t.camera, what="client.sh launch")
         self.client("screen", "--wait-for", "character-list", "--timeout", "180", what="client.sh screen")

@@ -262,6 +262,9 @@ addons_isolate() { # addons_isolate <harness:on|off> - "off" parks WowTestHarnes
         n="$(basename "$d")"
         case "$n" in Blizzard_*) continue ;; esac
         if [ "$n" = WowTestHarness ] && [ "$harness" = on ]; then continue; fi
+        # A copy parked by an earlier launch is older than the one `addon install` just put back: mv would nest the
+        # new one inside it, and fail the launch after that.
+        [ ! -e "$parked/$n" ] || rm -rf "${parked:?}/$n"
         if mv "$d" "$parked/$n" 2>/dev/null; then moved=$((moved + 1)); fi
     done
     if [ "$harness" = off ] && [ -e "$ao/WowTestHarness" ]; then
