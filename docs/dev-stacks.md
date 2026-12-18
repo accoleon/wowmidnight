@@ -185,10 +185,6 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    write under a running worldserver never reaches the in-game character (and the next save overwrites it).
    The bot roster (`character_bot_roster.enabled`) is the exception: the pool re-reads it every 30 s, which
    is what `./stack.sh party` relies on.
-
-   **An A/B is ONE slice, rebuilt between arms**: a client container, a reflinked client tree and the
-   bots are per *slice*, not per *arm*, and a rebuild swaps an arm for far less than a second `new` +
-   `launch`.
 2. **Change code, build, deploy.** Edit in `stacks/active/slice-<task>/tree`, then
    `./dev-loop.sh --stack slice-<task>` (incremental build of the changed TU, artifact deploy,
    container restart; `docs/build-tooling.md`). The worktree is a read-only mount for the builder, so
