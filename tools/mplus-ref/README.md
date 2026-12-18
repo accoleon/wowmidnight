@@ -1,0 +1,85 @@
+# mplus-ref
+
+Retail Mythic+ runs that carry a video and a Warcraft Logs fight, saved as one offline pair for recon: spec rotations (the
+players' casts), `BotInstanceController` routes and planning (route key, boss pull times, a video), and dungeon fidelity
+(spawns, enemy forces, abilities). raider.io knows the video and the run; Warcraft Logs holds the combat log; `mplus-ref` joins
+them on one clock and stores the result.
+
+```
+tools/mplus-ref/mplus-ref find DUNGEON [--season S] [--region R] [--affixes A] [--page N] [--pages N] [--min-key N] [--max-key N]
+                                       [--limit N] [--no-wcl] [--offline] [--json]
+tools/mplus-ref/mplus-ref find DUNGEON --character NAME-REALMSLUG-REGION
+tools/mplus-ref/mplus-ref find DUNGEON --wcl-key N [--players K]
+tools/mplus-ref/mplus-ref save RUN_ID [--video all|SPEC|none] [--no-wcl] [--offline]
+tools/mplus-ref/mplus-ref save DUNGEON --best N [find options] [--video ...]
+tools/mplus-ref/mplus-ref list [DUNGEON]
+tools/mplus-ref/mplus-ref show RUN_ID
+tools/mplus-ref/mplus-ref path RUN_ID [--file json|wcl|video]
+```
+
+`DUNGEON` is raider.io's slug (`den-of-nalorakk`). `list`, `show` and `path` read the store only (no network).
+
+## Sources
+
+- **raider.io** (public API, no credentials): `mythic-plus/runs` (the listing, 20 runs a page: key, completion time, clear time,
+  `videos`), `mythic-plus/run-details` (videos with `startVideoTimeSeconds`, the roster, `weekly_modifiers`, and for a logged run
+  `logged_details`: per-boss pull times in UTC, `route_key`, `total_enemy_forces`, the enemies killed with their forces, deaths),
+  `characters/profile` (`mythic_plus_recent_runs`, `mythic_plus_best_runs`). Responses are cached gzipped under
+  `$RUNTIME_ROOT/cache/raiderio` by URL; live requests are 6 s apart with a plain User-Agent; HTTP 429 waits for Retry-After.
+- **Warcraft Logs** through `tools/lib/wcl.py` (`GuardedWcl`: response cache under `$RUNTIME_ROOT/cache/warcraftlogs`, the hourly
+  points guard `--reserve`/`--wait`, credentials from `~/.config/wcl.env`, never printed), 3 s between live queries; about 35 points
+  a run.
+
+## What the listing can reach
+
+`mythic-plus/runs` ranks by score and takes no key-level filter (`mythic_level` is refused as a parameter); without an access key
+it ends at page 100, so a dungeon lists its top 2000 runs only (+23 to +25 at the time of writing; `--min-key`/`--max-key` filter
+the rows read). Low keys (the bots start at +2) come through two other routes:
+
+- `--character NAME-REALMSLUG-REGION`: the character's recent and best runs of the dungeon, any key level (names stay in the
+  runtime caches).
+- `--wcl-key N`: Warcraft Logs' ranking of the dungeon at key level N (`characterRankings` with `bracket` N-1) names players; each
+  player's raider.io profile gives that key's run. Slow (one profile request per player), `--players K` bounds it.
+  Warcraft Logs answered the rankings of key levels above +2 with "no database points remaining" (a refusal at full budget), so
+  only `--wcl-key 2` worked; a profile lists the 10 most recent runs and the best run per dungeon, and few low keys carry a video.
+
+A run with a video and no Warcraft Logs fight is reported as `no log`, not an error: a report is found only through its roster
+members' last 100 reports, so an old run falls outside.
+
+## The match
+
+A roster member's `recentReports` that overlap `[completed_at - clear_time_ms, completed_at]` are read for their `fights(killType:
+Encounters)`; the fight is the dungeon's encounter (Den of Nalorakk 12825, `wcllib.dungeon_encounter`) with `keystoneLevel` equal to the
+run's key and an end within 5 s of `completed_at` (`keystoneTime` equals the clear time on a true match). Several reports can hold one
+fight (different loggers): the closest end is stored and the others are listed as `other_logs`.
+
+## The one clock
+
+`clock` in the stored run: the Warcraft Logs fight starts a few seconds before raider.io's run start (completion time minus clear
+time; the countdown); `fight_start_minus_run_start_s` is that difference. raider.io's `startVideoTimeSeconds` is the video time of the
+run start, so `video_s_at_fight_start[videoId]` is `startVideoTimeSeconds` plus the difference: fight time 0 in video time. Each
+pull in `pulls` has `fight_start_s`/`fight_end_s` (seconds from the fight start, from the pull's UTC time) and `video_start_s` per
+video. raider.io's own `approximate_relative_*` agree within about a second. A downloaded file starts at video time
+`media.video_s_at_file_start`: the file time of a fight time `t` is `t + video_s_at_fight_start - video_s_at_file_start`.
+
+## The store
+
+- `docs/reference/mplus/<dungeon-slug>/<run id>.json` (git): the run (key, affixes, times, score, `route_key`, `total_enemy_forces`,
+  roster, deaths, the enemies killed with their forces and times), the log match, the clock, the boss pulls, the videos. Players are
+  `Class-Spec n` labels (the labels of `wcl-ref`); no character name, realm or guild is stored. The `pov` of a video is the label of
+  the player who recorded it.
+- The Warcraft Logs fight is stored through `wcl-ref export --report CODE --fight ID --store` under `docs/reference/wcl/`
+  (`12825-dungeon-mythic-plus-<slug>[-<code>-<fight>]`; the first stored run of a dungeon is the default reference of
+  `wcl-ref players|casts|spawns|events 12825 --difficulty dungeon-mythic-plus`; later ones take `--ref CODE#FIGHT`). A Mythic+ fight is
+  stored whole (`keystone` set, no `window_ms`, no `.stage`).
+- Videos: `video-recon fetch URL --name mplus-<run>-<spec> --start S --end E` into `$RUNTIME_ROOT/reference/media` (outside git): from 10 s
+  before the run to the clear time plus 60 s. Twitch VODs expire; save early. `path RUN --file video` prints the files.
+
+## Not available
+
+The Mythic Dungeon Tools route behind `route_key`: raider.io exposes no public route endpoint (`api/v1/mythic-plus/route`, `routes`
+answer 404; the site page is behind a bot check), so only the key is stored.
+
+## Tests
+
+`tools/mplus-ref/tests/selftest.sh`: recorded and anonymized fixtures, fake transports and fake tools; no network.

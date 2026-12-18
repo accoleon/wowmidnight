@@ -1,0 +1,227 @@
+"""Offline tests for tools/mplus-ref/mplus-ref: recorded fixtures (anonymized), fake transports, no network, no model call.
+
+Run: tools/mplus-ref/tests/selftest.sh
+"""
+import gzip
+import importlib.machinery
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+CLI = HERE.parent / "mplus-ref"
+FIX = HERE / "fixtures"
+
+
+@pytest.fixture(scope="module")
+def mp():
+    loader = importlib.machinery.SourceFileLoader("mplus_ref_cli", str(CLI))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_ref_cli", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def details():
+    return json.loads((FIX / "run_details.json").read_text())
+
+
+def report(mp, details, code="AbC", end_delta_ms=500, level=None, enc=12825):
+    _, end = mp.run_window_ms(details)
+    start = end - 1_700_000
+    return dict(code=code, startTime=start, fights=[dict(
+        id=3, encounterID=enc, name="Den of Nalorakk", startTime=8_000, endTime=1_700_000 + end_delta_ms,
+        keystoneLevel=level or details["mythic_level"], keystoneTime=details["clear_time_ms"], keystoneBonus=1)])
+
+
+def test_labels_and_anonymize(mp, details):
+    labels = mp.roster_labels(details["roster"])
+    assert sorted(labels.values()) == ["Druid-Feral 1", "Monk-Brewmaster 1", "Rogue-Outlaw 1", "Shaman-Restoration 1",
+                                       "Warrior-Arms 1"]
+    twin = details["roster"] + [dict(character=dict(details["roster"][0]["character"], name="Other"))]
+    assert mp.roster_labels(twin)["Other"] == "Shaman-Restoration 2"
+    out = mp.anonymize([{"character": details["roster"][0]["character"], "at": 5}], labels)
+    assert out == [{"player": "Shaman-Restoration 1", "at": 5}]
+
+
+def test_match_fights(mp, details):
+    good = report(mp, details, "Good", 500)
+    other = report(mp, details, "Also", -4000)
+    far = report(mp, details, "Far", 9000)
+    wrong_level = report(mp, details, "Level", 0, level=details["mythic_level"] + 1)
+    wrong_boss = report(mp, details, "Boss", 0, enc=1)
+    got = mp.match_fights(details, [far, other, wrong_level, good, wrong_boss], 12825)
+    assert [(m["report"], m["fight"]) for m in got] == [("Good", 3), ("Also", 3)]
+    assert got[0]["end_delta_s"] == 0.5 and got[0]["keystone_time_delta_ms"] == 0
+    assert mp.match_fights(details, [far, wrong_boss], 12825) == []
+
+
+def test_clock_and_pulls(mp, details):
+    match = mp.match_fights(details, [report(mp, details)], 12825)[0]
+    clk = mp.clock(details, match, details["videos"])
+    # the fight starts 8 s into the report fight list and ends 0.5 s after completion: 1692.5 s long, the run start 1638.1 s before
+    off = clk["fight_start_minus_run_start_s"]
+    assert off == pytest.approx((match["fight_start_ms"] - (mp.utc_ms(details["completed_at"]) - details["clear_time_ms"])) / 1000)
+    v = details["videos"][0]
+    assert clk["video_s_at_fight_start"][v["videoId"]] == pytest.approx(v["startVideoTimeSeconds"] + off)
+    pulls = mp.pulls_of(details, clk)
+    assert [p["boss"] for p in pulls] == ["The Hoardmonger", "Sentinel of Winter", "Nalorakk"]
+    first = pulls[0]
+    assert first["video_start_s"][v["videoId"]] == pytest.approx(clk["video_s_at_fight_start"][v["videoId"]] + first["fight_start_s"])
+    nolog = mp.clock(details, None, details["videos"])
+    assert nolog["source"] == "raider.io" and nolog["fight_start_minus_run_start_s"] == 0
+
+
+def test_record_has_no_names(mp, details):
+    labels = mp.roster_labels(details["roster"])
+    rec = mp.record_of(details, labels, None, [], 30, "season-x", {}, None)
+    text = json.dumps(rec)
+    for r in details["roster"]:
+        assert r["character"]["name"] not in text and r["character"]["realm"]["slug"] not in text
+    assert rec["wcl"] == dict(status="no log", reports_searched=30)
+    assert rec["route_key"] == "PJQtgX6" and rec["affixes"] == ["Fortified", "Tyrannical", "Xal'atath's Guile"]
+    assert {v["pov"] for v in rec["videos"]} == {"Rogue-Outlaw 1", "Shaman-Restoration 1"}
+    assert rec["videos"][0]["url"].startswith("https://www.twitch.tv/videos/")
+
+
+def test_clip_and_video_selection(mp, details):
+    v = details["videos"][0]
+    s, e = mp.clip_of(details, v)
+    assert s == v["startVideoTimeSeconds"] - mp.CLIP_LEAD_S and e == int(v["startVideoTimeSeconds"] + details["clear_time_ms"] / 1000) + mp.CLIP_TAIL_S
+    names = lambda w: [x["character"]["spec"]["name"] for x in mp.select_videos(details["videos"], {}, w)]
+    assert names("all") == ["Outlaw", "Restoration"] and names("none") == [] and names("outlaw") == ["Outlaw"]
+    assert names("Rogue-Outlaw") == ["Outlaw"] and names("shaman") == ["Restoration"]
+    assert mp.video_url(dict(videoType="youtube", videoId="abc")) == "https://www.youtube.com/watch?v=abc"
+    with pytest.raises(mp.Fail):
+        mp.video_url(dict(videoType="x", videoId="1"))
+
+
+class FakeTransport:
+    def __init__(self, *answers):
+        self.answers, self.urls = list(answers), []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        return self.answers.pop(0)
+
+
+def test_rio_cache_pace_and_429(mp, tmp_path):
+    sleeps = []
+    page = json.dumps({"rankings": []}).encode()
+    t = FakeTransport((429, {"Retry-After": "7"}, b"{}"), (200, {}, page), (200, {}, page))
+    rio = mp.Rio(tmp_path, transport=t, pace=6, sleep=sleeps.append)
+    assert rio.runs_page("s", "world", "d", "all", 0) == []
+    assert 7 in sleeps and rio.live == 2 and len(t.urls) == 2
+    rio.runs_page("s", "world", "d", "all", 0)           # cached: no request
+    assert rio.cached == 1 and len(t.urls) == 2
+    rio.runs_page("s", "world", "d", "all", 1)           # a second live request waits the pace
+    assert len(t.urls) == 3 and any(0 < s <= 6 for s in sleeps[1:])
+    off = mp.Rio(tmp_path, offline=True, transport=t)
+    with pytest.raises(mp.Fail, match="offline"):
+        off.runs_page("s", "world", "d", "all", 2)
+    assert len(list(tmp_path.glob("*.json.gz"))) == 2
+
+
+def test_rio_errors(mp, tmp_path):
+    bad = mp.Rio(tmp_path, transport=FakeTransport((400, {}, b'{"message":"page must be less"}')), pace=0)
+    with pytest.raises(mp.Fail, match="page must be less"):
+        bad.get("x", [("a", 1)])
+    with pytest.raises(mp.Fail, match="page 100"):
+        bad.runs_page("s", "world", "d", "all", 101)
+    always = mp.Rio(tmp_path, transport=lambda u: (429, {}, b"{}"), pace=0, sleep=lambda s: None)
+    with pytest.raises(mp.Fail, match="429"):
+        always.get("x", [("a", 2)])
+    assert not list(tmp_path.glob("*.json.gz"))
+
+
+def test_scan_candidates_filters(mp, tmp_path):
+    page = (FIX / "runs_page.json").read_bytes()
+    rio = mp.Rio(tmp_path, transport=FakeTransport((200, {}, page)), pace=0)
+    args = dict(season="s", region="world", dungeon="d", affixes="all", page=0, pages=1, min_key=0, max_key=0)
+    got = list(mp.scan_candidates(rio, args))
+    assert len(got) == 2 and all(r["videos"] for r in got)
+    rio2 = mp.Rio(tmp_path, offline=True)
+    assert list(mp.scan_candidates(rio2, dict(args, min_key=99))) == []
+
+
+class FakeWcl:
+    """Answers the two Warcraft Logs queries of find_logs from fixtures; counts the queries."""
+
+    def __init__(self, mp, details, reports):
+        self.mp, self.details, self.reports, self.queries = mp, details, reports, []
+
+    def query(self, q):
+        self.queries.append(q)
+        if "recentReports" in q:
+            _, end = self.mp.run_window_ms(self.details)
+            rows = [dict(code=r["code"], startTime=r["startTime"], endTime=end + 60_000, zone=dict(name="x")) for r in self.reports]
+            rows.append(dict(code="old", startTime=1, endTime=2, zone=dict(name="y")))
+            return dict(characterData=dict(character=dict(recentReports=dict(data=rows))))
+        code = q.split('code: "')[1].split('"')[0]
+        rep = next(r for r in self.reports if r["code"] == code)
+        return dict(reportData=dict(report=dict(startTime=rep["startTime"], fights=rep["fights"])))
+
+
+def test_find_logs(mp, details):
+    w = FakeWcl(mp, details, [report(mp, details, "One", 500), report(mp, details, "Two", 1500)])
+    found, searched = mp.find_logs(w, details, 12825)
+    assert searched == 2 and [m["report"] for m in found] == ["One", "Two"]
+    assert sum("recentReports" in q for q in w.queries) == 5 and "old" not in " ".join(w.queries)
+    none, searched = mp.find_logs(FakeWcl(mp, details, []), details, 12825)
+    assert none == [] and searched == 0
+
+
+def test_save_run_without_log_or_video(mp, details, tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "STORE", tmp_path / "store")
+    monkeypatch.setattr(mp, "ROOT", tmp_path)
+    monkeypatch.setattr(mp, "dungeon_encounter", lambda w, name: 12825)
+    page = json.dumps(details).encode()
+    rio = mp.Rio(tmp_path / "cache", transport=FakeTransport((200, {}, page)), pace=0)
+    w = FakeWcl(mp, details, [])
+    path = mp.save_run(rio, w, "season-mn-2", details["keystone_run_id"], "none", False, False)
+    doc = json.loads(path.read_text())
+    assert path.parent.name == "den-of-nalorakk" and doc["wcl"]["status"] == "no log" and doc["videos"][0]["media"] is None
+    assert [r["run_id"] for _, r in mp.stored_runs("den-of-nalorakk")] == [details["keystone_run_id"]]
+    assert mp.find_stored(details["keystone_run_id"])[0] == path
+
+
+def test_save_run_with_log_and_video(mp, details, tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "STORE", tmp_path / "store")
+    monkeypatch.setattr(mp, "ROOT", tmp_path)
+    monkeypatch.setattr(mp, "dungeon_encounter", lambda w, name: 12825)
+    monkeypatch.setattr(mp, "export_wcl", lambda match, offline: ("12825-dungeon-mythic-plus-den-of-nalorakk", ""))
+    calls = []
+
+    def fake_tool(cmd):
+        calls.append([str(c) for c in cmd])
+        return "fetch: downloaded /media/mplus-1-rogue-outlaw-9-s1-e2.mp4\n"
+    monkeypatch.setattr(mp, "run_tool", fake_tool)
+    rio = mp.Rio(tmp_path / "cache", transport=FakeTransport((200, {}, json.dumps(details).encode())), pace=0)
+    w = FakeWcl(mp, details, [report(mp, details, "One", 500)])
+    path = mp.save_run(rio, w, "season-mn-2", details["keystone_run_id"], "outlaw", False, False)
+    doc = json.loads(path.read_text())
+    assert doc["wcl"]["report"] == "One" and doc["wcl"]["stem"].startswith("12825-")
+    assert [bool(v["media"]) for v in doc["videos"]] == [True, False]
+    assert doc["videos"][0]["media"]["file"] == "mplus-1-rogue-outlaw-9-s1-e2.mp4"
+    assert len(calls) == 1 and "--no-cookies" in calls[0] and calls[0][2].startswith("https://www.twitch.tv/videos/")
+    assert doc["pulls"][0]["video_start_s"]
+
+
+def test_video_without_start_time(mp, details):
+    v = dict(details["videos"][0], startVideoTimeSeconds=None, videoType="youtube", videoId="yt1")
+    assert mp.clip_of(details, v) == (0, 0)
+    assert "yt1" not in mp.clock(details, None, [v])["video_s_at_fight_start"]
+    s = mp.summarize(dict(details, videos=[v]), mp.roster_labels(details["roster"]), None, [], None)
+    assert "no start" in mp.line_of(s)
+
+
+def test_find_logs_skips_a_refused_character(mp, details):
+    class Refusing(FakeWcl):
+        def query(self, q):
+            if "Player1" in q:
+                raise mp.Fail("warcraftlogs: no database points remaining")
+            return super().query(q)
+    found, searched = mp.find_logs(Refusing(mp, details, [report(mp, details, "One", 500)]), details, 12825)
+    assert [m["report"] for m in found] == ["One"]

@@ -1,0 +1,742 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""mplus-ref - retail Mythic+ runs that carry a video AND a Warcraft Logs fight, saved as one offline pair (tools/mplus-ref/README.md).
+
+  mplus-ref find DUNGEON [--min-key N] [--max-key N] [--pages N] [--limit N] [--no-wcl] [--json]
+                              raider.io runs of the dungeon that carry a video: key, time, videos, the matching Warcraft Logs fight
+  mplus-ref find DUNGEON --character NAME-REALM-REGION          the same for the runs on one character's raider.io profile
+  mplus-ref find DUNGEON --wcl-key N [--players K]              the same for the best runs of the K players ranked at key level N on Warcraft Logs
+  mplus-ref save RUN_ID [--video all|SPEC|none] [--no-wcl]      store one run: the raider.io record, the Warcraft Logs fight, the video windows
+  mplus-ref save DUNGEON --best N [find options]                store the first N runs that have both a video and a Warcraft Logs fight
+  mplus-ref list [DUNGEON]                                      the stored runs
+  mplus-ref show RUN_ID                                         one stored run
+  mplus-ref path RUN_ID [--file json|wcl|video]                 a stored run's file path
+
+The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
+(the top keys); `--character` and `--wcl-key` reach lower keys. Responses are cached under $RUNTIME_ROOT/cache/raiderio and
+Warcraft Logs responses under $RUNTIME_ROOT/cache/warcraftlogs (tools/lib/wcl.py; credentials from ~/.config/wcl.env, never printed).
+Players are labelled `Class-Spec n` in every stored file; character names stay in the runtime caches.
+"""
+import datetime
+import gzip
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
+
+STORE = ROOT / "docs" / "reference" / "mplus"
+WCL_REF = ROOT / "tools" / "wcl-ref" / "wcl-ref"
+VIDEO_RECON = ROOT / "tools" / "video-recon" / "video-recon"
+RIO_API = "https://raider.io/api/v1/"
+USER_AGENT = "mplus-ref/1 (offline reference tool)"
+RIO_PACE = 6.0       # s between live raider.io requests
+WCL_PACE = 3.0       # s between live Warcraft Logs requests
+RIO_MAX_PAGE = 100   # raider.io refuses a larger page without an access key
+SEASON = "season-mn-2"
+MATCH_WINDOW_S = 5.0   # a log's fight ends within this of the raider.io completion time
+CLIP_LEAD_S = 10       # the saved video window starts this long before the run
+CLIP_TAIL_S = 60       # and ends this long after the clear time
+SCHEMA = 1
+
+
+class Fail(Exception):
+    pass
+
+
+class BudgetExhausted(Fail):
+    pass
+
+
+def runtime_root():
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    common = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True).stdout.strip()
+    return (Path(common).parent if common else ROOT).parent / "wowmidnight-runtime"
+
+
+# ---------------------------------------------------------------- raider.io client
+
+def urllib_transport(url):
+    """(status, headers, body bytes) of a GET; an HTTP error status is returned, not raised."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+    except urllib.error.URLError as e:
+        raise Fail(f"raider.io unreachable ({e.reason})")
+
+
+class Rio:
+    """The raider.io public API (no credentials) with a gzip response cache keyed by URL. A live request waits `pace` seconds
+    after the previous one; HTTP 429 backs off for Retry-After and retries. `transport(url)` is replaceable for a test."""
+
+    def __init__(self, cache, offline=False, refresh=False, transport=None, pace=RIO_PACE, sleep=time.sleep, log=None):
+        self.cache, self.offline, self.refresh = Path(cache), offline, refresh
+        self.transport, self.pace, self.sleep = transport or urllib_transport, pace, sleep
+        self.log = log or (lambda m: None)
+        self.live = self.cached = 0
+        self._last = None
+
+    def url(self, path, params):
+        return RIO_API + path + "?" + urllib.parse.urlencode(params)
+
+    def path(self, url):
+        return self.cache / ("%s.json.gz" % hashlib.sha256(url.encode()).hexdigest()[:40])
+
+    def get(self, path, params):
+        url = self.url(path, params)
+        p = self.path(url)
+        if p.exists() and not self.refresh:
+            self.cached += 1
+            return json.loads(gzip.decompress(p.read_bytes()))["body"]
+        if self.offline:
+            raise Fail(f"--offline: a raider.io response is not cached ({url})")
+        for attempt in range(5):
+            if self._last is not None:
+                wait = self._last + self.pace - time.monotonic()
+                if wait > 0:
+                    self.sleep(wait)
+            self._last = time.monotonic()
+            status, headers, body = self.transport(url)
+            self.live += 1
+            if status == 429:
+                after = {k.lower(): v for k, v in headers.items()}.get("retry-after", "")
+                delay = int(after) if after.isdigit() else 60 * (attempt + 1)
+                self.log(f"raider.io answered 429; waiting {delay} s")
+                self.sleep(delay)
+                self._last = time.monotonic()
+                continue
+            if status >= 500:
+                raise Fail(f"raider.io answered HTTP {status} for {url}")
+            try:
+                doc = json.loads(body)
+            except ValueError:
+                raise Fail(f"raider.io answered HTTP {status} with no JSON for {url}")
+            if status != 200:
+                raise Fail(f"raider.io: {doc.get('message') or doc} (HTTP {status}, {url})")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(gzip.compress(json.dumps({"url": url, "fetched": int(time.time()), "body": doc}).encode()))
+            return doc
+        raise Fail(f"raider.io kept answering 429 for {url}")
+
+    def runs_page(self, season, region, dungeon, affixes, page):
+        if page > RIO_MAX_PAGE:
+            raise Fail(f"raider.io lists up to page {RIO_MAX_PAGE} without an access key")
+        d = self.get("mythic-plus/runs", [("season", season), ("region", region), ("dungeon", dungeon), ("affixes", affixes),
+                                           ("page", page)])
+        return [r["run"] for r in d.get("rankings", [])]
+
+    def details(self, season, run_id):
+        return self.get("mythic-plus/run-details", [("season", season), ("id", run_id)])
+
+    def profile(self, region, realm, name):
+        return self.get("characters/profile", [("region", region), ("realm", realm), ("name", name),
+                                               ("fields", "mythic_plus_recent_runs,mythic_plus_best_runs")])
+
+
+# ---------------------------------------------------------------- Warcraft Logs client
+
+class Wcl(wcllib.GuardedWcl):
+    """The shared client with the hourly points guard, raising Fail, at a slow pace."""
+
+    error = Fail
+    budget_error = BudgetExhausted
+
+    def pace(self):
+        return WCL_PACE
+
+
+def q_recent(name, realm, region):
+    return ("{ characterData { character(name: %s, serverSlug: %s, serverRegion: %s) { recentReports(limit: 100) "
+            "{ data { code startTime endTime zone { name } } } } } }" % (json.dumps(name), json.dumps(realm), json.dumps(region)))
+
+
+def q_report_fights(code):
+    return ('{ reportData { report(code: "%s") { startTime fights(killType: Encounters) { id encounterID name startTime endTime '
+            'keystoneLevel keystoneTime keystoneBonus } } } }' % code)
+
+
+def q_ranked(enc, level, page):
+    return "{ worldData { encounter(id: %d) { characterRankings(metric: dps, bracket: %d, page: %d) } } }" % (enc, level - 1, page)
+
+
+# ---------------------------------------------------------------- the pure parts
+
+def utc_ms(text):
+    """Epoch milliseconds of a raider.io UTC ISO time."""
+    return round(datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def utc_text(ms):
+    return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def spec_label(character):
+    """`Class-Spec` of a raider.io character (the spelling of Warcraft Logs' spec icons: `DeathKnight-Blood`)."""
+    cls = re.sub(r"\W", "", character["class"]["name"])
+    return f"{cls}-{re.sub(chr(32), '', character['spec']['name'])}"
+
+
+def roster_labels(roster):
+    """{character name: `Class-Spec n`} of a roster in its order; n counts the players of one spec."""
+    seen, out = {}, {}
+    for r in roster:
+        c = r["character"]
+        base = spec_label(c)
+        seen[base] = seen.get(base, 0) + 1
+        out[c["name"]] = f"{base} {seen[base]}"
+    return out
+
+
+def anonymize(obj, labels):
+    """A copy of a raider.io structure with each `character` replaced by its label and no name, realm or stream left."""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k == "character" and isinstance(v, dict) and "name" in v:
+                out["player"] = labels.get(v["name"], spec_label(v) if "class" in v and "spec" in v else "?")
+            else:
+                out[k] = anonymize(v, labels)
+        return out
+    if isinstance(obj, list):
+        return [anonymize(x, labels) for x in obj]
+    return obj
+
+
+def video_url(video):
+    if video["videoType"] == "twitch":
+        return f"https://www.twitch.tv/videos/{video['videoId']}"
+    if video["videoType"] == "youtube":
+        return f"https://www.youtube.com/watch?v={video['videoId']}"
+    raise Fail(f"video type {video['videoType']!r} is not supported")
+
+
+def run_window_ms(run):
+    """(start, end) in epoch ms of a raider.io run: completion time minus the clear time, and the completion time."""
+    end = utc_ms(run["completed_at"])
+    return end - run["clear_time_ms"], end
+
+
+def match_fights(run, reports, encounter, window_s=MATCH_WINDOW_S):
+    """The Warcraft Logs fights that are this run: [{report, fight, ...}] by the end-time difference. `reports` is
+    [{code, startTime, fights: [...]}] (fight times are relative to the report start). A fight matches on the dungeon's
+    encounter id, the key level and an end within `window_s` of the completion time."""
+    _, end = run_window_ms(run)
+    found = []
+    for rep in reports:
+        for f in rep.get("fights") or []:
+            if f.get("encounterID") != encounter or f.get("keystoneLevel") != run["mythic_level"]:
+                continue
+            delta = (rep["startTime"] + f["endTime"] - end) / 1000
+            if abs(delta) > window_s:
+                continue
+            found.append(dict(report=rep["code"], fight=f["id"], end_delta_s=round(delta, 3), report_start_ms=rep["startTime"],
+                              fight_start_ms=rep["startTime"] + f["startTime"], fight_end_ms=rep["startTime"] + f["endTime"],
+                              keystone_level=f["keystoneLevel"], keystone_time_ms=f.get("keystoneTime"),
+                              keystone_time_delta_ms=(f["keystoneTime"] - run["clear_time_ms"]) if f.get("keystoneTime") else None))
+    return sorted(found, key=lambda m: (abs(m["end_delta_s"]), m["report"]))
+
+
+def clock(run, match, videos):
+    """The one clock: raider.io, Warcraft Logs and the videos. Fight time is seconds from the Warcraft Logs fight start; a
+    video's time of the fight start is its startVideoTimeSeconds (raider.io's video time of the run start) plus the fight start's
+    offset from the run start. Without a log the run start (completion time minus clear time) stands for the fight start."""
+    run_start, _ = run_window_ms(run)
+    fight_start = match["fight_start_ms"] if match else run_start
+    offset = (fight_start - run_start) / 1000
+    return dict(run_start_utc=utc_text(run_start), fight_start_utc=utc_text(fight_start), fight_start_minus_run_start_s=offset,
+                source="warcraftlogs" if match else "raider.io",
+                video_s_at_fight_start={v["videoId"]: v["startVideoTimeSeconds"] + offset for v in videos
+                                        if v.get("startVideoTimeSeconds") is not None})
+
+
+def pulls_of(details, clk):
+    """The boss pulls of a logged run in fight time and in each video's time."""
+    fight_start = utc_ms(clk["fight_start_utc"])
+    out = []
+    for e in (details.get("logged_details") or {}).get("encounters") or []:
+        s, t = (utc_ms(e["pull_started_at"]) - fight_start) / 1000, (utc_ms(e["pull_ended_at"]) - fight_start) / 1000
+        boss = e.get("boss") or {}
+        out.append(dict(boss=boss.get("name"), wow_encounter_id=boss.get("wowEncounterId"), ordinal=boss.get("ordinal"),
+                        status=e.get("status"), is_success=e.get("is_success"), pull_started_at=e["pull_started_at"],
+                        pull_ended_at=e["pull_ended_at"], duration_ms=e.get("duration_ms"), fight_start_s=round(s, 3),
+                        fight_end_s=round(t, 3),
+                        video_start_s={vid: round(v + s, 3) for vid, v in clk["video_s_at_fight_start"].items()}))
+    return out
+
+
+def clip_of(run, video):
+    """(start, end) video seconds of the window downloaded for a video; (0, 0), the whole video, when raider.io gives no start."""
+    if video.get("startVideoTimeSeconds") is None:
+        return 0, 0
+    start = max(0, int(video["startVideoTimeSeconds"]) - CLIP_LEAD_S)
+    return start, int(video["startVideoTimeSeconds"] + run["clear_time_ms"] / 1000) + CLIP_TAIL_S
+
+
+def record_of(details, labels, match, others, searched, season, videos_saved, wcl_stem):
+    """The stored document of a run: no character name, realm or stream."""
+    ld = details.get("logged_details") or {}
+    videos = []
+    for v in details.get("videos") or []:
+        videos.append(dict(type=v["videoType"], id=v["videoId"], url=video_url(v), start_video_s=v["startVideoTimeSeconds"],
+                           duration_s=v.get("duration"), pov=labels.get((v.get("character") or {}).get("name"), "?"),
+                           media=videos_saved.get(v["videoId"])))
+    clk = clock(details, match, details.get("videos") or [])
+    if match is None:
+        wcl = dict(status="no log" if searched is not None else "not searched", reports_searched=searched)
+    else:
+        wcl = dict(status="matched", encounter_id=match.get("encounter_id"), stem=wcl_stem,
+                   **{k: match[k] for k in ("report", "fight", "end_delta_s", "report_start_ms", "fight_start_ms", "fight_end_ms",
+                                            "keystone_level", "keystone_time_ms", "keystone_time_delta_ms")},
+                   other_logs=[dict(report=o["report"], fight=o["fight"], end_delta_s=o["end_delta_s"]) for o in others],
+                   reports_searched=searched)
+    d = details["dungeon"]
+    return dict(
+        schema=SCHEMA, run_id=details["keystone_run_id"], season=season,
+        dungeon=dict(name=d["name"], slug=d["slug"], short_name=d.get("short_name"), wow_instance_id=d.get("wowInstanceId"),
+                     map_challenge_mode_id=d.get("map_challenge_mode_id"), keystone_timer_ms=d.get("keystone_timer_ms"),
+                     num_bosses=d.get("num_bosses")),
+        mythic_level=details["mythic_level"], completed_at=details["completed_at"], clear_time_ms=details["clear_time_ms"],
+        keystone_time_ms=details.get("keystone_time_ms"), num_chests=details.get("num_chests"), score=details.get("score"),
+        affixes=[m["name"] for m in details.get("weekly_modifiers") or []], logged_run_id=details.get("logged_run_id"),
+        route_key=ld.get("route_key"), total_enemy_forces=ld.get("total_enemy_forces"),
+        deaths=anonymize(ld.get("deaths") or [], labels),
+        roster=[dict(label=lab, **{"class": r["character"]["class"]["name"]}, spec=r["character"]["spec"]["name"],
+                     role=r["character"]["spec"].get("role")) for r, lab in
+                ((r, labels[r["character"]["name"]]) for r in details["roster"])],
+        videos=videos, wcl=wcl, clock=clk, pulls=pulls_of(details, clk),
+        enemies=[{k: e.get(k) for k in ("npc_id", "name", "count", "enemy_forces_value", "started_at", "finished_at",
+                                        "approximate_relative_ended_at")} for e in ld.get("enemies") or []])
+
+
+# ---------------------------------------------------------------- the lookups
+
+def dungeon_encounter(w, name):
+    return wcllib.dungeon_encounter(w, name, Fail)[1]
+
+
+def find_logs(w, details, encounter):
+    """(matches, reports searched): the Warcraft Logs fights of the run, found through each roster member's recent reports."""
+    start, end = run_window_ms(details)
+    codes = {}
+    for r in details["roster"]:
+        c = r["character"]
+        try:
+            got = w.query(q_recent(c["name"], c["realm"]["slug"], c["region"]["slug"]))["characterData"]["character"]
+        except BudgetExhausted:
+            raise
+        except Fail:   # Warcraft Logs refuses some characters' report lists ("no database points remaining" at full budget)
+            continue
+        for rep in ((got or {}).get("recentReports") or {}).get("data") or []:
+            if rep["startTime"] <= end and rep["endTime"] >= start:
+                codes[rep["code"]] = rep
+    reports = []
+    for code in codes:
+        rep = w.query(q_report_fights(code))["reportData"]["report"]
+        reports.append(dict(rep, code=code))
+    return match_fights(details, reports, encounter), len(reports)
+
+
+def scan_candidates(rio, args):
+    """Run summaries (raider.io listing rows) with a video, in listing order, over `pages` pages from `page`."""
+    for page in range(args["page"], args["page"] + args["pages"]):
+        for run in rio.runs_page(args["season"], args["region"], args["dungeon"], args["affixes"], page):
+            if not run.get("videos"):
+                continue
+            if args["min_key"] and run["mythic_level"] < args["min_key"]:
+                continue
+            if args["max_key"] and run["mythic_level"] > args["max_key"]:
+                continue
+            yield run
+
+
+def character_candidates(rio, args, spec):
+    """Run summaries from one character's profile (recent and best runs of the dungeon, any key level) with a video."""
+    parts = spec.split("-")
+    if len(parts) < 3:
+        raise Fail("--character is NAME-REALMSLUG-REGION (Area-52 is area-52)")
+    name, realm, region = parts[0], "-".join(parts[1:-1]), parts[-1]
+    prof = rio.profile(region, realm, name)
+    seen = set()
+    for run in (prof.get("mythic_plus_recent_runs") or []) + (prof.get("mythic_plus_best_runs") or []):
+        yield from profile_run(rio, args, run, seen)
+
+
+def profile_run(rio, args, run, seen):
+    if run["keystone_run_id"] in seen or run.get("map_challenge_mode_id") != args["challenge_mode_id"]:
+        return
+    seen.add(run["keystone_run_id"])
+    if args["min_key"] and run["mythic_level"] < args["min_key"] or args["max_key"] and run["mythic_level"] > args["max_key"]:
+        return
+    d = rio.details(args["season"], run["keystone_run_id"])
+    if d.get("videos"):
+        yield d
+
+
+def wcl_key_candidates(rio, w, args, encounter):
+    """Run details of the best runs of the players ranked at key level `wcl_key` on Warcraft Logs."""
+    seen, players = set(), 0
+    page = 1
+    while players < args["players"]:
+        ranks = w.query(q_ranked(encounter, args["wcl_key"], page))["worldData"]["encounter"]["characterRankings"]
+        for r in ranks.get("rankings") or []:
+            if players >= args["players"]:
+                return
+            region = r["server"]["region"].lower()
+            realm = re.sub(r"[^a-z0-9-]", "", r["server"]["name"].lower().replace(" ", "-"))
+            if region not in ("us", "eu") or not realm:   # the realm slug is derived from the name: reliable for these only
+                continue
+            players += 1
+            try:
+                prof = rio.profile(region, realm, r["name"])
+            except Fail:   # a profile raider.io does not know
+                continue
+            for run in (prof.get("mythic_plus_best_runs") or []) + (prof.get("mythic_plus_recent_runs") or []):
+                if run["mythic_level"] == args["wcl_key"]:
+                    yield from profile_run(rio, args, run, seen)
+        if not ranks.get("hasMorePages"):
+            return
+        page += 1
+
+
+# ---------------------------------------------------------------- the CLI
+
+def make_rio(offline):
+    return Rio(runtime_root() / "cache" / "raiderio", offline=offline, log=lambda m: click.echo(m, err=True))
+
+
+def make_wcl(offline, reserve, wait):
+    return Wcl(runtime_root() / "cache" / "warcraftlogs", offline=offline, reserve=reserve, wait=wait,
+               log=lambda m: click.echo(m, err=True))
+
+
+def store_dir(slug):
+    return STORE / slug
+
+
+def stored_runs(slug=None):
+    """[(path, document)] of the stored runs, by dungeon and run id."""
+    base = [store_dir(slug)] if slug else sorted(p for p in STORE.glob("*") if p.is_dir())
+    return [(p, json.loads(p.read_text())) for d in base for p in sorted(d.glob("*.json"))]
+
+
+def find_stored(run_id):
+    for p, doc in stored_runs():
+        if doc["run_id"] == run_id:
+            return p, doc
+    raise Fail(f"run {run_id} is not stored (`mplus-ref list`)")
+
+
+def pov_of(details, labels, video):
+    return labels.get((video.get("character") or {}).get("name"), "?")
+
+
+def summarize(details, labels, match, others, searched):
+    """The one-run summary of `find`."""
+    return dict(
+        run_id=details["keystone_run_id"], key=details["mythic_level"], completed_at=details["completed_at"],
+        clear_time_ms=details["clear_time_ms"], dungeon=details["dungeon"]["slug"],
+        route_key=(details.get("logged_details") or {}).get("route_key"), logged=bool(details.get("logged_details")),
+        videos=[dict(type=v["videoType"], id=v["videoId"], start_video_s=v["startVideoTimeSeconds"], pov=pov_of(details, labels, v))
+                for v in details.get("videos") or []],
+        wcl=None if searched is None else (dict(report=match["report"], fight=match["fight"], end_delta_s=match["end_delta_s"],
+                                                other_logs=[f"{o['report']}#{o['fight']}" for o in others])
+                                           if match else "no log"))
+
+
+def line_of(s):
+    vids = ", ".join(f"{v['type']} {v['id']} {'@%ss' % v['start_video_s'] if v['start_video_s'] is not None else 'no start'} {v['pov']}"
+                     for v in s["videos"])
+    if s["wcl"] is None:
+        log = "not searched"
+    elif s["wcl"] == "no log":
+        log = "no log"
+    else:
+        log = f"{s['wcl']['report']}#{s['wcl']['fight']} (end {s['wcl']['end_delta_s']:+.1f} s" + \
+              (f"; also {', '.join(s['wcl']['other_logs'])}" if s["wcl"]["other_logs"] else "") + ")"
+    return (f"{s['run_id']}  +{s['key']}  {s['completed_at'][:16]}Z  {s['clear_time_ms'] / 60000:.1f} min  route {s['route_key'] or '-'}  "
+            f"videos: {vids}  log: {log}")
+
+
+def search_options(f):
+    for opt in reversed([
+        click.option("--season", default=SEASON, show_default=True),
+        click.option("--region", default="world", show_default=True, help="raider.io region: world, us, eu, kr, tw, cn"),
+        click.option("--affixes", default="all", show_default=True),
+        click.option("--page", type=click.IntRange(min=0, max=RIO_MAX_PAGE), default=0, show_default=True, help="first listing page (20 runs)"),
+        click.option("--pages", type=click.IntRange(min=1), default=3, show_default=True, help="listing pages to read"),
+        click.option("--min-key", type=int, default=0, help="a key level filter applied to the rows (the API has none)"),
+        click.option("--max-key", type=int, default=0),
+        click.option("--character", help="NAME-REALMSLUG-REGION: read this character's profile instead of the listing"),
+        click.option("--wcl-key", type=click.IntRange(min=2), help="read the best runs of the players ranked at this key level on Warcraft Logs"),
+        click.option("--players", type=click.IntRange(min=1), default=10, show_default=True, help="--wcl-key: players to read"),
+        click.option("--offline", is_flag=True, help="read only the response caches"),
+        click.option("--reserve", type=int, default=40, show_default=True, help="stop when fewer Warcraft Logs points remain this hour"),
+        click.option("--wait", is_flag=True, help="sleep to the hourly reset instead of stopping"),
+    ]):
+        f = opt(f)
+    return f
+
+
+def candidates(rio, w, args):
+    """Run details of the candidate runs (each has a video) by the chosen listing."""
+    if args["character"]:
+        yield from character_candidates(rio, args, args["character"])
+    elif args["wcl_key"]:
+        yield from wcl_key_candidates(rio, w, args, args["encounter"])
+    else:
+        for run in scan_candidates(rio, args):
+            yield rio.details(args["season"], run["keystone_run_id"])
+
+
+def prepare(dungeon, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline, reserve, wait, need_wcl):
+    rio, w = make_rio(offline), make_wcl(offline, reserve, wait)
+    args = dict(dungeon=dungeon, season=season, region=region, affixes=affixes, page=page, pages=pages, min_key=min_key,
+                max_key=max_key, character=character, wcl_key=wcl_key, players=players)
+    first = rio.runs_page(season, region, dungeon, affixes, 0)[0]   # the dungeon's name and challenge mode, from its first listed run
+    args["challenge_mode_id"] = first["dungeon"]["map_challenge_mode_id"]
+    args["dungeon_name"] = first["dungeon"]["name"]
+    args["encounter"] = dungeon_encounter(w, args["dungeon_name"]) if (need_wcl or wcl_key) else None
+    return rio, w, args
+
+
+@click.group(context_settings=dict(help_option_names=["-h", "--help"]))
+def cli():
+    """Retail Mythic+ runs that carry a video and a Warcraft Logs fight, stored offline (docs/reference/mplus)."""
+
+
+@cli.command()
+@click.argument("dungeon")
+@search_options
+@click.option("--limit", type=click.IntRange(min=1), help="stop after this many runs")
+@click.option("--no-wcl", is_flag=True, help="skip the Warcraft Logs lookup (raider.io only)")
+@click.option("--json", "as_json", is_flag=True)
+def find(dungeon, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline, reserve, wait,
+         limit, no_wcl, as_json):
+    """The runs of DUNGEON (a raider.io slug such as den-of-nalorakk) that carry a video, with their Warcraft Logs fight."""
+    rio, w, args = prepare(dungeon, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline,
+                           reserve, wait, not no_wcl)
+    out = []
+    try:
+        for d in candidates(rio, w, args):
+            labels = roster_labels(d["roster"])
+            match, others, searched = None, [], None
+            if not no_wcl:
+                found, searched = find_logs(w, d, args["encounter"])
+                match, others = (found[0], found[1:]) if found else (None, [])
+            s = summarize(d, labels, match, others, searched)
+            out.append(s)
+            if not as_json:
+                click.echo(line_of(s))
+            if limit and len(out) >= limit:
+                break
+    except BudgetExhausted as e:
+        raise Fail(f"{e}; the cache keeps what was read")
+    if as_json:
+        click.echo(json.dumps(out, indent=1))
+    else:
+        both = sum(1 for s in out if isinstance(s["wcl"], dict))
+        click.echo(f"{len(out)} runs with a video; {both} with a Warcraft Logs fight "
+                   f"({rio.live} live raider.io requests, {rio.cached} cached; {w.live} live Warcraft Logs queries, {w.cached} cached)")
+
+
+def run_tool(cmd):
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise Fail(f"{Path(str(cmd[0])).name} failed: {(p.stderr or p.stdout).strip()[-400:]}")
+    return p.stdout
+
+
+def select_videos(videos, labels, which):
+    """The videos --video chooses: all, none, or those of a spec (`Outlaw`, `Rogue-Outlaw`, `Rogue`)."""
+    if which == "none":
+        return []
+    if which == "all":
+        return list(videos)
+    key = which.lower().replace(" ", "")
+    return [v for v in videos if key in (spec_label(v["character"]).lower(), v["character"]["spec"]["name"].lower(),
+                                         v["character"]["class"]["name"].lower().replace(" ", ""))]
+
+
+def export_wcl(match, offline):
+    """Store the Warcraft Logs fight through `wcl-ref export --store`; the stem it stored under."""
+    out = run_tool([WCL_REF, "export", "--report", match["report"], "--fight", match["fight"], "--store", "--no-stage"]
+                   + (["--offline"] if offline else []))
+    stored = wcllib.stored_references(match.get("encounter_id"), "dungeon-mythic-plus", ROOT / "docs" / "reference" / "wcl", Fail)
+    for r in stored:
+        if (r["report"], r["fight"]) == (match["report"], match["fight"]):
+            return r["path"].stem, out
+    raise Fail(f"wcl-ref export stored no reference of {match['report']}#{match['fight']}: {out.strip()[-300:]}")
+
+
+def fetch_video(run, video, labels):
+    """Download the window of a video through `video-recon fetch`; the media entry."""
+    start, end = clip_of(run, video)
+    name = f"mplus-{run['keystone_run_id']}-{spec_label(video['character']).lower()}"
+    cmd = [VIDEO_RECON, "fetch", video_url(video), "--name", name, "--start", start, "--end", end]
+    if video["videoType"] == "twitch":
+        cmd.append("--no-cookies")
+    out = run_tool(cmd)
+    m = re.search(r"(\S+\.mp4)", out)
+    if not m:
+        raise Fail(f"video-recon fetch printed no media file: {out.strip()[-300:]}")
+    return dict(file=Path(m.group(1)).name, clip_start_s=start, clip_end_s=end, video_s_at_file_start=start)
+
+
+@cli.command()
+@click.argument("target")
+@search_options
+@click.option("--best", type=click.IntRange(min=1), help="TARGET is a dungeon: store the first N runs with a video and a log")
+@click.option("--video", "which", default="all", show_default=True, help="all, none, or a spec (Outlaw, Rogue-Outlaw, Rogue)")
+@click.option("--no-wcl", is_flag=True, help="skip the Warcraft Logs lookup and export")
+def save(target, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline, reserve, wait, best,
+         which, no_wcl):
+    """Store a run (TARGET a run id) or the first N runs of a dungeon (TARGET a slug, with --best N) that have both."""
+    if target.isdigit() and not best:
+        rio, w = make_rio(offline), make_wcl(offline, reserve, wait)
+        done = [save_run(rio, w, season, int(target), which, no_wcl, offline)]
+    elif best:
+        rio, w, args = prepare(target, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players,
+                               offline, reserve, wait, not no_wcl)
+        done = []
+        for d in candidates(rio, w, args):
+            if not no_wcl:
+                found, _ = find_logs(w, d, args["encounter"])
+                if not found:
+                    click.echo(f"{d['keystone_run_id']}: no log, skipped")
+                    continue
+            done.append(save_run(rio, w, season, d["keystone_run_id"], which, no_wcl, offline))
+            if len(done) >= best:
+                break
+        if len(done) < best:
+            click.echo(f"only {len(done)} of {best} runs found in the pages read")
+    else:
+        raise Fail("give a run id, or a dungeon slug with --best N")
+    for p in done:
+        click.echo(f"{p.relative_to(ROOT)}")
+
+
+def save_run(rio, w, season, run_id, which, no_wcl, offline):
+    d = rio.details(season, run_id)
+    labels = roster_labels(d["roster"])
+    match, others, searched, stem = None, [], None, None
+    try:
+        if not no_wcl:
+            enc = dungeon_encounter(w, d["dungeon"]["name"])
+            found, searched = find_logs(w, d, enc)
+            if found:
+                match, others = dict(found[0], encounter_id=enc), found[1:]
+                stem, _ = export_wcl(match, offline)
+    except BudgetExhausted as e:
+        raise Fail(f"{e}; the cache keeps what was read")
+    saved = {}
+    for v in select_videos(d.get("videos") or [], labels, which):
+        saved[v["videoId"]] = fetch_video(d, v, labels)
+    doc = record_of(d, labels, match, others, searched, season, saved, stem)
+    path = store_dir(d["dungeon"]["slug"]) / f"{run_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():   # a re-save keeps the media of an earlier one
+        for v, old in zip(doc["videos"], json.loads(path.read_text())["videos"]):
+            v["media"] = v["media"] or old.get("media")
+    path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    wcl = doc["wcl"]
+    click.echo(f"run {run_id}: +{doc['mythic_level']} {doc['dungeon']['name']}, log "
+               f"{wcl['report'] + '#' + str(wcl['fight']) if wcl['status'] == 'matched' else wcl['status']}, "
+               f"{sum(1 for v in doc['videos'] if v['media'])} of {len(doc['videos'])} videos saved")
+    return path
+
+
+@cli.command("list")
+@click.argument("dungeon", required=False)
+def list_(dungeon):
+    """The stored runs: id, key, log and videos."""
+    rows = stored_runs(dungeon)
+    for _, doc in rows:
+        wcl = doc["wcl"]
+        click.echo(f"{doc['run_id']}  {doc['dungeon']['slug']}  +{doc['mythic_level']}  "
+                   f"{wcl['report'] + '#' + str(wcl['fight']) if wcl['status'] == 'matched' else wcl['status']}  "
+                   f"videos {sum(1 for v in doc['videos'] if v['media'])}/{len(doc['videos'])}  route {doc['route_key'] or '-'}")
+    if not rows:
+        click.echo("no stored run")
+
+
+@cli.command()
+@click.argument("run_id", type=int)
+def show(run_id):
+    """Print a stored run: key, roster, log, the clock, the boss pulls and the videos."""
+    _, doc = find_stored(run_id)
+    wcl = doc["wcl"]
+    click.echo(f"run {doc['run_id']}: {doc['dungeon']['name']} +{doc['mythic_level']} ({', '.join(doc['affixes'])}), "
+               f"completed {doc['completed_at']}, clear {doc['clear_time_ms'] / 1000:.1f} s of {doc['keystone_time_ms'] / 1000:.0f} s, "
+               f"{doc['total_enemy_forces']} enemy forces, route {doc['route_key'] or '-'}")
+    click.echo("roster: " + ", ".join(r["label"] for r in doc["roster"]))
+    if wcl["status"] == "matched":
+        click.echo(f"log: {wcl['report']}#{wcl['fight']} (stored {wcl['stem']}), fight starts {doc['clock']['fight_start_utc']}, "
+                   f"end delta {wcl['end_delta_s']:+.1f} s" + "".join(f"; also {o['report']}#{o['fight']}" for o in wcl["other_logs"]))
+    else:
+        click.echo(f"log: {wcl['status']}")
+    for v in doc["videos"]:
+        t0 = doc["clock"]["video_s_at_fight_start"].get(v["id"])
+        media = v["media"]["file"] if v["media"] else "not saved"
+        at = f"fight time 0 is video time {t0:.1f} s" if t0 is not None else "no start time from raider.io"
+        click.echo(f"video {v['type']} {v['id']} ({v['pov']}): {at}; {v['url']}; {media}")
+    for p in doc["pulls"]:
+        vids = ", ".join(f"{k} @{t:.0f}" for k, t in p["video_start_s"].items()) or "-"
+        click.echo(f"pull {p['boss']}: fight {p['fight_start_s']:.1f}-{p['fight_end_s']:.1f} s ({p['status']}); video {vids}")
+
+
+@cli.command()
+@click.argument("run_id", type=int)
+@click.option("--file", "kind", type=click.Choice(["json", "wcl", "video"]), default="json", show_default=True)
+def path(run_id, kind):
+    """The path of a stored run's json, its stored Warcraft Logs reference, or its saved video files."""
+    p, doc = find_stored(run_id)
+    if kind == "json":
+        click.echo(p)
+    elif kind == "wcl":
+        if doc["wcl"]["status"] != "matched":
+            raise Fail(f"run {run_id} has no log")
+        click.echo(ROOT / "docs" / "reference" / "wcl" / f"{doc['wcl']['stem']}.json")
+    else:
+        files = [runtime_root() / "reference" / "media" / v["media"]["file"] for v in doc["videos"] if v["media"]]
+        if not files:
+            raise Fail(f"run {run_id} has no saved video")
+        for f in files:
+            click.echo(f)
+
+
+def main():
+    try:
+        cli(standalone_mode=False)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except (Fail, wcllib.WclError) as e:
+        click.echo(f"mplus-ref: {e}", err=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
