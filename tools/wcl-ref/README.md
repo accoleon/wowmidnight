@@ -92,8 +92,8 @@ stored reference of the encounter (a run that compares several kills, each again
 `telemetry TARGET encounter ID --ref PATH`). The files are `<slug>-<report code>-<fight id>.{json,txt,stage}` in `--out`, built by the
 same code as `fetch` (the same schema, `spawns` included); nothing is written under `docs/reference/wcl/` unless `--out` is that directory or `--store` is given.
 
-- `export --report CODE --fight ID --out DIR`: the encounter and difficulty come from the fight (a raid fight; a dungeon boss is
-  `fetch`). A fight that is not a kill is refused unless `--allow-wipe`; with `--difficulty` given, a fight of another difficulty is refused.
+- `export --report CODE --fight ID --out DIR`: the encounter and difficulty come from the fight (a raid fight, or a whole Mythic+
+  run: its `keystone` is stored, no window and no `.stage`; a dungeon boss is `fetch`). A fight that is not a kill is refused unless `--allow-wipe`; with `--difficulty` given, a fight of another difficulty is refused.
 - `export ENCOUNTER --ranked N --difficulty D (--out DIR | --store)`: the ranked kills of the first page of the `--rank-by`
   ranking (the order `spawns --kills` and `events --kills` read), written until N are. `--clean` skips a kill whose report holds a wipe of the
   encounter before it; `--default-size` skips a kill that is not of the difficulty's default size (25 for raid finder). Only

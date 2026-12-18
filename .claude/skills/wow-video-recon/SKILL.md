@@ -16,6 +16,7 @@ and host notes: `tools/video-recon/README.md` and `--help` per command.
 Any quest/scenario reconstruction or verification with no sniff and a video (content replayable once per
 account, such as an allied race unlock, has no sniffs). Not for: movement, spawn positions, combat tuning.
 Runs on the host GPU (faster-whisper ~20 s, OCR ~100 s for a 10 minute window); a slice agent may run it.
+A retail Mythic+ run's video with its Warcraft Logs fight on one clock is the `wow-mplus-ref` skill.
 
 ## Pipeline
 

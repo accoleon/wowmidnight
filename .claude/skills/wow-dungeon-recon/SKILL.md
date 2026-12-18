@@ -15,6 +15,7 @@ description: Dungeon spawn reconstruction when there is no sniff - creature posi
 
 It answers which creatures stand where, in which pack - not paths, patrols, phases, orientation or dialogue
 (the `wow-video-recon` skill). Abilities and their timing are the `wow-spawn-recon` skill; this one places spawns.
+A retail Mythic+ run with a log and a video (pack kills, enemy forces, pull times) is the `wow-mplus-ref` skill.
 
 ## Conversion
 

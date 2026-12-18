@@ -1,0 +1,89 @@
+{
+ "rankings": [
+  {
+   "rank": 4,
+   "run": {
+    "keystone_run_id": 27408324,
+    "mythic_level": 25,
+    "completed_at": "2026-12-13T12:55:14.000Z",
+    "clear_time_ms": 1832610,
+    "videos": [],
+    "dungeon": {
+     "name": "Den of Nalorakk",
+     "slug": "den-of-nalorakk",
+     "map_challenge_mode_id": 586
+    }
+   }
+  },
+  {
+   "rank": 5,
+   "run": {
+    "keystone_run_id": 26390144,
+    "mythic_level": 25,
+    "completed_at": "2026-11-24T16:14:37.000Z",
+    "clear_time_ms": 1851441,
+    "videos": [],
+    "dungeon": {
+     "name": "Den of Nalorakk",
+     "slug": "den-of-nalorakk",
+     "map_challenge_mode_id": 586
+    }
+   }
+  },
+  {
+   "rank": 6,
+   "run": {
+    "keystone_run_id": 25508073,
+    "mythic_level": 25,
+    "completed_at": "2026-11-12T13:13:13.000Z",
+    "clear_time_ms": 1876924,
+    "videos": [
+     {
+      "videoType": "twitch",
+      "videoId": "1"
+     }
+    ],
+    "dungeon": {
+     "name": "Den of Nalorakk",
+     "slug": "den-of-nalorakk",
+     "map_challenge_mode_id": 586
+    }
+   }
+  },
+  {
+   "rank": 7,
+   "run": {
+    "keystone_run_id": 27595411,
+    "mythic_level": 25,
+    "completed_at": "2026-12-18T04:03:04.000Z",
+    "clear_time_ms": 1880979,
+    "videos": [],
+    "dungeon": {
+     "name": "Den of Nalorakk",
+     "slug": "den-of-nalorakk",
+     "map_challenge_mode_id": 586
+    }
+   }
+  },
+  {
+   "rank": 8,
+   "run": {
+    "keystone_run_id": 27596246,
+    "mythic_level": 25,
+    "completed_at": "2026-12-18T04:50:52.000Z",
+    "clear_time_ms": 1886677,
+    "videos": [
+     {
+      "videoType": "twitch",
+      "videoId": "1"
+     }
+    ],
+    "dungeon": {
+     "name": "Den of Nalorakk",
+     "slug": "den-of-nalorakk",
+     "map_challenge_mode_id": 586
+    }
+   }
+  }
+ ]
+}

@@ -60,6 +60,7 @@ SH_ALL=(
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
     tools/leveling/tests/selftest.sh
+    tools/mplus-ref/tests/selftest.sh
     tools/progress/tests/selftest.sh
     tools/research/tests/selftest.sh
     tools/dispatch/tests/selftest.sh
@@ -238,6 +239,7 @@ SH_FAST=(
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
     tools/leveling/tests/selftest.sh
+    tools/mplus-ref/tests/selftest.sh
     tools/progress/tests/selftest.sh
     tools/research/tests/selftest.sh
     tools/dispatch/tests/selftest.sh

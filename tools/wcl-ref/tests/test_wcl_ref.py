@@ -812,6 +812,25 @@ def test_export_ranked_clean_and_default_size_report_each_kill(ref, tmp_path, mo
     assert "rank 3 by dps raid-finder K3#1 60.0 s size 10: skipped, size 10 is not 25" in r.stdout and calls == [("K2", 1)]
 
 
+def test_export_stores_a_whole_mythic_plus_run_with_its_keystone(ref, tmp_path, monkeypatch):
+    cache = export_cache(ref, tmp_path, monkeypatch)
+    keys = []
+    monkeypatch.setattr(ref, "fetch_fight", lambda w, code, fid, win=None: {})
+    monkeypatch.setattr(ref, "build", lambda enc, diff, size, name, code, fid, d, cd, keystone=None, *a: keys.append(keystone) or (
+        "t", dict(report=code, fight=fid, encounter=enc, difficulty=diff, keystone=keystone)))
+    stage = []
+    monkeypatch.setattr(ref, "stage_file", lambda *a: stage.append(a))
+    put(cache, ref.q_fights("MP"), {"reportData": {"report": {"fights": [
+        dict(id=1, encounterID=12825, difficulty=10, kill=True, startTime=0, endTime=1600000)]}}})
+    put(cache, ref.q_keystone("MP", 1), {"reportData": {"report": {"fights": [dict(keystoneLevel=24)]}}})
+    put(cache, ref.q_name(12825), {"worldData": {"encounter": {"name": "Den of Nalorakk"}}})
+    r = run_cli(ref, "export", "--report", "MP", "--fight", "1", "--store", "--offline", "--cache", str(cache))
+    assert r.exception is None, r.exception
+    assert keys == [24] and not stage
+    doc = json.loads((tmp_path / "ref" / "12825-dungeon-mythic-plus-den-of-nalorakk.json").read_text())
+    assert (doc["difficulty"], doc["keystone"]) == ("dungeon-mythic-plus", 24)
+
+
 def test_export_needs_one_mode(ref, tmp_path):
     r = run_cli(ref, "export", "--out", str(tmp_path), "--offline")
     assert isinstance(r.exception, ref.Fail) and "--report CODE --fight ID" in str(r.exception)

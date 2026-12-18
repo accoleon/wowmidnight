@@ -143,6 +143,10 @@ def q_report_start(code):
     return '{ reportData { report(code: "%s") { startTime } } }' % code
 
 
+def q_keystone(code, fid):
+    return '{ reportData { report(code: "%s") { fights(fightIDs: [%d]) { keystoneLevel } } } }' % (code, fid)
+
+
 def q_fights(code):
     return '{ reportData { report(code: "%s") { fights { id encounterID difficulty kill startTime endTime } } } }' % code
 
@@ -765,7 +769,8 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
     tot = sum(e["total"] for e in ents)
     phases = [dict(id=p["id"], t_s=(p["startTime"] - f["startTime"]) / 1000) for p in f.get("phaseTransitions") or []]
     deaths = len(d["deaths"]["data"]["entries"])
-    where = f"keystone {keystone}, window {window[0]}-{window[1]} ms of the run" if window else "no wipe before it"
+    where = (f"keystone {keystone}, window {window[0]}-{window[1]} ms of the run" if window
+             else f"keystone {keystone}, the whole run" if keystone else "no wipe before it")
     out.append(f"reference {code}#{fid}: encounter {enc}{' ' + name if name else ''}, {difficulty}, {size} players, kill {dur:.1f} s, {where}; phases at {[round(p['t_s'], 1) for p in phases]}; raid damage taken {tot / dur / 1e3:.0f} k/s; "
                f"deaths {deaths}")
     dd = d["dd"]["data"]["entries"]
@@ -835,6 +840,8 @@ def build(enc, difficulty, size, name, code, fid, d, cooldowns, keystone=None, w
         out.append("\nenemy NPCs spawned (instances, groups)")
         for r in d["spawns"]:
             out.append(f"  {r['entry']:>8} {r['name'] or '?':<32} {r['instance_count']:>4} {r['group_count']:>4}")
+    if keystone and not window:
+        doc["keystone"] = keystone   # a whole Mythic+ run (`export --report` of a keystone fight)
     if window:
         doc.update(keystone=keystone, window_ms=list(window), interrupt_runs=[dict(report=c, fight=f, window_ms=list(x)) for c, f, x in pool or []])
     return "\n".join(out) + "\n", doc
@@ -1430,9 +1437,9 @@ def export_stem(out, enc, difficulty, name, code, fid, store):
     return stem if not existing(enc, difficulty) else stem.with_name(f"{stem.name}-{code}-{fid}")
 
 
-def export_fight(w, cooldowns, enc, difficulty, size, name, code, fid, stem, no_stage, offline, reserve, wait, rank=None):
+def export_fight(w, cooldowns, enc, difficulty, size, name, code, fid, stem, no_stage, offline, reserve, wait, rank=None, keystone=None):
     """Write the .json, .txt and .stage of one report fight at `stem`, by the same build and write as `fetch`."""
-    text, doc = build(enc, difficulty, size, name, code, fid, fetch_fight(w, code, fid), cooldowns)
+    text, doc = build(enc, difficulty, size, name, code, fid, fetch_fight(w, code, fid), cooldowns, keystone)
     if rank:
         doc["rank"], doc["rank_by"] = rank
     cooldowns.save()
@@ -1513,10 +1520,17 @@ def export(encounter, code, fid, ranked, rank_by, difficulty, out, store, replac
                 raise Fail(f"{code}#{fid} is not a kill (--allow-wipe exports it)")
             if not fight["encounterID"]:
                 raise Fail(f"{code}#{fid} is not an encounter fight")
-            try:
-                diff = wcllib.difficulty_name(fight["difficulty"], Fail, numeric=True)
-            except Fail:
-                raise Fail(f"{code}#{fid}: difficulty {fight['difficulty']} is not a raid difficulty (a dungeon boss is `fetch`)")
+            level = None
+            if fight["difficulty"] == 10 and (level := report_of(w, q_keystone(code, fid))["fights"][0]["keystoneLevel"]):
+                # a Mythic+ run: one fight for the whole dungeon, stored whole (no .stage); Mythic 0 carries no keystone level
+                diff, no_stage = "dungeon-mythic-plus", True
+            elif fight["difficulty"] == 10:   # a Mythic 0 boss fight
+                diff = "dungeon-mythic"
+            else:
+                try:
+                    diff = wcllib.difficulty_name(fight["difficulty"], Fail, numeric=True)
+                except Fail:
+                    raise Fail(f"{code}#{fid}: difficulty {fight['difficulty']} is not a raid or Mythic+ difficulty (a dungeon boss is `fetch`)")
             if difficulty and difficulty != diff:
                 raise Fail(f"{code}#{fid} is {diff} (Warcraft Logs difficulty {fight['difficulty']}), not {difficulty}")
             enc = fight["encounterID"]
@@ -1526,7 +1540,8 @@ def export(encounter, code, fid, ranked, rank_by, difficulty, out, store, replac
                 print(f"{code}#{fid} is already stored as {have.name}: skipped (--replace rewrites it)")
                 return
             stem = have.with_suffix("") if have else export_stem(out, enc, diff, name, code, fid, store)
-            export_fight(w, cooldowns, enc, diff, DIFFICULTIES[diff][2], name, code, fid, stem, no_stage, offline, reserve, wait)
+            export_fight(w, cooldowns, enc, diff, DIFFICULTIES[diff][2], name, code, fid, stem, no_stage, offline, reserve, wait,
+                         keystone=level)
             print(f"{stem}.json, .txt{'' if no_stage else ', .stage'}  ({code}#{fid}, encounter {enc} {name}, {diff}, "
                   f"Warcraft Logs difficulty {DIFFICULTIES[diff][0]}, game {DIFFICULTIES[diff][1]}; "
                   f"{w.live} live queries, {w.cached} cached)")
@@ -1601,7 +1616,7 @@ def rebuild(stage, online, cache, reserve, wait):
             text, doc = build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns, old.get("keystone"), window,
                               pooled, pool)
             write(f.with_suffix(""), text, doc)
-            if stage and not window:
+            if stage and not window and not old.get("keystone"):
                 stage_file(old["report"], old["fight"], f.with_suffix(".stage"), not online, w.cache, reserve, wait, doc)
             print(f"{f.stem}.json, .txt" + (", .stage" if stage else ""))
         except Fail as e:
