@@ -29,6 +29,7 @@ deaths, targets); --ref compares it with the stored retail kill (FILE, `code#fig
 the report also prints damage by target per phase and every enemy unit's first damage, death and lifetime (--ref: beside the reference, with ratios);
 --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
+`telemetry TARGET wait run-end|kill ID|pull ID [--timeout S] [--since ISO|boot]` blocks until the signal row is logged (a recording take's start or end).
 `telemetry TARGET encounter A,B[,C] --compare` puts pulls of one encounter side by side (ID or SLICE:ID each): per spec
 and ability the casts and amount per cast, and damage taken by ability.
 
@@ -60,6 +61,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -3773,6 +3775,117 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     if "ref" in rep:
         print_ref(rep["ref"])
     print(f"({db.zone_note()}; the rows: tools/telemetry/telemetry {db.target} encounter {encounter_id} --json)")
+
+
+WAIT_END_BY = ("finished", "finder_complete")
+
+
+def wait_since(db, text):
+    """--since for `wait`: epoch ms. Default now; `boot` = the newest run's start; an ISO time (no offset = UTC)."""
+    if text is None:
+        return int(time.time() * 1000)
+    if text == "boot":
+        r = db.one("SELECT max(started_ms) AS m FROM run")
+        if not r or r["m"] is None:
+            raise click.UsageError("--since boot: the file has no run row")
+        return r["m"]
+    try:
+        d = dt.datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise click.UsageError(f"--since {text!r}: use an ISO time (2026-12-17T08:00:00Z, no offset = UTC) or boot")
+    return int((d if d.tzinfo else d.replace(tzinfo=dt.UTC)).timestamp() * 1000)
+
+
+def wait_match(db, signal, enc, since):
+    """The first row of `signal` at or after since (epoch ms), as a dict, or None."""
+    def rows(sql, args):
+        try:
+            return db.q(sql, args)
+        except MissingTable:
+            return []
+
+    if signal == "run-end":
+        r = rows("SELECT t, run_id, payload FROM event WHERE subsystem = 'Group' AND feature = 'run' AND type = 'end' "
+                 "AND t >= ? AND json_extract(payload, '$.ended_by') IN ('finished', 'finder_complete') "
+                 "ORDER BY t LIMIT 1", (since,))
+        if not r:
+            return None
+        p = json.loads(r[0]["payload"])
+        out = {"t_ms": r[0]["t"], "signal": signal, "run_id": r[0]["run_id"], "ended_by": p.get("ended_by")}
+        out.update({k: p[k] for k in ("done", "total", "pulls", "deaths", "wipes", "seconds", "lfg_dungeon", "map",
+                                      "instance_id", "group") if k in p})
+        return out
+    best = None
+    if signal == "kill":
+        cands = rows("SELECT ended_ms AS t, id, run_id, encounter_id, name, result FROM encounter "
+                     "WHERE encounter_id = ? AND result = 'kill' AND ended_ms >= ? ORDER BY ended_ms LIMIT 1", (enc, since))
+    else:
+        cands = rows("SELECT opened_ms AS t, id, run_id, encounter_id, name, result FROM encounter "
+                     "WHERE encounter_id = ? AND opened_ms >= ? ORDER BY opened_ms LIMIT 1", (enc, since))
+        # a build whose Encounter.pull.stats row names the DungeonEncounter id reports the pull while it is open
+        for r in rows("SELECT t, run_id, json_extract(payload, '$.encounter') AS id FROM event WHERE subsystem = 'Encounter' "
+                      "AND feature = 'pull' AND type = 'stats' AND t >= ? AND json_extract(payload, '$.encounter_id') = ? "
+                      "ORDER BY t LIMIT 1", (since, enc)):
+            cands.append({"t": r["t"], "id": r["id"], "run_id": r["run_id"], "encounter_id": enc, "name": None, "result": None})
+    for r in cands:
+        if best is None or r["t"] < best["t"]:
+            best = r
+    if best is None:
+        return None
+    return {"t_ms": best["t"], "signal": signal, "run_id": best["run_id"], "encounter": best["id"],
+            "encounter_id": best["encounter_id"], "name": best["name"], "ended_by": best["result"]}
+
+
+def wait_line(row):
+    t = dt.datetime.fromtimestamp(row["t_ms"] / 1000, dt.UTC)
+    loc = t.astimezone(LOCAL_TZ)
+    frac = f".{row['t_ms'] % 1000:03d}"
+    head = (f"{t.strftime('%Y-%m-%d %H:%M:%S')}{frac} UTC / {loc.strftime('%Y-%m-%d %H:%M:%S')}{frac} {loc.strftime('%Z')}")
+    skip = ("t_ms", "t_utc", "t_local", "signal", "ended_by")
+    fields = " ".join(f"{k}={v}" for k, v in row.items() if k not in skip and v is not None)
+    return f"{head}  {row['signal']}  {fields}  ended_by={row['ended_by']}"
+
+
+@cli.command("wait", help="""Block until the slice's bot events log a take's start or end signal; print that row.
+
+\b
+SIGNAL is one of
+  run-end        Group.run.end with ended_by finished or finder_complete
+  kill ID        the DungeonEncounter ID's encounter row with result kill (its ended_ms)
+  pull ID        the start of the DungeonEncounter ID's pull (its encounter row's opened_ms; the row is
+                 written when the pull closes, so an open pull shows only in a build whose Encounter.pull.stats
+                 payload carries encounter_id)
+
+Returns on the first matching row at or after --since (default now, so an older row never matches), polling
+about once a second. Exit 0 found, 1 timeout, 2 usage error or unknown slice.""")
+@click.argument("signal", type=click.Choice(["run-end", "kill", "pull"]))
+@click.argument("encounter_id", required=False, type=int)
+@click.option("--timeout", "timeout_s", type=float, default=1800.0, show_default=True, help="Seconds to wait.")
+@click.option("--since", help="ISO time (no offset = UTC) or `boot` (the newest worldserver run's start). Default: now.")
+@click.option("--poll", type=float, default=1.0, show_default=True, help="Seconds between polls.")
+@click.option("--json", "as_json", is_flag=True, help="Print the row as JSON.")
+def wait_cmd(signal, encounter_id, timeout_s, since, poll, as_json):
+    if signal == "run-end" and encounter_id is not None:
+        raise click.UsageError("run-end takes no encounter id")
+    if signal != "run-end" and encounter_id is None:
+        raise click.UsageError(f"{signal} needs a DungeonEncounter id (telemetry TARGET encounters)")
+    ctx = click.get_current_context()
+    db = Db(ctx.obj["target"], True)
+    since_ms = wait_since(db, since)
+    deadline = time.monotonic() + timeout_s
+    while True:
+        row = wait_match(db, signal, encounter_id, since_ms)
+        if row:
+            t = dt.datetime.fromtimestamp(row["t_ms"] / 1000, dt.UTC)
+            row = dict(row, t_utc=t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{row['t_ms'] % 1000:03d}Z",
+                       t_local=t.astimezone(LOCAL_TZ).isoformat(timespec="milliseconds"))
+            print(json.dumps(row, separators=(",", ":")) if as_json else wait_line(row))
+            return
+        if time.monotonic() >= deadline:
+            what = signal if encounter_id is None else f"{signal} {encounter_id}"
+            print(f"telemetry: timeout after {timeout_s:g} s waiting for {what} in {db.path}", file=sys.stderr)
+            sys.exit(1)
+        time.sleep(max(0.05, min(poll, deadline - time.monotonic())))
 
 
 def main():
