@@ -905,7 +905,7 @@ class Run:
         self.client("addon", "install", "--secure", what="client.sh addon install --secure")
         self.observe("mark", "--log", "Bots.log", self.take_dir / "bots.cursor", what="observe mark")
         self.client("launch", "--no-harness", "--character", t.camera, what="client.sh launch")
-        self.client("screen", "--wait-for", "character-list", "--timeout", "180", "--no-shot", what="client.sh screen")
+        self.client("screen", "--wait-for", "character-list", "--timeout", "180", what="client.sh screen")
         return "pass", f"client at the character list, {t.camera} selected (secure carrier, no harness)"
 
     def phase_enter_world(self):
