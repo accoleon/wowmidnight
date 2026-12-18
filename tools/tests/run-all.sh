@@ -66,6 +66,7 @@ SH_ALL=(
     tools/evidence/tests/selftest.sh
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
+    tools/take/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
     tools/youtube-upload/tests/selftest.sh
     # The boss-event compiler's fixtures + oracle rows read from the real scripts tree (pytest-skips when
@@ -240,6 +241,7 @@ SH_FAST=(
     tools/evidence/tests/selftest.sh
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
+    tools/take/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
     tools/youtube-upload/tests/selftest.sh
     tools/stack/tests/rm-guard.sh

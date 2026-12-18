@@ -1,0 +1,416 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "numpy>=2,<3", "pillow>=11,<14"]
+# ///
+"""take - work with a recorded client take (`./client.sh <slice> record`).
+
+`check` decides from the video file alone whether a take is fit to report or publish, against the take
+rules of the wow-client-recording skill ("The meters", "Defaults") and the seeded layout in
+tools/client-ui/recording/. It reads the video and writes stills; nothing else.
+"""
+
+import functools
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import click
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+TEMPLATES = HERE / "templates"
+
+# Every measure runs on the still scaled to this 16:9 reference frame. The client's UI scales with the
+# window height, so the seeded layout sits at the same reference coordinates at 1080p, 1440p and 4k.
+REF_W, REF_H = 1920, 1080
+
+FPS_MARGIN = 0.97
+# Normalized cross-correlation that counts as found, per template (calibrated on the stored takes: a meter
+# title scores 0.96+ where it is and up to 0.55 where it is not; the micro menu 0.6+ in the world and up to
+# 0.25 on a loading screen or the character list; the What's New banner 0.87+ against 0.35).
+MATCH_MIN = {"damage-done": 0.75, "healing-done": 0.75, "whats-new": 0.6, "micro-menu": 0.5}
+# The micro menu marks "in the world" under any UI scale, so it is also tried scaled.
+MICRO_SCALES = (1.0, 1.05, 1.1, 1.15, 0.9)
+EDIT_TINT_MIN = 0.35     # share of a region's pixels tinted Edit Mode blue
+EDIT_RING = 16          # reference pixels around a seeded frame compared with its inside
+EDIT_REGIONS_MIN = 3     # tinted regions out of EDIT_REGIONS that mean the Edit Mode overlay is on
+ROW_TEXT_MIN, ROW_TEXT_MAX = 15, 300   # white pixels in one meter row's number column that read as text
+CHANGE_MIN = 0.1         # share of the meters' text mask that must differ for "the bars changed"
+
+# (template files, left, top, search dx, search dy) in reference pixels: where the seeded layout puts it.
+# The meter titles render a little differently scaled down from 4k and from 1440p, so each has both;
+# the best of a name's templates counts.
+TEMPLATE_AT = {
+    "damage-done": (("damage-done-title.png", "damage-done-title-1440.png"), 4, 381, 16, 16),
+    "healing-done": (("healing-done-title.png", "healing-done-title-1440.png"), 4, 574, 16, 16),
+    "whats-new": (("whats-new-title.png",), 850, 232, 40, 40),
+    "micro-menu": (("micro-menu.png",), 1790, 1040, 80, 12),
+}
+# Matched on grey levels and on their yellow text (yellow()); the others on grey levels.
+TITLES = ("damage-done", "healing-done")
+# The meters' number columns: the first row's top, the row pitch, and the rows looked at.
+METER_ROWS = {"damage-done": 405, "healing-done": 598}
+ROW_PITCH, ROW_COUNT = 18, 8
+NUMBER_X0, NUMBER_X1 = 240, 360
+# Frames of the seeded layout that the Edit Mode overlay tints: raid frames, the two meter windows, the
+# player frame, the main action bar.
+EDIT_REGIONS = {
+    "raid-frames": (20, 130, 460, 335),
+    "damage-meter": (0, 380, 360, 560),
+    "healing-meter": (0, 574, 360, 750),
+    "player-frame": (500, 780, 680, 830),
+    "action-bar": (700, 995, 1220, 1040),
+}
+
+CHECK_HELP = """\
+Decide whether a recorded take is fit to report or publish, from the file alone.
+
+\b
+Stills are taken at --at, else at 2, 4, 6, 8, 10 s and every 30 s, and written to --stills (default
+<video dir>/<name>-stills/). Each still is scaled to 1920x1080 and measured on the seeded layout's
+regions (tools/client-ui/recording/). A still is "in the world" when a meter title or the micro menu
+(bottom right, template micro-menu.png, tried at UI scales 0.9-1.15) is found; loading screens and the
+character list are not, and a still in the world with both its meters and its micro menu covered is not
+judged for the meters.
+
+\b
+frame-rate      packets / duration (ffprobe -count_packets); fails below 0.97 x --fps.
+meters-present  on every in-world still, the Damage Done and Healing Done title bars match their
+                templates (damage-done-title*.png, on grey levels and on yellowness) within 16 px of
+                the seeded position; a missing or covered window fails that still (an open group
+                finder over the meters included).
+meters-filling  a meter row holds a bar when its number column (right edge of the window) has 15-300
+                near-white text pixels. Fails when no in-world still ever shows a bar, or when the
+                text of both windows (its near-white pixel mask; 10% of it differing counts as a
+                change) stays the same across every still that shows bars or for --frozen-after
+                seconds (a frozen meter).
+meters-stale    the first in-world still where both windows are present must show no bars: the take
+                starts before combat, so bars there are an earlier session's. --mid-run (a take cut
+                after the first pull) skips it. Names are not read: the machine's tesseract has no
+                English data and misreads the meter and raid-frame fonts.
+whats-new       the What's New dialog's title banner (whats-new-title.png) is found near the screen's
+                top centre on any still.
+edit-mode       on any still, at least 3 of 5 seeded frames (raid frames, both meters, player frame,
+                action bar) have at least 35% of their pixels in Edit Mode selection blue (blue 40
+                over red and 10 over green), 35 points more than a 16 px band around them: the
+                overlay tints the frames alone, a blue world tints inside and outside alike.
+                Calibrated on a synthetic overlay only; no stored take shows Edit Mode.
+
+Exit 0 when every check passes, 1 when any fails, 2 on a usage or runtime error.
+"""
+
+
+@dataclass
+class Check:
+    name: str
+    verdict: str = "pass"
+    detail: str = ""
+    failures: list = field(default_factory=list)
+
+    def fail(self, still, reason):
+        self.verdict = "fail"
+        self.failures.append({"time": still.time, "still": str(still.path), "reason": reason})
+
+
+@dataclass
+class Still:
+    time: float
+    path: Path
+    in_world: bool = False
+    damage: bool = False
+    healing: bool = False
+    rows: tuple = (0, 0)
+    text_mask: np.ndarray | None = None
+    whats_new: bool = False
+    edit_tinted: int = 0
+
+    @property
+    def meters(self):
+        return self.damage and self.healing
+
+    @property
+    def bars(self):
+        return self.rows[0] + self.rows[1] > 0
+
+
+class TakeError(Exception):
+    pass
+
+
+def run(argv):
+    proc = subprocess.run(argv, capture_output=True, text=True)
+    if proc.returncode != 0:
+        lines = proc.stderr.strip().splitlines()
+        raise TakeError(f"{argv[0]} failed: {lines[-1] if lines else f'exit {proc.returncode}'}")
+    return proc.stdout
+
+
+def probe(video):
+    out = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+               "stream=width,height,nb_read_packets:format=duration", "-of", "json", str(video)])
+    data = json.loads(out)
+    if not data.get("streams"):
+        raise TakeError(f"{video}: no video stream")
+    s = data["streams"][0]
+    return {"width": int(s["width"]), "height": int(s["height"]), "packets": int(s["nb_read_packets"]),
+            "duration": float(data["format"]["duration"])}
+
+
+def default_times(duration):
+    times = [t for t in (2, 4, 6, 8, 10) if t < duration]
+    times += list(range(30, int(duration), 30))
+    return [float(t) for t in times]
+
+
+def extract(video, t, path):
+    run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", str(path)])
+    if not path.exists():
+        raise TakeError(f"no frame at {t:.1f} s")
+
+
+def reference(image):
+    return image.convert("RGB").resize((REF_W, REF_H), Image.Resampling.BOX)
+
+
+def ncc_best(gray, template, left, top, dx, dy):
+    """The highest normalized cross-correlation of the template within +-dx/+-dy of (left, top)."""
+    th, tw = template.shape
+    x0, y0 = max(0, left - dx), max(0, top - dy)
+    x1, y1 = min(gray.shape[1], left + dx + tw), min(gray.shape[0], top + dy + th)
+    area = gray[y0:y1, x0:x1]
+    if area.shape[0] < th or area.shape[1] < tw:
+        return 0.0
+    win = np.lib.stride_tricks.sliding_window_view(area, (th, tw))
+    t = template - template.mean()
+    tn = np.sqrt((t * t).sum())
+    w = win - win.mean(axis=(2, 3), keepdims=True)
+    wn = np.sqrt((w * w).sum(axis=(2, 3)))
+    score = (w * t).sum(axis=(2, 3)) / np.maximum(wn * tn, 1e-6)
+    return float(score.max())
+
+
+@functools.cache
+def template_planes(name):
+    """The name's templates as (plane, template) pairs: a meter title on grey levels and on yellowness, the
+    micro menu at each of MICRO_SCALES, the rest on grey levels."""
+    out = []
+    for file in TEMPLATE_AT[name][0]:
+        image = Image.open(TEMPLATES / file).convert("RGB")
+        gray = image.convert("L")
+        scales = MICRO_SCALES if name == "micro-menu" else (1.0,)
+        for k in scales:
+            scaled = gray.resize((round(image.width * k), round(image.height * k)), Image.Resampling.BOX)
+            out.append(("gray", np.asarray(scaled, dtype=np.float32)))
+        if name in TITLES:
+            out.append(("yellow", yellow(np.asarray(image))))
+    return out
+
+
+def yellow(rgb):
+    """How yellow each pixel is, min(red, green) - blue: the meter titles' text stays yellow over a bright
+    world the translucent title bar lets through, where grey levels follow the world; grey levels in turn
+    hold under a full-screen red or green tint (a damage flash), so a title counts on either plane."""
+    rgb = rgb.astype(np.int16)
+    return np.clip(np.minimum(rgb[..., 0], rgb[..., 1]) - rgb[..., 2], 0, 255).astype(np.float32)
+
+
+def score(planes, name):
+    _, left, top, dx, dy = TEMPLATE_AT[name]
+    return max(ncc_best(planes[plane], tpl, left, top, dx, dy) for plane, tpl in template_planes(name))
+
+
+def found(planes, name):
+    return score(planes, name) >= MATCH_MIN[name]
+
+
+def meter_text(rgb):
+    """Per window, the rows whose number column reads as text, and the text mask of both windows."""
+    masks, rows = [], []
+    for top in METER_ROWS.values():
+        band = rgb[top:top + ROW_PITCH * ROW_COUNT, NUMBER_X0:NUMBER_X1]
+        mask = band.min(axis=2) > 190
+        counts = mask.reshape(ROW_COUNT, ROW_PITCH, -1).sum(axis=(1, 2))
+        rows.append(int(((counts >= ROW_TEXT_MIN) & (counts <= ROW_TEXT_MAX)).sum()))
+        masks.append(mask)
+    return tuple(rows), np.concatenate(masks)
+
+
+def edit_blue(rgb):
+    r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
+    return (b - r >= 40) & (b - g >= 10) & (b >= 120)
+
+
+def edit_tinted(rgb):
+    """Seeded frames whose rectangle is tinted Edit Mode blue while the band around it is not: the overlay
+    tints the frames alone, a blue world (water, ice) shows inside and outside alike."""
+    blue = edit_blue(rgb)
+    n = 0
+    for x0, y0, x1, y1 in EDIT_REGIONS.values():
+        inside = blue[y0:y1, x0:x1].mean()
+        ring = blue[max(0, y0 - EDIT_RING):y1 + EDIT_RING, max(0, x0 - EDIT_RING):x1 + EDIT_RING]
+        ring_share = (ring.sum() - blue[y0:y1, x0:x1].sum()) / max(1, ring.size - (y1 - y0) * (x1 - x0))
+        if inside >= EDIT_TINT_MIN and inside - ring_share >= EDIT_TINT_MIN:
+            n += 1
+    return n
+
+
+def measure(still, image):
+    ref = reference(image)
+    rgb = np.asarray(ref)
+    planes = {"gray": np.asarray(ref.convert("L"), dtype=np.float32), "yellow": yellow(rgb)}
+    still.damage = found(planes, "damage-done")
+    still.healing = found(planes, "healing-done")
+    still.in_world = still.damage or still.healing or found(planes, "micro-menu")
+    still.rows, still.text_mask = meter_text(rgb)
+    still.whats_new = found(planes, "whats-new")
+    still.edit_tinted = edit_tinted(rgb)
+    return still
+
+
+def changed(a, b):
+    union = (a | b).sum()
+    return union > 0 and (a ^ b).sum() / union >= CHANGE_MIN
+
+
+def judge_stills(stills, mid_run=False, frozen_after=600.0):
+    present = Check("meters-present")
+    filling = Check("meters-filling")
+    stale = Check("meters-stale")
+    whats_new = Check("whats-new")
+    edit = Check("edit-mode")
+    world = [s for s in stills if s.in_world]
+    for s in world:
+        missing = [n for n, ok in (("Damage Done", s.damage), ("Healing Done", s.healing)) if not ok]
+        if missing:
+            present.fail(s, f"no {' and no '.join(missing)} window at its seeded position")
+    present.detail = f"{len(world)} of {len(stills)} stills in the world"
+    if not world:
+        present.verdict = "fail"
+        present.detail = "no still is in the world (no meter title, no micro menu)"
+    for s in stills:
+        if s.whats_new:
+            whats_new.fail(s, "What's New dialog on screen")
+        if s.edit_tinted >= EDIT_REGIONS_MIN:
+            edit.fail(s, f"{s.edit_tinted} of {len(EDIT_REGIONS)} seeded frames tinted Edit Mode blue")
+    barred = [s for s in world if s.meters and s.bars]
+    if not barred:
+        filling.verdict = "fail"
+        reason = "no in-world still shows a meter bar"
+        filling.failures.append({"time": None, "still": None, "reason": reason})
+    else:
+        moves, since, longest = 0, barred[0], (0.0, barred[0], barred[0])
+        for a, b in zip(barred, barred[1:]):
+            if changed(a.text_mask, b.text_mask):
+                moves, since = moves + 1, b
+            elif b.time - since.time > longest[0]:
+                longest = (b.time - since.time, since, b)
+        filling.detail = (f"bars on {len(barred)} stills, changed {moves} times, "
+                          f"longest unchanged {longest[0]:.0f} s")
+        span, start, end = longest
+        if len(barred) > 1 and (moves == 0 or span >= frozen_after):
+            filling.fail(end, f"meter text unchanged from {start.time:.0f} s to {end.time:.0f} s (frozen)")
+    first = next((s for s in world if s.meters), None)
+    if mid_run:
+        stale.verdict, stale.detail = "skip", "--mid-run"
+    elif first is None:
+        stale.verdict, stale.detail = "skip", "no in-world still shows both windows"
+    else:
+        stale.detail = f"first in-world still with both windows at {first.time:.0f} s"
+        if first.bars:
+            rows = f"Damage Done {first.rows[0]} rows, Healing Done {first.rows[1]} rows"
+            stale.fail(first, f"bars before combat ({rows})")
+    return [present, filling, stale, whats_new, edit]
+
+
+def judge_rate(info, fps):
+    rate = info["packets"] / info["duration"] if info["duration"] > 0 else 0.0
+    c = Check("frame-rate", detail=f"{info['packets']} packets in {info['duration']:.1f} s = {rate:.2f} fps "
+                                   f"(floor {FPS_MARGIN * fps:.2f}, {info['width']}x{info['height']})")
+    if rate < FPS_MARGIN * fps:
+        c.verdict = "fail"
+        reason = f"{rate:.2f} fps below {FPS_MARGIN * fps:.2f}"
+        c.failures.append({"time": None, "still": None, "reason": reason})
+    return c
+
+
+def take_stills(video, times, out_dir):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stills = [Still(t, out_dir / f"{t:07.1f}s.png") for t in times]
+
+    def one(still):
+        extract(video, still.time, still.path)
+        with Image.open(still.path) as image:
+            return measure(still, image)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(one, stills))
+
+
+def report(video, checks, as_json):
+    verdict = "pass" if all(c.verdict != "fail" for c in checks) else "refused"
+    if as_json:
+        click.echo(json.dumps({"video": str(video), "verdict": verdict,
+                               "checks": [c.__dict__ for c in checks]}, indent=2))
+    else:
+        click.echo(f"{verdict}: {video}")
+        for c in checks:
+            click.echo(f"  {c.name:<15} {c.verdict:<5} {c.detail}")
+            for f in c.failures:
+                where = f"{f['time']:7.1f} s  {f['still']}  " if f["time"] is not None else ""
+                click.echo(f"    {where}{f['reason']}")
+    return 0 if verdict == "pass" else 1
+
+
+def parse_times(value):
+    try:
+        times = [float(x) for x in value.split(",") if x.strip()]
+    except ValueError:
+        raise click.BadParameter(f"not a comma list of seconds: {value}")
+    if not times or any(t < 0 for t in times):
+        raise click.BadParameter(f"not a comma list of seconds: {value}")
+    return times
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Work with a recorded client take."""
+
+
+@cli.command(help=CHECK_HELP)
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--fps", type=click.FloatRange(min=1), default=60.0, show_default=True,
+              help="the requested frame rate")
+@click.option("--stills", "stills_dir", type=click.Path(file_okay=False, path_type=Path),
+              help="where the stills go (default: <video dir>/<name>-stills/)")
+@click.option("--at", "at", help="comma list of still times in seconds, instead of the default spacing")
+@click.option("--mid-run", is_flag=True, help="the take starts after the first pull: skip meters-stale")
+@click.option("--frozen-after", type=click.FloatRange(min=1), default=600.0, show_default=True,
+              help="seconds the meter text may stay unchanged across stills that show bars")
+@click.option("--json", "as_json", is_flag=True, help="print the verdicts as JSON")
+def check(video, fps, stills_dir, at, mid_run, frozen_after, as_json):
+    times = parse_times(at) if at else None
+    info = probe(video)
+    times = [t for t in (times or default_times(info["duration"])) if t < info["duration"]]
+    if not times:
+        raise TakeError(f"{video}: no still time inside its {info['duration']:.1f} s")
+    out_dir = stills_dir or video.with_name(f"{video.stem}-stills")
+    stills = take_stills(video, times, out_dir)
+    checks = [judge_rate(info, fps)] + judge_stills(stills, mid_run, frozen_after)
+    sys.exit(report(video, checks, as_json))
+
+
+def main():
+    try:
+        cli(standalone_mode=True)
+    except TakeError as e:
+        click.echo(f"take: {e}", err=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
