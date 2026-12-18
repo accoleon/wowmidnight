@@ -25,6 +25,8 @@
 #   WTF/Config.wtf                                         the client-wide splashScreenNormal in
 #                                                           recording/config.wtf: the splash the client
 #                                                           records as seen when the What's New panel closes
+#   WTF/Account/<account>/character-list-order.txt         the db form puts the character first, so the character
+#                                                           list selects it and a plain Enter World logs it in
 # The server keeps its own copy of the Edit Mode caches (account_data type 13, character_account_data
 # type 14) and of the character's CVars (character_account_data type 1) and the client takes the newer
 # copy, so the db form writes those rows too, stamped now.
@@ -77,6 +79,21 @@ seed_character() { # seed_character <character dir>
     set_cvars "$seed/config.wtf" "$wtf/Config.wtf"
 }
 
+list_first() { # list_first <character-list-order.txt> <realm id>-<guid hex>: that character is row 1, the rest keep their order
+    local file="$1" key="$2" n=1 fav id _
+    local rows=()
+    if [ -f "$file" ]; then
+        while read -r fav id _; do
+            [[ "$fav" =~ ^[0-9]+$ ]] && [ -n "$id" ] && [ "$id" != "$key" ] && rows+=("$fav $id")
+        done < <(tail -n +2 "$file")
+    fi
+    {
+        echo "Version: 2"
+        echo "0 $key 1"
+        for ((i = 0; i < ${#rows[@]}; i++)); do n=$((n + 1)); echo "${rows[$i]} $n"; done
+    } > "$file.tmp" && mv "$file.tmp" "$file"
+}
+
 seed_account() { # seed_account <account dir>
     mkdir -p "$1"
     cp "$seed/account/edit-mode-cache-account.txt" "$1/edit-mode-cache-account.txt"
@@ -110,6 +127,10 @@ now="$(date +%s)"
 hex() { xxd -p "$1" | tr -d '\n'; }
 seed_account "$wtf/Account/$username"
 seed_character "$wtf/Account/$username/$realm/$name"
+# The character list selects its first row at login: the camera goes first in the account's list order, so a plain
+# Enter World logs it in with no row click.
+realm_id="$(q "SELECT id FROM auth.realmlist ORDER BY id LIMIT 1")"
+list_first "$wtf/Account/$username/character-list-order.txt" "$(printf '%s-%08X' "$realm_id" "$guid")"
 {
     printf "REPLACE INTO characters.account_data (accountId, type, time, data) VALUES (%s, 13, %s, UNHEX('%s'));" "$id" "$now" "$(hex "$seed/account/edit-mode-cache-account.txt")"
     printf "REPLACE INTO characters.character_account_data (guid, type, time, data) VALUES (%s, 14, %s, UNHEX('%s'));" "$guid" "$now" "$(hex "$seed/character/edit-mode-cache-character.txt")"
