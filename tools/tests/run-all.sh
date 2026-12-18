@@ -212,6 +212,7 @@ BUN_ALL=(
     tools/framework/tests/wow_prune_slices.ts
     tools/framework/tests/wow_update_third_party_cores.ts
     tools/framework/tests/land.test.ts
+    tools/framework/tests/hold.test.ts
     tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
@@ -320,6 +321,7 @@ BUN_FAST=(
     tools/framework/tests/wow_prune_slices.ts
     tools/framework/tests/wow_update_third_party_cores.ts
     tools/framework/tests/land.test.ts
+    tools/framework/tests/hold.test.ts
     tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts

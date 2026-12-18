@@ -844,6 +844,7 @@ export async function integrationSnapshot(runner) {
   // Item 536 F1: `git cherry` x18 re-hashed the 24M-line `sql/old` deletion each time (28 s per branch).
   // `cherryRows` computes the same verdict from cached per-commit patch-ids, once per snapshot.
   const cherries = cherryRows(runner, cfg.branch, names).map(cherriesFrom);
+  const roadmap = roadmapLifecycles(runner);
   for (const [i, name] of names.entries()) {
     const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
     const cherry = cherries[i];
@@ -896,7 +897,9 @@ export async function integrationSnapshot(runner) {
     // Did any commit this branch carries never reach `bots` under any sha? That is the difference between
     // "prune it" (content is in, the ref is a leftover) and "the branch is the only copy".
     const unlanded = cherry.subjects.filter((s) => !botsSubjects.has(s)).length;
-    slices.push({ name, short, pending, alreadyPresent, unlanded, held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, heldStack, state, why });
+    const owner = branchOwner(name, roadmap, cfg);
+    const itemState = owner.finished ? "finished" : owner.why ? "unknown" : "open";
+    slices.push({ name, short, pending, alreadyPresent, unlanded, item: owner.item, itemState, held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, heldStack, state, why });
   }
 
   const framework = {
@@ -1099,6 +1102,14 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
   return { blockers, warnings };
 }
 
+/** ` (A for open items, B for finished items - the next prune releases them, C owner unknown)`. */
+function splitByItem(branches) {
+  const n = (state) => branches.filter((b) => b.itemState === state).length;
+  const parts = [`${n("open")} for open items`, `${n("finished")} for finished items`];
+  if (n("unknown")) parts.push(`${n("unknown")} owner unknown`);
+  return ` (${parts.join(", ")})`;
+}
+
 export function renderIntegration(d, guards, { diagnostics = false, targets = null } = {}) {
   const cfg = DEFAULTS;
   const ready = d.slices.filter((s) => s.state === "ready");
@@ -1111,7 +1122,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
 
   const staleUnlanded = stale.filter((s) => s.unlanded > 0);
   out.push(
-    `slices   : ${d.slices.length} (${ready.length} ready, ${stale.length} stale, ${inFlight.length} in flight, ${integrated.length} integrated${held.length ? `, ${held.length} held` : ""})`,
+    `slices   : ${d.slices.length} (${ready.length} ready, ${stale.length} stale, ${inFlight.length} in flight, ${integrated.length} integrated${held.length ? `, ${held.length} held${splitByItem(held)}` : ""})`,
   );
   // The line a session that is about to end must not miss. A ready branch is work nobody replayed; a
   // stale branch with un-landed commits is work whose ONLY copy is that branch (`prune` will not touch it
@@ -1119,13 +1130,18 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   // output said so - this is the surfacing half of that fix, the `hold/*` prefix is the other half.
   if (ready.length || staleUnlanded.length)
     out.push(
-      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land them before the session ends (a stale base needs its rebase first; to decline the work, move the branch to ${cfg.holdPrefix}* and delete it deliberately - \`prune\` KEEPS a branch that carries un-landed work)`,
+      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land them before the session ends (a stale base needs its rebase first; to decline the work, \`framework hold <slice> --item N\` moves the branch to ${cfg.holdPrefix}*, and \`prune\` releases it once item N is verified or closed; \`prune\` otherwise KEEPS a branch that carries un-landed work)`,
     );
   // The other stale class, which `prune` DOES clear: its verdict is `missing.length ? keep : prune` and
   // `missing` filters `git cherry`'s `+` subjects - for a stale branch those are its own commits only,
   // the lineage rows are `-`. Saying nothing about it left the refs to linger (28 of them had, by
   // 2026-10-08); saying "prune keeps them" about it would be false.
   const stalePrunable = stale.filter((s) => s.unlanded === 0);
+  const staleReleased = stale.filter((s) => s.unlanded > 0 && s.itemState === "finished");
+  if (staleReleased.length)
+    out.push(
+      `           ${staleReleased.length} stale branch(es) belong to a finished item (${staleReleased.map((s) => `${s.name}: item ${s.item}`).join(", ")}) - the next \`prune\` releases them`,
+    );
   if (stalePrunable.length)
     out.push(
       `           ${stalePrunable.length} stale branch(es) carry nothing un-landed (${stalePrunable.map((s) => s.name).join(", ")}) - \`prune\` clears those, so nothing is lost by it; they are ref leftovers, not a deadlock`,
@@ -1221,6 +1237,64 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
 }
 
 // ---------------------------------------------------------------------------------------------
+// branch -> owning item -> lifecycle (the release rule shared by `prune` and the hygiene line)
+// ---------------------------------------------------------------------------------------------
+
+/// Lifecycles that end an item's claim on a `hold/*` or `slice/*` branch: the next `prune` deletes it.
+export const FINISHED_LIFECYCLES = new Set(["verified", "closed"]);
+
+/**
+ * The item number a `slice/*` or `hold/*` branch name encodes, or null: `i1712ab`, `slice-i1078`,
+ * `slice-749`, `telogrus529-run9-wip`. Letters may precede the digits, a hyphen may not, so
+ * `rollback-<sha>` never yields a number.
+ */
+export function itemOfBranch(name, cfg = DEFAULTS) {
+  const short = name.startsWith(cfg.holdPrefix)
+    ? name.slice(cfg.holdPrefix.length)
+    : name.startsWith(cfg.slicePrefix)
+      ? name.slice(cfg.slicePrefix.length)
+      : name;
+  const m = /^(?:slice-)?[a-z]*?(\d{1,5})(?!\d)/.exec(short);
+  if (!m || /^rollback/.test(short)) return null;
+  return Number(m[1]);
+}
+
+/**
+ * Every item's lifecycle from one `roadmap ids` call (`<num>\t<lifecycle>\tP<n>` per line). Returns
+ * `{ map: Map<num, lifecycle[]>, error }`; an unreadable roadmap is an error, never an empty map, so a
+ * caller fails closed. `WOW_ROADMAP_CMD` names another executable (a test double).
+ */
+export function roadmapLifecycles(runner) {
+  const cfg = runner.cfg;
+  const override = process.env.WOW_ROADMAP_CMD;
+  const r = override ? runner.run(override, ["ids"]) : runner.run(cfg.python, [cfg.roadmap, "ids"]);
+  if (r.code !== 0) return { map: new Map(), error: `roadmap ids failed (${r.err || r.code})` };
+  const map = new Map();
+  for (const l of lines(r.out)) {
+    const [num, lifecycle] = l.split(/\s+/);
+    if (!/^\d+$/.test(num ?? "") || !lifecycle) continue;
+    map.set(Number(num), [...(map.get(Number(num)) ?? []), lifecycle]);
+  }
+  if (!map.size) return { map, error: "roadmap ids listed no items" };
+  return { map, error: null };
+}
+
+/** `{ item, lifecycle, finished, why }` for one branch: `why` is set when the owner cannot be read. */
+export function branchOwner(name, roadmap, cfg = DEFAULTS) {
+  const item = itemOfBranch(name, cfg);
+  if (item === null) return { item: null, lifecycle: null, finished: false, why: "no item number in the branch name" };
+  if (roadmap.error) return { item, lifecycle: null, finished: false, why: `item ${item} unreadable (${roadmap.error})` };
+  const lifecycles = roadmap.map.get(item);
+  if (!lifecycles) return { item, lifecycle: null, finished: false, why: `item ${item} is not in the roadmap` };
+  return {
+    item,
+    lifecycle: lifecycles.join("/"),
+    finished: lifecycles.every((l) => FINISHED_LIFECYCLES.has(l)),
+    why: "",
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // prune snapshot: which `slice/*` branches are delivered, and which stacks nobody owns
 // ---------------------------------------------------------------------------------------------
 
@@ -1254,30 +1328,42 @@ export async function pruneSnapshot(runner) {
       ? `${cfg.stackSh} list's STATE column is not where this module reads it`
       : null;
 
-  // Deliberately `slice/*` ONLY: a `hold/*` branch is work an item chose to leave un-integrated, so
-  // deleting it is never this workflow's call (the prune tool re-runs this snapshot before it deletes).
-  const names = lines(runner.gitc(["branch", "--list", `${cfg.slicePrefix}*`]).out)
+  // `slice/*` and `hold/*`: a `hold/*` branch is deleted only when the item that owns it is finished
+  // (`verified`/`closed`); an un-landed `slice/*` of a finished item is released the same way.
+  const names = lines(
+    runner.gitc(["branch", "--list", `${cfg.slicePrefix}*`, `${cfg.holdPrefix}*`]).out,
+  )
     .map((raw) => raw.replace(/^[*+]\s*/, "").trim())
     .filter(Boolean);
   // The same verdict as `git cherry -v bots <branch>`, from the cached per-commit patch-ids
   // `cherryRows` keeps (as `integrationSnapshot` does): a raw `git cherry` re-patch-ids a stale branch's
-  // whole divergence on every call.
-  const cherries = cherryRows(runner, cfg.branch, names).map(cherriesFrom);
+  // whole divergence on every call. A `hold/*` branch is not tested against `bots`: its release rests on
+  // its item alone.
+  const sliceNames = names.filter((n) => n.startsWith(cfg.slicePrefix));
+  const sliceCherries = new Map(
+    cherryRows(runner, cfg.branch, sliceNames).map(cherriesFrom).map((c, i) => [sliceNames[i], c]),
+  );
+  const roadmap = roadmapLifecycles(runner);
 
   const branches = [];
-  for (const [i, name] of names.entries()) {
-    const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
+  for (const name of names) {
+    const isHold = name.startsWith(cfg.holdPrefix);
+    const short = name.slice((isHold ? cfg.holdPrefix : cfg.slicePrefix).length);
     const worktree = worktrees.get(name) ?? null;
     const row =
       stackRows.find((r) => r.branch === name) ?? stackRows.find((r) => r.slice === short) ?? null;
     const running = row?.state === "running";
-    const cherry = cherries[i];
+    const cherry = sliceCherries.get(name) ?? { pending: 0, subjects: [] };
     const missing = cherry.subjects.filter((subject) => !botsSubjects.has(subject));
+    const owner = branchOwner(name, roadmap, cfg);
 
     let why = "";
+    let release = false;
     if (worktree) why = "checked out in a worktree (a slice in flight)";
     else if (running) why = `stack ${row.slice} is running`;
     else if (registryUnknown) why = `${registryUnknown} - failing closed`;
+    else if (owner.finished && (isHold || missing.length)) release = true;
+    else if (isHold) why = owner.why ? `held, owner unknown: ${owner.why}` : `held for item ${owner.item} (${owner.lifecycle})`;
     else if (missing.length) why = `pending work: ${missing.slice(0, 2).join(" | ")}`;
 
     branches.push({
@@ -1288,6 +1374,9 @@ export async function pruneSnapshot(runner) {
       pending: cherry.pending,
       subjects: cherry.subjects,
       missing: missing.length,
+      item: owner.item,
+      lifecycle: owner.lifecycle,
+      release,
       verdict: why ? "keep" : "prune",
       why,
     });
@@ -1305,12 +1394,15 @@ export async function pruneSnapshot(runner) {
 }
 
 export function renderPrune(d, cfg = DEFAULTS) {
+  const released = d.prunable.filter((b) => b.release);
   const out = [
-    `${d.branches.length} slice branch(es): ${d.prunable.length} prunable, ${d.kept.length} kept`,
+    `${d.branches.length} slice/hold branch(es): ${d.prunable.length} prunable (${released.length} released with a finished item), ${d.kept.length} kept`,
   ];
   for (const b of d.prunable.slice(0, cfg.maxPruneListed))
     out.push(
-      `  prune  ${b.name}${b.pending ? ` (${b.pending} commit(s), all subjects in ${cfg.branch})` : ` (patch-id-identical to ${cfg.branch})`}`,
+      b.release
+        ? `  release ${b.name} (item ${b.item} ${b.lifecycle})`
+        : `  prune  ${b.name}${b.pending ? ` (${b.pending} commit(s), all subjects in ${cfg.branch})` : ` (patch-id-identical to ${cfg.branch})`}`,
     );
   if (d.prunable.length > cfg.maxPruneListed)
     out.push(`  ... and ${d.prunable.length - cfg.maxPruneListed} more`);
@@ -2230,6 +2322,7 @@ async function main(argv) {
         warnings,
         branches: d.branches,
         prunable: d.prunable.map((b) => b.name),
+        released: d.prunable.filter((b) => b.release).map((b) => `${b.name}: item ${b.item} ${b.lifecycle}`),
         kept: d.kept.map((b) => `${b.name}: ${b.why}`),
         stale: d.stale,
         stackRows: d.stackRows,

@@ -53,8 +53,9 @@ required.
   a manual landing during a drain prints `waiting for the landing lock (held by pid P: …)` and blocks;
   `--no-wait` exits 3; `promote --check` takes no lock. `tools/queue/drain status` names the holder;
   `roadmap queue status|log N|wait N|drop N` show, wait on, or withdraw heads.
-- **A branch an item deliberately leaves un-integrated is renamed `hold/<name>`** - never left in `slice/*`,
-  never deleted. The classifier lists it but keeps it out of the ready set, `prune` never touches it, and
+- **A branch an item deliberately leaves un-integrated is renamed `hold/<name>`** (`framework hold <slice>
+  --item N`) - never left in `slice/*`. The classifier lists it but keeps it out of the ready set, `prune`
+  deletes it once its item is `verified` or `closed`, and
   only `--branches hold/<name>` replays it. A `slice/*` branch that can neither be replayed nor pruned is
   the leak `work.sh hygiene` surfaces.
 - `docker/Dockerfile.trinitycore` builds the clone's **committed `bots` branch** — the working tree is

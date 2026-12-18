@@ -121,8 +121,8 @@ failed-landing lines.
    integrate --item N` then `promotion promote --item N` (or `isolate remove i<N>` for tooling) are the
    fallback.
    **The slice's stack** comes back held and stays held through the review and the landing (the held-stack
-   rules: `docs/dev-stacks.md`). On `Hold`, rename the branch `hold/<name>` and reap the stack
-   (`./stack.sh rm <slice> --keep-branch`).
+   rules: `docs/dev-stacks.md`). On `Hold`, run `tools/framework/framework hold <slice> --item N`: it renames the branch
+   `hold/<name>`, reaps the stack (`./stack.sh rm <slice> --keep-branch`) and records the branch on the item.
 5. **Re-run.** A not-solved verdict is debugged here first: the code path, the DB/DB2 rows, the offline
    harness. Another Agent call is made only for a question that needs a running server. Its prompt - and a
    re-run put to the user - names the code finding or hypothesis it tests, what this session's debugging

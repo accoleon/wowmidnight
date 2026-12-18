@@ -219,9 +219,12 @@ The project `wow_slice` agent (`.claude/agents/wow_slice.md`) encodes this workf
 ### A branch that must not be integrated goes to `hold/*`
 
 An integration with no named branch replays **every ready `slice/*` branch**, so a branch whose work an
-item deliberately left OUT of `bots` is **renamed out of `slice/*` into `hold/<name>`**.  The
+item deliberately left OUT of `bots` is **renamed out of `slice/*` into `hold/<name>`** with
+`tools/framework/framework hold <slice> --item N`.  The
 classifier still lists it (it is work someone chose not to ship), but it is never in the ready set, `prune`
-never deletes it, and only an explicit `--branches hold/<name>` replays it - which warns, because the
+deletes it only once the item its name carries is `verified` or `closed` (a stale or un-landed `slice/*` branch of
+such an item is released the same way; a branch checked out in a worktree, owned by a running stack, or whose item
+cannot be read is kept), and only an explicit `--branches hold/<name>` replays it - which warns, because the
 item's own record says the patch was declined.
 
 **A slice whose commit was already replayed cannot be re-integrated**: a replay produces a new sha, so
@@ -233,7 +236,7 @@ integrated.
 `framework/work.sh hygiene` (the `slice-hygiene` block of `tools/status/status`) prints the one line
 that keeps this honest:
 
-    slices   : 5 (1 ready, 1 stale, 1 in flight, 1 integrated, 1 held)
+    slices   : 5 (1 ready, 1 stale, 1 in flight, 1 integrated, 1 held (1 for open items, 0 for finished items))
     attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is
                the only copy (slice/stale-unlanded) - land or prune them before the session ends
 
