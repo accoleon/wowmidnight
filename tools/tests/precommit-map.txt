@@ -22,6 +22,7 @@ tools/tests/code-comment-markers-fixtures.ts | tools/tests/code-comment-markers-
 tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py --fixtures ; @cross
 tools/tests/bot-state-teardown.py | python3 tools/tests/bot-state-teardown.py --fixtures ; @cross
 tools/tests/guide-action-sync.py | python3 tools/tests/guide-action-sync.py --fixtures ; @cross
+tools/tests/bot-conf-keys.py | python3 tools/tests/bot-conf-keys.py --fixtures ; @cross
 
 tools/roadmap/* | @roadmap-check ; @cross
 tools/queue/* | tools/queue/tests/selftest.py ; @cross
