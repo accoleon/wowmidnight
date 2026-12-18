@@ -108,7 +108,7 @@ deliberately skewed evidence only.
 | op | what runs | note |
 |---|---|---|
 | `shot` | `grim` (the whole output) | wlr-screencopy; the output *is* the client |
-| `record` | `wf-recorder` | `record start`/`stop`/`status`: an open-ended nvenc recording (mkv while running, remuxed to mp4 on stop, both kept; 60 fps, 12M up to 1080p and 45M above; set `CLIENT_MAXFPS=60` for a 60 fps client); `record clip --seconds N`: a fixed-length libx264 mp4 |
+| `record` | `wf-recorder` | `record start`/`stop`/`status`: an open-ended nvenc recording (mkv while running, remuxed to mp4 on stop, both kept; 60 fps, 12M up to 1080p and 45M above; set `CLIENT_MAXFPS=60` for a 60 fps client); `record clip --seconds N`: a fixed-length libx264 mp4; a recording of a run or a boss is a take: `tools/take/take run` (the `wow-client-recording` skill) |
 | `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 41x1 bar; `-o` and `-g` do not combine in grim, so no `-o`; PPM is raw RGB so the magic cells catch a channel swap; a pointer parked over the bar (0,0 after `launch`) covers them, so `read` then moves the pointer to the client-area centre once and re-captures |
 | `key`, `type` | `keyinject` inside the container | needs the capability `client-inputd` holds; creates no device |
 | `enter-world` | `key Return` via `keyinject` | `characters.online` is the readiness signal |
@@ -154,6 +154,8 @@ the character**. Check with a `shot` if a login behaves oddly; the numbers are i
   followed by a *bound* wait and repeated (`actions/character-pick-rayna.txt`), and its verdict is the
   **server's** (`assert-db "SELECT name FROM characters WHERE guid=8 AND online=1" == Rayna`): the
   harness cannot see a highlight. `enters-world` claims only "be in the world".
+* `launch --character <Name>` selects a character through the secure carrier with no click; the recorded
+  `character-pick-rayna` click stays the test of the click path itself.
 * **`login-glue` names the login screens.** The licence picker is a popup over the `AccountLogin` screen
   and the realm dialog is `Switching to screen="RealmListUI"`; `screen-state.py` names either
   `login-glue`. The picker draws only when the client's battlenet account has more than one licence (the
@@ -161,7 +163,7 @@ the character**. Check with a `shot` if a login behaves oddly; the numbers are i
   only while the realm is OFFLINE (`realmlist.flag = 2`). A client stuck at the picker has not opened the
   world socket, so `launch` cannot succeed on it: `tests/first-login.test` launches with `--no-wait` and
   `actions/first-login.txt` gates on `wait-screen login-glue 60`.
-* A *fresh* client draws a **"What's New" panel** when the character enters the world, covering the
+* A character that was not seeded (`ui-seed`) draws a **"What's New" panel** when it enters the world, covering the
   mailbox pixel; `click @news-close` goes in first (harmless with no panel up). **`client.sh down` is not
   the end of the session**: the worldserver holds the character a few seconds and then writes its logout
   save *over* any setup SQL, so a test gates its setup with `wait-db "SELECT online FROM characters WHERE

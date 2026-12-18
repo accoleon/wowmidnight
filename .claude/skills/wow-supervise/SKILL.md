@@ -23,7 +23,8 @@ lands what improves the item and starts the next run, without waiting on the use
    - **Reference**: default the top-ranked kill without wipes at the item's difficulty, pulled once and stored
      under `docs/reference/wcl/`, the raid staged as that kill's players (`stage-library from-report`); several
      references when variation between raids matters.
-   - **Milestone output**: a recorded take and upload when a sub-goal passes (default none).
+   - **Milestone output**: a take (`tools/take/take run`, the `wow-client-recording` skill) and its upload when a
+     sub-goal passes (default none).
 3. Record the answers as `decided:` notes on the item: they are the loop's contract.
 
 ## The loop

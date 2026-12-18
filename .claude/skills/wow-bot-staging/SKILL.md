@@ -53,6 +53,8 @@ party TankA,Aria,Bren,Cael
      `finder` or `instance` kills those bosses through their own scripts once the group is in the instance (it sets
      the boss state to done when no creature of the boss is loaded), places the group at the last one, and the
      bots' guided run starts after it.
+   - a recording's camera: `camera <Name>` under the `party`/`raid` block puts that member on the slice client's game
+     account; a take file builds on it (the `wow-client-recording` skill, `tools/take/take run`).
 
    A file with an error is refused whole, with every error and its line, before any bot is touched.
 4. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run

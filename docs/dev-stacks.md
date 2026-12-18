@@ -372,7 +372,8 @@ above).  The capture is a mkv while it runs - a mkv stays playable if the record
 `stop` remuxes it to an mp4 and keeps both in the evidence directory; `record clip --seconds N` is
 the fixed-length libx264 clip.  The client renders at the config's `maxFPS`: `CLIENT_MAXFPS`
 (default 30, set beside `CLIENT_RESOLUTION` when the stack is created) writes `maxFPS` and `maxFPSBk`,
-so a 60 fps recording needs `CLIENT_MAXFPS=60`.
+so a 60 fps recording needs `CLIENT_MAXFPS=60`.  A recording of a run or a boss is a take:
+`tools/take/take run <take file>` (the `wow-client-recording` skill), which drives these verbs.
 
 #### Container-local, headless, X-free
 
@@ -454,7 +455,7 @@ Rules the recorded flows encode:
   (trap `client-launch-precedes-ui`).
 * `db`/`assert-db` run in `characters` (a query that needs another schema says `USE world;`) and
   capture through `stack.sh db --batch` (trap `stack-db-no-schema-no-machine-output`).
-* A fresh client draws its **"What's New" panel** on entering the world, over the mailbox pixel, so
+* A character that was not seeded (`ui-seed`) draws its **"What's New" panel** on entering the world, over the mailbox pixel, so
   flows click `@news-close` first (harmless when no panel is drawn).
 * **`client.sh down` is not the end of the session**: the worldserver writes its own logout save a few
   seconds later, *over* any setup SQL, so gate setup on `wait-db "SELECT online FROM characters WHERE
@@ -532,8 +533,9 @@ two `FIELDS` tables drifting apart fails the test instead of silently mis-decodi
 
 ### The harness flags
 
-Queueing is a plain click flow: `key i` opens the Group Finder, then `./client.sh <slice> click <x>
-<y>` clicks a dungeon row and the Find Group button (which emits `CMSG_DF_JOIN`). Locate the controls
+Queueing through the client's own UI is a click flow: `key i` opens the Group Finder, then `./client.sh <slice> click
+<x> <y>` clicks a dungeon row and the Find Group button (which emits `CMSG_DF_JOIN`); a queue that is not the UI under
+test is one console line, `.bots lfg join <character> <dungeonId> [role]`. Locate the controls
 first with the harness's `/wth queue` locator, which prints their names and screen-space rects/centres.
 Two flags are useful: `launch
 --no-harness` parks the `WowTestHarness` overlay (a 1180x300 black box at TOOLTIP strata that would

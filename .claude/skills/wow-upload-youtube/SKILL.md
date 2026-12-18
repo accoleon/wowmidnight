@@ -21,8 +21,8 @@ values anywhere.
    description of what ran and who the human was, a `Problems:` list of what went wrong on screen, and the
    closing line about TrinityCore master and the bots framework. State only facts the run's evidence shows
    (its run-end row: pulls, deaths, wipes, seconds).
-3. Look at 3-4 stills of the take before it goes public (`ffmpeg -ss <t> -i take.mp4 -frames:v 1 still.jpg`):
-   no test overlay, nothing private on screen.
+3. The take has passed `tools/take/take check` (`take run` runs it). Look at 3-4 of its stills before it goes
+   public: no test overlay, nothing private on screen.
 4. `youtube-upload upload <take.mp4> --channel @accoleon --title "..." --description-file desc.txt
    --visibility public --category 22` (22 is the channel's category, People & Blogs) - `--dry-run` first prints
    the exact request. The tool refuses a token bound to another channel, waits for processing and exits 2
