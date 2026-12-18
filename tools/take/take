@@ -3,27 +3,41 @@
 # requires-python = ">=3.12"
 # dependencies = ["click>=8.5,<9", "numpy>=2,<3", "pillow>=11,<14"]
 # ///
-"""take - work with a recorded client take (`./client.sh <slice> record`).
+"""take - record a gameplay take from one take file, and judge a recorded take.
 
-`check` decides from the video file alone whether a take is fit to report or publish, against the take
-rules of the wow-client-recording skill ("The meters", "Defaults") and the seeded layout in
+`run` records a take from a take file (a stage file plus a `take` block) on a client slice, phase by phase, with
+each phase's post-condition checked and recorded in stacks/active/<slice>/take/state.json; `resume`, `retake` and
+`status` work on that state. `check` decides from the video file alone whether a take is fit to report or publish,
+against the take rules of the wow-client-recording skill ("The meters", "Defaults") and the seeded layout in
 tools/client-ui/recording/. It reads the video and writes stills; nothing else.
 """
 
+import datetime as dt
 import functools
+import hashlib
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import click
 import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
+TOOL = HERE / "take"
 TEMPLATES = HERE / "templates"
+# The checkout whose ./stack.sh, ./client.sh and tools the run drives (TAKE_ROOT overrides it for a worktree copy).
+ROOT = Path(os.environ.get("TAKE_ROOT") or HERE.parents[1]).resolve()
+LOCAL_TZ = ZoneInfo("America/Los_Angeles")
 
 # Every measure runs on the still scaled to this 16:9 reference frame. The client's UI scales with the
 # window height, so the seeded layout sits at the same reference coordinates at 1080p, 1440p and 4k.
@@ -376,9 +390,677 @@ def parse_times(value):
     return times
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# take files
+# ---------------------------------------------------------------------------------------------------------------------
+
+TAKE_FILE_HELP = """\
+A take file is a stage file (docs/bot-stage-files.md) plus one `take` block: a line `take` at the left
+margin, then its indented lines. The take block is blanked before the file is staged.
+
+\b
+  video <W>x<H> <fps> <codec>    default 3840x2160 60 hevc; codec h264, hevc or av1
+  camera <Name> [view raid|party|close]
+                                 the client's character (required); it must be the stage file's
+                                 `camera <Name>` line, or, when the file has none, the run adds
+                                 `camera <Name>` to the party or raid block that lists the name
+  content staged                 the camera's block places the group (`finder` or `instance`)
+  content queue <dungeonId> [tank|healer|damage]
+                                 the camera's block has no placement (a party of one is the camera
+                                 alone); the run queues it with `.bots lfg join`
+  start in-world | before-pull   record from the world entry (default), or once the camera stands in
+                                 an instance (staged content only)
+  stop run-end [+S] | kill <DungeonEncounter id> [+S] | seconds <N>
+                                 the end signal (telemetry wait) plus S seconds (default +5), or N
+                                 seconds of video (required)
+  name <label>                   the take's label (default: the file's stem)
+  evidence <set>                 copy the take to $RUNTIME_ROOT/evidence/<set>/
+  stage <path>                   stage this file first (relative to the take file, else the
+                                 checkout); the take file's own stage lines follow it
+  bots <N>                       the slice's bot pool (stack.sh new --bots; default 8 for a queue
+                                 take, 2 for a staged one)
+  timeout <S>                    the wait for the end signal (default 3600)
+"""
+
+VIEWS = ("raid", "party", "close")
+CODECS = ("h264", "hevc", "av1")
+ROLES = ("tank", "healer", "damage")
+NAME_RE = re.compile(r"^[A-Za-z]{2,12}$")
+LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+GROUP_KINDS = ("party", "raid")
+
+
+class TakeFileError(Exception):
+    def __init__(self, path, problems):
+        self.problems = problems
+        super().__init__(f"{path}: " + "; ".join(problems))
+
+
+@dataclass
+class Take:
+    file: str
+    stage_text: str = ""
+    width: int = 3840
+    height: int = 2160
+    fps: int = 60
+    codec: str = "hevc"
+    camera: str = ""
+    view: str = "party"
+    content: str = ""
+    dungeon: int = 0
+    role: str = ""
+    start: str = "in-world"
+    stop: str = ""
+    stop_id: int = 0
+    margin: float = 5.0
+    seconds: float = 0.0
+    name: str = ""
+    evidence: str = ""
+    stage: str = ""
+    bots: int = 0
+    timeout: float = 3600.0
+
+    @property
+    def resolution(self):
+        return f"{self.width}x{self.height}"
+
+    @property
+    def stem(self):
+        return Path(self.file).stem
+
+    @property
+    def pool(self):
+        return self.bots or (8 if self.content == "queue" else 2)
+
+
+def code_of(line):
+    """A line without its comment (`#` at the start or after whitespace)."""
+    return re.split(r"(?:^|\s)#", line, maxsplit=1)[0].rstrip()
+
+
+def split_take(text):
+    """(stage lines with the take block blanked, [(line number, take line)]) - the take block is the line `take` at
+    the left margin and the indented lines under it."""
+    stage, take, inside, opened = [], [], False, 0
+    for no, line in enumerate(text.splitlines(), 1):
+        code = code_of(line)
+        if code and not code[0].isspace():
+            inside = code.strip() == "take"
+            if inside:
+                opened += 1
+                stage.append("")
+                continue
+        if inside:
+            if code.strip():
+                take.append((no, code.strip()))
+            stage.append("")
+        else:
+            stage.append(line)
+    return stage, take, opened
+
+
+def stage_groups(lines):
+    """Each `party`/`raid` block of a stage file: (kind, members, header index, {key: [(index, rest)]})."""
+    groups, cur = [], None
+    for i, line in enumerate(lines):
+        code = code_of(line)
+        if not code.strip():
+            continue
+        if not code[0].isspace():
+            words = code.split(None, 1)
+            if words[0].lower() in GROUP_KINDS:
+                members = [m for m in re.split(r"[,\s]+", words[1] if len(words) > 1 else "") if m]
+                cur = (words[0].lower(), members, i, {})
+                groups.append(cur)
+            else:
+                cur = None
+        elif cur is not None:
+            words = code.split(None, 1)
+            cur[3].setdefault(words[0].lower(), []).append((i, words[1] if len(words) > 1 else ""))
+    return groups
+
+
+def parse_take_lines(take, entries, problems):
+    seen = set()
+    for no, line in entries:
+        words = line.split()
+        key, args = words[0].lower(), words[1:]
+
+        def bad(msg):
+            problems.append(f"L{no}: {msg}")
+
+        if key in seen:
+            bad(f"`{key}` is given twice")
+            continue
+        seen.add(key)
+        if key == "video":
+            m = re.fullmatch(r"(\d+)x(\d+)", args[0]) if len(args) == 3 else None
+            if not m or not args[1].isdigit() or args[2] not in CODECS:
+                bad("usage: video <W>x<H> <fps> <h264|hevc|av1>")
+                continue
+            take.width, take.height, take.fps, take.codec = int(m[1]), int(m[2]), int(args[1]), args[2]
+            if not (320 <= take.width <= 7680 and 240 <= take.height <= 4320 and 1 <= take.fps <= 240):
+                bad(f"video {args[0]} {args[1]}: out of range (320x240..7680x4320, 1..240 fps)")
+        elif key == "camera":
+            if not args or len(args) not in (1, 3) or (len(args) == 3 and (args[1].lower() != "view" or args[2] not in VIEWS)):
+                bad("usage: camera <Name> [view raid|party|close]")
+                continue
+            if not NAME_RE.match(args[0]):
+                bad(f"camera {args[0]}: a character name is 2-12 letters")
+            take.camera = args[0]
+            if len(args) == 3:
+                take.view = args[2]
+        elif key == "content":
+            if args == ["staged"]:
+                take.content = "staged"
+            elif args and args[0] == "queue" and len(args) in (2, 3) and args[1].isdigit() and int(args[1]) > 0 \
+                    and (len(args) == 2 or args[2] in ROLES):
+                take.content, take.dungeon = "queue", int(args[1])
+                take.role = args[2] if len(args) == 3 else ""
+            else:
+                bad("usage: content staged | content queue <dungeonId> [tank|healer|damage]")
+        elif key == "start":
+            if args not in (["in-world"], ["before-pull"]):
+                bad("usage: start in-world | before-pull")
+                continue
+            take.start = args[0]
+        elif key == "stop":
+            margin = None
+            if args and args[-1].startswith("+"):
+                try:
+                    margin = float(args[-1][1:])
+                except ValueError:
+                    margin = -1.0
+                args = args[:-1]
+            if args == ["run-end"]:
+                take.stop = "run-end"
+            elif len(args) == 2 and args[0] == "kill" and args[1].isdigit() and int(args[1]) > 0:
+                take.stop, take.stop_id = "kill", int(args[1])
+            elif len(args) == 2 and args[0] == "seconds" and margin is None and re.fullmatch(r"\d+(\.\d+)?", args[1]) \
+                    and float(args[1]) > 0:
+                take.stop, take.seconds = "seconds", float(args[1])
+            else:
+                bad("usage: stop run-end [+S] | stop kill <DungeonEncounter id> [+S] | stop seconds <N>")
+                continue
+            if margin is not None:
+                if margin < 0:
+                    bad(f"stop margin {words[-1]}: a number of seconds, +0 or more")
+                take.margin = max(margin, 0.0)
+        elif key == "name":
+            if len(args) != 1 or not LABEL_RE.match(args[0]):
+                bad("usage: name <label> (letters, digits, . _ -)")
+                continue
+            take.name = args[0]
+        elif key == "evidence":
+            if len(args) != 1 or not LABEL_RE.match(args[0]):
+                bad("usage: evidence <set> (letters, digits, . _ -)")
+                continue
+            take.evidence = args[0]
+        elif key == "stage":
+            if len(args) != 1:
+                bad("usage: stage <path>")
+                continue
+            take.stage = args[0]
+        elif key == "bots":
+            if len(args) != 1 or not args[0].isdigit() or not 1 <= int(args[0]) <= 2000:
+                bad("usage: bots <N> (1-2000)")
+                continue
+            take.bots = int(args[0])
+        elif key == "timeout":
+            if len(args) != 1 or not re.fullmatch(r"\d+", args[0]) or int(args[0]) < 1:
+                bad("usage: timeout <seconds>")
+                continue
+            take.timeout = float(args[0])
+        else:
+            bad(f"unknown take line `{key}` (video, camera, content, start, stop, name, evidence, stage, bots, timeout)")
+
+
+def resolve_include(path, ref):
+    for base in (path.parent, ROOT):
+        p = (base / ref).resolve()
+        if p.is_file():
+            return p
+    return None
+
+
+def parse_take(path, text=None):
+    """The take file as a Take whose stage_text is the file to stage; TakeFileError lists every problem."""
+    path = Path(path)
+    text = path.read_text() if text is None else text
+    stage, entries, opened = split_take(text)
+    problems = []
+    take = Take(file=str(path.resolve()))
+    if opened != 1:
+        problems.append("a take file has one `take` block" + (f", not {opened}" if opened else ": none found"))
+    parse_take_lines(take, entries, problems)
+    if take.stage:
+        inc = resolve_include(path, take.stage)
+        if inc is None:
+            problems.append(f"stage {take.stage}: no such file (relative to {path.parent} or {ROOT})")
+        else:
+            inc_stage, inc_take, _ = split_take(inc.read_text())
+            if inc_take:
+                problems.append(f"stage {take.stage}: the included file has its own take block")
+            stage = [f"# take {path.name}: stage {take.stage}"] + inc_stage + [f"# take {path.name}: its own lines"] + stage
+    take.name = take.name or take.stem
+    for key, missing in (("camera", not take.camera), ("content", not take.content), ("stop", not take.stop)):
+        if missing:
+            problems.append(f"the take block needs a `{key}` line")
+    if take.content == "queue" and take.start == "before-pull":
+        problems.append("start before-pull needs content staged: a queue take records before it queues")
+    if take.camera:
+        stage = place_camera(take, stage, problems)
+    take.stage_text = "\n".join(stage) + "\n"
+    if problems:
+        raise TakeFileError(path, problems)
+    return take
+
+
+def place_camera(take, stage, problems):
+    """Check the stage file's camera against the take's, or add `camera <Name>` to the block that lists the camera."""
+    groups = stage_groups(stage)
+    cam = take.camera.lower()
+    named = [(g, rest) for g in groups for _, rest in g[3].get("camera", [])]
+    home = [g for g in groups if cam in (m.lower() for m in g[1])]
+    if named:
+        g, rest = named[0]
+        words = rest.split()
+        if not words or words[0].lower() != cam:
+            problems.append(f"the stage file's camera is {words[0] if words else '(none)'}, the take's camera is {take.camera}")
+        elif len(words) > 1 and words[1].lower() == "manual":
+            problems.append(f"camera {take.camera} is `manual` in the stage file: a take needs the self-bot (`camera {take.camera}`)")
+        group = g
+    elif not home:
+        problems.append(f"camera {take.camera} is in no party or raid block of the stage file")
+        return stage
+    else:
+        group = home[0]
+        stage = stage[:group[2] + 1] + [f"  camera {take.camera}  # added by take"] + stage[group[2] + 1:]
+    placed = "finder" in group[3] or "instance" in group[3]
+    if take.content == "staged" and not placed:
+        problems.append(f"content staged: the {group[0]} block of camera {take.camera} has no `finder` or `instance` line")
+    if take.content == "queue" and placed:
+        problems.append(f"content queue: the {group[0]} block of camera {take.camera} places the group itself "
+                        "(`finder`/`instance`); a queue take's camera block has none")
+    if take.content == "queue" and len(group[1]) != 1:
+        problems.append(f"content queue: the finder fills the party around the camera, so its party lists the camera "
+                        f"alone, not {len(group[1])} bots")
+    return stage
+
+
+def validate(take, shell):
+    """stage-library check of the stage text, as `stack.sh stage` gates it; raises TakeFileError."""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / f"{take.stem}.stage"
+        f.write_text(take.stage_text)
+        rc, out = shell.run([str(ROOT / "tools/stage-library/stage-library"), "check", "--fail-on", "parse,unknown-id", str(f)])
+    if rc != 0:
+        raise TakeFileError(Path(take.file), [f"stage-library check refuses the stage lines (exit {rc}):\n{out.rstrip()}"])
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the phases of a take run
+# ---------------------------------------------------------------------------------------------------------------------
+
+PHASES = ("stack", "seed", "launch", "enter-world", "self-bot", "record", "queue", "wait", "stop", "copy", "trim", "check")
+
+
+class PhaseFailed(Exception):
+    def __init__(self, detail, cmd=None, output=""):
+        self.detail, self.cmd, self.output = detail, cmd, output
+        super().__init__(detail)
+
+
+class Shell:
+    """The external commands a run makes; tests replace it."""
+
+    def run(self, argv, env=None, timeout=None):
+        full = dict(os.environ, **env) if env else None
+        proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                              env=full, timeout=timeout, cwd=ROOT)
+        return proc.returncode, proc.stdout
+
+    def now(self):
+        return time.time()
+
+    def sleep(self, secs):
+        if secs > 0:
+            time.sleep(secs)
+
+
+def runtime_root():
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    return (ROOT / "stacks" / "active").resolve().parent.parent
+
+
+def local(ts):
+    return dt.datetime.fromtimestamp(ts, LOCAL_TZ).strftime("%H:%M:%S %Z")
+
+
+def iso_utc(ts):
+    return dt.datetime.fromtimestamp(ts, dt.UTC).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+class Run:
+    """One take on one slice: the state file, the phases, and the commands each phase makes."""
+
+    def __init__(self, take, slice_name, shell, out=click.echo, state=None):
+        self.take, self.slice, self.shell, self.out = take, slice_name, shell, out
+        self.dir = ROOT / "stacks" / "active" / slice_name
+        self.state = state or {"file": take.file, "slice": slice_name, "take": asdict(take), "phases": {}, "data": {}}
+
+    # -- state ---------------------------------------------------------------------------------------------------
+    @property
+    def take_dir(self):
+        return self.dir / "take"
+
+    @property
+    def data(self):
+        return self.state["data"]
+
+    def save(self):
+        if not self.dir.is_dir():
+            return
+        self.take_dir.mkdir(exist_ok=True)
+        tmp = self.take_dir / "state.json.tmp"
+        tmp.write_text(json.dumps(self.state, indent=2) + "\n")
+        tmp.replace(self.take_dir / "state.json")
+
+    def first_open(self):
+        for i, name in enumerate(PHASES):
+            if self.state["phases"].get(name, {}).get("status") not in ("pass", "skip"):
+                return i
+        return len(PHASES)
+
+    # -- commands ------------------------------------------------------------------------------------------------
+    def cmd(self, argv, env=None, ok=(0,), what=None, timeout=None):
+        argv = [str(a) for a in argv]
+        self.last_cmd = (" ".join(f"{k}={v}" for k, v in (env or {}).items()) + " " + " ".join(argv)).strip()
+        rc, out = self.shell.run(argv, env=env, timeout=timeout)
+        self.log_output(argv, rc, out)
+        if rc not in ok:
+            raise PhaseFailed(f"{what or argv[0]} exited {rc}", self.last_cmd, out)
+        return rc, out
+
+    def log_output(self, argv, rc, out):
+        if not self.dir.is_dir():
+            return
+        self.take_dir.mkdir(exist_ok=True)
+        with open(self.take_dir / "commands.log", "a") as f:
+            f.write(f"=== {local(self.shell.now())} rc={rc} {' '.join(argv)}\n{out}\n")
+
+    def stack(self, *args, env=None, **kw):
+        return self.cmd([ROOT / "stack.sh", *args], env=env, **kw)
+
+    def client(self, *args, **kw):
+        return self.cmd([ROOT / "client.sh", self.slice, *args], **kw)
+
+    def observe(self, *args, **kw):
+        return self.cmd([ROOT / "tools/observe/observe", self.slice, *args], **kw)
+
+    def client_files(self):
+        rel = self.env_file().get("CLIENT_DIR", f"./stacks/active/{self.slice}/client")
+        return ROOT / rel.removeprefix("./") / "_retail_"
+
+    def env_file(self):
+        out = {}
+        f = self.dir / ".env"
+        if f.is_file():
+            for line in f.read_text().splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    out[k.strip()] = v.strip().strip('"')
+        return out
+
+    # -- the run -------------------------------------------------------------------------------------------------
+    def go(self, start=0):
+        t = self.take
+        self.out(f"take {t.name}: {Path(t.file).name} on slice {self.slice}, {t.resolution} {t.fps} fps {t.codec}, "
+                 f"camera {t.camera} (view {t.view}), content {t.content}"
+                 f"{f' {t.dungeon}' if t.content == 'queue' else ''}, start {t.start}, stop {self.stop_text()}")
+        for i in range(start, len(PHASES)):
+            name = PHASES[i]
+            began = self.shell.now()
+            self.last_cmd = None
+            rec = {"status": "running", "started": began}
+            self.state["phases"][name] = rec
+            self.save()
+            try:
+                status, detail = getattr(self, "phase_" + name.replace("-", "_"))()
+            except PhaseFailed as e:
+                rec.update(status="fail", ended=self.shell.now(), detail=e.detail, cmd=e.cmd or self.last_cmd)
+                self.save()
+                self.line(i, name, "fail", began, e.detail)
+                self.out(f"take: phase {i + 1} {name} failed: {e.detail}", err=True)
+                if e.cmd or self.last_cmd:
+                    self.out(f"  command: {e.cmd or self.last_cmd}", err=True)
+                tail = e.output.rstrip().splitlines()[-40:]
+                if tail:
+                    self.out("  output:\n" + "\n".join("    " + x for x in tail), err=True)
+                self.out(f"  state: {self.take_dir / 'state.json'}  (take resume {self.slice} continues here)", err=True)
+                return 1
+            rec.update(status=status, ended=self.shell.now(), detail=detail, cmd=self.last_cmd)
+            self.save()
+            self.line(i, name, status, began, detail)
+        self.summary()
+        return 0
+
+    def line(self, i, name, status, began, detail):
+        self.out(f"{local(began)}  [{i + 1:2d}/{len(PHASES)}] {name:<11} {status:<4} {self.shell.now() - began:7.1f} s  {detail}")
+
+    def stop_text(self):
+        t = self.take
+        if t.stop == "seconds":
+            return f"seconds {t.seconds:g}"
+        return f"{t.stop}{f' {t.stop_id}' if t.stop == 'kill' else ''} +{t.margin:g}"
+
+    def summary(self):
+        d = self.data
+        info = d.get("final_info") or {}
+        size = Path(d["final"]).stat().st_size if d.get("final") and Path(d["final"]).exists() else 0
+        rate = info["packets"] / info["duration"] if info.get("duration") else 0.0
+        self.out(f"take: {d.get('final')}")
+        self.out(f"  size {size / 2**20:.1f} MiB, duration {info.get('duration', 0):.1f} s, {rate:.2f} fps "
+                 f"({info.get('width')}x{info.get('height')}), check {d.get('verdict')}")
+
+    # -- phases: each returns (status, detail) or raises PhaseFailed ---------------------------------------------
+    def phase_stack(self):
+        t = self.take
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / f"{t.stem}.stage"
+            stage.write_text(t.stage_text)
+            if (self.dir / ".env").is_file():
+                env = self.env_file()
+                if env.get("CLIENT_ACCOUNT_ID", "0") in ("", "0"):
+                    raise PhaseFailed(f"slice {self.slice} has no client (it was made without --with-client)")
+                have = (env.get("CLIENT_RESOLUTION"), env.get("CLIENT_MAXFPS"))
+                if have != (t.resolution, str(t.fps)):
+                    raise PhaseFailed(f"slice {self.slice} was made at {have[0]} {have[1]} fps; the take wants "
+                                      f"{t.resolution} {t.fps} fps (a new slice: take run --slice <new name>)")
+                # A client logged in on the camera's game account fails the stage's camera line.
+                self.client("close", what="client.sh close")
+                self.stack("stage", self.slice, stage, "--timeout", "1200", what="stack.sh stage")
+                how = "staged on the existing slice"
+            else:
+                self.stack("new", self.slice, "--bots", t.pool, "--with-client", "--stage", stage,
+                           env={"CLIENT_RESOLUTION": t.resolution, "CLIENT_MAXFPS": str(t.fps), "STAGE_TIMEOUT": "1200"},
+                           what="stack.sh new")
+                how = f"new slice, {t.pool} pool bots"
+        self.take_dir.mkdir(parents=True, exist_ok=True)
+        (self.take_dir / f"{t.stem}.stage").write_text(t.stage_text)
+        shutil.copyfile(t.file, self.take_dir / Path(t.file).name)
+        self.state["file"] = str(self.take_dir / Path(t.file).name)
+        return "pass", f"{how}; {Path(t.file).stem}.stage staged with 0 failed lines"
+
+    def phase_seed(self):
+        t = self.take
+        self.client("ui-seed", "--view", t.view, t.camera, what="client.sh ui-seed")
+        rel = self.env_file().get("CLIENT_STATE_DIR", f"./stacks/active/{self.slice}/client-state")
+        seed = ROOT / rel.removeprefix("./") / "ui-seed"
+        got = seed.read_text().split()[0] if seed.is_file() and seed.read_text().split() else ""
+        if got.lower() != t.camera.lower():
+            raise PhaseFailed(f"{seed} names '{got}', not {t.camera}")
+        return "pass", f"recording UI for {t.camera}, view {t.view}"
+
+    def phase_launch(self):
+        t = self.take
+        # `addon install` also puts the harness back in Interface/AddOns, which every --no-harness launch parks again:
+        # the carrier is installed once per client tree.
+        carrier = self.client_files() / "Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
+        if not (carrier.is_file() and "local WTH_PICK_NAME = " in carrier.read_text(errors="replace")):
+            self.client("addon", "install", "--secure", what="client.sh addon install --secure")
+        self.observe("mark", "--log", "Bots.log", self.take_dir / "bots.cursor", what="observe mark")
+        self.client("launch", "--no-harness", "--character", t.camera, what="client.sh launch")
+        self.client("screen", "--wait-for", "character-list", "--timeout", "180", what="client.sh screen")
+        return "pass", f"client at the character list, {t.camera} selected (secure carrier, no harness)"
+
+    def phase_enter_world(self):
+        _, out = self.client("enter-world", "--wait", "180", what="client.sh enter-world")
+        m = re.search(r"in world: (.*) is online", out)
+        return "pass", f"in world: {m[1] if m else self.take.camera}"
+
+    def wait_bots_line(self, regex, timeout, what):
+        rc, out = self.observe("wait", "--log", "Bots.log", "--cursor", self.take_dir / "bots.cursor", "--grep", regex,
+                               "--timeout", str(int(timeout)), "--interval", "1", "--lines", "1", ok=(0, 1, 3), what=what)
+        if rc != 0:
+            raise PhaseFailed(f"{what}: no Bots.log line /{regex}/ in {timeout:g} s" if rc == 1 else
+                              f"{what}: the worldserver stopped or restarted", self.last_cmd, out)
+        lines = [x for x in out.splitlines() if re.search(regex, x)]
+        return lines[-1].strip() if lines else out.strip().splitlines()[-1]
+
+    def phase_self_bot(self):
+        cam = self.take.camera
+        line = self.wait_bots_line(f"Stage camera '{cam}': self-bot (on|not turned on)", 90, "self-bot")
+        if "self-bot on" not in line:
+            raise PhaseFailed(f"the stage did not turn the self-bot on: {line}", self.last_cmd)
+        return "pass", line[line.find("Stage camera"):] if "Stage camera" in line else line
+
+    def phase_record(self):
+        t = self.take
+        note = ""
+        if t.start == "before-pull":
+            line = self.wait_bots_line(f"Stage camera '{t.camera}': the client's session .* instance [1-9]", 600, "before-pull")
+            m = re.search(r"map (\d+) instance (\d+)", line)
+            note = f"; camera in map {m[1]} instance {m[2]}" if m else ""
+        self.client("record", "start", "--codec", t.codec, "--fps", t.fps, what="client.sh record start")
+        _, out = self.client("exec", "cat", "/tmp/rec.start", what="client.sh exec cat /tmp/rec.start")
+        digits = re.findall(r"\b(\d{9,11})\b", out)
+        if not digits:
+            raise PhaseFailed("the recorder's /tmp/rec.start holds no start time", self.last_cmd, out)
+        self.data["record_t0"] = float(digits[-1])
+        return "pass", f"recording since {local(self.data['record_t0'])}, {t.codec} {t.fps} fps, meter cleared{note}"
+
+    def phase_queue(self):
+        t = self.take
+        if t.content != "queue":
+            return "skip", "content staged"
+        line = f".bots lfg join {t.camera} {t.dungeon}" + (f" {t.role}" if t.role else "")
+        _, out = self.observe("console", line, what="observe console")
+        ok = [x for x in out.splitlines() if "LFG join ok" in x]
+        if not ok:
+            raise PhaseFailed(f"`{line}` did not answer `LFG join ok`", self.last_cmd, out)
+        return "pass", ok[0].strip()
+
+    def phase_wait(self):
+        t = self.take
+        t0 = self.data["record_t0"]
+        if t.stop == "seconds":
+            end = t0 + t.seconds
+            self.shell.sleep(end - self.shell.now())
+            self.data["signal_t"] = None
+            self.data["cut_at"] = t.seconds
+            return "pass", f"{t.seconds:g} s of video"
+        argv = [ROOT / "tools/telemetry/telemetry", self.slice, "wait", t.stop] + ([t.stop_id] if t.stop == "kill" else [])
+        argv += ["--since", iso_utc(t0), "--timeout", f"{t.timeout:g}", "--json"]
+        rc, out = self.cmd(argv, ok=(0, 1), what="telemetry wait")
+        if rc == 1:
+            raise PhaseFailed(f"no {self.stop_text()} signal in {t.timeout:g} s (telemetry wait timed out)", self.last_cmd, out)
+        row = json.loads([x for x in out.splitlines() if x.startswith("{")][-1])
+        sig = row["t_ms"] / 1000
+        self.data["signal_t"] = sig
+        self.data["signal"] = row
+        self.data["cut_at"] = sig + t.margin - t0
+        self.shell.sleep(sig + t.margin - self.shell.now())
+        what = " ".join(f"{k}={row[k]}" for k in ("ended_by", "done", "total", "name", "run_id") if row.get(k) is not None)
+        return "pass", f"{t.stop} at {local(sig)} ({sig - t0:.1f} s into the take) {what}; +{t.margin:g} s waited"
+
+    def phase_stop(self):
+        _, out = self.client("record", "stop", "--name", self.take.name, what="client.sh record stop")
+        self.data["stopped_t"] = self.shell.now()
+        paths = [m[1] for m in re.finditer(r"^(\S+\.mp4)  \(", out, re.M)]
+        if not paths or not Path(paths[0]).is_file():
+            raise PhaseFailed("record stop printed no mp4 that exists (the remux failed: the mkv is kept)", self.last_cmd, out)
+        self.data["video"] = self.data["final"] = paths[0]
+        return "pass", f"{paths[0]}"
+
+    def phase_copy(self):
+        t = self.take
+        src = Path(self.data["video"])
+        if not t.evidence:
+            return "skip", "no evidence set"
+        dest = runtime_root() / "evidence" / t.evidence
+        dest.mkdir(parents=True, exist_ok=True)
+        target = dest / src.name
+        shutil.copyfile(src, target)
+        if target.stat().st_size != src.stat().st_size:
+            raise PhaseFailed(f"{target}: {target.stat().st_size} bytes, the take has {src.stat().st_size}")
+        self.data["final"] = str(target)
+        return "pass", f"{target} ({target.stat().st_size / 2**20:.1f} MiB)"
+
+    def phase_trim(self):
+        src = Path(self.data["final"])
+        cut = self.data.get("cut_at")
+        info = self.probe(src)
+        if cut is None or info["duration"] <= cut + 1.0:
+            return "skip", f"{info['duration']:.1f} s, the stop came within 1 s of the signal + margin"
+        dst = src.with_name(f"{src.stem}-trim.mp4")
+        self.cmd(["ffmpeg", "-v", "error", "-y", "-i", src, "-t", f"{cut:.3f}", "-c", "copy", dst], what="ffmpeg trim")
+        got = self.probe(dst)
+        if abs(got["duration"] - cut) > 2.0:
+            raise PhaseFailed(f"{dst}: {got['duration']:.1f} s after the cut, wanted {cut:.1f} s")
+        self.data["final"] = str(dst)
+        return "pass", f"{info['duration']:.1f} s cut to {got['duration']:.1f} s: {dst}"
+
+    def probe(self, video):
+        _, out = self.cmd(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                           "stream=width,height,nb_read_packets:format=duration", "-of", "json", video], what="ffprobe")
+        data = json.loads(out)
+        s = data["streams"][0]
+        return {"width": int(s["width"]), "height": int(s["height"]), "packets": int(s["nb_read_packets"]),
+                "duration": float(data["format"]["duration"])}
+
+    def phase_check(self):
+        final = self.data["final"]
+        self.data["final_info"] = self.probe(final)
+        rc, out = self.cmd([TOOL, "check", final, "--fps", self.take.fps], ok=(0, 1), what="take check")
+        self.data["verdict"] = "pass" if rc == 0 else "refused"
+        self.data["check"] = out
+        self.save()
+        for x in out.rstrip().splitlines():
+            self.out(f"    {x}")
+        if rc != 0:
+            raise PhaseFailed("take check refused the take (the lines above)", self.last_cmd, "")
+        return "pass", "take check: pass"
+
+
+def load_run(slice_name, shell):
+    state_file = ROOT / "stacks" / "active" / slice_name / "take" / "state.json"
+    if not state_file.is_file():
+        raise TakeError(f"slice {slice_name} has no take state ({state_file}): take run <file> --slice {slice_name}")
+    state = json.loads(state_file.read_text())
+    take = Take(**state["take"])
+    return Run(take, slice_name, shell, state=state)
+
+
+def default_slice(take):
+    return "take-" + re.sub(r"[^a-z0-9-]+", "-", take.name.lower()).strip("-")[:40]
+
+
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 def cli():
-    """Work with a recorded client take."""
+    """Record a take from a take file, and judge a recorded take."""
 
 
 @cli.command(help=CHECK_HELP)
@@ -404,10 +1086,116 @@ def check(video, fps, stills_dir, at, mid_run, frozen_after, as_json):
     sys.exit(report(video, checks, as_json))
 
 
+def load_take(file, shell):
+    try:
+        take = parse_take(file)
+        validate(take, shell)
+    except TakeFileError as e:
+        click.echo(f"take: {file} is refused:", err=True)
+        for p in e.problems:
+            click.echo(f"  {p}", err=True)
+        sys.exit(2)
+    return take
+
+
+@cli.command("validate", help="Check a take file without running it: the take block and `stage-library check` of its "
+                              "stage lines. Exit 0 valid, 2 refused.\n\n" + TAKE_FILE_HELP)
+@click.argument("file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--print-stage", is_flag=True, help="print the stage lines as they would be staged")
+def validate_cmd(file, print_stage):
+    take = load_take(file, Shell())
+    if print_stage:
+        click.echo(take.stage_text, nl=False)
+        return
+    click.echo(f"valid: {file}: camera {take.camera} (view {take.view}), {take.resolution} {take.fps} fps {take.codec}, "
+               f"content {take.content}{f' {take.dungeon}' if take.content == 'queue' else ''}, start {take.start}, "
+               f"name {take.name}{f', evidence {take.evidence}' if take.evidence else ''}")
+
+
+RUN_HELP = """\
+Record a take from FILE on a client slice, every step from the file: no console line, /run or click by hand.
+
+\b
+Phases, each with its post-condition (state: stacks/active/<slice>/take/state.json):
+   1 stack        ./stack.sh new <slice> --with-client --bots N --stage <stage lines> at the video's
+                  resolution and fps (an existing slice of that resolution: its client is closed and
+                  ./stack.sh stage runs the file); 0 failed stage lines
+   2 seed         ./client.sh ui-seed <camera> --view V; the seed names the camera
+   3 launch       addon install --secure, launch --no-harness --character <camera>; at the character list
+   4 enter-world  the camera is the character in the world
+   5 self-bot     Bots.log `Stage camera '<camera>': self-bot on`
+   6 record       (before-pull: the camera in an instance first) record start --codec --fps
+   7 queue        content queue: `.bots lfg join <camera> <id> [role]` answers `LFG join ok`
+   8 wait         telemetry wait run-end|kill <id> since the record start, then the margin
+   9 stop         record stop --name <label>; the mp4 exists
+  10 copy         to $RUNTIME_ROOT/evidence/<set>/ (an `evidence` line)
+  11 trim         a -c copy cut at signal + margin when the video runs longer
+  12 check        take check --fps <fps>
+
+A failed phase stops the run with exit 1, naming the phase, its command and output; `take resume <slice>`
+continues from it. The file is validated first (exit 2 when refused). See `take validate --help` for the format.
+"""
+
+
+@cli.command("run", help=RUN_HELP)
+@click.argument("file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--slice", "slice_name", help="the slice (default take-<name>); an existing one is restaged")
+def run_cmd(file, slice_name):
+    shell = Shell()
+    take = load_take(file, shell)
+    slice_name = slice_name or default_slice(take)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", slice_name):
+        raise click.BadParameter(f"not a slice name: {slice_name}", param_hint="--slice")
+    sys.exit(Run(take, slice_name, shell).go())
+
+
+@cli.command("resume", help="Continue a slice's take from its first phase that has not passed.")
+@click.argument("slice_name", metavar="SLICE")
+def resume_cmd(slice_name):
+    run = load_run(slice_name, Shell())
+    start = run.first_open()
+    if start == len(PHASES):
+        click.echo(f"take {run.take.name} on {slice_name}: every phase passed")
+        run.summary()
+        return
+    sys.exit(run.go(start))
+
+
+@cli.command("retake", help="Restage the slice's take file on the same slice and record it again (every phase).")
+@click.argument("slice_name", metavar="SLICE")
+def retake_cmd(slice_name):
+    shell = Shell()
+    old = load_run(slice_name, shell)
+    take = load_take(Path(old.state["file"]), shell)
+    sys.exit(Run(take, slice_name, shell).go())
+
+
+@cli.command("status", help="Print the phases of the slice's take.")
+@click.argument("slice_name", metavar="SLICE")
+@click.option("--json", "as_json", is_flag=True)
+def status_cmd(slice_name, as_json):
+    run = load_run(slice_name, Shell())
+    if as_json:
+        click.echo(json.dumps(run.state, indent=2))
+        return
+    t = run.take
+    click.echo(f"take {t.name}: {run.state['file']} on slice {slice_name}")
+    for i, name in enumerate(PHASES):
+        rec = run.state["phases"].get(name)
+        if not rec:
+            click.echo(f"                [{i + 1:2d}/{len(PHASES)}] {name:<11} -")
+            continue
+        took = (rec.get("ended") or rec["started"]) - rec["started"]
+        click.echo(f"{local(rec['started'])}  [{i + 1:2d}/{len(PHASES)}] {name:<11} {rec['status']:<7} {took:7.1f} s  "
+                   f"{rec.get('detail', '')}")
+    if run.data.get("final"):
+        click.echo(f"take: {run.data['final']}  check {run.data.get('verdict', '-')}")
+
+
 def main():
     try:
         cli(standalone_mode=True)
-    except TakeError as e:
+    except (TakeError, TakeFileError) as e:
         click.echo(f"take: {e}", err=True)
         sys.exit(2)
 
