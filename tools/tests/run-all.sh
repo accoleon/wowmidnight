@@ -204,6 +204,9 @@ SH_ALL=(
     # Guide-step action strings: the compiler's emitted set vs the bots branch's ParseAction (item 1215).
     # Reads the trinitycore clone; full tier only (fast tier: --fixtures).
     "python3 tools/tests/guide-action-sync.py"
+    # configs/bots.d/bots.conf Bot.* keys vs the string literals the bots branch's C++ reads (item 1889).
+    # Reads the trinitycore clone; full tier only (fast tier: --fixtures).
+    "python3 tools/tests/bot-conf-keys.py"
     # The clone's bots-branch bot_boss_event_cast SQL against that branch's boss scripts (git archive of the
     # ref, ~7 s), plus a mutated-copy fixture that must fail stale (item 1047). Full tier only: it reads
     # the trinitycore clone, which the hermetic fast tier does not.
@@ -318,6 +321,8 @@ SH_FAST=(
     "python3 tools/tests/bot-state-teardown.py --fixtures"
     # The guide-action guard's fixtures alone: hermetic, no trinitycore clone read (item 1215).
     "python3 tools/tests/guide-action-sync.py --fixtures"
+    # The bot-conf-keys guard's fixtures alone: hermetic, no trinitycore clone read (item 1889).
+    "python3 tools/tests/bot-conf-keys.py --fixtures"
 )
 BUN_FAST=(
     tools/framework/tests/wow_prune_slices.ts
