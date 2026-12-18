@@ -82,13 +82,13 @@ CLIENT_OPS=(
     "down||stop the client container"
     "restart||restart the client container"
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
-    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560)"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first)"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
-    "ui-seed|<character> [--pitch N]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording (tools/client-ui/seed); run it before launch or before enter-world"
-    "camera|<character> [--wait SECS] [--pitch N] [--instance-wait SECS]|make a roster member the recording camera: wait until it is in the raid instance (a bot logged out before it enters loses its seat; --instance-wait 0 skips), .bots logout, move it to the client's game account with .character changeaccount (skipped when it is already there), ui-seed it under that account, launch (replacing a running client), pick it, enter the world and .bots self on"
-    "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
+    "ui-seed|<character> [--view raid, party, close]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording, no What's New panel (latestSplashScreen above every splash id), the camera view preset from tools/client-ui/recording/views.txt (default party) (tools/client-ui/seed); run it before launch or before enter-world"
+    "camera|<character> [--wait SECS] [--view raid, party, close] [--instance-wait SECS]|make a roster member the recording camera: wait until it is in the raid instance (a bot logged out before it enters loses its seat; --instance-wait 0 skips), .bots logout, move it to the client's game account with .character changeaccount (skipped when it is already there), ui-seed it under that account (--view), launch --no-harness --character it (replacing a running client; the secure carrier selects it in the list), enter the world and .bots self on"
+    "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online); exit 1 when it is not the launch --character name"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
-    "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); prints the paths"
+    "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); record start clears the damage meter's sessions through the secure carrier (.wth do meterreset, refused without it unless --force); prints the paths"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
     "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, login-glue, loading, unknown)"
     "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
@@ -280,6 +280,40 @@ addons_isolate() { # addons_isolate <harness:on|off> - "off" parks WowTestHarnes
 # warning only - never a refusal, never a change of exit code.  The overlay (1180x300, black at 75%
 # alpha, anchored TOPLEFT at the TOOLTIP strata) draws over the LFG "Dungeon is ready" dialog, which
 # is exactly why session 01a0f898 re-shot four arms on 2026-10-01.
+CARRIER_FILE="Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
+carrier_pick() { # carrier_pick <name|""> - the character the installed carrier selects in the character list
+    local f="$FILES/$CARRIER_FILE"
+    if [ ! -f "$f" ]; then
+        [ -z "$1" ] || die "launch --character: no secure carrier in this client - run ./client.sh $slice addon install --secure"
+        return 0
+    fi
+    grep -q '^local WTH_PICK_NAME = ' "$f" \
+        || die "the installed secure carrier has no character pick - run ./client.sh $slice addon install --secure"
+    /usr/bin/sed -i "s/^local WTH_PICK_NAME = .*/local WTH_PICK_NAME = \"$1\"/" "$f"
+}
+meter_reset() { # meter_reset <force:0|1> - clear the damage meter's sessions through the secure carrier
+    local force="$1" pdb pacct who out cons sessions
+    case "$(launch_field mods)" in Interface|Full) ;; *)
+        [ "$force" = 1 ] && { info "warning: the client was launched without the secure carrier - the meter's sessions are not cleared (--force)"; return 0; }
+        die "record start: the client was launched without the secure carrier, which clears the meter's sessions - launch --character <name> (camera does), or --force" ;; esac
+    read -r pdb pacct <<<"$(world_probe)"
+    who="$(online_names "$pdb" "$pacct" 2>/dev/null | tr -d '\r' | cut -d, -f1)"
+    [ -n "$who" ] || die "record start: no character is online on the client's account $pacct"
+    cons="${pdb#wow-}"; cons="${cons%-db}"
+    out="$("$ROOT/tools/observe/observe" "$cons" wth "do" "$who" meterreset 2>&1)" || {
+        [ "$force" = 1 ] && { info "warning: meterreset did not answer (--force): $out"; return 0; }
+        die "record start: .wth do $who meterreset failed: $out"; }
+    sessions="$(printf '%s\n' "$out" | grep -o '"sessions":[0-9]*' | head -1 | cut -d: -f2)"
+    if [ "${sessions:-x}" != 0 ]; then
+        [ "$force" = 1 ] && { info "warning: the meter still holds ${sessions:-?} session(s) (--force)"; return 0; }
+        die "record start: the meter still holds ${sessions:-?} session(s) after meterreset: $out"
+    fi
+    info "meter: sessions cleared for $who (.wth do meterreset: sessions 0)"
+}
+launch_field() { # launch_field <key> - a key=value of the last launch (launch-mode), or nothing
+    /usr/bin/sed -n "s/^$1=//p" "$SDIR/launch-mode" 2>/dev/null | head -1
+}
+
 harness_warning() { # harness_warning <verb>
     local f="$SDIR/launch-mode"
     [ -f "$f" ] || return 0
@@ -1091,10 +1125,11 @@ display)
 
 launch)
     shift || true
-    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""
+    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""; pick=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --portal)  portal="${2:?}"; shift ;;
+            --character) pick="${2:?}"; shift ;;
             --account) IFS=: read -r CLIENT_ACCOUNT_NAME CLIENT_ACCOUNT_PASS <<<"${2:?}"; shift ;;
             --wait)    wait_s="${2:?}"; shift ;;
             --no-wait) wait_s=0 ;;
@@ -1110,6 +1145,13 @@ launch)
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
+    # --character: the secure carrier selects the named character in the character list (its glue
+    # block, WthSecure.lua), so the launch loads it (--mods Interface) and the installed copy carries the name.
+    if [ -n "$pick" ]; then
+        [[ "$pick" =~ ^[A-Za-z]+$ ]] || die "launch --character takes a character name (letters only, got '$pick')"
+        [ -z "$mods" ] && mods=Interface
+        [ "$mods" = Interface ] || [ "$mods" = Full ] || die "launch --character needs the secure carrier, which --mods $mods does not load"
+    fi
     # The item 560 secure carrier shadows a real Blizzard file: never launch a copy built for another
     # client build into the mode that loads it.
     if [ "$mods" = Interface ] || [ "$mods" = Full ]; then
@@ -1187,7 +1229,8 @@ launch)
     # Which UI this launch left behind, for the pixel verbs to warn from: `shot`/`record` read this
     # file (never the addon tree) to say when a frame carries the harness overlay.
     mkdir -p "$SDIR"
-    printf 'harness=%s\n' "$harness" > "$SDIR/launch-mode"
+    carrier_pick "$pick"
+    printf 'harness=%s\nmods=%s\npick=%s\n' "$harness" "${mods:-Disable}" "$pick" > "$SDIR/launch-mode"
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
@@ -1313,6 +1356,7 @@ record)
             [ "$force" = 1 ] || die "record start: $seed_why - run ./client.sh $slice ui-seed <character>, log out and enter again (or --force)"
             info "warning: $seed_why (--force)"
         fi
+        meter_reset "$force"
         geometry_gate record "$force"
         harness_warning record
         # A take is made with the recording UI (meters, layout, no What's New popup): `ui-seed` writes it
@@ -1487,14 +1531,14 @@ print("" if v is None else (str(v).lower() if isinstance(v,bool) else v))' "$1" 
 
 ui-seed)
     shift || true
-    seed_pitch=()
-    if [ "${1:-}" = --pitch ]; then seed_pitch=(--pitch "${2:?--pitch needs a number}"); shift 2; fi
+    seed_view=()
+    if [ "${1:-}" = --view ]; then seed_view=(--view "${2:?--view needs a view name (tools/client-ui/recording/views.txt)}"); shift 2; fi
     [ $# -eq 1 ] || die "ui-seed takes one character name"
     # The seed is written under the game account the client logs in with (world_probe's), not the account
     # the character is on right now: the client reads that account's WTF tree and its account data rows.
     read -r sdb sacct <<<"$(world_probe)"
     [ "${sacct:-0}" != "0" ] || sacct=""
-    "$ROOT/tools/client-ui/seed" ${seed_pitch[@]+"${seed_pitch[@]}"} "$FILES/WTF" "${sdb:-wow-$slice-db}" "$1" ${sacct:+"$sacct"}
+    "$ROOT/tools/client-ui/seed" ${seed_view[@]+"${seed_view[@]}"} "$FILES/WTF" "${sdb:-wow-$slice-db}" "$1" ${sacct:+"$sacct"}
     mkdir -p "$SDIR"
     printf '%s%s\n' "$1" "${sacct:+ $sacct}" > "$SDIR/ui-seed"      # record start and enter-world check the camera against it
     ;;
@@ -1503,8 +1547,8 @@ camera)
     shift || true
     wait_s=90
     cam=""
-    cam_pitch=(); inst_wait=120
-    while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; --pitch) cam_pitch=(--pitch "${2:?--pitch needs a number}"); shift ;; --instance-wait) inst_wait="${2:?}"; shift ;; -*) die "unknown option for camera: $1" ;; *) [ -z "$cam" ] || die "camera takes one character name"; cam="$1" ;; esac; shift; done
+    cam_view=(); inst_wait=120
+    while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; --view) cam_view=(--view "${2:?--view needs a view name}"); shift ;; --instance-wait) inst_wait="${2:?}"; shift ;; -*) die "unknown option for camera: $1" ;; *) [ -z "$cam" ] || die "camera takes one character name"; cam="$1" ;; esac; shift; done
     [[ "$cam" =~ ^[A-Za-z]+$ ]] || die "usage: client.sh <slice> camera <character>  (letters only)"
     CLIENT_SELF="${CLIENT_SELF:-$ROOT/client.sh}"
     read -r pdb pacct <<<"$(world_probe)"
@@ -1545,17 +1589,10 @@ camera)
         info "camera step 1-2: $cam is already on the client's account $pacct - no logout, no move"
     fi
     info "camera step 3: ui-seed $cam under account $pacct"
-    "$CLIENT_SELF" "$slice" ui-seed ${cam_pitch[@]+"${cam_pitch[@]}"} "$cam"
-    info "camera step 4: launch (a running client is replaced)"
-    "$CLIENT_SELF" "$slice" launch --no-harness
-    info "camera step 5: pick $cam in the character list"
-    "$CLIENT_SELF" "$slice" screen --wait-for character-list --timeout 60 --no-shot || info "warning: the character list was not confirmed"
-    lc="$(printf '%s' "$cam" | tr '[:upper:]' '[:lower:]')"
-    if [ -f "$ROOT/tools/client-testing/actions/character-pick-$lc.txt" ]; then
-        "$CLIENT_SELF" "$slice" client-actions "character-pick-$lc"
-    else
-        info "no recorded pick action character-pick-$lc: the client's default selection is entered"
-    fi
+    "$CLIENT_SELF" "$slice" ui-seed ${cam_view[@]+"${cam_view[@]}"} "$cam"
+    info "camera step 4-5: launch with the secure carrier, which selects $cam in the character list (a running client is replaced)"
+    "$CLIENT_SELF" "$slice" launch --no-harness --character "$cam"
+    "$CLIENT_SELF" "$slice" screen --wait-for character-list --timeout 60 || info "warning: the character list was not confirmed"
     info "camera step 6: enter-world"
     "$CLIENT_SELF" "$slice" enter-world --wait "$wait_s"
     got="$(online_names "$pdb" "$pacct" 2>/dev/null)"
@@ -1591,6 +1628,11 @@ enter-world)
     if wait_until "$wait_s" in_world; then
         read -r pdb pacct <<<"$(world_probe)"
         info "in world: $(online_names "$pdb" "$pacct" 2>/dev/null) is online"
+        want_pick="$(launch_field pick)"
+        if [ -n "$want_pick" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$want_pick"; then
+            info "the client entered the world as '$(online_names "$pdb" "$pacct" 2>/dev/null)', not $want_pick (launch --character $want_pick)"
+            exit 1
+        fi
         seeded_name=""; [ ! -s "$SDIR/ui-seed" ] || read -r seeded_name _ < "$SDIR/ui-seed" || true
         if [ -n "$seeded_name" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$seeded_name"; then
             info "WARNING: the recording UI was seeded for $seeded_name, not this character - log out, ui-seed it, and enter again"

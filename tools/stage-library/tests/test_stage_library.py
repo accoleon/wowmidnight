@@ -788,6 +788,11 @@ class Suffix(unittest.TestCase):
         self.assertIn("  .bots give Longnamelokb 241324 1\n", got)
         self.assertIn("  .bots give Stranger 241324 1\n", got)
 
+    def test_camera_line_follows_its_bot(self):
+        got = sl.with_suffix("bot Longnamelong Orc Male Mage Fire 90\nbot Bbb Orc Male Priest Holy 90\n"
+                             "party Longnamelong,Bbb\n  finder 12\n  camera Longnamelong self  # the camera\n", "kb")
+        self.assertIn("  camera Longnamelokb self  # the camera\n", got)
+
     def test_errors(self):
         with self.assertRaises(sl.StageError):
             sl.with_suffix(self.TEXT, "k1")
@@ -859,6 +864,41 @@ class CheckFailOn(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertEqual(self.run_check(self.BAD, "--fail-on", "weapon").returncode, 0)
         self.assertEqual(self.run_check(self.BAD, "--fail-on", "nonsense").returncode, 2)
+
+
+@needs_db2
+class CheckCamera(unittest.TestCase):
+    """The `camera <Name> [self|manual]` line of a party or raid block: accepted for a member of its own block, refused
+    (a `parse` finding, so `--fail-on parse` exits 1) for a name outside it, a second camera or an unknown mode."""
+
+    BOTS = ("bot Aaaa Human Male Warrior Protection 90\nbot Bbbb Human Male Priest Holy 90\n"
+            "bot Cccc Human Male Mage Frost 90\nbot Dddd Human Male Rogue Outlaw 90\n")
+
+    def run_check(self, group):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.stage"
+            f.write_text(self.BOTS + group)
+            p = subprocess.run([str(TOOL), "check", "--fail-on", "parse", str(f)], capture_output=True, text=True)
+        return p.returncode, [l for l in p.stdout.splitlines() if ": parse: " in l]
+
+    def test_a_camera_in_a_party_and_in_a_raid_block_is_accepted(self):
+        self.assertEqual(self.run_check("party Aaaa,Bbbb,Cccc\n  finder 12\n  camera Aaaa\n"), (0, []))
+        self.assertEqual(self.run_check("raid Aaaa,Bbbb,Cccc,Dddd\n  finder 3316\n  camera bbbb self\n"), (0, []))
+        self.assertEqual(self.run_check("party Aaaa,Bbbb\n  camera Bbbb manual\nparty Cccc,Dddd\n"), (0, []))
+
+    def test_a_camera_outside_its_block_is_refused(self):
+        code, out = self.run_check("party Aaaa,Bbbb\n  camera Cccc\nparty Cccc,Dddd\n")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("camera Cccc is not a member of this party", out[0])
+
+    def test_a_second_camera_and_a_bad_mode_are_refused(self):
+        code, out = self.run_check("party Aaaa,Bbbb\n  camera Aaaa\nraid Cccc,Dddd\n  camera Dddd\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("a stage file has one camera: Aaaa is already the camera", out[0])
+        code, out = self.run_check("party Aaaa,Bbbb\n  camera Aaaa sideways\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("usage: camera <Name> [self|manual]", out[0])
 
 
 @needs_db2

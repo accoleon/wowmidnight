@@ -1038,6 +1038,7 @@ EOF
             wout="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --from file --grep "$(stage_done_re "$sb")" \
                 --lines 1 --timeout "${STAGE_TIMEOUT:-600}")" || wrc=$?
             stage_report "$name" "$sb" "$wrc" "$wout" || stage_rc=$?
+            [ "$stage_rc" = 2 ] || stage_camera_seed "$name" "$ACTIVE/$name/stage/$sb"
             info "staged in $(( $(date +%s) - new_t0 )) s from the start of new"
             [ "$stage_rc" = 2 ] && die "stage '$(basename "$stage_file")' did not finish (see above)"
             [ "$stage_rc" = 0 ] || die "the stage run had failed/refused/timed-out lines (listed above); the slice '$name' stays up"
@@ -1485,6 +1486,23 @@ stage_report() {
     [ "${f:-0}" = 0 ] && [ "${r:-0}" = 0 ] && [ "${t:-0}" = 0 ]
 }
 
+# stage_camera_seed <name> <staged file> - a file whose group names a `camera <Name>` was staged with the camera on the
+# client's game account: on a slice with a client, write the recording UI seed for it under that account
+# (`client.sh ui-seed`, which also puts it first in the character list), so launch + enter-world logs it in.
+stage_camera_seed() {
+    local name="$1" file="$2" cam
+    [ -f "$file" ] || return 0
+    cam="$(sed -nE 's/^[[:space:]]+[Cc][Aa][Mm][Ee][Rr][Aa][[:space:]]+([A-Za-z]+).*/\1/p' "$file" | head -1)"
+    [ -n "$cam" ] || return 0
+    if ! grep -qE '^CLIENT_ACCOUNT_ID=[1-9]' "$ACTIVE/$name/.env" 2>/dev/null; then
+        info "camera $cam: slice '$name' has no client (--with-client) - no UI seed written"
+        return 0
+    fi
+    "$ROOT/client.sh" "$name" ui-seed "$cam" ||
+        info "warning: the UI seed for camera $cam failed - run ./client.sh $name ui-seed $cam before launch"
+    info "camera $cam: ./client.sh $name launch --no-harness --character $cam && ./client.sh $name enter-world (the self-bot turns on once it is in the world)"
+}
+
 # stage_gate <file> - `stage-library check` of the file; rc 1 (with its findings) when a line fails to parse or
 # names an id the DB2 files lack. The other kinds are plausibility findings of a logged loadout and do not stop.
 stage_gate() {
@@ -1581,7 +1599,10 @@ cmd_stage() {
     wout="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --cursor "$cur" --grep "$(stage_done_re "$base")" \
         --lines 1 --timeout "$tmo")" || wrc=$?
     rm -f "$cur" "$cur.ino"
-    stage_report "$name" "$base" "$wrc" "$wout" || exit 1
+    local src=0
+    stage_report "$name" "$base" "$wrc" "$wout" || src=$?
+    [ "$src" = 2 ] || stage_camera_seed "$name" "$ACTIVE/$name/stage/$base"
+    [ "$src" = 0 ] || exit 1
 }
 
 cmd_console() {

@@ -2259,6 +2259,7 @@ def check_groups(units, groups, res, data, findings):
         for p in problems:
             ack = block.text.intended
             findings.append(Finding(block.file, block.no, kind, "role", p, ack))
+    check_cameras(groups, findings)
     check_finders(units, groups, res, data, findings)
     grouped = {n for _, names, _ in groups for n in names}
     loose = [u for u in units if not u.is_template and u.props.goal and u.props.goal[0] == "raiding" and u.name not in grouped]
@@ -2268,6 +2269,28 @@ def check_groups(units, groups, res, data, findings):
         findings.append(Finding(first.props.goal[1].file, first.props.goal[1].no, "*", "role", "%d bot(s) have goal raiding and no party or "
                                 "raid block names them (%s%s)" % (len(loose), ", ".join(u.name for u in loose[:4]),
                                                                   ", ..." if len(loose) > 4 else ""), ack))
+
+
+def check_cameras(groups, findings):
+    """A `camera <Name> [self|manual]` line of a `party`/`raid` block, as the server parses it: the camera is a member of
+    its own block, a file has one camera. A refusal is a `parse` finding, so `--fail-on parse` refuses the file."""
+    first = None
+    for kind, names, block in groups:
+        members = {n.lower() for n in names}
+        for p in block.props:
+            if p.key != "camera":
+                continue
+            words = p.rest.split()
+            ack = p.text.intended
+            if not words or len(words) > 2 or (len(words) == 2 and words[1].lower() not in ("self", "manual")):
+                findings.append(Finding(p.file, p.no, kind, "parse", "usage: camera <Name> [self|manual]", ack))
+            elif first is not None:
+                findings.append(Finding(p.file, p.no, kind, "parse", "a stage file has one camera: %s is already the camera (L%d)"
+                                        % (first[0], first[1]), ack))
+            elif words[0].lower() not in members:
+                findings.append(Finding(p.file, p.no, kind, "parse", "camera %s is not a member of this %s" % (words[0], kind), ack))
+            else:
+                first = (words[0], p.no)
 
 
 def check_entry(finder, kind, block, members, findings):
@@ -2388,11 +2411,12 @@ NAME_LIST = re.compile(r"^(bot|party|raid)(\s+)([^\s,#]+(?:,\s*[^\s,#]+)*)(.*)$"
 
 
 BOTS_ESCAPE = re.compile(r"^(\s+\.bots\s+\S+\s+)(\S+)(.*)$", re.S)
+CAMERA_LINE = re.compile(r"^(\s+camera\s+)(\S+)(.*)$", re.S | re.IGNORECASE)
 
 
 def with_suffix(text, suffix):
-    """The stage file text with `suffix` appended to every bot name: the names of each `bot`, `party` and `raid` line and
-    a `.bots <verb> <name>` line that names one of the bots. A name that would pass NAME_MAX characters is cut to fit before the suffix; two names that become one are an error."""
+    """The stage file text with `suffix` appended to every bot name: the names of each `bot`, `party` and `raid` line, a
+    `.bots <verb> <name>` line and a `camera <name>` line that names one of the bots. A name that would pass NAME_MAX characters is cut to fit before the suffix; two names that become one are an error."""
     if not suffix.isalpha():
         raise StageError("--suffix %r: letters only" % suffix)
     if len(suffix) >= NAME_MAX - 1:
@@ -2416,14 +2440,14 @@ def with_suffix(text, suffix):
                     if seen.setdefault(r.lower(), n) != n:
                         raise StageError("bots %s and %s both become %s with --suffix %s" % (seen[r.lower()], n, r, suffix))
             code = "%s%s%s%s" % (m.group(1), m.group(2), ",".join(new), rest)
-        elif BOTS_ESCAPE.match(code):
+        elif BOTS_ESCAPE.match(code) or CAMERA_LINE.match(code):
             escapes.append(len(out))
         out.append(code + hash_ + comment)
-    # A `.bots <verb> <name>` line in a bot block names the bot too: the renamed bot keeps it.
+    # A `.bots <verb> <name>` line in a bot block and a group's `camera <name>` line name the bot too: the renamed bot keeps it.
     bots = {n.lower() for n in seen.values()}
     for i in escapes:
         code, hash_, comment = out[i].partition("#")
-        m = BOTS_ESCAPE.match(code)
+        m = BOTS_ESCAPE.match(code) or CAMERA_LINE.match(code)
         if m.group(2).lower() in bots:
             out[i] = "%s%s%s" % (m.group(1), rename(m.group(2)), m.group(3)) + hash_ + comment
     return "".join(out)
