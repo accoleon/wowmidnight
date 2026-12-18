@@ -892,7 +892,7 @@ class Run:
 
     def phase_seed(self):
         t = self.take
-        self.client("ui-seed", t.camera, "--view", t.view, what="client.sh ui-seed")
+        self.client("ui-seed", "--view", t.view, t.camera, what="client.sh ui-seed")
         rel = self.env_file().get("CLIENT_STATE_DIR", f"./stacks/active/{self.slice}/client-state")
         seed = ROOT / rel.removeprefix("./") / "ui-seed"
         got = seed.read_text().split()[0] if seed.is_file() and seed.read_text().split() else ""
