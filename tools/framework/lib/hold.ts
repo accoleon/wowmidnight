@@ -13,6 +13,9 @@
  */
 import { spawnSync } from "node:child_process";
 
+// @ts-ignore - plain ESM; the one parse `prune` resolves a branch's owning item with
+import { itemOfBranch } from "../../../framework/lib/guards.mjs";
+
 export type HoldOpts = { slice: string; item: string; reason?: string };
 export type HoldResult = { code: number; line: string };
 
@@ -45,7 +48,8 @@ export function hold(o: HoldOpts, root: string): HoldResult {
   const tag = `hold ${o.slice}`;
   const clone = `${root}/trinitycore`;
   const src = `slice/${o.slice}`;
-  const dst = `hold/${o.slice}`;
+  // The final name must resolve to the item in `prune`, so a name that does not gets an `i<N>-` prefix.
+  const dst = itemOfBranch(`hold/${o.slice}`) === Number(o.item) ? `hold/${o.slice}` : `hold/i${o.item}-${o.slice}`;
   const git = (...a: string[]) => run("git", ["-C", clone, ...a], root);
   const fail = (msg: string): HoldResult => ({ code: 1, line: `framework ${tag}: ${msg}` });
 

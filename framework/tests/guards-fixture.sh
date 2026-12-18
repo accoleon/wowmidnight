@@ -401,7 +401,7 @@ has "the failed registry is warned about" "list failed"
 
 echo "--- 13. prune releases hold/* and un-landed slice/* of a finished item ---"
 (cd trinitycore && git checkout -q bots \
-  && for b in hold/i101 hold/i102 hold/i103 hold/i999 hold/rollback-abc123 hold/slice-i106 slice/i104 slice/i105 slice/i107; do
+  && for b in hold/wcl2-x slice/h264-take hold/i101 hold/i102 hold/i103 hold/i999 hold/rollback-abc123 hold/slice-i106 slice/i104 slice/i105 slice/i107; do
        git checkout -q -b "$b" bots && printf '%s\n' "$b" > "docs/$(echo "$b" | tr / -).txt" && git add -A && git commit -qm "own work of $b" && git checkout -q bots
      done)
 git -C trinitycore worktree add -q "$FIX/wt-i103" hold/i103
@@ -416,7 +416,7 @@ chmod +x "$ROOT/stack.sh"
 cat > "$FIX/roadmap-double" <<'RM'
 #!/usr/bin/env bash
 [ "$1" = ids ] || exit 2
-printf '101\tverified\tP1\n102\topen\tP1\n103\tverified\tP1\n104\tclosed\tP2\n105\tparked\tP2\n106\tclosed\tP2\n107\tverified\tP2\n'
+printf '101\tverified\tP1\n102\topen\tP1\n103\tverified\tP1\n104\tclosed\tP2\n105\tparked\tP2\n106\tclosed\tP2\n107\tverified\tP2\n2\tverified\tP1\n264\tverified\tP1\n'
 RM
 chmod +x "$FIX/roadmap-double"
 WOW_ROADMAP_CMD="$FIX/roadmap-double" g prune --root "$ROOT" --json > "$FIX/out.json"; rc=$?
@@ -424,12 +424,12 @@ check "prune exits 0" "$rc" "0"
 "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(["hold/i101","hold/slice-i106","slice/i104"].every(n=>p.prunable.includes(n))?0:1)' "$FIX/out.json" \
   && ok "hold/* of a verified or closed item and an un-landed slice/* of a closed item are released" || bad "release verdicts ($(gz prunable))"
 check "the release list names item and lifecycle" "$(gz released)" '["hold/i101: item 101 verified","hold/slice-i106: item 106 closed","slice/i104: item 104 closed"]'
-"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const k=n=>(p.branches.find(b=>b.name===n)||{});process.exit(["hold/i102","hold/i103","hold/i999","hold/rollback-abc123","slice/i105","slice/i107"].every(n=>k(n).verdict==="keep")?0:1)' "$FIX/out.json" \
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const k=n=>(p.branches.find(b=>b.name===n)||{});process.exit(["hold/i102","hold/i103","hold/i999","hold/rollback-abc123","hold/wcl2-x","slice/h264-take","slice/i105","slice/i107"].every(n=>k(n).verdict==="keep")?0:1)' "$FIX/out.json" \
   && ok "open item, worktree, unknown item, rollback name, parked item and running stack are kept" || bad "keep verdicts ($(gz kept))"
 case "$(gz kept)" in *"hold/i103: checked out in a worktree"*"hold/i999: held, owner unknown: item 999 is not in the roadmap"*) ok "a kept hold/* names why" ;; *) bad "a kept hold/* names why ($(gz kept))" ;; esac
 report="$(WOW_ROADMAP_CMD="$FIX/roadmap-double" g integration --root "$ROOT")"
 case "$report" in
-  *"1 for open items, 2 for finished items, 2 owner unknown"*) ok "the hygiene line splits held by item state" ;;
+  *"1 for open items, 2 for finished items, 3 owner unknown"*) ok "the hygiene line splits held by item state" ;;
   *) bad "the hygiene line splits held ($(printf '%s' "$report" | head -1))" ;;
 esac
 git -C trinitycore worktree remove --force "$FIX/wt-i103"

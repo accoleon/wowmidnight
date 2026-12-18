@@ -1245,7 +1245,8 @@ export const FINISHED_LIFECYCLES = new Set(["verified", "closed"]);
 
 /**
  * The item number a `slice/*` or `hold/*` branch name encodes, or null: `i1712ab`, `slice-i1078`,
- * `slice-749`, `telogrus529-run9-wip`. Letters may precede the digits, a hyphen may not, so
+ * `slice-749`, `telogrus529-run9-wip`. The digits are 3-5 long and are preceded by nothing, a lone `i`, or
+ * a word of 4+ letters, so `h264-take` and `wcl2-x` yield no number; a hyphen may not precede them, so
  * `rollback-<sha>` never yields a number.
  */
 export function itemOfBranch(name, cfg = DEFAULTS) {
@@ -1254,7 +1255,7 @@ export function itemOfBranch(name, cfg = DEFAULTS) {
     : name.startsWith(cfg.slicePrefix)
       ? name.slice(cfg.slicePrefix.length)
       : name;
-  const m = /^(?:slice-)?[a-z]*?(\d{1,5})(?!\d)/.exec(short);
+  const m = /^(?:slice-)?(?:i|[a-z]{4,})?(\d{3,5})(?!\d)/.exec(short);
   if (!m || /^rollback/.test(short)) return null;
   return Number(m[1]);
 }

@@ -53,35 +53,60 @@ function fixture(stackRow = "") {
 describe("framework hold", () => {
   test("renames, leaves no slice copy, records the branch on the item", () => {
     const f = fixture();
-    const r = hold({ slice: "foo", item: "12", reason: "superseded" }, f.root);
+    const r = hold({ slice: "foo", item: "123", reason: "superseded" }, f.root);
     expect(r.code).toBe(0);
     expect(git(f.clone, "branch", "--list", "slice/foo")).toBe("");
-    expect(git(f.clone, "branch", "--list", "hold/foo")).toContain("hold/foo");
-    expect(f.calls()).toContain("roadmap record 12 --note held branch: hold/foo - superseded");
+    expect(git(f.clone, "branch", "--list", "hold/i123-foo")).toContain("hold/i123-foo");
+    expect(f.calls()).toContain("roadmap record 123 --note held branch: hold/i123-foo - superseded");
     expect(f.calls()).not.toContain("stack rm");
+  });
+
+  test("a name that does not resolve to the item gets the i<N>- prefix; one that does is unchanged", () => {
+    const f = fixture();
+    const r = hold({ slice: "foo", item: "1850" }, f.root);
+    expect(r.code).toBe(0);
+    expect(git(f.clone, "branch", "--list", "hold/i1850-foo")).toContain("hold/i1850-foo");
+    expect(git(f.clone, "branch", "--list", "hold/foo")).toBe("");
+    git(f.clone, "branch", "slice/i1850x");
+    expect(hold({ slice: "i1850x", item: "1850" }, f.root).code).toBe(0);
+    expect(git(f.clone, "branch", "--list", "hold/i1850x")).toContain("hold/i1850x");
+    git(f.clone, "branch", "slice/bar");
+    git(f.clone, "branch", "hold/i77x-bar", "slice/bar");
+    expect(hold({ slice: "bar", item: "1850" }, f.root).code).toBe(0);
+  });
+
+  test("the duplicate checks apply to the prefixed name", () => {
+    const f = fixture();
+    git(f.clone, "branch", "hold/i1850-foo", "slice/foo");
+    const r = hold({ slice: "foo", item: "1850" }, f.root);
+    expect(r.line).toContain("slice copy deleted");
+    git(f.clone, "branch", "slice/baz");
+    git(f.clone, "commit", "-q", "--allow-empty", "-m", "other");
+    git(f.clone, "branch", "hold/i1850-baz");
+    expect(hold({ slice: "baz", item: "1850" }, f.root).code).toBe(1);
   });
 
   test("reaps a registered stack with --keep-branch", () => {
     const f = fixture("foo slice/foo exited");
-    expect(hold({ slice: "foo", item: "12" }, f.root).code).toBe(0);
+    expect(hold({ slice: "foo", item: "123" }, f.root).code).toBe(0);
     expect(f.calls()).toContain("stack rm foo --keep-branch");
   });
 
   test("an existing hold/<name> at the same sha: the slice copy is deleted", () => {
     const f = fixture();
-    git(f.clone, "branch", "hold/foo", "slice/foo");
-    const r = hold({ slice: "foo", item: "12" }, f.root);
+    git(f.clone, "branch", "hold/i123-foo", "slice/foo");
+    const r = hold({ slice: "foo", item: "123" }, f.root);
     expect(r.code).toBe(0);
     expect(r.line).toContain("slice copy deleted");
     expect(git(f.clone, "branch", "--list", "slice/foo")).toBe("");
-    expect(git(f.clone, "branch", "--list", "hold/foo")).toContain("hold/foo");
+    expect(git(f.clone, "branch", "--list", "hold/i123-foo")).toContain("hold/i123-foo");
   });
 
   test("an existing hold/<name> at a different sha refuses and changes nothing", () => {
     const f = fixture();
     git(f.clone, "commit", "-q", "--allow-empty", "-m", "other");
-    git(f.clone, "branch", "hold/foo");
-    const r = hold({ slice: "foo", item: "12" }, f.root);
+    git(f.clone, "branch", "hold/i123-foo");
+    const r = hold({ slice: "foo", item: "123" }, f.root);
     expect(r.code).toBe(1);
     expect(git(f.clone, "branch", "--list", "slice/foo")).toContain("slice/foo");
     expect(f.calls()).toBe("");
@@ -90,7 +115,7 @@ describe("framework hold", () => {
   test("a branch checked out in a worktree refuses", () => {
     const f = fixture();
     git(f.clone, "worktree", "add", "-q", join(f.root, "wt"), "slice/foo");
-    const r = hold({ slice: "foo", item: "12" }, f.root);
+    const r = hold({ slice: "foo", item: "123" }, f.root);
     expect(r.code).toBe(1);
     expect(r.line).toContain("checked out in a worktree");
     expect(git(f.clone, "branch", "--list", "slice/foo")).toContain("slice/foo");
