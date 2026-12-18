@@ -7,6 +7,34 @@
 -- Flags.lua is listed in two Blizzard TOCs, so this block runs twice; the second run returns here
 -- instead of registering a second frame (one reply per request). WTH_SECURE is the one global read:
 -- Blizzard_SharedXMLBase loads before any addon, so no addon can set it first.
+-- Character list pick: `client.sh launch --character NAME` writes NAME into WTH_PICK_NAME in the installed
+-- copy. In the glue screens this block selects that character in the list (the list's own selectGuid
+-- route, lastCharacterIndex and a deferred CharacterSelect_SelectCharacter) and returns; nothing below
+-- runs at the glue screens.
+local WTH_PICK_NAME = ""
+if C_Glue and C_Glue.IsOnGlueScreen and C_Glue.IsOnGlueScreen() then
+	if WTH_PICK_NAME ~= "" then
+		local pick = CreateFrame("Frame")
+		pick:RegisterEvent("CHARACTER_LIST_UPDATE")
+		pick:SetScript("OnEvent", function()
+			for i = 1, GetNumCharacters(true) do
+				local guid = GetCharacterGUID(i)
+				local info = guid and GetBasicCharacterInfo(guid)
+				if info and info.characterName == WTH_PICK_NAME then
+					SetCVar("lastCharacterIndex", i - 1)
+					if CharacterSelect then CharacterSelect.selectGuid = guid end
+					C_Timer.After(0, function()
+						if CharacterSelect_SelectCharacter and CharacterSelectListUtil then
+							CharacterSelect_SelectCharacter(CharacterSelectListUtil.GetIndexFromCharID(i), true)
+						end
+					end)
+					return
+				end
+			end
+		end)
+	end
+	return
+end
 if WTH_SECURE then return end
 local TargetUnit, ClearTarget, UnitExists, UnitName, UnitIsUnit = TargetUnit, ClearTarget, UnitExists, UnitName, UnitIsUnit
 local SendAddonMessage = C_ChatInfo.SendAddonMessage
@@ -24,6 +52,10 @@ local SetSpec = (C_SpecializationInfo and C_SpecializationInfo.SetSpecialization
 local GetSpec = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
 local PickupSpell = (C_Spell and C_Spell.PickupSpell) or PickupSpell
 local PlaceAction, ClearCursor = PlaceAction, ClearCursor
+-- the recording UI: the damage meter's sessions and the seeded CVars
+local ResetMeter = C_DamageMeter and C_DamageMeter.ResetAllCombatSessions
+local MeterSessions = C_DamageMeter and C_DamageMeter.GetAvailableCombatSessions
+local GetCVar = C_CVar.GetCVar
 
 local REQ, REP = "WTHS", "WTHR"
 local CHUNK, PACE, RETRY, MAX_RETRIES = 240, 0.05, 0.5, 40
@@ -152,6 +184,15 @@ local function handle(id, verb, payload)
 		local idx = tonumber(payload)
 		if idx then SetSpec(idx) end
 		C_Timer_After(0.2, function() sendChunks(id, true, enc({ action = "spec", arg = payload, current = GetSpec(), secure = issecure() }, 0)) end)
+		return
+	elseif verb == "meterreset" or verb == "uistate" then
+		if verb == "meterreset" and ResetMeter then ResetMeter() end
+		C_Timer_After(0.3, function()
+			local sessions = MeterSessions and MeterSessions()
+			sendChunks(id, true, enc({ action = verb, player = me(), sessions = sessions and #sessions or nil,
+				latestSplashScreen = GetCVar("latestSplashScreen"), cameraSavedDistance = GetCVar("cameraSavedDistance"),
+				cameraSavedPitch = GetCVar("cameraSavedPitch"), secure = issecure() }, 0))
+		end)
 		return
 	elseif verb == "placeaction" then
 		local sp, slot = strmatch(payload or "", "^(%d+)%s+(%d+)$")

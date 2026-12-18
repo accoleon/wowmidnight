@@ -1,0 +1,7 @@
+# Camera view presets for `seed --view NAME` (client.sh ui-seed/camera --view NAME): the character's saved
+# camera distance (cameraSavedDistance, yards; 39 is the client's maximum zoom) and pitch
+# (cameraSavedPitch, degrees down from level), seeded before the character logs in.
+# name   distance  pitch
+raid     39        55
+party    39        23
+close    15        15

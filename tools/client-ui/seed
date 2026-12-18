@@ -6,8 +6,8 @@
 #       written under it, whatever account the character is on at seed time (so a seed run before the
 #       character moves to the client's account still holds after the move). Without it the character's
 #       current account is used.
-#   Either form takes `--pitch N` first: the camera's saved pitch (cameraSavedPitch, degrees) instead of the
-#       default in recording/character/cvars.wtf.
+#   Either form takes `--view NAME` first: a camera view preset from recording/views.txt (the saved camera
+#       distance and pitch, cameraSavedDistance and cameraSavedPitch); without it the `party` view.
 #   seed <WTF dir> --files-only <account dir> <realm> <character>   client files only (a template tree)
 #
 # The layout (tools/client-ui/recording/) is the built-in damage meter with a Damage Done window and a
@@ -18,13 +18,12 @@
 #   .../<realm>/<character>/SavedVariables/Blizzard_DamageMeter.lua  the windows and what each shows
 #   .../<realm>/<character>/layout-local.txt               the second window's position (Edit Mode does not
 #                                                           place it)
-#   .../<realm>/<character>/config-cache.wtf               the CVars in recording/character/cvars.wtf:
-#                                                           damageMeterEnabled 1, and latestSplashScreen at
-#                                                           the client's newest splash so the What's New
-#                                                           popup does not open over the first frames
-#   WTF/Config.wtf                                         the client-wide splashScreenNormal in
-#                                                           recording/config.wtf: the splash the client
-#                                                           records as seen when the What's New panel closes
+#   .../<realm>/<character>/config-cache.wtf               the CVars in recording/character/cvars.wtf
+#                                                           and the view's camera CVars: damageMeterEnabled
+#                                                           1, and latestSplashScreen, the per-character
+#                                                           (server-stored) CVar the client compares with
+#                                                           its newest splash id before it opens the What's
+#                                                           New panel, set above every splash id
 # The server keeps its own copy of the Edit Mode caches (account_data type 13, character_account_data
 # type 14) and of the character's CVars (character_account_data type 1) and the client takes the newer
 # copy, so the db form writes those rows too, stamped now.
@@ -34,24 +33,23 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 seed="$here/recording"
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-usage="usage: seed [--pitch N] <WTF dir> <db container> <character> [<account id>] | seed [--pitch N] <WTF dir> --files-only <account dir> <realm> <character>"
-pitch=""
-if [ "${1:-}" = --pitch ]; then
+usage="usage: seed [--view NAME] <WTF dir> <db container> <character> [<account id>] | seed [--view NAME] <WTF dir> --files-only <account dir> <realm> <character>"
+views="$seed/views.txt"
+view=party
+if [ "${1:-}" = --view ]; then
     [ $# -ge 2 ] || die "$usage"
-    pitch="$2"; shift 2
-    [[ "$pitch" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--pitch takes a number of degrees (got '$pitch')"
+    view="$2"; shift 2
 fi
+read -r _ distance pitch < <(awk -v v="$view" '!/^#/ && $1 == v' "$views") || true
+[ -n "${pitch:-}" ] || die "no view '$view' in $views (views: $(awk '!/^#/ && NF {printf "%s ", $1}' "$views"))"
 [ $# -ge 3 ] || die "$usage"
 wtf="$1"; shift
 [ -d "$wtf" ] || die "no WTF dir $wtf"
 
-# The character CVars, with the pitch override applied.
+# The character CVars with the view's camera CVars.
 char_cvars="$(mktemp)"; trap 'rm -f "$char_cvars"' EXIT
-if [ -n "$pitch" ]; then
-    sed "s/^SET cameraSavedPitch .*/SET cameraSavedPitch \"$pitch\"/" "$seed/character/cvars.wtf" > "$char_cvars"
-else
-    cp "$seed/character/cvars.wtf" "$char_cvars"
-fi
+{ cat "$seed/character/cvars.wtf"
+  printf 'SET cameraSavedDistance "%s"\nSET cameraSavedPitch "%s"\n' "$distance" "$pitch"; } > "$char_cvars"
 
 set_cvars() { # set_cvars <cvars file> <config-cache.wtf>: replace each listed CVar's line
     local cvar
@@ -74,7 +72,6 @@ seed_character() { # seed_character <character dir>
     cat "$seed/character/layout-local.frames" >> "$ll.tmp"
     mv "$ll.tmp" "$ll"
     set_cvars "$char_cvars" "$cc"
-    set_cvars "$seed/config.wtf" "$wtf/Config.wtf"
 }
 
 seed_account() { # seed_account <account dir>
@@ -120,4 +117,4 @@ seed_character "$wtf/Account/$username/$realm/$name"
         printf "UPDATE characters.character_account_data SET time = %s, data = CONCAT(REGEXP_REPLACE(data, 'SET %s \"[^\"]*\"\\\\n', ''), 'SET %s %s\\\\n') WHERE guid = %s AND type = 1;" "$now" "$cvar" "$cvar" "$value" "$guid"
     done < "$char_cvars"
 } | docker exec -i "$db" mysql -u"${DB_USER:-root}" -p"${DB_PASS:-trinitycore}" 2>/dev/null
-printf 'seeded %s (account %s, realm %s, account id %s)\n' "$name" "$username" "$realm" "$id"
+printf 'seeded %s (account %s, realm %s, account id %s, view %s: distance %s, pitch %s)\n' "$name" "$username" "$realm" "$id" "$view" "$distance" "$pitch"
