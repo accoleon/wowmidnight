@@ -57,16 +57,16 @@ tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the h
 # in the slice's tree (stacks/active/<name>/tree), edit contrib/bots/rotations/**/*.dsl, then:
 python3 contrib/bots/rotation-dsl/dslcheck.py contrib/bots/rotations/native/73_protection.dsl   # one file
 python3 contrib/bots/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
-tools/sql-migration/wow-sql-migration next             # (root repo) an id for the migration
-python3 contrib/bots/rotation-dsl/compile_dsl.py --migration sql/updates/characters/master/<id>_characters_bot_rotation_<slug>.sql
-python3 contrib/bots/rotation-dsl/compile_dsl.py --verify-migrations   # every row's latest migration equals the source
+python3 contrib/bots/rotation-dsl/compile_dsl.py --migration   # regenerates the one generated file (…_characters_bot_rotation_generated.sql) in place
+python3 contrib/bots/rotation-dsl/compile_dsl.py --verify-migrations   # the generated file equals the source
 # from the root repo:
 tools/rotation-dsl/dslview.py --tree <tree> --class paladin   # each rotation as a priority list: Rebuke > Avenging Wrath > ...
 tools/rotation-dsl/dslview.py --tree <tree> native/70 --rules # per rule: action, target, condition (spell ids by name)
 ```
 
-Commit the `.dsl` edit and its migration together; the merge queue refuses a head whose latest migration for a
-(strategy, spec) differs from the source. Watch the worldserver's `Bot rotation manager loaded …` line at boot.
+Commit the `.dsl` edit and the regenerated file together; the merge queue refuses a head whose generated file differs
+from the source (`--verify-migrations` names each stale row) or that adds another migration writing
+`bot_rotation_strategies` or `bot_target_strategies`. Watch the worldserver's `Bot rotation manager loaded …` line at boot.
 The worldserver loads rows, not files: a tuning edit is live only after the migration is applied and the server
 restarts.
 
