@@ -38,6 +38,7 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   finder [<dungeonId>]           # optional: the formed group enters that finder dungeon at once
   instance <mapId> <normal|heroic|mythic|DifficultyID>   # optional, not with finder: the group enters that map
   cleared <DungeonEncounter id>[,...]   # optional, with finder or instance: those bosses are already dead
+  camera <Name> [self|manual]           # optional: that member is the slice client's character
   worldstate <id> <value>        # optional, with instance or cleared: a per-map world state on the group's instance
 ```
 
@@ -75,6 +76,14 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
   (`heroic`) or 16 (`mythic`), a dungeon map 1, 2 or 23. A refusal fails the file: a map that is not a raid or a
   dungeon, a difficulty the map does not have, a dungeon map with more than 5 members, `instance` given twice, or
   `instance` together with `finder`.
+- **camera** `<Name> [self|manual]` (a `party` or `raid` block; one per file): the member is created on, or moved
+  to, the client's game account (`Bot.Stage.CameraAccount`) before its first login, and its deserter and dungeon
+  cooldown auras are cleared before the group forms; a `finder` group's line ends once the camera stands on the
+  instance map. The client's login on that account logs the bot out inside the instance and takes the character
+  with its group seat; with `self` (the default) the runner turns `.bots self on` on 5 s after it is in the world.
+  A client logged in on the account fails the line; another bot on the account is logged out. A `party` of one is
+  valid when its member is the camera and the block has no `finder`, `instance`, `cleared` or `worldstate` line:
+  the client then queues it (`.bots lfg join`).
 - **cleared** `<DungeonEncounter id>[,<id>...]` (with `finder` or `instance` in the same block): the bosses the
   group has already killed. Once the group is in the instance, each listed boss is killed through its own script
   (`Unit::Kill` on its creatures, so its death handler, boss state and follow-up spawns run); a boss with no loaded
@@ -151,7 +160,7 @@ Titan's Grip); unique-equipped items and equip limit categories; quest ids and o
 game_tele names, map coordinates, Chromie Time timelines, `gear provision` arguments, factions, currencies,
 skill lines, spells and guide steps; templates and includes; the talent string decodes for the spec; a
 party or raid has no member twice, no bot in two groups and one faction, and takes no property but
-`finder [<dungeonId>]`. A bot name held by a player
+`finder`, `instance`, `cleared`, `worldstate` and `camera`. A bot name held by a player
 character is a warning, and its run line fails without touching the character. Any error refuses the whole
 file, listing every error with its file and line; `.bots stage check <file>` runs this pass alone and lists
 the bots it would stage.

@@ -31,7 +31,14 @@ Behaviour that is not obvious from the table:
   `character_bot_rotation`.
 - `teleport` on an online bot teleports it; on a parked bot it writes the row. `position` reads the live
   position for an online bot; `save` flushes the character row so a DB read is trustworthy.
-- `invite` is in-game only (`Console::No`).
+- `invite` runs from the console too; there the leader is the second argument.
+- `lfg join <character> <dungeonId> [tank|healer|damage]` queues an online player character (the client's own or a
+  self-bot's; a bot the framework drives is refused) for one LFGDungeons id - a dungeon, a random entry or a raid
+  finder wing - through `LFGMgr::JoinLfg`, with the role named or the active specialization's role. The reply is
+  `LFG join ok: ...` or `LFG join refused: ...: <LfgJoinResult name> (<code>)` plus one line per member lock
+  (`locked by LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE (4), required item level 273, current 208.7`). `lfg leave
+  <character>` takes it, or the group it leads, out of the queue, role check or proposal. `help bots
+  teleport|invite|lfg join` print the argument order.
 - `guide stage <bot> <step_order> [guideKey]` puts an online questing bot on a guide step: it resets the
   in-memory route state (`BotQuestMgr::StageAtStep`), then saves the cursor. The key defaults to the bot's
   current route. With `quest <bot> add|complete|reward|remove <questId>` (`.quest`'s sequence on a named

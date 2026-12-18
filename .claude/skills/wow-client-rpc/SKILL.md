@@ -98,6 +98,7 @@ expect 'eval return {n=1+UnitHealth("player")}' '$ok' == 0      # the ok flag it
 | `.wth get <char> lfg` | `{available, proposal, queued, members}` from `Modules/LFG.lua` |
 | `.wth eval <char> <lua>` | `{results:[...]}` (`ok=1`) or `{err}` (`ok=0`) |
 | `.wth do <char> target <unitOrName>` / `cleartarget` | `{action, arg, exists, isSelf, name, secure:true}` |
+| `.wth do <char> meterreset` / `uistate` | `{action, player, sessions, latestSplashScreen, cameraSavedDistance, cameraSavedPitch, secure}`: the damage meter's session count after clearing it (`meterreset`) or as it stands (`uistate`) |
 
 ### Writing `eval`s that work
 
@@ -117,6 +118,7 @@ expect 'eval return {n=1+UnitHealth("player")}' '$ok' == 0      # the ok flag it
 
 ## What the client will not tell you
 
+- **During a boss encounter** the client answers no `.wth` request.
 - **Secret values.** 12.x marks values such as `UnitHealth`/`UnitPower` (even the player's, even out
   of combat) as secret to addon code: `.wth get` encodes them as `"<secret>"`, and arithmetic on one in
   `eval` fails (`ok=0`, `attempt to perform arithmetic on a secret number value`). Only a fixed verb in
