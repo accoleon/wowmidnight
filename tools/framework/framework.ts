@@ -6,6 +6,7 @@
  *   tools/framework/framework promotion   report|check|promote   [--diagnostics] [--item N[,M]|none]
  *   tools/framework/framework prune       report|prune           [--branches a,b]
  *   tools/framework/framework cores       status|pull|mine       [--core NAME] [--since SHA] [--stat]
+ *   tools/framework/framework hold <slice> --item N [--reason "..."]
  *   tools/framework/framework land <worktree-name> --item N --evidence "..." [--what ...] [--lifecycle ...]
  *
  * `land` is the main session's landing of an isolate worktree, under the landing lock: merge --no-ff
@@ -29,6 +30,7 @@ import promotionConcern, { OPS as PROMOTION_OPS } from "./lib/wow_promotion.ts";
 import pruneConcern, { OPS as PRUNE_OPS } from "./lib/wow_prune_slices.ts";
 import { boundedOut } from "../lib/bounded-out.ts";
 import { land, parseLandArgs } from "./lib/land.ts";
+import { hold, parseHoldArgs } from "./lib/hold.ts";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 
@@ -62,6 +64,7 @@ function transit(args: string[]): number {
 function usage(code: number): never {
   const text = (code ? console.error : console.log);
   text([...Object.entries(CONCERNS).map(([k, c]) => `  tools/framework/framework ${k} ${c.ops.join("|")}`),
+    `  tools/framework/framework hold <slice> --item N [--reason "..."]`,
     `  tools/framework/framework land <worktree-name> --item N --evidence "..." [--what ...] [--lifecycle ...]`].join("\n"));
   process.exit(code);
 }
@@ -69,6 +72,7 @@ function usage(code: number): never {
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "-h" || argv[0] === "--help") usage(0);
   if (argv[0] === "land") return landMain(argv.slice(1));
+  if (argv[0] === "hold") return holdMain(argv.slice(1));
   const [concern, verb, ...rest] = argv;
   const c = CONCERNS[concern ?? ""];
   if (!c || !verb || !c.ops.includes(verb)) usage(2);
@@ -107,6 +111,18 @@ async function main(argv: string[]): Promise<number> {
   const merged = [text, res?.error].filter((p): p is string => Boolean(p)).join("\n");
   if (merged) console.log(boundedOut(`framework ${concern} ${verb}`, code, merged).replace(/\n$/, ""));
   return code;
+}
+
+/** `hold`: rename `slice/<name>` to `hold/<name>`, reap its stack, note the branch on the item. */
+function holdMain(argv: string[]): number {
+  const opts = parseHoldArgs(argv);
+  if (typeof opts === "string") {
+    console.error(`framework hold: ${opts}`);
+    usage(2);
+  }
+  const res = hold(opts, ROOT);
+  (res.code ? console.error : console.log)(res.line);
+  return res.code;
 }
 
 /** `land`: the whole landing runs under the one landing lock (re-exec under `landing_lock.py`, as `isolate remove`). */

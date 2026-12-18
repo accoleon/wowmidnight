@@ -14,10 +14,14 @@
  * when that list's table is not the shape it reads (failing closed) and never mutates; the `git branch -D`
  * below is this tool's, run immediately after the snapshot it deletes by.
  *
- *   op=report (default)  classify every `slice/*` branch + list the stale stacks
+ *   op=report (default)  classify every `slice/*` and `hold/*` branch + list the stale stacks
  *   op=prune             `git branch -D` the branches that passed the test
  *   branches=[a,b]       scope either op to the named branches only (item 451): a named branch that
  *                        did not pass is reported and never deleted, and no other branch is touched
+ *
+ * A `hold/*` branch, or an un-landed `slice/*` one, is also deleted ("released") when the item its name
+ * carries is `verified` or `closed` in the roadmap; an unreadable or unresolvable item keeps it. No archive
+ * is written: the released branch is deleted outright.
  *
  * It never touches `bots` or `master` and never removes a stack (an exited stack's containers and datadir
  * are `./stack.sh rm <name>`'s job - this only *reports* them), and defaults to a report: nothing is
@@ -107,7 +111,7 @@ const factory: CustomToolFactory = (pi) => {
       // Scope to the named branches (item 451): before this the CLI's `--branches` was parsed and
       // dropped, so `prune --branches slice/a` deleted every prunable branch.
       const want = params.branches?.length
-        ? new Set(params.branches.map((b: string) => (b.startsWith("slice/") ? b : `slice/${b}`)))
+        ? new Set(params.branches.map((b: string) => (b.startsWith("slice/") || b.startsWith("hold/") ? b : `slice/${b}`)))
         : null;
       const prunable = (p.prunable ?? []).filter((b) => !want || want.has(b));
       const kept = p.kept ?? [];

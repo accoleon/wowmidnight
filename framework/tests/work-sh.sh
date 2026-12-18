@@ -390,7 +390,7 @@ HY="$FIX/hygiene/root"; make_root "$REPO" "$HY" "$BIN"
 )
 run wsh "$HY" hygiene
 check "hygiene -> exit 0" "$RC" "0"
-has   "hygiene counts every branch class" "$OUT" "slices   : 3 (1 ready, 1 stale, 0 in flight, 0 integrated, 1 held)"
+has   "hygiene counts every branch class" "$OUT" "slices   : 3 (1 ready, 1 stale, 0 in flight, 0 integrated, 1 held (0 for open items, 0 for finished items, 1 owner unknown))"
 has   "hygiene flags the ready and un-landed work" "$OUT" "attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is the only copy (slice/stale)"
 has   "hygiene lists the held branch" "$OUT" "held: hold/held"
 has   "hygiene says a hold branch is deliberate" "$OUT" "deliberately not in bots"
