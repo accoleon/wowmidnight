@@ -141,6 +141,83 @@ run env -u WOW_RA_USER -u WOW_RA_PASS XDG_CONFIG_HOME="$CREDHOME" PATH="$BIN:$PA
 exit_is "console reads credentials from the git-ignored file" 0 "$RC"
 contains "the file-credential run still answers" "ANSWER: pong" "$OUT"
 
+# ------------------------------------------------------------------ RA client: a large reply
+# A fake RA listener on 127.0.0.1 speaks RASession's protocol and answers the command with LINES
+# lines (about 175 bytes each, a `.bots stage check` answer's shape); with SPLIT set it sends the
+# closing prompt as "TC", waits SPLIT seconds, then ">", so a read times out inside the prompt.
+cat >"$TMP/fake_ra.py" <<'PY'
+import os, socket, sys, time
+lines, portfile = int(sys.argv[1]), sys.argv[2]
+split = float(os.environ.get("SPLIT", "0"))
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen(1)
+with open(portfile + ".tmp", "w") as f:
+    f.write(str(s.getsockname()[1]))
+os.rename(portfile + ".tmp", portfile)
+s.settimeout(30)
+c, _ = s.accept()
+f = c.makefile("rb")
+c.sendall(b"Authentication Required\r\nUsername: "); f.readline()
+c.sendall(b"Password: "); f.readline()
+c.sendall(b"motd\r\nTC>")
+cmd = f.readline().strip()
+c.sendall(b"".join(b"stage check %05d: Bot<%d> ok - " % (i, i) + b"x" * 140 + b"\r\n"
+                   for i in range(lines)) + b"END " + cmd + b"\r\n")
+if split:
+    c.sendall(b"TC"); time.sleep(split); c.sendall(b">")
+else:
+    c.sendall(b"TC>")
+try:
+    if f.readline().strip() == b"quit":
+        c.sendall(b"Bye\r\n")
+except OSError:
+    pass
+c.close()
+PY
+start_fake_ra() { # lines -> $RA_PORT, $RA_PID
+    rm -f "$TMP/ra.port"
+    python3 "$TMP/fake_ra.py" "$1" "$TMP/ra.port" &
+    RA_PID=$!
+    for _ in $(seq 50); do [ -s "$TMP/ra.port" ] && break; sleep 0.1; done
+    RA_PORT="$(cat "$TMP/ra.port")"
+}
+start_fake_ra 3233
+T0=$SECONDS
+WOW_RA_PORT="$RA_PORT" WOW_RA_LINE='.bots stage check' timeout 15 \
+    bash "$REAL/tools/observe/ra-client.sh" >"$TMP/ra.out" 2>"$TMP/ra.err"
+RC=$?
+wait "$RA_PID" 2>/dev/null
+exit_is "ra-client: a 3233-line reply exits 0" 0 "$RC"
+check "ra-client: a 3233-line reply is complete" 3233 "$(grep -c '^stage check [0-9]' "$TMP/ra.out")"
+contains "ra-client: the reply ends at the closing prompt" "END .bots stage check" "$(tail -c 100 "$TMP/ra.out")"
+absent "ra-client: the closing prompt is not in the answer" "TC>" "$(tail -c 100 "$TMP/ra.out")"
+check "ra-client: a 3233-line reply takes under 5 s" 1 "$(( SECONDS - T0 < 5 ))"
+
+SPLIT=2 start_fake_ra 3
+WOW_RA_PORT="$RA_PORT" WOW_RA_LINE='x' WOW_RA_TIMEOUT=1 timeout 15 \
+    bash "$REAL/tools/observe/ra-client.sh" >"$TMP/ra.out" 2>"$TMP/ra.err"
+RC=$?
+wait "$RA_PID" 2>/dev/null
+exit_is "ra-client: a prompt split by a read timeout still ends the reply" 0 "$RC"
+check "ra-client: the split-prompt reply is complete" 3 "$(grep -c '^stage check [0-9]' "$TMP/ra.out")"
+
+# The whole `observe console` path at its default --wait: the fake docker runs the piped client
+# locally against the fake listener.
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+exec bash -s
+FAKE
+start_fake_ra 3233
+T0=$SECONDS
+OUT="$(WOW_RA_PORT="$RA_PORT" obs testslice console --max-lines 5000 --max-bytes 1048576 \
+    '.bots stage check' 2>"$TMP/err")" && RC=0 || RC=$?
+wait "$RA_PID" 2>/dev/null
+exit_is "console: a 3233-line reply exits 0 at the default --wait" 0 "$RC"
+check "console: a 3233-line reply is complete" 3233 "$(printf '%s\n' "$OUT" | grep -c '^stage check [0-9]')"
+check "console: a 3233-line reply takes under 15 s" 1 "$(( SECONDS - T0 < 15 ))"
+
 # ------------------------------------------------------------------ ra-credentials helper
 CRED2="$TMP/cred2"
 XDG_CONFIG_HOME="$CRED2" WOW_RA_USER='1#1' WOW_RA_PASS='s3cret' \

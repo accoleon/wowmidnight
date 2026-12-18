@@ -43,20 +43,29 @@ exec 3<>"/dev/tcp/${host}/${port}" || {
 }
 
 RA_BUF=""
-# drain_until <marker>: read one character at a time (so a prompt's trailing space is not eaten by a
-# newline-delimited read) into RA_BUF until it ends with <marker>. Returns 1 on EOF.
+# drain_until <marker>: read into RA_BUF until it ends with <marker>. Returns 1 on EOF.
+# Each read stops at the marker's last character (`read -d`), so a prompt with no newline after it
+# ("Username: ", "TC>") ends a read instead of waiting out the timeout. No marker holds its last
+# character anywhere else, so a whole marker always ends one chunk: only that chunk's tail is
+# compared, and the chunks are joined once at the end, which keeps a large reply linear in its size.
 drain_until() {
-    local marker="$1" ch=""
+    local marker="$1" chunk="" held="" delim="${1: -1}" n=${#1}
+    local -a parts=()
     RA_BUF=""
     while :; do
-        if IFS= read -r -N1 -t "$read_timeout" -u 3 ch; then
-            RA_BUF+="$ch"
-            case "$RA_BUF" in
-                *"$marker") return 0 ;;
-            esac
-        elif [ -n "$ch" ]; then
-            RA_BUF+="$ch"            # a timeout with partial input: keep going
+        if IFS= read -r -d "$delim" -t "$read_timeout" -u 3 chunk; then
+            chunk="$held$chunk$delim"
+            held=""
+            parts+=("$chunk")
+            if [ "${chunk: -n}" = "$marker" ]; then
+                printf -v RA_BUF '%s' "${parts[@]}"
+                return 0
+            fi
+        elif [ -n "$chunk" ]; then
+            held+="$chunk"            # a timeout with partial input: keep it and keep reading
         else
+            parts+=("$held")
+            printf -v RA_BUF '%s' "${parts[@]}"
             return 1
         fi
     done
