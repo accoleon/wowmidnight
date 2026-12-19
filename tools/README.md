@@ -40,7 +40,6 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
 | `usage/` | `tools/usage/usage now` | Claude plan quota meter and router (`now`, `mark`, `delta`, `route`) |
 | `video-recon/` | `tools/video-recon/video-recon run VIDEO --start 453 --broadcast-sql tdb/TDB_full_hotfixes_*.sql` | retail gameplay video -> reconstruction timeline: whisper speech + OCR of tracker/chat/gossip/zone, matched to `broadcast_text` and `ScenarioStep` |
-| `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> imports into the framework tree's `contrib/bots/rotations/voidspark/` |
 | `youtube-upload/` | `tools/youtube-upload/youtube-upload --help` | upload recorded videos to a YouTube channel through the YouTube Data API v3 (`auth`, `whoami`, `upload`, `status`, `videos`); setup in its README |
 
 ## CLI convention

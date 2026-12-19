@@ -171,9 +171,7 @@ SH_ALL=(
     "python3 tools/tests/rotation-dsl-tree.py"
     "python3 tools/tests/dslcheck-siblings.py"
     "python3 tools/tests/dslcheck-pool.py"
-    # The rotation's *predicates*, which the two above cannot see: no rule may demand two literals
-    # that cannot both hold (roadmap item 345). Text-level, ~0.2 s, the whole `contrib/bots/rotations` of the framework tree.
-    "python3 tools/voidspark-compiler/contradictions.py"
+    "python3 tools/tests/dslview-kits.py"
     # dungeon-scout's pure kickable/ranking helpers on fixture rows (roadmap 429): stdlib only,
     # no DB, no DB2 - the tool's CLI frameworks are imported lazily for exactly this test.
     "python3 tools/tests/dungeon-scout.py"
@@ -302,7 +300,7 @@ SH_FAST=(
     "python3 tools/tests/rotation-dsl-tree.py"
     "python3 tools/tests/dslcheck-siblings.py"
     "python3 tools/tests/dslcheck-pool.py"
-    "python3 tools/voidspark-compiler/contradictions.py"
+    "python3 tools/tests/dslview-kits.py"
     "python3 tools/tests/dungeon-scout.py"
     "python3 tools/tests/dungeon-recon.py"
     # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
