@@ -50,10 +50,12 @@ WORLD_TIMERS = ("world_tick", "world_before_maps", "world_maps", "world_after_ma
 # The timers of one window are written a few ms apart; this slack groups the rows that trail a window's first row.
 ROW_SLACK_MS = 1500
 
-TSV_COLS = ["phase", "step", "target", "online", "active", "questers_done", "instance_bots", "diff_p50", "diff_p95",
+TSV_COLS = ["repeat", "valid", "phase", "step", "target", "online", "active", "questers_done", "instance_bots", "diff_p50", "diff_p95",
             "diff_p99", "diff_max", "diff_p95_max", "diff_p99_max", "diff_samples", "wtick_p50_ms", "wtick_p95_ms", "wmaps_mean_ms",
             "map_updates", "ai_update_mean_us", "ai_update_cores", "timers", "cores", "rss_mb", "windows",
             "window_p95", "window_p99", "converged", "converge_s", "grow_s"]
+# Columns the aggregate over repeats adds (not written to steps.tsv).
+SPREAD = ("p95_lo", "p95_hi", "repeats")
 
 
 class Fail(Exception):
@@ -87,17 +89,27 @@ def console(slice_, line, timeout=30):
 
 SERVER_INFO_DIFF = re.compile(r"^Update time diff: (\d+)", re.M)
 SERVER_INFO_ONLINE = re.compile(r"^Online players: (\d+)", re.M)
+SERVER_INFO_UPTIME = re.compile(r"^Server uptime: (.+)$", re.M)
+UPTIME_UNIT = {"day": 86400, "hour": 3600, "minute": 60, "second": 1}
+
+
+def parse_uptime(text):
+    """Seconds of a `Server uptime: 1 Day 2 Hours 8 Minutes 5 Seconds.` value; None when it has no unit."""
+    parts = re.findall(r"(\d+)\s*(day|hour|minute|second)", text, re.I)
+    return sum(int(n) * UPTIME_UNIT[u.lower()] for n, u in parts) if parts else None
 
 
 def server_info(slice_):
-    """(online, diff_ms) from one `server info`, or None when the console did not answer."""
+    """(online, diff_ms, uptime_s) from one `server info`, or None when the console did not answer; the uptime is
+    None when the output carries none."""
     out = console(slice_, "server info")
     if not out:
         return None
     d, o = SERVER_INFO_DIFF.search(out), SERVER_INFO_ONLINE.search(out)
     if not d:
         return None
-    return (int(o.group(1)) if o else None), int(d.group(1))
+    u = SERVER_INFO_UPTIME.search(out)
+    return (int(o.group(1)) if o else None), int(d.group(1)), parse_uptime(u.group(1)) if u else None
 
 
 POOL_ONLINE = re.compile(r"pool: (\d+) of (\d+) slot")
@@ -160,6 +172,32 @@ def pct(vals, p):
         return None
     s = sorted(vals)
     return s[max(0, math.ceil(p / 100 * len(s)) - 1)]
+
+
+def aggregate(rows):
+    """Valid rows grouped by (phase, step) over the repeats -> one row per step: every number is the median over the
+    repeats, `p95_lo`/`p95_hi` the range of the repeats' diff p95 and `repeats` their count. Order of first
+    appearance."""
+    groups = {}
+    for r in rows:
+        if r.get("valid", 1) == 0:
+            continue
+        groups.setdefault((r["phase"], r["step"]), []).append(r)
+    out = []
+    for g in groups.values():
+        row = dict(g[0])
+        for c in NUMERIC - {"step", "target", "converged"}:
+            if c in row:
+                row[c] = med([x.get(c) for x in g])
+        row["converged"] = min(x.get("converged") or 0 for x in g)
+        p = [x["diff_p95"] for x in g if x.get("diff_p95") is not None]
+        row["p95_lo"], row["p95_hi"], row["repeats"] = min(p, default=None), max(p, default=None), len(g)
+        out.append(row)
+    return out
+
+
+def ranges_overlap(a, b):
+    return a[0] <= b[1] and b[0] <= a[1]
 
 
 def crossing(rows, metric, threshold):
@@ -261,6 +299,14 @@ class Sampler(threading.Thread):
         self.join(timeout=60)
 
 
+def run_count(con):
+    """Rows of the telemetry `run` table (one per worldserver start), None when the table is missing."""
+    try:
+        return con.execute("SELECT count(*) FROM run").fetchone()[0]
+    except sqlite3.Error:
+        return None
+
+
 def window_pct(diffs, bounds, p):
     """diff percentile of each BotPerf window: diffs = [(ms, diff)], bounds = the window end times (ms)."""
     return [pct([d for t, d in diffs if lo < t <= hi], p) for lo, hi in zip(bounds, bounds[1:])]
@@ -302,6 +348,26 @@ class Run:
         self.rows = []
         self.phase_s = {}
         self.boot_n = 0
+        self.repeat = 1
+        self.last_uptime = None
+        self.base_runs = None
+        self.restart_seen = None
+
+    def info(self):
+        """`server info` that also notices a worldserver restart: the uptime going backwards, or a new row in the
+        telemetry `run` table. The first reason is kept in `restart_seen`."""
+        r = server_info(self.s)
+        if r is not None and r[2] is not None:
+            if self.last_uptime is not None and r[2] < self.last_uptime and not self.restart_seen:
+                self.restart_seen = f"server uptime went back from {self.last_uptime} s to {r[2]} s"
+            self.last_uptime = r[2]
+        return r
+
+    def check_runs(self):
+        n = run_count(self.con) if self.con is not None else None
+        if n is not None and self.base_runs is not None and n > self.base_runs and not self.restart_seen:
+            self.restart_seen = f"the telemetry run table grew from {self.base_runs} to {n} rows"
+        return self.restart_seen
 
     def sleep(self, secs):
         time.sleep(max(0.0, secs))
@@ -364,7 +430,7 @@ class Run:
         log(f"staged groups online: {self.staged_online}")
 
     def questers(self):
-        info = server_info(self.s)
+        info = self.info()
         return None if info is None or info[0] is None else info[0] - self.staged_online
 
     def converge(self, target):
@@ -405,6 +471,8 @@ class Run:
         grow_s = time.monotonic() - t_grow
         ok, conv_s, _q = self.converge(n)
         ok = ok and grow_ok
+        if self.check_runs():
+            self.invalid(phase, n)
         if not ok:
             log(f"step {n}: the online count did not settle in {o['converge_timeout']:g} s; measuring anyway")
         self.sleep(o["settle"])
@@ -413,7 +481,7 @@ class Run:
         w = o["window_seconds"]
         first = self.wait_until(lambda: (world_tick_times(self.con, now_ms) or [None])[0],
                                 w * 3 + 30, "a BotPerf window row (Bot.Perf.Enable is on?)")
-        diffs = Sampler(lambda: (lambda r: r and r[1])(server_info(self.s)), 1.0)
+        diffs = Sampler(lambda: (lambda r: r and r[1])(self.info()), 1.0)
         stats = Sampler(lambda: docker_stats(self.s), 10.0)
         diffs.start()
         stats.start()
@@ -430,14 +498,15 @@ class Run:
         perf = perf_summary(self.con, lo, hi, o["timer"])
         done, inst = activity(self.con, lo, hi, o["instance_maps"])
         online_n = None
-        info = server_info(self.s)
+        info = self.info()
         if info and info[0] is not None:
             online_n = info[0]
         cpu = [c for _, (c, _m) in stats.rows]
         rss = [m for _, (_c, m) in stats.rows]
         wp95 = window_pct(samples, bounds, 95)
         wp99 = window_pct(samples, bounds, 99)
-        row = {"phase": phase, "step": n, "target": n, "online": online_n, "active": done + inst,
+        restarted = self.check_runs()
+        row = {"repeat": self.repeat, "valid": 0 if restarted else 1, "phase": phase, "step": n, "target": n, "online": online_n, "active": done + inst,
                "questers_done": done, "instance_bots": inst, "diff_p50": pct(dvals, 50), "diff_p95": med(wp95),
                "diff_p99": med(wp99), "diff_max": max(dvals, default=None),
                "diff_p95_max": max((v for v in wp95 if v is not None), default=None),
@@ -448,15 +517,26 @@ class Run:
                "converge_s": round(conv_s), "grow_s": round(grow_s), **perf}
         self.rows.append(row)
         self.save()
+        if restarted:
+            raise Fail(f"{phase} step {n} (repeat {self.repeat}) is invalid: the worldserver restarted ({restarted}); "
+                       "the steps so far stay in steps.tsv, the invalid one is marked valid=0")
         log(f"{phase} step {n} (online {online_n}, active {row['active']}): diff p50 {row['diff_p50']}, median window "
             f"p95/p99 {row['diff_p95']}/{row['diff_p99']} (max {row['diff_p95_max']}/{row['diff_p99_max']}) ms, "
             f"windows {row['windows']}, step took {time.monotonic() - t_step:.0f} s")
         return row
 
-    def over_stop(self):
-        lim = self.o["stop_p95"]
-        v = self.rows[-1]["diff_p95"] if self.rows else None
-        return bool(lim) and v is not None and v > lim
+    def invalid(self, phase, n):
+        """Record the step as invalid (no measurement) and stop the run."""
+        self.rows.append({"repeat": self.repeat, "valid": 0, "phase": phase, "step": n, "target": n, "converged": 0})
+        self.save()
+        raise Fail(f"{phase} step {n} (repeat {self.repeat}) is invalid: the worldserver restarted "
+                   f"({self.restart_seen}); the steps so far stay in steps.tsv, the invalid one is marked valid=0")
+
+    def over_stop(self, ups):
+        """True after `stop_over` consecutive ramp-up steps (of this repeat) above the limit."""
+        lim, k = self.o["stop_p95"], self.o["stop_over"]
+        vals = [r["diff_p95"] for r in ups[-k:]]
+        return bool(lim) and len(vals) == k and all(v is not None and v > lim for v in vals)
 
     def save(self):
         out = self.o["out"]
@@ -469,7 +549,7 @@ class Run:
         o = self.o
         return {"slice": self.s, "stamp": o["stamp"], "steps": o["steps"], "down": o["down"],
                 "stages": [str(s) for s in o["stages"]], "settle": o["settle"], "windows": o["windows"],
-                "window_seconds": o["window_seconds"], "stop_p95": o["stop_p95"], "restart": o["restart"],
+                "window_seconds": o["window_seconds"], "stop_p95": o["stop_p95"], "repeat": o["repeat"], "restart": o["restart"],
                 "races": o["races"], "classes": o["classes"],
                 "staged_online": self.staged_online, "stage_results": getattr(self, "rows_stage", []),
                 "elapsed_s": round(time.monotonic() - self.t0), "phase_s": dict(self.phase_s)}
@@ -487,18 +567,26 @@ class Run:
         self.phase("boot", self.prepare)
         self.phase("stage", self.stage)
         self.con = open_events(self.s)
-        last = 0
-        for n in self.o["steps"]:
-            self.phase("up", self.step, "up", n)
-            last = n
-            if self.over_stop():
-                log(f"median window diff p95 above {self.o['stop_p95']} ms: ramp-up ends at {n}")
-                break
-        for n in self.o["down"]:
-            if n >= last:
-                log(f"down step {n} skipped (the ramp ended at {last})")
-                continue
-            self.phase("down", self.step, "down", n)
+        self.base_runs = run_count(self.con)
+        self.info()
+        self.restart_seen = None
+        for rep in range(1, self.o["repeat"] + 1):
+            self.repeat = rep
+            if self.o["repeat"] > 1:
+                log(f"repeat {rep} of {self.o['repeat']}")
+            last, ups = 0, []
+            for n in self.o["steps"]:
+                ups.append(self.phase("up", self.step, "up", n))
+                last = n
+                if self.over_stop(ups):
+                    log(f"median window diff p95 above {self.o['stop_p95']} ms at {self.o['stop_over']} consecutive "
+                        f"steps: ramp-up ends at {n}")
+                    break
+            for n in self.o["down"]:
+                if n >= last:
+                    log(f"down step {n} skipped (the ramp ended at {last})")
+                    continue
+                self.phase("down", self.step, "down", n)
         self.save()
         log(f"done in {round(time.monotonic() - self.t0)} s ({self.phase_line()}): {self.o['out']}")
 
@@ -524,7 +612,7 @@ def write_tsv(path, rows):
             w.writerow(["" if r.get(c) is None else r.get(c) for c in TSV_COLS])
 
 
-NUMERIC = {"step", "target", "online", "active", "questers_done", "instance_bots", "diff_p50", "diff_p95", "diff_p99",
+NUMERIC = {"repeat", "valid", "step", "target", "online", "active", "questers_done", "instance_bots", "diff_p50", "diff_p95", "diff_p99",
            "diff_max", "diff_p95_max", "diff_p99_max", "diff_samples", "wtick_p50_ms", "wtick_p95_ms", "wmaps_mean_ms", "ai_update_mean_us",
            "ai_update_cores", "cores", "rss_mb", "windows", "converged", "converge_s", "grow_s"}
 
@@ -539,7 +627,7 @@ def read_tsv(path):
 
 
 def crossing_lines(rows):
-    up = [r for r in rows if r["phase"] == "up"]
+    up = [r for r in aggregate(rows) if r["phase"] == "up"]
     return [f"- diff p95 reaches {t} ms at {crossing(up, 'diff_p95', t)}" for t in THRESHOLDS]
 
 
@@ -553,6 +641,9 @@ def render_rows(rows):
     h = ["phase", "online / active", "diff p50 ms", "diff p95 median (max) ms", "diff p99 median (max) ms", "diff max ms",
          "world_tick p50 / p95 ms", "world_maps mean ms", "top map updates", "ai_update us (cores)", "ws cores",
          "RSS MiB", "settled"]
+    spread = any(r.get("repeats", 1) > 1 for r in rows)
+    if spread:
+        h.insert(2, "diff p95 range (repeats)")
     body = []
     for r in rows:
         body.append([r["phase"], f"{fmt(r['online'])} / {fmt(r['active'])}", fmt(r["diff_p50"]),
@@ -561,11 +652,14 @@ def render_rows(rows):
                      f"{fmt(r['wtick_p50_ms'])} / {fmt(r['wtick_p95_ms'])}", fmt(r["wmaps_mean_ms"]),
                      fmt(r["map_updates"]), f"{fmt(r['ai_update_mean_us'])} ({fmt(r['ai_update_cores'], 2)})",
                      fmt(r["cores"], 2), fmt(r["rss_mb"]), "yes" if r["converged"] else "NO"])
+        if spread:
+            body[-1].insert(2, f"{fmt(r['p95_lo'])}-{fmt(r['p95_hi'])} ({r['repeats']})")
     return table(h, body)
 
 
 def render_report(run):
     m = run.meta()
+    invalid = [r for r in run.rows if r.get("valid", 1) == 0]
     head = [f"# Capacity run on {m['slice']} ({m['stamp']})", "",
             f"Pool targets (Min = Max) up {m['steps']}, down {m['down']}, races {m['races']}, classes {m['classes']}; "
             f"staged groups online {m['staged_online']}; settle {m['settle']:g} s after the online count settles, "
@@ -576,7 +670,13 @@ def render_report(run):
             "`server info` Update time diff, sampled about once a second inside the measuring windows; the p95 and "
             "p99 are the median over the windows (the max window in brackets); world_tick is the log2 bucket "
             "upper bound; settled = the online quester count reached the target or stopped growing.", ""]
-    return "\n".join(head + [render_rows(run.rows), "", *crossing_lines(run.rows), ""])
+    if m["repeat"] > 1:
+        head.insert(3, f"The up/down walk ran {m['repeat']} times on the same slice (no reboot between): each step is the "
+                       "median over the repeats, the range is the lowest to highest repeat diff p95.")
+    if invalid:
+        head.insert(3, "INVALID (the worldserver restarted mid-run, excluded from the table and the crossings): " +
+                    ", ".join(f"{r['phase']} {r['step']} (repeat {r['repeat']})" for r in invalid))
+    return "\n".join(head + [render_rows(aggregate(run.rows)), "", *crossing_lines(run.rows), ""])
 
 
 def delta(a, b, digits=1):
@@ -586,14 +686,29 @@ def delta(a, b, digits=1):
     return f"{d:+.{digits}f}"
 
 
+def compare_noise(ra, rb):
+    """[range A, range B, verdict] of the diff p95: the range is lowest-highest over the repeats; the verdict is
+    `within noise` when the ranges overlap, `differs` when not, `-` when neither run has repeats."""
+    if ra.get("p95_lo") is None or rb.get("p95_lo") is None:
+        return ["-", "-", "-"]
+    fa = f"{ra['p95_lo']}-{ra['p95_hi']} ({ra['repeats']})"
+    fb = f"{rb['p95_lo']}-{rb['p95_hi']} ({rb['repeats']})"
+    if ra["repeats"] < 2 and rb["repeats"] < 2:
+        return [fa, fb, "-"]
+    return [fa, fb, "within noise" if ranges_overlap((ra["p95_lo"], ra["p95_hi"]), (rb["p95_lo"], rb["p95_hi"])) else "differs"]
+
+
 def render_compare(a_rows, b_rows, a_name, b_name):
     key = lambda r: (r["phase"], r["step"])
+    a_all, b_all = a_rows, b_rows
+    a_rows, b_rows = aggregate(a_rows), aggregate(b_rows)
     bmap = {key(r): r for r in b_rows}
     metrics = [("online", 0), ("active", 0), ("diff_p50", 0), ("diff_p95", 0), ("diff_p99", 0), ("diff_max", 0),
                ("wtick_p95_ms", 1), ("wmaps_mean_ms", 1), ("ai_update_mean_us", 1), ("cores", 2), ("rss_mb", 0)]
     h = ["phase", "step"]
     for name, _ in metrics:
         h += [f"{name} A", "B", "delta"]
+    h += ["diff p95 range A", "range B", "noise"]
     body = []
     for ra in a_rows:
         rb = bmap.get(key(ra))
@@ -602,11 +717,16 @@ def render_compare(a_rows, b_rows, a_name, b_name):
         row = [ra["phase"], fmt(ra["step"])]
         for name, dg in metrics:
             row += [fmt(ra[name], dg), fmt(rb[name], dg), delta(ra[name], rb[name], dg)]
+        row += compare_noise(ra, rb)
         body.append(row)
     missing = sorted({key(r) for r in a_rows} ^ {key(r) for r in b_rows})
     out = [f"# Capacity compare: A = {a_name}, B = {b_name}", "", table(h, body), ""]
     for lbl, rows in (("A", a_rows), ("B", b_rows)):
         out += [f"{lbl}:"] + crossing_lines(rows)
+    dropped = [f"{lbl} {r['phase']} {r['step']} (repeat {r.get('repeat', 1)})"
+               for lbl, rows in (("A", a_all), ("B", b_all)) for r in rows if r.get("valid", 1) == 0]
+    if dropped:
+        out += ["", "Invalid steps left out (the worldserver restarted): " + ", ".join(dropped)]
     if missing:
         out += ["", "Steps present in one run only: " + ", ".join(f"{p} {s}" for p, s in missing)]
     return "\n".join(out) + "\n"
@@ -636,9 +756,9 @@ def cli():
 
 @cli.command()
 @click.option("--slice", "slice_", required=True, help="the slice stack (./stack.sh list)")
-@click.option("--steps", type=IntList(), default="300,500,700,900,1100,1300,1500", show_default=True,
+@click.option("--steps", type=IntList(), default="200,300,400,500,600,700,800,1000,1200", show_default=True,
               help="pool sizes (Min = Max) of the ramp up (the staged groups come on top); the smallest also boots the slice")
-@click.option("--down", type=IntList(), default="900,300", show_default=True,
+@click.option("--down", type=IntList(), default="300", show_default=True,
               help="quester pool sizes of the ramp down after it (a size not below the last ramp-up step is skipped)")
 @click.option("--stage", "stages", type=click.Path(), multiple=True,
               help="a stage file staged once at the start, one at a time (repeatable; default den7 + raids-3470-3421)")
@@ -649,7 +769,10 @@ def cli():
 @click.option("--window-seconds", type=click.IntRange(1), default=20, show_default=True,
               help="Bot.Perf.WindowSeconds the tool writes in the slice conf")
 @click.option("--stop-p95", type=click.FloatRange(0), default=60, show_default=True,
-              help="end the ramp up when a step's median window diff p95 exceeds this ms (0 = never)")
+              help="end the ramp up after two consecutive steps whose median window diff p95 exceeds this ms (0 = never)")
+@click.option("--repeat", "repeat", type=click.IntRange(1), default=1, show_default=True,
+              help="walk the up/down steps this many times on the same slice (no reboot, roster kept); the report "
+                   "gives each step's median and spread over the repeats")
 @click.option("--timer", multiple=True, help="an extra BotPerf timer to report (mean us and cores); ai_update always")
 @click.option("--instance-maps", default=INSTANCE_MAPS, show_default=True, help="map ids counted as instance activity")
 @click.option("--out", type=click.Path(), default=None,
@@ -672,7 +795,7 @@ def cli():
 @click.option("--boot-timeout", type=click.FloatRange(1), default=600, show_default=True)
 @click.option("--create-timeout", type=click.FloatRange(1), default=900, show_default=True)
 @click.option("--poll", type=click.FloatRange(0.05), default=3, show_default=True, help="seconds between polls")
-def run(slice_, steps, down, stages, windows, settle, window_seconds, stop_p95, timer, instance_maps, out, restart,
+def run(slice_, steps, down, stages, windows, settle, window_seconds, stop_p95, repeat, timer, instance_maps, out, restart,
         races, classes, force, suffix, stage_timeout, converge_timeout, stable_seconds, stable_growth, boot_timeout,
         create_timeout, poll):
     """Measure the slice at each quester count and write the TSV, the markdown table and the crossings."""
@@ -681,7 +804,7 @@ def run(slice_, steps, down, stages, windows, settle, window_seconds, stop_p95, 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     outdir = Path(out) if out else RUNTIME_ROOT / "evidence" / f"{slice_}-capacity-{stamp}"
     o = dict(slice=slice_, steps=steps, down=down, stages=[Path(s) for s in (stages or DEFAULT_STAGES)],
-             windows=windows, settle=settle, window_seconds=window_seconds, stop_p95=stop_p95, timer=list(timer),
+             windows=windows, settle=settle, window_seconds=window_seconds, stop_p95=stop_p95, stop_over=2, repeat=repeat, timer=list(timer),
              instance_maps=[int(x) for x in instance_maps.split(",") if x], out=outdir, restart=restart, force=force,
              suffix=suffix, stage_timeout=stage_timeout, converge_timeout=converge_timeout, races=races, classes=classes,
              stable_seconds=stable_seconds, stable_growth=stable_growth,
