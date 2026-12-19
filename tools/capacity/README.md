@@ -5,7 +5,7 @@ A quick, repeatable bot capacity measurement on an already-up slice stack. It re
 and does the same thing every time.
 
 ```
-tools/capacity/capacity run --slice SLICE [--steps 300,500,...] [--down 900,300] [--stage FILE]...
+tools/capacity/capacity run --slice SLICE [--steps 200,300,...] [--down 300] [--repeat N] [--stage FILE]...
 tools/capacity/capacity compare BASE_DIR CANDIDATE_DIR
 ```
 
@@ -33,7 +33,15 @@ one `server info` per second and one `docker stats` per 10 s.
    second and `docker stats`; the BotPerf rows (feature `perf`) come from
    `stacks/active/SLICE/logs/worldserver/bots-events.sqlite`.
 4. **Ramp down.** `--down` steps (a size not below the last ramp-up step is skipped) show the recovery.
-   `--stop-p95 60` ends the ramp up when a step's median-window diff p95 is above it (0 = never).
+   `--stop-p95 60` ends the ramp up after two consecutive steps whose median-window diff p95 is above it (0 = never;
+   one noisy step does not end it). The default steps are 200,300,...,800 (100 apart, the knee of the concentrated
+   Human population), 1000, 1200; down 300.
+5. **Restart detection.** Each `server info` carries the uptime; an uptime that goes backwards, or a new row in the
+   events database's `run` table, means the worldserver restarted. The step is written with `valid` = 0, the run
+   stops with an error, and invalid steps are left out of the report table, the crossings and `compare`.
+6. **Repeats.** `--repeat N` (default 1) walks the up/down steps N times on the same slice (no reboot, roster kept;
+   `repeat` column in `steps.tsv`). The report shows each step's median over the repeats and the range of their diff p95;
+   crossings come from the per-step median.
 
 Every step is labelled by what was measured: online and active, never the Max setting (`target` stays in the TSV
 only to match steps in `compare`). The diff p95 and p99 are the median over the step's windows (a single 30 s window
@@ -52,7 +60,9 @@ table, the interpolated active and online counts where the diff p95 crosses 17 m
 `--timer NAME` (repeatable) adds a BotPerf timer to the `timers` column (mean us / cores).
 
 `compare A B` matches steps by (phase, step) and prints A, B and B - A for each key metric plus both
-crossings.
+crossings. When a run has repeats, the table adds each side's diff p95 range (lowest-highest, repeat count) and a
+`noise` column: `within noise` when the two ranges overlap, `differs` when they do not. Invalid steps are listed
+under the table and not compared.
 
 ## Limits
 

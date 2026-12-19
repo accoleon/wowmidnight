@@ -113,13 +113,18 @@ if cmd == "console":
     if line == "reload config":
         st["applied_max"] = key("Bot.AutoLogin.Max"); st["grow_to"] = key("Bot.AutoLogin.Min")
         open(os.path.join(root, "reloads"), "a").write(re.search(r"^Bot.AutoLogin.Classes = (.*)$", conf, re.M).group(1) + "\n")
+        if len(open(os.path.join(root, "reloads")).read().splitlines()) == st.get("restart_at_reload"):
+            import time; st["boot_t"] = time.time()
         save()
         print("Config reloaded")
     elif line == "server info":
         if st["down"]:
             sys.exit(1)
         diff = 5 + quest // 40
-        print(f"Online players: {quest + st['staged']} (Max: 5000)\nUpdate time diff: {diff}")
+        import time
+        up = int(time.time() - st.get("boot_t", 1.0))
+        diff = st.get("diff_by_online", {}).get(str(quest), diff)
+        print(f"Online players: {quest + st['staged']} (Max: 5000)\nServer uptime: {up // 60} Minutes {up % 60} Seconds.\nUpdate time diff: {diff}")
 elif cmd == "pool":
     if st["grow_to"] > st["enabled"]:
         st["enabled"] = min(st["grow_to"], st["enabled"] + 150); save()
@@ -270,11 +275,95 @@ def test_run_ramps_up_and_down(world):
 def test_run_stops_at_the_p95_limit_and_skips_larger_down_steps(world):
     root, env, tmp = world
     out = tmp / "out"
-    cli(env, "run", "--slice", "s1", "--steps", "100,200,400,800", "--down", "900,100", "--stage", str(tmp / "ok.stage"),
+    cli(env, "run", "--slice", "s1", "--steps", "100,200,400,800,1600", "--down", "900,100", "--stage", str(tmp / "ok.stage"),
         "--out", str(out), "--stop-p95", "10", *FAST, "--window-seconds", "2")
     rows = cap.read_tsv(out / "steps.tsv")
-    # diff = 5 + questers/40: 100 -> 7, 200 -> 10, 400 -> 15 (a median window above 10 ends the ramp), 800 never runs
-    assert [(r["phase"], r["step"]) for r in rows] == [("up", 100), ("up", 200), ("up", 400), ("down", 100)]
+    # diff = 5 + questers/40: 100 -> 7, 200 -> 10, 400 -> 15, 800 -> 25: the ramp ends after two consecutive steps
+    # above 10 (one is not enough), so 1600 never runs and 900 is skipped
+    assert [(r["phase"], r["step"]) for r in rows] == [("up", 100), ("up", 200), ("up", 400), ("up", 800), ("down", 100)]
+
+
+def test_one_noisy_step_does_not_end_the_ramp(world):
+    root, env, tmp = world
+    st = json.loads((root / "state.json").read_text())
+    st["diff_by_online"] = {"200": 90}                 # a spike at one step only
+    (root / "state.json").write_text(json.dumps(st))
+    out = tmp / "out"
+    cli(env, "run", "--slice", "s1", "--steps", "100,200,300", "--down", "100", "--stage", str(tmp / "ok.stage"),
+        "--out", str(out), "--stop-p95", "40", *FAST)
+    rows = cap.read_tsv(out / "steps.tsv")
+    assert [(r["phase"], r["step"]) for r in rows] == [("up", 100), ("up", 200), ("up", 300), ("down", 100)]
+    assert rows[1]["diff_p95"] == 90
+
+
+def test_restart_mid_run_marks_the_step_invalid_and_stops(world):
+    root, env, tmp = world
+    st = json.loads((root / "state.json").read_text())
+    st["restart_at_reload"] = 3                         # the second step's reload (the first reload is the boot)
+    (root / "state.json").write_text(json.dumps(st))
+    out = tmp / "out"
+    p = cli(env, "run", "--slice", "s1", "--steps", "100,200,300", "--down", "100", "--no-restart", "--stage",
+            str(tmp / "ok.stage"), "--out", str(out), "--stop-p95", "0", *FAST, check=False)
+    assert p.returncode == 2 and "invalid" in p.stderr and "restarted" in p.stderr and "uptime went back" in p.stderr
+    rows = cap.read_tsv(out / "steps.tsv")
+    assert [(r["step"], r["valid"]) for r in rows] == [(100, 1), (200, 0)]
+    report = (out / "report.md").read_text()
+    assert "INVALID" in report and "up 200" in report
+    assert "| up | 2" not in report.split("INVALID")[1].split("\n\n")[1]       # not in the table
+    assert len(cap.aggregate(rows)) == 1
+
+
+def test_run_table_growth_is_a_restart(tmp_path):
+    con = sqlite3.connect(":memory:")
+    assert cap.run_count(con) is None
+    con.execute("CREATE TABLE run (run_id INTEGER PRIMARY KEY, started_ms INTEGER, build TEXT, label TEXT)")
+    con.execute("INSERT INTO run(started_ms) VALUES (1)")
+    assert cap.run_count(con) == 1
+    r = cap.Run(dict(slice="s1"))
+    r.con, r.base_runs = con, 1
+    assert r.check_runs() is None
+    con.execute("INSERT INTO run(started_ms) VALUES (2)")
+    assert "grew from 1 to 2" in r.check_runs()
+    assert cap.parse_uptime("1 Day 2 Hours 8 Minutes 5 Seconds.") == 94085
+    assert cap.parse_uptime("garbage") is None
+
+
+def test_defaults_cover_the_knee():
+    from click.testing import CliRunner
+    params = {p.name: p.default for p in cap.run.params}
+    assert params["steps"] == "200,300,400,500,600,700,800,1000,1200" and params["down"] == "300"
+    assert params["repeat"] == 1
+    assert cap.IntList().convert(params["steps"], None, None) == [200, 300, 400, 500, 600, 700, 800, 1000, 1200]
+
+
+def _row(phase, step, p95, repeat=1, valid=1):
+    r = {c: None for c in cap.TSV_COLS}
+    r.update(repeat=repeat, valid=valid, phase=phase, step=step, target=step, online=step, active=step, diff_p95=p95,
+             converged=1)
+    return r
+
+
+def test_aggregate_repeats_median_and_spread():
+    rows = [_row("up", 100, 10, 1), _row("up", 200, 19, 1), _row("up", 100, 14, 2), _row("up", 200, 90, 2),
+            _row("up", 100, 12, 3), _row("up", 200, 40, 3), _row("up", 300, 99, 3, valid=0)]
+    agg = {(r["phase"], r["step"]): r for r in cap.aggregate(rows)}
+    assert set(agg) == {("up", 100), ("up", 200)}                       # the invalid step is dropped
+    assert agg[("up", 200)]["diff_p95"] == 40 and (agg[("up", 200)]["p95_lo"], agg[("up", 200)]["p95_hi"]) == (19, 90)
+    assert agg[("up", 100)]["diff_p95"] == 12 and agg[("up", 100)]["repeats"] == 3
+    assert cap.crossing_lines(rows)[0].startswith("- diff p95 reaches 17 ms at active 1")   # median 12 -> 40, not 90
+
+
+def test_run_repeat_walks_the_steps_again(world):
+    root, env, tmp = world
+    out = tmp / "out"
+    cli(env, "run", "--slice", "s1", "--steps", "100,200", "--down", "100", "--repeat", "2", "--stage",
+        str(tmp / "ok.stage"), "--out", str(out), "--stop-p95", "0", *FAST)
+    rows = cap.read_tsv(out / "steps.tsv")
+    assert [(r["repeat"], r["phase"], r["step"]) for r in rows] == [
+        (1, "up", 100), (1, "up", 200), (1, "down", 100), (2, "up", 100), (2, "up", 200), (2, "down", 100)]
+    assert (root / "stage.log").read_text().count("\n") == 1 and (root / "restarts").read_text() == "x"   # one boot, one stage
+    report = (out / "report.md").read_text()
+    assert "ran 2 times" in report and "diff p95 range" in report and "(2)" in report
 
 
 def test_run_refuses_a_stage_failure_and_a_staged_slice(world):
@@ -366,3 +455,25 @@ def test_compare(tmp_path):
     assert "A:" in p.stdout and "B:" in p.stdout
     missing = cli(dict(os.environ), "compare", str(tmp_path / "a"), str(tmp_path), check=False)
     assert missing.returncode == 2 and "steps.tsv" in missing.stderr
+
+
+def test_compare_marks_overlapping_ranges_as_noise(tmp_path):
+    def mk(d, p95s):
+        d.mkdir()
+        rows = []
+        for i, v in enumerate(p95s, 1):
+            rows += [_row("up", 100, v, i)]
+        cap.write_tsv(d / "steps.tsv", rows)
+
+    mk(tmp_path / "a", [19, 90, 40])
+    mk(tmp_path / "b", [60, 70])                 # inside A's 19-90
+    mk(tmp_path / "c", [200, 210])               # clear of A
+    out = cli(dict(os.environ), "compare", str(tmp_path / "a"), str(tmp_path / "b")).stdout
+    assert "19-90 (3)" in out and "60-70 (2)" in out and "within noise" in out
+    out = cli(dict(os.environ), "compare", str(tmp_path / "a"), str(tmp_path / "c")).stdout
+    assert "200-210 (2)" in out and "differs" in out and "within noise" not in out
+    single = tmp_path / "d"
+    single.mkdir()
+    cap.write_tsv(single / "steps.tsv", [_row("up", 100, 30)])
+    out = cli(dict(os.environ), "compare", str(single), str(single)).stdout
+    assert "within noise" not in out and "differs" not in out
