@@ -15,7 +15,7 @@ Warcraft Logs, DB2): the `wow-roadmap` skill's "Research before design".
 
 ```
 contrib/bots/rotations/
-  <strategy>/                 # == bot_rotation_strategies.name (native, voidspark, …)
+  <strategy>/                 # == bot_rotation_strategies.name (native)
     <spec_id>_<slug>.dsl      # == spec_id (0 = the strategy's "any" row); slug is for the reader
 ```
 
@@ -98,9 +98,6 @@ restarts.
 
 ### The importers (one-shot, not part of the loop)
 
-* `tools/voidspark-compiler/compile_voidspark.py --dump-spell-names <tsv> --dsl …` — Voidspark's APL family
-  → DSL. Rerun only when `third-party-cores/Voidspark` updates; the `--dump-spell-names` producer is the
-  only supported id oracle (a raw DB2 record scan misses the WDC5 copy ids and refuses every spec).
 * `contrib/bots/rotations/native/*.dsl` are hand-maintained; there is no importer.
 
 ### Traps
@@ -111,5 +108,6 @@ restarts.
   applied rows are what the server plays.
 * **A new file that disagrees with its own name/directory fails the whole run** (the compiler names the
   file and the fix).
-* **Two strategies may both cover one spec** (native's and voidspark's `73_protection.dsl` are
-  different rotations); the bot's strategy decides which plays.
+* **Shared rule shapes are kits**: `include _kits/<kit>.dsl <arg1> …` splices the kit with `$1..$n`
+  replaced by the words and the kit's comments dropped, so the emitted row equals the long form; a wrong word
+  count is refused. A kit carries its own `knows(spell)` pre-check; `_shared/` includes take no arguments.
