@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Guard: the guide-step actions the compiler writes match the ones the server parses.
 
-The server maps a bot_guide_step action string with ParseAction in BotGuideMgr.cpp
+The server maps a bot_guide_step action string with ParseGuideAction in BotGuideMgr.cpp
 (`if (action == "x") return BotGuideAction::Y;`); any other string becomes BotGuideAction::Other and the
 bot stops at that step (the no-handler stop). The compiler (tools/guide-compiler/compile_guides.py) writes
 those strings; a mismatch shows up only at run time. This check derives both sets statically and compares
@@ -13,11 +13,11 @@ dict that an `action = MAP.get(...)` assignment reads (ZYGOR_VERB_ACTIONS). An a
 resolve to literals fails. Both guide sources (`--source zygor` and `--source rxp`) lower to the one leveling
 parser, so one set covers them.
 
-A ParseAction case nothing in the compiler emits is a fact that must carry an entry (with a reason) in
+A ParseGuideAction case nothing in the compiler emits is a fact that must carry an entry (with a reason) in
 EXCEPTIONS below, and an entry that no longer matches a finding fails as stale:
-  - parsed-unemitted   a ParseAction case the compiler no longer writes (the raw RestedXP verbs of the old
+  - parsed-unemitted   a ParseGuideAction case the compiler no longer writes (the raw RestedXP verbs of the old
                        passthrough, which the RestedXP front end now lowers to the Zygor verb set)
-An action the compiler emits with no ParseAction case always fails.
+An action the compiler emits with no ParseGuideAction case always fails.
 
 The server side is read from the trinitycore clone's committed `bots` branch (`git show`); with no clone,
 or with --fixtures, the fixtures alone run and say so. Stdlib only. Exit 1 on any failure.
@@ -134,17 +134,17 @@ def derive_compiler(src):
 # ------------------------------------------------------------------------------------------ server side
 
 def derive_server(cpp):
-    """The action strings ParseAction maps (its body only)."""
-    m = re.search(r"\bParseAction\s*\([^)]*\)\s*\{", cpp)
+    """The action strings ParseGuideAction maps (its body only)."""
+    m = re.search(r"\bParseGuideAction\s*\([^)]*\)\s*\{", cpp)
     if not m:
-        raise ValueError(f"no ParseAction function in {CPP}")
+        raise ValueError(f"no ParseGuideAction function in {CPP}")
     depth, i = 1, m.end()
     while i < len(cpp) and depth:
         depth += {"{": 1, "}": -1}.get(cpp[i], 0)
         i += 1
     cases = set(re.findall(r'\baction\s*==\s*"([^"]*)"', cpp[m.end():i]))
     if not cases:
-        raise ValueError(f"ParseAction in {CPP} has no `action == \"x\"` case")
+        raise ValueError(f"ParseGuideAction in {CPP} has no `action == \"x\"` case")
     return cases
 
 
@@ -158,11 +158,11 @@ def compare(comp, parsed, exceptions):
                      f"literals ({text}); add a literal map or extend this check")
     zy = comp["zygor"]
     for a in sorted(zy - parsed):
-        fails.append(f"the compiler emits '{a}' but ParseAction has no case: the bot stops at that step (no-handler stop)")
+        fails.append(f"the compiler emits '{a}' but ParseGuideAction has no case: the bot stops at that step (no-handler stop)")
     facts = {("parsed-unemitted", a) for a in parsed - zy}
     for fact in sorted(facts):
         if fact not in exceptions:
-            fails.append(f"ParseAction has a case '{fact[1]}' that nothing in the compiler emits: add it to EXCEPTIONS "
+            fails.append(f"ParseGuideAction has a case '{fact[1]}' that nothing in the compiler emits: add it to EXCEPTIONS "
                          f"with a reason, or remove the case")
     for fact in sorted(set(exceptions) - facts):
         fails.append(f"stale EXCEPTIONS entry {fact[0]} '{fact[1]}': no such finding any more; remove it")
@@ -182,7 +182,7 @@ def zyg(s):
     return {"order": 1, "action": "ding"}
 '''
 CPP_FIX = '''
-BotGuideAction ParseAction(std::string const& action)
+BotGuideAction ParseGuideAction(std::string const& action)
 {
     if (action == "accept") return A;
     if (action == "kill")   return K;
@@ -209,11 +209,11 @@ def fixtures(report):
     report(any("emits 'frobnicate'" in f for f in fails), "fixture: a seeded unknown compiler action fails")
     orphan = CPP_FIX.replace("return Other;", 'if (action == "orphan") return O;\n return Other;')
     fails, _ = compare(comp, derive_server(orphan), FIX_EXC)
-    report(any("'orphan'" in f and "nothing" in f for f in fails), "fixture: a seeded ParseAction case no one emits fails")
+    report(any("'orphan'" in f and "nothing" in f for f in fails), "fixture: a seeded ParseGuideAction case no one emits fails")
     fails, _ = compare(derive_compiler(COMPILER_FIX + '\ndef f():\n    action = other()\n'), parsed, FIX_EXC)
     report(any("cannot resolve" in f for f in fails), "fixture: an unresolvable action assignment fails")
     fails, _ = compare(comp, parsed, {})
-    report(sum("nothing in the compiler emits" in f for f in fails) == 1, "fixture: a ParseAction case with no EXCEPTIONS entry fails")
+    report(sum("nothing in the compiler emits" in f for f in fails) == 1, "fixture: a ParseGuideAction case with no EXCEPTIONS entry fails")
     fails, _ = compare(comp, parsed, {**FIX_EXC, ("parsed-unemitted", "kill"): "x"})
     report(any("stale" in f for f in fails), "fixture: a stale EXCEPTIONS entry fails")
 
@@ -229,7 +229,7 @@ def read_cpp(ref):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--fixtures", action="store_true", help="fixtures only (hermetic)")
-    ap.add_argument("--ref", default="bots", help="the clone ref to read ParseAction from (default bots)")
+    ap.add_argument("--ref", default="bots", help="the clone ref to read ParseGuideAction from (default bots)")
     ap.add_argument("--show", action="store_true", help="print the derived sets")
     args = ap.parse_args()
     fails = 0
@@ -250,12 +250,12 @@ def main():
         found, facts = compare(comp, parsed, EXCEPTIONS)
         if args.show:
             print(f"compiler (Zygor path): {sorted(comp['zygor'])}")
-            print(f"ParseAction ({args.ref}): {sorted(parsed)}")
+            print(f"ParseGuideAction ({args.ref}): {sorted(parsed)}")
             for k, a in sorted(facts):
                 print(f"exception {k} {a}: {EXCEPTIONS.get((k, a), '-')}")
         for f in found:
             report(False, f)
-        report(not found, f"{args.ref}: {len(comp['zygor'])} compiler actions, {len(parsed)} ParseAction cases, "
+        report(not found, f"{args.ref}: {len(comp['zygor'])} compiler actions, {len(parsed)} ParseGuideAction cases, "
                           f"{len(found)} finding(s)")
     print(f"guide-action-sync: {'FAIL' if fails else 'ok'} ({fails} failing)")
     return 1 if fails else 0
