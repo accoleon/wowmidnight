@@ -5,11 +5,12 @@
 # ///
 """capacity - a quick, repeatable bot capacity measurement on an already-up slice stack.
 
-`run` boots the slice's worldserver with a quester roster as large as the biggest step, stages the
-instance groups once, then walks the quester count up and down through `Bot.AutoLogin.Max` (a
-`.reload config` per step) and measures each step: `server info` update time diff sampled about once a
-second, the BotPerf windows from the slice's bots-events SQLite, `docker stats` cores and RSS. It writes
-a TSV, a markdown table and the load counts where the diff p95 crosses 17 ms and 50 ms. `compare` puts two
+`run` boots the slice's worldserver with a small pool (Min = Max), stages the instance groups once, then
+walks the quester count up and down by writing `Bot.AutoLogin.Min` = `Max` = the target and sending
+`.reload config` (the pool grows its roster at runtime), waits for the measured online count to settle and
+measures each step: `server info` update time diff sampled about once a second, the BotPerf windows from the
+slice's bots-events SQLite, `docker stats` cores and RSS. It writes a TSV, a markdown table and the load
+counts where the median-window diff p95 crosses 17 ms and 50 ms. `compare` puts two
 runs side by side. See tools/capacity/README.md.
 """
 
@@ -40,14 +41,19 @@ DEFAULT_STAGES = [HERE / "stages" / "den7.stage", HERE / "stages" / "raids-3470-
 # Den of Nalorakk and the raid finder maps the default stage files fill.
 INSTANCE_MAPS = "2520,2521,1477,1458,2825,3004"
 THRESHOLDS = (17, 50)
+# Staged rows every new slice's template database already holds; they are not an earlier run's groups.
+TEMPLATE_STAGED = frozenset({"Keelor", "Vpdkrune", "Vpdkrunf", "Lumenhald", "Kalvin"})
+# Alliance classes except 6 (Death Knight); the Demon Hunter and Evoker starts are not level-1 Elwynn starts.
+DEFAULT_CLASSES = "1,2,3,4,5,7,8,9,10,11"
+DEFAULT_RACES = "1"
 WORLD_TIMERS = ("world_tick", "world_before_maps", "world_maps", "world_after_maps")
 # The timers of one window are written a few ms apart; this slack groups the rows that trail a window's first row.
 ROW_SLACK_MS = 1500
 
 TSV_COLS = ["phase", "step", "target", "online", "active", "questers_done", "instance_bots", "diff_p50", "diff_p95",
-            "diff_p99", "diff_max", "diff_samples", "wtick_p50_ms", "wtick_p95_ms", "wmaps_mean_ms",
+            "diff_p99", "diff_max", "diff_p95_max", "diff_p99_max", "diff_samples", "wtick_p50_ms", "wtick_p95_ms", "wmaps_mean_ms",
             "map_updates", "ai_update_mean_us", "ai_update_cores", "timers", "cores", "rss_mb", "windows",
-            "window_p95", "converged", "converge_s"]
+            "window_p95", "window_p99", "converged", "converge_s", "grow_s"]
 
 
 class Fail(Exception):
@@ -55,7 +61,8 @@ class Fail(Exception):
 
 
 def log(msg):
-    print(f"capacity: {msg}", file=sys.stderr, flush=True)
+    stamp = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    print(f"{stamp} capacity: {msg}", file=sys.stderr, flush=True)
 
 
 # ---------------------------------------------------------------- external commands
@@ -95,15 +102,16 @@ def server_info(slice_):
 
 POOL_ONLINE = re.compile(r"pool: (\d+) of (\d+) slot")
 POOL_ENABLED = re.compile(r"(\d+) enabled auto roster row")
+STAGED_OUTSIDE = re.compile(r"([^\s,:]+) \(staged, outside the cap")
 
 
 def pool_state(slice_):
-    """(online slots, slots, enabled roster rows, staged rows outside the cap) from `observe pool`."""
+    """(online slots, slots, enabled roster rows, names of the staged rows outside the cap) from `observe pool`."""
     rc, out, _ = observe(slice_, "pool", check=False)
     m, e = POOL_ONLINE.search(out), POOL_ENABLED.search(out)
     if rc != 0 or not m or not e:
         return None
-    return int(m.group(1)), int(m.group(2)), int(e.group(1)), out.count("staged, outside the cap")
+    return int(m.group(1)), int(m.group(2)), int(e.group(1)), STAGED_OUTSIDE.findall(out)
 
 
 def docker_stats(slice_):
@@ -253,12 +261,34 @@ class Sampler(threading.Thread):
         self.join(timeout=60)
 
 
+def window_pct(diffs, bounds, p):
+    """diff percentile of each BotPerf window: diffs = [(ms, diff)], bounds = the window end times (ms)."""
+    return [pct([d for t, d in diffs if lo < t <= hi], p) for lo, hi in zip(bounds, bounds[1:])]
+
+
 def window_p95(diffs, bounds):
-    """diff p95 of each BotPerf window: diffs = [(ms, diff)], bounds = the window end times (ms)."""
-    out = []
-    for lo, hi in zip(bounds, bounds[1:]):
-        out.append(pct([d for t, d in diffs if lo < t <= hi], 95))
-    return out
+    return window_pct(diffs, bounds, 95)
+
+
+def med(vals):
+    """Median of the non-None values (an integral median stays an int); None for none."""
+    v = [x for x in vals if x is not None]
+    if not v:
+        return None
+    m = statistics.median(v)
+    return int(m) if float(m).is_integer() else m
+
+
+def converged_at(hist, now, target, tol, stable_s, growth):
+    """'reached' when the count is within tol of the target, 'stable' when it moved less than `growth` (a
+    fraction) over the last `stable_s` s, else None. hist = [(monotonic s, count)], newest last."""
+    q = hist[-1][1]
+    if abs(q - target) <= tol:
+        return "reached"
+    old = [c for t, c in hist if now - t >= stable_s]
+    if old and abs(q - old[-1]) <= growth * max(q, 1):
+        return "stable"
+    return None
 
 
 # ---------------------------------------------------------------- the run
@@ -270,7 +300,8 @@ class Run:
         self.staged_online = 0
         self.con = None
         self.rows = []
-        self.recent_windows = []
+        self.phase_s = {}
+        self.boot_n = 0
 
     def sleep(self, secs):
         time.sleep(max(0.0, secs))
@@ -295,32 +326,30 @@ class Run:
         if server_info(self.s) is None:
             raise Fail(f"{self.s} does not answer `server info`: bring the slice up first")
         st = pool_state(self.s)
-        if st and st[3] and not o["force"]:
-            raise Fail(f"{self.s} already holds {st[3]} staged bot(s) outside the pool cap (an earlier staged run); "
-                       "a staged group would come back online at the restart and the stage names collide: "
-                       "use a fresh slice, or --force")
-        need = max([*o["steps"], *o["down"]])
-        write_conf(self.s, {"Bot.AutoLogin.Min": need, "Bot.AutoLogin.Max": 1, "Bot.Perf.Enable": 1,
+        extra = sorted(set(st[3]) - TEMPLATE_STAGED) if st else []
+        if extra and not o["force"]:
+            raise Fail(f"{self.s} already holds {len(extra)} staged bot(s) outside the pool cap ({', '.join(extra[:5])}; "
+                       "an earlier staged run): the stage names collide and a staged group comes back online at a "
+                       "restart: use a fresh slice, or --force")
+        boot = min([*o["steps"], *o["down"]])
+        self.boot_n = boot
+        write_conf(self.s, {"Bot.AutoLogin.Min": boot, "Bot.AutoLogin.Max": boot, "Bot.AutoLogin.Races": o["races"],
+                            "Bot.AutoLogin.Classes": o["classes"], "Bot.Perf.Enable": 1,
                             "Bot.Perf.WindowSeconds": o["window_seconds"]})
         if o["restart"]:
-            # The pool creates missing bots only at worldserver startup (BotPoolMgr::EnsureMinimumRoster, called
-            # from Initialize); a reload of Bot.AutoLogin.Min only reports a shortfall.
-            log(f"restarting wow-{self.s}-worldserver (Min = {need}, Max = 1)")
+            log(f"restarting wow-{self.s}-worldserver (Min = Max = {boot}, Races {o['races']}, Classes {o['classes']})")
             run_cmd([DOCKER, "restart", f"wow-{self.s}-worldserver"], timeout=300)
             self.wait_until(lambda: server_info(self.s), o["boot_timeout"], "the worldserver to answer `server info`")
-            log(f"worldserver is up; waiting for {need} enabled roster bots (creation runs at startup)")
-            self.wait_until(lambda: (pool_state(self.s) or (0, 0, 0, 0))[2] >= need, o["create_timeout"],
-                            f"{need} enabled roster rows")
         else:
-            st = pool_state(self.s)
-            if not st or st[2] < need:
-                raise Fail(f"the roster has {st[2] if st else '?'} enabled bots, the steps need {need}: restart the "
-                           "worldserver (the default) so the pool creates them at startup")
             console(self.s, "reload config")
+        log(f"waiting for {boot} enabled roster bots")
+        self.wait_until(lambda: (pool_state(self.s) or (0, 0, 0, []))[2] >= boot, o["create_timeout"],
+                        f"{boot} enabled roster rows")
+        self.converge(boot)
 
     def stage(self):
         for i, f in enumerate(self.o["stages"]):
-            suffix = f"{self.o['suffix']}{i}"
+            suffix = f"{self.o['suffix']}{chr(97 + i)}"
             log(f"staging {Path(f).name} (suffix {suffix})")
             t0 = time.monotonic()
             rc, out, err = run_cmd([STACKSH, "stage", self.s, str(f), "--timeout", str(self.o["stage_timeout"]),
@@ -339,28 +368,46 @@ class Run:
         return None if info is None or info[0] is None else info[0] - self.staged_online
 
     def converge(self, target):
-        """Wait until the quester count reaches `target` (within 1%): the pool sees the reloaded Max at its next
-        30 s roster read, its 5 s reconcile then logs the bots in at once (up) or out (down)."""
+        """Wait until the online quester count settles: it is within 1% of `target`, or it grew less than
+        `stable_growth` over `stable_seconds` (bots stopped on a guide step keep a pool slot and never come online).
+        -> (settled, seconds, quester count)."""
+        o = self.o
         tol = max(2, target // 100)
         t0 = time.monotonic()
-        end = t0 + self.o["converge_timeout"]
+        end = t0 + o["converge_timeout"]
+        hist = []
         while time.monotonic() < end:
             q = self.questers()
-            if q is not None and abs(q - target) <= tol:
-                return True, time.monotonic() - t0
-            self.sleep(self.o["poll"])
-        return False, time.monotonic() - t0
+            now = time.monotonic()
+            if q is not None:
+                hist.append((now, q))
+                why = converged_at(hist, now, target, tol, o["stable_seconds"], o["stable_growth"])
+                if why:
+                    log(f"online questers {q} of {target}: {why} after {now - t0:.0f} s")
+                    return True, now - t0, q
+            self.sleep(o["poll"])
+        return False, time.monotonic() - t0, hist[-1][1] if hist else None
 
     def step(self, phase, n):
         o = self.o
-        log(f"{phase} step {n}: Max = {n}")
-        write_conf(self.s, {"Bot.AutoLogin.Max": n})
-        t_apply = time.monotonic()
+        t_step = time.monotonic()
+        log(f"{phase} step {n}: Min = Max = {n}, reload config")
+        write_conf(self.s, {"Bot.AutoLogin.Min": n, "Bot.AutoLogin.Max": n})
         console(self.s, "reload config")
-        ok, conv_s = self.converge(n)
+        t_grow = time.monotonic()
+        grow_ok = True
+        try:
+            self.wait_until(lambda: (pool_state(self.s) or (0, 0, 0, []))[2] >= n, o["create_timeout"],
+                            f"{n} enabled roster rows")
+        except Fail as e:
+            grow_ok = False
+            log(f"step {n}: {e}; measuring anyway")
+        grow_s = time.monotonic() - t_grow
+        ok, conv_s, _q = self.converge(n)
+        ok = ok and grow_ok
         if not ok:
-            log(f"step {n}: the quester count did not reach {n} in {o['converge_timeout']:g} s; measuring anyway")
-        self.sleep(o["settle"] - (time.monotonic() - t_apply))
+            log(f"step {n}: the online count did not settle in {o['converge_timeout']:g} s; measuring anyway")
+        self.sleep(o["settle"])
         # Start on a window boundary: the first window row after the settle ends a partial window.
         now_ms = int(time.time() * 1000)
         w = o["window_seconds"]
@@ -388,24 +435,28 @@ class Run:
             online_n = info[0]
         cpu = [c for _, (c, _m) in stats.rows]
         rss = [m for _, (_c, m) in stats.rows]
-        wp95 = window_p95(samples, bounds)
+        wp95 = window_pct(samples, bounds, 95)
+        wp99 = window_pct(samples, bounds, 99)
         row = {"phase": phase, "step": n, "target": n, "online": online_n, "active": done + inst,
-               "questers_done": done, "instance_bots": inst, "diff_p50": pct(dvals, 50), "diff_p95": pct(dvals, 95),
-               "diff_p99": pct(dvals, 99), "diff_max": max(dvals, default=None), "diff_samples": len(dvals),
+               "questers_done": done, "instance_bots": inst, "diff_p50": pct(dvals, 50), "diff_p95": med(wp95),
+               "diff_p99": med(wp99), "diff_max": max(dvals, default=None),
+               "diff_p95_max": max((v for v in wp95 if v is not None), default=None),
+               "diff_p99_max": max((v for v in wp99 if v is not None), default=None), "diff_samples": len(dvals),
                "cores": round(statistics.mean(cpu), 2) if cpu else None, "rss_mb": round(max(rss)) if rss else None,
-               "window_p95": ",".join("" if v is None else str(v) for v in wp95), "converged": int(ok),
-               "converge_s": round(conv_s), **perf}
+               "window_p95": ",".join("" if v is None else str(v) for v in wp95),
+               "window_p99": ",".join("" if v is None else str(v) for v in wp99), "converged": int(ok),
+               "converge_s": round(conv_s), "grow_s": round(grow_s), **perf}
         self.rows.append(row)
-        self.recent_windows += [v for v in wp95]
         self.save()
-        log(f"step {n}: online {online_n} active {row['active']} diff p50/p95/p99/max "
-            f"{row['diff_p50']}/{row['diff_p95']}/{row['diff_p99']}/{row['diff_max']} ms, windows {row['windows']}")
+        log(f"{phase} step {n} (online {online_n}, active {row['active']}): diff p50 {row['diff_p50']}, median window "
+            f"p95/p99 {row['diff_p95']}/{row['diff_p99']} (max {row['diff_p95_max']}/{row['diff_p99_max']}) ms, "
+            f"windows {row['windows']}, step took {time.monotonic() - t_step:.0f} s")
         return row
 
     def over_stop(self):
         lim = self.o["stop_p95"]
-        w = [v for v in self.recent_windows if v is not None]
-        return bool(lim) and len(w) >= 2 and w[-1] > lim and w[-2] > lim
+        v = self.rows[-1]["diff_p95"] if self.rows else None
+        return bool(lim) and v is not None and v > lim
 
     def save(self):
         out = self.o["out"]
@@ -419,28 +470,40 @@ class Run:
         return {"slice": self.s, "stamp": o["stamp"], "steps": o["steps"], "down": o["down"],
                 "stages": [str(s) for s in o["stages"]], "settle": o["settle"], "windows": o["windows"],
                 "window_seconds": o["window_seconds"], "stop_p95": o["stop_p95"], "restart": o["restart"],
+                "races": o["races"], "classes": o["classes"],
                 "staged_online": self.staged_online, "stage_results": getattr(self, "rows_stage", []),
-                "elapsed_s": round(time.monotonic() - self.t0)}
+                "elapsed_s": round(time.monotonic() - self.t0), "phase_s": dict(self.phase_s)}
+
+    def phase(self, name, fn, *a):
+        t = time.monotonic()
+        try:
+            return fn(*a)
+        finally:
+            self.phase_s[name] = self.phase_s.get(name, 0) + round(time.monotonic() - t)
 
     def go(self):
         self.t0 = time.monotonic()
-        self.prepare()
-        self.stage()
+        self.phase_s = {}
+        self.phase("boot", self.prepare)
+        self.phase("stage", self.stage)
         self.con = open_events(self.s)
         last = 0
         for n in self.o["steps"]:
-            self.step("up", n)
+            self.phase("up", self.step, "up", n)
             last = n
             if self.over_stop():
-                log(f"two windows in a row above {self.o['stop_p95']} ms diff p95: ramp-up ends at {n}")
+                log(f"median window diff p95 above {self.o['stop_p95']} ms: ramp-up ends at {n}")
                 break
         for n in self.o["down"]:
             if n >= last:
                 log(f"down step {n} skipped (the ramp ended at {last})")
                 continue
-            self.step("down", n)
+            self.phase("down", self.step, "down", n)
         self.save()
-        log(f"done in {round(time.monotonic() - self.t0)} s: {self.o['out']}")
+        log(f"done in {round(time.monotonic() - self.t0)} s ({self.phase_line()}): {self.o['out']}")
+
+    def phase_line(self):
+        return ", ".join(f"{k} {v} s" for k, v in self.phase_s.items())
 
 
 # ---------------------------------------------------------------- output
@@ -462,8 +525,8 @@ def write_tsv(path, rows):
 
 
 NUMERIC = {"step", "target", "online", "active", "questers_done", "instance_bots", "diff_p50", "diff_p95", "diff_p99",
-           "diff_max", "diff_samples", "wtick_p50_ms", "wtick_p95_ms", "wmaps_mean_ms", "ai_update_mean_us",
-           "ai_update_cores", "cores", "rss_mb", "windows", "converged", "converge_s"}
+           "diff_max", "diff_p95_max", "diff_p99_max", "diff_samples", "wtick_p50_ms", "wtick_p95_ms", "wmaps_mean_ms", "ai_update_mean_us",
+           "ai_update_cores", "cores", "rss_mb", "windows", "converged", "converge_s", "grow_s"}
 
 
 def read_tsv(path):
@@ -487,12 +550,14 @@ def table(headers, body):
 
 
 def render_rows(rows):
-    h = ["phase", "step", "online", "active", "diff p50 / p95 / p99 / max ms", "world_tick p50 / p95 ms",
-         "world_maps mean ms", "top map updates", "ai_update us (cores)", "ws cores", "RSS MiB", "ok"]
+    h = ["phase", "online / active", "diff p50 ms", "diff p95 median (max) ms", "diff p99 median (max) ms", "diff max ms",
+         "world_tick p50 / p95 ms", "world_maps mean ms", "top map updates", "ai_update us (cores)", "ws cores",
+         "RSS MiB", "settled"]
     body = []
     for r in rows:
-        body.append([r["phase"], fmt(r["step"]), fmt(r["online"]), fmt(r["active"]),
-                     " / ".join(fmt(r[k]) for k in ("diff_p50", "diff_p95", "diff_p99", "diff_max")),
+        body.append([r["phase"], f"{fmt(r['online'])} / {fmt(r['active'])}", fmt(r["diff_p50"]),
+                     f"{fmt(r['diff_p95'])} ({fmt(r.get('diff_p95_max'))})",
+                     f"{fmt(r['diff_p99'])} ({fmt(r.get('diff_p99_max'))})", fmt(r["diff_max"]),
                      f"{fmt(r['wtick_p50_ms'])} / {fmt(r['wtick_p95_ms'])}", fmt(r["wmaps_mean_ms"]),
                      fmt(r["map_updates"]), f"{fmt(r['ai_update_mean_us'])} ({fmt(r['ai_update_cores'], 2)})",
                      fmt(r["cores"], 2), fmt(r["rss_mb"]), "yes" if r["converged"] else "NO"])
@@ -502,11 +567,15 @@ def render_rows(rows):
 def render_report(run):
     m = run.meta()
     head = [f"# Capacity run on {m['slice']} ({m['stamp']})", "",
-            f"Steps (questers) up {m['steps']}, down {m['down']}; staged groups online {m['staged_online']}; settle "
-            f"{m['settle']:g} s, {m['windows']} BotPerf windows of {m['window_seconds']} s; elapsed {m['elapsed_s']} s.",
-            "diff = `server info` Update time diff, sampled about once a second inside the measuring windows; "
-            "world_tick is the log2 bucket upper bound; active = questers with a Guide.step.done + bots on instance maps; "
-            "ok = the quester count reached the step before the settle ended.", ""]
+            f"Pool targets (Min = Max) up {m['steps']}, down {m['down']}, races {m['races']}, classes {m['classes']}; "
+            f"staged groups online {m['staged_online']}; settle {m['settle']:g} s after the online count settles, "
+            f"{m['windows']} BotPerf windows of {m['window_seconds']} s per step.",
+            f"Wall time {m['elapsed_s']} s: " + ", ".join(f"{k} {v} s" for k, v in m["phase_s"].items()) + ".",
+            "Rows are labelled by the measured load: online = `Online players` (staged groups included), active = "
+            "questers with a Guide.step.done + bots on instance maps; the pool target is not the load. diff = "
+            "`server info` Update time diff, sampled about once a second inside the measuring windows; the p95 and "
+            "p99 are the median over the windows (the max window in brackets); world_tick is the log2 bucket "
+            "upper bound; settled = the online quester count reached the target or stopped growing.", ""]
     return "\n".join(head + [render_rows(run.rows), "", *crossing_lines(run.rows), ""])
 
 
@@ -568,41 +637,54 @@ def cli():
 @cli.command()
 @click.option("--slice", "slice_", required=True, help="the slice stack (./stack.sh list)")
 @click.option("--steps", type=IntList(), default="300,500,700,900,1100,1300,1500", show_default=True,
-              help="quester pool sizes of the ramp up (the staged groups come on top)")
+              help="pool sizes (Min = Max) of the ramp up (the staged groups come on top); the smallest also boots the slice")
 @click.option("--down", type=IntList(), default="900,300", show_default=True,
               help="quester pool sizes of the ramp down after it (a size not below the last ramp-up step is skipped)")
 @click.option("--stage", "stages", type=click.Path(), multiple=True,
               help="a stage file staged once at the start, one at a time (repeatable; default den7 + raids-3470-3421)")
-@click.option("--windows", type=click.IntRange(1), default=2, show_default=True, help="BotPerf windows measured per step")
-@click.option("--settle", type=click.FloatRange(0), default=60, show_default=True,
-              help="seconds from the Max change before measuring (the login burst)")
-@click.option("--window-seconds", type=click.IntRange(1), default=30, show_default=True,
+@click.option("--windows", type=click.IntRange(1), default=3, show_default=True,
+              help="BotPerf windows measured per step; the report's p95/p99 are their median")
+@click.option("--settle", type=click.FloatRange(0), default=10, show_default=True,
+              help="seconds after the online count settles before measuring")
+@click.option("--window-seconds", type=click.IntRange(1), default=20, show_default=True,
               help="Bot.Perf.WindowSeconds the tool writes in the slice conf")
 @click.option("--stop-p95", type=click.FloatRange(0), default=60, show_default=True,
-              help="end the ramp up when two windows in a row exceed this diff p95 ms (0 = never)")
+              help="end the ramp up when a step's median window diff p95 exceeds this ms (0 = never)")
 @click.option("--timer", multiple=True, help="an extra BotPerf timer to report (mean us and cores); ai_update always")
 @click.option("--instance-maps", default=INSTANCE_MAPS, show_default=True, help="map ids counted as instance activity")
 @click.option("--out", type=click.Path(), default=None,
               help="output directory (default $RUNTIME_ROOT/evidence/<slice>-capacity-<stamp>/)")
 @click.option("--restart/--no-restart", default=True, show_default=True,
-              help="restart the slice worldserver first: the pool creates the roster bots only at startup")
+              help="restart the slice worldserver once at the start (the small boot pool); the steps only reload config")
+@click.option("--races", default=DEFAULT_RACES, show_default=True, help="Bot.AutoLogin.Races (race ids of new pool bots)")
+@click.option("--classes", default=DEFAULT_CLASSES, show_default=True,
+              help="Bot.AutoLogin.Classes (class ids of new pool bots; every Alliance class except 6 by default)")
 @click.option("--force", is_flag=True, help="run although the slice already holds staged bots")
-@click.option("--suffix", default="cap", show_default=True, help="stage name suffix; the stage index is appended")
+@click.option("--suffix", default="cap", show_default=True,
+              help="stage name suffix, letters only; a letter per stage (a, b, ...) is appended")
 @click.option("--stage-timeout", type=click.IntRange(30), default=300, show_default=True)
 @click.option("--converge-timeout", type=click.FloatRange(1), default=240, show_default=True,
-              help="seconds a step waits for the quester count before measuring anyway")
+              help="seconds a step waits for the online count to settle before measuring anyway")
+@click.option("--stable-seconds", type=click.FloatRange(0.1), default=20, show_default=True,
+              help="the online count has settled when it grew less than --stable-growth over this many seconds")
+@click.option("--stable-growth", type=click.FloatRange(0), default=0.02, show_default=True,
+              help="growth fraction under which the online count counts as settled")
 @click.option("--boot-timeout", type=click.FloatRange(1), default=600, show_default=True)
 @click.option("--create-timeout", type=click.FloatRange(1), default=900, show_default=True)
 @click.option("--poll", type=click.FloatRange(0.05), default=3, show_default=True, help="seconds between polls")
 def run(slice_, steps, down, stages, windows, settle, window_seconds, stop_p95, timer, instance_maps, out, restart,
-        force, suffix, stage_timeout, converge_timeout, boot_timeout, create_timeout, poll):
+        races, classes, force, suffix, stage_timeout, converge_timeout, stable_seconds, stable_growth, boot_timeout,
+        create_timeout, poll):
     """Measure the slice at each quester count and write the TSV, the markdown table and the crossings."""
+    if not re.fullmatch(r"[A-Za-z]+", suffix):
+        raise Fail(f"--suffix {suffix!r} must be letters only (a stage letter is appended)")
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     outdir = Path(out) if out else RUNTIME_ROOT / "evidence" / f"{slice_}-capacity-{stamp}"
     o = dict(slice=slice_, steps=steps, down=down, stages=[Path(s) for s in (stages or DEFAULT_STAGES)],
              windows=windows, settle=settle, window_seconds=window_seconds, stop_p95=stop_p95, timer=list(timer),
              instance_maps=[int(x) for x in instance_maps.split(",") if x], out=outdir, restart=restart, force=force,
-             suffix=suffix, stage_timeout=stage_timeout, converge_timeout=converge_timeout,
+             suffix=suffix, stage_timeout=stage_timeout, converge_timeout=converge_timeout, races=races, classes=classes,
+             stable_seconds=stable_seconds, stable_growth=stable_growth,
              boot_timeout=boot_timeout, create_timeout=create_timeout, poll=poll, stamp=stamp)
     Run(o).go()
     print(outdir)
