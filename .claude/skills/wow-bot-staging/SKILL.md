@@ -1,6 +1,6 @@
 ---
 name: wow-bot-staging
-description: Stage a slice's bots - race, class, spec, level, talents, gear, bags, quest state, reputations, skills, position, route, party or raid - from one stage file in one call (`./stack.sh new --stage`, `./stack.sh stage`); build one from the stage library, a Warcraft Logs fight, or a saved live character (`observe <target> stage-save`). Use whenever a slice run or an Agent prompt needs named bots in a given state, to reproduce a live bot on a slice, before writing a `## Staging` block, and instead of sending `.bots` lines one by one.
+description: Stage a slice's bots - race, class, spec, level, talents, gear, bags, quest state, reputations, skills, position, route, party or raid - from one stage file in one call (`./stack.sh new --stage`, `./stack.sh stage`); build one from the stage library, a Warcraft Logs fight, or a saved live character (`observe <target> stage-save`). Use when developing new content or reconstructing a dungeon, raid or quest from an external reference (Warcraft Logs, guides, Wowhead, Zygor points), whenever a slice run or an Agent prompt needs named bots in a given state, before writing a `## Staging` block, and instead of sending `.bots` lines one by one.
 ---
 
 ### One file, one call
@@ -70,8 +70,8 @@ party TankA,Aria,Bren,Cael
   gives every player of that fight as a bot with its exact gear and talents, plus the raid block.
 - **A live character**: `tools/observe/observe live stage-save <file> <bot>` saves a bot's whole state
   (position, route step, quest log, gear, bags, reputations, skills, the stop reason in the header) to
-  `$RUNTIME_ROOT/stage-saves/live/`. Stage that file on a slice to reproduce a stuck or misbehaving bot
-  exactly. A player character is saved only with `--as <NewBotName>`. Keep and edit saved files as the
+  `$RUNTIME_ROOT/stage-saves/live/`. Stage that file on a slice as the starting state of later runs.
+  A player character is saved only with `--as <NewBotName>`. Keep and edit saved files as the
   starting state of later runs.
 
 ### Boss and dungeon encounters: stage and measure against the reference kill
