@@ -37,6 +37,14 @@ print(json.dumps({"type": "result", "result": "## Answer\\nyes", "total_cost_usd
 FAKE_FAIL = "#!/bin/sh\ncat >/dev/null\necho 'boom: no credit' >&2\nexit 3\n"
 
 
+def fake_stream(tool_uses):
+    """A fake claude that emits the given tool_use blocks, then a result."""
+    return ("#!/usr/bin/env python3\nimport json, sys\nsys.stdin.read()\n"
+            f"for b in {tool_uses!r}:\n"
+            "    print(json.dumps({'type': 'assistant', 'message': {'content': [dict(b, type='tool_use')]}}))\n"
+            "print(json.dumps({'type': 'result', 'result': '## Answer\\nx', 'total_cost_usd': 0.01}))\n")
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     bindir = tmp_path / "bin"
@@ -116,10 +124,53 @@ def test_a_string_message_event_is_skipped(env):
     install(env, "claude-api", "#!/usr/bin/env python3\nimport json, sys\nsys.stdin.read()\n"
             "print(json.dumps({'type': 'system', 'message': 'a status string'}))\n"
             "print(json.dumps({'type': 'assistant', 'message': 'also a string'}))\n"
+            "print(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'WebSearch', 'input': {}}]}}))\n"
             "print(json.dumps({'type': 'result', 'result': '## Answer\\nok', 'total_cost_usd': 0.01}))\n")
     r = invoke("does it parse")
     assert r.exit_code == 0, r.output
     assert (only_run(env) / "findings.md").read_text().startswith("## Answer")
+
+
+def test_prompt_names_the_runs_dir_and_the_job(env):
+    install(env, "claude-api", FAKE_OK)
+    assert invoke("q").exit_code == 0
+    dump = json.loads((env / "dump.json").read_text())
+    runs = str(env / "runtime" / "research")
+    assert runs in dump["prompt"] and "WebSearch and WebFetch" in dump["prompt"]
+    assert runs in dump["argv"]
+
+
+def test_web_calls_are_counted_and_the_run_is_ok(env):
+    install(env, "claude-api", fake_stream([{"name": "WebSearch", "input": {"query": "a"}},
+                                            {"name": "WebFetch", "input": {"url": "http://x"}}]))
+    assert invoke("q").exit_code == 0
+    meta = json.loads((only_run(env) / "meta.json").read_text())
+    assert meta["web_calls"] == 2 and meta["cached_reads"] == 0 and meta["has_findings"] is True
+
+
+def test_a_cached_findings_read_is_ok(env):
+    old = env / "runtime" / "research" / "20260101T000000Z-old"
+    old.mkdir(parents=True)
+    (old / "findings.md").write_text("## Answer\nold\n")
+    (old / "meta.json").write_text(json.dumps({"question": "an old question", "has_findings": True}))
+    install(env, "claude-api", fake_stream([{"name": "Read", "input": {"file_path": str(old / "findings.md")}}]))
+    r = invoke("q")
+    assert r.exit_code == 0, r.output
+    new = [d for d in (env / "runtime" / "research").iterdir() if d != old][0]
+    meta = json.loads((new / "meta.json").read_text())
+    assert meta["web_calls"] == 0 and meta["cached_reads"] == 1 and meta["has_findings"] is True
+    assert "20260101T000000Z-old: an old question" in (new / "prompt.txt").read_text()
+
+
+def test_no_search_and_no_cached_read_fails(env):
+    install(env, "claude-api", fake_stream([{"name": "Bash", "input": {"command": "tools/research/research --help"}}]))
+    r = invoke("q")
+    assert r.exit_code == 1 and "no web search and no cached findings" in r.output
+    run = only_run(env)
+    meta = json.loads((run / "meta.json").read_text())
+    assert meta["has_findings"] is False and meta["failure"] == "no web search and no cached findings"
+    assert (run / "findings.md").exists()
+    assert "failed" in invoke("list").output
 
 
 def test_out_copies_findings(env):

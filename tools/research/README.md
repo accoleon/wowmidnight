@@ -23,8 +23,17 @@ tools/research/research show 20261208
   are added with `--add-dir` when they exist. The prompt goes on stdin.
 - The prompt holds the question, the optional context, the places to look and the output contract: a report with
   `## Answer`, `## Findings` (each claim with a URL or path:line) and `## Open questions`.
+- The session is the research job: it searches the web itself with `WebSearch` and `WebFetch` and never runs
+  `tools/research/research`. The runs dir is added with `--add-dir` and named in the prompt together with an index
+  of the recent runs (stamp and question); the session reads the matching earlier `findings.md` first, reuses what
+  it settles with the earlier run dir cited, and searches only for what it leaves open. This cache keeps a repeated
+  question from hitting web-search rate limits.
+- `meta.json` records `web_calls` (WebSearch and WebFetch calls) and `cached_reads` (earlier runs' `findings.md`
+  read). A run with neither is failed: `findings.md` is kept for inspection, `has_findings` is false,
+  `failure` is `no web search and no cached findings`, the tool prints that to stderr and exits 1, and `research list`
+  shows the run as `failed`.
 - A run dir `$RUNTIME_ROOT/research/<UTC stamp>-<slug>/` holds `prompt.txt`, `stream.jsonl`, `err.log`,
   `findings.md` and `meta.json` (question, model, billing, `cost_usd`, duration, turns, exit status).
-- Exit 0 with findings, 1 when the run produced no result (stderr tail printed), 2 on a usage error.
+- Exit 0 with findings, 1 when the run produced no result (stderr tail printed) or no grounding, 2 on a usage error.
 
 Tests: `tools/research/tests/selftest.sh` (fake `claude-api`/`claude` on PATH; no model call).
