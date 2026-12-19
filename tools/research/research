@@ -107,10 +107,10 @@ def runs_dir():
 
 
 def run_index(limit=INDEX_RUNS, exclude=None):
-    """The recent runs that have findings, one `stamp  question` line each (newest first)."""
+    """The recent runs whose findings passed (has_findings), one `stamp  question` line each (newest first)."""
     lines = []
     for d in run_dirs():
-        if d == exclude or not (d / "findings.md").is_file():
+        if d == exclude or not (d / "findings.md").is_file() or not read_meta(d).get("has_findings"):
             continue
         lines.append(f"- {d.name}: {_first_line(read_meta(d).get('question', ''), 100)}")
         if len(lines) >= limit:
