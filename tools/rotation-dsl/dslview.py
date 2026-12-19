@@ -3,7 +3,7 @@
 
     dslview.py [TARGET ...] [--class NAME] [--rules] [--ids] [--repeats] [--tree DIR | --dir DIR]
 
-A TARGET is a strategy (`native`), a strategy and spec (`native/70`, `voidspark/retribution`), or a
+A TARGET is a strategy (`native`), a strategy and spec (`native/70`, `native/retribution`), or a
 `.dsl` file / directory path; none means every file. The default view is one line per
 `(strategy, spec)`, the cast actions in rotation order with spell names from DB2:
 
@@ -41,7 +41,8 @@ ACTION_RE = re.compile(r"(cast_at|pet_cast|cast)\s+(\w+)(.*)")
 # The first argument of a gate call is a spell id in every spell gate (knows/ready/has_aura/
 # aura_stacks/...); a bare number elsewhere is a threshold (hp %, ms, level), never renamed.
 GATE_ID_RE = re.compile(r"\b([a-z_]+)\((\d{3,})\b")
-INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)\s*$")
+INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)((?:\s+\S+)*)\s*$")
+KIT_ARG_RE = re.compile(r"\$(\d+)")
 
 
 
@@ -94,11 +95,28 @@ def select_files(root: Path, targets: list[str]) -> list[Path]:
 
 
 def expand_includes(root: Path, text: str) -> str:
-    """Splice each `include _shared/<name>.dsl` block in place, as compile_dsl.py does (item 471)."""
+    """Splice each `include` in place, as compile_dsl.py does.
+
+    `include _shared/<name>.dsl` splices the block as written. `include _kits/<kit>.dsl a b ...`
+    splices the kit's rules (comments and blank lines dropped) with `$1`..`$n` replaced by the words;
+    a wrong word count is refused.
+    """
     out = []
     for line in text.splitlines():
         match = INCLUDE_RE.match(line)
-        out.extend((root / match[1]).read_text().splitlines() if match else [line])
+        if not match:
+            out.append(line)
+            continue
+        rel, args = match[1], match[2].split()
+        lines = (root / rel).read_text().splitlines()
+        if rel.split("/")[0] != "_kits":
+            out.extend(lines)
+            continue
+        rules = [r.strip() for r in lines if r.strip() and not r.strip().startswith("#")]
+        wanted = max((int(m) for r in rules for m in KIT_ARG_RE.findall(r)), default=0)
+        if len(args) != wanted:
+            raise SystemExit(f"dslview: {rel} takes {wanted} argument(s), the include gives {len(args)}")
+        out.extend(KIT_ARG_RE.sub(lambda m: args[int(m[1]) - 1], r) for r in rules)
     return "\n".join(out) + "\n"
 
 
