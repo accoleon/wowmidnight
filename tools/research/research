@@ -47,7 +47,18 @@ SOURCES = """\
 - Spells, talents, rotations and ability mechanics: SimulationCraft's action priority lists (`github.com/simulationcraft/simc`, branch `midnight`, `ActionPriorityLists/default/<class>_<spec>.simc`), QuestionablyEpic's healer data (`github.com/Voulk/QuestionablyEpic`), Icy Veins, wowhead and Warcraft Logs for real players' cast order, buff uptime and target choice. DB2 (`dev-tools/wowdb2/bin/wowdb2`) is the ground truth for a spell's data; these sources tell how players use it.
 """
 
+INDEX_RUNS = 15
+NO_SEARCH_FAILURE = "no web search and no cached findings"
+WEB_TOOLS = ("WebSearch", "WebFetch")
+
 CONTRACT = """\
+You are the research job itself: search and read the web yourself with WebSearch and WebFetch. Never run
+`tools/research/research` (it starts this same job again and is denied here).
+
+Earlier runs: {runs_dir} holds one dir per earlier run, each with a `findings.md`. Before searching, check the earlier
+runs for the same topic (the index below, then Read the matching `findings.md`), reuse what they settle and cite the
+earlier run dir; search the web only for what they do not cover.
+{index}
 Write a markdown report with exactly these sections:
 ## Answer
 A direct answer to the question.
@@ -95,12 +106,24 @@ def runs_dir():
     return runtime_root() / "research"
 
 
-def build_prompt(question, context):
+def run_index(limit=INDEX_RUNS, exclude=None):
+    """The recent runs whose findings passed (has_findings), one `stamp  question` line each (newest first)."""
+    lines = []
+    for d in run_dirs():
+        if d == exclude or not (d / "findings.md").is_file() or not read_meta(d).get("has_findings"):
+            continue
+        lines.append(f"- {d.name}: {_first_line(read_meta(d).get('question', ''), 100)}")
+        if len(lines) >= limit:
+            break
+    return "Recent earlier runs:\n" + "\n".join(lines) + "\n" if lines else "No earlier runs yet.\n"
+
+
+def build_prompt(question, context, exclude=None):
     parts = [f"Research question:\n{question.strip()}\n"]
     if context and context.strip():
         parts.append(f"Context:\n{context.strip()}\n")
     parts.append(f"Places to look:\n{SOURCES}")
-    parts.append(CONTRACT)
+    parts.append(CONTRACT.format(runs_dir=runs_dir(), index=run_index(exclude=exclude)))
     return "\n".join(parts)
 
 
@@ -108,7 +131,7 @@ def build_argv(model, max_budget_usd):
     argv = ["-p", "--model", model, "--output-format", "stream-json", "--verbose",
             "--max-budget-usd", str(max_budget_usd), "--permission-mode", "dontAsk",
             "--allowedTools", ALLOWED_TOOLS]
-    dirs = [ROOT / "third-party-cores",
+    dirs = [runs_dir(), ROOT / "third-party-cores",
             runtime_root() / "client-70961" / "_retail_" / "Interface" / "AddOns"]
     dirs = [str(d) for d in dirs if d.is_dir()]
     if dirs:
@@ -137,6 +160,18 @@ class Stream:
     def __init__(self, emit=None):
         self.emit = emit or (lambda s: (click.echo(s), sys.stdout.flush()))
         self.result = None
+        self.web_calls = 0
+        self.cached_reads = set()     # earlier runs' findings.md read this session
+        self.runs = runs_dir().resolve()
+
+    def count(self, block):
+        name, inp = block.get("name"), block.get("input") or {}
+        if name in WEB_TOOLS:
+            self.web_calls += 1
+        elif name == "Read" and isinstance(inp.get("file_path"), str):
+            path = Path(inp["file_path"])
+            if path.name == "findings.md" and path.parent.parent in (self.runs, runs_dir()):
+                self.cached_reads.add(path.parent.name)
 
     def feed(self, raw):
         try:
@@ -155,6 +190,7 @@ class Stream:
         stamp = datetime.datetime.now().strftime("%H:%M:%S")
         for block in content:
             if isinstance(block, dict) and block.get("type") == "tool_use":
+                self.count(block)
                 self.emit(f"{stamp} {tool_summary(block)}")
 
 
@@ -172,7 +208,7 @@ def kill_tree(pid):
 
 def run_claude(billing, argv, prompt, rundir, timeout_s, emit=None):
     """Run claude (cwd = repo root, prompt on stdin); the raw stream and stderr go to rundir. Returns
-    (result event or None, exit code, timed_out)."""
+    (result event or None, exit code, timed_out, the folded Stream)."""
     stream = Stream(emit)
     cmd = local[CLAUDE_CMDS[billing]][argv].with_cwd(str(ROOT))
     if billing == "plan":
@@ -199,7 +235,7 @@ def run_claude(billing, argv, prompt, rundir, timeout_s, emit=None):
             timer.cancel()
             if proc.poll() is None:   # an error or Ctrl-C here must not leave a billed session running
                 kill_tree(proc.pid)
-    return stream.result, proc.returncode, bool(timed_out)
+    return stream.result, proc.returncode, bool(timed_out), stream
 
 
 def stderr_tail(rundir):
@@ -250,19 +286,23 @@ def ask(question, context, context_file, model, max_budget_usd, out, timeout_min
     now = datetime.datetime.now(datetime.timezone.utc)
     rundir = runs_dir() / f"{now.strftime('%Y%m%dT%H%M%SZ')}-{slugify(question)}"
     rundir.mkdir(parents=True, exist_ok=True)
-    prompt = build_prompt(question, context)
+    prompt = build_prompt(question, context, exclude=rundir)
     (rundir / "prompt.txt").write_text(prompt)
     click.echo(f"research: {rundir}")
     started = time.monotonic()
-    result, rc, timed_out = run_claude(billing, build_argv(model, max_budget_usd), prompt, rundir,
+    result, rc, timed_out, stream = run_claude(billing, build_argv(model, max_budget_usd), prompt, rundir,
                                        timeout_min * 60)
     text = result.get("result") if result and not result.get("is_error") else None
     text = text if isinstance(text, str) and text.strip() else None
+    ungrounded = text is not None and stream.web_calls == 0 and not stream.cached_reads
     meta = {"question": question, "model": model, "billing": billing, "started": now.isoformat(),
             "cost_usd": (result or {}).get("total_cost_usd"),
             "duration_s": round(time.monotonic() - started, 1),
             "num_turns": (result or {}).get("num_turns"), "exit_status": rc, "timed_out": timed_out,
-            "has_findings": text is not None}
+            "web_calls": stream.web_calls, "cached_reads": len(stream.cached_reads),
+            "has_findings": text is not None and not ungrounded}
+    if ungrounded:
+        meta["failure"] = NO_SEARCH_FAILURE
     (rundir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
     if billing == "api" and isinstance(meta["cost_usd"], (int, float)):
         ledger_add(meta["cost_usd"], model, rundir.name)
@@ -272,6 +312,9 @@ def ask(question, context, context_file, model, max_budget_usd, out, timeout_min
         sys.exit(1)
     findings = rundir / "findings.md"
     findings.write_text(text if text.endswith("\n") else text + "\n")
+    if ungrounded:
+        click.echo(f"research: {NO_SEARCH_FAILURE} (unverified answer kept in {findings})", err=True)
+        sys.exit(1)
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(findings, out)
