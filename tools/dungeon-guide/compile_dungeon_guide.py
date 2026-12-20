@@ -133,6 +133,18 @@ class GateUse:
 
 
 @dataclass
+class ChainStand:
+    """A `stand chain CHAIN party X Y Z [tag S[,S...]] | comment` or `stand chain CHAIN tank | comment` line: where a
+    chained pull's gather ends."""
+    line: int
+    chain: int
+    kind: str
+    point: tuple
+    tags: list
+    comment: str
+
+
+@dataclass
 class Pull:
     """A `pull CHAIN spawn S[,S...] | label` line: the creature spawns one chained pull gathers."""
     line: int
@@ -242,6 +254,7 @@ class Guide:
     kill_first: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
     lusts: list = field(default_factory=list)       # (line, Mythic Keystone route pull number, comment), in file order
     carry_kills: list = field(default_factory=list)  # (line, carry boss entry, creature entry, comment), in kill order
+    chain_stands: list = field(default_factory=list)  # ChainStand, in file order
     kills: list = field(default_factory=list)
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
@@ -400,6 +413,14 @@ def parse_text(text, path, problems):
     for lineno, number, _c in guide.lusts:
         if number not in keystone:
             problems.add(path, lineno, f"lust route {number} is not a `route keystone {number}` line of the guide")
+    chains = {p.chain: p for p in guide.pulls}
+    for st in guide.chain_stands:
+        if st.chain not in chains:
+            problems.add(path, st.line, f"stand chain {st.chain} is not a `pull {st.chain}` line of the guide")
+            continue
+        for spawn in st.tags:
+            if spawn not in chains[st.chain].spawns:
+                problems.add(path, st.line, f"tag spawn {spawn} is not a spawn of pull {st.chain}")
     return guide if len(problems) == start else None
 
 
@@ -572,6 +593,24 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                     raise _Bad(f"carry_kill entry {entry} of boss {boss} is already given on line {other[0]}")
             g.carry_kills.append((lineno, boss, entry, comment))
         return prev
+    if word == "stand":
+        head, comment = _split_label(rest)
+        m = re.fullmatch(r"chain\s+(\S+)\s+(?:(tank)|(party)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+tag\s+(\S+))?)", head)
+        if not m:
+            raise _Bad("expected `stand chain CHAIN party X Y Z [tag SPAWN[,SPAWN...]] | comment` or `stand chain CHAIN tank | comment`")
+        chain = _uint(m.group(1), "chain id")
+        for other in g.chain_stands:
+            if other.chain == chain:
+                raise _Bad(f"stand chain {chain} is already given on line {other.line}")
+        if m.group(2):
+            g.chain_stands.append(ChainStand(lineno, chain, "tank", (0.0, 0.0, 0.0), [], comment))
+        else:
+            tags = [_uint(x, "tag spawn id", 0xFFFFFFFFFFFFFFFF) for x in (m.group(7) or "").split(",") if x]
+            if len(set(tags)) != len(tags):
+                raise _Bad("a tag spawn is listed twice")
+            g.chain_stands.append(ChainStand(lineno, chain, "party", (_num(m.group(4), "x"), _num(m.group(5), "y"),
+                                                                     _num(m.group(6), "z")), tags, comment))
+        return prev
     if word == "lust":
         head, comment = _split_label(rest)
         t = head.split()
@@ -669,7 +708,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                            f"(line {other.line})")
         g.routes.append(RoutePull(lineno, difficulty, number, spawns, label, 0, into, key_min, key_max))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, lust, walk, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, lust, stand, walk, "
                "kill, pull, route, wing, encounter)")
 
 
@@ -1267,6 +1306,20 @@ LUST_SQL = (
     "  PRIMARY KEY (`map_id`, `difficulty_id`, `pull`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the keystone route pulls a party lusts on (dungeon guide)';\n")
 
+# `bot_dungeon_chain_stand`: where a chained pull's gather ends (BotPullApproachOrders::Advance, BotDungeonMgr::ChainPartyWait).
+CHAIN_STAND_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_chain_stand` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `chain` INT UNSIGNED NOT NULL COMMENT 'the pull chain',\n"
+    "  `kind` TINYINT UNSIGNED NOT NULL COMMENT '1 party: the members wait at x,y,z and the puller brings the pack there; 2 tank: the members come to the puller''s last pack',\n"
+    "  `x` FLOAT NOT NULL DEFAULT 0,\n"
+    "  `y` FLOAT NOT NULL DEFAULT 0,\n"
+    "  `z` FLOAT NOT NULL DEFAULT 0,\n"
+    "  `tags` VARCHAR(255) NOT NULL DEFAULT '' COMMENT 'party: spawns (comma-separated) a member other than the tank tags and brings to the stand',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `chain`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the stand of a chained pull (dungeon guide)';\n")
+
 # `bot_dungeon_boon`: an object a member uses for a party aura while a boss's step is current (BotDungeonMgr::BoonEval).
 BOON_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon` (\n"
@@ -1378,6 +1431,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
     out.append(f"DELETE FROM bot_dungeon_kill_first WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_lust WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_carry_kill WHERE map_id = {m};\n")
+    out.append(f"DELETE FROM bot_dungeon_chain_stand WHERE map_id = {m};\n")
     i = 0
     for body in _bodies(guide):
         for r in step_records(body, names):
@@ -1429,6 +1483,10 @@ def guide_sql(guide, names, spawns, entrance, offline):
         idx[boss] = idx.get(boss, -1) + 1
         out.append("INSERT INTO bot_dungeon_carry_kill (map_id,boss_entry,idx,entry,comment) VALUES (%d,%d,%d,%d,%s);\n"
                    % (m, boss, idx[boss], entry, q(comment[:255])))
+    for st in guide.chain_stands:
+        out.append("INSERT INTO bot_dungeon_chain_stand (map_id,chain,kind,x,y,z,tags,comment) VALUES (%d,%d,%d,%s,%s,%s,%s,%s);\n"
+                   % (m, st.chain, 1 if st.kind == "party" else 2, fnum(st.point[0]), fnum(st.point[1]), fnum(st.point[2]),
+                      q(",".join(map(str, st.tags))), q(st.comment[:255])))
     for _line, number, comment in guide.lusts:
         out.append("INSERT INTO bot_dungeon_lust (map_id,difficulty_id,pull,comment) VALUES (%d,%d,%d,%s);\n"
                    % (m, ROUTE_DIFFICULTIES["keystone"], number, q(comment[:255])))
@@ -1451,6 +1509,7 @@ def render(compiled, offline):
     head += KILL_FIRST_SQL
     head += CARRY_KILL_SQL
     head += LUST_SQL
+    head += CHAIN_STAND_SQL
     if not offline and any(b.pulls for g, *_rest in compiled for b in _bodies(g)):
         head += PULL_CHAIN_SQL
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)
