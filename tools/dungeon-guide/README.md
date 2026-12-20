@@ -35,6 +35,7 @@ use gameobject 616377 gossip 40087 0 from X Y Z to X Y Z radius 6 | comment
 gate 241812 28803 6                # boss entry, world state id, value (done when the state reads >= value)
 with creature 244941 | comment     # an entry the party uses for the gate (gameobject|creature [gossip M O])
 boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
+kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
 pull CHAIN spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
@@ -47,6 +48,13 @@ the nearest spawn of the entry that still has its spellclick flag (a gameobject:
 that meets the creature's spellclick conditions uses it; when none does, the nearest member that knows the `form`
 spell walks to it, casts the spell on itself and then uses it. The step goes on once every member has the aura or no
 usable spawn or able member is left. Table `bot_dungeon_boon`; `BotDungeonMgr::BoonEval` / `BoonAct`.
+
+A `kill_first` line lists creature entries the damage dealers kill before the rest of a fight, in priority order across
+the lines (an entry once per guide). While one of them lives and fights the party (in combat with a member, or summoned
+by one, as a prison is) and no encounter policy of the guide is engaged, the instance controller's target lane
+(`BotAI::PlanTargetOrders`, `BotTargetPlan::Plan`) orders every damage dealer onto the first one (lowest priority, then
+the one summoned first); the tank is ordered onto it only while it tanks nothing else, and the healers are not ordered.
+Table `bot_dungeon_kill_first`, loaded by `BotInstanceController::LoadKillFirst`.
 
 Run order is file order. A `tip` follows its `kill` (or opens the guide); a `walk` belongs to the next `kill`;
 a `use` ends a walk chain, so walks come after it, never before. There is no gather step kind.
@@ -63,6 +71,7 @@ For each file, the migration deletes the map's native rows and inserts them agai
 | `use` | `bot_nav_link`, `kind = 'use'`, `verified = 1`, `created_by = 'native:<file name>'` |
 | `gate` + `with` | `bot_dungeon_gate` |
 | `boon` | `bot_dungeon_boon` (created by the migration when missing) |
+| `kill_first` | `bot_dungeon_kill_first` (`map_id`, `idx` = the entry's place across the lines, `entry`; created by the migration when missing) |
 | the header | `bot_dungeon_guide` (replaces any source's row of the map: the runtime keeps the last key per map) |
 | the map's entrance and each kill's spawn | `bot_instance_route` (`entrance` from `world_safe_locs`, `boss` from the kill entry's nearest spawn) |
 

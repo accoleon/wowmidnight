@@ -234,6 +234,7 @@ class Guide:
     uses: list = field(default_factory=list)
     gates: list = field(default_factory=list)
     boons: list = field(default_factory=list)
+    kill_first: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
     kills: list = field(default_factory=list)
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
@@ -526,6 +527,18 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         g.boons.append(Boon(lineno, int(m.group(1)), m.group(2), int(m.group(3)), int(m.group(4)),
                             opts.get("refresh", 0), opts.get("form", 0), comment))
         return prev
+    if word == "kill_first":
+        head, comment = _split_label(rest)
+        t = head.split()
+        if not t:
+            raise _Bad("expected `kill_first ENTRY [ENTRY...] | comment`")
+        for x in t:
+            entry = _uint(x, "creature entry")
+            for other in g.kill_first:
+                if other[1] == entry:
+                    raise _Bad(f"kill_first entry {entry} is already given on line {other[0]}")
+            g.kill_first.append((lineno, entry, comment))
+        return prev
     if word == "with":
         if prev not in ("gate", "with"):
             raise _Bad("`with` belongs to the `gate` line above it")
@@ -595,7 +608,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                            f"(line {other.line})")
         g.routes.append(RoutePull(lineno, difficulty, number, spawns, label))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, walk, kill, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, walk, kill, "
                "pull, route, wing, encounter)")
 
 
@@ -997,6 +1010,11 @@ def check_world(guide, world, uimap_index, problems):
         for sp in p.spawns:
             if sp not in have:
                 problems.add(path, p.line, f"pull spawn {sp} is not a creature spawn on map {guide.map_id}")
+    first = {e for _l, e, _c in guide.kill_first}
+    known = world.creature_names(first) if first else {}
+    for line, entry, _c in guide.kill_first:
+        if entry not in known:
+            problems.add(path, line, f"kill_first entry {entry} is not in world.creature_template")
     uses = _uses_of(guide)
     creature_ids = {e for _l, t, e, _m, _o in uses if t == "creature"}
     object_ids = {e for _l, t, e, _m, _o in uses if t == "gameobject"}
@@ -1149,6 +1167,17 @@ WING_COLUMN_SQL = (
     "PREPARE stmt FROM @s;\nEXECUTE stmt;\nDEALLOCATE PREPARE stmt;\n")
 
 
+# `bot_dungeon_kill_first`: the trash the damage dealers switch to while it fights the party (BotInstanceController's target
+# lane, BotAI::PlanTargetOrders).
+KILL_FIRST_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_kill_first` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `idx` INT UNSIGNED NOT NULL COMMENT 'the priority: the lowest first',\n"
+    "  `entry` INT UNSIGNED NOT NULL COMMENT 'the creature the damage dealers kill first while it fights the party',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `entry`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: trash the damage dealers kill first (dungeon guide)';\n")
+
 # `bot_dungeon_boon`: an object a member uses for a party aura while a boss's step is current (BotDungeonMgr::BoonEval).
 BOON_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon` (\n"
@@ -1247,6 +1276,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
     out.append(f"DELETE FROM bot_nav_link WHERE map_id = {m} AND kind = 'use';\n")
     out.append(f"DELETE FROM bot_dungeon_gate WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_boon WHERE map_id = {m};\n")
+    out.append(f"DELETE FROM bot_dungeon_kill_first WHERE map_id = {m};\n")
     i = 0
     for body in _bodies(guide):
         for r in step_records(body, names):
@@ -1290,6 +1320,9 @@ def guide_sql(guide, names, spawns, entrance, offline):
             out.append("INSERT INTO bot_dungeon_boon (map_id,boss_entry,use_type,use_entry,aura,refresh_s,form_spell,"
                        "comment) VALUES (%d,%d,%s,%d,%d,%d,%d,%s);\n"
                        % (m, b.boss, q(b.type), b.entry, b.aura, b.refresh_s, b.form, q(b.comment[:255])))
+    for idx, (_line, entry, comment) in enumerate(guide.kill_first):
+        out.append("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (%d,%d,%d,%s);\n"
+                   % (m, idx, entry, q(comment[:255])))
     if not offline:
         rows = [f"({m}, {p.chain}, {n}, {sp}, {body.pull_entries[sp]})" for body in _bodies(guide) for p in body.pulls
                 for n, sp in enumerate(p.spawns)]
@@ -1306,6 +1339,7 @@ def render(compiled, offline):
     if any(g.wings for g, *_rest in compiled):
         head += WING_COLUMN_SQL
     head += BOON_SQL
+    head += KILL_FIRST_SQL
     if not offline and any(b.pulls for g, *_rest in compiled for b in _bodies(g)):
         head += PULL_CHAIN_SQL
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)
