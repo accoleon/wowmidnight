@@ -128,17 +128,20 @@ walk 4954.7 -4853.3 -23.92 2513 | Vine Door
 walk 4986.0 -4845.5 -23.33 2513 | Loa Speaker Nanea
 walk 5016.0 -4846.0 -23.33 2513 | Nalorakk arena
 # The Heart of Rage trash pulls: the spawns one pull gathers (bot_dungeon_pull_chain; chain id = reference pull x 10 + rank).
-pull 111 spawn 11000468,11000493,11000452 | reference pull 11: Ruthless Totemcaller x1, Stormbound Mystic x2;  3 spawns, centre (4619, -4894), span 11 yd, link 60 yd
-pull 112 spawn 11000483,11000460,11000470 | reference pull 11: Grizzled Warbringer x1, Stormbound Mystic x2;  3 spawns, centre (4818, -4869), span 82 yd, link 60 yd
-pull 113 spawn 11000482,11000481,11000486 | reference pull 11: Grizzled Warbringer x2, Stormbound Mystic x1;  3 spawns, centre (4937, -4855), span 8 yd, link 60 yd
-pull 114 spawn 11000645,11000643 | reference pull 11: Bonded Beasttamer x1, Loyal Saberfang x1;  2 spawns, centre (4695, -4885), span 3 yd, link 60 yd
+pull 111 spawn 11000468,11000493,11000452 | Mythic Dungeon Tools g67: Ruthless Totemcaller x1, Stormbound Mystic x2; centre (4619, -4894)
+pull 112 spawn 11000483 | g68: Grizzled Warbringer x1 (rider 245148) at (4671, -4889)
+pull 113 spawn 11000645,11000643,11000644,11000642 | g69: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2; centre (4740, -4881)
+pull 114 spawn 11000460,12197000,12197001,12197002,12197003 | g70: Stormbound Mystic x1, Bonded Beasttamer x2, Loyal Saberfang x2; centre (4814, -4869)
+pull 115 spawn 11000470,12197004,12197005,12197006,12197007 | g71: Stormbound Mystic x1, Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2; centre (4855, -4864)
+pull 116 spawn 11000481,11000482,11000486 | g72: Stormbound Mystic x1, Grizzled Warbringer x2; centre (4900, -4860)
 
-# route (Mythic Keystone) before kill 246404 (Nalorakk): 171 forces
-route keystone 23 spawn 11000468,11000452,11000493 | Heart of Rage stand-in, 19 forces: Ruthless Totemcaller x1, Stormbound Mystic x2
-route keystone 24 spawn 11000644,11000643,11000645,11000642 | Heart of Rage stand-in, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
-route keystone 25 spawn 11000483,11000460,11000470 | Heart of Rage stand-in, 39 forces: Grizzled Warbringer x1, Stormbound Mystic x2
-route keystone 26 spawn 11000482,11000486,11000481 | Heart of Rage stand-in, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
-route keystone 27 spawn 12190001 | Heart of Rage stand-in, 35 forces: Loa Speaker Nanea x1
+# route (Mythic Keystone) before kill 246404 (Nalorakk): 214 forces
+route keystone 23 spawn 11000468,11000452,11000493 | g67, 19 forces: Ruthless Totemcaller x1, Stormbound Mystic x2
+route keystone 24 spawn 11000483 | g68 alone (references: first hit 1175 s at +24, 1321 s at +25), 25 forces: Grizzled Warbringer x1
+route keystone 25 spawn 11000645,11000643,11000644,11000642 | g69 (engaged in 17 of 24 runs), 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
+route keystone 26 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000482,11000486 | g71 and g72 in one pull (both references), 85 forces: Stormbound Mystic x2, Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Grizzled Warbringer x2
+route keystone 27 spawn 12190001 | 35 forces: Loa Speaker Nanea x1
+route keystone 28 spawn 11000460,12197000,12197001,12197002,12197003 | g70 after Nanea (both references: 1403 s at +24, 1597 s at +25), 29 forces: Stormbound Mystic x1, Bonded Beasttamer x2, Loyal Saberfang x2
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
