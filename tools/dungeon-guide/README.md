@@ -121,6 +121,7 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   carried AURA min YD dispel_min YD dispel_clear YD [burst SPELL burst_delay_ms MS] [dispel_wait_left_ms MS] | name
   arena X Y radius YD | name                     # the round floor the fight stays on (an island once its bridges withdraw)
   walk_out CASTER SPELL yards YD | name
+  cover ENTRY from CASTER during SPELL stand YD [tank YD] arc ANGLE | name   # the party stands behind ENTRY while CASTER casts SPELL at it
   raid_cooldown SPELL from MS to MS | name
   tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS]
   tanks each_boss | name                         # the controller's tank lane holds one party tank on each boss
@@ -141,6 +142,12 @@ casting creature; `areatrigger` makes each areatrigger the caster's `SPELL` crea
 it is gone (the areatrigger's script reports the member that touched it), and one a scripted impact still to land covers
 gets its soaker once the impacts are over or 6 s of it are left. `prefer_low AURA` takes the members with the fewest
 stacks of `AURA` first, the nearest first among equals.
+
+`cover` (`BotAI::UpdateEncounterCover`): while a creature of `CASTER` casts `SPELL` at a creature of `ENTRY`, and while that
+creature holds the spell's aura, every member stands behind it on the side away from the caster: a tank `tank` yards
+behind it on the line from the caster (default: `stand`), the others `stand` yards behind it spread evenly over `arc` each
+side of the line in guid order; a member already inside the arc within `stand` and 3 yd holds where it stands. A tank in
+a tank soak set stays in the soak. The caster must be a `boss` of the block. Table `bot_encounter_cover`.
 
 The tank lane (`BotTankOrders`, the instance controller) runs an encounter with `tanks each_boss`: one party tank
 holds each engaged boss (the boss's current tank first), and the lane's taunt orders carry out the `tank_swap` (a boss
@@ -171,6 +178,7 @@ healer melee ranged damage`; condition `not_slowed`.
 | `bot_encounter_tanks` | one per block with a `tanks` line, with the `tank_swap` line's `per_boss` and `close` |
 | `bot_encounter_tank_soak`, `bot_encounter_still_home` | one per rule, in line order |
 | `bot_encounter_stand_pair` | one per block with a `stand between` line |
+| `bot_encounter_cover` | one per `cover` line, in line order |
 | `bot_hazard_spell_area` | one per `hazard` line, its comment `dungeon_guides/<file>: ...` |
 | `bot_nav_link` | one per `swim` line, `kind = 'swim'`, `created_by = 'dungeon_guides/<file>'`, upserted on the table's unique key |
 

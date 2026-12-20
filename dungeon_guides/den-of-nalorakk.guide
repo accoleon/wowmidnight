@@ -96,3 +96,14 @@ tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around it
 tip EVERYONE During Fury of the War God the Echoes charge Zul'jarra one at a time; stand in each one's path so it strikes you and not her. An Echo charges at two Furies, then vanishes.
 tip HEALER Forceful Roar damages the whole party; damage peaks at Echoing Maul and Fury of the War God, so spend healing cooldowns there.
 tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul; stand behind the shield Zul'jarra raises and use a defensive cooldown on the slam.
+
+# Nalorakk's encounter policy. Mythic and Mythic Keystone: Overwhelming Onslaught sends Zul'jarra behind the tank, where she
+# raises Defensive Stance; the whole party stands behind her (on the side away from Nalorakk) for the 7 s cast and its three
+# hits, the tank closest on the line so Nalorakk stops short of her. Forceful Slam then lands where she stands: the tank
+# soaks it, or she screams (Demoralizing Scream).
+encounter 3209 | Nalorakk
+  boss 246404 | Nalorakk
+  tanks each_boss | the party tank holds Nalorakk and soaks Forceful Slam
+  cover 246409 from 246404 during 1297792 stand 7 tank 2 arc 35deg | Overwhelming Onslaught: stand behind Zul'jarra's Defensive Stance
+  tank_soak 246404 1297797 | Forceful Slam lands on Zul'jarra: the tank stands in it
+end
