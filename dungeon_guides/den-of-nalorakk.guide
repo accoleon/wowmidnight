@@ -64,6 +64,8 @@ route keystone 4 spawn 11000527,11000506,11000522 | reference first hit 26-26 s,
 route keystone 5 spawn 11000542,11000514,11000533,11000543 | reference first hit 27-27 s, 22 forces: Curious Yearling x1, Keen-Eyed Striker x2, Territorial Matriarch x1
 route keystone 6 spawn 11000508,11000539 | reference first hit 27-27 s and 1 linked, 12 forces: Earthwhisper Tender x1, Thornclaw Gatherer x1
 route keystone 7 spawn 11000504 | reference first hit 28-28 s, 25 forces: Spirit of Hunger x1
+# The reference shaman casts Bloodlust at 34.3 s on this Spirit of Hunger, 6 s after its first hit.
+lust route 7 | Spirit of Hunger: the reference Bloodlust at 34.3 s
 route keystone 8 spawn 11000528,11000500 | reference first hit 28-29 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
 route keystone 9 spawn 11000545 | reference first hit 69-69 s, 7 forces: Keen-Eyed Striker x1
 route keystone 10 spawn 11000530,11000525,11000529,11000535,11000505 | reference first hit 115-115 s, 20 forces: Curious Yearling x2, Earthwhisper Tender x1, Territorial Matriarch x1, Thornclaw Gatherer x1
@@ -106,6 +108,9 @@ route keystone 17 spawn 12195027,12195028 | reference first hit 574-574 s, 14 fo
 route keystone 18 spawn 12195047,12195049,12195048,12195041,12195042,12195034,12195031,12195032,12195033,12195035,12195043 | reference first hit 651-653 s and 5 linked, 41 forces: Curious Yearling x4, Frostfang x5, Territorial Matriarch x2
 route keystone 19 spawn 12195050,12195051 | reference first hit 656-656 s, 10 forces: Frostfang x2
 route keystone 20 spawn 12195052,12195057,12195056,12195058,12195065,12195059,12195061,12195060,12195091,12195092 | reference first hit 660-680 s, 93 forces: Avatar of Determination x1, Frigid Mauler x4, Frostfang x3, Glacial Revenant x1, Terra Rumbler x1
+# The reference's second Bloodlust (679.7 s, after Sated ends) is on this Avatar of Determination pull; its third, at
+# 1436.4 s, is Nalorakk's pull plan.
+lust route 20 | Avatar of Determination: the reference Bloodlust at 679.7 s
 route keystone 21 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12195084,12195087 | reference first hit 789-796 s, 120 forces: Avatar of Determination x1, Frigid Mauler x2, Frostfang x2, Glacial Revenant x1, Terra Rumbler x1, The Winter Squall x1
 route keystone 22 spawn 12195082,12195080,12195083,12195081,12195079 | reference first hit 896-899 s, 33 forces: Frigid Mauler x2, Frostfang x3
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
