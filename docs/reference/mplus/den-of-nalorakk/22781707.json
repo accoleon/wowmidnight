@@ -1,0 +1,87 @@
+{
+ "schema": 1,
+ "run_id": 22781707,
+ "season": "season-mn-2",
+ "dungeon": {
+  "name": "Den of Nalorakk",
+  "slug": "den-of-nalorakk",
+  "short_name": "DON",
+  "wow_instance_id": 2825,
+  "map_challenge_mode_id": 586,
+  "keystone_timer_ms": 1920999,
+  "num_bosses": 3
+ },
+ "mythic_level": 10,
+ "completed_at": "2026-10-24T21:43:10.000Z",
+ "clear_time_ms": 750561,
+ "keystone_time_ms": 1920999,
+ "num_chests": 3,
+ "score": 335,
+ "affixes": [
+  "Xal'atath's Bargain: Voidbound",
+  "Tyrannical",
+  "Fortified"
+ ],
+ "logged_run_id": null,
+ "route_key": null,
+ "total_enemy_forces": null,
+ "deaths": [],
+ "roster": [
+  {
+   "label": "Shaman-Enhancement 1",
+   "class": "Shaman",
+   "spec": "Enhancement",
+   "role": "dps"
+  },
+  {
+   "label": "Priest-Discipline 1",
+   "class": "Priest",
+   "spec": "Discipline",
+   "role": "healer"
+  },
+  {
+   "label": "Druid-Balance 1",
+   "class": "Druid",
+   "spec": "Balance",
+   "role": "dps"
+  },
+  {
+   "label": "DeathKnight-Blood 1",
+   "class": "Death Knight",
+   "spec": "Blood",
+   "role": "tank"
+  },
+  {
+   "label": "Rogue-Subtlety 1",
+   "class": "Rogue",
+   "spec": "Subtlety",
+   "role": "dps"
+  }
+ ],
+ "videos": [],
+ "wcl": {
+  "status": "matched",
+  "encounter_id": 12825,
+  "stem": "12825-dungeon-mythic-plus-den-of-nalorakk-2G3CADVbzPkTR1YM-22",
+  "report": "2G3CADVbzPkTR1YM",
+  "fight": 22,
+  "end_delta_s": 1.103,
+  "report_start_ms": 1792853057053,
+  "fight_start_ms": 1792877436835,
+  "fight_end_ms": 1792878191103,
+  "keystone_level": 10,
+  "keystone_time_ms": 750561,
+  "keystone_time_delta_ms": 0,
+  "other_logs": [],
+  "reports_searched": 8
+ },
+ "clock": {
+  "run_start_utc": "2026-10-24T21:30:39.439Z",
+  "fight_start_utc": "2026-10-24T21:30:36.835Z",
+  "fight_start_minus_run_start_s": -2.604,
+  "source": "warcraftlogs",
+  "video_s_at_fight_start": {}
+ },
+ "pulls": [],
+ "enemies": []
+}

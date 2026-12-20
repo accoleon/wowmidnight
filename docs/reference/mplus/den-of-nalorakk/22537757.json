@@ -1,0 +1,87 @@
+{
+ "schema": 1,
+ "run_id": 22537757,
+ "season": "season-mn-2",
+ "dungeon": {
+  "name": "Den of Nalorakk",
+  "slug": "den-of-nalorakk",
+  "short_name": "DON",
+  "wow_instance_id": 2825,
+  "map_challenge_mode_id": 586,
+  "keystone_timer_ms": 1920999,
+  "num_bosses": 3
+ },
+ "mythic_level": 20,
+ "completed_at": "2026-10-23T21:46:55.000Z",
+ "clear_time_ms": 1676416,
+ "keystone_time_ms": 1920999,
+ "num_chests": 1,
+ "score": 489.8,
+ "affixes": [
+  "Tyrannical",
+  "Fortified",
+  "Xal'atath's Guile"
+ ],
+ "logged_run_id": null,
+ "route_key": null,
+ "total_enemy_forces": null,
+ "deaths": [],
+ "roster": [
+  {
+   "label": "Rogue-Subtlety 1",
+   "class": "Rogue",
+   "spec": "Subtlety",
+   "role": "dps"
+  },
+  {
+   "label": "DemonHunter-Havoc 1",
+   "class": "Demon Hunter",
+   "spec": "Havoc",
+   "role": "dps"
+  },
+  {
+   "label": "Paladin-Holy 1",
+   "class": "Paladin",
+   "spec": "Holy",
+   "role": "healer"
+  },
+  {
+   "label": "Shaman-Elemental 1",
+   "class": "Shaman",
+   "spec": "Elemental",
+   "role": "dps"
+  },
+  {
+   "label": "Druid-Guardian 1",
+   "class": "Druid",
+   "spec": "Guardian",
+   "role": "tank"
+  }
+ ],
+ "videos": [],
+ "wcl": {
+  "status": "matched",
+  "encounter_id": 12825,
+  "stem": "12825-dungeon-mythic-plus-den-of-nalorakk-YPxmLq9wt4nN1T3J-2",
+  "report": "YPxmLq9wt4nN1T3J",
+  "fight": 2,
+  "end_delta_s": 0.463,
+  "report_start_ms": 1792789090526,
+  "fight_start_ms": 1792790360537,
+  "fight_end_ms": 1792792015463,
+  "keystone_level": 20,
+  "keystone_time_ms": 1676416,
+  "keystone_time_delta_ms": 0,
+  "other_logs": [],
+  "reports_searched": 14
+ },
+ "clock": {
+  "run_start_utc": "2026-10-23T21:18:58.584Z",
+  "fight_start_utc": "2026-10-23T21:19:20.537Z",
+  "fight_start_minus_run_start_s": 21.953,
+  "source": "warcraftlogs",
+  "video_s_at_fight_start": {}
+ },
+ "pulls": [],
+ "enemies": []
+}

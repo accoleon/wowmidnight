@@ -1,0 +1,85 @@
+{
+ "schema": 1,
+ "run_id": 27415251,
+ "season": "season-mn-2",
+ "dungeon": {
+  "name": "Den of Nalorakk",
+  "slug": "den-of-nalorakk",
+  "short_name": "DON",
+  "wow_instance_id": 2825,
+  "map_challenge_mode_id": 586,
+  "keystone_timer_ms": 1920999,
+  "num_bosses": 3
+ },
+ "mythic_level": 6,
+ "completed_at": "2026-12-12T03:39:15.000Z",
+ "clear_time_ms": 1003000,
+ "keystone_time_ms": 1920999,
+ "num_chests": 3,
+ "score": 245,
+ "affixes": [
+  "Xal'atath's Bargain: Pulsar"
+ ],
+ "logged_run_id": null,
+ "route_key": null,
+ "total_enemy_forces": null,
+ "deaths": [],
+ "roster": [
+  {
+   "label": "Monk-Brewmaster 1",
+   "class": "Monk",
+   "spec": "Brewmaster",
+   "role": "tank"
+  },
+  {
+   "label": "Paladin-Holy 1",
+   "class": "Paladin",
+   "spec": "Holy",
+   "role": "healer"
+  },
+  {
+   "label": "Hunter-BeastMastery 1",
+   "class": "Hunter",
+   "spec": "Beast Mastery",
+   "role": "dps"
+  },
+  {
+   "label": "Shaman-Enhancement 1",
+   "class": "Shaman",
+   "spec": "Enhancement",
+   "role": "dps"
+  },
+  {
+   "label": "Warrior-Arms 1",
+   "class": "Warrior",
+   "spec": "Arms",
+   "role": "dps"
+  }
+ ],
+ "videos": [],
+ "wcl": {
+  "status": "matched",
+  "encounter_id": 12825,
+  "stem": "12825-dungeon-mythic-plus-den-of-nalorakk-LAxQXFj92fdaTkz7-2",
+  "report": "LAxQXFj92fdaTkz7",
+  "fight": 2,
+  "end_delta_s": -0.599,
+  "report_start_ms": 1797044259568,
+  "fight_start_ms": 1797045762939,
+  "fight_end_ms": 1797046754401,
+  "keystone_level": 6,
+  "keystone_time_ms": 1003000,
+  "keystone_time_delta_ms": 0,
+  "other_logs": [],
+  "reports_searched": 3
+ },
+ "clock": {
+  "run_start_utc": "2026-12-12T03:22:32.000Z",
+  "fight_start_utc": "2026-12-12T03:22:42.939Z",
+  "fight_start_minus_run_start_s": 10.939,
+  "source": "warcraftlogs",
+  "video_s_at_fight_start": {}
+ },
+ "pulls": [],
+ "enemies": []
+}
