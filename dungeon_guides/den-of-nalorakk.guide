@@ -47,7 +47,7 @@ kill_first 244759 | Fractured Shivercore (Sentinel of Winter 1235783): Winter's 
 # The dream trash pulls before the Hoardmonger.
 pull 11 spawn 11000579,11000585,11000580,11000593,11000567,11000551,11000557,11000562,11000564,11000592,11000591,11000553,11000558,11000566 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
 pull 12 spawn 11000513,11000510,11000596,11000540 | reference pull 1: Keen-Eyed Striker x2, Thornclaw Gatherer x2;  4 spawns, centre (4259, -4998), span 104 yd, link 60 yd
-pull 21 spawn 11000541,11000529,11000535,11000505,11000525,11000530,11000565,11000594,11000601,11000600,11000603,11000622,11000625,11000620,11000608,11000613,11000611,11000618,11000619 | reference pull 2: Curious Yearling x6, Earthwhisper Tender x4, Spirit of Hunger x3, Territorial Matriarch x2, Thornclaw Gatherer x4; 19 spawns (the reference pull 2 Tender, Gatherer and Spirit pack at (4120-4146, -5070..-5127) joined), centre (4160, -5092)
+pull 21 spawn 11000541,11000529,11000535,11000505,11000525,11000530,11000594,11000601,11000600,11000603,11000622,11000625,11000620,11000608,11000613,11000611,11000618,11000619 | reference pull 2: Curious Yearling x6, Earthwhisper Tender x4, Spirit of Hunger x3, Territorial Matriarch x2, Thornclaw Gatherer x4; 19 spawns (the reference pull 2 Tender, Gatherer and Spirit pack at (4120-4146, -5070..-5127) joined), centre (4160, -5092)
 
 # No walk: the gate's offering uses drive this stretch.
 # The Mythic Keystone pull route: raider.io run 26582959 (+24, route PJQtgX6; Warcraft Logs Rq8vjW6TXLaMwYPA#1). Each
@@ -67,7 +67,7 @@ route keystone 7 spawn 11000504 | reference first hit 28-28 s, 25 forces: Spirit
 route keystone 8 spawn 11000528,11000500 | reference first hit 28-29 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
 route keystone 9 spawn 11000545 | reference first hit 69-69 s, 7 forces: Keen-Eyed Striker x1
 route keystone 10 spawn 11000530,11000525,11000529,11000535,11000505 | reference first hit 115-115 s, 20 forces: Curious Yearling x2, Earthwhisper Tender x1, Territorial Matriarch x1, Thornclaw Gatherer x1
-route keystone 11 spawn 11000618,11000611,11000613,11000619,11000608 | reference first hit 121-121 s, 8 forces: Curious Yearling x4, Territorial Matriarch x1
+route keystone 11 spawn 11000618,11000611,11000613,11000619,11000608,11000625,11000620,11000622 | reference first hit 121-122 s; the Spirit of Hunger 11000625 pack joins at 122 s in the pooled runs (21 of 24), 8 forces plus the Spirit pack: Curious Yearling x4, Territorial Matriarch x1
 route keystone 12 spawn 11000594,11000603,11000600,11000601 | reference first hit 124-133 s and 2 linked, 24 forces: Earthwhisper Tender x2, Thornclaw Gatherer x2
 route keystone 13 spawn 11000564,11000562,11000592 | reference first hit 235-236 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
 route keystone 14 spawn 11000551,11000567,11000557 | reference first hit 239-239 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
