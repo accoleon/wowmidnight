@@ -3236,6 +3236,7 @@ def cmd_prompt_context(args):
     return EXIT_OK
 
 
+UMBRELLA_QUALIFIER = "umbrella"   # a landing records its evidence but leaves such an item's lifecycle alone
 TRANSIT_DONE = {"integrating": "integrated", "promoting": "delivered"}
 
 
@@ -3319,11 +3320,15 @@ def cmd_transit(args):
             for n in nums:
                 h = held[n]
                 if args.ok:
-                    to = TRANSIT_DONE[h["lifecycle"]]
-                    if to == "delivered":
-                        to = delivery_lifecycle(n, con)
                     rec = by_num[n]
-                    line = f"{to} {stamp}" + (f" ({args.evidence})" if args.evidence else "")
+                    to = TRANSIT_DONE[h["lifecycle"]]
+                    if rec.get("qualifier") == UMBRELLA_QUALIFIER:   # the umbrella's goal is not met by one landing
+                        label, to = to, h["prev"]
+                    else:
+                        if to == "delivered":
+                            to = delivery_lifecycle(n, con)
+                        label = to
+                    line = f"{label} {stamp}" + (f" ({args.evidence})" if args.evidence else "")
                     old = str(rec.get("delivered") or "").strip()
                     con.execute("UPDATE items SET lifecycle=?, delivered=?, date=COALESCE(?, date) WHERE num=?",
                                 (to, f"{old}; {line}" if old else line,

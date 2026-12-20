@@ -899,6 +899,14 @@ class Drain:
                 self.say(f"item {num}: steps ok, {note}; left verifying", num)
                 return
         msg = "; ".join(evidence) or "plan ran"
+        rc, out = self.rm("show", str(num), "--fields", "qualifier")
+        if rc == 0 and out.split()[-1:] == ["umbrella"]:   # an umbrella stays open: the plan's result is a note
+            note = f"queue: plan {'passed' if verdict else 'FAILED'} after landing (umbrella stays open): {msg}"[:900]
+            self.rm("record", str(num), "--note-by", "queue", "--note", note)
+            self.say(f"item {num}: {note[:200]}", num)
+            if not verdict:
+                self.notify(num, "failed")
+            return
         if verdict:
             self.rm("verify", str(num), "--auto", "-m", msg[:900])
             self.say(f"item {num}: verified (auto)", num)

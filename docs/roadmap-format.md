@@ -219,7 +219,9 @@ begin N[,M] --to integrating|promoting --pid P` refuses an item another live pro
 `transit end N[,M] --ok [--evidence T]` moves them on (`integrated` / `delivered`, appending
 `<lifecycle> <UTC stamp> (<T>)` to `delivered`; delivered also sets `date`); `--fail` restores `prev`.
 `tools/framework/framework` calls both around `integrate` / `promote`, which require `--item N[,M]` (`--item none`
-lands without touching the roadmap). `transit status` lists the rows. The table is not dumped (transient).
+lands without touching the roadmap). An item whose qualifier is `umbrella` keeps its lifecycle across a landing: `transit end --ok`
+still appends the evidence line (`integrated` / `delivered`), but the item returns to `prev`, and the queue drain records its
+verification plan's result as a note instead of `verify`; closing an umbrella is a deliberate `verify` / `done`. `transit status` lists the rows. The table is not dumped (transient).
 
 **`item_queue`** — the local merge queue: `id` (queue order), `num`, `kind` (`slice` = a branch of
 the framework clone, `tooling` = a `.claude/worktrees` branch), `branch`, `sha` (the approved tip), `approved_by`
