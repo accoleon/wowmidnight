@@ -26,6 +26,8 @@ lands what improves the item and starts the next run, without waiting on the use
    - **Milestone output**: a take (`tools/take/take run`, the `wow-client-recording` skill) and its upload when a
      sub-goal passes (default none).
 3. Record the answers as `decided:` notes on the item: they are the loop's contract.
+4. Mark the item `roadmap record N --qualifier umbrella`: its slices land under its number and the queue leaves it
+   open; the loop closes it with `roadmap done N` when the goal is met.
 
 ## The loop
 - **Keep the slice cap full**: while `usage pace` shows room for this session's billing (`slice_room` on the plan,

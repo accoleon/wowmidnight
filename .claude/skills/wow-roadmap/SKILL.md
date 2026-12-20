@@ -116,7 +116,9 @@ failed-landing lines.
    landing**. The drainer reports to no session (only a desktop popup), so **right after `queue add`, start
    `roadmap queue wait N` with Bash `run_in_background: true`** (30 s poll; exit 0 landed, 1 failed/dropped/45
    min timeout/daemon gone, printing the failing log lines) and, when it wakes the session, report the outcome
-   to the user; a `failed` row is back at `in-progress` - read the lines, decide. `roadmap queue status|log
+   to the user; a `failed` row is back at `in-progress` - read the lines, decide. An item whose qualifier is
+   `umbrella` keeps its lifecycle across a landing: the landing appends its `integrated`/`delivered` evidence line
+   and the queue records the verification plan's result as a note; `roadmap done N` closes it. `roadmap queue status|log
    N|drop N` to look or withdraw. Only when the queue cannot take it, `tools/framework/framework integration
    integrate --item N` then `promotion promote --item N` (or `isolate remove i<N>` for tooling) are the
    fallback.
