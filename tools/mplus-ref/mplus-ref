@@ -5,7 +5,7 @@
 # ///
 """mplus-ref - retail Mythic+ runs that carry a video AND a Warcraft Logs fight, saved as one offline pair (tools/mplus-ref/README.md).
 
-  mplus-ref find DUNGEON [--min-key N] [--max-key N] [--pages N] [--limit N] [--no-wcl] [--json]
+  mplus-ref find DUNGEON [--min-key N] [--max-key N] [--key N] [--pages N] [--limit N] [--no-wcl] [--json]
                               raider.io runs of the dungeon that carry a video: key, time, videos, the matching Warcraft Logs fight
   mplus-ref find DUNGEON --character NAME-REALM-REGION          the same for the runs on one character's raider.io profile
   mplus-ref find DUNGEON --wcl-key N [--players K]              the same for the best runs of the K players ranked at key level N on Warcraft Logs
@@ -360,7 +360,10 @@ def find_logs(w, details, encounter):
 def scan_candidates(rio, args):
     """Run summaries (raider.io listing rows) with a video, in listing order, over `pages` pages from `page`."""
     for page in range(args["page"], args["page"] + args["pages"]):
-        for run in rio.runs_page(args["season"], args["region"], args["dungeon"], args["affixes"], page):
+        rows = rio.runs_page(args["season"], args["region"], args["dungeon"], args["affixes"], page)
+        if not rows or (args["min_key"] and max(r["mythic_level"] for r in rows) < args["min_key"]):
+            return   # the listing is ordered by key level: nothing at or above min_key follows
+        for run in rows:
             if not run.get("videos"):
                 continue
             if args["min_key"] and run["mythic_level"] < args["min_key"]:
@@ -402,9 +405,12 @@ def wcl_key_candidates(rio, w, args, encounter):
         for r in ranks.get("rankings") or []:
             if players >= args["players"]:
                 return
-            region = r["server"]["region"].lower()
-            realm = re.sub(r"[^a-z0-9-]", "", r["server"]["name"].lower().replace(" ", "-"))
+            server = r.get("server") or {}
+            region = (server.get("region") or "").lower()
+            realm = re.sub(r"[^a-z0-9-]", "", (server.get("name") or "").lower().replace(" ", "-"))
             if region not in ("us", "eu") or not realm:   # the realm slug is derived from the name: reliable for these only
+                if not server.get("name"):   # a ranking row without a server cannot be looked up
+                    args["no_server"] = args.get("no_server", 0) + 1
                 continue
             players += 1
             try:
@@ -485,8 +491,10 @@ def search_options(f):
         click.option("--affixes", default="all", show_default=True),
         click.option("--page", type=click.IntRange(min=0, max=RIO_MAX_PAGE), default=0, show_default=True, help="first listing page (20 runs)"),
         click.option("--pages", type=click.IntRange(min=1), default=3, show_default=True, help="listing pages to read"),
-        click.option("--min-key", type=int, default=0, help="a key level filter applied to the rows (the API has none)"),
+        click.option("--min-key", type=int, default=0, help="a key level filter applied to the rows (the API has none); "
+                     "paging stops once a page lies wholly below it, so raise --pages to reach a lower key"),
         click.option("--max-key", type=int, default=0),
+        click.option("--key", type=int, default=0, help="exactly this key level (--min-key and --max-key set to it)"),
         click.option("--character", help="NAME-REALMSLUG-REGION: read this character's profile instead of the listing"),
         click.option("--wcl-key", type=click.IntRange(min=2), help="read the best runs of the players ranked at this key level on Warcraft Logs"),
         click.option("--players", type=click.IntRange(min=1), default=10, show_default=True, help="--wcl-key: players to read"),
@@ -509,7 +517,9 @@ def candidates(rio, w, args):
             yield rio.details(args["season"], run["keystone_run_id"])
 
 
-def prepare(dungeon, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline, reserve, wait, need_wcl):
+def prepare(dungeon, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players, offline, reserve, wait, need_wcl):
+    if key:
+        min_key = max_key = key
     rio, w = make_rio(offline), make_wcl(offline, reserve, wait)
     args = dict(dungeon=dungeon, season=season, region=region, affixes=affixes, page=page, pages=pages, min_key=min_key,
                 max_key=max_key, character=character, wcl_key=wcl_key, players=players)
@@ -531,10 +541,10 @@ def cli():
 @click.option("--limit", type=click.IntRange(min=1), help="stop after this many runs")
 @click.option("--no-wcl", is_flag=True, help="skip the Warcraft Logs lookup (raider.io only)")
 @click.option("--json", "as_json", is_flag=True)
-def find(dungeon, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline, reserve, wait,
+def find(dungeon, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players, offline, reserve, wait,
          limit, no_wcl, as_json):
     """The runs of DUNGEON (a raider.io slug such as den-of-nalorakk) that carry a video, with their Warcraft Logs fight."""
-    rio, w, args = prepare(dungeon, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline,
+    rio, w, args = prepare(dungeon, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players, offline,
                            reserve, wait, not no_wcl)
     out = []
     try:
@@ -557,7 +567,7 @@ def find(dungeon, season, region, affixes, page, pages, min_key, max_key, charac
     else:
         both = sum(1 for s in out if isinstance(s["wcl"], dict))
         click.echo(f"{len(out)} runs with a video; {both} with a Warcraft Logs fight "
-                   f"({rio.live} live raider.io requests, {rio.cached} cached; {w.live} live Warcraft Logs queries, {w.cached} cached)")
+                   f"({args.get('no_server', 0)} ranking rows without a server skipped; {rio.live} live raider.io requests, {rio.cached} cached; {w.live} live Warcraft Logs queries, {w.cached} cached)")
 
 
 def run_tool(cmd):
@@ -609,14 +619,14 @@ def fetch_video(run, video, labels):
 @click.option("--best", type=click.IntRange(min=1), help="TARGET is a dungeon: store the first N runs with a video and a log")
 @click.option("--video", "which", default="all", show_default=True, help="all, none, or a spec (Outlaw, Rogue-Outlaw, Rogue)")
 @click.option("--no-wcl", is_flag=True, help="skip the Warcraft Logs lookup and export")
-def save(target, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players, offline, reserve, wait, best,
+def save(target, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players, offline, reserve, wait, best,
          which, no_wcl):
     """Store a run (TARGET a run id) or the first N runs of a dungeon (TARGET a slug, with --best N) that have both."""
     if target.isdigit() and not best:
         rio, w = make_rio(offline), make_wcl(offline, reserve, wait)
         done = [save_run(rio, w, season, int(target), which, no_wcl, offline)]
     elif best:
-        rio, w, args = prepare(target, season, region, affixes, page, pages, min_key, max_key, character, wcl_key, players,
+        rio, w, args = prepare(target, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players,
                                offline, reserve, wait, not no_wcl)
         done = []
         for d in candidates(rio, w, args):

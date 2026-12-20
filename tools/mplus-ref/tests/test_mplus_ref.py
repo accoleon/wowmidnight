@@ -225,3 +225,24 @@ def test_find_logs_skips_a_refused_character(mp, details):
             return super().query(q)
     found, searched = mp.find_logs(Refusing(mp, details, [report(mp, details, "One", 500)]), details, 12825)
     assert [m["report"] for m in found] == ["One"]
+
+
+def test_scan_candidates_pages_down_to_the_key_range(mp, tmp_path):
+    def page(*levels):
+        return json.dumps(dict(rankings=[dict(run=dict(keystone_run_id=l * 100 + i, mythic_level=l, videos=[{"x": 1}]))
+                                         for i, l in enumerate(levels)])).encode()
+    t = FakeTransport((200, {}, page(25, 24)), (200, {}, page(14, 13)), (200, {}, page(13, 12)), (200, {}, page(11, 10)))
+    rio = mp.Rio(tmp_path, transport=t, pace=0)
+    args = dict(season="s", region="world", dungeon="d", affixes="all", page=0, pages=10, min_key=13, max_key=13)
+    assert [r["mythic_level"] for r in mp.scan_candidates(rio, args)] == [13, 13]
+    assert len(t.urls) == 4   # the fourth page lies wholly below 13: paging stops there
+
+
+def test_wcl_key_candidates_skips_rows_without_a_server(mp, tmp_path):
+    class W:
+        def query(self, q):
+            rows = [dict(name="A"), dict(name="B", server=None), dict(name="C", server=dict(name="Area 52", region="XX"))]
+            return dict(worldData=dict(encounter=dict(characterRankings=dict(rankings=rows, hasMorePages=False))))
+    args = dict(wcl_key=8, players=10)
+    assert list(mp.wcl_key_candidates(mp.Rio(tmp_path, offline=True), W(), args, 1)) == []
+    assert args["no_server"] == 2
