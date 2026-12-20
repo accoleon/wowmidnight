@@ -1,5 +1,5 @@
 talent-audit: Monk-Brewmaster
-spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Validate() 0
+spells 105: script 9, core 31, referenced 4, dummy-unhandled 61, unknown 0; scripts failing Validate() 0
 
 8647     Mystic Touch                       class-passive  dummy-unhandled  SkillLineAbility line 829
            e0 APPLY_AURA/DUMMY
@@ -70,10 +70,6 @@ spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Va
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/DUMMY
            -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-451024   Overwhelming Force                 hero           dummy-unhandled  hero talent node 101220 entry 125029 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
 451036   Mantra of Purity                   hero           dummy-unhandled  hero talent node 101229 entry 125042 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=0,0,4,0
            e1 APPLY_AURA/DUMMY
@@ -122,7 +118,7 @@ spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Va
            e16 APPLY_AURA/ADD_PCT_MODIFIER mask=0,1,0,0
            e17 APPLY_AURA/ADD_PCT_MODIFIER mask=8000000,40,0,0
            e18 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,6596
-           -> e5 modifier (family 53 mask 1000000,0,0,0) matches no spell the player has; e7 modifier (family 53 mask 0,4000000,2000000,0) matches no spell the player has; e10 modifier (family 53 mask 0,80,0,0) matches no spell the player has; e11 modifier (family 53 mask 20,0,0,0) matches no spell the player has; e13 modifier (label 5669) matches no spell the player has; e18 modifier (label 6596) matches no spell the player has; id named in spell_monk.cpp
+           -> e5 modifier (family 53 mask 1000000,0,0,0) matches no spell the player has; e7 modifier (family 53 mask 0,4000000,2000000,0) matches no spell the player has; e10 modifier (family 53 mask 0,80,0,0) matches no spell the player has; e11 modifier (family 53 mask 20,0,0,0) matches no spell the player has; e13 modifier (label 5669) matches no spell the player has; e18 modifier (label 6596) matches no spell the player has; id used at spell_monk.cpp:52 (SPELL_MONK_BREWMASTER_MONK)
 216519   Celestial Fortune                  spec-passive   dummy-unhandled  SpecializationSpells 268
            e0 APPLY_AURA/DUMMY misc=15,0
            e1 APPLY_AURA/MOD_ABSORB_TAKEN_PCT
@@ -215,12 +211,6 @@ spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Va
            e1 APPLY_AURA/ADD_PCT_MODIFIER misc=3,0 mask=0,4,0,0
            e2 APPLY_AURA/DUMMY
            -> e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-322120   Shuffle                            talent         dummy-unhandled  talent node 101087 entry 124864 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
-383697   Sal'salabim's Strength             talent         dummy-unhandled  talent node 101188 entry 124988 rank 1
-           e0 APPLY_AURA/DUMMY misc=11,0
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
 383700   Gai Plin's Imperial Brew           talent         dummy-unhandled  talent node 102004 entry 124859 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
@@ -279,9 +269,6 @@ spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Va
 434774   Transcendence: Linked Spirits      talent         dummy-unhandled  talent node 101176 entry 124972 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-450432   Pressure Points                    talent         dummy-unhandled  talent node 101141 entry 124931 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
 450448   Peace and Prosperity               talent         dummy-unhandled  talent node 101163 entry 124957 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,0,0,8
            e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=10,3531
@@ -439,6 +426,10 @@ spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Va
            e0 APPLY_AURA/MOD_STUN
            e2 DISPEL misc=9,0
            -> script spell_monk_pressure_points
+451024   Overwhelming Force                 hero           referenced       hero talent node 101220 entry 125029 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_monk.cpp:1154 (OverwhelmingForce)
 117906   Mastery: Elusive Brawler           spec-passive   script           SpecializationSpells 268; ChrSpecialization mastery
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=0,0,0,2000
            e1 APPLY_AURA/MOD_ATTACK_POWER_PCT
@@ -465,7 +456,16 @@ spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Va
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/DUMMY
            -> script spell_monk_improved_touch_of_death
+322120   Shuffle                            talent         referenced       talent node 101087 entry 124864 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_monk.cpp:92 (SPELL_MONK_SHUFFLE_TALENT)
+383697   Sal'salabim's Strength             talent         referenced       talent node 101188 entry 124988 rank 1
+           e0 APPLY_AURA/DUMMY misc=11,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_monk.cpp:1137, spell_monk.cpp:51 (SPELL_MONK_SALSALABIMS_STRENGTH)
 414131   Yu'lon's Grace                     talent         script           talent node 101165 entry 124960 rank 1
            e0 APPLY_AURA/PERIODIC_TRIGGER_SPELL
            e1 APPLY_AURA/DUMMY
            -> script spell_monk_yulons_grace
+450432   Pressure Points                    talent         referenced       talent node 101141 entry 124931 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_monk.cpp:81 (SPELL_MONK_PRESSURE_POINTS)

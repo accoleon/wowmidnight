@@ -1,5 +1,5 @@
 talent-audit: Druid-Feral
-spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing Validate() 0
+spells 104: script 21, core 30, referenced 9, dummy-unhandled 44, unknown 0; scripts failing Validate() 0
 
 125972   Feline Grace                       class-passive  dummy-unhandled  SkillLineAbility line 798
            e0 APPLY_AURA/DUMMY
@@ -11,13 +11,10 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e3 APPLY_AURA/MOD_GLOBAL_COOLDOWN_BY_HASTE_REGEN misc=11,0 mask=-15ffd7f8,4010eb41,8800000,8000400
            e4 APPLY_AURA/MOD_MANA_REGEN_PCT
            e5 APPLY_AURA/320 misc=6517,0
-           -> e5 SPELL_AURA_320 has handler HandleNULL and no game code reads it
+           -> e5 SPELL_AURA_320 has handler HandleNULL and no game code reads it; id used at zone_boralus.cpp:81 (KILLCREDIT_SPEAK_WITH_CYRUS_OLD_KNIGHT)
 159456   Travel Form                        class-passive  dummy-unhandled  SkillLineAbility line 798
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-276012   Aquatic Form                       class-passive  dummy-unhandled  SkillLineAbility line 798
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
 276029   Flight Form                        class-passive  dummy-unhandled  SkillLineAbility line 798
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
@@ -41,10 +38,6 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e0 DUMMY
            e1 DUMMY
            -> e0,e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
-433831   Dream Surge                        granted        dummy-unhandled  granted node 94600 entry 117195
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
 441675   Fount of Strength                  hero           dummy-unhandled  hero talent node 94618 entry 117218 rank 1
            e0 APPLY_AURA/MOD_INCREASE_ENERGY misc=3,0
            e1 APPLY_AURA/MOD_INCREASE_ENERGY misc=1,0
@@ -61,18 +54,12 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e4 APPLY_AURA/ADD_PCT_MODIFIER mask=8000,100000,400,8
            e5 APPLY_AURA/ADD_PCT_MODIFIER mask=0,40,0,0
            -> e2 modifier (label 3340) matches no spell the player has; e3 modifier (label 3341) matches no spell the player has
-441809   Dreadful Wound                     hero           dummy-unhandled  hero talent node 94620 entry 117220 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
 441841   Bestial Strength                   hero           dummy-unhandled  hero talent node 94611 entry 117208 rank 1
            e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,1000
            e1 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,20000000,0
            e2 APPLY_AURA/ADD_PCT_MODIFIER mask=800,0,0,0
            e3 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,2740
            -> e2 modifier (family 7 mask 800,0,0,0) matches no spell the player has; e3 modifier (label 2740) matches no spell the player has
-1271540  Limb from Limb                     hero           dummy-unhandled  hero talent node 109722 entry 135980 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
 1271839  Exacerbating Wounds                hero           dummy-unhandled  hero talent node 94619 entry 117219 rank 1
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=22,3345
@@ -142,29 +129,11 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
 132469   Typhoon                            talent         dummy-unhandled  talent node 82209 entry 103287 rank 1
            e0 DUMMY
            e1 TRIGGER_SPELL trig=61391
-           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id named in BotEncounter.cpp
-158476   Soul of the Forest                 talent         dummy-unhandled  talent node 82091 entry 103150 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=0,80,20000000,1000
-           e2 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,0,20200000,0
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
-202031   Sabertooth                         talent         dummy-unhandled  talent node 82102 entry 103163 rank 1
-           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,1000
-           e1 APPLY_AURA/DUMMY
-           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
-236068   Moment of Clarity                  talent         dummy-unhandled  talent node 82106 entry 103167 rank 1
-           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=37,0 mask=0,0,0,40000
-           e1 APPLY_AURA/DUMMY misc=26,0
-           e2 APPLY_AURA/MOD_INCREASE_ENERGY misc=3,0
-           e3 APPLY_AURA/ADD_FLAT_MODIFIER misc=23,0 mask=0,0,0,40000
-           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
 377847   Well-Honed Instincts               talent         dummy-unhandled  talent node 82235 entry 103313 rank 1
            e0 APPLY_AURA/DUMMY misc=3,0
            e1 APPLY_AURA/TRIGGER_SPELL_ON_HEALTH_PCT misc=1,0 trig=396425
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 via trigger 396425 Well-Honed Instincts: e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
-378988   Lycara's Teachings                 talent         dummy-unhandled  talent node 82233 entry 103311 rank 2
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
 384665   Taste for Blood                    talent         dummy-unhandled  talent node 82104 entry 103165 rank 1
            e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,1000
            e1 APPLY_AURA/DUMMY
@@ -181,10 +150,6 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
 391700   Double-Clawed Rake                 talent         dummy-unhandled  talent node 82086 entry 103145 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-391709   Rampant Ferocity                   talent         dummy-unhandled  talent node 82098 entry 103159 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
 391872   Tiger's Tenacity                   talent         dummy-unhandled  talent node 82107 entry 103168 rank 1
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/PROC_TRIGGER_SPELL trig=391873
@@ -365,6 +330,9 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e2 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,2000,4
            e3 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,0,2000,4
            -> e0,e1,e2,e3 modifier of 8 spell(s) the player has: 1079 Rip, 1822 Rake, 5221 Shred, ...
+276012   Aquatic Form                       class-passive  referenced       SkillLineAbility line 798
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:120 (SPELL_DRUID_FORM_AQUATIC_PASSIVE)
 1079     Rip                                granted        script           granted node 82222 entry 103300
            e0 APPLY_AURA/PERIODIC_DAMAGE
            e1 APPLY_AURA/DUMMY
@@ -377,6 +345,10 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e2 TRIGGER_SPELL trig=155722
            e3 DUMMY
            -> script spell_dru_berserk_combo_generator, spell_dru_rake
+433831   Dream Surge                        granted        referenced       granted node 94600 entry 117195
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:3186 (SPELL_DREAM_SURGE)
 439528   Thriving Growth                    granted        script           granted node 94626 entry 117226
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/DUMMY
@@ -389,6 +361,9 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
 441583   Ravage                             granted        script           granted node 94609 entry 117206
            e0 APPLY_AURA/DUMMY
            -> script spell_dru_ravage
+441809   Dreadful Wound                     hero           referenced       hero talent node 94620 entry 117220 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:54 (SPELL_DRUID_DREADFUL_WOUND_TALENT)
 441824   Killing Strikes                    hero           script           hero talent node 109723 entry 136624 rank 1
            e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=441825
            -> script spell_dru_killing_strikes
@@ -400,6 +375,9 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
 441835   Claw Rampage                       hero           script           hero talent node 94613 entry 117211 rank 1
            e0 APPLY_AURA/DUMMY
            -> script spell_dru_claw_rampage
+1271540  Limb from Limb                     hero           referenced       hero talent node 109722 entry 135980 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:72 (SPELL_DRUID_LIMB_FROM_LIMB)
 1271635  Twin Claw                          hero           script           hero talent node 109721 entry 135979 rank 1
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/DUMMY
@@ -433,10 +411,25 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e0 APPLY_AURA/MOD_INCREASE_SPEED
            e1 SCRIPT_EFFECT
            -> script spell_dru_stampeding_roar
+158476   Soul of the Forest                 talent         referenced       talent node 82091 entry 103150 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=0,80,20000000,1000
+           e2 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,0,20200000,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:70 (SPELL_DRUID_SOUL_OF_THE_FOREST_CAT)
 159286   Primal Fury                        talent         script           talent node 82224 entry 103302 rank 1
            e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=16953
            e1 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=0,40,0,0
            -> script spell_dru_primal_fury
+202031   Sabertooth                         talent         referenced       talent node 82102 entry 103163 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,1000
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:61 (SPELL_DRUID_SABERTOOTH_TALENT)
+236068   Moment of Clarity                  talent         referenced       talent node 82106 entry 103167 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=37,0 mask=0,0,0,40000
+           e1 APPLY_AURA/DUMMY misc=26,0
+           e2 APPLY_AURA/MOD_INCREASE_ENERGY misc=3,0
+           e3 APPLY_AURA/ADD_FLAT_MODIFIER misc=23,0 mask=0,0,0,40000
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:73 (SPELL_DRUID_MOMENT_OF_CLARITY)
 252216   Tiger Dash                         talent         script           talent node 82198 entry 103275 rank 1
            e0 APPLY_AURA/MOD_INCREASE_SPEED
            e1 APPLY_AURA/PERIODIC_DUMMY
@@ -449,9 +442,16 @@ spells 104: script 21, core 30, dummy-unhandled 53, unknown 0; scripts failing V
            e0 SCHOOL_DAMAGE
            e1 DUMMY
            -> script spell_dru_primal_wrath, spell_dru_soul_of_the_forest_cat
+378988   Lycara's Teachings                 talent         referenced       talent node 82233 entry 103311 rank 2
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:1089 (LycarasTeachingsTalent)
 384667   Sudden Ambush                      talent         script           talent node 92641 entry 114771 rank 1
            e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=1244483
            -> script spell_dru_finisher_chance_per_combo_point, spell_dru_sudden_ambush
+391709   Rampant Ferocity                   talent         referenced       talent node 82098 entry 103159 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_druid.cpp:59 (SPELL_DRUID_RAMPANT_FEROCITY_TALENT)
 391875   Frantic Momentum                   talent         script           talent node 82115 entry 103179 rank 2
            e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=391876
            -> script spell_dru_finisher_chance_per_combo_point

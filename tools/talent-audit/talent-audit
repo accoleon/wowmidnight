@@ -40,8 +40,8 @@ from pathlib import Path
 import click
 
 ROOT = Path(__file__).resolve().parents[2]
-V_SCRIPT, V_CORE, V_DUMMY, V_UNKNOWN = "script", "core", "dummy-unhandled", "unknown"
-VERDICTS = (V_SCRIPT, V_CORE, V_DUMMY, V_UNKNOWN)
+V_SCRIPT, V_CORE, V_DUMMY, V_UNKNOWN, V_REF = "script", "core", "dummy-unhandled", "unknown", "referenced"
+VERDICTS = (V_SCRIPT, V_CORE, V_DUMMY, V_UNKNOWN, V_REF)
 MAX_LEVEL = 90
 SPELL_ATTR0_PASSIVE = 0x40
 MAX_TRIGGER_DEPTH = 2
@@ -291,17 +291,54 @@ def scan_aura_refs(game_dir):
     return {k: sorted(v) for k, v in refs.items()}
 
 
-def scan_id_refs(dirs, wanted):
-    """spell id -> source files naming the number; `wanted` bounds the work to the ids being audited."""
-    refs = defaultdict(set)
-    for d in dirs:
-        for p in Path(d).rglob("*"):
-            if p.suffix not in (".cpp", ".h"):
+def code_lines(text):
+    """(line number, line) of the code: comments cut, block-comment lines dropped."""
+    in_block = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if in_block:
+            if "*/" in line:
+                in_block, line = False, line.split("*/", 1)[1]
+            else:
                 continue
-            for n in set(NUMBER.findall(read_text(p))):
-                if int(n) in wanted:
-                    refs[int(n)].add(p.name)
-    return {k: sorted(v) for k, v in refs.items()}
+        while "/*" in line:
+            head, rest = line.split("/*", 1)
+            if "*/" in rest:
+                line = head + rest.split("*/", 1)[1]
+            else:
+                line, in_block = head, True
+        yield n, line.split("//", 1)[0]
+
+
+DEFINITION = re.compile(r"\b(\w+)\s*=\s*(\d{4,9})\b")
+
+
+def scan_id_refs(dirs, wanted):
+    """spell id -> ["file:line"] where game or script code uses the id: a raw number, or an enum/constexpr identifier
+    defined as the id and named again elsewhere. Comments and the Bot* files (reporting code) do not count."""
+    raw, defs, texts = defaultdict(list), defaultdict(list), {}
+    for d in dirs:
+        for p in sorted(Path(d).rglob("*")):
+            if p.suffix not in (".cpp", ".h") or p.name.startswith("Bot"):
+                continue
+            lines = list(code_lines(read_text(p)))
+            texts[p.name] = "\n".join(l for _, l in lines)
+            for n, line in lines:
+                defined = {int(m[2]): m[1] for m in DEFINITION.finditer(line)}
+                for num in NUMBER.findall(line):
+                    if int(num) not in wanted:
+                        continue
+                    if int(num) in defined:
+                        defs[int(num)].append((p.name, n, defined[int(num)]))
+                    else:
+                        raw[int(num)].append("%s:%d" % (p.name, n))
+    alltext = "\n".join(texts.values())
+    refs = {k: list(v) for k, v in raw.items()}
+    for spell, items in defs.items():
+        for name, n, ident in items:
+            uses = len(re.findall(r"\b%s\b" % re.escape(ident), alltext))
+            if uses > sum(1 for it in items if it[2] == ident):
+                refs.setdefault(spell, []).append("%s:%d (%s)" % (name, n, ident))
+    return refs
 
 
 def tc_root():
@@ -449,7 +486,7 @@ class SpellResult:
                     effects=[dict(index=e.index, summary=e.summary, verdict=e.verdict, reason=e.reason) for e in self.effects])
 
 
-RANK = {V_DUMMY: 3, V_UNKNOWN: 2, V_CORE: 1, V_SCRIPT: 0}
+RANK = {V_DUMMY: 3, V_UNKNOWN: 2, V_CORE: 1, V_SCRIPT: 0, V_REF: 0}
 APPLY_AURA = re.compile(r"APPLY_(?:AREA_)?AURA|PERSISTENT_AREA_AURA")
 MODIFIER = re.compile(r"SPELL_AURA_ADD_(?:FLAT|PCT)_MODIFIER(_BY_SPELL_LABEL)?$")
 PROC_AURA = re.compile(r"SPELL_AURA_PROC_TRIGGER_")
@@ -608,13 +645,15 @@ class Auditor:
         refs = self.code.id_refs.get(spell_id, [])
         if not effects:
             verdict = V_UNKNOWN
-            reason = "no effects: a marker other code may read; " + ("id named in %s" % ", ".join(refs[:3]) if refs else "no code names the id")
+            reason = "no effects: a marker other code may read; " + ("id used at %s" % ", ".join(refs[:3]) if refs else "no code names the id")
         else:
             w = worst(effects)
             verdict = w.verdict
             reason = join_reasons([e for e in effects if e.verdict == w.verdict])
             if verdict == V_DUMMY and refs:
-                reason += "; id named in %s" % ", ".join(refs[:3])
+                reason += "; id used at %s" % ", ".join(refs[:3])
+                if all("DUMMY" in e.reason for e in effects if e.verdict == V_DUMMY):
+                    verdict = V_REF
         if script_note:
             reason += "; " + script_note
         return SpellResult(spell_id, spell.name, "", "", verdict, reason, effects, failing)
@@ -772,8 +811,8 @@ def counts(results):
 def render_table(title, results):
     c = counts(results)
     out = [title,
-           "spells %d: script %d, core %d, dummy-unhandled %d, unknown %d; scripts failing Validate() %d"
-           % (c["total"], c[V_SCRIPT], c[V_CORE], c[V_DUMMY], c[V_UNKNOWN], c["validate_fail"]), ""]
+           "spells %d: script %d, core %d, referenced %d, dummy-unhandled %d, unknown %d; scripts failing Validate() %d"
+           % (c["total"], c[V_SCRIPT], c[V_CORE], c[V_REF], c[V_DUMMY], c[V_UNKNOWN], c["validate_fail"]), ""]
     for r in sorted(results, key=lambda r: (-RANK[r.verdict], r.kind, r.id)):
         out.append("%-8d %-34s %-14s %-16s %s" % (r.id, r.name[:34], r.kind, r.verdict, r.source))
         for e in r.effects:
@@ -783,10 +822,10 @@ def render_table(title, results):
 
 
 def render_summary(rows):
-    head = "%-24s %6s %7s %6s %16s %8s %9s" % ("spec", "total", "script", "core", "dummy-unhandled", "unknown", "validate")
+    head = "%-24s %6s %7s %6s %11s %16s %8s %9s" % ("spec", "total", "script", "core", "referenced", "dummy-unhandled", "unknown", "validate")
     lines = [head]
     for name, c, _ in rows:
-        lines.append("%-24s %6d %7d %6d %16d %8d %9d" % (name, c["total"], c[V_SCRIPT], c[V_CORE], c[V_DUMMY], c[V_UNKNOWN], c["validate_fail"]))
+        lines.append("%-24s %6d %7d %6d %11d %16d %8d %9d" % (name, c["total"], c[V_SCRIPT], c[V_CORE], c[V_REF], c[V_DUMMY], c[V_UNKNOWN], c["validate_fail"]))
     lines += ["", "Top dummy-unhandled spells per spec (and scripts failing Validate())"]
     for name, _, results in rows:
         lines.append("")
@@ -855,7 +894,7 @@ def cli(talent_string, stage_file, wcl_ref, bot_filter, server_log, db_cmd, dbc,
             for o in owned:
                 wanted |= {e.trigger for e in data.spell(o).effects if e.trigger}
             pending.append((label, export, spec_id))
-        code.id_refs = scan_id_refs([tc / "src" / "server" / "game", tc / "src" / "server" / "scripts" / "Spells"], wanted)
+        code.id_refs = scan_id_refs([tc / "src" / "server" / "game", tc / "src" / "server" / "scripts"], wanted)
         rows = []
         for label, export, spec_id in pending:
             rows.append((label, audit_build(spells, data, code, spec_id, export, all_spells)))

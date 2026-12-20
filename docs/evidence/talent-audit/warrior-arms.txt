@@ -1,5 +1,5 @@
 talent-audit: Warrior-Arms
-spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Validate() 0
+spells 90: script 25, core 26, referenced 11, dummy-unhandled 28, unknown 0; scripts failing Validate() 0
 
 137047   Warrior                            class-passive  dummy-unhandled  SkillLineAbility line 840
            e0 APPLY_AURA/MOD_COOLDOWN_BY_HASTE_REGEN misc=11,0 mask=40000,0,0,0
@@ -51,48 +51,21 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
            e11 APPLY_AURA/ANIM_REPLACEMENT_SET misc=1207,0
            e12 APPLY_AURA/ADD_FLAT_MODIFIER misc=5,0 mask=0,0,0,40000000
            -> e0 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check; e11 SPELL_AURA_ANIM_REPLACEMENT_SET has handler HandleNULL and no game code reads it; e12 modifier (family 4 mask 0,0,0,40000000) matches no spell the player has
-386628   Unhinged                           hero           dummy-unhandled  hero talent node 109815 entry 136074 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
-444769   Imminent Demise                    hero           dummy-unhandled  hero talent node 94788 entry 117385 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           e2 APPLY_AURA/DUMMY
-           -> e0,e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 444770   Death Drive                        hero           dummy-unhandled  hero talent node 94813 entry 117410 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
 444771   Show No Mercy                      hero           dummy-unhandled  hero talent node 94784 entry 117381 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-444772   Overwhelming Blades                hero           dummy-unhandled  hero talent node 94810 entry 117407 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 444774   Opportunist                        hero           dummy-unhandled  hero talent node 94787 entry 123770 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-444775   Reap the Storm                     hero           dummy-unhandled  hero talent node 94809 entry 117406 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           e2 APPLY_AURA/DUMMY
-           e3 APPLY_AURA/DUMMY
-           -> e0,e1,e2,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 444776   Relentless Pursuit                 hero           dummy-unhandled  hero talent node 94795 entry 117392 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
 444778   Culling Cyclone                    hero           dummy-unhandled  hero talent node 94786 entry 117383 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-444780   Unrelenting Onslaught              hero           dummy-unhandled  hero talent node 94820 entry 117417 rank 1
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           e2 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=227847,0
-           e3 APPLY_AURA/ADD_PCT_MODIFIER mask=0,4000,0,0
-           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
-1270717  Violent Euphoria                   hero           dummy-unhandled  hero talent node 109817 entry 136076 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 1270718  Deadly Focus                       hero           dummy-unhandled  hero talent node 109816 entry 136075 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=1,5931
            -> e0 modifier (label 5931) matches no spell the player has
@@ -141,18 +114,11 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/DUMMY
            -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-262150   Dreadnaught                        talent         dummy-unhandled  talent node 90285 entry 112137 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 281001   Massacre                           talent         dummy-unhandled  talent node 90291 entry 112145 rank 1
            e0 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=163201,0
            e1 APPLY_AURA/DUMMY
            e2 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=317349,0
            -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-316405   Improved Execute                   talent         dummy-unhandled  talent node 90273 entry 112125 rank 1
-           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=0,8000000,0,0
-           e1 APPLY_AURA/DUMMY
-           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 334779   Collateral Damage                  talent         dummy-unhandled  talent node 109682 entry 135937 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
@@ -173,7 +139,7 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
            e0 APPLY_AURA/ADD_PCT_MODIFIER misc=1,0 mask=80000,0,0,0
            e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,6712
            e2 APPLY_AURA/DUMMY
-           -> e1 modifier (label 6712) matches no spell the player has; e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
+           -> e1 modifier (label 6712) matches no spell the player has; e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3033 (BLOODLETTING)
 383430   Impale                             talent         dummy-unhandled  talent node 90292 entry 112146 rank 1
            e0 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=200,0,0,0
            e1 DUMMY
@@ -189,18 +155,9 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
 1261049  Broad Strokes                      talent         dummy-unhandled  talent node 109686 entry 135942 rank 1
            e0 APPLY_AURA/DUMMY
            -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-1261051  Tactical Edge                      talent         dummy-unhandled  talent node 109683 entry 135939 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
-1269307  Master of Warfare                  talent         dummy-unhandled  talent node 110407 entry 136987 rank 4
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 1271925  Fearless                           talent         dummy-unhandled  talent node 90348 entry 112210 rank 1
            e0 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=10000000,0,0,0
            -> e0 modifier (family 4 mask 10000000,0,0,0) matches no spell the player has
-1280961  Stance Mastery                     talent         dummy-unhandled  talent node 108542 entry 134031 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
 3127     Parry                              class-passive  core             SkillLineAbility line 840
            e0 PARRY misc=90,0
            -> e0 handler in SpellEffects.cpp
@@ -318,10 +275,37 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
            e0 APPLY_AURA/PROC_TRIGGER_SPELL
            e1 APPLY_AURA/DUMMY
            -> script spell_warr_slayers_dominance
+386628   Unhinged                           hero           referenced       hero talent node 109815 entry 136074 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3438 (SPELL_WARRIOR_UNHINGED)
+444769   Imminent Demise                    hero           referenced       hero talent node 94788 entry 117385 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e0,e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3086 (SPELL_WARRIOR_IMMINENT_DEMISE_TALENT)
+444772   Overwhelming Blades                hero           referenced       hero talent node 94810 entry 117407 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3093 (SPELL_WARRIOR_OVERWHELMING_BLADES)
+444775   Reap the Storm                     hero           referenced       hero talent node 94809 entry 117406 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           -> e0,e1,e2,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3088 (SPELL_WARRIOR_REAP_THE_STORM_TALENT)
 444779   Slayer's Malice                    hero           script           hero talent node 94801 entry 117398 rank 1
            e0 APPLY_AURA/ADD_PCT_MODIFIER mask=20000004,0,0,0
            e1 APPLY_AURA/ADD_PCT_MODIFIER mask=20000000,2000,0,0
            -> script spell_warr_slayers_malice
+444780   Unrelenting Onslaught              hero           referenced       hero talent node 94820 entry 117417 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=227847,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER mask=0,4000,0,0
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3090 (SPELL_WARRIOR_UNRELENTING_ONSLAUGHT)
+1270717  Violent Euphoria                   hero           referenced       hero talent node 109817 entry 136076 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3532 (SPELL_WARRIOR_VIOLENT_EUPHORIA_TALENT)
 772      Rend                               talent         script           talent node 109391 entry 135597 rank 1
            e0 SCHOOL_DAMAGE
            -> script spell_warr_rend_bleed
@@ -390,12 +374,19 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
            e1 APPLY_AURA/MECHANIC_IMMUNITY_MASK misc=1733,0
            e2 APPLY_AURA/DISABLE_CASTING_EXCEPT_ABILITIES mask=800,0,0,0
            -> script spell_warr_bladestorm_imminent_demise, spell_warr_bladestorm_unhinged, spell_warr_bladestorm_violent_euphoria, spell_warr_brutal_finish
+262150   Dreadnaught                        talent         referenced       talent node 90285 entry 112137 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:121 (SPELL_WARRIOR_DREADNAUGHT)
 262231   War Machine                        talent         script           talent node 90328 entry 112185 rank 1
            e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=262232
            e1 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
            e2 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
            e3 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
            -> script spell_warr_war_machine_rage
+316405   Improved Execute                   talent         referenced       talent node 90273 entry 112125 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=0,8000000,0,0
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:72 (SPELL_WARRIOR_IMPROVED_EXECUTE_ARMS)
 383103   Fueled by Violence                 talent         script           talent node 90276 entry 112128 rank 1
            e0 APPLY_AURA/PERIODIC_DUMMY
            -> script spell_warr_fueled_by_violence
@@ -413,6 +404,15 @@ spells 90: script 25, core 26, dummy-unhandled 39, unknown 0; scripts failing Va
            e1 APPLY_AURA/DUMMY
            e2 APPLY_AURA/DUMMY
            -> script spell_warr_frothing_berserker
+1261051  Tactical Edge                      talent         referenced       talent node 109683 entry 135939 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:119 (SPELL_WARRIOR_TACTICAL_EDGE)
 1261062  Mortal Wounds                      talent         script           talent node 109685 entry 135941 rank 1
            e0 APPLY_AURA/DUMMY
            -> script spell_warr_mortal_wounds
+1269307  Master of Warfare                  talent         referenced       talent node 110407 entry 136987 rank 4
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3594 (SPELL_WARRIOR_MASTER_OF_WARFARE_HEROIC_MIGHT)
+1280961  Stance Mastery                     talent         referenced       talent node 108542 entry 134031 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:113 (SPELL_WARRIOR_STANCE_MASTERY)

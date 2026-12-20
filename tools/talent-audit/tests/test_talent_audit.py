@@ -238,7 +238,7 @@ def test_stage_bots():
 
 def test_counts():
     rs = [ta.SpellResult(1, "a", "", "", ta.V_CORE, "", []), ta.SpellResult(2, "b", "", "", ta.V_DUMMY, "", [], ["x"])]
-    assert ta.counts(rs) == dict(total=2, script=0, core=1, **{"dummy-unhandled": 1}, unknown=0, validate_fail=1)
+    assert ta.counts(rs) == dict(total=2, script=0, core=1, referenced=0, **{"dummy-unhandled": 1}, unknown=0, validate_fail=1)
 
 
 # --- real client data and core sources (skipped when absent) --------------------------------------------------
@@ -265,3 +265,30 @@ def test_real_spells():
     auditor = ta.Auditor(data, code, [53563, 8647, 53651])
     assert auditor.judge_spell(8647).verdict == ta.V_DUMMY
     assert data.spell(8647).name == "Mystic Touch"
+
+
+# --- referenced: a DUMMY spell other code reads ---------------------------------------------------------------
+
+def test_dummy_aura_whose_id_is_used_in_code_is_referenced():
+    s = spell(101, "Marker", [eff(aura=4)])
+    r = judge([s], make_code(id_refs={101: ["spell_x.cpp:12 (SPELL_X)"]}), 101)
+    assert r.verdict == ta.V_REF and "spell_x.cpp:12" in r.reason
+    assert judge([s], make_code(), 101).verdict == ta.V_DUMMY
+
+
+def test_referenced_needs_every_unhandled_effect_to_be_a_dummy():
+    mod = spell(10, "Mod", [eff(aura=4), eff(index=1, aura=107, mask=(0x10, 0, 0, 0))], family=10)
+    assert judge([mod], make_code(id_refs={10: ["a.cpp:1"]}), 10).verdict == ta.V_DUMMY
+
+
+def test_scan_id_refs(tmp_path):
+    (tmp_path / "spell_a.cpp").write_text(
+        "enum { SPELL_USED = 111111, SPELL_UNUSED = 222222, SPELL_COMMENT = 333333 };\n"
+        "bool f() { return HasAura(SPELL_USED); }\n"
+        "// uses SPELL_COMMENT 333333 and 444444\n"
+        "/* 444444\n 444444 */\n"
+        "int g() { return 555555; }\n"
+    )
+    (tmp_path / "BotReport.cpp").write_text("int h() { return 666666; }\n")
+    refs = ta.scan_id_refs([tmp_path], {111111, 222222, 333333, 444444, 555555, 666666})
+    assert refs == {111111: ["spell_a.cpp:1 (SPELL_USED)"], 555555: ["spell_a.cpp:6"]}

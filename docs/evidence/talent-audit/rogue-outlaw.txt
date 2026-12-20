@@ -1,5 +1,5 @@
 talent-audit: Rogue-Outlaw
-spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Validate() 0
+spells 95: script 8, core 38, referenced 8, dummy-unhandled 41, unknown 0; scripts failing Validate() 0
 
 137034   Rogue                              class-passive  dummy-unhandled  SkillLineAbility line 921
            e0 APPLY_AURA/DUMMY
@@ -79,9 +79,6 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=0,0,0,20
            e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=0,0,0,-80000000
            -> e1 modifier (family 8 mask 0,0,0,-80000000) matches no spell the player has
-51667    Cut to the Chase                   spec-passive   dummy-unhandled  SpecializationSpells 260
-           e0 APPLY_AURA/DUMMY misc=22,0
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
 137036   Outlaw Rogue                       spec-passive   dummy-unhandled  SpecializationSpells 260
            e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,400000,0,0
            e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,400000,0,0
@@ -115,7 +112,7 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            e6 APPLY_AURA/PERIODIC_DUMMY
            e7 APPLY_AURA/ADD_PCT_MODIFIER misc=19,0 mask=0,800000,0,0
            e8 APPLY_AURA/ADD_PCT_MODIFIER misc=1,0 mask=0,800000,0,0
-           -> e4 modifier (label 2941) matches no spell the player has; e6 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check; id named in PlayerAI.cpp, spell_rogue.cpp
+           -> e4 modifier (label 2941) matches no spell the player has; e6 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check; id used at PlayerAI.cpp:166 (SPELL_ADRENALINE_RUSH), spell_rogue.cpp:37 (SPELL_ROGUE_ADRENALINE_RUSH)
 193531   Deeper Stratagem                   talent         dummy-unhandled  talent node 90750 entry 112642 rank 1
            e0 APPLY_AURA/MOD_ADDITIONAL_POWER_COST misc=4,0 mask=120000,801009,12020000,138010
            e1 APPLY_AURA/MOD_MAX_POWER misc=4,0
@@ -130,39 +127,21 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
 196938   Quick Draw                         talent         dummy-unhandled  talent node 90663 entry 112549 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=12,0 mask=0,0,0,1000
-           -> e0 modifier (family 8 mask 0,0,0,1000) matches no spell the player has; id named in spell_rogue.cpp
-256170   Loaded Dice                        talent         dummy-unhandled  talent node 90656 entry 112542 rank 1
-           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=256171
-           -> e0 via trigger 256171 Loaded Dice: e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
-271877   Blade Rush                         talent         dummy-unhandled  talent node 90649 entry 112535 rank 1
-           e0 DUMMY
-           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id named in spell_rogue.cpp
+           -> e0 modifier (family 8 mask 0,0,0,1000) matches no spell the player has; id used at spell_rogue.cpp:1810 (QuickDraw)
 272026   Dancing Steel                      talent         dummy-unhandled  talent node 90669 entry 112556 rank 1
            e0 APPLY_AURA/CHARGE_RECOVERY_MULTIPLIER misc=1712,0
            e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=1,0 mask=0,800,0,0
            e2 APPLY_AURA/DUMMY
            -> e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-279876   Opportunity                        talent         dummy-unhandled  talent node 90683 entry 112571 rank 1
-           e0 APPLY_AURA/DUMMY misc=15,0
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
-280716   Leeching Poison                    talent         dummy-unhandled  talent node 90758 entry 112650 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
 381542   Deadly Precision                   talent         dummy-unhandled  talent node 90743 entry 112633 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=24000306,40016,260808,-7f37cedc
            e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=7,3052
            -> e1 modifier (label 3052) matches no spell the player has
-381828   Ace Up Your Sleeve                 talent         dummy-unhandled  talent node 90668 entry 112555 rank 2
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
-381839   Sleight of Hand                    talent         dummy-unhandled  talent node 90651 entry 112537 rank 1
-           e0 APPLY_AURA/DUMMY
-           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
 381846   Fan the Hammer                     talent         dummy-unhandled  talent node 90666 entry 112553 rank 2
            e0 APPLY_AURA/DUMMY
            e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=37,0 mask=0,0,0,1000
            e2 APPLY_AURA/DUMMY
-           -> e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (family 8 mask 0,0,0,1000) matches no spell the player has; id named in spell_rogue.cpp
+           -> e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (family 8 mask 0,0,0,1000) matches no spell the player has; id used at spell_rogue.cpp:1809 (FanTheHammer)
 381877   Combat Stamina                     talent         dummy-unhandled  talent node 90681 entry 135734 rank 1
            e0 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,4
            e1 DUMMY
@@ -173,9 +152,6 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            e2 APPLY_AURA/DUMMY
            e3 APPLY_AURA/DUMMY
            -> e0 modifier (label 2941) matches no spell the player has; e1,e2,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
-381989   Keep It Rolling                    talent         dummy-unhandled  talent node 90652 entry 112538 rank 1
-           e0 DUMMY
-           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id named in spell_rogue.cpp
 394321   Devious Stratagem                  talent         dummy-unhandled  talent node 90679 entry 112567 rank 1
            e0 APPLY_AURA/MOD_ADDITIONAL_POWER_COST misc=4,0 mask=120000,801009,12020000,118010
            e1 APPLY_AURA/MOD_MAX_POWER misc=4,0
@@ -203,10 +179,6 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            e2 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=32,5707
            e3 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=33,5707
            -> e0,e1,e2,e3 modifier (label 5707) matches no spell the player has
-1265863  Gravedigger                        talent         dummy-unhandled  talent node 110434 entry 137068 rank 4
-           e0 APPLY_AURA/DUMMY
-           e1 APPLY_AURA/DUMMY
-           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
 1267220  Danger Sense                       talent         dummy-unhandled  talent node 90760 entry 112652 rank 1
            e0 APPLY_AURA/SCHOOL_ABSORB misc=127,-10
            e1 APPLY_AURA/DUMMY
@@ -276,6 +248,9 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
 231719   Deadened Nerves                    talent         core             talent node 110323 entry 136881 rank 1
            e0 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=1,0
            -> e0 SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN read by game code (SpellMgr.cpp, Unit.cpp, Vehicle.cpp): implemented in Unit::MeleeDamageBonus and Unit::SpellDamageBonus
+256170   Loaded Dice                        talent         core             talent node 90656 entry 112542 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=256171
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL: proc with proc flags
 378427   Nimble Fingers                     talent         core             talent node 90745 entry 112635 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=14,0 mask=8000000,0,0,8
            -> e0 modifier of 2 spell(s) the player has: 1966 Feint, 185311 Crimson Vial
@@ -352,6 +327,9 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            e0 APPLY_AURA/MOD_DECREASE_SPEED
            e1 APPLY_AURA/MOD_CONFUSE
            -> script spell_rog_airborne_irritant, spell_rog_blackjack
+51667    Cut to the Chase                   spec-passive   referenced       SpecializationSpells 260
+           e0 APPLY_AURA/DUMMY misc=22,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_rogue.cpp:57 (SPELL_ROGUE_CUT_TO_THE_CHASE)
 76806    Mastery: Main Gauche               spec-passive   script           SpecializationSpells 260; ChrSpecialization mastery
            e0 APPLY_AURA/DUMMY misc=24,0
            e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=24,0 mask=0,0,2,0
@@ -379,7 +357,29 @@ spells 95: script 8, core 37, dummy-unhandled 50, unknown 0; scripts failing Val
            e1 APPLY_AURA/DUMMY
            e2 APPLY_AURA/DUMMY
            -> script spell_rog_tricks_of_the_trade
+271877   Blade Rush                         talent         referenced       talent node 90649 entry 112535 rank 1
+           e0 DUMMY
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id used at spell_rogue.cpp:1000
+279876   Opportunity                        talent         referenced       talent node 90683 entry 112571 rank 1
+           e0 APPLY_AURA/DUMMY misc=15,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_rogue.cpp:1805 (OpportunityTalent)
+280716   Leeching Poison                    talent         referenced       talent node 90758 entry 112650 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_rogue.cpp:74 (SPELL_ROGUE_LEECHING_POISON_TALENT)
+381828   Ace Up Your Sleeve                 talent         referenced       talent node 90668 entry 112555 rank 2
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_rogue.cpp:1693, spell_rogue.cpp:1644 (AceUpYourSleeve)
+381839   Sleight of Hand                    talent         referenced       talent node 90651 entry 112537 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_rogue.cpp:1748 (SleightOfHand)
 381988   Swift Slasher                      talent         script           talent node 90752 entry 112644 rank 1
            e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=40000,0,0,0
            e1 APPLY_AURA/PERIODIC_DUMMY
            -> script spell_rog_swift_slasher
+381989   Keep It Rolling                    talent         referenced       talent node 90652 entry 112538 rank 1
+           e0 DUMMY
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id used at spell_rogue.cpp:1001
+1265863  Gravedigger                        talent         referenced       talent node 110434 entry 137068 rank 4
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_rogue.cpp:1704, spell_rogue.cpp:1718, spell_rogue.cpp:1646 (GravediggerTalent)
