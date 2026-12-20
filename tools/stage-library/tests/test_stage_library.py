@@ -657,6 +657,9 @@ class FromReportFlasks(unittest.TestCase):
         self.assertEqual(gives[0][0], first)
         self.assertLess(text.index("bot %s " % first), text.index("  .bots give"))
 
+    def test_flask_with_crafted_qualities_maps_to_the_highest_item_level(self):
+        self.assertEqual(sl.Flasks().item.get(1235057), 241320)
+
     def test_default_has_no_flask_line(self):
         text, _ = FromReport.render(FromReport())
         self.assertNotIn(".bots give", text)
