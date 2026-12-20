@@ -98,7 +98,8 @@ def test_den_sql_rows():
         "DELETE FROM bot_instance_route WHERE instance_map = 2825;",
         "DELETE FROM bot_nav_link WHERE map_id = 2825 AND kind = 'use';",
         "DELETE FROM bot_dungeon_gate WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;"]
+        "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;",
+        "DELETE FROM bot_dungeon_kill_first WHERE map_id = 2825;"]
     steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
     assert len(steps) == 20
     ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
@@ -171,6 +172,34 @@ def test_den_boon_rows():
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon`" in sql
     assert ("INSERT INTO bot_dungeon_boon (map_id,boss_entry,use_type,use_entry,aura,refresh_s,form_spell,comment) VALUES "
             "(2825,244100,'creature',257419,1271545,600,5487,") in sql
+
+
+def test_den_kill_first_rows():
+    guide, problems = parse(open(DEN, encoding="utf-8").read())
+    assert not problems
+    assert [e for _l, e, _c in guide.kill_first] == [245567, 272074, 248666, 246591, 244759]
+    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
+    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_kill_first`" in sql
+    rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_kill_first")]
+    assert len(rows) == 5
+    assert rows[0].startswith("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (2825,0,245567,'Starvation Effigy")
+    assert rows[4].startswith("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (2825,4,244759,")
+
+
+def test_kill_first_several_entries_on_one_line_keep_their_order():
+    guide, problems = parse(SMALL.replace("gate 10 77 3\n", "kill_first 7 8 | a\nkill_first 9 | b\ngate 10 77 3\n", 1))
+    assert not problems
+    assert [(e, c) for _l, e, c in guide.kill_first] == [(7, "a"), (8, "a"), (9, "b")]
+
+
+@pytest.mark.parametrize("new, fragment", [
+    ("kill_first | x", "expected `kill_first ENTRY"),
+    ("kill_first 7 x | y", "creature entry"),
+    ("kill_first 7 | a\nkill_first 7 | b", "kill_first entry 7 is already given on line"),
+])
+def test_kill_first_refusals(new, fragment):
+    problems = refusal(SMALL.replace("gate 10 77 3\n", new + "\ngate 10 77 3\n", 1))
+    assert any(fragment in p[2] for p in problems), problems
 
 
 @pytest.mark.parametrize("new, fragment", [

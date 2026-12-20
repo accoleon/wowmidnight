@@ -36,6 +36,13 @@ with creature 245821 | Food Offering urns (6 spawns, spawned at Offerings Acquir
 # and the one by The Hoardmonger's ramp at 516 s, after the kill, 115 s before the first ran out.
 boon 241812 creature 257419 aura 1271545 form 5487 | Warding Incense: the first, on arrival in the dream
 boon 244100 creature 257419 aura 1271545 refresh 600 form 5487 | Warding Incense: the second, after The Hoardmonger
+# Kill-first trash: while one fights the party the damage dealers switch to it (the first listed first), the tank keeps
+# the rest. From the four logged runs (docs/evidence/i1903an/kill_first.py): each dies within seconds of its summon.
+kill_first 245567 | Starvation Effigy (Spirit of Hunger 1238760): casts Insatiable Hunger 1238801 every 6 s; retail parties kill it 9.4 s after its summon (median of 20, four logged runs +2..+24), 0-1 casts completed
+kill_first 272074 | Volatile Totem (Loa Speaker Nanea 1309925): Volatile Flames on the party until destroyed; retail 0-3 s
+kill_first 248666 | Magma Totem (Ruthless Totemcaller 1246820, Bonded Beasttamer 1246847): retail 1.4-3.7 s
+kill_first 246591 | Glacial Tomb (Avatar of Determination 1241463): encases a member until destroyed; retail 1.7-6.4 s
+kill_first 244759 | Fractured Shivercore (Sentinel of Winter 1235783): Winter's Shroud every 8 s until killed; retail 5-16 s
 
 # The dream trash pulls before the Hoardmonger.
 pull 11 spawn 11000579,11000585,11000580,11000593,11000567,11000551,11000557,11000562,11000564,11000592,11000591,11000553,11000558,11000566 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
