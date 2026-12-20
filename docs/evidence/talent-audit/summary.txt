@@ -1,0 +1,83 @@
+spec                      total  script   core  referenced  dummy-unhandled  unknown  validate
+Monk-Brewmaster             105       9     31           4               61        0         0
+Shaman-Restoration           94      23     27          12               31        1         0
+Druid-Feral                 104      21     30           9               44        0         0
+Warrior-Arms                 90      25     26          11               28        0         0
+Rogue-Outlaw                 95       8     38           8               41        0         0
+
+Top dummy-unhandled spells per spec (and scripts failing Validate())
+
+Monk-Brewmaster
+  101643   Transcendence                    e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  116844   Ring of Peace                    e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  123986   Chi Burst                        e2 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  124502   Gift of the Ox                   e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  132578   Invoke Niuzao, the Black Ox      e1,e4 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e3 modifier (family 53 mask 8,0,0,0) matches no spell the playe
+  196730   Special Delivery                 e0 via trigger 196734 Special Delivery: e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  196736   Blackout Combo                   e0,e1,e2,e3,e5 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e4 via trigger 228563 Blackout Combo: e1,e2,e3 SPELL_A
+  196737   High Tolerance                   e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  383700   Gai Plin's Imperial Brew         e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  383707   Stormstout's Last Keg            e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  383714   Training of Niuzao               e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1,e2 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  383785   Counterstrike                    e0 via trigger 383800 Counterstrike: e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  ... 49 more
+
+Shaman-Restoration
+  79206    Spiritwalker's Grace             e7 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check
+  192058   Capacitor Totem                  e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  200076   Deluge                           e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (label 1703) matches no spell the player has; id used 
+  381647   Planes Traveler                  e1 modifier (family 11 mask 0,0,0,800) matches no spell the player has
+  381689   Brimming with Life               e1 modifier (label 5951) matches no spell the player has
+  382020   Earthen Harmony                  e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  382201   Totemic Focus                    e3 modifier (label 3795) matches no spell the player has
+  382309   Ancestral Awakening              e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  383013   Poison Cleansing Totem           e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  383016   Improved Purify Spirit           e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  462383   Spouting Spirits                 e0 modifier (label 3921) matches no spell the player has; e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  462587   White Water                      e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  ... 19 more
+
+Druid-Feral
+  102793   Ursol's Vortex                   e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  132469   Typhoon                          e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  377847   Well-Honed Instincts             e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 via trigger 396425 Well-Honed Instincts: e0 SPELL_EFFECT_DUMMY 
+  384665   Taste for Blood                  e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  390772   Pouncing Strikes                 e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  391347   Rip and Tear                     e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  391548   Ashamane's Guidance              e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  391700   Double-Clawed Rake               e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  391872   Tiger's Tenacity                 e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  391881   Apex Predator's Craving          e0 via trigger 391882 Apex Predator's Craving: e2 SPELL_AURA_MOD_ADDITIONAL_POWER_COST has handler HandleNoImmediateEffect and no game code 
+  400320   Circle of Life and Death         e5,e6 modifier (label 3345) matches no spell the player has
+  449182   Ursoc's Spirit                   e1 modifier (family 7 mask 0,0,0,4000000) matches no spell the player has
+  ... 32 more
+
+Warrior-Arms
+  202316   Fervor of Battle                 e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  281001   Massacre                         e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  334779   Collateral Damage                e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  382258   Leeching Strikes                 e0 SPELL_AURA_MOD_LEECH has handler HandleNULL and no game code reads it
+  383082   Barbaric Training                e2,e3 modifier (family 4 mask 80,0,0,0) matches no spell the player has; e6,e7 modifier (family 4 mask 400,0,0,0) matches no spell the playe
+  383154   Bloodletting                     e1 modifier (label 6712) matches no spell the player has; e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used 
+  383430   Impale                           e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  424742   Battlefield Commander            e0 modifier (label 2908) matches no spell the player has; e1 modifier (family 4 mask 8000000,0,0,0) matches no spell the player has; e2 modi
+  1261049  Broad Strokes                    e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  1271925  Fearless                         e0 modifier (family 4 mask 10000000,0,0,0) matches no spell the player has
+  444770   Death Drive                      e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  444771   Show No Mercy                    e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  ... 16 more
+
+Rogue-Outlaw
+  13750    Adrenaline Rush                  e4 modifier (label 2941) matches no spell the player has; e6 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check;
+  193531   Deeper Stratagem                 e0 SPELL_AURA_MOD_ADDITIONAL_POWER_COST has handler HandleNoImmediateEffect and no game code reads it; e2 SPELL_AURA_DUMMY has no core behav
+  193539   Alacrity                         e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  196938   Quick Draw                       e0 modifier (family 8 mask 0,0,0,1000) matches no spell the player has; id used at spell_rogue.cpp:1810 (QuickDraw)
+  272026   Dancing Steel                    e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  381542   Deadly Precision                 e1 modifier (label 3052) matches no spell the player has
+  381846   Fan the Hammer                   e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (family 8 mask 0,0,0,1000) matches no spell the pla
+  381877   Combat Stamina                   e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  381878   Deft Maneuvers                   e0 modifier (label 2941) matches no spell the player has; e1,e2,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  394321   Devious Stratagem                e0 SPELL_AURA_MOD_ADDITIONAL_POWER_COST has handler HandleNoImmediateEffect and no game code reads it; e2 SPELL_AURA_DUMMY has no core behav
+  395422   Improved Adrenaline Rush         e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  469779   Thistle Tea                      e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  ... 29 more

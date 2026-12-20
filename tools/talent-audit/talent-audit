@@ -1,0 +1,944 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9"]
+# ///
+"""talent-audit - which spells of a player's talent build our core does something with.
+
+For a spec build (a talent export string, or the bots of a stage file) the tool lists every spell the player
+has: each selected trait node entry (class, spec, hero talents and the entries the core grants), the spec's
+passives (SpecializationSpells), the class passives (SkillLineAbility of the class skill lines) and the mastery
+spell. For each spell and each effect it gives the effect type, aura type, misc values and trigger spell, and a
+verdict on whether our core does something with it:
+
+  script           a `spell_script_names` row exists and the script class is registered in
+                   trinitycore/src/server/scripts (a script known to fail Validate() is flagged)
+  core             the effect or aura type has a real handler in SpellEffects.cpp / SpellAuraEffects.cpp, or is
+                   read by other game code, or is a spell modifier whose class mask matches a spell the player has
+  dummy-unhandled  a DUMMY aura or effect with no script, an aura or effect type with no handler (HandleNULL,
+                   HandleUnused, EffectNULL, EffectUnused) that no game code reads, or a spell modifier whose mask
+                   matches nothing the player has
+  unknown          anything the heuristics cannot decide (the reason says why)
+
+The heuristics are the functions `Auditor.judge_*` below; the client data is DB2 through dev-tools/wowdb2, the
+handler tables are parsed from the trinitycore sources, the script rows from the world SQL (the pinned TDB dump,
+trinitycore/sql/updates/world, local_sql_fixes/world) or, with --db, from a mysql command line (the tc-probe
+snapshot: `docker exec tc-probe-db mysql -uroot -ptcprobe world -N -e`).
+"""
+
+import importlib.util
+import json
+import re
+import shlex
+import subprocess
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, field
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import click
+
+ROOT = Path(__file__).resolve().parents[2]
+V_SCRIPT, V_CORE, V_DUMMY, V_UNKNOWN, V_REF = "script", "core", "dummy-unhandled", "unknown", "referenced"
+VERDICTS = (V_SCRIPT, V_CORE, V_DUMMY, V_UNKNOWN, V_REF)
+MAX_LEVEL = 90
+SPELL_ATTR0_PASSIVE = 0x40
+MAX_TRIGGER_DEPTH = 2
+
+
+def main_checkout():
+    parts = ROOT.parts
+    if ".claude" in parts and "worktrees" in parts:
+        return Path(*parts[: parts.index(".claude")])
+    return ROOT
+
+
+MAIN = main_checkout()
+
+
+class AuditError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Facts read from the core sources and the world SQL
+# ---------------------------------------------------------------------------------------------------------------
+
+AURA_ROW = re.compile(r"&\s*AuraEffect::(\w+)\s*,\s*//\s*(\d+)\s+(SPELL_AURA_\w+)\s*(.*)")
+EFFECT_ROW = re.compile(r"&\s*Spell::(\w+)\s*,\s*//\s*(\d+)\s*(SPELL_EFFECT_\w+)?\s*(.*)")
+REGISTER = re.compile(r"\bRegister(?:Spell|Aura)(?:AndAura)?Script(?:Pair|WithArgs)?\s*\(\s*(\w+)")
+LOADER_NAME = re.compile(r"\w*(?:Spell|Aura)\w*Loader\s*\(\s*\"(\w+)\"")
+VALIDATE = re.compile(r"Spell `(\d+)` did not pass Validate\(\) function of script `(\w+)`")
+AURA_NAME = re.compile(r"SPELL_AURA_[A-Z0-9_]+")
+NUMBER = re.compile(r"\b\d{4,9}\b")
+
+# handler kinds
+H_REAL, H_NOIMM, H_NULL, H_UNUSED = "real", "no-immediate", "null", "unused"
+
+
+def handler_kind(name):
+    if name in ("HandleNULL", "EffectNULL"):
+        return H_NULL
+    if name in ("HandleUnused", "EffectUnused"):
+        return H_UNUSED
+    if name == "HandleNoImmediateEffect":
+        return H_NOIMM
+    return H_REAL
+
+
+def parse_handler_tables(aura_text, effect_text):
+    """({aura id: (name, kind, comment)}, {effect id: (name, kind, comment)}) from the two handler arrays."""
+    auras, effects = {}, {}
+    for line in aura_text.splitlines():
+        m = AURA_ROW.search(line)
+        if m:
+            auras[int(m[2])] = (m[3], handler_kind(m[1]), m[4].strip())
+    for line in effect_text.splitlines():
+        m = EFFECT_ROW.search(line)
+        if m:
+            effects[int(m[2])] = (m[3] or "SPELL_EFFECT_%s" % m[2], handler_kind(m[1]), m[4].strip())
+    return auras, effects
+
+
+def parse_script_names(text):
+    """The script class names a scripts source registers: RegisterSpellScript(cls), the pair and WithArgs forms,
+    and `...Loader("name")` constructors."""
+    return set(REGISTER.findall(text)) | set(LOADER_NAME.findall(text))
+
+
+def parse_validate_failures(text):
+    return {(int(s), n) for s, n in VALIDATE.findall(text)}
+
+
+def split_tuples(body):
+    """The top-level `( ... )` groups of a VALUES list as lists of raw field strings (quote-aware)."""
+    out, depth, cur, fields, quote, i = [], 0, [], [], None, 0
+    while i < len(body):
+        c = body[i]
+        if quote:
+            cur.append(c)
+            if c == "\\" and i + 1 < len(body):
+                cur.append(body[i + 1])
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+            cur.append(c)
+        elif c == "(":
+            depth += 1
+            if depth > 1:
+                cur.append(c)
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                fields.append("".join(cur).strip())
+                out.append(fields)
+                fields, cur = [], []
+            else:
+                cur.append(c)
+        elif c == "," and depth == 1:
+            fields.append("".join(cur).strip())
+            cur = []
+        elif depth >= 1:
+            cur.append(c)
+        i += 1
+    return out
+
+
+def sql_statements(lines, tables):
+    """Statements (joined lines up to a `;` line end) that start with INSERT/REPLACE/DELETE on one of `tables`."""
+    head = re.compile(r"^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM)\s+`?(%s)`?\b" % "|".join(tables), re.I)
+    cur = None
+    for line in lines:
+        if cur is None:
+            if head.match(line):
+                cur = [line.rstrip("\n")]
+            else:
+                continue
+        else:
+            cur.append(line.rstrip("\n"))
+        if line.rstrip().endswith(";"):
+            yield " ".join(cur)
+            cur = None
+    if cur:
+        yield " ".join(cur)
+
+
+def unquote(s):
+    s = s.strip()
+    return s[1:-1] if len(s) >= 2 and s[0] in "'\"" and s[-1] == s[0] else s
+
+
+class WorldRows:
+    """spell_script_names (spell id -> {script names}) and spell_proc (spell ids) replayed from SQL statements in order."""
+
+    def __init__(self):
+        self.scripts = defaultdict(set)
+        self.procs = set()
+        self.unparsed = 0
+
+    def apply(self, stmt):
+        m = re.match(r"\s*(INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM)\s+`?(\w+)`?", stmt, re.I)
+        verb, table = m[1].upper(), m[2].lower()
+        if verb.startswith("DELETE"):
+            self._delete(table, stmt[m.end():])
+            return
+        vi = re.search(r"\bVALUES\b", stmt, re.I)
+        if not vi:
+            self.unparsed += 1
+            return
+        for fields in split_tuples(stmt[vi.end():]):
+            try:
+                spell = abs(int(fields[0]))
+            except (ValueError, IndexError):
+                self.unparsed += 1
+                continue
+            if table == "spell_script_names" and len(fields) >= 2:
+                self.scripts[spell].add(unquote(fields[1]))
+            elif table == "spell_proc":
+                self.procs.add(spell)
+
+    def _delete(self, table, rest):
+        where = re.search(r"\bWHERE\b(.*)", rest, re.I | re.S)
+        if not where:
+            (self.scripts.clear() if table == "spell_script_names" else self.procs.clear())
+            return
+        cond = where[1]
+        ids = None
+        m = re.search(r"`?(?:spell_id|SpellId)`?\s*(?:=|IN)\s*\(?\s*(-?\d+(?:\s*,\s*-?\d+)*)", cond, re.I)
+        if m:
+            ids = {abs(int(x)) for x in re.findall(r"-?\d+", m[1])}
+        names = None
+        m = re.search(r"`?ScriptName`?\s*(?:=|IN)\s*\(?\s*((?:'[^']*'\s*,?\s*)+)", cond, re.I)
+        if m:
+            names = set(re.findall(r"'([^']*)'", m[1]))
+        if table == "spell_proc":
+            if ids is not None:
+                self.procs -= ids
+            else:
+                self.unparsed += 1
+            return
+        if ids is None and names is None:
+            self.unparsed += 1
+            return
+        for spell in [s for s in self.scripts if ids is None or s in ids]:
+            if names is None:
+                del self.scripts[spell]
+            else:
+                self.scripts[spell] -= names
+                if not self.scripts[spell]:
+                    del self.scripts[spell]
+
+    def read_sql(self, path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for stmt in sql_statements(f, ("spell_script_names", "spell_proc")):
+                self.apply(stmt)
+
+    def read_db(self, mysql_cmd, run=subprocess.run):
+        for query, target in (("SELECT spell_id, ScriptName FROM spell_script_names", "scripts"),
+                              ("SELECT SpellId FROM spell_proc", "procs")):
+            p = run(shlex.split(mysql_cmd) + [query], capture_output=True, text=True)
+            if p.returncode:
+                raise AuditError("--db command failed: %s" % p.stderr.strip())
+            for line in p.stdout.splitlines():
+                cols = line.split("\t")
+                spell = abs(int(cols[0]))
+                if target == "scripts":
+                    self.scripts[spell].add(cols[1])
+                else:
+                    self.procs.add(spell)
+
+
+@dataclass
+class Code:
+    """What the core sources and the world SQL say; the verdicts read only this."""
+    auras: dict = field(default_factory=dict)          # id -> (name, kind, comment)
+    effects: dict = field(default_factory=dict)        # id -> (name, kind, comment)
+    aura_refs: dict = field(default_factory=dict)      # aura name -> [files that read it]
+    registered: set = field(default_factory=set)       # script class names registered in scripts/
+    script_rows: dict = field(default_factory=dict)    # spell id -> {script names}
+    spell_procs: set = field(default_factory=set)      # spell ids with a spell_proc row
+    validate_fail: set = field(default_factory=set)    # {(spell id, script name)}
+    id_refs: dict = field(default_factory=dict)        # spell id -> [source files naming the number]
+
+    def aura(self, i):
+        return self.auras.get(i, ("SPELL_AURA_%d" % i, None, ""))
+
+    def effect(self, i):
+        return self.effects.get(i, ("SPELL_EFFECT_%d" % i, None, ""))
+
+
+def read_text(path):
+    return Path(path).read_text(encoding="utf-8", errors="replace")
+
+
+def scan_aura_refs(game_dir):
+    """aura type name -> game source files that name it, not counting the definitions, the handler table or SpellInfo's
+    name tables (they list every type, so they say nothing about use) and the bot framework's analysis code (Bot*.cpp
+    reads aura types to report on them, not to apply them)."""
+    refs = defaultdict(set)
+    skip = {"SpellAuraDefines.h", "SpellInfo.cpp"}
+    for p in Path(game_dir).rglob("*"):
+        if p.suffix not in (".cpp", ".h") or p.name in skip or p.name.startswith("Bot"):
+            continue
+        for line in read_text(p).splitlines():
+            if "&AuraEffect::" in line or not line.strip() or line.lstrip().startswith("//"):
+                continue
+            for name in AURA_NAME.findall(line):
+                refs[name].add(p.name)
+    return {k: sorted(v) for k, v in refs.items()}
+
+
+def code_lines(text):
+    """(line number, line) of the code: comments cut, block-comment lines dropped."""
+    in_block = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if in_block:
+            if "*/" in line:
+                in_block, line = False, line.split("*/", 1)[1]
+            else:
+                continue
+        while "/*" in line:
+            head, rest = line.split("/*", 1)
+            if "*/" in rest:
+                line = head + rest.split("*/", 1)[1]
+            else:
+                line, in_block = head, True
+        yield n, line.split("//", 1)[0]
+
+
+DEFINITION = re.compile(r"\b(\w+)\s*=\s*(\d{4,9})\b")
+
+
+def scan_id_refs(dirs, wanted):
+    """spell id -> ["file:line"] where game or script code uses the id: a raw number, or an enum/constexpr identifier
+    defined as the id and named again elsewhere. Comments and the Bot* files (reporting code) do not count."""
+    raw, defs, texts = defaultdict(list), defaultdict(list), {}
+    for d in dirs:
+        for p in sorted(Path(d).rglob("*")):
+            if p.suffix not in (".cpp", ".h") or p.name.startswith("Bot"):
+                continue
+            lines = list(code_lines(read_text(p)))
+            texts[p.name] = "\n".join(l for _, l in lines)
+            for n, line in lines:
+                defined = {int(m[2]): m[1] for m in DEFINITION.finditer(line)}
+                for num in NUMBER.findall(line):
+                    if int(num) not in wanted:
+                        continue
+                    if int(num) in defined:
+                        defs[int(num)].append((p.name, n, defined[int(num)]))
+                    else:
+                        raw[int(num)].append("%s:%d" % (p.name, n))
+    alltext = "\n".join(texts.values())
+    refs = {k: list(v) for k, v in raw.items()}
+    for spell, items in defs.items():
+        for name, n, ident in items:
+            uses = len(re.findall(r"\b%s\b" % re.escape(ident), alltext))
+            if uses > sum(1 for it in items if it[2] == ident):
+                refs.setdefault(spell, []).append("%s:%d (%s)" % (name, n, ident))
+    return refs
+
+
+def tc_root():
+    return ROOT / "trinitycore" if (ROOT / "trinitycore" / "src").exists() else MAIN / "trinitycore"
+
+
+def load_code(tc, world_sql, db_cmd=None, server_log=None, log=lambda s: None):
+    tc = Path(tc)
+    game = tc / "src" / "server" / "game"
+    code = Code()
+    code.auras, code.effects = parse_handler_tables(
+        read_text(game / "Spells" / "Auras" / "SpellAuraEffects.cpp"), read_text(game / "Spells" / "SpellEffects.cpp"))
+    code.aura_refs = scan_aura_refs(game)
+    for p in (tc / "src" / "server" / "scripts").rglob("*.cpp"):
+        code.registered |= parse_script_names(read_text(p))
+    rows = WorldRows()
+    if db_cmd:
+        rows.read_db(db_cmd)
+    else:
+        for p in world_sql:
+            rows.read_sql(p)
+        log("read %d world SQL files: %d scripted spells, %d spell_proc rows" % (len(world_sql), len(rows.scripts), len(rows.procs)))
+    code.script_rows = {k: set(v) for k, v in rows.scripts.items()}
+    code.spell_procs = rows.procs
+    if rows.unparsed:
+        log("note: %d world SQL statements were not understood (use --db for exact rows)" % rows.unparsed)
+    if server_log:
+        code.validate_fail = parse_validate_failures(read_text(server_log))
+    return code
+
+
+def world_sql_files(checkout):
+    """The world SQL in application order: the TDB dump, then trinitycore/sql/updates/world, then local_sql_fixes/world."""
+    files = sorted((checkout / "tdb").glob("TDB_full_world_*.sql"))[-1:]
+    for d in (tc_root() / "sql" / "updates" / "world", checkout / "local_sql_fixes" / "world"):
+        files += sorted(Path(d).rglob("*.sql"), key=lambda p: p.name)
+    return files
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Client data
+# ---------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class Effect:
+    index: int
+    effect: int
+    aura: int
+    misc: tuple
+    trigger: int
+    mask: tuple
+    target: tuple = (0, 0)
+    base: float = 0.0
+
+
+@dataclass
+class Spell:
+    id: int
+    name: str
+    effects: list
+    passive: bool = False
+    proc_mask: tuple = (0, 0)
+    family: int = 0
+    class_mask: tuple = (0, 0, 0, 0)
+    labels: frozenset = frozenset()
+
+
+class Db2Data:
+    """DB2 facts through dev-tools/wowdb2, one pass per table."""
+
+    def __init__(self, dbc):
+        sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+        import wowdb2
+        self._open = lambda t: wowdb2.open_table(t, directory=str(dbc))
+        # by_id, not records: most SpellName ids are materialised copies of another row
+        self.names = {i: r.get("Name") for i, r in self._open("SpellName").by_id.items()}
+        self._effects = defaultdict(list)
+        for r in self._open("SpellEffect").records:
+            if r.get("DifficultyID") == 0:
+                self._effects[r.parent_id].append(r)
+        self._aura_opts = {}
+        for r in self._open("SpellAuraOptions").records:
+            if r.get("DifficultyID") == 0:
+                self._aura_opts[r.parent_id] = (r.get("ProcTypeMask1"), r.get("ProcTypeMask2"))
+        self._class_opts = {r.get("SpellID"): (r.get("SpellClassSet"), tuple(r.get("SpellClassMask%d" % i) for i in range(1, 5)))
+                            for r in self._open("SpellClassOptions").records}
+        self._labels = defaultdict(set)
+        for r in self._open("SpellLabel").records:
+            self._labels[r.parent_id].add(r.get("LabelID"))
+        self._misc = {r.parent_id: r.get("Attributes1") for r in self._open("SpellMisc").records if r.get("DifficultyID") == 0}
+        self._level = {}
+        for r in self._open("SpellLevels").records:
+            if r.get("DifficultyID") == 0:
+                self._level[r.parent_id] = max(r.get("SpellLevel"), r.get("BaseLevel"))
+        self._cache = {}
+
+    def exists(self, spell_id):
+        return spell_id in self.names
+
+    def level(self, spell_id):
+        return self._level.get(spell_id, 0)
+
+    def spell(self, spell_id):
+        s = self._cache.get(spell_id)
+        if s is None:
+            effects = [Effect(r.get("EffectIndex"), r.get("Effect"), r.get("EffectAura"),
+                              (r.get("EffectMiscValue1"), r.get("EffectMiscValue2")), r.get("EffectTriggerSpell"),
+                              tuple(r.get("EffectSpellClassMask%d" % i) for i in range(1, 5)),
+                              (r.get("ImplicitTarget1"), r.get("ImplicitTarget2")), r.get("EffectBasePoints"))
+                       for r in self._effects.get(spell_id, [])]
+            effects.sort(key=lambda e: e.index)
+            family, mask = self._class_opts.get(spell_id, (0, (0, 0, 0, 0)))
+            s = self._cache[spell_id] = Spell(
+                spell_id, self.names.get(spell_id, ""), effects, bool(self._misc.get(spell_id, 0) & SPELL_ATTR0_PASSIVE),
+                self._aura_opts.get(spell_id, (0, 0)), family, mask, frozenset(self._labels.get(spell_id, ())))
+        return s
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The verdicts
+# ---------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class EffectResult:
+    index: int
+    summary: str
+    verdict: str
+    reason: str
+
+
+@dataclass
+class SpellResult:
+    id: int
+    name: str
+    source: str
+    kind: str
+    verdict: str
+    reason: str
+    effects: list
+    validate_fail: list = field(default_factory=list)
+
+    def as_dict(self):
+        return dict(id=self.id, name=self.name, source=self.source, kind=self.kind, verdict=self.verdict,
+                    reason=self.reason, validate_fail=self.validate_fail,
+                    effects=[dict(index=e.index, summary=e.summary, verdict=e.verdict, reason=e.reason) for e in self.effects])
+
+
+RANK = {V_DUMMY: 3, V_UNKNOWN: 2, V_CORE: 1, V_SCRIPT: 0, V_REF: 0}
+APPLY_AURA = re.compile(r"APPLY_(?:AREA_)?AURA|PERSISTENT_AREA_AURA")
+MODIFIER = re.compile(r"SPELL_AURA_ADD_(?:FLAT|PCT)_MODIFIER(_BY_SPELL_LABEL)?$")
+PROC_AURA = re.compile(r"SPELL_AURA_PROC_TRIGGER_")
+DUMMY_NAME = re.compile(r"(?:SPELL_AURA_(?:PERIODIC_)?DUMMY|SPELL_EFFECT_(?:DUMMY|SCRIPT_EFFECT))$")
+
+
+def join_reasons(effects):
+    """The effects' reasons with identical ones merged: `e0,e1,e2 <reason>`."""
+    groups = {}
+    for e in effects:
+        groups.setdefault(e.reason, []).append("e%d" % e.index)
+    return "; ".join("%s %s" % (",".join(ix), reason) for reason, ix in groups.items())[:600]
+
+
+def worst(results):
+    return max(results, key=lambda r: RANK[r.verdict])
+
+
+class Auditor:
+    def __init__(self, data, code, known):
+        """`known`: the spell ids the player has (listed or not): the universe a spell modifier's mask is matched against."""
+        self.data, self.code = data, code
+        self.known = set(known)
+        self.known_spells = [data.spell(i) for i in sorted(self.known) if data.exists(i)]
+
+    # -- scripts ------------------------------------------------------------------------------------------------
+
+    def judge_script(self, spell_id):
+        """(verdict or None, reason, failing script names): `script` when a row names a registered class that does not
+        fail Validate()."""
+        names = sorted(self.code.script_rows.get(spell_id, ()))
+        if not names:
+            return None, "", []
+        registered = [n for n in names if n in self.code.registered]
+        missing = [n for n in names if n not in self.code.registered]
+        failing = [n for n in registered if (spell_id, n) in self.code.validate_fail]
+        ok = [n for n in registered if n not in failing]
+        note = "".join("; row %s names no registered script class" % n for n in missing)
+        if failing:
+            note += "; FAILS Validate() so it is not attached: %s" % ", ".join(failing)
+        if ok:
+            return V_SCRIPT, "script %s%s" % (", ".join(ok), note), failing
+        return None, note.lstrip("; "), failing
+
+    # -- spell modifiers ----------------------------------------------------------------------------------------
+
+    def modifier_targets(self, spell, eff, by_label):
+        """The player's spells a modifier effect applies to (SpellInfo::IsAffected: the same family; an empty class mask
+        affects the whole family; by label: the spell carries the label in SpellLabel)."""
+        out = []
+        for other in self.known_spells:
+            if other.id == spell.id:
+                continue
+            if by_label:
+                hit = eff.misc[1] in other.labels
+            elif other.family != spell.family:
+                hit = False
+            elif not any(eff.mask):
+                hit = True
+            else:
+                hit = any(a & b for a, b in zip(eff.mask, other.class_mask))
+            if hit:
+                out.append(other)
+        return out
+
+    # -- one effect ---------------------------------------------------------------------------------------------
+
+    def describe(self, eff):
+        etype = self.code.effect(eff.effect)[0].replace("SPELL_EFFECT_", "")
+        s = "e%d %s" % (eff.index, etype)
+        if eff.aura:
+            s += "/%s" % self.code.aura(eff.aura)[0].replace("SPELL_AURA_", "")
+        if any(eff.misc):
+            s += " misc=%d,%d" % eff.misc
+        if eff.trigger:
+            s += " trig=%d" % eff.trigger
+        if any(eff.mask):
+            s += " mask=" + ",".join("%x" % m for m in eff.mask)
+        return s
+
+    def judge_trigger(self, eff, depth, seen):
+        """None, or the result of the spell an effect triggers when it is itself unhandled or unknown."""
+        if not eff.trigger:
+            return None
+        if not self.data.exists(eff.trigger):
+            return V_UNKNOWN, "trigger spell %d is not in client data" % eff.trigger
+        if depth >= MAX_TRIGGER_DEPTH or eff.trigger in seen:
+            return None
+        sub = self.judge_spell(eff.trigger, depth + 1, seen | {eff.trigger})
+        if sub.verdict in (V_DUMMY, V_UNKNOWN):
+            return sub.verdict, "via trigger %d %s: %s" % (eff.trigger, sub.name, sub.reason)
+        return None
+
+    def judge_effect(self, spell, eff, depth, seen):
+        code = self.code
+        summary = self.describe(eff)
+        ename, ekind, ecomment = code.effect(eff.effect)
+        if ekind is None:
+            return EffectResult(eff.index, summary, V_UNKNOWN, "effect type %d is not in the handler table" % eff.effect)
+        if APPLY_AURA.search(ename):
+            if not eff.aura:
+                return EffectResult(eff.index, summary, V_UNKNOWN, "aura effect with no aura type")
+            verdict, reason = self.judge_aura(spell, eff)
+        else:
+            verdict, reason = self.judge_effect_type(ename, ekind, ecomment)
+        if verdict == V_CORE:
+            via = self.judge_trigger(eff, depth, seen)
+            if via:
+                verdict, reason = via
+        return EffectResult(eff.index, summary, verdict, reason)
+
+    def judge_effect_type(self, name, kind, comment):
+        if DUMMY_NAME.search(name):
+            return V_DUMMY, "%s only runs script hooks; no script row" % name
+        if kind in (H_NULL, H_UNUSED):
+            return V_DUMMY, "%s handler is %s" % (name, "EffectNULL" if kind == H_NULL else "EffectUnused")
+        return V_CORE, "handler in SpellEffects.cpp"
+
+    def judge_aura(self, spell, eff):
+        code = self.code
+        name, kind, comment = code.aura(eff.aura)
+        if kind is None:
+            return V_UNKNOWN, "aura type %d is not in the handler table" % eff.aura
+        m = MODIFIER.match(name)
+        if m:
+            targets = self.modifier_targets(spell, eff, bool(m[1]))
+            if targets:
+                shown = ", ".join("%d %s" % (t.id, t.name) for t in targets[:3])
+                return V_CORE, "modifier of %d spell(s) the player has: %s%s" % (len(targets), shown, ", ..." if len(targets) > 3 else "")
+            what = "label %d" % eff.misc[1] if m[1] else "family %d mask %s" % (spell.family, ",".join("%x" % x for x in eff.mask))
+            return V_DUMMY, "modifier (%s) matches no spell the player has" % what
+        if DUMMY_NAME.search(name):
+            return V_DUMMY, "%s has no core behavior; needs a script or a code check" % name
+        if PROC_AURA.match(name):
+            if not (any(spell.proc_mask) or spell.id in code.spell_procs):
+                return V_UNKNOWN, "%s without proc flags or a spell_proc row (SpellMgr defaults not evaluated)" % name
+            if not eff.trigger and "SPELL" in name:
+                return V_UNKNOWN, "%s names no trigger spell" % name
+            return V_CORE, "%s: proc with %s" % (name, "spell_proc row" if spell.id in code.spell_procs else "proc flags")
+        refs = code.aura_refs.get(name, [])
+        if kind == H_REAL:
+            return V_CORE, "handler %s" % name.replace("SPELL_AURA_", "")
+        if refs:
+            return V_CORE, "%s read by game code (%s)%s" % (name, ", ".join(refs[:3]), ": " + comment if comment else "")
+        return V_DUMMY, "%s has handler %s and no game code reads it" % (name, "HandleNULL" if kind == H_NULL else
+                                                                       "HandleUnused" if kind == H_UNUSED else "HandleNoImmediateEffect")
+
+    # -- one spell ----------------------------------------------------------------------------------------------
+
+    def judge_spell(self, spell_id, depth=0, seen=frozenset()):
+        spell = self.data.spell(spell_id)
+        verdict, script_note, failing = self.judge_script(spell_id)
+        effects = [self.judge_effect(spell, eff, depth, seen | {spell_id}) for eff in spell.effects if eff.effect]
+        if verdict is not None:
+            return SpellResult(spell_id, spell.name, "", "", verdict, script_note, effects, failing)
+        refs = self.code.id_refs.get(spell_id, [])
+        if not effects:
+            verdict = V_UNKNOWN
+            reason = "no effects: a marker other code may read; " + ("id used at %s" % ", ".join(refs[:3]) if refs else "no code names the id")
+        else:
+            w = worst(effects)
+            verdict = w.verdict
+            reason = join_reasons([e for e in effects if e.verdict == w.verdict])
+            if verdict == V_DUMMY and refs:
+                reason += "; id used at %s" % ", ".join(refs[:3])
+                if all("DUMMY" in e.reason for e in effects if e.verdict == V_DUMMY):
+                    verdict = V_REF
+        if script_note:
+            reason += "; " + script_note
+        return SpellResult(spell_id, spell.name, "", "", verdict, reason, effects, failing)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The player's spells
+# ---------------------------------------------------------------------------------------------------------------
+
+def load_stage_library():
+    path = ROOT / "tools" / "stage-library" / "stage-library"
+    loader = SourceFileLoader("stage_library_for_talent_audit", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+    return module
+
+
+@dataclass
+class Owned:
+    id: int
+    kind: str                                   # talent | hero | granted | spec-passive | class-passive | mastery | active
+    sources: list = field(default_factory=list)
+
+
+def export_spec_id(text):
+    sl = load_stage_library()
+    r = sl.BitReader(text)
+    if r.invalid:
+        raise AuditError("the talent string has a character outside the base64 alphabet")
+    version, spec = r.read(8), r.read(16)
+    if version != sl.EXPORT_VERSION:
+        raise AuditError("talent string version %d (expected %d)" % (version, sl.EXPORT_VERSION))
+    return spec
+
+
+class PlayerSpells:
+    """Every spell a spec build has, from DB2 and the decoded export string."""
+
+    def __init__(self, dbc, level=MAX_LEVEL):
+        self.sl = load_stage_library()
+        self.dbc = dbc
+        self.level = level
+        self.talents = self.sl.Talents(dbc)
+        t = self.sl.open_db2(dbc)
+        self.t = t
+        self.spec_rows = {r.id: r for r in t("ChrSpecialization").records}
+        self.entry_spell = {}
+        defs = {r.id: r.get("SpellID") for r in t("TraitDefinition").records}
+        self.override_name = {r.get("SpellID"): r.get("OverrideName") for r in t("TraitDefinition").records
+                              if r.get("OverrideName") and r.get("SpellID")}
+        for r in t("TraitNodeEntry").records:
+            self.entry_spell[r.id] = defs.get(r.get("TraitDefinitionID"), 0)
+        self.trait_spells = {s for s in self.entry_spell.values() if s}
+        self.spec_spells = defaultdict(list)
+        for r in t("SpecializationSpells").records:
+            self.spec_spells[r.get("SpecID")].append((r.get("SpellID"), r.get("OverridesSpellID")))
+        self.class_lines = set()
+        skill_cat = {r.id: r.get("CategoryID") for r in t("SkillLine").records}
+        self.line_masks = defaultdict(int)
+        for r in t("SkillRaceClassInfo").records:
+            if skill_cat.get(r.parent_id) == 7:
+                self.line_masks[r.parent_id] |= r.get("ClassMask")
+        self.abilities = defaultdict(list)
+        for r in t("SkillLineAbility").records:
+            self.abilities[r.get("SkillLine")].append((r.get("Spell"), r.get("ClassMask"), r.get("AcquireMethod"), r.get("SupercedesSpell")))
+
+    def owned(self, spec_id, export, data):
+        """{spell id: Owned} for the export string's build of `spec_id`."""
+        if spec_id not in self.spec_rows:
+            raise AuditError("unknown specialization id %d" % spec_id)
+        sl, out = self.sl, {}
+
+        def add(spell, kind, source):
+            if not spell:
+                return
+            o = out.setdefault(spell, Owned(spell, kind))
+            if source not in o.sources:
+                o.sources.append(source)
+
+        try:
+            dec = self.talents.decode(export, spec_id)
+        except sl.TalentError as e:
+            raise AuditError("talent string does not decode: %s" % e)
+        for node, (entry, rank) in sorted(dec["nodes"].items()):
+            hero = bool(self.talents.node[node][2])
+            add(self.entry_spell.get(entry, 0), "hero" if hero else "talent",
+                "%s node %d entry %d rank %d" % ("hero talent" if hero else "talent", node, entry, rank))
+        for (node, entry), ranks in sorted(self.talents.granted_ranks(spec_id).items()):
+            if self.entry_spell.get(entry, 0):
+                add(self.entry_spell[entry], "granted", "granted node %d entry %d" % (node, entry))
+        class_id = self.spec_rows[spec_id].get("ClassID")
+        for spell, _ in self.spec_spells.get(spec_id, []):
+            if data.exists(spell) and data.level(spell) <= self.level:
+                add(spell, "spec-passive", "SpecializationSpells %d" % spec_id)
+        other_specs = {s for s, r in self.spec_rows.items() if r.get("ClassID") == class_id and s != spec_id}
+        foreign = {sp for s in other_specs for sp, _ in self.spec_spells.get(s, [])} - {sp for sp, _ in self.spec_spells.get(spec_id, [])}
+        superseded = set()
+        for line, mask in self.line_masks.items():
+            if not mask & (1 << (class_id - 1)):
+                continue
+            for spell, cmask, method, supersedes in self.abilities.get(line, []):
+                if method not in (1, 2, 4) or (cmask and not cmask & (1 << (class_id - 1))):
+                    continue
+                if not data.exists(spell) or data.level(spell) > self.level or spell in foreign:
+                    continue
+                if spell in self.trait_spells and spell not in out:
+                    continue
+                if supersedes:
+                    superseded.add(supersedes)
+                add(spell, "class-passive", "SkillLineAbility line %d" % line)
+        for spell in superseded:
+            out.pop(spell, None)
+        for i, m in enumerate((self.spec_rows[spec_id].get("MasterySpellID1"), self.spec_rows[spec_id].get("MasterySpellID2"))):
+            add(m, "mastery", "ChrSpecialization mastery")
+        for o in out.values():
+            if o.kind in ("spec-passive", "class-passive") and not data.spell(o.id).passive:
+                o.kind = "active"
+        return out
+
+
+def audit_build(spells, data, code, spec_id, export, include_active=False):
+    """The audit of one build: [SpellResult] for the listed spells, the counts and the spec's name."""
+    owned = spells.owned(spec_id, export, data)
+    known = set(owned)
+    for o in list(owned.values()):
+        for e in data.spell(o.id).effects:
+            if e.trigger:
+                known.add(e.trigger)
+    code.id_refs = code.id_refs or {}
+    auditor = Auditor(data, code, known)
+    results = []
+    for o in sorted(owned.values(), key=lambda o: (o.kind, o.id)):
+        if o.kind == "active" and not include_active:
+            continue
+        r = auditor.judge_spell(o.id)
+        r.kind, r.source = o.kind, "; ".join(o.sources[:2])
+        r.name = r.name or spells.override_name.get(o.id, "(no name)")
+        results.append(r)
+    return results
+
+
+def counts(results):
+    c = {v: 0 for v in VERDICTS}
+    for r in results:
+        c[r.verdict] += 1
+    return dict(total=len(results), **c, validate_fail=sum(1 for r in results if r.validate_fail))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------------------------------------------
+
+def render_table(title, results):
+    c = counts(results)
+    out = [title,
+           "spells %d: script %d, core %d, referenced %d, dummy-unhandled %d, unknown %d; scripts failing Validate() %d"
+           % (c["total"], c[V_SCRIPT], c[V_CORE], c[V_REF], c[V_DUMMY], c[V_UNKNOWN], c["validate_fail"]), ""]
+    for r in sorted(results, key=lambda r: (-RANK[r.verdict], r.kind, r.id)):
+        out.append("%-8d %-34s %-14s %-16s %s" % (r.id, r.name[:34], r.kind, r.verdict, r.source))
+        for e in r.effects:
+            out.append("           %s" % e.summary)
+        out.append("           -> %s" % r.reason)
+    return "\n".join(out) + "\n"
+
+
+def render_summary(rows):
+    head = "%-24s %6s %7s %6s %11s %16s %8s %9s" % ("spec", "total", "script", "core", "referenced", "dummy-unhandled", "unknown", "validate")
+    lines = [head]
+    for name, c, _ in rows:
+        lines.append("%-24s %6d %7d %6d %11d %16d %8d %9d" % (name, c["total"], c[V_SCRIPT], c[V_CORE], c[V_REF], c[V_DUMMY], c[V_UNKNOWN], c["validate_fail"]))
+    lines += ["", "Top dummy-unhandled spells per spec (and scripts failing Validate())"]
+    for name, _, results in rows:
+        lines.append("")
+        lines.append(name)
+        order = ("talent", "hero", "spec-passive", "mastery", "granted", "class-passive", "active")
+        shown = sorted((r for r in results if r.verdict == V_DUMMY or r.validate_fail), key=lambda r: (order.index(r.kind), r.id))
+        for r in shown[:12]:
+            lines.append("  %-8d %-32s %s%s" % (r.id, r.name[:32], r.reason[:140], "  [Validate fails]" if r.validate_fail else ""))
+        if len(shown) > 12:
+            lines.append("  ... %d more" % (len(shown) - 12))
+    return "\n".join(lines) + "\n"
+
+
+STAGE_BOT = re.compile(r"^bot\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)")
+
+
+def stage_bots(text):
+    """[(label 'Class-Spec', export string)] for the bots of a stage file that carry a `talents` line."""
+    out, cur = [], None
+    for line in text.splitlines():
+        m = STAGE_BOT.match(line)
+        if m:
+            cur = "%s-%s" % (m[4], m[5])
+        elif cur and re.match(r"^\s+talents\s+\S+", line):
+            out.append((cur, line.split()[1]))
+            cur = None
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------------------------------------------
+
+def say(msg):
+    click.echo(msg, err=True)
+
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.option("--talents", "talent_string", help="a talent export string (the spec id is in its header)")
+@click.option("--stage", "stage_file", type=click.Path(exists=True, dir_okay=False), help="every bot with a `talents` line of this stage file")
+@click.option("--wcl", "wcl_ref", help="CODE#FIGHT: the report's players through `stage-library from-report` (needs Warcraft Logs credentials or its cache)")
+@click.option("--bot", "bot_filter", help="only the stage bots whose Class-Spec label contains this (case-insensitive)")
+@click.option("--server-log", type=click.Path(exists=True, dir_okay=False), help="a Server.log: scripts that did not pass Validate() are flagged")
+@click.option("--db", "db_cmd", help="a mysql command line for the world DB (the tc-probe snapshot); default: replay the world SQL files")
+@click.option("--dbc", type=click.Path(file_okay=False), help="the DB2 directory (default: data/dbc/enUS)")
+@click.option("--tc", "tc_dir", type=click.Path(file_okay=False), help="the trinitycore tree (default: the checkout's)")
+@click.option("--all-spells", is_flag=True, help="also list the active class and spec spells (they always count as spells the player has for modifier masks)")
+@click.option("--out-dir", type=click.Path(file_okay=False), help="write <class>-<spec>.txt per build and summary.txt here")
+@click.option("--json", "as_json", is_flag=True, help="JSON on stdout")
+def cli(talent_string, stage_file, wcl_ref, bot_filter, server_log, db_cmd, dbc, tc_dir, all_spells, out_dir, as_json):
+    """Audit the spells of a talent build against what our core does with them."""
+    try:
+        builds = collect_builds(talent_string, stage_file, wcl_ref, bot_filter)
+        shared = ROOT if (ROOT / "data").exists() else MAIN
+        dbc_dir = Path(dbc) if dbc else shared / "data" / "dbc" / "enUS"
+        tc = Path(tc_dir) if tc_dir else tc_root()
+        data = Db2Data(dbc_dir)
+        code = load_code(tc, [] if db_cmd else world_sql_files(MAIN), db_cmd, server_log, say)
+        spells = PlayerSpells(dbc_dir)
+        wanted = set()
+        pending = []
+        for label, export in builds:
+            spec_id = export_spec_id(export)
+            owned = spells.owned(spec_id, export, data)
+            wanted |= set(owned)
+            for o in owned:
+                wanted |= {e.trigger for e in data.spell(o).effects if e.trigger}
+            pending.append((label, export, spec_id))
+        code.id_refs = scan_id_refs([tc / "src" / "server" / "game", tc / "src" / "server" / "scripts"], wanted)
+        rows = []
+        for label, export, spec_id in pending:
+            rows.append((label, audit_build(spells, data, code, spec_id, export, all_spells)))
+    except (AuditError, OSError, subprocess.SubprocessError) as e:
+        raise click.ClickException(str(e))
+    summary = [(label, counts(res), res) for label, res in rows]
+    if out_dir:
+        d = Path(out_dir)
+        d.mkdir(parents=True, exist_ok=True)
+        for label, res in rows:
+            (d / ("%s.txt" % label.lower())).write_text(render_table("talent-audit: %s" % label, res))
+        (d / "summary.txt").write_text(render_summary(summary))
+    if as_json:
+        click.echo(json.dumps([dict(build=label, counts=counts(res), spells=[r.as_dict() for r in res]) for label, res in rows], indent=1))
+    elif not out_dir:
+        for label, res in rows:
+            click.echo(render_table("talent-audit: %s" % label, res))
+        click.echo(render_summary(summary))
+
+
+def collect_builds(talent_string, stage_file, wcl_ref, bot_filter):
+    builds = []
+    if talent_string:
+        builds.append(("build", talent_string.strip()))
+    texts = []
+    if stage_file:
+        texts.append(read_text(stage_file))
+    if wcl_ref:
+        m = re.fullmatch(r"(\w+)#(\d+)", wcl_ref)
+        if not m:
+            raise AuditError("--wcl takes CODE#FIGHT")
+        p = subprocess.run([str(ROOT / "tools" / "stage-library" / "stage-library"), "from-report", m[1], "--fight", m[2]],
+                           capture_output=True, text=True)
+        if p.returncode:
+            raise AuditError("stage-library from-report failed: %s" % p.stderr.strip()[-300:])
+        texts.append(p.stdout)
+    for text in texts:
+        for label, export in stage_bots(text):
+            if not bot_filter or bot_filter.lower() in label.lower():
+                builds.append((label, export))
+    if not builds:
+        raise AuditError("no build: give --talents, --stage or --wcl")
+    return builds
+
+
+if __name__ == "__main__":
+    cli()

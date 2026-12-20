@@ -1,0 +1,418 @@
+talent-audit: Warrior-Arms
+spells 90: script 25, core 26, referenced 11, dummy-unhandled 28, unknown 0; scripts failing Validate() 0
+
+137047   Warrior                            class-passive  dummy-unhandled  SkillLineAbility line 840
+           e0 APPLY_AURA/MOD_COOLDOWN_BY_HASTE_REGEN misc=11,0 mask=40000,0,0,0
+           e1 APPLY_AURA/MOD_GLOBAL_COOLDOWN_BY_HASTE_REGEN misc=11,0 mask=100,0,0,0
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN misc=1385,0
+           e4 APPLY_AURA/DUMMY
+           e5 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=0,20000,0,0
+           e6 APPLY_AURA/MOD_BLOCK_PERCENT misc=11,0
+           e7 APPLY_AURA/DUMMY
+           e8 APPLY_AURA/DUMMY
+           e9 APPLY_AURA/DUMMY
+           e10 APPLY_AURA/DUMMY
+           e11 APPLY_AURA/DUMMY
+           e12 APPLY_AURA/DUMMY
+           e13 APPLY_AURA/DUMMY
+           e14 APPLY_AURA/DUMMY
+           e15 APPLY_AURA/DUMMY
+           e16 APPLY_AURA/DUMMY
+           -> e2,e4,e7,e8,e9,e10,e11,e12,e13,e14,e15,e16 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e5 modifier (family 4 mask 0,20000,0,0) matches no spell the player has
+319158   Victory Rush                       class-passive  dummy-unhandled  SkillLineAbility line 840
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=0,0,20000,0
+           -> e0 modifier (family 4 mask 0,0,20000,0) matches no spell the player has
+321076   Kyrian                             class-passive  dummy-unhandled  SkillLineAbility line 2730
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321077   Night Fae                          class-passive  dummy-unhandled  SkillLineAbility line 2732
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321078   Necrolord                          class-passive  dummy-unhandled  SkillLineAbility line 2733
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321079   Venthyr                            class-passive  dummy-unhandled  SkillLineAbility line 2731
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+436358   Demolish                           granted        dummy-unhandled  granted node 94818 entry 117415
+           e0 APPLY_AURA/PERIODIC_DUMMY
+           e1 APPLY_AURA/MOD_DECREASE_SPEED
+           e2 APPLY_AURA/DISABLE_CASTING_EXCEPT_ABILITIES mask=b001,20090002,20000000,2002
+           e3 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           e4 APPLY_AURA/MECHANIC_IMMUNITY misc=12,0
+           e5 APPLY_AURA/MECHANIC_IMMUNITY misc=6,0
+           e6 APPLY_AURA/EFFECT_IMMUNITY misc=98,0
+           e7 APPLY_AURA/EFFECT_IMMUNITY misc=138,0
+           e8 APPLY_AURA/EFFECT_IMMUNITY misc=144,0
+           e9 APPLY_AURA/MECHANIC_IMMUNITY_MASK misc=2142,0
+           e10 APPLY_AURA/MOD_MOVEMENT_FORCE_MAGNITUDE
+           e11 APPLY_AURA/ANIM_REPLACEMENT_SET misc=1207,0
+           e12 APPLY_AURA/ADD_FLAT_MODIFIER misc=5,0 mask=0,0,0,40000000
+           -> e0 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check; e11 SPELL_AURA_ANIM_REPLACEMENT_SET has handler HandleNULL and no game code reads it; e12 modifier (family 4 mask 0,0,0,40000000) matches no spell the player has
+444770   Death Drive                        hero           dummy-unhandled  hero talent node 94813 entry 117410 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+444771   Show No Mercy                      hero           dummy-unhandled  hero talent node 94784 entry 117381 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+444774   Opportunist                        hero           dummy-unhandled  hero talent node 94787 entry 123770 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+444776   Relentless Pursuit                 hero           dummy-unhandled  hero talent node 94795 entry 117392 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+444778   Culling Cyclone                    hero           dummy-unhandled  hero talent node 94786 entry 117383 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1270718  Deadly Focus                       hero           dummy-unhandled  hero talent node 109816 entry 136075 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=1,5931
+           -> e0 modifier (label 5931) matches no spell the player has
+137049   Arms Warrior                       spec-passive   dummy-unhandled  SpecializationSpells 71
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=200,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=200,0,0,0
+           e2 APPLY_AURA/MOD_DAMAGE_PCT_DONE_PET
+           e3 APPLY_AURA/MOD_DAMAGE_PCT_DONE_SUMMON
+           e4 APPLY_AURA/DUMMY
+           e5 APPLY_AURA/MOD_AUTOATTACK_DAMAGE
+           e6 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
+           e7 APPLY_AURA/DUMMY
+           e8 APPLY_AURA/DUMMY
+           e9 APPLY_AURA/DUMMY
+           e10 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,3306
+           e11 APPLY_AURA/DUMMY
+           e12 APPLY_AURA/ADD_PCT_MODIFIER mask=20000000,0,0,0
+           e13 APPLY_AURA/ADD_PCT_MODIFIER mask=80,0,0,0
+           -> e4,e7,e8,e9,e11 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e10 modifier (label 3306) matches no spell the player has; e13 modifier (family 4 mask 80,0,0,0) matches no spell the player has
+279423   Seasoned Soldier                   spec-passive   dummy-unhandled  SpecializationSpells 71
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/MOD_AOE_DAMAGE_AVOIDANCE misc=127,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+462115   Arms Warrior                       spec-passive   dummy-unhandled  SpecializationSpells 71
+           e0 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=2,3959
+           -> e0 modifier (label 3959) matches no spell the player has
+462116   Warrior                            spec-passive   dummy-unhandled  SpecializationSpells 71
+           e0 APPLY_AURA/320 misc=640,0
+           -> e0 SPELL_AURA_320 has handler HandleNULL and no game code reads it
+1256919  Arms Warrior                       spec-passive   dummy-unhandled  SpecializationSpells 71
+           e0 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=200,0,0,0
+           e1 APPLY_AURA/ADD_PCT_PVP_MODIFIER misc=1,0 mask=200,0,0,0
+           e2 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,4000,0,0
+           e3 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=20000000,0,0,0
+           e4 APPLY_AURA/ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL misc=0,4825
+           e5 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=20,0,0,0
+           e6 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,0,0,40000000
+           e7 APPLY_AURA/ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL misc=5,4007
+           e8 APPLY_AURA/ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL misc=0,3450
+           e9 APPLY_AURA/ADD_FLAT_PVP_MODIFIER_BY_SPELL_LABEL misc=5,2670
+           e10 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,7157
+           e11 APPLY_AURA/ADD_FLAT_PVP_MODIFIER_BY_SPELL_LABEL misc=5,7268
+           e12 APPLY_AURA/ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL misc=6,3306
+           -> e0,e1,e2,e3,e5,e6 SPELL_AURA_ADD_PCT_PVP_MODIFIER has handler HandleNULL and no game code reads it; e4,e7,e8,e12 SPELL_AURA_ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL has handler HandleNULL and no game code reads it; e9,e11 SPELL_AURA_ADD_FLAT_PVP_MODIFIER_BY_SPELL_LABEL has handler HandleNULL and no game code reads it; e10 modifier (label 7157) matches no spell the player has
+202316   Fervor of Battle                   talent         dummy-unhandled  talent node 90267 entry 135932 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+281001   Massacre                           talent         dummy-unhandled  talent node 90291 entry 112145 rank 1
+           e0 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=163201,0
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=317349,0
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+334779   Collateral Damage                  talent         dummy-unhandled  talent node 109682 entry 135937 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+382258   Leeching Strikes                   talent         dummy-unhandled  talent node 90371 entry 112238 rank 1
+           e0 APPLY_AURA/MOD_LEECH
+           -> e0 SPELL_AURA_MOD_LEECH has handler HandleNULL and no game code reads it
+383082   Barbaric Training                  talent         dummy-unhandled  talent node 90347 entry 112209 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=600000,4,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=600000,4,0,0
+           e2 APPLY_AURA/ADD_PCT_MODIFIER mask=80,0,0,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=80,0,0,0
+           e4 APPLY_AURA/ADD_PCT_MODIFIER mask=0,2004,0,0
+           e5 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=0,2004,0,0
+           e6 APPLY_AURA/ADD_PCT_MODIFIER mask=400,0,0,0
+           e7 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=400,0,0,0
+           -> e2,e3 modifier (family 4 mask 80,0,0,0) matches no spell the player has; e6,e7 modifier (family 4 mask 400,0,0,0) matches no spell the player has
+383154   Bloodletting                       talent         dummy-unhandled  talent node 90438 entry 112310 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=1,0 mask=80000,0,0,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,6712
+           e2 APPLY_AURA/DUMMY
+           -> e1 modifier (label 6712) matches no spell the player has; e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3033 (BLOODLETTING)
+383430   Impale                             talent         dummy-unhandled  talent node 90292 entry 112146 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=200,0,0,0
+           e1 DUMMY
+           -> e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+424742   Battlefield Commander              talent         dummy-unhandled  talent node 108544 entry 134033 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=6,2908
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=8000000,0,0,0
+           e2 APPLY_AURA/ADD_PCT_MODIFIER misc=6,0 mask=0,0,80,0
+           e3 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=0,0,8,0
+           e4 APPLY_AURA/ADD_FLAT_MODIFIER misc=1,0 mask=0,0,10,0
+           e5 APPLY_AURA/DUMMY
+           -> e0 modifier (label 2908) matches no spell the player has; e1 modifier (family 4 mask 8000000,0,0,0) matches no spell the player has; e2 modifier (family 4 mask 0,0,80,0) matches no spell the player has; e5 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1261049  Broad Strokes                      talent         dummy-unhandled  talent node 109686 entry 135942 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1271925  Fearless                           talent         dummy-unhandled  talent node 90348 entry 112210 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=10000000,0,0,0
+           -> e0 modifier (family 4 mask 10000000,0,0,0) matches no spell the player has
+3127     Parry                              class-passive  core             SkillLineAbility line 840
+           e0 PARRY misc=90,0
+           -> e0 handler in SpellEffects.cpp
+123829   Block                              class-passive  core             SkillLineAbility line 840
+           e0 APPLY_AURA/MOD_BLOCK_PERCENT
+           -> e0 handler MOD_BLOCK_PERCENT
+386164   Battle Stance                      granted        core             granted node 90327 entry 112184
+           e0 APPLY_AURA/MOD_CRIT_PCT
+           e1 APPLY_AURA/MECHANIC_DURATION_MOD misc=11,0
+           e2 APPLY_AURA/MECHANIC_DURATION_MOD misc=7,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=200,0,0,0
+           -> e0 handler MOD_CRIT_PCT; e1,e2 SPELL_AURA_MECHANIC_DURATION_MOD read by game code (Object.cpp): implement in Unit::CalculateSpellDuration; e3 modifier of 19 spell(s) the player has: 772 Rend, 845 Cleave, 1464 Slam, ...
+86101    Plate Specialization               spec-passive   core             SpecializationSpells 71
+           e0 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,1
+           -> e0 handler MOD_TOTAL_STAT_PERCENTAGE
+162698   Stat Negation Aura - Strength DPS  spec-passive   core             SpecializationSpells 71
+           e0 APPLY_AURA/MOD_STAT_BONUS_PCT misc=3,0
+           e1 APPLY_AURA/MOD_STAT_BONUS_PCT misc=1,0
+           e2 APPLY_AURA/MOD_BONUS_ARMOR_PCT
+           -> e0,e1 handler MOD_STAT_BONUS_PCT; e2 handler MOD_BONUS_ARMOR_PCT
+1258398  Mastery: Master of Arms            spec-passive   core             SpecializationSpells 71; ChrSpecialization mastery
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=200,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=200,0,0,0
+           e2 APPLY_AURA/MOD_AUTOATTACK_DAMAGE
+           -> e0,e1 modifier of 19 spell(s) the player has: 772 Rend, 845 Cleave, 1464 Slam, ...; e2 SPELL_AURA_MOD_AUTOATTACK_DAMAGE read by game code (Unit.cpp): - Implemented in Unit::MeleeDamageBonusDone
+23920    Spell Reflection                   talent         core             talent node 90385 entry 112253 rank 1
+           e0 APPLY_AURA/REFLECT_SPELLS
+           e1 TRIGGER_SPELL trig=385391
+           -> e0 SPELL_AURA_REFLECT_SPELLS read by game code (Object.cpp, Spell.cpp, SpellMgr.cpp): implement in Unit::SpellHitResult; e1 handler in SpellEffects.cpp
+103827   Double Time                        talent         core             talent node 90382 entry 112249 rank 1
+           e0 APPLY_AURA/MOD_MAX_CHARGES misc=1386,0
+           e1 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1386,0
+           -> e0 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges; e1 SPELL_AURA_CHARGE_RECOVERY_MOD read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime
+118038   Die by the Sword                   talent         core             talent node 90269 entry 112121 rank 1
+           e0 APPLY_AURA/MOD_PARRY_PERCENT
+           e1 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           e2 APPLY_AURA/MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE
+           -> e0 handler MOD_PARRY_PERCENT; e1 SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN read by game code (SpellMgr.cpp, Unit.cpp, Vehicle.cpp): implemented in Unit::MeleeDamageBonus and Unit::SpellDamageBonus; e2 SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE read by game code (Unit.cpp): implemented in Unit::SpellCriticalBonus Unit::GetUnitCriticalChance
+202163   Bounding Stride                    talent         core             talent node 90355 entry 112219 rank 1
+           e0 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1211,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,20000000,0,0
+           -> e0 SPELL_AURA_CHARGE_RECOVERY_MOD read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime; e1 modifier of 1 spell(s) the player has: 6544 Heroic Leap
+382260   Fast Footwork                      talent         core             talent node 90344 entry 112206 rank 1
+           e0 APPLY_AURA/MOD_SPEED_ALWAYS
+           -> e0 handler MOD_SPEED_ALWAYS
+382549   Pain and Gain                      talent         core             talent node 90353 entry 112217 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=382551
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL: proc with spell_proc row
+382767   Overwhelming Rage                  talent         core             talent node 90378 entry 112245 rank 1
+           e0 APPLY_AURA/MOD_MAX_POWER misc=1,0
+           -> e0 handler MOD_MAX_POWER
+382896   Two-Handed Weapon Specialization   talent         core             talent node 90322 entry 112179 rank 2
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=200,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=200,0,0,0
+           e2 APPLY_AURA/MOD_AUTOATTACK_DAMAGE
+           e3 APPLY_AURA/MOD_AOE_DAMAGE_AVOIDANCE misc=127,0
+           -> e0,e1 modifier of 19 spell(s) the player has: 772 Rend, 845 Cleave, 1464 Slam, ...; e2 SPELL_AURA_MOD_AUTOATTACK_DAMAGE read by game code (Unit.cpp): - Implemented in Unit::MeleeDamageBonusDone; e3 SPELL_AURA_MOD_AOE_DAMAGE_AVOIDANCE read by game code (Unit.cpp)
+382939   Reinforced Plates                  talent         core             talent node 90368 entry 112235 rank 2
+           e0 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,4
+           e1 APPLY_AURA/MOD_RESISTANCE_PCT misc=1,0
+           -> e0 handler MOD_TOTAL_STAT_PERCENTAGE; e1 handler MOD_RESISTANCE_PCT
+382946   Wild Strikes                       talent         core             talent node 90360 entry 112224 rank 2
+           e0 APPLY_AURA/MOD_MELEE_RANGED_CASTING_HASTE
+           e1 APPLY_AURA/PROC_TRIGGER_SPELL_WITH_VALUE trig=392778
+           -> e0 handler MOD_MELEE_RANGED_CASTING_HASTE; e1 SPELL_AURA_PROC_TRIGGER_SPELL_WITH_VALUE: proc with proc flags
+383341   Sharpened Blades                   talent         core             talent node 90447 entry 112320 rank 2
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=22400000,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=22400000,0,0,0
+           -> e0,e1 modifier of 4 spell(s) the player has: 845 Cleave, 12294 Mortal Strike, 163201 Execute, ...
+385571   Improved Overpower                 talent         core             talent node 90279 entry 112131 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=4,0,0,0
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=1680,0
+           -> e0 modifier of 1 spell(s) the player has: 7384 Overpower; e1 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges
+386634   Executioner's Precision            talent         core             talent node 90445 entry 112318 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=386633
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL: proc with spell_proc row
+391271   Honed Reflexes                     talent         core             talent node 95956 entry 118850 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=2008,10002,1,202
+           e1 APPLY_AURA/CHARGE_RECOVERY_MULTIPLIER misc=1692,0
+           e2 APPLY_AURA/CHARGE_RECOVERY_MULTIPLIER misc=2192,0
+           e3 APPLY_AURA/CHARGE_RECOVERY_MULTIPLIER misc=1929,0
+           e4 APPLY_AURA/PROC_TRIGGER_SPELL trig=1271964
+           -> e0 modifier of 5 spell(s) the player has: 6552 Pummel, 23920 Spell Reflection, 107570 Storm Bolt, ...; e1,e2,e3 SPELL_AURA_CHARGE_RECOVERY_MULTIPLIER read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime; e4 SPELL_AURA_PROC_TRIGGER_SPELL: proc with proc flags
+392777   Cruel Strikes                      talent         core             talent node 90381 entry 112248 rank 2
+           e0 APPLY_AURA/MOD_CRIT_PCT
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=20000000,0,0,0
+           -> e0 handler MOD_CRIT_PCT; e1 modifier of 2 spell(s) the player has: 163201 Execute, 260798 Execute
+400803   Strength of Arms                   talent         core             talent node 109687 entry 135944 rank 2
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=200004,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=200004,0,0,0
+           e2 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=200004,0,0,0
+           -> e0,e1,e2 modifier of 2 spell(s) the player has: 1464 Slam, 7384 Overpower
+1243660  Resonant Voice                     talent         core             talent node 108685 entry 134225 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=1,0 mask=0,0,40,0
+           -> e0 modifier of 1 spell(s) the player has: 6673 Battle Shout
+1261050  Powerful Momentum                  talent         core             talent node 92536 entry 114739 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=12,0 mask=0,-80000000,0,0
+           -> e0 modifier of 1 spell(s) the player has: 260708 Sweeping Strikes
+1261060  Deep Wounds                        talent         core             talent node 109684 entry 135940 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=262115
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL: proc with spell_proc row
+1271926  Field Dressing                     talent         core             talent node 110119 entry 136626 rank 1
+           e0 APPLY_AURA/MOD_HEALING_PCT misc=127,0
+           e1 APPLY_AURA/MOD_HEALING_RECEIVED mask=0,0,4,0
+           -> e0 SPELL_AURA_MOD_HEALING_PCT read by game code (Unit.cpp): implemented in Unit::SpellHealingBonus; e1 SPELL_AURA_MOD_HEALING_RECEIVED read by game code (Unit.cpp): implemented in Unit::SpellHealingBonus
+386208   Defensive Stance                   granted        script           granted node 92537 entry 114643
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           e1 APPLY_AURA/MOD_DAMAGE_PERCENT_DONE misc=127,0
+           e2 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=126,0
+           e3 APPLY_AURA/SCHOOL_ABSORB misc=127,-29
+           e4 APPLY_AURA/DUMMY
+           e5 APPLY_AURA/DUMMY
+           -> script spell_warr_defensive_stance
+444767   Slayer's Dominance                 granted        script           granted node 94814 entry 117411
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL
+           e1 APPLY_AURA/DUMMY
+           -> script spell_warr_slayers_dominance
+386628   Unhinged                           hero           referenced       hero talent node 109815 entry 136074 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3438 (SPELL_WARRIOR_UNHINGED)
+444769   Imminent Demise                    hero           referenced       hero talent node 94788 entry 117385 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e0,e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3086 (SPELL_WARRIOR_IMMINENT_DEMISE_TALENT)
+444772   Overwhelming Blades                hero           referenced       hero talent node 94810 entry 117407 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3093 (SPELL_WARRIOR_OVERWHELMING_BLADES)
+444775   Reap the Storm                     hero           referenced       hero talent node 94809 entry 117406 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           -> e0,e1,e2,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3088 (SPELL_WARRIOR_REAP_THE_STORM_TALENT)
+444779   Slayer's Malice                    hero           script           hero talent node 94801 entry 117398 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=20000004,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=20000000,2000,0,0
+           -> script spell_warr_slayers_malice
+444780   Unrelenting Onslaught              hero           referenced       hero talent node 94820 entry 117417 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/OVERRIDE_ACTIONBAR_SPELLS misc=227847,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER mask=0,4000,0,0
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3090 (SPELL_WARRIOR_UNRELENTING_ONSLAUGHT)
+1270717  Violent Euphoria                   hero           referenced       hero talent node 109817 entry 136076 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3532 (SPELL_WARRIOR_VIOLENT_EUPHORIA_TALENT)
+772      Rend                               talent         script           talent node 109391 entry 135597 rank 1
+           e0 SCHOOL_DAMAGE
+           -> script spell_warr_rend_bleed
+845      Cleave                             talent         script           talent node 90293 entry 112147 rank 1
+           e0 SCHOOL_DAMAGE
+           e1 DUMMY
+           -> script spell_warr_rend_bleed
+6544     Heroic Leap                        talent         script           talent node 90346 entry 112208 rank 1
+           e0 DUMMY
+           e1 JUMP_CHARGE misc=1912,0
+           -> script spell_warr_heroic_leap
+7384     Overpower                          talent         script           talent node 90271 entry 112123 rank 1
+           e0 SCHOOL_DAMAGE
+           -> script spell_warr_dreadnaught, spell_warr_overpowering_finish
+12294    Mortal Strike                      talent         script           talent node 90270 entry 112122 rank 1
+           e0 SCHOOL_DAMAGE
+           -> script spell_warr_mortal_strike, spell_warr_rend_bleed
+29725    Sudden Death                       talent         script           talent node 90274 entry 112126 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_warr_sudden_death
+29838    Second Wind                        talent         script           talent node 90332 entry 112190 rank 1
+           e0 APPLY_AURA/PERIODIC_DUMMY
+           -> script spell_warr_second_wind
+46968    Shockwave                          talent         script           talent node 90375 entry 112242 rank 1
+           e0 SCHOOL_DAMAGE
+           e1 SCRIPT_EFFECT
+           -> script spell_warr_rumbling_earth, spell_warr_shockwave
+97462    Rallying Cry                       talent         script           talent node 90331 entry 112188 rank 1
+           e0 DUMMY
+           e1 DUMMY
+           -> script spell_warr_rallying_cry
+107570   Storm Bolt                         talent         script           talent node 90337 entry 112198 rank 1
+           e0 SCHOOL_DAMAGE
+           e1 DUMMY
+           -> script spell_warr_storm_bolt, spell_warr_storm_bolts
+107574   Avatar                             talent         script           talent node 110176 entry 136703 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=200,0,0,0
+           e1 ENERGIZE misc=1,0
+           e2 APPLY_AURA/MOD_AUTOATTACK_DAMAGE
+           e3 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=200,0,0,0
+           e4 APPLY_AURA/MOD_SCALE
+           e5 APPLY_AURA/MOD_AOE_DAMAGE_AVOIDANCE misc=127,0
+           e6 APPLY_AURA/MOD_INCREASE_SPEED
+           e7 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           e8 APPLY_AURA/ADD_PCT_MODIFIER mask=80,0,0,0
+           e9 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=80,0,0,0
+           -> script spell_warr_avatar
+152278   Anger Management                   talent         script           talent node 108543 entry 134032 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> script spell_warr_anger_management_proc
+167105   Colossus Smash                     talent         script           talent node 90290 entry 112144 rank 1
+           e0 SCHOOL_DAMAGE
+           e1 ENERGIZE misc=1,0
+           e2 DUMMY
+           -> script spell_warr_colossus_smash
+184783   Tactician                          talent         script           talent node 90282 entry 112134 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL
+           -> script spell_warr_tactician
+202168   Impending Victory                  talent         script           talent node 90326 entry 112183 rank 1
+           e0 SCHOOL_DAMAGE
+           -> script spell_warr_impending_victory, spell_warr_improved_whirlwind_cleave
+227847   Bladestorm                         talent         script           talent node 90441 entry 112314 rank 1
+           e0 APPLY_AURA/PERIODIC_TRIGGER_SPELL trig=50622
+           e1 APPLY_AURA/MECHANIC_IMMUNITY_MASK misc=1733,0
+           e2 APPLY_AURA/DISABLE_CASTING_EXCEPT_ABILITIES mask=800,0,0,0
+           -> script spell_warr_bladestorm_imminent_demise, spell_warr_bladestorm_unhinged, spell_warr_bladestorm_violent_euphoria, spell_warr_brutal_finish
+262150   Dreadnaught                        talent         referenced       talent node 90285 entry 112137 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:121 (SPELL_WARRIOR_DREADNAUGHT)
+262231   War Machine                        talent         script           talent node 90328 entry 112185 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=262232
+           e1 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
+           e2 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
+           e3 APPLY_AURA/MOD_RAGE_FROM_DAMAGE_DEALT
+           -> script spell_warr_war_machine_rage
+316405   Improved Execute                   talent         referenced       talent node 90273 entry 112125 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=11,0 mask=0,8000000,0,0
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:72 (SPELL_WARRIOR_IMPROVED_EXECUTE_ARMS)
+383103   Fueled by Violence                 talent         script           talent node 90276 entry 112128 rank 1
+           e0 APPLY_AURA/PERIODIC_DUMMY
+           -> script spell_warr_fueled_by_violence
+384124   Armored to the Teeth               talent         script           talent node 90366 entry 112233 rank 2
+           e0 APPLY_AURA/MOD_STAT
+           e1 APPLY_AURA/PERIODIC_DUMMY
+           e2 APPLY_AURA/PERIODIC_DUMMY
+           -> script spell_warr_armored_to_the_teeth
+389306   Critical Thinking                  talent         script           talent node 90444 entry 112317 rank 2
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=20000000,0,0,0
+           e1 APPLY_AURA/DUMMY
+           -> script spell_warr_critical_thinking
+392792   Frothing Berserker                 talent         script           talent node 90352 entry 112216 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> script spell_warr_frothing_berserker
+1261051  Tactical Edge                      talent         referenced       talent node 109683 entry 135939 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:119 (SPELL_WARRIOR_TACTICAL_EDGE)
+1261062  Mortal Wounds                      talent         script           talent node 109685 entry 135941 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_warr_mortal_wounds
+1269307  Master of Warfare                  talent         referenced       talent node 110407 entry 136987 rank 4
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:3594 (SPELL_WARRIOR_MASTER_OF_WARFARE_HEROIC_MIGHT)
+1280961  Stance Mastery                     talent         referenced       talent node 108542 entry 134031 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id used at spell_warrior.cpp:113 (SPELL_WARRIOR_STANCE_MASTERY)
