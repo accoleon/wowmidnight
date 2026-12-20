@@ -80,7 +80,8 @@ STAND_ANGLES = ("bearing", "ranged_arc", "healer_arc")
 CARRIED_KEYS = ("min", "dispel_min", "dispel_clear", "burst", "burst_delay_ms", "dispel_wait_left_ms")
 CARRIED_INTS = ("burst", "burst_delay_ms", "dispel_wait_left_ms")
 ENCOUNTER_WORDS = ("boss", "priority", "intercept", "spread", "shield", "soak", "tank_swap", "no_go", "stand", "carried",
-                   "arena", "walk_out", "raid_cooldown", "tactic", "tanks", "tank_soak", "still_home", "hazard", "swim")
+                   "arena", "walk_out", "cover", "raid_cooldown", "tactic", "tanks", "tank_soak", "still_home", "hazard",
+                   "swim")
 SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried", "arena", "tanks")
 # `tanks`: how the controller's tank lane (BotTankOrders) assigns the party's tanks to the encounter's bosses.
 TANK_ASSIGNS = ("each_boss",)
@@ -176,6 +177,7 @@ class Encounter:
     carried: tuple | None = None                    # (line, aura, {key: value}, comment)
     arena: tuple | None = None                      # (line, x, y, radius, comment)
     walk_outs: list = field(default_factory=list)   # (line, caster, spell, yards, comment)
+    covers: list = field(default_factory=list)      # (line, cover entry, caster, spell, stand yd, tank yd, half arc rad, comment)
     raid_cooldowns: list = field(default_factory=list)  # (line, spell, from_ms, to_ms, comment)
     tactics: list = field(default_factory=list)     # (line, verb, target, roles, conditions, gap_ms, comment)
     tanks: tuple | None = None                      # (line, assign, comment)
@@ -690,6 +692,22 @@ def _parse_encounter_line(enc, word, rest):
         if hi < lo:
             raise _Bad(f"the window ends ({hi} ms) before it starts ({lo} ms)")
         enc.raid_cooldowns.append((line, _uint(t[0], "cast spell"), lo, hi, comment))
+    elif word == "cover":
+        usage = "cover COVER_ENTRY from CASTER_ENTRY during SPELL stand YD [tank YD] arc ANGLE | name"
+        if len(t) < 5 or t[1] != "from" or t[3] != "during":
+            raise _Bad(f"expected `{usage}`")
+        f = _pairs(t[5:], ("stand", "tank", "arc"), usage)
+        if "stand" not in f or "arc" not in f:
+            raise _Bad(f"expected `{usage}`: a cover names the members' stand and arc")
+        stand = _yards(f["stand"], "stand")
+        tank = _yards(f["tank"], "tank") if "tank" in f else stand
+        arc = _angle(f["arc"], "arc")
+        if not 0.0 < arc < 1.5707963:
+            raise _Bad("arc is the half arc each side of the line behind the cover: above 0, below 90deg")
+        if stand <= 0.0 or tank <= 0.0:
+            raise _Bad("stand and tank are yards behind the cover: above 0")
+        enc.covers.append((line, _uint(t[0], "cover entry"), _uint(t[2], "caster entry"), _uint(t[4], "cast spell"), stand, tank,
+                           arc, comment))
     elif word == "tanks":
         _want(t, 1, "tanks ASSIGN | name")
         if t[0] not in TANK_ASSIGNS:
@@ -789,6 +807,9 @@ def _close_encounter(enc, path, problems):
             if rule is not None:
                 problems.add(path, enc.tanks[0], f"the tank lane takes no `{what}` taunt: `tanks` and `{what}` do not go "
                                                  "together")
+    for line, _cover, caster, *_rest in enc.covers:
+        if caster not in bosses:
+            problems.add(path, line, f"cover caster {caster} is not a `boss` of the encounter")
     for line, caster, *_rest in enc.tank_soaks:
         if caster not in bosses:
             problems.add(path, line, f"tank_soak caster {caster} is not a `boss` of the encounter (the soak goes to its tank)")
@@ -1286,6 +1307,19 @@ ENCOUNTER_TABLES += (
      "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
      "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: bosses whose tank waits at their home';\n"),
+    ("bot_encounter_cover",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_cover` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `cover_entry` INT UNSIGNED NOT NULL COMMENT 'the creature the members stand behind',\n"
+     "  `caster_entry` INT UNSIGNED NOT NULL COMMENT 'the creature casting cast_spell at it: behind is away from it',\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL COMMENT 'the cast and the aura on the cover the members stand behind it for',\n"
+     "  `stand_yd` FLOAT NOT NULL COMMENT 'the members stand this far behind the cover',\n"
+     "  `tank_yd` FLOAT NOT NULL COMMENT 'the tanks stand this far behind the cover, on the line',\n"
+     "  `half_arc` FLOAT NOT NULL COMMENT 'radians each side of the line the members spread over',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: stand behind a cover during a cast';\n"),
     ("bot_encounter_stand_pair",
      "CREATE TABLE IF NOT EXISTS `bot_encounter_stand_pair` (\n"
      "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
@@ -1304,6 +1338,8 @@ def encounter_entries(enc):
     out += [(r[0], r[1], "soak caster") for r in enc.soaks]
     out += [(r[0], r[1], "walk_out caster") for r in enc.walk_outs]
     out += [(r[0], r[1], "tank_soak caster") for r in enc.tank_soaks]
+    out += [(r[0], r[1], "cover entry") for r in enc.covers]
+    out += [(r[0], r[2], "cover caster") for r in enc.covers]
     out += [(r[0], r[5], "hazard gather") for r in enc.hazards if r[5]]
     return out
 
@@ -1325,6 +1361,7 @@ def encounter_spells(enc):
     out += [(r[0], r[2], "walk_out spell") for r in enc.walk_outs]
     out += [(r[0], r[1], "raid_cooldown spell") for r in enc.raid_cooldowns]
     out += [(r[0], r[2], "tank_soak spell") for r in enc.tank_soaks]
+    out += [(r[0], r[3], "cover spell") for r in enc.covers]
     out += [(r[0], r[1], "hazard trigger spell") for r in enc.hazards]
     out += [(r[0], r[3], "hazard area spell") for r in enc.hazards]
     return out
@@ -1482,6 +1519,10 @@ def encounter_sql(guides):
                 out.append("INSERT INTO `bot_encounter_walk_out` (dungeon_encounter_id,idx,caster_entry,cast_spell,yards,"
                            "comment) VALUES (%d,%d,%d,%d,%s,%s);\n" % (enc.id, i, caster, spell, _fexact(yards),
                                                                          q(comment[:255])))
+            for i, (_l, cover, caster, spell, stand, tank, arc, comment) in enumerate(enc.covers):
+                out.append("INSERT INTO `bot_encounter_cover` (dungeon_encounter_id,idx,cover_entry,caster_entry,cast_spell,"
+                           "stand_yd,tank_yd,half_arc,comment) VALUES (%d,%d,%d,%d,%d,%s,%s,%s,%s);\n"
+                           % (enc.id, i, cover, caster, spell, _fexact(stand), _fexact(tank), _fexact(arc), q(comment[:255])))
             for i, (_l, spell, lo, hi, comment) in enumerate(enc.raid_cooldowns):
                 out.append("INSERT INTO `bot_encounter_raid_cooldown` (dungeon_encounter_id,idx,cast_spell,from_ms,to_ms,"
                            "comment) VALUES (%d,%d,%d,%d,%d,%s);\n" % (enc.id, i, spell, lo, hi, q(comment[:255])))
@@ -1685,6 +1726,7 @@ def _finish(args, srcdir, guides, sql, problems):
                       f"{', tank_swap' if enc.tank_swap else ''}{', shield' if enc.shield else ''}"
                       f"{', tanks ' + enc.tanks[1] if enc.tanks else ''}"
                       f"{f', {len(enc.tank_soaks)} tank_soak' if enc.tank_soaks else ''}"
+                      f"{f', {len(enc.covers)} cover' if enc.covers else ''}"
                       f"{f', {len(enc.still_homes)} still_home' if enc.still_homes else ''}"
                       f"{', stand between' if enc.stand_pair else ''}"
                       f"{f', {len(enc.hazards)} hazard' if enc.hazards else ''}{f', {len(enc.swims)} swim' if enc.swims else ''}")

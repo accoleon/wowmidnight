@@ -682,6 +682,51 @@ def test_twins_refusals_name_their_line(edit, line, message):
     assert any(l == line and message in m for _p, l, m in problems), problems
 
 
+COVER = """\
+raid Test Raid
+map 901
+encounter 70 | Barrier
+  boss 30 | the boss
+  cover 31 from 30 during 950 stand 7 tank 2 arc 35deg | stand behind the barrier
+end
+"""
+
+
+def test_cover_line_parses_and_emits_its_row(tmp_path):
+    guide, problems = parse(COVER, "c.guide")
+    assert not problems
+    line, cover, caster, spell, stand, tank, arc, comment = guide.encounters[0].covers[0]
+    assert (line, cover, caster, spell, stand, tank, comment) == (5, 31, 30, 950, 7.0, 2.0, "stand behind the barrier")
+    assert abs(arc - 0.6108652381980153) < 1e-12
+    (tmp_path / "c.guide").write_text(COVER)
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert not problems
+    assert "CREATE TABLE IF NOT EXISTS `bot_encounter_cover`" in sql
+    assert "DELETE FROM `bot_encounter_cover`;" in sql
+    assert "VALUES (70,0,31,30,950,7,2,0.6108652381980153,'stand behind the barrier');" in sql
+
+
+def test_cover_tank_defaults_to_stand():
+    guide, problems = parse(COVER.replace(" tank 2", ""), "c.guide")
+    assert not problems and guide.encounters[0].covers[0][5] == 7.0
+
+
+@pytest.mark.parametrize("edit, message", [
+    (("from 30", "from 32"), "cover caster 32 is not a `boss`"),
+    (("from 30", "by 30"), "expected `cover COVER_ENTRY from CASTER_ENTRY during SPELL"),
+    ((" arc 35deg", ""), "a cover names the members' stand and arc"),
+    (("arc 35deg", "arc 35"), "arc needs its unit"),
+    (("arc 35deg", "arc 95deg"), "below 90deg"),
+    (("stand 7", "stand 0"), "stand and tank are yards behind the cover: above 0"),
+    (("tank 2", "reach 2"), "unknown field 'reach'"),
+])
+def test_cover_refusals_name_their_line(edit, message):
+    problems = refusal(COVER.replace(*edit))
+    assert any(l == 5 and message in m for _p, l, m in problems), problems
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
 
