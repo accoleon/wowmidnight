@@ -44,7 +44,7 @@ class Run:
     description: str = ""
     item: int | None = None
     finished: bool = False
-    state: str = "live"  # live | done | stale | ended
+    state: str = "live"  # live | done | ended
     started: str = ""
     last_ts: str = ""
     mtime: float = 0.0
@@ -53,7 +53,7 @@ class Run:
     budget_pct: int | None = None
     idle_s: int = 0
     quiet: bool = False
-    stale_h: float = 0.0
+    end_reason: str = ""
     tool_calls: int = 0
     tail: list[str] = field(default_factory=list)
     last_text: str = ""
@@ -222,15 +222,16 @@ def load_run(jsonl: Path | None, now: datetime.datetime, registries: dict | None
         run.budget_pct = round(100 * run.elapsed_s / run.budget_s)
     run.idle_s = max(0, int((now - last).total_seconds()))
     run.quiet = run.idle_s > QUIET_S
-    age = max(0.0, now.timestamp() - run.mtime)
     if run.finished:
         run.state = "done"
     elif dispatched is not None:
         run.state = "live" if dispatch_registry.is_live(dispatched) else "ended"
     elif claude_sessions.parent_gone(jsonl, run.mtime, now.timestamp(), registry_of(jsonl, registries)):
         run.state = "ended"
-    elif age > STALE_S:
-        run.state, run.stale_h = "stale", round(age / 3600, 1)
+    else:
+        run.end_reason = claude_sessions.run_end(jsonl, run.mtime, now.timestamp()) or ""
+        if run.end_reason:
+            run.state = "ended"
     return run
 
 
@@ -271,8 +272,9 @@ def fmt_dur(s: int) -> str:
 
 def render(run: Run) -> str:
     head = f"item {run.item if run.item is not None else '-'} · {run.agent_type} · {run.model} · {run.description}"
-    tag = {"live": "", "done": "  [done]", "stale": f"  [stale (no write for {run.stale_h:g}h)]",
-           "ended": "  [ended: parent session gone]"}[run.state]
+    reason = {"interrupted": "interrupted by the user", "idle": f"no write for {run.idle_s // 60} min"}.get(
+        run.end_reason, "parent session gone")
+    tag = {"live": "", "done": "  [done]", "ended": f"  [ended: {reason}]"}[run.state]
     started = datetime.datetime.fromisoformat(run.started).astimezone(LA).strftime("%Y-%m-%d %H:%M %Z")
     budget = "-" if run.budget_s is None else f"{fmt_dur(run.budget_s)} ({run.budget_pct}% used)"
     out = [head + tag, f"  started    {started}", f"  elapsed    {fmt_dur(run.elapsed_s)}    budget {budget}"]

@@ -158,11 +158,23 @@ def test_all_adds_finished_within_since(cfg):
     assert "old done" in run_cli(cfg, "--all", "--since", "100")
 
 
-def test_stale(cfg):
+def test_idle_unfinished_run_has_ended(cfg):
     out = run_cli(cfg, "--all")
-    assert "[stale (no write for 10h)]" in out
+    assert "[ended: no write for 600 min]" in out
     r = next(r for r in js(cfg, "--all") if r["agent_id"] == "stale1")
-    assert r["state"] == "stale" and r["stale_h"] == 10.0
+    assert r["state"] == "ended" and r["end_reason"] == "idle"
+
+
+def test_interrupted_run_has_ended(cfg):
+    path = write_run(cfg, "stop1", "Item 13. Slice name: i13", "item 13: stopped", 30, 5)
+    row = {"type": "user", "timestamp": ts(5), "rowSource": "harness", "interruptedBySystem": True,
+           "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
+    with path.open("a") as f:
+        f.write(json.dumps(row) + "\n")
+    runs = {r["agent_id"]: r for r in js(cfg)}
+    assert runs["stop1"]["state"] == "ended" and runs["stop1"]["end_reason"] == "interrupted"
+    assert "[ended: interrupted by the user]" in run_cli(cfg)
+    assert runs["live1"]["state"] == "live"
 
 
 def test_item_filter_includes_finished(cfg):

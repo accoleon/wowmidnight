@@ -837,7 +837,7 @@ API_MIN_LEFT_USD = 5.0       # billing_choice is never api with less credit left
 API_CONFIG_DIR = ".claude-api"       # the config dir of `claude-api` sessions (API key billing)
 PLAN_CONFIG_DIR = ".claude-personal"   # the config dir of plan sessions
 BILLING_TOOLS = ("research", "bot-watch", "queue-judge", "sessions")
-LIVE_RUN_S = 6 * 3600        # a subagent transcript unwritten for longer is not a live run (tools/progress STALE_S)
+LIVE_RUN_S = 6 * 3600        # a subagent transcript unwritten for longer is never read (a cheap prefilter before run_end)
 # A run whose parent Claude Code session is gone is not live (tools/lib/claude_sessions.py).
 SLICE_AGENT = "wow_slice"
 CREDIT_DEFAULTS = {
@@ -1008,7 +1008,8 @@ def dispatch_dir():
 
 def live_slices_split(now, roots=None, dispatched=None):
     """{"plan": n, "api": m}: wow_slice runs in flight, as tools/progress/progress finds live runs: a subagent transcript written in the
-    last 6 h whose .meta.json is not finished and whose parent session is still running (a registered live
+    last 6 h that has not ended (claude_sessions.run_end: .meta.json finished, a last transcript row that is a
+    user interruption, or no write for 45 min) and whose parent session is still running (a registered live
     session, or an unregistered one with a transcript written in the last 20 min). Only those transcripts' meta
     files are read. A run counts under the billing of its parent session's config dir (~/.claude-api: api).
     A live wow_slice run of tools/dispatch/dispatch (its registry, `dispatched` or $RUNTIME_ROOT/dispatch) is api;
@@ -1028,9 +1029,12 @@ def live_slices_split(now, roots=None, dispatched=None):
                     continue
                 with open(p[:-len(".jsonl")] + ".meta.json") as f:
                     meta = json.load(f)
+                if isinstance(meta, dict) and meta.get("agentType") == SLICE_AGENT and \
+                        claude_sessions.run_end(p, mtime, now, bool(meta.get("finished"))):
+                    continue
             except (OSError, ValueError):
                 continue
-            if isinstance(meta, dict) and meta.get("agentType") == SLICE_AGENT and not meta.get("finished"):
+            if isinstance(meta, dict) and meta.get("agentType") == SLICE_AGENT:
                 n["api" if cfg.name == API_CONFIG_DIR else "plan"] += 1
     return n
 

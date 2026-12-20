@@ -214,6 +214,27 @@ class Cli(unittest.TestCase):
             t = time.time() - age
             os.utime(d / f"agent-{name}.jsonl", (t, t))
 
+    def put_interrupt(self, name):
+        row = {"type": "user", "rowSource": "harness", "interruptedBySystem": True,
+               "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
+        with (self.t / "cfg" / "projects" / "proj" / "sess" / "subagents" / f"agent-{name}.jsonl").open("a") as f:
+            f.write(json.dumps(row) + "\n")
+
+    def test_run_end_finished_interrupted_idle_live(self):
+        self.register("sess", os.getpid(), claude_sessions.proc_start(os.getpid()))
+        self.put_run("live", "wow_slice")
+        self.put_run("quiet", "wow_slice", age=40 * 60)       # a build wait is still live
+        self.put_run("done", "wow_slice", finished=True)
+        self.put_run("stopped", "wow_slice")
+        self.put_interrupt("stopped")
+        self.put_run("idle", "wow_slice", age=50 * 60)
+        self.assertEqual(self.live(), 2)
+        self.put_run("tail", "wow_slice")                     # an interruption row after a transcript longer than the tail read
+        p = self.t / "cfg" / "projects" / "proj" / "sess" / "subagents" / "agent-tail.jsonl"
+        p.write_text(json.dumps({"type": "assistant", "x": "y" * 20000}) + "\n")
+        self.put_interrupt("tail")
+        self.assertEqual(self.live(), 2)
+
     def register(self, session, pid, proc_start):
         d = self.t / "cfg" / "sessions"
         d.mkdir(parents=True, exist_ok=True)
@@ -290,9 +311,10 @@ class Cli(unittest.TestCase):
         self.put_run("old", "wow_slice", session="headless2", age=3600)
         self.assertEqual(self.live(), 1)
 
-    def test_a_live_parent_keeps_a_quiet_run_until_the_six_hour_limit(self):
+    def test_a_live_parent_keeps_a_quiet_run_until_the_idle_cutoff(self):
         self.register("alive", os.getpid(), claude_sessions.proc_start(os.getpid()))
-        self.put_run("quiet", "wow_slice", session="alive", age=3 * 3600)
+        self.put_run("quiet", "wow_slice", session="alive", age=40 * 60)
+        self.put_run("idle", "wow_slice", session="alive", age=3 * 3600)
         self.put_run("stale", "wow_slice", session="alive", age=7 * 3600)
         self.assertEqual(self.live(), 1)
 
