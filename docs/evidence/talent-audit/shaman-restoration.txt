@@ -1,0 +1,434 @@
+talent-audit: Shaman-Restoration
+spells 94: script 23, core 27, dummy-unhandled 43, unknown 1; scripts failing Validate() 0
+
+20608    Reincarnation                      class-passive  dummy-unhandled  SkillLineAbility line 924
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in Player.cpp
+321076   Kyrian                             class-passive  dummy-unhandled  SkillLineAbility line 2730
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321077   Night Fae                          class-passive  dummy-unhandled  SkillLineAbility line 2732
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321078   Necrolord                          class-passive  dummy-unhandled  SkillLineAbility line 2733
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321079   Venthyr                            class-passive  dummy-unhandled  SkillLineAbility line 2731
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+443450   Call of the Ancestors              granted        dummy-unhandled  granted node 94888 entry 117485
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+455630   Surging Totem                      granted        dummy-unhandled  granted node 94877 entry 117474
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,800000,0
+           e3 APPLY_AURA/DUMMY
+           e4 APPLY_AURA/ADD_PCT_MODIFIER mask=0,2,0,0
+           e5 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,1707
+           e6 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,3944
+           e7 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=1,3956
+           e8 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,2676
+           -> e0,e1,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e2 modifier (family 11 mask 0,0,800000,0) matches no spell the player has; e4 modifier (family 11 mask 0,2,0,0) matches no spell the player has; e5 modifier (label 1707) matches no spell the player has; e6 modifier (label 3944) matches no spell the player has; e7 modifier (label 3956) matches no spell the player has; e8 modifier (label 2676) matches no spell the player has
+445024   Whirling Elements                  hero           dummy-unhandled  hero talent node 94879 entry 117476 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+445026   Oversized Totems                   hero           dummy-unhandled  hero talent node 94859 entry 117456 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=6,1660
+           e1 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=5,3795
+           e2 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=3,4017
+           e3 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=12,4019
+           e4 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=12,4020
+           -> e1 modifier (label 3795) matches no spell the player has; e2 modifier (label 4017) matches no spell the player has; e3 modifier (label 4019) matches no spell the player has; e4 modifier (label 4020) matches no spell the player has
+445028   Imbuement Mastery                  hero           dummy-unhandled  hero talent node 94871 entry 117468 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=18,0 mask=0,0,100,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=800000,0,0,0
+           e2 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=1,1677
+           e3 APPLY_AURA/DUMMY
+           e4 APPLY_AURA/DUMMY
+           -> e0 modifier (family 11 mask 0,0,100,0) matches no spell the player has; e1 modifier (family 11 mask 800000,0,0,0) matches no spell the player has; e2 modifier (label 1677) matches no spell the player has; e3,e4 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+445029   Amplification Core                 hero           dummy-unhandled  hero talent node 94874 entry 117471 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+445033   Supportive Imbuements              hero           dummy-unhandled  hero talent node 94866 entry 125824 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=200000,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=15,0 mask=200000,0,0,0
+           -> e0,e1 modifier (family 11 mask 200000,0,0,0) matches no spell the player has
+445035   Splitstream                        hero           dummy-unhandled  hero talent node 94872 entry 117469 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,4000
+           e2 APPLY_AURA/DUMMY
+           -> e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (family 11 mask 0,0,0,4000) matches no spell the player has; id named in spell_shaman.cpp
+455590   Earthsurge                         hero           dummy-unhandled  hero talent node 94881 entry 125822 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,1677
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e2 modifier (label 1677) matches no spell the player has; id named in spell_shaman.cpp
+1260644  Totemic Momentum                   hero           dummy-unhandled  hero talent node 109726 entry 135984 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,4,0
+           e2 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1569,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (family 11 mask 0,0,4,0) matches no spell the player has; id named in spell_shaman.cpp
+1260874  Primal Catalyst                    hero           dummy-unhandled  hero talent node 109724 entry 135982 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+137039   Restoration Shaman                 spec-passive   dummy-unhandled  SpecializationSpells 264
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,200,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,200,0,0
+           e2 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=24,5683
+           e3 APPLY_AURA/ADD_PCT_MODIFIER mask=0,80,0,0
+           e4 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,80,0,0
+           e5 APPLY_AURA/MOD_DAMAGE_PCT_DONE_PET
+           e6 APPLY_AURA/MOD_DAMAGE_PCT_DONE_SUMMON
+           e7 APPLY_AURA/MOD_MANA_REGEN_PCT
+           e8 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,8000000,0,0
+           e9 APPLY_AURA/ADD_PCT_MODIFIER mask=2000,0,0,0
+           e10 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,40,0
+           e11 APPLY_AURA/ADD_PCT_MODIFIER mask=100,0,0,0
+           e12 APPLY_AURA/ADD_PCT_MODIFIER mask=1,0,0,0
+           e13 APPLY_AURA/ADD_PCT_MODIFIER mask=2,0,0,0
+           e14 APPLY_AURA/ADD_PCT_MODIFIER mask=10000000,0,0,0
+           e15 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=10000000,0,0,0
+           e16 APPLY_AURA/ADD_PCT_MODIFIER mask=0,1000,0,0
+           e17 APPLY_AURA/ADD_PCT_MODIFIER mask=-80000000,0,0,0
+           e18 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,6464
+           -> e2 modifier (label 5683) matches no spell the player has; e9 modifier (family 11 mask 2000,0,0,0) matches no spell the player has; e10 modifier (family 11 mask 0,0,40,0) matches no spell the player has; e17 modifier (family 11 mask -80000000,0,0,0) matches no spell the player has; e18 modifier (label 6464) matches no spell the player has
+462106   Shaman                             spec-passive   dummy-unhandled  SpecializationSpells 264
+           e0 APPLY_AURA/320 misc=640,0
+           -> e0 SPELL_AURA_320 has handler HandleNULL and no game code reads it
+462110   Restoration Shaman                 spec-passive   dummy-unhandled  SpecializationSpells 264
+           e0 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=2,3959
+           -> e0 modifier (label 3959) matches no spell the player has
+1256945  Restoration Shaman                 spec-passive   dummy-unhandled  SpecializationSpells 264
+           e0 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,200,0,0
+           e1 APPLY_AURA/ADD_PCT_PVP_MODIFIER misc=1,0 mask=0,200,0,0
+           e2 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,80,0,0
+           e3 APPLY_AURA/ADD_PCT_PVP_MODIFIER misc=1,0 mask=0,80,0,0
+           e4 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,2672
+           e5 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,2672
+           e6 APPLY_AURA/MOD_SPELL_CATEGORY_COOLDOWN misc=1182,0
+           e7 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,4402
+           e8 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=80,0,0,0
+           e9 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,0,40,0
+           e10 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=1,0,0,0
+           e11 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,1000,0,0
+           e12 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=10000000,0,0,0
+           e13 APPLY_AURA/ADD_PCT_PVP_MODIFIER misc=1,0 mask=10000000,0,0,0
+           e14 APPLY_AURA/ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL misc=0,7096
+           e15 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=2000,0,0,0
+           e16 APPLY_AURA/ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL misc=0,7443
+           -> e0,e1,e2,e3,e8,e9,e10,e11,e12,e13,e15 SPELL_AURA_ADD_PCT_PVP_MODIFIER has handler HandleNULL and no game code reads it; e4,e5 modifier (label 2672) matches no spell the player has; e7 modifier (label 4402) matches no spell the player has; e14,e16 SPELL_AURA_ADD_PCT_PVP_MODIFIER_BY_SPELL_LABEL has handler HandleNULL and no game code reads it
+79206    Spiritwalker's Grace               talent         dummy-unhandled  talent node 103584 entry 127857 rank 1
+           e0 APPLY_AURA/CAST_WHILE_WALKING misc=7,0 mask=9a3,40009280,10190000,8004
+           e1 APPLY_AURA/MOD_SPEED_ALWAYS
+           e2 APPLY_AURA/CAST_WHILE_WALKING_BY_SPELL_LABEL misc=640,0
+           e3 APPLY_AURA/CAST_WHILE_WALKING_BY_SPELL_LABEL misc=888,0
+           e4 APPLY_AURA/CAST_WHILE_WALKING_BY_SPELL_LABEL misc=981,0
+           e5 APPLY_AURA/CAST_WHILE_WALKING_BY_SPELL_LABEL misc=1089,0
+           e6 APPLY_AURA/CAST_WHILE_WALKING_BY_SPELL_LABEL misc=726,0
+           e7 APPLY_AURA/PERIODIC_DUMMY
+           -> e7 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check
+192058   Capacitor Totem                    talent         dummy-unhandled  talent node 103579 entry 127851 rank 1
+           e0 DUMMY
+           e1 SUMMON misc=61245,3407
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+200072   Torrent                            talent         dummy-unhandled  talent node 103432 entry 127678 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,10,0
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+200076   Deluge                             talent         dummy-unhandled  talent node 81037 entry 101919 rank 1
+           e0 APPLY_AURA/DUMMY misc=23,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,1703
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (label 1703) matches no spell the player has; id named in spell_shaman.cpp
+378443   Acid Rain                          talent         dummy-unhandled  talent node 81039 entry 101922 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+381647   Planes Traveler                    talent         dummy-unhandled  talent node 103611 entry 127888 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,800,0,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,0,0,800
+           -> e1 modifier (family 11 mask 0,0,0,800) matches no spell the player has
+381689   Brimming with Life                 talent         dummy-unhandled  talent node 103582 entry 127855 rank 2
+           e0 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,4
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,5951
+           -> e1 modifier (label 5951) matches no spell the player has
+382020   Earthen Harmony                    talent         dummy-unhandled  talent node 103430 entry 127674 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/ADD_FLAT_MODIFIER misc=23,0 mask=0,400,0,0
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+382201   Totemic Focus                      talent         dummy-unhandled  talent node 103625 entry 127906 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=1,1659
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=1,1658
+           e2 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=6,1660
+           e3 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=5,3795
+           -> e3 modifier (label 3795) matches no spell the player has
+382309   Ancestral Awakening                talent         dummy-unhandled  talent node 81043 entry 101927 rank 2
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+382482   Living Stream                      talent         dummy-unhandled  talent node 81018 entry 101895 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+383010   Elemental Orbit                    talent         dummy-unhandled  talent node 103602 entry 127877 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+383013   Poison Cleansing Totem             talent         dummy-unhandled  talent node 103599 entry 136567 rank 1
+           e0 DUMMY
+           e1 SUMMON misc=5923,5428
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+383016   Improved Purify Spirit             talent         dummy-unhandled  talent node 81073 entry 101964 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+462383   Spouting Spirits                   talent         dummy-unhandled  talent node 103915 entry 128332 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,3921
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e0 modifier (label 3921) matches no spell the player has; e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+462424   Tidewaters                         talent         dummy-unhandled  talent node 103433 entry 127679 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+462587   White Water                        talent         dummy-unhandled  talent node 81047 entry 101932 rank 1
+           e0 APPLY_AURA/MOD_CRITICAL_HEALING_AMOUNT misc=8,0
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+462796   Enhanced Imbues                    talent         dummy-unhandled  talent node 103606 entry 127881 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=3,3931
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=a00000,0,0,0
+           e2 APPLY_AURA/ADD_PCT_MODIFIER mask=200000,0,20000,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=12,3931
+           e4 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=23,3931
+           e5 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=3,3932
+           e6 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=12,3932
+           e7 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=23,3932
+           e8 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,3945
+           e9 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=200000,0,20000,0
+           -> e0,e3,e4 modifier (label 3931) matches no spell the player has; e1 modifier (family 11 mask a00000,0,0,0) matches no spell the player has; e2,e9 modifier (family 11 mask 200000,0,20000,0) matches no spell the player has; e5,e6,e7 modifier (label 3932) matches no spell the player has; e8 modifier (label 3945) matches no spell the player has
+462817   Jet Stream                         talent         dummy-unhandled  talent node 103607 entry 127882 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,3930
+           -> e0 modifier (label 3930) matches no spell the player has
+470076   Coalescing Water                   talent         dummy-unhandled  talent node 81042 entry 101925 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+1217622  Therazane's Resilience             talent         dummy-unhandled  talent node 103593 entry 127868 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,40,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=37,0 mask=0,400,0,0
+           e2 APPLY_AURA/ADD_FLAT_MODIFIER misc=31,0 mask=0,400,0,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER misc=12,0 mask=0,20,0,0
+           e4 APPLY_AURA/ADD_PCT_MODIFIER misc=3,0 mask=0,20,0,0
+           e5 APPLY_AURA/ADD_FLAT_MODIFIER misc=37,0 mask=0,20,0,0
+           e6 APPLY_AURA/ADD_FLAT_MODIFIER misc=31,0 mask=0,20,0,0
+           e7 APPLY_AURA/ADD_PCT_MODIFIER misc=12,0 mask=0,20,0,0
+           -> e0 modifier (family 11 mask 0,0,40,0) matches no spell the player has
+1253099  Quickstream                        talent         dummy-unhandled  talent node 81048 entry 101934 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=19,0 mask=2000,0,0,0
+           -> e0 modifier (family 11 mask 2000,0,0,0) matches no spell the player has
+1267120  Stormstream Totem                  talent         dummy-unhandled  talent node 110403 entry 136975 rank 4
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+462368   Elemental Resistance               talent         unknown          talent node 103601 entry 127876 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL without proc flags or a spell_proc row (SpellMgr defaults not evaluated)
+123831   Block                              class-passive  core             SkillLineAbility line 924
+           e0 APPLY_AURA/MOD_BLOCK_PERCENT
+           -> e0 handler MOD_BLOCK_PERCENT
+137038   Shaman                             class-passive  core             SkillLineAbility line 924
+           e0 APPLY_AURA/MOD_MANA_REGEN_PCT
+           e1 APPLY_AURA/MOD_COOLDOWN_BY_HASTE_REGEN mask=8000001,10,200004,10000
+           e2 APPLY_AURA/MOD_GLOBAL_COOLDOWN_BY_HASTE_REGEN misc=11,0 mask=8010000,10010,200004,10000
+           e3 APPLY_AURA/CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN misc=1634,0
+           e4 APPLY_AURA/MOD_BLOCK_PERCENT misc=11,0
+           -> e0 handler MOD_MANA_REGEN_PCT; e1 SPELL_AURA_MOD_COOLDOWN_BY_HASTE_REGEN read by game code (SpellHistory.cpp): implemented in SpellHistory::StartCooldown; e2 SPELL_AURA_MOD_GLOBAL_COOLDOWN_BY_HASTE_REGEN read by game code (Spell.cpp): implemented in Spell::TriggerGlobalCooldown; e3 SPELL_AURA_CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN read by game code (SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime; e4 handler MOD_BLOCK_PERCENT
+318044   Lightning Bolt                     class-passive  core             SkillLineAbility line 924
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=10,0 mask=1,0,0,0
+           -> e0 modifier of 1 spell(s) the player has: 188196 Lightning Bolt
+1263288  Elemental Attunement               hero           core             hero talent node 109725 entry 135983 rank 1
+           e0 APPLY_AURA/MASTERY
+           -> e0 handler MASTERY
+86100    Mail Specialization                spec-passive   core             SpecializationSpells 264
+           e0 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,8
+           -> e0 handler MOD_TOTAL_STAT_PERCENTAGE
+162701   Stat Negation Aura - Intellect Hea spec-passive   core             SpecializationSpells 264
+           e0 APPLY_AURA/MOD_STAT_BONUS_PCT misc=1,0
+           e1 APPLY_AURA/MOD_STAT_BONUS_PCT
+           e2 APPLY_AURA/MOD_BONUS_ARMOR_PCT
+           -> e0,e1 handler MOD_STAT_BONUS_PCT; e2 handler MOD_BONUS_ARMOR_PCT
+370      Purge                              talent         core             talent node 103624 entry 127905 rank 1
+           e0 DISPEL misc=1,0
+           -> e0 handler in SpellEffects.cpp
+57994    Wind Shear                         talent         core             talent node 103615 entry 127892 rank 1
+           e0 INTERRUPT_CAST
+           -> e0 handler in SpellEffects.cpp
+58875    Spirit Walk                        talent         core             talent node 103591 entry 127865 rank 1
+           e0 APPLY_AURA/MOD_INCREASE_SPEED
+           e1 TRIGGER_SPELL trig=58876
+           -> e0 handler MOD_INCREASE_SPEED; e1 handler in SpellEffects.cpp
+73685    Unleash Life                       talent         core             talent node 92675 entry 114811 rank 1
+           e0 HEAL
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=100,0,10000,0
+           e2 APPLY_AURA/ADD_PCT_MODIFIER misc=10,0 mask=100,0,10000,0
+           -> e0 handler in SpellEffects.cpp; e1,e2 modifier of 2 spell(s) the player has: 1064 Chain Heal, 77472 Healing Wave
+108271   Astral Shift                       talent         core             talent node 103616 entry 127893 rank 1
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           -> e0 SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN read by game code (SpellMgr.cpp, Unit.cpp, Vehicle.cpp): implemented in Unit::MeleeDamageBonus and Unit::SpellDamageBonus
+192077   Wind Rush Totem                    talent         core             talent node 103627 entry 127909 rank 1
+           e0 SUMMON misc=97285,3695
+           -> e0 handler in SpellEffects.cpp
+192088   Graceful Spirit                    talent         core             talent node 103626 entry 127908 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,0,20000000,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=12,0 mask=0,0,20000000,0
+           -> e0,e1 modifier of 1 spell(s) the player has: 79206 Spiritwalker's Grace
+207401   Ancestral Vigor                    talent         core             talent node 103429 entry 127673 rank 2
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=207400
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,1712
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL: proc with spell_proc row; e1 modifier of 1 spell(s) the player has: 207400 Ancestral Vigor
+333919   Echo of the Elements               talent         core             talent node 81055 entry 101942 rank 1
+           e0 APPLY_AURA/MOD_MAX_CHARGES misc=1536,0
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=1228,0
+           -> e0,e1 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges
+378211   Refreshing Waters                  talent         core             talent node 103594 entry 127869 rank 1
+           e0 APPLY_AURA/MOD_HEALING_RECEIVED mask=80,0,10000,0
+           -> e0 SPELL_AURA_MOD_HEALING_RECEIVED read by game code (Unit.cpp): implemented in Unit::SpellHealingBonus
+381650   Elemental Warding                  talent         core             talent node 103586 entry 127859 rank 1
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=126,0
+           -> e0 SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN read by game code (SpellMgr.cpp, Unit.cpp, Vehicle.cpp): implemented in Unit::MeleeDamageBonus and Unit::SpellDamageBonus
+381655   Nature's Fury                      talent         core             talent node 103617 entry 127894 rank 2
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=10102583,-7fffdffe,40a10051,5c07
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=7,1679
+           -> e0 modifier of 11 spell(s) the player has: 1064 Chain Heal, 8004 Healing Surge, 61295 Riptide, ...; e1 modifier of 1 spell(s) the player has: 73685 Unleash Life
+381867   Totemic Surge                      talent         core             talent node 109388 entry 135592 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=11,5952
+           e1 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1569,0
+           -> e0 modifier of 3 spell(s) the player has: 2484 Earthbind Totem, 192058 Capacitor Totem, 383013 Poison Cleansing Totem; e1 SPELL_AURA_CHARGE_RECOVERY_MOD read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime
+382030   Water Totem Mastery                talent         core             talent node 81021 entry 101899 rank 1
+           e0 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1569,0
+           -> e0 SPELL_AURA_CHARGE_RECOVERY_MOD read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime
+382732   Ancestral Reach                    talent         core             talent node 81031 entry 101911 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=17,0 mask=100,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=100,0,0,0
+           -> e0,e1 modifier of 1 spell(s) the player has: 1064 Chain Heal
+392915   Healing Stream Totem               talent         core             talent node 103590 entry 127863 rank 1
+           e0 APPLY_AURA/MOD_MAX_CHARGES misc=1569,0
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=2062,0
+           -> e0,e1 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges
+392916   Healing Stream Totem               talent         core             talent node 81022 entry 101900 rank 1
+           e0 APPLY_AURA/MOD_MAX_CHARGES misc=1569,0
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=2062,0
+           -> e0,e1 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges
+462440   First Ascendant                    talent         core             talent node 81033 entry 101913 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,0,0,20040
+           -> e0 modifier of 1 spell(s) the player has: 108280 Healing Tide Totem
+1270350  Instinctive Imbuements             talent         core             talent node 109387 entry 135591 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=32,0 mask=400,0,0,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=23,0 mask=0,20,0,0
+           -> e0 modifier of 2 spell(s) the player has: 192106 Lightning Shield, 192109 Lightning Shield; e1 modifier of 1 spell(s) the player has: 52127 Water Shield
+1270375  Spiritual Awakening                talent         core             talent node 110085 entry 136585 rank 1
+           e0 APPLY_AURA/MASTERY
+           -> e0 handler MASTERY
+1271104  Earthen Accord                     talent         core             talent node 110083 entry 136582 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,40000000,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=12,0 mask=0,0,40000000,0
+           -> e0,e1 modifier of 1 spell(s) the player has: 73685 Unleash Life
+1064     Chain Heal                         granted        script           granted node 103588 entry 127861
+           e0 HEAL
+           e1 DUMMY
+           e2 DUMMY
+           -> script spell_sha_chain_heal_totemic_rebound, spell_sha_chain_heal_whirling_earth, spell_sha_coalescing_water, spell_sha_deluge
+454009   Tempest                            granted        script           granted node 94892 entry 117489
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> script spell_sha_tempest_maelstrom_spent
+445025   Totemic Rebound                    hero           script           hero talent node 94890 entry 117487 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_totemic_rebound
+445031   Wind Barrier                       hero           script           hero talent node 94891 entry 117488 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_wind_barrier
+445034   Lively Totems                      hero           script           hero talent node 94882 entry 117479 rank 1
+           e0 APPLY_AURA/DUMMY trig=458101
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> script spell_sha_lively_totems_restoration
+77226    Mastery: Deep Healing              spec-passive   script           SpecializationSpells 264; ChrSpecialization mastery
+           e0 APPLY_AURA/MOD_HEALING_DONE_PCT_VERSUS_TARGET_HEALTH misc=2,0 mask=0,200,-80000000,0
+           e1 APPLY_AURA/DUMMY
+           -> script spell_sha_mastery_deep_healing
+77756    Lava Surge                         spec-passive   script           SpecializationSpells 264
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_lava_surge
+974      Earth Shield                       talent         script           talent node 103596 entry 127871 rank 1
+           e0 APPLY_AURA/MOD_HEALING_RECEIVED mask=0,200,0,0
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           -> script spell_sha_earth_shield_aura, spell_sha_earth_shield_elemental_orbit
+16196    Resurgence                         talent         script           talent node 81024 entry 101902 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_resurgence
+30884    Nature's Guardian                  talent         script           talent node 103613 entry 127890 rank 1
+           e0 APPLY_AURA/DUMMY trig=31616
+           e1 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,1706
+           -> script spell_sha_natures_guardian
+51505    Lava Burst                         talent         script           talent node 103598 entry 127873 rank 1
+           e0 TRIGGER_MISSILE trig=285452
+           e1 ENERGIZE misc=11,0
+           -> script spell_sha_call_of_the_ancestors_trigger, spell_sha_lava_burst
+51564    Tidal Waves                        talent         script           talent node 81044 entry 101928 rank 1
+           e0 APPLY_AURA/DUMMY misc=7,0
+           -> script spell_sha_tidal_waves
+61295    Riptide                            talent         script           talent node 81027 entry 101905 rank 1
+           e0 HEAL
+           e1 APPLY_AURA/PERIODIC_HEAL
+           -> script spell_sha_riptide_torrent
+73920    Healing Rain                       talent         script           talent node 81040 entry 101923 rank 1
+           e0 DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/PERIODIC_DUMMY
+           e3 DUMMY
+           e4 TRIGGER_SPELL trig=1298679
+           -> script spell_sha_healing_rain
+98008    Spirit Link Totem                  talent         script           talent node 81041 entry 101924 rank 1
+           e0 DUMMY
+           e1 SUMMON misc=53006,3399
+           -> script spell_sha_restoration_totem_summon
+108280   Healing Tide Totem                 talent         script           talent node 81032 entry 135486 rank 1
+           e0 SUMMON misc=59764,5204
+           e1 APPLY_AURA/PERIODIC_DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/MOD_MELEE_RANGED_CASTING_HASTE
+           -> script spell_sha_restoration_totem_summon
+108287   Totemic Projection                 talent         script           talent node 109386 entry 135590 rank 1
+           e0 SUMMON misc=47319,1881
+           e1 DUMMY
+           -> script spell_sha_totemic_projection
+188443   Chain Lightning                    talent         script           talent node 103583 entry 127856 rank 1
+           e0 SCHOOL_DAMAGE
+           e1 DUMMY
+           -> script spell_sha_call_of_the_ancestors_trigger, spell_sha_chain_lightning_crash_lightning, spell_sha_chain_lightning_energize, spell_sha_inferno_arc, spell_sha_stormkeeper_empowered, spell_sha_thorims_invocation_primer
+260878   Spirit Wolf                        talent         script           talent node 103581 entry 127854 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_spirit_wolf
+378081   Nature's Swiftness                 talent         script           talent node 103620 entry 127899 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER misc=14,0 mask=1a0,0,10000,804
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=10,0 mask=1a3,0,10000,804
+           e2 APPLY_AURA/ADD_PCT_MODIFIER misc=14,0 mask=3,0,0,0
+           e3 APPLY_AURA/ADD_PCT_MODIFIER misc=34,0 mask=180,0,0,0
+           e4 APPLY_AURA/ADD_PCT_MODIFIER misc=39,0 mask=180,0,0,0
+           e5 APPLY_AURA/ADD_PCT_MODIFIER misc=10,0 mask=0,8000,0,0
+           e6 APPLY_AURA/ADD_PCT_MODIFIER misc=14,0 mask=0,8000,0,0
+           -> script spell_sha_swiftness_stormstream
+378270   Deeply Rooted Elements             talent         script           talent node 81051 entry 101937 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           -> script spell_sha_deeply_rooted_elements
+382021   Earthliving Weapon                 talent         script           talent node 81049 entry 101935 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_earthliving_weapon
+382045   Primal Tide Core                   talent         script           talent node 80976 entry 101842 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> script spell_sha_primal_tide_core

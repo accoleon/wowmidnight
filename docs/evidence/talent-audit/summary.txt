@@ -1,0 +1,83 @@
+spec                      total  script   core  dummy-unhandled  unknown  validate
+Monk-Brewmaster             105       9     31               65        0         0
+Shaman-Restoration           94      23     27               43        1         0
+Druid-Feral                 104      21     30               53        0         0
+Warrior-Arms                 90      25     26               39        0         0
+Rogue-Outlaw                 95       8     37               50        0         0
+
+Top dummy-unhandled spells per spec (and scripts failing Validate())
+
+Monk-Brewmaster
+  101643   Transcendence                    e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  116844   Ring of Peace                    e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  123986   Chi Burst                        e2 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  124502   Gift of the Ox                   e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  132578   Invoke Niuzao, the Black Ox      e1,e4 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e3 modifier (family 53 mask 8,0,0,0) matches no spell the playe
+  196730   Special Delivery                 e0 via trigger 196734 Special Delivery: e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  196736   Blackout Combo                   e0,e1,e2,e3,e5 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e4 via trigger 228563 Blackout Combo: e1,e2,e3 SPELL_A
+  196737   High Tolerance                   e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  322120   Shuffle                          e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
+  383697   Sal'salabim's Strength           e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
+  383700   Gai Plin's Imperial Brew         e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  383707   Stormstout's Last Keg            e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  ... 53 more
+
+Shaman-Restoration
+  79206    Spiritwalker's Grace             e7 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check
+  192058   Capacitor Totem                  e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  200072   Torrent                          e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+  200076   Deluge                           e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (label 1703) matches no spell the player has; id named
+  378443   Acid Rain                        e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+  381647   Planes Traveler                  e1 modifier (family 11 mask 0,0,0,800) matches no spell the player has
+  381689   Brimming with Life               e1 modifier (label 5951) matches no spell the player has
+  382020   Earthen Harmony                  e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  382201   Totemic Focus                    e3 modifier (label 3795) matches no spell the player has
+  382309   Ancestral Awakening              e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  382482   Living Stream                    e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+  383010   Elemental Orbit                  e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_shaman.cpp
+  ... 31 more
+
+Druid-Feral
+  102793   Ursol's Vortex                   e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  132469   Typhoon                          e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id named in BotEncounter.cpp
+  158476   Soul of the Forest               e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
+  202031   Sabertooth                       e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
+  236068   Moment of Clarity                e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
+  377847   Well-Honed Instincts             e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 via trigger 396425 Well-Honed Instincts: e0 SPELL_EFFECT_DUMMY 
+  378988   Lycara's Teachings               e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_druid.cpp
+  384665   Taste for Blood                  e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  390772   Pouncing Strikes                 e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  391347   Rip and Tear                     e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  391548   Ashamane's Guidance              e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  391700   Double-Clawed Rake               e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  ... 41 more
+
+Warrior-Arms
+  202316   Fervor of Battle                 e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  262150   Dreadnaught                      e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
+  281001   Massacre                         e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  316405   Improved Execute                 e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
+  334779   Collateral Damage                e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  382258   Leeching Strikes                 e0 SPELL_AURA_MOD_LEECH has handler HandleNULL and no game code reads it
+  383082   Barbaric Training                e2,e3 modifier (family 4 mask 80,0,0,0) matches no spell the player has; e6,e7 modifier (family 4 mask 400,0,0,0) matches no spell the playe
+  383154   Bloodletting                     e1 modifier (label 6712) matches no spell the player has; e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named
+  383430   Impale                           e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+  424742   Battlefield Commander            e0 modifier (label 2908) matches no spell the player has; e1 modifier (family 4 mask 8000000,0,0,0) matches no spell the player has; e2 modi
+  1261049  Broad Strokes                    e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  1261051  Tactical Edge                    e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_warrior.cpp
+  ... 27 more
+
+Rogue-Outlaw
+  13750    Adrenaline Rush                  e4 modifier (label 2941) matches no spell the player has; e6 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check;
+  193531   Deeper Stratagem                 e0 SPELL_AURA_MOD_ADDITIONAL_POWER_COST has handler HandleNoImmediateEffect and no game code reads it; e2 SPELL_AURA_DUMMY has no core behav
+  193539   Alacrity                         e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  196938   Quick Draw                       e0 modifier (family 8 mask 0,0,0,1000) matches no spell the player has; id named in spell_rogue.cpp
+  256170   Loaded Dice                      e0 via trigger 256171 Loaded Dice: e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
+  271877   Blade Rush                       e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row; id named in spell_rogue.cpp
+  272026   Dancing Steel                    e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+  279876   Opportunity                      e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
+  280716   Leeching Poison                  e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
+  381542   Deadly Precision                 e1 modifier (label 3052) matches no spell the player has
+  381828   Ace Up Your Sleeve               e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
+  381839   Sleight of Hand                  e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_rogue.cpp
+  ... 38 more

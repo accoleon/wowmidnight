@@ -1,0 +1,471 @@
+talent-audit: Monk-Brewmaster
+spells 105: script 9, core 31, dummy-unhandled 65, unknown 0; scripts failing Validate() 0
+
+8647     Mystic Touch                       class-passive  dummy-unhandled  SkillLineAbility line 829
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+107500   <DND> Monk Energy Driver           class-passive  dummy-unhandled  SkillLineAbility line 829
+           e0 APPLY_AURA/MOD_POWER_REGEN_PERCENT misc=3,0
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+121128   Touch of Death Notification Driver class-passive  dummy-unhandled  SkillLineAbility line 829
+           e0 APPLY_AURA/PERIODIC_DUMMY
+           e1 APPLY_AURA/AREA_TRIGGER misc=36424,0
+           -> e0 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check
+130610   Monk                               class-passive  dummy-unhandled  SkillLineAbility line 829
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+157361   Roll Speed Controls                class-passive  dummy-unhandled  SkillLineAbility line 829
+           e0 APPLY_AURA/DUMMY misc=1,0
+           e1 APPLY_AURA/DUMMY misc=3,0
+           e2 APPLY_AURA/DUMMY misc=23,0
+           -> e0,e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321076   Kyrian                             class-passive  dummy-unhandled  SkillLineAbility line 2730
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321077   Night Fae                          class-passive  dummy-unhandled  SkillLineAbility line 2732
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321078   Necrolord                          class-passive  dummy-unhandled  SkillLineAbility line 2733
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+321079   Venthyr                            class-passive  dummy-unhandled  SkillLineAbility line 2731
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450508   Aspect of Harmony                  granted        dummy-unhandled  granted node 101223 entry 125033
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           e4 APPLY_AURA/DUMMY
+           e5 APPLY_AURA/DUMMY
+           e6 APPLY_AURA/DUMMY
+           e7 APPLY_AURA/DUMMY
+           e8 APPLY_AURA/DUMMY
+           -> e0,e1,e2,e3,e4,e5,e6,e7,e8 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450615   Flurry Strikes                     granted        dummy-unhandled  granted node 101248 entry 125069
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           e4 APPLY_AURA/DUMMY
+           -> e0,e1,e2,e3,e4 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450529   Coalescence                        hero           dummy-unhandled  hero talent node 101227 entry 125039 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e0,e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450867   Purified Spirit                    hero           dummy-unhandled  hero talent node 101224 entry 125035 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450889   Balanced Stratagem                 hero           dummy-unhandled  hero talent node 101230 entry 125043 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450965   Way of a Thousand Strikes          hero           dummy-unhandled  hero talent node 101226 entry 125037 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+451017   Clarity of Purpose                 hero           dummy-unhandled  hero talent node 101228 entry 125040 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+451024   Overwhelming Force                 hero           dummy-unhandled  hero talent node 101220 entry 125029 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
+451036   Mantra of Purity                   hero           dummy-unhandled  hero talent node 101229 entry 125042 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=0,0,4,0
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+451041   Tiger's Vigor                      hero           dummy-unhandled  hero talent node 101221 entry 125031 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1270958  Harmonic Surge                     hero           dummy-unhandled  hero talent node 109694 entry 135952 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           e4 APPLY_AURA/DUMMY
+           e5 APPLY_AURA/DUMMY
+           e6 APPLY_AURA/DUMMY
+           e7 APPLY_AURA/DUMMY
+           -> e0,e1,e2,e3,e4,e5,e6,e7 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1271048  Potential Energy                   hero           dummy-unhandled  hero talent node 109695 entry 135953 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1271105  Meditative Focus                   hero           dummy-unhandled  hero talent node 109696 entry 135954 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,2577
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,5954
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,5955
+           e4 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,5957
+           -> e0 modifier (label 2577) matches no spell the player has; e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e3 modifier (label 5955) matches no spell the player has; e4 modifier (label 5957) matches no spell the player has
+137023   Brewmaster Monk                    spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,80
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,0,0,20000080
+           e2 APPLY_AURA/MOD_DAMAGE_PCT_DONE_PET
+           e3 APPLY_AURA/MOD_DAMAGE_PCT_DONE_SUMMON
+           e4 APPLY_AURA/MOD_AUTOATTACK_DAMAGE
+           e5 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=1000000,0,0,0
+           e6 APPLY_AURA/ADD_PCT_MODIFIER mask=4000000,0,0,0
+           e7 APPLY_AURA/ADD_PCT_MODIFIER mask=0,4000000,2000000,0
+           e8 APPLY_AURA/ADD_PCT_MODIFIER mask=400,0,0,0
+           e9 APPLY_AURA/ADD_PCT_MODIFIER mask=10,0,0,0
+           e10 APPLY_AURA/ADD_PCT_MODIFIER mask=0,80,0,0
+           e11 APPLY_AURA/ADD_PCT_MODIFIER mask=20,0,0,0
+           e12 APPLY_AURA/ADD_PCT_MODIFIER mask=100,-80000000,0,0
+           e13 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,5669
+           e14 APPLY_AURA/ADD_PCT_MODIFIER misc=14,0 mask=80010,0,1000,0
+           e15 APPLY_AURA/ADD_PCT_MODIFIER misc=14,0 mask=400,0,0,0
+           e16 APPLY_AURA/ADD_PCT_MODIFIER mask=0,1,0,0
+           e17 APPLY_AURA/ADD_PCT_MODIFIER mask=8000000,40,0,0
+           e18 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,6596
+           -> e5 modifier (family 53 mask 1000000,0,0,0) matches no spell the player has; e7 modifier (family 53 mask 0,4000000,2000000,0) matches no spell the player has; e10 modifier (family 53 mask 0,80,0,0) matches no spell the player has; e11 modifier (family 53 mask 20,0,0,0) matches no spell the player has; e13 modifier (label 5669) matches no spell the player has; e18 modifier (label 6596) matches no spell the player has; id named in spell_monk.cpp
+216519   Celestial Fortune                  spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/DUMMY misc=15,0
+           e1 APPLY_AURA/MOD_ABSORB_TAKEN_PCT
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+231602   Improved Vivify                    spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=4000000,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,2930
+           -> e1 modifier (label 2930) matches no spell the player has
+245013   Brewmaster's Balance               spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/MOD_BASE_RESISTANCE_PCT misc=1,0
+           e1 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           e2 APPLY_AURA/DUMMY
+           -> e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+325095   Touch of Death                     spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+462087   Brewmaster Monk                    spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=2,3959
+           e1 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=3,586
+           e2 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=21,640
+           -> e0 modifier (label 3959) matches no spell the player has; e1 modifier (label 586) matches no spell the player has; e2 modifier (label 640) matches no spell the player has
+462088   Monk                               spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 DUMMY
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+1256978  Brewmaster Monk                    spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/ADD_PCT_PVP_MODIFIER mask=0,0,0,80
+           e1 APPLY_AURA/ADD_PCT_PVP_MODIFIER misc=1,0 mask=0,0,0,20000080
+           -> e0,e1 SPELL_AURA_ADD_PCT_PVP_MODIFIER has handler HandleNULL and no game code reads it
+1258153  Brewmaster Monk                    spec-passive   dummy-unhandled  SpecializationSpells 268
+           e0 APPLY_AURA/CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN misc=1490,0
+           e1 APPLY_AURA/CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN misc=1562,0
+           e2 APPLY_AURA/ANIM_REPLACEMENT_SET misc=116,0
+           e3 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,4
+           e4 APPLY_AURA/MOD_THREAT misc=127,0
+           e5 APPLY_AURA/MOD_ATTACKER_MELEE_CRIT_CHANCE
+           e6 APPLY_AURA/ADD_FLAT_MODIFIER misc=21,0 mask=20420616,-7fbf7c37,3000,18
+           e7 APPLY_AURA/MOD_EXPERTISE
+           e8 APPLY_AURA/OVERRIDE_SPELL_POWER_BY_AP_PCT
+           e9 APPLY_AURA/ADD_PCT_MODIFIER misc=2,0 mask=0,4000000,2000000,0
+           e10 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,5583
+           e11 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,5668
+           e12 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,3553
+           e13 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,4195
+           e14 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,4196
+           e15 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,4194
+           e16 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,6418
+           e17 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,3602
+           e18 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,6422
+           -> e2 SPELL_AURA_ANIM_REPLACEMENT_SET has handler HandleNULL and no game code reads it; e9 modifier (family 53 mask 0,4000000,2000000,0) matches no spell the player has; e10 modifier (label 5583) matches no spell the player has; e11 modifier (label 5668) matches no spell the player has; e13 modifier (label 4195) matches no spell the player has; e17 modifier (label 3602) matches no spell the player has; e18 modifier (label 6422) matches no spell the player has
+101643   Transcendence                      talent         dummy-unhandled  talent node 101167 entry 124962 rank 1
+           e0 SUMMON misc=54569,3234
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+116844   Ring of Peace                      talent         dummy-unhandled  talent node 101136 entry 124926 rank 1
+           e0 DUMMY
+           e1 CREATE_AREATRIGGER misc=718,0
+           -> e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+123986   Chi Burst                          talent         dummy-unhandled  talent node 102433 entry 126501 rank 1
+           e0 CREATE_AREATRIGGER misc=1316,0
+           e1 CREATE_AREATRIGGER misc=1315,0
+           e2 DUMMY
+           -> e2 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+124502   Gift of the Ox                     talent         dummy-unhandled  talent node 101071 entry 124845 rank 1
+           e0 APPLY_AURA/DUMMY misc=15,0
+           e1 APPLY_AURA/DUMMY
+           -> e0,e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+132578   Invoke Niuzao, the Black Ox        talent         dummy-unhandled  talent node 101075 entry 124849 rank 1
+           e0 SUMMON misc=73967,3353
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/SCHOOL_ABSORB misc=1,0
+           e3 APPLY_AURA/ADD_FLAT_MODIFIER misc=6,0 mask=8,0,0,0
+           e4 APPLY_AURA/DUMMY
+           e5 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=3,5794
+           e6 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=33,5097
+           e7 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,5097
+           -> e1,e4 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e3 modifier (family 53 mask 8,0,0,0) matches no spell the player has
+196730   Special Delivery                   talent         dummy-unhandled  talent node 101202 entry 125008 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=196734
+           -> e0 via trigger 196734 Special Delivery: e0 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+196736   Blackout Combo                     talent         dummy-unhandled  talent node 101193 entry 124996 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           e3 APPLY_AURA/DUMMY
+           e4 APPLY_AURA/PROC_TRIGGER_SPELL trig=228563
+           e5 APPLY_AURA/DUMMY
+           -> e0,e1,e2,e3,e5 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e4 via trigger 228563 Blackout Combo: e1,e2,e3 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+196737   High Tolerance                     talent         dummy-unhandled  talent node 101189 entry 124990 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=3,0 mask=0,4,0,0
+           e2 APPLY_AURA/DUMMY
+           -> e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+322120   Shuffle                            talent         dummy-unhandled  talent node 101087 entry 124864 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
+383697   Sal'salabim's Strength             talent         dummy-unhandled  talent node 101188 entry 124988 rank 1
+           e0 APPLY_AURA/DUMMY misc=11,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
+383700   Gai Plin's Imperial Brew           talent         dummy-unhandled  talent node 102004 entry 124859 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+383707   Stormstout's Last Keg              talent         dummy-unhandled  talent node 101195 entry 124999 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=1490,0
+           e2 APPLY_AURA/ADD_FLAT_MODIFIER misc=5,0 mask=0,2000000,0,0
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+383714   Training of Niuzao                 talent         dummy-unhandled  talent node 101082 entry 124857 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 DUMMY
+           e2 DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1,e2 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+383785   Counterstrike                      talent         dummy-unhandled  talent node 101079 entry 124854 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=383800
+           -> e0 via trigger 383800 Counterstrike: e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+383994   Dragonfire Brew                    talent         dummy-unhandled  talent node 101187 entry 124987 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=80000,0,0,20000000
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+386937   Anvil and Stave                    talent         dummy-unhandled  talent node 101081 entry 124856 rank 2
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e0,e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+387046   Elusive Footwork                   talent         dummy-unhandled  talent node 109882 entry 136145 rank 1
+           e0 APPLY_AURA/LINKED_2 trig=387047
+           e1 DUMMY
+           e2 APPLY_AURA/ADD_PCT_MODIFIER mask=10,0,0,0
+           -> e0 via trigger 387047 Elusive Footwork: e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+387276   Strength of Spirit                 talent         dummy-unhandled  talent node 101135 entry 124924 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+388505   Quick Sip                          talent         dummy-unhandled  talent node 101065 entry 136148 rank 1
+           e0 APPLY_AURA/DUMMY trig=383764
+           e1 DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 SPELL_EFFECT_DUMMY only runs script hooks; no script row
+388812   Vivacious Vivification             talent         dummy-unhandled  talent node 101145 entry 124935 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=392883
+           -> e0 via trigger 392883 Vivacious Vivification: e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+388813   Expeditious Fortification          talent         dummy-unhandled  talent node 101174 entry 124969 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,100000,0,0
+           -> e0 modifier (family 53 mask 0,100000,0,0) matches no spell the player has
+388917   Fortifying Brew                    talent         dummy-unhandled  talent node 101173 entry 124968 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=3,2355
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=12,2355
+           -> e0,e1 modifier (label 2355) matches no spell the player has
+389942   Face Palm                          talent         dummy-unhandled  talent node 101080 entry 124855 rank 1
+           e0 APPLY_AURA/DUMMY misc=7,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=400,0,0,0
+           e2 APPLY_AURA/DUMMY
+           -> e0,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+400629   Spirit of the Ox                   talent         dummy-unhandled  talent node 101086 entry 124863 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+434774   Transcendence: Linked Spirits      talent         dummy-unhandled  talent node 101176 entry 124972 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+450432   Pressure Points                    talent         dummy-unhandled  talent node 101141 entry 124931 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; id named in spell_monk.cpp
+450448   Peace and Prosperity               talent         dummy-unhandled  talent node 101163 entry 124957 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,0,0,8
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER_BY_SPELL_LABEL misc=10,3531
+           -> e1 modifier (label 3531) matches no spell the player has
+450569   Flow of Chi                        talent         dummy-unhandled  talent node 101170 entry 124965 rank 1
+           e0 APPLY_AURA/TRIGGER_SPELL_ON_HEALTH_PCT misc=1,0 trig=450581
+           e1 APPLY_AURA/TRIGGER_SPELL_ON_HEALTH_PCT misc=1,0 trig=450586
+           e2 APPLY_AURA/TRIGGER_SPELL_ON_HEALTH_PCT trig=450584
+           e3 APPLY_AURA/TRIGGER_SPELL_ON_HEALTH_PCT trig=450586
+           e4 APPLY_AURA/PERIODIC_DUMMY
+           -> e4 SPELL_AURA_PERIODIC_DUMMY has no core behavior; needs a script or a code check
+455139   Elixir of Determination            talent         dummy-unhandled  talent node 101085 entry 124862 rank 1
+           e0 APPLY_AURA/TRIGGER_SPELL_ON_HEALTH_PCT misc=1,0 trig=455179
+           e1 APPLY_AURA/DUMMY
+           e2 APPLY_AURA/DUMMY
+           -> e1,e2 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1241059  Celestial Infusion                 talent         dummy-unhandled  talent node 101067 entry 136146 rank 1
+           e0 APPLY_AURA/SCHOOL_ABSORB misc=127,0
+           e1 APPLY_AURA/DUMMY
+           -> e1 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1241136  Zen State                          talent         dummy-unhandled  talent node 101077 entry 124851 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1262659  Vital Flame                        talent         dummy-unhandled  talent node 101196 entry 136149 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+1265141  Bring Me Another                   talent         dummy-unhandled  talent node 110435 entry 137073 rank 4
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/ADD_PCT_MODIFIER_BY_SPELL_LABEL misc=0,5843
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check; e1 modifier (label 5843) matches no spell the player has
+1272452  Chi Transfer                       talent         dummy-unhandled  talent node 101177 entry 124974 rank 1
+           e0 APPLY_AURA/DUMMY
+           -> e0 SPELL_AURA_DUMMY has no core behavior; needs a script or a code check
+116812   Parry                              class-passive  core             SkillLineAbility line 829
+           e0 PARRY misc=90,0
+           -> e0 handler in SpellEffects.cpp
+137022   Monk                               class-passive  core             SkillLineAbility line 829
+           e0 APPLY_AURA/MOD_COOLDOWN_BY_HASTE_REGEN mask=0,800080,1000,0
+           e1 APPLY_AURA/CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN misc=1518,0
+           -> e0 SPELL_AURA_MOD_COOLDOWN_BY_HASTE_REGEN read by game code (SpellHistory.cpp): implemented in SpellHistory::StartCooldown; e1 SPELL_AURA_CHARGE_RECOVERY_AFFECTED_BY_HASTE_REGEN read by game code (SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime
+450875   Manifestation                      hero           core             hero talent node 101222 entry 125032 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=8000000,4000040,0,0
+           -> e0 modifier of 1 spell(s) the player has: 123986 Chi Burst
+450892   Endless Draught                    hero           core             hero talent node 101225 entry 125036 rank 1
+           e0 APPLY_AURA/MOD_MAX_CHARGES misc=2294,0
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=2293,0
+           -> e0,e1 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges
+120225   Leather Specialization             spec-passive   core             SpecializationSpells 268
+           e0 APPLY_AURA/MOD_TOTAL_STAT_PERCENTAGE misc=0,4
+           -> e0 handler MOD_TOTAL_STAT_PERCENTAGE
+124146   Dual Wield                         spec-passive   core             SpecializationSpells 268
+           e0 DUAL_WIELD
+           -> e0 handler in SpellEffects.cpp
+157445   Critical Strikes                   spec-passive   core             SpecializationSpells 268
+           e0 APPLY_AURA/MOD_CRIT_PCT
+           -> e0 handler MOD_CRIT_PCT
+162700   Stat Negation Aura - Agility Tank  spec-passive   core             SpecializationSpells 268
+           e0 APPLY_AURA/MOD_STAT_BONUS_PCT misc=3,0
+           e1 APPLY_AURA/MOD_STAT_BONUS_PCT
+           -> e0,e1 handler MOD_STAT_BONUS_PCT
+322102   Expel Harm                         spec-passive   core             SpecializationSpells 268
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,0,-80000000,0
+           -> e0 modifier of 1 spell(s) the player has: 322101 Expel Harm
+346104   Windwalker Monk Two-Hand Adjustmen spec-passive   core             SpecializationSpells 268
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=0,0,0,80
+           e1 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,0,0,80
+           -> e0,e1 modifier of 6 spell(s) the player has: 100780 Tiger Palm, 100784 Blackout Kick, 107270 Spinning Crane Kick, ...
+115173   Celerity                           talent         core             talent node 101183 entry 124982 rank 1
+           e0 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1365,0
+           e1 APPLY_AURA/MOD_MAX_CHARGES misc=1365,0
+           -> e0 SPELL_AURA_CHARGE_RECOVERY_MOD read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime; e1 SPELL_AURA_MOD_MAX_CHARGES read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetMaxCharges
+115181   Breath of Fire                     talent         core             talent node 101069 entry 124843 rank 1
+           e0 SCHOOL_DAMAGE
+           -> e0 handler in SpellEffects.cpp
+115399   Black Ox Brew                      talent         core             talent node 101190 entry 124991 rank 1
+           e0 ENERGIZE misc=3,0
+           -> e0 handler in SpellEffects.cpp
+116705   Spear Hand Strike                  talent         core             talent node 101152 entry 124943 rank 1
+           e0 INTERRUPT_CAST
+           -> e0 handler in SpellEffects.cpp
+218164   Detox                              talent         core             talent node 101090 entry 124867 rank 1
+           e0 DISPEL misc=3,0
+           e1 DISPEL misc=4,0
+           -> e0,e1 handler in SpellEffects.cpp
+328670   Hasty Provocation                  talent         core             talent node 101158 entry 124950 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=23,0 mask=0,0,0,200000
+           -> e0 modifier of 1 spell(s) the player has: 115546 Provoke
+344359   Ancient Arts                       talent         core             talent node 101184 entry 124983 rank 2
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,8,0,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,200,0,0
+           -> e0 modifier of 1 spell(s) the player has: 115078 Paralysis; e1 modifier of 1 spell(s) the player has: 119381 Leg Sweep
+383695   Improved Blackout Kick             talent         core             talent node 101072 entry 124846 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=10,0,0,0
+           -> e0 modifier of 1 spell(s) the player has: 100784 Blackout Kick
+387638   Shadowboxing Treads                talent         core             talent node 101078 entry 124853 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=17,0 mask=10,0,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=10,0,0,0
+           -> e0,e1 modifier of 1 spell(s) the player has: 100784 Blackout Kick
+388664   Calming Presence                   talent         core             talent node 101153 entry 124944 rank 1
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_TAKEN misc=127,0
+           -> e0 SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN read by game code (SpellMgr.cpp, Unit.cpp, Vehicle.cpp): implemented in Unit::MeleeDamageBonus and Unit::SpellDamageBonus
+388674   Ferocity of Xuen                   talent         core             talent node 101166 entry 124961 rank 2
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_DONE misc=127,0
+           e1 APPLY_AURA/MOD_DAMAGE_PCT_DONE_SUMMON
+           e2 APPLY_AURA/MOD_DAMAGE_PCT_DONE_PET
+           -> e0 handler MOD_DAMAGE_PERCENT_DONE; e1 SPELL_AURA_MOD_DAMAGE_PCT_DONE_SUMMON read by game code (Unit.cpp): implemented in Unit::MeleeDamageBonusDone and Unit::SpellDamagePctDone; e2 SPELL_AURA_MOD_DAMAGE_PCT_DONE_PET read by game code (Unit.cpp): implemented in Unit::MeleeDamageBonusDone and Unit::SpellDamagePctDone
+388811   Grace of the Crane                 talent         core             talent node 101146 entry 124936 rank 1
+           e0 APPLY_AURA/MOD_HEALING_PCT misc=127,0
+           -> e0 SPELL_AURA_MOD_HEALING_PCT read by game code (Unit.cpp): implemented in Unit::SpellHealingBonus
+392900   Vigorous Expulsion                 talent         core             talent node 101156 entry 124948 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=20000,0,0,0
+           e1 APPLY_AURA/ADD_FLAT_MODIFIER misc=7,0 mask=20000,0,0,0
+           -> e0,e1 modifier of 1 spell(s) the player has: 322101 Expel Harm
+393516   Pretense of Instability            talent         core             talent node 101201 entry 125006 rank 1
+           e0 APPLY_AURA/PROC_TRIGGER_SPELL trig=393515
+           -> e0 SPELL_AURA_PROC_TRIGGER_SPELL: proc with spell_proc row
+394123   Fatal Touch                        talent         core             talent node 101178 entry 124975 rank 1
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=11,0 mask=0,100,0,0
+           -> e0 modifier of 1 spell(s) the player has: 322109 Touch of Death
+414132   Dance of the Wind                  talent         core             talent node 101181 entry 124979 rank 1
+           e0 APPLY_AURA/MOD_DODGE_PERCENT
+           -> e0 handler MOD_DODGE_PERCENT
+449582   Lighter Than Air                   talent         core             talent node 101168 entry 124963 rank 1
+           e0 APPLY_AURA/CHARGE_RECOVERY_MOD misc=1365,0
+           -> e0 SPELL_AURA_CHARGE_RECOVERY_MOD read by game code (SpellAuras.cpp, SpellHistory.cpp): implemented in SpellHistory::GetChargeRecoveryTime
+450426   Chi Proficiency                    talent         core             talent node 101169 entry 124964 rank 2
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_DONE misc=126,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=20000,10000,-80000000,2000000
+           e2 APPLY_AURA/ADD_PCT_MODIFIER misc=22,0 mask=0,10000,0,0
+           -> e0 handler MOD_DAMAGE_PERCENT_DONE; e1,e2 modifier of 2 spell(s) the player has: 116670 Vivify, 322101 Expel Harm
+450427   Martial Instincts                  talent         core             talent node 101179 entry 124976 rank 2
+           e0 APPLY_AURA/MOD_DAMAGE_PERCENT_DONE misc=1,0
+           e1 APPLY_AURA/MOD_AOE_DAMAGE_AVOIDANCE misc=127,0
+           e2 APPLY_AURA/MOD_DAMAGE_PCT_DONE_PET
+           e3 APPLY_AURA/MOD_DAMAGE_PCT_DONE_SUMMON
+           -> e0 handler MOD_DAMAGE_PERCENT_DONE; e1 SPELL_AURA_MOD_AOE_DAMAGE_AVOIDANCE read by game code (Unit.cpp); e2 SPELL_AURA_MOD_DAMAGE_PCT_DONE_PET read by game code (Unit.cpp): implemented in Unit::MeleeDamageBonusDone and Unit::SpellDamagePctDone; e3 SPELL_AURA_MOD_DAMAGE_PCT_DONE_SUMMON read by game code (Unit.cpp): implemented in Unit::MeleeDamageBonusDone and Unit::SpellDamagePctDone
+1261543  Fast Feet                          talent         core             talent node 109826 entry 136085 rank 1
+           e0 APPLY_AURA/ADD_PCT_MODIFIER mask=10,80,0,0
+           e1 APPLY_AURA/ADD_PCT_MODIFIER mask=100,-80000000,0,0
+           -> e0 modifier of 1 spell(s) the player has: 100784 Blackout Kick; e1 modifier of 3 spell(s) the player has: 101546 Spinning Crane Kick, 107270 Spinning Crane Kick, 322729 Spinning Crane Kick
+1263245  Heart of the Ox                    talent         core             talent node 109910 entry 136177 rank 1
+           e0 APPLY_AURA/MASTERY
+           -> e0 handler MASTERY
+117959   Crackling Jade Lightning           class-passive  script           SkillLineAbility line 829
+           e0 APPLY_AURA/DUMMY misc=4,0
+           -> script spell_monk_crackling_jade_lightning_knockback_proc_aura
+115069   Stagger                            granted        script           granted node 109827 entry 136086; SpecializationSpells 268
+           e0 APPLY_AURA/DUMMY misc=126,0
+           e1 APPLY_AURA/SCHOOL_ABSORB misc=1,-10
+           e2 APPLY_AURA/SCHOOL_ABSORB misc=126,-10
+           e3 DUMMY
+           e4 APPLY_AURA/DUMMY misc=23,2
+           -> script spell_monk_stagger
+115078   Paralysis                          granted        script           granted node 101142 entry 124932
+           e0 APPLY_AURA/MOD_STUN
+           e2 DISPEL misc=9,0
+           -> script spell_monk_pressure_points
+117906   Mastery: Elusive Brawler           spec-passive   script           SpecializationSpells 268; ChrSpecialization mastery
+           e0 APPLY_AURA/ADD_FLAT_MODIFIER misc=3,0 mask=0,0,0,2000
+           e1 APPLY_AURA/MOD_ATTACK_POWER_PCT
+           e2 APPLY_AURA/PROC_TRIGGER_SPELL trig=195630
+           -> script spell_monk_mastery_elusive_brawler
+116841   Tiger's Lust                       talent         script           talent node 101147 entry 124937 rank 1
+           e0 APPLY_AURA/MOD_INCREASE_SPEED
+           -> script spell_monk_tigers_lust
+119582   Purifying Brew                     talent         script           talent node 101064 entry 124838 rank 1
+           e0 DUMMY
+           e1 DUMMY
+           -> script spell_monk_purifying_brew
+121253   Keg Smash                          talent         script           talent node 101088 entry 124865 rank 1
+           e0 DUMMY
+           e1 SCHOOL_DAMAGE
+           e2 APPLY_AURA/MOD_DECREASE_SPEED
+           e3 DUMMY
+           e4 APPLY_AURA/DUMMY
+           e5 DUMMY
+           e6 DUMMY
+           e7 DUMMY
+           -> script spell_monk_keg_smash
+322113   Improved Touch of Death            talent         script           talent node 101140 entry 124930 rank 1
+           e0 APPLY_AURA/DUMMY
+           e1 APPLY_AURA/DUMMY
+           -> script spell_monk_improved_touch_of_death
+414131   Yu'lon's Grace                     talent         script           talent node 101165 entry 124960 rank 1
+           e0 APPLY_AURA/PERIODIC_TRIGGER_SPELL
+           e1 APPLY_AURA/DUMMY
+           -> script spell_monk_yulons_grace
