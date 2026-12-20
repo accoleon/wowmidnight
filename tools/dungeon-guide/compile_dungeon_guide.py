@@ -89,7 +89,10 @@ TANK_ASSIGNS = ("each_boss",)
 HAZARD_KINDS = ("aura", "cast", "cast_spots", "cast_line")
 RAID_ONLY_WORDS = ("raid", "map", "encounter", "end", "wing")
 # The lines a raid file's `wing` block holds: a raid finder wing's own guide.
-WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill", "pull")
+WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill", "pull", "route")
+# `route DIFFICULTY ...`: a difficulty word or a DifficultyID; `keystone` is Mythic Keystone (DifficultyID 8), the route a
+# run follows while the map's challenge mode exists.
+ROUTE_DIFFICULTIES = {"normal": 1, "heroic": 2, "keystone": 8, "mythic": 23}
 
 
 # ---------------------------------------------------------------------------
@@ -136,6 +139,18 @@ class Pull:
     chain: int
     spawns: list
     label: str
+
+
+@dataclass
+class RoutePull:
+    """A `route DIFFICULTY PULL spawn S[,S...] | label` line: one pull of the difficulty's pull route, in route order,
+    bound to the `kill` line after it (`boss`, 0 after the last kill)."""
+    line: int
+    difficulty: int
+    number: int
+    spawns: list
+    label: str
+    boss: int = 0
 
 
 @dataclass
@@ -209,6 +224,7 @@ class Guide:
     kills: list = field(default_factory=list)
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
+    routes: list = field(default_factory=list)      # RoutePull, in file order
     encounters: list = field(default_factory=list)
     wings: list = field(default_factory=list)       # a raid: its raid finder wing guides (Guide, kind wing)
 
@@ -528,8 +544,30 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                            f"{other.chain} (line {other.line})")
         g.pulls.append(Pull(lineno, chain, spawns, label))
         return prev
+    if word == "route":
+        head, label = _split_label(rest)
+        t = head.split(None, 3)
+        if len(t) != 4 or t[2] != "spawn":
+            raise _Bad("expected `route DIFFICULTY PULL spawn SPAWN[,SPAWN...] | label`")
+        difficulty = ROUTE_DIFFICULTIES.get(t[0].lower()) or _uint(t[0], "difficulty (keystone, mythic, heroic, normal or a DifficultyID)")
+        number = _uint(t[1], "route pull number")
+        if number == 0:
+            raise _Bad("a route pull number starts at 1")
+        spawns = [_uint(x, "spawn id", 0xFFFFFFFFFFFFFFFF) for x in t[3].replace(" ", "").split(",")]
+        if len(set(spawns)) != len(spawns):
+            raise _Bad("a spawn is listed twice in the route pull")
+        for other in g.routes:
+            if other.difficulty != difficulty:
+                continue
+            if other.number >= number:
+                raise _Bad(f"route pull {number} does not follow route pull {other.number} (line {other.line}): numbers rise in file order")
+            if set(other.spawns) & set(spawns):
+                raise _Bad(f"spawn {sorted(set(other.spawns) & set(spawns))[0]} is already on route pull {other.number} "
+                           f"(line {other.line})")
+        g.routes.append(RoutePull(lineno, difficulty, number, spawns, label))
+        return prev
     raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, walk, kill, "
-               "pull, wing, encounter)")
+               "pull, route, wing, encounter)")
 
 
 # ---------------------------------------------------------------------------
@@ -1094,6 +1132,56 @@ PULL_CHAIN_SQL = (
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the spawns one chained pull gathers (dungeon guide)';\n")
 
 
+# `bot_dungeon_route_pull`: the pull route of a map and difficulty (BotDungeonMgr::PickRoutePull, RouteWalksPast).
+ROUTE_PULL_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_route_pull` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `difficulty_id` INT UNSIGNED NOT NULL COMMENT 'DifficultyID; 8 = Mythic Keystone (the map''s challenge mode runs)',\n"
+    "  `pull` INT UNSIGNED NOT NULL COMMENT 'route order',\n"
+    "  `ordinal` INT UNSIGNED NOT NULL,\n"
+    "  `spawn_id` BIGINT UNSIGNED NOT NULL,\n"
+    "  `entry` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+    "  `boss_entry` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the guide kill the pull precedes, 0 = after the last',\n"
+    "  PRIMARY KEY (`map_id`, `difficulty_id`, `pull`, `ordinal`),\n"
+    "  UNIQUE KEY `spawn` (`map_id`, `difficulty_id`, `spawn_id`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the pull route of a dungeon difficulty (dungeon guide)';\n")
+
+
+def route_bosses(body):
+    """Each route pull's boss: the entry of the first `kill` line after it, 0 after the last."""
+    for r in body.routes:
+        r.boss = next((k.entry for k in sorted(body.kills, key=lambda k: k.line) if k.line > r.line), 0)
+
+
+def check_routes_world(guides, world, problems):
+    """Every route spawn a creature spawn of its guide's map; its entry goes in `pull_entries`."""
+    for g in guides:
+        for body in _bodies(g):
+            if not body.routes:
+                continue
+            have = world.creature_spawn_entries(g.map_id, {sp for r in body.routes for sp in r.spawns})
+            body.pull_entries = {**body.pull_entries, **have}
+            for r in body.routes:
+                for sp in r.spawns:
+                    if sp not in have:
+                        problems.add(g.path, r.line, f"route spawn {sp} is not a creature spawn on map {g.map_id}")
+
+
+def route_sql(guides):
+    """`bot_dungeon_route_pull` holds only guide rows: every row is deleted and each guide's route inserted again."""
+    out = [ROUTE_PULL_SQL, "DELETE FROM `bot_dungeon_route_pull`;\n"]
+    rows = []
+    for g in guides:
+        for body in _bodies(g):
+            route_bosses(body)
+            rows += [f"({g.map_id}, {r.difficulty}, {r.number}, {n}, {sp}, {body.pull_entries.get(sp, 0)}, {r.boss})"
+                     for r in body.routes for n, sp in enumerate(r.spawns)]
+    if rows:
+        out.append("INSERT INTO `bot_dungeon_route_pull` (`map_id`, `difficulty_id`, `pull`, `ordinal`, `spawn_id`, `entry`, "
+                   "`boss_entry`) VALUES\n" + ",\n".join(rows) + ";\n")
+    return "".join(out)
+
+
 def guide_sql(guide, names, spawns, entrance, offline):
     base = STEP_ID_BASE + guide.map_id * STEPS_PER_MAP
     m = guide.map_id
@@ -1475,8 +1563,7 @@ def encounter_sql(guides):
     out = ["-- generated by tools/dungeon-guide/compile_dungeon_guide.py --encounters from dungeon_guides/; do not edit.\n"
            "-- Idempotent: the tables hold only guide rows; every row is deleted and inserted again.\n"]
     for g in guides:
-        if g.encounters:
-            out.append(f"-- {g.name} (map {g.map_id}): dungeon_guides/{os.path.basename(g.path)} sha256 {g.sha}\n")
+        out.append(f"-- {g.name} (map {g.map_id}): dungeon_guides/{os.path.basename(g.path)} sha256 {g.sha}\n")
     out += [ddl for _t, ddl in ENCOUNTER_TABLES]
     out += [_add_column_sql(t, c, d) for t, c, d in ENCOUNTER_ADDED_COLUMNS]
     out += [f"DELETE FROM `{t}`;\n" for t, _ddl in reversed(ENCOUNTER_TABLES)]
@@ -1564,6 +1651,7 @@ def encounter_sql(guides):
                            "bot_gap_ms,comment) VALUES (%d,%d,%s,%s,%s,%s,%d,%s);\n"
                            % (enc.id, i, q(verb), q(target), q(",".join(roles)), q(",".join(conds)), gap,
                               q(comment[:255])))
+    out.append(route_sql(guides))
     return "".join(out)
 
 
@@ -1640,7 +1728,8 @@ def main(argv=None):
     ap.add_argument("--dbc", default=_shared(os.path.join("data", "dbc", "enUS")), help="client DB2 directory")
     ap.add_argument("--mmaps", default=_shared(os.path.join("data", "mmaps")), help="mmap directory")
     ap.add_argument("--encounters", action="store_true",
-                    help="compile the encounter blocks into the bot_encounter tables instead of the guide steps "
+                    help="compile the encounter blocks into the bot_encounter tables and the route lines into "
+                         "bot_dungeon_route_pull instead of the guide steps "
                          "(--out default: build/dungeon-guides/bot_encounters.sql)")
     ap.add_argument("--engine", default=None,
                     help="the engine's BotEncounter.cpp whose verb, selector, role and condition names the encounter "
@@ -1694,11 +1783,13 @@ def main(argv=None):
 
 def compile_encounters(srcdir, args, problems, db2_loader=None):
     """-> (guides with encounter blocks, sql or None); problems collects every refusal."""
-    guides = [g for g in load_guides(srcdir, problems) if g.encounters]
+    guides = [g for g in load_guides(srcdir, problems) if g.encounters or any(b.routes for b in _bodies(g))]
     check_encounter_ids(guides, problems)
     if not args.offline and guides:
         try:
-            check_encounters_world(guides, World(args.db), (db2_loader or load_db2_tables)(), problems)
+            world = World(args.db)
+            check_encounters_world(guides, world, (db2_loader or load_db2_tables)(), problems)
+            check_routes_world(guides, world, problems)
         except cg.tcworld.DbError as exc:
             problems.add(guides[0].path, 1, str(exc))
     engine = args.engine or (ENGINE_DEFAULT if os.path.exists(ENGINE_DEFAULT) else None)

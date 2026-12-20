@@ -37,6 +37,27 @@ pull 12 spawn 11000513,11000510,11000596,11000540 | reference pull 1: Keen-Eyed 
 pull 21 spawn 11000541,11000529,11000535,11000505,11000525,11000530,11000565,11000594,11000601,11000600,11000603,11000622,11000625,11000620,11000608,11000613,11000611,11000618,11000619 | reference pull 2: Curious Yearling x6, Earthwhisper Tender x4, Spirit of Hunger x3, Territorial Matriarch x2, Thornclaw Gatherer x4; 19 spawns (the reference pull 2 Tender, Gatherer and Spirit pack at (4120-4146, -5070..-5127) joined), centre (4160, -5092)
 
 # No walk: the gate's offering uses drive this stretch.
+# The Mythic Keystone pull route: raider.io run 26582959 (+24, route PJQtgX6; Warcraft Logs Rq8vjW6TXLaMwYPA#1). Each
+# reference unit's first damage taken (its own position) is paired to the nearest spawn of its entry; route pulls
+# follow the first hits; a run whose challenge mode runs pulls these in order and walks past every other spawn.
+# A route pull also holds the spawns that join its fight here: the other members of a route spawn's creature_formations
+# group and the hostile spawns within 12 yd of one (CallAssistance), which the reference did not fight.
+# Derivation: docs/evidence/i1903d/ (wcl_positions.py, ref_route.py, route_lines.py). route total 773 of 729 = 106.0%; route pulls 27
+# route (Mythic Keystone) before kill 241812 (The Hoardmonger): 190 forces
+route keystone 1 spawn 11000510,11000513 | reference first hit 21-21 s, 10 forces: Thornclaw Gatherer x2
+route keystone 2 spawn 11000485,11000473 | reference first hit 21-21 s, 10 forces: Thornclaw Gatherer x2
+route keystone 3 spawn 11000520 | reference first hit 24-24 s, 5 forces: Thornclaw Gatherer x1
+route keystone 4 spawn 11000527,11000506,11000522 | reference first hit 26-26 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone 5 spawn 11000542,11000514,11000533,11000543 | reference first hit 27-27 s, 22 forces: Curious Yearling x1, Keen-Eyed Striker x2, Territorial Matriarch x1
+route keystone 6 spawn 11000508,11000539 | reference first hit 27-27 s and 1 linked, 12 forces: Earthwhisper Tender x1, Thornclaw Gatherer x1
+route keystone 7 spawn 11000504 | reference first hit 28-28 s, 25 forces: Spirit of Hunger x1
+route keystone 8 spawn 11000528,11000500 | reference first hit 28-29 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
+route keystone 9 spawn 11000545 | reference first hit 69-69 s, 7 forces: Keen-Eyed Striker x1
+route keystone 10 spawn 11000530,11000525,11000529,11000535,11000505 | reference first hit 115-115 s, 20 forces: Curious Yearling x2, Earthwhisper Tender x1, Territorial Matriarch x1, Thornclaw Gatherer x1
+route keystone 11 spawn 11000618,11000611,11000613,11000619,11000608 | reference first hit 121-121 s, 8 forces: Curious Yearling x4, Territorial Matriarch x1
+route keystone 12 spawn 11000594,11000603,11000600,11000601 | reference first hit 124-133 s and 2 linked, 24 forces: Earthwhisper Tender x2, Thornclaw Gatherer x2
+route keystone 13 spawn 11000564,11000562,11000592 | reference first hit 235-236 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+route keystone 14 spawn 11000551,11000567,11000557 | reference first hit 239-239 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
 kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
 tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
 tip EVERYONE Spoiled Supplies grows Rotten Mushrooms around the room. Step on them to destroy them before they burst as Putrid Burst, which can wipe the party.
@@ -65,6 +86,15 @@ pull 71 spawn 12195067,12195066,12195068,12195069,12195064,12195062,12195063 | r
 pull 72 spawn 12195052,12195056,12195057,12195058 | reference pull 7: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1;  4 spawns, centre (4424, -5518), span 31 yd, link 40 yd
 pull 81 spawn 12195072,12195071,12195075,12195074,12195083,12195082,12195081,12195080,12195084,12195086,12195085,12195077,12195078 | reference pull 8: Avatar of Determination x1, Frigid Mauler x4, Frostfang x4, Glacial Revenant x2, Terra Rumbler x2; 13 spawns, centre (4510, -5373), span 102 yd, link 40 yd
 
+# route (Mythic Keystone) before kill 244100 (Sentinel of Winter): 412 forces
+route keystone 15 spawn 11000591 | reference first hit 326-326 s, 7 forces: Earthwhisper Tender x1
+route keystone 16 spawn 12195014,12195089,12195090,12195017,12195015,12195009,12195016,12195013,12195020,12195021,12195019,12195003,12195012,12195004,12195007,12195005,12195006,12195000,12195001,12195002,12195010,12195008,12195011 | reference first hit 520-530 s and 8 linked, 94 forces: Curious Yearling x8, Earthwhisper Tender x4, Keen-Eyed Striker x1, Territorial Matriarch x3, Thornclaw Gatherer x7
+route keystone 17 spawn 12195027,12195028 | reference first hit 574-574 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
+route keystone 18 spawn 12195047,12195049,12195048,12195041,12195042,12195034,12195031,12195032,12195033,12195035,12195043 | reference first hit 651-653 s and 5 linked, 41 forces: Curious Yearling x4, Frostfang x5, Territorial Matriarch x2
+route keystone 19 spawn 12195050,12195051 | reference first hit 656-656 s, 10 forces: Frostfang x2
+route keystone 20 spawn 12195052,12195057,12195056,12195058,12195065,12195059,12195061,12195060,12195091,12195092 | reference first hit 660-680 s, 93 forces: Avatar of Determination x1, Frigid Mauler x4, Frostfang x3, Glacial Revenant x1, Terra Rumbler x1
+route keystone 21 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12195084,12195087 | reference first hit 789-796 s, 120 forces: Avatar of Determination x1, Frigid Mauler x2, Frostfang x2, Glacial Revenant x1, Terra Rumbler x1, The Winter Squall x1
+route keystone 22 spawn 12195082,12195080,12195083,12195081,12195079 | reference first hit 896-899 s, 33 forces: Frigid Mauler x2, Frostfang x3
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall tornadoes wander the arena. Stack up to gather them in one place, then rotate around the room to stay out of their path.
 tip EVERYONE Move out of the Shattering Frostspike circles; the creatures they spawn leave a snowdrift on death that slows anyone standing in it.
@@ -90,6 +120,12 @@ pull 112 spawn 11000483,11000460,11000470 | reference pull 11: Grizzled Warbring
 pull 113 spawn 11000482,11000481,11000486 | reference pull 11: Grizzled Warbringer x2, Stormbound Mystic x1;  3 spawns, centre (4937, -4855), span 8 yd, link 60 yd
 pull 114 spawn 11000645,11000643 | reference pull 11: Bonded Beasttamer x1, Loyal Saberfang x1;  2 spawns, centre (4695, -4885), span 3 yd, link 60 yd
 
+# route (Mythic Keystone) before kill 246404 (Nalorakk): 171 forces
+route keystone 23 spawn 11000468,11000452,11000493 | Heart of Rage stand-in, 19 forces: Ruthless Totemcaller x1, Stormbound Mystic x2
+route keystone 24 spawn 11000644,11000643,11000645,11000642 | Heart of Rage stand-in, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
+route keystone 25 spawn 11000483,11000460,11000470 | Heart of Rage stand-in, 39 forces: Grizzled Warbringer x1, Stormbound Mystic x2
+route keystone 26 spawn 11000482,11000486,11000481 | Heart of Rage stand-in, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
+route keystone 27 spawn 12190001 | Heart of Rage stand-in, 35 forces: Loa Speaker Nanea x1
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
