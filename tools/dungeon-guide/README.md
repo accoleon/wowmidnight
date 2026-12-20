@@ -36,6 +36,7 @@ gate 241812 28803 6                # boss entry, world state id, value (done whe
 with creature 244941 | comment     # an entry the party uses for the gate (gameobject|creature [gossip M O])
 boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
+carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
 lust route 7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
@@ -63,6 +64,20 @@ party, the instance controller's lust lane (`BotRotationMgr::PlanLustOrders`) or
 Fury of the Aspects) 3 s later from the member with the spell ready within 40 yd of that creature, while no member is
 sated. Keystone trash with no `lust` line is never lusted on; a boss pull's lust is its pull plan's. Table
 `bot_dungeon_lust` (`map_id`, `difficulty_id` = 8, `pull`), its spawns read from `bot_dungeon_route_pull`.
+
+A `route DIFFICULTY PULL spawn S[,S...] [into BOSS [keys MIN[-MAX]]] | label` line is one pull of the difficulty's pull
+route (`keystone` = Mythic Keystone, DifficultyID 8), in route order, bound to the `kill` after it. `into BOSS` (the
+entry of that next `kill`) carries the pull into the boss's pull: once the boss can be pulled (its gate is open), the
+puller gathers every carried pull of the boss as one chained pull, brings the creatures to the boss and pulls it while
+they live; the damage dealers kill the carried creatures first (`BotTargetPlan`, after the guide's kill-first
+creatures, in the `carry_kill` order) while their cleave reaches the boss. `keys MIN[-MAX]` holds the carry to those keystone levels; at other
+levels the pull is fought where it is pulled. Table `bot_dungeon_route_pull` (`into_boss`, `key_min`, `key_max`),
+compiled by `--encounters`; `BotCarryOrders` (what waits for the carry boss), `BotPullApproachOrders` (the carry
+gather).
+
+A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
+BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
+`bot_dungeon_carry_kill` (`map_id`, `boss_entry`, `idx`, `entry`), loaded by `BotInstanceController::LoadCarryKill`.
 
 Run order is file order. A `tip` follows its `kill` (or opens the guide); a `walk` belongs to the next `kill`;
 a `use` ends a walk chain, so walks come after it, never before. There is no gather step kind.

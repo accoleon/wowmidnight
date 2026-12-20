@@ -71,8 +71,15 @@ route keystone 9 spawn 11000545 | reference first hit 69-69 s, 7 forces: Keen-Ey
 route keystone 10 spawn 11000530,11000525,11000529,11000535,11000505 | reference first hit 115-115 s, 20 forces: Curious Yearling x2, Earthwhisper Tender x1, Territorial Matriarch x1, Thornclaw Gatherer x1
 route keystone 11 spawn 11000618,11000611,11000613,11000619,11000608,11000625,11000620,11000622 | reference first hit 121-122 s; the Spirit of Hunger 11000625 pack joins at 122 s in the pooled runs (21 of 24), 8 forces plus the Spirit pack: Curious Yearling x4, Territorial Matriarch x1
 route keystone 12 spawn 11000594,11000603,11000600,11000601 | reference first hit 124-133 s and 2 linked, 24 forces: Earthwhisper Tender x2, Thornclaw Gatherer x2
-route keystone 13 spawn 11000564,11000562,11000592 | reference first hit 235-236 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
-route keystone 14 spawn 11000551,11000567,11000557 | reference first hit 239-239 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+# Route pulls 13 and 14 are carried into The Hoardmonger's pull: the party walks past them until the boss's gate is
+# open, gathers them, brings them into the room and pulls the boss while they live. Per stored run
+# (docs/evidence/i1903bj/ref-carry.txt): route 14 (Territorial Matriarch, two Curious Yearlings) fights with the boss at
+# +4, +5 and +11..+25, its first hit 3-40 s before the boss pull; route 13 (Earthwhisper Tender, Thornclaw Gatherers) at
+# +21..+25 only (+15..+19 kill it 60-120 s before the boss). Route 13's lower bound sits between +19 and +21, the nearest
+# logged levels without and with it.
+route keystone 13 spawn 11000564,11000562,11000592 into 241812 keys 20 | reference first hit 235-236 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+route keystone 14 spawn 11000551,11000567,11000557 into 241812 keys 4 | reference first hit 239-239 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+carry_kill 241812 241809 241814 | the carried kill order: Curious Yearlings die 2-22 s into the boss fight, the Earthwhisper Tender next (40-94 s at +21..+25), the Thornclaw Gatherers and the Territorial Matriarch with the boss's cleave
 kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
 tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
 tip EVERYONE Spoiled Supplies grows Rotten Mushrooms around the room. Step on them to destroy them before they burst as Putrid Burst, which can wipe the party.
