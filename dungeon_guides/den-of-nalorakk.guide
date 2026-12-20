@@ -142,4 +142,5 @@ encounter 3209 | Nalorakk
   tanks each_boss | the party tank holds Nalorakk and soaks Forceful Slam
   cover 246409 from 246404 during 1297792 stand 7 tank 2 arc 35deg | Overwhelming Onslaught: stand behind Zul'jarra's Defensive Stance
   tank_soak 246404 1297797 | Forceful Slam lands on Zul'jarra: the tank stands in it
+  arena 4992 -4850 radius 45 | Nalorakk's floor: the tank holds the boss with this centre behind it while Zul'jarra's cover is due, so her leap, the slams and the party's slots stay on the floor
 end
