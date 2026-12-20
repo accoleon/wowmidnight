@@ -34,11 +34,19 @@ tip - text                         # before the first step: an intro tip with no
 use gameobject 616377 gossip 40087 0 from X Y Z to X Y Z radius 6 | comment
 gate 241812 28803 6                # boss entry, world state id, value (done when the state reads >= value)
 with creature 244941 | comment     # an entry the party uses for the gate (gameobject|creature [gossip M O])
+boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
 pull CHAIN spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
 tip ROLE text                      # ROLE = EVERYONE | TANK | HEALER | DAMAGE, or `-` for none
 ```
+
+A `boon` names the kill step it belongs to (its boss entry, like `gate`). While that step is current and the party is
+out of combat, a living member without the aura (or, with `refresh`, holding it under S seconds) sends the puller to
+the nearest spawn of the entry that still has its spellclick flag (a gameobject: selectable). The member nearest it
+that meets the creature's spellclick conditions uses it; when none does, the nearest member that knows the `form`
+spell walks to it, casts the spell on itself and then uses it. The step goes on once every member has the aura or no
+usable spawn or able member is left. Table `bot_dungeon_boon`; `BotDungeonMgr::BoonEval` / `BoonAct`.
 
 Run order is file order. A `tip` follows its `kill` (or opens the guide); a `walk` belongs to the next `kill`;
 a `use` ends a walk chain, so walks come after it, never before. There is no gather step kind.
@@ -54,6 +62,7 @@ For each file, the migration deletes the map's native rows and inserts them agai
 | `walk` | `bot_guide_step_path` rows of the next kill step, in order (`map_id`, `x`, `y`, `loc_uimap`) |
 | `use` | `bot_nav_link`, `kind = 'use'`, `verified = 1`, `created_by = 'native:<file name>'` |
 | `gate` + `with` | `bot_dungeon_gate` |
+| `boon` | `bot_dungeon_boon` (created by the migration when missing) |
 | the header | `bot_dungeon_guide` (replaces any source's row of the map: the runtime keeps the last key per map) |
 | the map's entrance and each kill's spawn | `bot_instance_route` (`entrance` from `world_safe_locs`, `boss` from the kill entry's nearest spawn) |
 

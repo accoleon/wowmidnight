@@ -31,6 +31,12 @@ with creature 245698 | Salmon Pool
 with creature 245716 | Barrel of Apples (4 spawns inside the Barrel of Apples gameobjects)
 with creature 245821 | Food Offering urns (6 spawns, spawned at Offerings Acquired 6/6)
 
+# Warding Incense 257419 (2 spawns): Burn Incense gives every player +5% Versatility for 10 min (1271545). A Druid in
+# Bear Form or 25 Midnight Alchemy burns it. The reference run burns the one by the dream arrival at 27 s (Feral Druid)
+# and the one by The Hoardmonger's ramp at 516 s, after the kill, 115 s before the first ran out.
+boon 241812 creature 257419 aura 1271545 form 5487 | Warding Incense: the first, on arrival in the dream
+boon 244100 creature 257419 aura 1271545 refresh 600 form 5487 | Warding Incense: the second, after The Hoardmonger
+
 # The dream trash pulls before the Hoardmonger.
 pull 11 spawn 11000579,11000585,11000580,11000593,11000567,11000551,11000557,11000562,11000564,11000592,11000591,11000553,11000558,11000566 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
 pull 12 spawn 11000513,11000510,11000596,11000540 | reference pull 1: Keen-Eyed Striker x2, Thornclaw Gatherer x2;  4 spawns, centre (4259, -4998), span 104 yd, link 60 yd
