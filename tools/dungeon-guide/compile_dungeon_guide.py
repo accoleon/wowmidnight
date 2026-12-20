@@ -89,7 +89,7 @@ TANK_ASSIGNS = ("each_boss",)
 HAZARD_KINDS = ("aura", "cast", "cast_spots", "cast_line")
 RAID_ONLY_WORDS = ("raid", "map", "encounter", "end", "wing")
 # The lines a raid file's `wing` block holds: a raid finder wing's own guide.
-WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill", "pull", "route")
+WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "boon", "walk", "kill", "pull", "route")
 # `route DIFFICULTY ...`: a difficulty word or a DifficultyID; `keystone` is Mythic Keystone (DifficultyID 8), the route a
 # run follows while the map's challenge mode exists.
 ROUTE_DIFFICULTIES = {"normal": 1, "heroic": 2, "keystone": 8, "mythic": 23}
@@ -163,6 +163,18 @@ class Gate:
 
 
 @dataclass
+class Boon:
+    line: int
+    boss: int
+    type: str
+    entry: int
+    aura: int
+    refresh_s: int
+    form: int
+    comment: str
+
+
+@dataclass
 class Kill:
     line: int
     entry: int
@@ -221,6 +233,7 @@ class Guide:
     intro: list = field(default_factory=list)       # (line, role or None, text)
     uses: list = field(default_factory=list)
     gates: list = field(default_factory=list)
+    boons: list = field(default_factory=list)
     kills: list = field(default_factory=list)
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
@@ -411,6 +424,9 @@ def _check_body(guide, path, problems, line):
             problems.add(path, gate.line, f"gate boss {gate.boss} is not the entry of a `kill` line")
         if not gate.uses:
             problems.add(path, gate.line, "gate has no `with` line")
+    for boon in guide.boons:
+        if boon.boss not in kill_entries:
+            problems.add(path, boon.line, f"boon boss {boon.boss} is not the entry of a `kill` line")
     ids = 0
     for k in guide.kills:
         ids += 1 + len(k.tips)
@@ -497,6 +513,19 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         _want(t, 3, "gate BOSS_ENTRY WORLD_STATE_ID VALUE")
         g.gates.append(Gate(lineno, _int(t[0], "boss entry"), _int(t[1], "world state id"), _int(t[2], "value")))
         return "gate"
+    if word == "boon":
+        head, comment = _split_label(rest)
+        m = re.fullmatch(r"(\d+)\s+(\S+)\s+(\d+)\s+aura\s+(\d+)((?:\s+(?:refresh|form)\s+\d+)*)", head)
+        if not m or m.group(2) not in USE_TYPES:
+            raise _Bad("expected `boon BOSS_ENTRY gameobject|creature ENTRY aura SPELL [refresh SECS] [form SPELL] | comment`")
+        opts = {}
+        for key, value in re.findall(r"(refresh|form)\s+(\d+)", m.group(5)):
+            if key in opts:
+                raise _Bad(f"`{key}` given twice")
+            opts[key] = int(value)
+        g.boons.append(Boon(lineno, int(m.group(1)), m.group(2), int(m.group(3)), int(m.group(4)),
+                            opts.get("refresh", 0), opts.get("form", 0), comment))
+        return prev
     if word == "with":
         if prev not in ("gate", "with"):
             raise _Bad("`with` belongs to the `gate` line above it")
@@ -566,7 +595,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                            f"(line {other.line})")
         g.routes.append(RoutePull(lineno, difficulty, number, spawns, label))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, walk, kill, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, walk, kill, "
                "pull, route, wing, encounter)")
 
 
@@ -947,6 +976,7 @@ def _uses_of(guide):
     out = [(u.line, u.type, u.entry, u.menu, u.option) for u in guide.uses]
     for gate in guide.gates:
         out += [(u.line, u.type, u.entry, u.menu, u.option) for u in gate.uses]
+    out += [(b.line, b.type, b.entry, None, None) for b in guide.boons]
     return out
 
 
@@ -1119,6 +1149,21 @@ WING_COLUMN_SQL = (
     "PREPARE stmt FROM @s;\nEXECUTE stmt;\nDEALLOCATE PREPARE stmt;\n")
 
 
+# `bot_dungeon_boon`: an object a member uses for a party aura while a boss's step is current (BotDungeonMgr::BoonEval).
+BOON_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `boss_entry` INT UNSIGNED NOT NULL COMMENT 'the kill step the use belongs to',\n"
+    "  `use_type` ENUM('gameobject','creature') NOT NULL,\n"
+    "  `use_entry` INT UNSIGNED NOT NULL,\n"
+    "  `aura` INT UNSIGNED NOT NULL COMMENT 'the aura the use gives the party',\n"
+    "  `refresh_s` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'used while a member has under this many seconds of the aura (0: none of it)',\n"
+    "  `form_spell` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'a spell the user casts on itself first when no member meets the use''s conditions',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `boss_entry`, `use_type`, `use_entry`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: objects a member uses for a party aura (dungeon guide)';\n")
+
+
 # `bot_dungeon_pull_chain`: the spawns one chained pull gathers (BotDungeonMgr::ChainBegin).
 PULL_CHAIN_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_pull_chain` (\n"
@@ -1201,6 +1246,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
     out.append(f"DELETE FROM bot_instance_route WHERE instance_map = {m};\n")
     out.append(f"DELETE FROM bot_nav_link WHERE map_id = {m} AND kind = 'use';\n")
     out.append(f"DELETE FROM bot_dungeon_gate WHERE map_id = {m};\n")
+    out.append(f"DELETE FROM bot_dungeon_boon WHERE map_id = {m};\n")
     i = 0
     for body in _bodies(guide):
         for r in step_records(body, names):
@@ -1240,6 +1286,10 @@ def guide_sql(guide, names, spawns, entrance, offline):
                            "gossip_option_id,ws_id,ws_value,comment) VALUES (%d,%d,%s,%d,%s,%s,%d,%d,%s);\n"
                            % (m, gate.boss, q(u.type), u.entry, q(u.menu), q(u.option), gate.ws_id, gate.ws_value,
                               q(u.comment[:255])))
+        for b in body.boons:
+            out.append("INSERT INTO bot_dungeon_boon (map_id,boss_entry,use_type,use_entry,aura,refresh_s,form_spell,"
+                       "comment) VALUES (%d,%d,%s,%d,%d,%d,%d,%s);\n"
+                       % (m, b.boss, q(b.type), b.entry, b.aura, b.refresh_s, b.form, q(b.comment[:255])))
     if not offline:
         rows = [f"({m}, {p.chain}, {n}, {sp}, {body.pull_entries[sp]})" for body in _bodies(guide) for p in body.pulls
                 for n, sp in enumerate(p.spawns)]
@@ -1255,6 +1305,7 @@ def render(compiled, offline):
             "edit.\n-- Idempotent: each guide's rows of its map are deleted and inserted again.\n")
     if any(g.wings for g, *_rest in compiled):
         head += WING_COLUMN_SQL
+    head += BOON_SQL
     if not offline and any(b.pulls for g, *_rest in compiled for b in _bodies(g)):
         head += PULL_CHAIN_SQL
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)

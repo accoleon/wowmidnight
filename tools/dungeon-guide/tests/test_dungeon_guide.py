@@ -97,7 +97,8 @@ def test_den_sql_rows():
         "DELETE FROM bot_dungeon_guide WHERE instance_map = 2825;",
         "DELETE FROM bot_instance_route WHERE instance_map = 2825;",
         "DELETE FROM bot_nav_link WHERE map_id = 2825 AND kind = 'use';",
-        "DELETE FROM bot_dungeon_gate WHERE map_id = 2825;"]
+        "DELETE FROM bot_dungeon_gate WHERE map_id = 2825;",
+        "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;"]
     steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
     assert len(steps) == 20
     ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
@@ -159,6 +160,27 @@ def test_small_guide_parses():
 def test_grammar_refusals(old, new, line, fragment):
     problems = refusal(SMALL.replace(old, new))
     assert any(p[1] == line and fragment in p[2] for p in problems), problems
+
+
+def test_den_boon_rows():
+    guide, problems = parse(open(DEN, encoding="utf-8").read())
+    assert not problems
+    assert [(b.boss, b.type, b.entry, b.aura, b.refresh_s, b.form) for b in guide.boons] == [
+        (241812, "creature", 257419, 1271545, 0, 5487), (244100, "creature", 257419, 1271545, 600, 5487)]
+    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
+    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon`" in sql
+    assert ("INSERT INTO bot_dungeon_boon (map_id,boss_entry,use_type,use_entry,aura,refresh_s,form_spell,comment) VALUES "
+            "(2825,244100,'creature',257419,1271545,600,5487,") in sql
+
+
+@pytest.mark.parametrize("new, fragment", [
+    ("boon 99 creature 5 aura 6 | x", "boon boss 99 is not the entry of a `kill` line"),
+    ("boon 10 thing 5 aura 6 | x", "expected `boon BOSS_ENTRY"),
+    ("boon 10 creature 5 aura 6 form 1 form 2 | x", "`form` given twice"),
+])
+def test_boon_refusals(new, fragment):
+    problems = refusal(SMALL.replace("gate 10 77 3\n", new + "\ngate 10 77 3\n", 1))
+    assert any(fragment in p[2] for p in problems), problems
 
 
 def test_walk_before_a_use_and_trailing_walk_and_misplaced_tip():
