@@ -46,7 +46,18 @@ kill_first 244759 | Fractured Shivercore (Sentinel of Winter 1235783): Winter's 
 
 # The dream trash pulls before the Hoardmonger.
 pull 11 spawn 11000579,11000585,11000580,11000593,11000567,11000551,11000557,11000562,11000564,11000592,11000591,11000553,11000558,11000566 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
-pull 12 spawn 11000513,11000510,11000596,11000540 | reference pull 1: Keen-Eyed Striker x2, Thornclaw Gatherer x2;  4 spawns, centre (4259, -4998), span 104 yd, link 60 yd
+# The keystone route's first gather (route pulls 1-8, Rq8vjW6TXLaMwYPA#1 first hits 20.8-29 s): one chained pull.
+pull 12 spawn 11000510,11000513,11000485,11000473,11000520,11000527,11000506,11000522,11000542,11000514,11000533,11000543,11000508,11000539,11000504,11000528,11000500 | route pulls 1-8: Thornclaw Gatherer x6, Territorial Matriarch x2, Curious Yearling x3, Keen-Eyed Striker x3, Earthwhisper Tender x2, Spirit of Hunger x1; 17 spawns
+# Where each chained gather ends (docs/evidence/i1903bu/gather-stands.md: the reference positions per second and the two
+# videos). The first gather: the party waits on the Earthwhisper Tenders' spot (route pulls 6 and 8) while the Outlaw tags
+# route pulls 1 and 4 north-west and brings them in, the Brewmaster draws the rest south and east and walks them back
+# north; the party stands at (4301-4307, -5029..-5036) from 31-33 s. Route pull 10 onward the members follow the tank and
+# fight where it drew its last pack.
+stand chain 12 party 4303.0 -5033.0 100.3 tag 11000510,11000513,11000527,11000506,11000522 | first gather: the party's spot on route pulls 6/8, the Outlaw tags route pulls 1 and 4
+stand chain 21 tank | route pulls 10-12: the tank stands at (4130, -5124) by its last pack at 122 s, the party arrives 123-126 s
+stand chain 51 tank | route pull 16: the party walks down the valley with the tank, stand (4258, -5450) at 527 s
+stand chain 61 tank | route pull 18: the party follows the tank to (4405, -5532) at 660 s
+stand chain 81 tank | route pull 21: the party follows the tank north to (4518, -5298) at 798 s
 pull 21 spawn 11000541,11000529,11000535,11000505,11000525,11000530,11000594,11000601,11000600,11000603,11000622,11000625,11000620,11000608,11000613,11000611,11000618,11000619 | reference pull 2: Curious Yearling x6, Earthwhisper Tender x4, Spirit of Hunger x3, Territorial Matriarch x2, Thornclaw Gatherer x4; 19 spawns (the reference pull 2 Tender, Gatherer and Spirit pack at (4120-4146, -5070..-5127) joined), centre (4160, -5092)
 
 # No walk: the gate's offering uses drive this stretch.

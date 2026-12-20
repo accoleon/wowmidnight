@@ -101,7 +101,8 @@ def test_den_sql_rows():
         "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_kill_first WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_lust WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_carry_kill WHERE map_id = 2825;"]
+        "DELETE FROM bot_dungeon_carry_kill WHERE map_id = 2825;",
+        "DELETE FROM bot_dungeon_chain_stand WHERE map_id = 2825;"]
     steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
     assert len(steps) == 20
     ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
@@ -868,7 +869,7 @@ def test_offline_emits_no_pull_rows(tmp_path):
 def test_den_pull_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert len(guide.pulls) == 16 and sum(len(p.spawns) for p in guide.pulls) == 127
+    assert len(guide.pulls) == 16 and sum(len(p.spawns) for p in guide.pulls) == 140
 
 
 ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
