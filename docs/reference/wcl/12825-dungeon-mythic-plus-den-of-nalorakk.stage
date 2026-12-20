@@ -1,4 +1,5 @@
 # stage-library from-report: report Rq8vjW6TXLaMwYPA, fight 1
+# reference: 12825-dungeon-mythic-plus-den-of-nalorakk.json
 # encounter: Den of Nalorakk (12825), difficulty: difficulty 10, kill, 5 players
 # bot item level (Warcraft Logs average equipped):
 #   Viadok       Monk         Brewmaster     335
@@ -8,6 +9,7 @@
 #   Saedragliax  Rogue        Outlaw         338
 # bot names are generated; no player name is in this file
 
+# reference-player: Monk-Brewmaster 1
 bot Viadok BloodElf Female Monk Brewmaster 90
   runes 1279599 1279603 1287555 1279613 1279614
   talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGGzyMzGzMjBAAAAAAYZBzEzMwMM2gxMzMDzmtZGjlhltHYbb2wsAAALzy0ysNzyAAAAYYDMzAmGDAAYA
@@ -27,8 +29,11 @@ bot Viadok BloodElf Female Monk Brewmaster 90
     trinket1=,id=270175,bonus_id=6652/13334/13696/12856
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
-  .bots give Viadok 241321 1
+  .bots give Viadok 241320 1
+  .bots give Viadok 241309 6
+  .bots give Viadok 271883 2
 
+# reference-player: Shaman-Restoration 1
 bot Kukokarn Orc Female Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMLzMGNLLzMbmxsxixMjhlZZAAwAYmBzMAMGMA
@@ -50,8 +55,11 @@ bot Kukokarn Orc Female Shaman Restoration 90
     trinket2=,id=281215,bonus_id=40/13334/12856
     main_hand=,id=271092,bonus_id=43/13335/13848,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8795/13836
-  .bots give Kukokarn 241321 1
+  .bots give Kukokarn 241320 1
+  .bots give Kukokarn 271886 5
+  .bots give Kukokarn 271883 2
 
+# reference-player: Druid-Feral 1
 bot Tuflashor Tauren Female Druid Feral 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2M2mZZGzMmZAAAAYLY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBAsAzMDwCDGAAAzshB
@@ -72,7 +80,9 @@ bot Tuflashor Tauren Female Druid Feral 90
     trinket2=,id=281215,bonus_id=42/13334/12856
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
   .bots give Tuflashor 241322 1
+  .bots give Tuflashor 241289 5
 
+# reference-player: Warrior-Arms 1
 bot Tretrarreis Troll Female Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -93,7 +103,10 @@ bot Tretrarreis Troll Female Warrior Arms 90
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268213,bonus_id=41/13335/13848,enchant_id=8689
   .bots give Tretrarreis 241324 1
+  .bots give Tretrarreis 271886 6
+  .bots give Tretrarreis 271883 3
 
+# reference-player: Rogue-Outlaw 1
 bot Saedragliax Undead Female Rogue Outlaw 90
   runes 1279599 1279603 1287555 1279613 1279614
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMzMzsNzMzMzMjFwMbTLD2mBAAAAAMLLzMzwMjZWMzMbDAAAAjBAjZxwADMLsQLsxAMzgBG
@@ -115,6 +128,7 @@ bot Saedragliax Undead Female Rogue Outlaw 90
     trinket2=,id=270173,bonus_id=42/13335/13848
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=271093,bonus_id=42/13335/13848,enchant_id=8689
-  .bots give Saedragliax 241321 1
+  .bots give Saedragliax 241320 1
+  .bots give Saedragliax 271886 6
 
 party Viadok,Kukokarn,Tuflashor,Tretrarreis,Saedragliax

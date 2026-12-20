@@ -937,17 +937,27 @@ ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_POTION, ITEM_SUBCLASS_FLASK = 0, 1, 3
 
 
 class Flasks:
-    """`{aura spell id: flask item id}` from DB2: ItemEffect.SpellID of an item of class 0 (consumable), subclass 3 (flask)."""
+    """`{aura spell id: flask item id}` from DB2: ItemEffect.SpellID of an item of class 0 (consumable), subclass 3 (flask).
+    The crafted qualities of one flask are separate items of the same name and expansion, and only one of them has an
+    ItemEffect row; the item is the one of the highest ItemSparse.ItemLevel among those."""
 
     def __init__(self, dbc=DB2_DIR):
         table = open_db2(dbc)
         effect = {r.id: r["SpellID"] for r in table("ItemEffect").records}
         item = table("Item").by_id
+        sparse = {r.id: (r["Display"], r["ExpansionID"], r["ItemLevel"]) for r in table("ItemSparse").records}
+        flask = {i: sparse[i] for i, row in item.items()
+                 if i in sparse and row["ClassID"] == ITEM_CLASS_CONSUMABLE and row["SubclassID"] == ITEM_SUBCLASS_FLASK}
+        best = {}
+        for i, (name, expansion, level) in flask.items():
+            key = (name, expansion)
+            if key not in best or (level, i) > (flask[best[key]][2], best[key]):
+                best[key] = i
         self.item = {}
         for r in table("ItemXItemEffect").records:
-            spell, row = effect.get(r["ItemEffectID"]), item.get(r["ItemID"])
-            if spell and row and row["ClassID"] == ITEM_CLASS_CONSUMABLE and row["SubclassID"] == ITEM_SUBCLASS_FLASK:
-                self.item.setdefault(spell, r["ItemID"])
+            spell, i = effect.get(r["ItemEffectID"]), r["ItemID"]
+            if spell and i in flask:
+                self.item.setdefault(spell, best[flask[i][:2]])
 
     def of_auras(self, auras):
         """The flask item ids of a CombatantInfo aura list, each once, in aura order."""
