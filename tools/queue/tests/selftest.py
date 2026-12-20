@@ -930,7 +930,23 @@ def conf_gate():
     s.done()
 
 
-SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
+def umbrella():
+    s = Scenario("umbrella")
+    s.item(1, {"a.txt": "a\n"}, plan="1. Run `echo hello-queue`. Expected: exit 0 and `hello-queue` in the output.\n")
+    s.rm("record", "1", "--qualifier", "umbrella")
+    s.item(2, {"b.txt": "b\n"}, plan="1. Run `echo hello-queue`. Expected: exit 0 and `hello-queue` in the output.\n")
+    for n in (1, 2):
+        expect(s.rm("queue", "add", str(n), "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s.drain()
+    expect(s.qstate(1) == "landed", f"umbrella queue row is {s.qstate(1)}")
+    expect(s.lifecycle(1) == "in-progress", f"umbrella item is {s.lifecycle(1)}")
+    shown = s.rm("show", "1").stdout
+    expect("integrated" in shown and "plan passed after landing" in shown, f"umbrella evidence missing: {shown}")
+    expect(s.lifecycle(2) == "verified", f"plain item is {s.lifecycle(2)}")
+    s.done()
+
+
+SCENARIOS = [("umbrella", umbrella), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
              ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
