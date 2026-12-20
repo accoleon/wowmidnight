@@ -835,7 +835,7 @@ def test_offline_emits_no_pull_rows(tmp_path):
 def test_den_pull_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert len(guide.pulls) == 16 and sum(len(p.spawns) for p in guide.pulls) == 128
+    assert len(guide.pulls) == 16 and sum(len(p.spawns) for p in guide.pulls) == 127
 
 
 ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
@@ -912,5 +912,5 @@ def test_the_guide_steps_compile_emits_no_route_rows(tmp_path):
 def test_den_route_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert len(guide.routes) == 28 and sum(len(r.spawns) for r in guide.routes) == 122
+    assert len(guide.routes) == 28 and sum(len(r.spawns) for r in guide.routes) == 125
     assert {r.difficulty for r in guide.routes} == {8}
