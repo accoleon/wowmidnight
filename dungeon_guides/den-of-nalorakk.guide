@@ -154,6 +154,14 @@ tip EVERYONE During Fury of the War God the Echoes charge Zul'jarra one at a tim
 tip HEALER Forceful Roar damages the whole party; damage peaks at Echoing Maul and Fury of the War God, so spend healing cooldowns there.
 tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul; stand behind the shield Zul'jarra raises and use a defensive cooldown on the slam.
 
+# The Hoardmonger's encounter policy. Spoiled Supplies throws a Rotten Mushroom (spell 1234740, areatrigger 37715, 2 yd, 12 s)
+# on each of its six ticks, two with Overflowing Supplies; one nobody touches bursts as Putrid Burst on the whole party. The
+# Mythic+ logs show every mushroom touched (6 or 12 Toxic Spores applications a channel) and no Putrid Burst in 19 pulls.
+encounter 3207 | The Hoardmonger
+  boss 241812 | The Hoardmonger
+  soak 241812 1234740 radius 2 soakers 1 prefer_low 1234846 areatrigger | Rotten Mushroom: one member touches each mushroom before it bursts (Putrid Burst)
+end
+
 # Nalorakk's encounter policy. Mythic and Mythic Keystone: Overwhelming Onslaught sends Zul'jarra behind the tank, where she
 # raises Defensive Stance; the whole party stands behind her (on the side away from Nalorakk) for the 7 s cast and its three
 # hits, the tank closest on the line so Nalorakk stops short of her. Forceful Slam then lands where she stands: the tank
