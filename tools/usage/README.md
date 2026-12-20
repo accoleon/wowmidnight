@@ -56,7 +56,7 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
 - **slices:** `slice_cap = base_slices + ` the delta of the first `bands` entry whose pace the plan's pace is
   under (at or above the last: the last delta), never under `min_slices`; `api_slice_cap` is the same with
   `api_bands` (default: the same bands) applied to `api_pace` (always known). `live_slices` counts the `wow_slice`
-  subagent transcripts written in the last 6 h whose `.meta.json` is not finished and whose parent Claude Code
+  subagent transcripts written in the last 6 h that have not ended (`.meta.json` not finished, last transcript row not a user interruption such as TaskStop, and a write within 45 minutes) and whose parent Claude Code
   session is still running (as `tools/progress/progress`; `tools/lib/claude_sessions.py`: a registered session
   whose pid is gone or has another start time has ended its runs; an unregistered parent keeps a run live for 20
   minutes after its last write). A run counts under its parent session's config dir: `live_slices_api`
