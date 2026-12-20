@@ -785,3 +785,81 @@ def test_den_pull_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
     assert len(guide.pulls) == 14 and sum(len(p.spawns) for p in guide.pulls) == 118
+
+
+ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
+          + "route mythic 1 spawn 5004 | after the last kill\n")
+
+
+def test_route_lines_parse_in_order():
+    guide, problems = parse(ROUTES)
+    assert not problems
+    assert [(r.line, r.difficulty, r.number, r.spawns, r.label) for r in guide.routes] == [
+        (9, 8, 1, [5001, 5002], "first"), (10, 8, 2, [5003], "second"), (17, 23, 1, [5004], "after the last kill")]
+
+
+@pytest.mark.parametrize("line,fragment", [
+    ("route keystone 2 5003", "expected `route DIFFICULTY PULL spawn"),
+    ("route fast 2 spawn 5003", "difficulty"),
+    ("route keystone 0 spawn 5003", "starts at 1"),
+    ("route keystone 2 spawn 5003,5003", "listed twice"),
+    ("route keystone 1 spawn 5003", "does not follow route pull 1"),
+    ("route keystone 2 spawn 5002", "spawn 5002 is already on route pull 1"),
+])
+def test_route_refusals_name_their_line(line, fragment):
+    problems = refusal(SMALL + "route keystone 1 spawn 5001,5002 | a\n" + line + "\n")
+    assert problems[0][1] == 16 and fragment in problems[0][2]
+
+
+def route_online(tmp_path, world, text=ROUTES):
+    gdir = tmp_path / "guides"
+    gdir.mkdir(exist_ok=True)
+    (gdir / "t.guide").write_text(text)
+    script = tmp_path / "fake_db.py"
+    script.write_text(FAKE_DB)
+    (tmp_path / "world.json").write_text(json.dumps(world))
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    args = types.SimpleNamespace(offline=False, db=f"{sys.executable} {script}", engine=str(engine))
+    problems = cdg.Problems()
+    _guides, sql = cdg.compile_encounters(str(gdir), args, problems, db2_loader=lambda: ({}, set()))
+    return sql, problems.items
+
+
+def test_route_rows_bind_each_pull_to_the_next_kill(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5002": 701, "5003": 702, "5004": 703}
+    sql, problems = route_online(tmp_path, world)
+    assert not problems, problems
+    assert "-- Test Den (map 900): dungeon_guides/t.guide sha256 " in sql
+    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_route_pull`" in sql
+    assert ("DELETE FROM `bot_dungeon_route_pull`;\n"
+            "INSERT INTO `bot_dungeon_route_pull` (`map_id`, `difficulty_id`, `pull`, `ordinal`, `spawn_id`, `entry`, "
+            "`boss_entry`) VALUES\n"
+            "(900, 8, 1, 0, 5001, 700, 10),\n(900, 8, 1, 1, 5002, 701, 10),\n(900, 8, 2, 0, 5003, 702, 10),\n"
+            "(900, 23, 1, 0, 5004, 703, 0);\n") in sql
+    assert route_online(tmp_path, world) == (sql, [])
+
+
+def test_refuses_a_route_spawn_missing_on_the_map(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5002": 701, "5004": 703}
+    _sql, problems = route_online(tmp_path, world)
+    assert [(p[1], p[2]) for p in problems] == [(10, "route spawn 5003 is not a creature spawn on map 900")]
+
+
+def test_the_guide_steps_compile_emits_no_route_rows(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5002": 701, "5003": 702, "5004": 703}
+    compiled, problems, _r = online(tmp_path, world=world, text=ROUTES)
+    assert not problems.items, problems.items
+    assert "bot_dungeon_route_pull" not in cdg.render(compiled, False)
+    (tmp_path / "t.guide").write_text(ROUTES)
+    assert "bot_dungeon_route_pull" not in offline_sql(tmp_path)
+
+
+def test_den_route_lines():
+    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
+    assert not problems
+    assert len(guide.routes) == 27 and sum(len(r.spawns) for r in guide.routes) == 114
+    assert {r.difficulty for r in guide.routes} == {8}
