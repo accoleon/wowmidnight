@@ -235,6 +235,7 @@ class Guide:
     gates: list = field(default_factory=list)
     boons: list = field(default_factory=list)
     kill_first: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
+    lusts: list = field(default_factory=list)       # (line, Mythic Keystone route pull number, comment), in file order
     kills: list = field(default_factory=list)
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
@@ -389,6 +390,10 @@ def parse_text(text, path, problems):
     ids = _check_body(guide, path, problems, 1)
     if ids > STEPS_PER_MAP:
         problems.add(path, 1, f"{ids} step rows exceed the {STEPS_PER_MAP} ids reserved per map")
+    keystone = {r.number for r in guide.routes if r.difficulty == ROUTE_DIFFICULTIES["keystone"]}
+    for lineno, number, _c in guide.lusts:
+        if number not in keystone:
+            problems.add(path, lineno, f"lust route {number} is not a `route keystone {number}` line of the guide")
     return guide if len(problems) == start else None
 
 
@@ -539,6 +544,17 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                     raise _Bad(f"kill_first entry {entry} is already given on line {other[0]}")
             g.kill_first.append((lineno, entry, comment))
         return prev
+    if word == "lust":
+        head, comment = _split_label(rest)
+        t = head.split()
+        if len(t) != 2 or t[0] != "route":
+            raise _Bad("expected `lust route PULL | comment`")
+        number = _uint(t[1], "route pull number")
+        for other in g.lusts:
+            if other[1] == number:
+                raise _Bad(f"lust route {number} is already given on line {other[0]}")
+        g.lusts.append((lineno, number, comment))
+        return prev
     if word == "with":
         if prev not in ("gate", "with"):
             raise _Bad("`with` belongs to the `gate` line above it")
@@ -608,8 +624,8 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                            f"(line {other.line})")
         g.routes.append(RoutePull(lineno, difficulty, number, spawns, label))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, walk, kill, "
-               "pull, route, wing, encounter)")
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, lust, walk, "
+               "kill, pull, route, wing, encounter)")
 
 
 # ---------------------------------------------------------------------------
@@ -1178,6 +1194,17 @@ KILL_FIRST_SQL = (
     "  PRIMARY KEY (`map_id`, `entry`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: trash the damage dealers kill first (dungeon guide)';\n")
 
+# `bot_dungeon_lust`: the Mythic Keystone route pulls the party lusts on (BotRotationMgr::PlanLustOrders, its spawns
+# from `bot_dungeon_route_pull`).
+LUST_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `difficulty_id` INT UNSIGNED NOT NULL DEFAULT 8 COMMENT 'the route''s DifficultyID; 8 = Mythic Keystone',\n"
+    "  `pull` INT UNSIGNED NOT NULL COMMENT 'the route pull number the party lusts on',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `difficulty_id`, `pull`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the keystone route pulls a party lusts on (dungeon guide)';\n")
+
 # `bot_dungeon_boon`: an object a member uses for a party aura while a boss's step is current (BotDungeonMgr::BoonEval).
 BOON_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon` (\n"
@@ -1277,6 +1304,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
     out.append(f"DELETE FROM bot_dungeon_gate WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_boon WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_kill_first WHERE map_id = {m};\n")
+    out.append(f"DELETE FROM bot_dungeon_lust WHERE map_id = {m};\n")
     i = 0
     for body in _bodies(guide):
         for r in step_records(body, names):
@@ -1323,6 +1351,9 @@ def guide_sql(guide, names, spawns, entrance, offline):
     for idx, (_line, entry, comment) in enumerate(guide.kill_first):
         out.append("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (%d,%d,%d,%s);\n"
                    % (m, idx, entry, q(comment[:255])))
+    for _line, number, comment in guide.lusts:
+        out.append("INSERT INTO bot_dungeon_lust (map_id,difficulty_id,pull,comment) VALUES (%d,%d,%d,%s);\n"
+                   % (m, ROUTE_DIFFICULTIES["keystone"], number, q(comment[:255])))
     if not offline:
         rows = [f"({m}, {p.chain}, {n}, {sp}, {body.pull_entries[sp]})" for body in _bodies(guide) for p in body.pulls
                 for n, sp in enumerate(p.spawns)]
@@ -1340,6 +1371,7 @@ def render(compiled, offline):
         head += WING_COLUMN_SQL
     head += BOON_SQL
     head += KILL_FIRST_SQL
+    head += LUST_SQL
     if not offline and any(b.pulls for g, *_rest in compiled for b in _bodies(g)):
         head += PULL_CHAIN_SQL
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)

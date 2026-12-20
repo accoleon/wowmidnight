@@ -36,6 +36,7 @@ gate 241812 28803 6                # boss entry, world state id, value (done whe
 with creature 244941 | comment     # an entry the party uses for the gate (gameobject|creature [gossip M O])
 boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
+lust route 7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
 pull CHAIN spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
@@ -56,6 +57,13 @@ by one, as a prison is) and no encounter policy of the guide is engaged, the ins
 the one summoned first); the tank is ordered onto it only while it tanks nothing else, and the healers are not ordered.
 Table `bot_dungeon_kill_first`, loaded by `BotInstanceController::LoadKillFirst`.
 
+A `lust` line names a `route keystone` pull the party lusts on (a pull number once per guide; the guide must hold that
+route line). In a running Mythic Keystone, out of a boss pull, once a creature of one of the pull's spawns fights the
+party, the instance controller's lust lane (`BotRotationMgr::PlanLustOrders`) orders Bloodlust (or Heroism, Time Warp,
+Fury of the Aspects) 3 s later from the member with the spell ready within 40 yd of that creature, while no member is
+sated. Keystone trash with no `lust` line is never lusted on; a boss pull's lust is its pull plan's. Table
+`bot_dungeon_lust` (`map_id`, `difficulty_id` = 8, `pull`), its spawns read from `bot_dungeon_route_pull`.
+
 Run order is file order. A `tip` follows its `kill` (or opens the guide); a `walk` belongs to the next `kill`;
 a `use` ends a walk chain, so walks come after it, never before. There is no gather step kind.
 
@@ -72,6 +80,7 @@ For each file, the migration deletes the map's native rows and inserts them agai
 | `gate` + `with` | `bot_dungeon_gate` |
 | `boon` | `bot_dungeon_boon` (created by the migration when missing) |
 | `kill_first` | `bot_dungeon_kill_first` (`map_id`, `idx` = the entry's place across the lines, `entry`; created by the migration when missing) |
+| `lust` | `bot_dungeon_lust` (`map_id`, `difficulty_id` = 8, `pull`; created by the migration when missing) |
 | the header | `bot_dungeon_guide` (replaces any source's row of the map: the runtime keeps the last key per map) |
 | the map's entrance and each kill's spawn | `bot_instance_route` (`entrance` from `world_safe_locs`, `boss` from the kill entry's nearest spawn) |
 

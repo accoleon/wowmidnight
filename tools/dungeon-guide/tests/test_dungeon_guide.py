@@ -99,7 +99,8 @@ def test_den_sql_rows():
         "DELETE FROM bot_nav_link WHERE map_id = 2825 AND kind = 'use';",
         "DELETE FROM bot_dungeon_gate WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_kill_first WHERE map_id = 2825;"]
+        "DELETE FROM bot_dungeon_kill_first WHERE map_id = 2825;",
+        "DELETE FROM bot_dungeon_lust WHERE map_id = 2825;"]
     steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
     assert len(steps) == 20
     ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
@@ -199,6 +200,37 @@ def test_kill_first_several_entries_on_one_line_keep_their_order():
 ])
 def test_kill_first_refusals(new, fragment):
     problems = refusal(SMALL.replace("gate 10 77 3\n", new + "\ngate 10 77 3\n", 1))
+    assert any(fragment in p[2] for p in problems), problems
+
+
+def test_den_lust_rows():
+    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
+    assert not problems
+    assert [(n, c.split(":")[0]) for _l, n, c in guide.lusts] == [(7, "Spirit of Hunger"), (20, "Avatar of Determination")]
+    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
+    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust`" in sql
+    rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_lust")]
+    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows] == ["(2825,8,7", "(2825,8,20"]
+
+
+LUSTS = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nroute mythic 2 spawn 5002 | b\nkill 10 ", 1)
+
+
+def test_lust_line_names_a_keystone_route_pull():
+    guide, problems = parse(LUSTS + "lust route 1 | the first\n")
+    assert not problems
+    assert [(n, c) for _l, n, c in guide.lusts] == [(1, "the first")]
+
+
+@pytest.mark.parametrize("new, fragment", [
+    ("lust 1 | x", "expected `lust route PULL"),
+    ("lust route x | x", "route pull number"),
+    ("lust route 1 | a\nlust route 1 | b", "lust route 1 is already given on line"),
+    ("lust route 2 | x", "lust route 2 is not a `route keystone 2` line"),
+    ("lust route 9 | x", "lust route 9 is not a `route keystone 9` line"),
+])
+def test_lust_refusals(new, fragment):
+    problems = refusal(LUSTS + new + "\n")
     assert any(fragment in p[2] for p in problems), problems
 
 
