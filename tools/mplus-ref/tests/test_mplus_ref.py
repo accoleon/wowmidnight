@@ -209,6 +209,23 @@ def test_save_run_with_log_and_video(mp, details, tmp_path, monkeypatch):
     assert doc["pulls"][0]["video_start_s"]
 
 
+def test_save_run_logs_only(mp, details, tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "STORE", tmp_path / "store")
+    monkeypatch.setattr(mp, "ROOT", tmp_path)
+    monkeypatch.setattr(mp, "dungeon_encounter", lambda w, name: 12825)
+    monkeypatch.setattr(mp, "export_wcl", lambda match, offline: ("12825-dungeon-mythic-plus-den-of-nalorakk", ""))
+    monkeypatch.setattr(mp, "run_tool", lambda cmd: (_ for _ in ()).throw(AssertionError("no tool call for a video")))
+    novideo = dict(details, videos=[])
+    rio = mp.Rio(tmp_path / "cache", transport=FakeTransport((200, {}, json.dumps(novideo).encode())), pace=0)
+    path = mp.save_run(rio, FakeWcl(mp, details, [report(mp, details, "One", 500)]), "season-mn-2", details["keystone_run_id"],
+                       "all", False, False, True)
+    doc = json.loads(path.read_text())
+    assert doc["videos"] == [] and doc["wcl"]["status"] == "matched" and doc["wcl"]["report"] == "One"
+    assert doc["clock"]["source"] == "warcraftlogs"
+    with pytest.raises(mp.Fail):
+        mp.save_run(rio, FakeWcl(mp, details, []), "season-mn-2", details["keystone_run_id"], "all", False, False, True)
+
+
 def test_video_without_start_time(mp, details):
     v = dict(details["videos"][0], startVideoTimeSeconds=None, videoType="youtube", videoId="yt1")
     assert mp.clip_of(details, v) == (0, 0)

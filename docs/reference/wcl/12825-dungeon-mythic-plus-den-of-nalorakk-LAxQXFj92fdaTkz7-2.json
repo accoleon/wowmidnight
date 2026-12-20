@@ -1,0 +1,5180 @@
+{
+ "schema": 4,
+ "encounter_id": 12825,
+ "encounter_name": "Den of Nalorakk",
+ "difficulty": "dungeon-mythic-plus",
+ "wcl_difficulty": 10,
+ "game_difficulty": 8,
+ "size": 5,
+ "report": "LAxQXFj92fdaTkz7",
+ "fight": 2,
+ "duration_s": 991.462,
+ "phases": [],
+ "deaths": 4,
+ "damage_taken": {
+  "amount": 134970183,
+  "per_s": 136132.48213244684,
+  "by_spell": {
+   "1": {
+    "name": "Melee",
+    "amount": 30236464,
+    "absorbed": 1946830,
+    "per_s": 30496.846071760694,
+    "hits": 670,
+    "misses": 671,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Territorial Matriarch, Thornclaw Gatherer, Keen-Eyed Striker, Sentinel of Winter, Ruthless Totemcaller"
+   },
+   "124255": {
+    "name": "Stagger",
+    "amount": 22883193,
+    "absorbed": 2295985,
+    "per_s": 23080.252193225762,
+    "hits": 1472,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Monk-Brewmaster"
+   },
+   "1246825": {
+    "name": "Searing Magma",
+    "amount": 11611222,
+    "absorbed": 1743278,
+    "per_s": 11711.212330881062,
+    "hits": 318,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Magma Totem"
+   },
+   "1238439": {
+    "name": "Razor Dive",
+    "amount": 9284969,
+    "absorbed": 1532287,
+    "per_s": 9364.926744544924,
+    "hits": 213,
+    "misses": 4,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Keen-Eyed Striker"
+   },
+   "1239871": {
+    "name": "Cryo Surge",
+    "amount": 6010489,
+    "absorbed": 826408,
+    "per_s": 6062.2484775009025,
+    "hits": 119,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Glacial Revenant"
+   },
+   "1238725": {
+    "name": "Feast of Misery",
+    "amount": 4219389,
+    "absorbed": 1127446,
+    "per_s": 4255.724374711285,
+    "hits": 95,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Spirit of Hunger"
+   },
+   "1246957": {
+    "name": "Primal Echo",
+    "amount": 4178878,
+    "absorbed": 203580,
+    "per_s": 4214.86451321382,
+    "hits": 89,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Grizzled Warbringer"
+   },
+   "1246847": {
+    "name": "Shoot",
+    "amount": 4091775,
+    "absorbed": 289935,
+    "per_s": 4127.011423534134,
+    "hits": 65,
+    "misses": 27,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Bonded Beasttamer"
+   },
+   "1241214": {
+    "name": "Earth Bolt",
+    "amount": 2966638,
+    "absorbed": 650139,
+    "per_s": 2992.1852779027336,
+    "hits": 23,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Earthwhisper Tender"
+   },
+   "1235549": {
+    "name": "Glacial Torment",
+    "amount": 2866300,
+    "absorbed": 508538,
+    "per_s": 2890.9832146869976,
+    "hits": 33,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Sentinel of Winter"
+   },
+   "1297793": {
+    "name": "Overwhelming Onslaught",
+    "amount": 2566926,
+    "absorbed": 493418,
+    "per_s": 2589.031147941121,
+    "hits": 32,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Nalorakk"
+   },
+   "1235125": {
+    "name": "Hearty Bellow",
+    "amount": 2408415,
+    "absorbed": 589165,
+    "per_s": 2429.155126469799,
+    "hits": 55,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "The Hoardmonger"
+   },
+   "1234681": {
+    "name": "Ravenous Bellow",
+    "amount": 2338776,
+    "absorbed": 161854,
+    "per_s": 2358.9164284662447,
+    "hits": 55,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "The Hoardmonger"
+   },
+   "1297701": {
+    "name": "Rotten Ground",
+    "amount": 2111531,
+    "absorbed": 381747,
+    "per_s": 2129.714502421676,
+    "hits": 24,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Thornclaw Gatherer"
+   },
+   "1297778": {
+    "name": "Arc Lightning",
+    "amount": 2053710,
+    "absorbed": 462037,
+    "per_s": 2071.3955754229614,
+    "hits": 9,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Stormbound Mystic"
+   },
+   "1246687": {
+    "name": "Lightning Bolt",
+    "amount": 2037170,
+    "absorbed": 538737,
+    "per_s": 2054.7131407961174,
+    "hits": 17,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Stormbound Mystic"
+   },
+   "1252825": {
+    "name": "Harsh Winds",
+    "amount": 2033591,
+    "absorbed": 218442,
+    "per_s": 2051.103320147419,
+    "hits": 56,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Paladin-Holy, Warrior-Arms, Shaman-Enhancement, Hunter-BeastMastery, Monk-Brewmaster"
+   },
+   "1241464": {
+    "name": "Glacial Tomb",
+    "amount": 2026434,
+    "absorbed": 358859,
+    "per_s": 2043.8846874615467,
+    "hits": 46,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Avatar of Determination"
+   },
+   "1309931": {
+    "name": "Volatile Flames",
+    "amount": 1809656,
+    "absorbed": 985010,
+    "per_s": 1825.2398982512693,
+    "hits": 35,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Volatile Totem"
+   },
+   "1235658": {
+    "name": "Frozen Tempest",
+    "amount": 1760076,
+    "absorbed": 376746,
+    "per_s": 1775.2329388317455,
+    "hits": 45,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Sentinel of Winter"
+   },
+   "1296519": {
+    "name": "Rumbling Ward",
+    "amount": 1708182,
+    "absorbed": 390335,
+    "per_s": 1722.8920523429038,
+    "hits": 69,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Terra Rumbler"
+   },
+   "1247030": {
+    "name": "Poison Spear Volley",
+    "amount": 1544564,
+    "absorbed": 36242,
+    "per_s": 1557.865051812374,
+    "hits": 5,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Grizzled Warbringer"
+   },
+   "1297699": {
+    "name": "Rotten Supplies",
+    "amount": 1452039,
+    "absorbed": 285679,
+    "per_s": 1464.5432704430427,
+    "hits": 31,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Thornclaw Gatherer"
+   },
+   "1242887": {
+    "name": "Echoing Maul",
+    "amount": 1332889,
+    "absorbed": 202457,
+    "per_s": 1344.3672072152035,
+    "hits": 6,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Nalorakk"
+   },
+   "1234734": {
+    "name": "Spoiled Supplies",
+    "amount": 1326295,
+    "absorbed": 513146,
+    "per_s": 1337.7164228180202,
+    "hits": 13,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "The Hoardmonger"
+   },
+   "1240280": {
+    "name": "Pulverize",
+    "amount": 1151465,
+    "absorbed": 189769,
+    "per_s": 1161.3808698669238,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Avatar of Determination"
+   },
+   "1265400": {
+    "name": "Frostbite",
+    "amount": 686430,
+    "absorbed": 312757,
+    "per_s": 692.3412092445298,
+    "hits": 14,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Frostfang"
+   },
+   "1309964": {
+    "name": "Harsh Winter",
+    "amount": 649524,
+    "absorbed": 91028,
+    "per_s": 655.1173922954183,
+    "hits": 17,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "The Winter Squall"
+   },
+   "1311572": {
+    "name": "Melee",
+    "amount": 644402,
+    "absorbed": 22569,
+    "per_s": 649.9512840633328,
+    "hits": 25,
+    "misses": 19,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Grizzled Warbringer"
+   },
+   "1262253": {
+    "name": "Demoralizing Scream",
+    "amount": 628876,
+    "absorbed": 33822,
+    "per_s": 634.2915815230438,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Zul'jarra"
+   },
+   "1235641": {
+    "name": "Raging Squall",
+    "amount": 580462,
+    "absorbed": 14338,
+    "per_s": 585.4606631419056,
+    "hits": 3,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Raging Squall"
+   },
+   "1297749": {
+    "name": "Frozen Tempest",
+    "amount": 550210,
+    "absorbed": 1853,
+    "per_s": 554.9481472814894,
+    "hits": 3,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Sentinel of Winter"
+   },
+   "1234846": {
+    "name": "Toxic Spores",
+    "amount": 538154,
+    "absorbed": 429066,
+    "per_s": 542.788326733652,
+    "hits": 21,
+    "misses": 1,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "The Hoardmonger"
+   },
+   "1247366": {
+    "name": "Earthquake",
+    "amount": 464302,
+    "absorbed": 138497,
+    "per_s": 468.3003483744208,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Loa Speaker Nanea"
+   },
+   "3": {
+    "name": "Falling",
+    "amount": 432505,
+    "absorbed": 0,
+    "per_s": 436.22952770756723,
+    "hits": 5,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Environment"
+   },
+   "1247367": {
+    "name": "Earthquake",
+    "amount": 426832,
+    "absorbed": 190270,
+    "per_s": 430.50767452509524,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Loa Speaker Nanea"
+   },
+   "1235635": {
+    "name": "Raging Squall",
+    "amount": 389609,
+    "absorbed": 0,
+    "per_s": 392.96412772249465,
+    "hits": 1,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Sentinel of Winter"
+   },
+   "1297797": {
+    "name": "Forceful Slam",
+    "amount": 377417,
+    "absorbed": 12510,
+    "per_s": 380.6671360072297,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Nalorakk"
+   },
+   "1243408": {
+    "name": "Echoing Fury",
+    "amount": 320226,
+    "absorbed": 63592,
+    "per_s": 322.9836342693921,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Nalorakk"
+   },
+   "1263590": {
+    "name": "Rimeshatter",
+    "amount": 139195,
+    "absorbed": 14091,
+    "per_s": 140.39368125051692,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Fractured Shivercore"
+   },
+   "1235405": {
+    "name": "Bonespiked",
+    "amount": 120141,
+    "absorbed": 971,
+    "per_s": 121.17559724931465,
+    "hits": 5,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "The Hoardmonger"
+   },
+   "1261976": {
+    "name": "Echoing Fury",
+    "amount": 10862,
+    "absorbed": 0,
+    "per_s": 10.955538386746039,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Nalorakk"
+   }
+  }
+ },
+ "damage_done": {
+  "amount": 533459754,
+  "per_s": 538053.6561159177,
+  "targets": [
+   {
+    "entry": 241813,
+    "name": "Thornclaw Gatherer",
+    "type": "NPC",
+    "amount": 70186151,
+    "per_s": 70790.56080818025
+   },
+   {
+    "entry": 241808,
+    "name": "Territorial Matriarch",
+    "type": "NPC",
+    "amount": 44775563,
+    "per_s": 45161.14888921613
+   },
+   {
+    "entry": 241816,
+    "name": "Keen-Eyed Striker",
+    "type": "NPC",
+    "amount": 40762859,
+    "per_s": 41113.889387591254
+   },
+   {
+    "entry": 241874,
+    "name": "Frostfang",
+    "type": "NPC",
+    "amount": 35143911,
+    "per_s": 35446.55367527954
+   },
+   {
+    "entry": 241812,
+    "name": "The Hoardmonger",
+    "type": "Boss",
+    "amount": 31783898,
+    "per_s": 32057.605838650397
+   },
+   {
+    "entry": 246404,
+    "name": "Nalorakk",
+    "type": "Boss",
+    "amount": 29329435,
+    "per_s": 29582.00616866809
+   },
+   {
+    "entry": 244100,
+    "name": "Sentinel of Winter",
+    "type": "Boss",
+    "amount": 28605509,
+    "per_s": 28851.846061674576
+   },
+   {
+    "entry": 241814,
+    "name": "Earthwhisper Tender",
+    "type": "NPC",
+    "amount": 26082442,
+    "per_s": 26307.0516066173
+   },
+   {
+    "entry": 245146,
+    "name": "Grizzled Warbringer",
+    "type": "NPC",
+    "amount": 23156841,
+    "per_s": 23356.256719874287
+   },
+   {
+    "entry": 245143,
+    "name": "Ruthless Totemcaller",
+    "type": "NPC",
+    "amount": 22702785,
+    "per_s": 22898.29060518709
+   },
+   {
+    "entry": 245855,
+    "name": "Spirit of Hunger",
+    "type": "NPC",
+    "amount": 21087911,
+    "per_s": 21269.51007703775
+   },
+   {
+    "entry": 245139,
+    "name": "Stormbound Mystic",
+    "type": "NPC",
+    "amount": 20432510,
+    "per_s": 20608.46507480872
+   },
+   {
+    "entry": 241872,
+    "name": "Frigid Mauler",
+    "type": "NPC",
+    "amount": 19978452,
+    "per_s": 20150.496942898466
+   },
+   {
+    "entry": 241809,
+    "name": "Curious Yearling",
+    "type": "NPC",
+    "amount": 17544702,
+    "per_s": 17695.78864343767
+   },
+   {
+    "entry": 245145,
+    "name": "Bonded Beasttamer",
+    "type": "NPC",
+    "amount": 17254116,
+    "per_s": 17402.70025477527
+   },
+   {
+    "entry": 241876,
+    "name": "Glacial Revenant",
+    "type": "NPC",
+    "amount": 17254116,
+    "per_s": 17402.70025477527
+   },
+   {
+    "entry": 241911,
+    "name": "Terra Rumbler",
+    "type": "NPC",
+    "amount": 17163306,
+    "per_s": 17311.10824217166
+   },
+   {
+    "entry": 245190,
+    "name": "Loyal Saberfang",
+    "type": "NPC",
+    "amount": 14546432,
+    "per_s": 14671.698965769741
+   },
+   {
+    "entry": 244889,
+    "name": "Loa Speaker Nanea",
+    "type": "NPC",
+    "amount": 10898966,
+    "per_s": 10992.82272038666
+   },
+   {
+    "entry": 241869,
+    "name": "Avatar of Determination",
+    "type": "NPC",
+    "amount": 9081114,
+    "per_s": 9159.316242074836
+   },
+   {
+    "entry": 245752,
+    "name": "Keen-Eyed Striker",
+    "type": "NPC",
+    "amount": 4699477,
+    "per_s": 4739.946664622547
+   },
+   {
+    "entry": 250478,
+    "name": "The Winter Squall",
+    "type": "NPC",
+    "amount": 4540557,
+    "per_s": 4579.658121037418
+   },
+   {
+    "entry": 246591,
+    "name": "Glacial Tomb",
+    "type": "NPC",
+    "amount": 2721627,
+    "per_s": 2745.064359501423
+   },
+   {
+    "entry": 245567,
+    "name": "Starvation Effigy",
+    "type": "NPC",
+    "amount": 2301328,
+    "per_s": 2321.145944070474
+   },
+   {
+    "entry": 244759,
+    "name": "Fractured Shivercore",
+    "type": "NPC",
+    "amount": 1135140,
+    "per_s": 1144.9152867179982
+   },
+   {
+    "entry": 272074,
+    "name": "Volatile Totem",
+    "type": "NPC",
+    "amount": 181622,
+    "per_s": 183.18604243026965
+   },
+   {
+    "entry": 248666,
+    "name": "Magma Totem",
+    "type": "NPC",
+    "amount": 108984,
+    "per_s": 109.92251846263397
+   }
+  ],
+  "players": [
+   {
+    "spec": "Warrior-Arms",
+    "type": "Warrior",
+    "amount": 268488082,
+    "per_s": 270800.17388462694
+   },
+   {
+    "spec": "Monk-Brewmaster",
+    "type": "Monk",
+    "amount": 92791574,
+    "per_s": 93590.6509780506
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 90131353,
+    "per_s": 90907.52141786573
+   },
+   {
+    "spec": "Shaman-Enhancement",
+    "type": "Shaman",
+    "amount": 76523201,
+    "per_s": 77182.18247396269
+   },
+   {
+    "spec": "Paladin-Holy",
+    "type": "Paladin",
+    "amount": 5525544,
+    "per_s": 5573.127361411734
+   }
+  ],
+  "phases": []
+ },
+ "table_duration_s": 991.462,
+ "median_item_level": 308,
+ "players": [
+  {
+   "name": "Warrior-Arms 1",
+   "actor_id": 1,
+   "spec": "Warrior-Arms",
+   "role": "dps",
+   "item_level": 335,
+   "active_s": 718.915,
+   "stats": {
+    "primary": "Strength",
+    "primary_value": 3070,
+    "crit": 1039,
+    "haste": 1232,
+    "mastery": 858,
+    "versatility": 112,
+    "stamina": 47688
+   },
+   "cast_counts": {
+    "100": {
+     "name": "Charge",
+     "n": 22
+    },
+    "355": {
+     "name": "Taunt",
+     "n": 1
+    },
+    "845": {
+     "name": "Cleave",
+     "n": 96
+    },
+    "1464": {
+     "name": "Slam",
+     "n": 15
+    },
+    "6552": {
+     "name": "Pummel",
+     "n": 22
+    },
+    "6673": {
+     "name": "Battle Shout",
+     "n": 11
+    },
+    "7384": {
+     "name": "Overpower",
+     "n": 92
+    },
+    "12294": {
+     "name": "Mortal Strike",
+     "n": 185
+    },
+    "18499": {
+     "name": "Berserker Rage",
+     "n": 1
+    },
+    "23920": {
+     "name": "Spell Reflection",
+     "n": 8
+    },
+    "46968": {
+     "name": "Shockwave",
+     "n": 2
+    },
+    "52174": {
+     "name": "Heroic Leap",
+     "n": 9
+    },
+    "97462": {
+     "name": "Rallying Cry",
+     "n": 2
+    },
+    "107570": {
+     "name": "Storm Bolt",
+     "n": 8
+    },
+    "107574": {
+     "name": "Avatar",
+     "n": 12
+    },
+    "118038": {
+     "name": "Die by the Sword",
+     "n": 2
+    },
+    "126664": {
+     "name": "Charge",
+     "n": 21
+    },
+    "167105": {
+     "name": "Colossus Smash",
+     "n": 21
+    },
+    "202168": {
+     "name": "Impending Victory",
+     "n": 2
+    },
+    "260708": {
+     "name": "Sweeping Strikes",
+     "n": 16
+    },
+    "281000": {
+     "name": "Execute",
+     "n": 138
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 21
+    },
+    "1233904": {
+     "name": "Sheltered",
+     "n": 4
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 2
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 2
+    },
+    "1239001": {
+     "name": "Gather Berries",
+     "n": 1
+    },
+    "1239490": {
+     "name": "Placing Offering",
+     "n": 2
+    },
+    "1250701": {
+     "name": "Primal Awakening",
+     "n": 1
+    },
+    "1252825": {
+     "name": "Harsh Winds",
+     "n": 3
+    },
+    "1261781": {
+     "name": "Defensive Stance",
+     "n": 2
+    },
+    "1266193": {
+     "name": "Snowdrift",
+     "n": 5
+    },
+    "1269383": {
+     "name": "Heroic Strike",
+     "n": 38
+    },
+    "1295247": {
+     "name": "Concentrated Silvermoon Health Potion",
+     "n": 1
+    }
+   },
+   "abilities": {
+    "damage": {
+     "227847": {
+      "name": "Bladestorm",
+      "amount": 37614889,
+      "casts": 21,
+      "per_cast": 1791185.1904761905
+     },
+     "446005": {
+      "name": "Reap the Storm",
+      "amount": 37124938,
+      "casts": 0,
+      "per_cast": null
+     },
+     "7384": {
+      "name": "Overpower",
+      "amount": 29207385,
+      "casts": 92,
+      "per_cast": 317471.57608695654
+     },
+     "5308": {
+      "name": "Execute",
+      "amount": 26082439,
+      "casts": 138,
+      "per_cast": 189003.1811594203
+     },
+     "845": {
+      "name": "Cleave",
+      "amount": 23075651,
+      "casts": 96,
+      "per_cast": 240371.36458333334
+     }
+    },
+    "healing": {
+     "383104": {
+      "name": "Fueled by Violence",
+      "amount": 5262855,
+      "casts": 0,
+      "per_cast": null
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 4744733,
+      "casts": 0,
+      "per_cast": null
+     },
+     "382551": {
+      "name": "Pain and Gain",
+      "amount": 1079910,
+      "casts": 0,
+      "per_cast": null
+     },
+     "445630": {
+      "name": "Death Drive",
+      "amount": 1057691,
+      "casts": 0,
+      "per_cast": null
+     },
+     "202166": {
+      "name": "Impending Victory",
+      "amount": 590132,
+      "casts": 2,
+      "per_cast": 295066.0
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 268488082,
+    "per_s": 270800.17388462694
+   },
+   "healing_done": {
+    "amount": 13214272,
+    "per_s": 13328.067036356411
+   },
+   "damage_taken": {
+    "amount": 24840384,
+    "per_s": 25054.297592847735
+   },
+   "cooldown_casts": {
+    "18499": {
+     "name": "Berserker Rage",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "97462": {
+     "name": "Rallying Cry",
+     "n": 2,
+     "cooldown_s": 180.0
+    },
+    "107574": {
+     "name": "Avatar",
+     "n": 12,
+     "cooldown_s": 90.0
+    },
+    "118038": {
+     "name": "Die by the Sword",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 21,
+     "cooldown_s": 90.0
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 2,
+     "cooldown_s": 300.0
+    },
+    "1295247": {
+     "name": "Concentrated Silvermoon Health Potion",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Monk-Brewmaster 1",
+   "actor_id": 4,
+   "spec": "Monk-Brewmaster",
+   "role": "tank",
+   "item_level": 335,
+   "active_s": 878.687,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2462,
+    "crit": 875,
+    "haste": 840,
+    "mastery": 1516,
+    "versatility": 105,
+    "stamina": 66332
+   },
+   "cast_counts": {
+    "100780": {
+     "name": "Tiger Palm",
+     "n": 99
+    },
+    "109132": {
+     "name": "Roll",
+     "n": 50
+    },
+    "115078": {
+     "name": "Paralysis",
+     "n": 3
+    },
+    "115181": {
+     "name": "Breath of Fire",
+     "n": 106
+    },
+    "115203": {
+     "name": "Fortifying Brew",
+     "n": 3
+    },
+    "115546": {
+     "name": "Provoke",
+     "n": 15
+    },
+    "116705": {
+     "name": "Spear Hand Strike",
+     "n": 9
+    },
+    "116841": {
+     "name": "Tiger's Lust",
+     "n": 14
+    },
+    "116844": {
+     "name": "Ring of Peace",
+     "n": 3
+    },
+    "119381": {
+     "name": "Leg Sweep",
+     "n": 3
+    },
+    "119582": {
+     "name": "Purifying Brew",
+     "n": 32
+    },
+    "121253": {
+     "name": "Keg Smash",
+     "n": 141
+    },
+    "123986": {
+     "name": "Chi Burst",
+     "n": 24
+    },
+    "124503": {
+     "name": "Gift of the Ox",
+     "n": 67
+    },
+    "124506": {
+     "name": "Gift of the Ox",
+     "n": 67
+    },
+    "132578": {
+     "name": "Invoke Niuzao, the Black Ox",
+     "n": 6
+    },
+    "205523": {
+     "name": "Blackout Kick",
+     "n": 126
+    },
+    "322101": {
+     "name": "Expel Harm",
+     "n": 17
+    },
+    "322109": {
+     "name": "Touch of Death",
+     "n": 9
+    },
+    "322729": {
+     "name": "Spinning Crane Kick",
+     "n": 17
+    },
+    "325153": {
+     "name": "Exploding Keg",
+     "n": 12
+    },
+    "1233904": {
+     "name": "Sheltered",
+     "n": 6
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 1
+    },
+    "1250701": {
+     "name": "Primal Awakening",
+     "n": 1
+    },
+    "1252825": {
+     "name": "Harsh Winds",
+     "n": 3
+    },
+    "1261781": {
+     "name": "Defensive Stance",
+     "n": 2
+    },
+    "1263438": {
+     "name": "Empty the Cellar",
+     "n": 11
+    },
+    "1266193": {
+     "name": "Snowdrift",
+     "n": 5
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 5
+    }
+   },
+   "abilities": {
+    "damage": {
+     "100780": {
+      "name": "Tiger Palm",
+      "amount": 14747835,
+      "casts": 99,
+      "per_cast": 148968.0303030303
+     },
+     "121253": {
+      "name": "Keg Smash",
+      "amount": 12791545,
+      "casts": 141,
+      "per_cast": 90720.17730496454
+     },
+     "115181": {
+      "name": "Breath of Fire",
+      "amount": 8602392,
+      "casts": 106,
+      "per_cast": 81154.64150943396
+     },
+     "205523": {
+      "name": "Blackout Kick",
+      "amount": 8403109,
+      "casts": 126,
+      "per_cast": 66691.34126984127
+     },
+     "1292919": {
+      "name": "Coalescence",
+      "amount": 7928559,
+      "casts": 0,
+      "per_cast": null
+     }
+    },
+    "healing": {
+     "1263408": {
+      "name": "Vital Flame",
+      "amount": 14096533,
+      "casts": 0,
+      "per_cast": null
+     },
+     "216521": {
+      "name": "Celestial Fortune",
+      "amount": 7868510,
+      "casts": 0,
+      "per_cast": null
+     },
+     "383701": {
+      "name": "Gai Plin's Imperial Brew",
+      "amount": 4125922,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1241109": {
+      "name": "Niuzao's Resolve",
+      "amount": 3170886,
+      "casts": 0,
+      "per_cast": null
+     },
+     "414143": {
+      "name": "Yu'lon's Grace",
+      "amount": 2618205,
+      "casts": 0,
+      "per_cast": null
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 92791574,
+    "per_s": 93590.6509780506
+   },
+   "healing_done": {
+    "amount": 38824430,
+    "per_s": 39158.767557405125
+   },
+   "damage_taken": {
+    "amount": 56792511,
+    "per_s": 57281.58113977137
+   },
+   "cooldown_casts": {
+    "115203": {
+     "name": "Fortifying Brew",
+     "n": 3,
+     "cooldown_s": 360.0
+    },
+    "119381": {
+     "name": "Leg Sweep",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
+    "132578": {
+     "name": "Invoke Niuzao, the Black Ox",
+     "n": 6,
+     "cooldown_s": 120.0
+    },
+    "322109": {
+     "name": "Touch of Death",
+     "n": 9,
+     "cooldown_s": 180.0
+    },
+    "325153": {
+     "name": "Exploding Keg",
+     "n": 12,
+     "cooldown_s": 60.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 5,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 1",
+   "actor_id": 270,
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 282,
+   "active_s": 581.536,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 2025,
+    "crit": 735,
+    "haste": 402,
+    "mastery": 765,
+    "versatility": 407,
+    "stamina": 25985
+   },
+   "cast_counts": {
+    "781": {
+     "name": "Disengage",
+     "n": 9
+    },
+    "883": {
+     "name": "Call Pet 1",
+     "n": 2
+    },
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 17
+    },
+    "19577": {
+     "name": "Intimidation",
+     "n": 1
+    },
+    "34026": {
+     "name": "Kill Command",
+     "n": 108
+    },
+    "109304": {
+     "name": "Exhilaration",
+     "n": 2
+    },
+    "147362": {
+     "name": "Counter Shot",
+     "n": 4
+    },
+    "186257": {
+     "name": "Aspect of the Cheetah",
+     "n": 5
+    },
+    "186265": {
+     "name": "Aspect of the Turtle",
+     "n": 1
+    },
+    "193455": {
+     "name": "Cobra Shot",
+     "n": 128
+    },
+    "217200": {
+     "name": "Barbed Shot",
+     "n": 78
+    },
+    "257284": {
+     "name": "Hunter's Mark",
+     "n": 8
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 7
+    },
+    "272678": {
+     "name": "Primal Rage",
+     "n": 1
+    },
+    "272790": {
+     "name": "Frenzy",
+     "n": 2
+    },
+    "1233904": {
+     "name": "Sheltered",
+     "n": 6
+    },
+    "1239490": {
+     "name": "Placing Offering",
+     "n": 2
+    },
+    "1250557": {
+     "name": "Void Execution Mandate",
+     "n": 3
+    },
+    "1250701": {
+     "name": "Primal Awakening",
+     "n": 1
+    },
+    "1252825": {
+     "name": "Harsh Winds",
+     "n": 5
+    },
+    "1262857": {
+     "name": "Potent Healing Potion",
+     "n": 1
+    },
+    "1264359": {
+     "name": "Wild Thrash",
+     "n": 22
+    },
+    "1283817": {
+     "name": "Dire Beast",
+     "n": 13
+    }
+   },
+   "abilities": {
+    "damage": {
+     "118459": {
+      "name": "Beast Cleave",
+      "amount": 14561016,
+      "casts": 0,
+      "per_cast": null
+     },
+     "201754": {
+      "name": "Stomp",
+      "amount": 11420081,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1264355": {
+      "name": "Wild Thrash",
+      "amount": 11171268,
+      "casts": 22,
+      "per_cast": 507784.9090909091
+     },
+     "193455": {
+      "name": "Cobra Shot",
+      "amount": 6616668,
+      "casts": 128,
+      "per_cast": 51692.71875
+     },
+     "217200": {
+      "name": "Barbed Shot",
+      "amount": 6020260,
+      "casts": 78,
+      "per_cast": 77182.82051282052
+     }
+    },
+    "healing": {
+     "143924": {
+      "name": "Leech",
+      "amount": 1400232,
+      "casts": 0,
+      "per_cast": null
+     },
+     "109304": {
+      "name": "Exhilaration",
+      "amount": 402069,
+      "casts": 2,
+      "per_cast": 201034.5
+     },
+     "1262857": {
+      "name": "Potent Healing Potion",
+      "amount": 187627,
+      "casts": 1,
+      "per_cast": 187627.0
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 90131353,
+    "per_s": 90907.52141786573
+   },
+   "healing_done": {
+    "amount": 1989928,
+    "per_s": 2007.064315122516
+   },
+   "damage_taken": {
+    "amount": 13768800,
+    "per_s": 13887.370368203723
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 17,
+     "cooldown_s": 90.0
+    },
+    "19577": {
+     "name": "Intimidation",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "109304": {
+     "name": "Exhilaration",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "186257": {
+     "name": "Aspect of the Cheetah",
+     "n": 5,
+     "cooldown_s": 180.0
+    },
+    "186265": {
+     "name": "Aspect of the Turtle",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 7,
+     "cooldown_s": 90.0
+    },
+    "272678": {
+     "name": "Primal Rage",
+     "n": 1,
+     "cooldown_s": 360.0
+    },
+    "1250557": {
+     "name": "Void Execution Mandate",
+     "n": 3,
+     "cooldown_s": 120.0
+    },
+    "1262857": {
+     "name": "Potent Healing Potion",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Enhancement 1",
+   "actor_id": 6,
+   "spec": "Shaman-Enhancement",
+   "role": "dps",
+   "item_level": 308,
+   "active_s": 689.866,
+   "stats": {
+    "primary": "Agility",
+    "primary_value": 1909,
+    "crit": 1229,
+    "haste": 621,
+    "mastery": 508,
+    "versatility": 296,
+    "stamina": 38541
+   },
+   "cast_counts": {
+    "974": {
+     "name": "Earth Shield",
+     "n": 1
+    },
+    "1064": {
+     "name": "Chain Heal",
+     "n": 1
+    },
+    "2645": {
+     "name": "Ghost Wolf",
+     "n": 20
+    },
+    "8004": {
+     "name": "Healing Surge",
+     "n": 5
+    },
+    "17364": {
+     "name": "Stormstrike",
+     "n": 122
+    },
+    "21169": {
+     "name": "Reincarnation",
+     "n": 1
+    },
+    "32182": {
+     "name": "Heroism",
+     "n": 1
+    },
+    "57994": {
+     "name": "Wind Shear",
+     "n": 2
+    },
+    "60103": {
+     "name": "Lava Lash",
+     "n": 41
+    },
+    "108271": {
+     "name": "Astral Shift",
+     "n": 1
+    },
+    "114051": {
+     "name": "Ascendance",
+     "n": 6
+    },
+    "115356": {
+     "name": "Windstrike",
+     "n": 36
+    },
+    "187874": {
+     "name": "Crash Lightning",
+     "n": 78
+    },
+    "188196": {
+     "name": "Lightning Bolt",
+     "n": 28
+    },
+    "188443": {
+     "name": "Chain Lightning",
+     "n": 32
+    },
+    "192058": {
+     "name": "Capacitor Totem",
+     "n": 1
+    },
+    "192077": {
+     "name": "Wind Rush Totem",
+     "n": 2
+    },
+    "196881": {
+     "name": "Feral Lunge",
+     "n": 3
+    },
+    "196884": {
+     "name": "Feral Lunge",
+     "n": 3
+    },
+    "383013": {
+     "name": "Poison Cleansing Totem",
+     "n": 1
+    },
+    "452201": {
+     "name": "Tempest",
+     "n": 23
+    },
+    "469270": {
+     "name": "Doom Winds",
+     "n": 66
+    },
+    "470057": {
+     "name": "Voltaic Blaze",
+     "n": 60
+    },
+    "1233904": {
+     "name": "Sheltered",
+     "n": 4
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 1
+    },
+    "1250701": {
+     "name": "Primal Awakening",
+     "n": 2
+    },
+    "1252825": {
+     "name": "Harsh Winds",
+     "n": 4
+    },
+    "1261781": {
+     "name": "Defensive Stance",
+     "n": 2
+    },
+    "1266193": {
+     "name": "Snowdrift",
+     "n": 3
+    }
+   },
+   "abilities": {
+    "damage": {
+     "187874": {
+      "name": "Crash Lightning",
+      "amount": 16656290,
+      "casts": 78,
+      "per_cast": 213542.1794871795
+     },
+     "333977": {
+      "name": "Fire Nova",
+      "amount": 8776013,
+      "casts": 0,
+      "per_cast": null
+     },
+     "452201": {
+      "name": "Tempest",
+      "amount": 8060522,
+      "casts": 23,
+      "per_cast": 350457.47826086957
+     },
+     "211094": {
+      "name": "Chain Lightning (Ride the Lightning)",
+      "amount": 6874294,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1259101": {
+      "name": "Voltaic Blaze",
+      "amount": 5237541,
+      "casts": 60,
+      "per_cast": 87292.35
+     }
+    },
+    "healing": {
+     "1305921": {
+      "name": "Preternatural Antivenom",
+      "amount": 6660110,
+      "casts": 0,
+      "per_cast": null
+     },
+     "379": {
+      "name": "Earth Shield",
+      "amount": 3270794,
+      "casts": 1,
+      "per_cast": 3270794.0
+     },
+     "143924": {
+      "name": "Leech",
+      "amount": 544996,
+      "casts": 0,
+      "per_cast": null
+     },
+     "31616": {
+      "name": "Nature's Guardian",
+      "amount": 385410,
+      "casts": 0,
+      "per_cast": null
+     },
+     "8004": {
+      "name": "Healing Surge",
+      "amount": 211825,
+      "casts": 5,
+      "per_cast": 42365.0
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 76523201,
+    "per_s": 77182.18247396269
+   },
+   "healing_done": {
+    "amount": 11426322,
+    "per_s": 11524.72005987118
+   },
+   "damage_taken": {
+    "amount": 19609442,
+    "per_s": 19778.309203983612
+   },
+   "cooldown_casts": {
+    "21169": {
+     "name": "Reincarnation",
+     "n": 1,
+     "cooldown_s": 1800.0
+    },
+    "32182": {
+     "name": "Heroism",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "108271": {
+     "name": "Astral Shift",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "114051": {
+     "name": "Ascendance",
+     "n": 6,
+     "cooldown_s": 180.0
+    },
+    "192058": {
+     "name": "Capacitor Totem",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "192077": {
+     "name": "Wind Rush Totem",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "383013": {
+     "name": "Poison Cleansing Totem",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Holy 1",
+   "actor_id": 7,
+   "spec": "Paladin-Holy",
+   "role": "healer",
+   "item_level": 299,
+   "active_s": 809.888,
+   "stats": {
+    "primary": "Intellect",
+    "primary_value": 2767,
+    "crit": 363,
+    "haste": 641,
+    "mastery": 906,
+    "versatility": 699,
+    "stamina": 32858
+   },
+   "cast_counts": {
+    "633": {
+     "name": "Lay on Hands",
+     "n": 1
+    },
+    "1044": {
+     "name": "Blessing of Freedom",
+     "n": 1
+    },
+    "19750": {
+     "name": "Flash of Light",
+     "n": 72
+    },
+    "20473": {
+     "name": "Holy Shock",
+     "n": 135
+    },
+    "26573": {
+     "name": "Consecration",
+     "n": 18
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 4
+    },
+    "82326": {
+     "name": "Holy Light",
+     "n": 5
+    },
+    "85222": {
+     "name": "Light of Dawn",
+     "n": 5
+    },
+    "156322": {
+     "name": "Eternal Flame",
+     "n": 55
+    },
+    "190784": {
+     "name": "Divine Steed",
+     "n": 10
+    },
+    "200025": {
+     "name": "Beacon of Virtue",
+     "n": 17
+    },
+    "275773": {
+     "name": "Judgment",
+     "n": 26
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 7
+    },
+    "391054": {
+     "name": "Intercession",
+     "n": 1
+    },
+    "415091": {
+     "name": "Shield of the Righteous",
+     "n": 10
+    },
+    "415388": {
+     "name": "Reclamation",
+     "n": 142
+    },
+    "1233904": {
+     "name": "Sheltered",
+     "n": 4
+    },
+    "1235841": {
+     "name": "Snowdrift",
+     "n": 3
+    },
+    "1239490": {
+     "name": "Placing Offering",
+     "n": 2
+    },
+    "1241413": {
+     "name": "Hammer of Wrath",
+     "n": 8
+    },
+    "1250701": {
+     "name": "Primal Awakening",
+     "n": 1
+    },
+    "1252825": {
+     "name": "Harsh Winds",
+     "n": 3
+    },
+    "1261781": {
+     "name": "Defensive Stance",
+     "n": 3
+    },
+    "1266193": {
+     "name": "Snowdrift",
+     "n": 4
+    },
+    "1291894": {
+     "name": "Soulcoiler Ritual Vessel",
+     "n": 6
+    }
+   },
+   "abilities": {
+    "damage": {
+     "1242230": {
+      "name": "Liberation",
+      "amount": 1859623,
+      "casts": 0,
+      "per_cast": null
+     },
+     "415091": {
+      "name": "Shield of the Righteous",
+      "amount": 785243,
+      "casts": 10,
+      "per_cast": 78524.3
+     },
+     "431425": {
+      "name": "Sun's Avatar",
+      "amount": 743350,
+      "casts": 0,
+      "per_cast": null
+     },
+     "275773": {
+      "name": "Judgment",
+      "amount": 649164,
+      "casts": 26,
+      "per_cast": 24967.846153846152
+     },
+     "1241413": {
+      "name": "Hammer of Wrath",
+      "amount": 577487,
+      "casts": 8,
+      "per_cast": 72185.875
+     }
+    },
+    "healing": {
+     "20473": {
+      "name": "Holy Shock",
+      "amount": 17687804,
+      "casts": 135,
+      "per_cast": 131020.77037037037
+     },
+     "156322": {
+      "name": "Eternal Flame",
+      "amount": 9232396,
+      "casts": 55,
+      "per_cast": 167861.74545454545
+     },
+     "19750": {
+      "name": "Flash of Light",
+      "amount": 8771973,
+      "casts": 72,
+      "per_cast": 121832.95833333333
+     },
+     "53652": {
+      "name": "Beacon of Light",
+      "amount": 8291908,
+      "casts": 0,
+      "per_cast": null
+     },
+     "1291894": {
+      "name": "Soulcoiler Ritual Vessel",
+      "amount": 5759433,
+      "casts": 6,
+      "per_cast": 959905.5
+     }
+    }
+   },
+   "buffs_received": {},
+   "damage_done": {
+    "amount": 5525544,
+    "per_s": 5573.127361411734
+   },
+   "healing_done": {
+    "amount": 67785244,
+    "per_s": 68368.97833704166
+   },
+   "damage_taken": {
+    "amount": 19683422,
+    "per_s": 19852.926284618068
+   },
+   "cooldown_casts": {
+    "633": {
+     "name": "Lay on Hands",
+     "n": 1,
+     "cooldown_s": 600.0
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 4,
+     "cooldown_s": 120.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 7,
+     "cooldown_s": 60.0
+    },
+    "391054": {
+     "name": "Intercession",
+     "n": 1,
+     "cooldown_s": 600.0
+    },
+    "1291894": {
+     "name": "Soulcoiler Ritual Vessel",
+     "n": 6,
+     "cooldown_s": 120.0
+    }
+   }
+  }
+ ],
+ "casts": {
+  "461870": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    9.7
+   ],
+   "start_t_s": [
+    4.7
+   ]
+  },
+  "1216815": {
+   "name": null,
+   "n": 10,
+   "t_s": [
+    111.4,
+    182.4,
+    315.4,
+    404.4,
+    474.4,
+    553.4,
+    656.4,
+    763.4,
+    833.4,
+    935.4
+   ],
+   "start_t_s": [
+    107.4,
+    111.4,
+    178.4,
+    182.4,
+    311.4,
+    315.4,
+    400.4,
+    404.4,
+    470.4,
+    474.4,
+    549.4,
+    553.4,
+    652.4,
+    656.4,
+    759.4,
+    763.4,
+    829.4,
+    833.4,
+    931.4,
+    935.4
+   ]
+  },
+  "1234233": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    286.5,
+    326.6
+   ],
+   "start_t_s": [
+    286.5,
+    326.6
+   ]
+  },
+  "1234314": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    641.2
+   ],
+   "start_t_s": [
+    641.2
+   ]
+  },
+  "1234681": {
+   "name": "Ravenous Bellow",
+   "n": 1,
+   "t_s": [
+    263.9
+   ],
+   "start_t_s": [
+    260.9
+   ]
+  },
+  "1235072": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    279.0
+   ],
+   "start_t_s": [
+    278.0
+   ]
+  },
+  "1235075": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    266.8
+   ],
+   "start_t_s": [
+    265.8
+   ]
+  },
+  "1235076": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    304.5
+   ],
+   "start_t_s": [
+    303.5
+   ]
+  },
+  "1235125": {
+   "name": "Hearty Bellow",
+   "n": 1,
+   "t_s": [
+    310.1
+   ],
+   "start_t_s": [
+    307.2
+   ]
+  },
+  "1235129": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    276.6,
+    318.0
+   ],
+   "start_t_s": [
+    272.6,
+    314.0
+   ]
+  },
+  "1235405": {
+   "name": "Bonespiked",
+   "n": 3,
+   "t_s": [
+    319.3,
+    319.8,
+    320.2
+   ],
+   "start_t_s": [
+    319.3,
+    319.8,
+    320.2
+   ]
+  },
+  "1235548": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    613.5,
+    676.6
+   ],
+   "start_t_s": [
+    612.5,
+    675.6
+   ]
+  },
+  "1235623": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    621.6
+   ],
+   "start_t_s": [
+    618.6
+   ]
+  },
+  "1235656": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    660.2
+   ],
+   "start_t_s": [
+    656.3
+   ]
+  },
+  "1235783": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    633.7
+   ],
+   "start_t_s": [
+    630.7
+   ]
+  },
+  "1235829": {
+   "name": null,
+   "n": 0,
+   "t_s": [],
+   "start_t_s": [
+    636.8
+   ]
+  },
+  "1236289": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    640.8
+   ],
+   "start_t_s": [
+    640.8
+   ]
+  },
+  "1238053": {
+   "name": null,
+   "n": 16,
+   "t_s": [
+    62.2,
+    63.2,
+    142.8,
+    143.5,
+    144.2,
+    145.2,
+    145.5,
+    166.0,
+    368.2,
+    369.0,
+    369.6,
+    370.8,
+    423.2,
+    427.4,
+    428.2,
+    429.9
+   ],
+   "start_t_s": [
+    62.2,
+    63.2,
+    142.8,
+    143.5,
+    144.2,
+    145.2,
+    145.5,
+    166.0,
+    368.2,
+    369.0,
+    369.6,
+    370.8,
+    423.2,
+    427.4,
+    428.2,
+    429.9
+   ]
+  },
+  "1238440": {
+   "name": null,
+   "n": 24,
+   "t_s": [
+    31.2,
+    36.2,
+    42.4,
+    46.1,
+    52.9,
+    58.1,
+    63.0,
+    66.6,
+    80.0,
+    88.5,
+    117.7,
+    121.3,
+    124.9,
+    141.1,
+    144.3,
+    147.9,
+    163.8,
+    167.4,
+    361.6,
+    365.3,
+    382.3,
+    385.9,
+    421.5,
+    443.3
+   ],
+   "start_t_s": [
+    31.2,
+    36.2,
+    42.4,
+    46.1,
+    52.9,
+    58.1,
+    63.0,
+    66.6,
+    80.0,
+    88.5,
+    117.7,
+    121.3,
+    124.9,
+    141.1,
+    144.3,
+    147.9,
+    163.8,
+    167.4,
+    361.6,
+    365.3,
+    382.3,
+    385.9,
+    421.5,
+    443.3
+   ]
+  },
+  "1238687": {
+   "name": null,
+   "n": 4,
+   "t_s": [
+    131.3,
+    138.6,
+    150.6,
+    157.9
+   ],
+   "start_t_s": [
+    129.7,
+    137.0,
+    149.2,
+    156.5,
+    175.9
+   ]
+  },
+  "1238760": {
+   "name": null,
+   "n": 6,
+   "t_s": [
+    127.7,
+    134.9,
+    147.0,
+    153.1,
+    173.8,
+    179.9
+   ],
+   "start_t_s": [
+    126.1,
+    133.4,
+    145.5,
+    151.6,
+    172.3,
+    178.4
+   ]
+  },
+  "1238801": {
+   "name": null,
+   "n": 13,
+   "t_s": [
+    135.6,
+    141.7,
+    143.0,
+    147.7,
+    149.1,
+    153.7,
+    155.1,
+    159.7,
+    161.1,
+    161.2,
+    165.8,
+    167.1,
+    198.2
+   ],
+   "start_t_s": [
+    129.7,
+    135.7,
+    137.0,
+    141.7,
+    143.1,
+    147.8,
+    149.1,
+    149.1,
+    153.7,
+    155.1,
+    155.1,
+    159.7,
+    161.1,
+    192.2,
+    198.8
+   ]
+  },
+  "1239394": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    29.2
+   ],
+   "start_t_s": [
+    26.2
+   ]
+  },
+  "1239860": {
+   "name": null,
+   "n": 7,
+   "t_s": [
+    464.8,
+    479.4,
+    480.6,
+    484.2,
+    498.8,
+    526.4,
+    544.6
+   ],
+   "start_t_s": [
+    464.8,
+    479.4,
+    480.6,
+    484.2,
+    498.8,
+    526.4,
+    544.6
+   ]
+  },
+  "1240280": {
+   "name": "Pulverize",
+   "n": 2,
+   "t_s": [
+    537.7,
+    566.9
+   ],
+   "start_t_s": [
+    533.7,
+    562.9
+   ]
+  },
+  "1241214": {
+   "name": "Earth Bolt",
+   "n": 25,
+   "t_s": [
+    44.6,
+    54.6,
+    58.2,
+    65.1,
+    65.5,
+    68.7,
+    69.1,
+    69.8,
+    72.3,
+    72.8,
+    76.0,
+    76.4,
+    79.7,
+    80.1,
+    86.9,
+    90.6,
+    95.5,
+    97.4,
+    143.2,
+    157.3,
+    354.6,
+    365.4,
+    372.6,
+    376.3,
+    379.9
+   ],
+   "start_t_s": [
+    42.1,
+    45.6,
+    47.2,
+    50.9,
+    52.1,
+    55.4,
+    55.7,
+    61.8,
+    62.6,
+    63.0,
+    66.2,
+    66.6,
+    67.3,
+    69.8,
+    70.2,
+    73.5,
+    73.9,
+    77.1,
+    77.6,
+    82.4,
+    84.4,
+    88.1,
+    92.9,
+    94.9,
+    96.6,
+    98.2,
+    102.6,
+    108.7,
+    140.7,
+    144.3,
+    154.7,
+    166.3,
+    352.1,
+    355.6,
+    356.0,
+    362.9,
+    368.0,
+    370.1,
+    373.8,
+    377.4,
+    381.1
+   ]
+  },
+  "1241226": {
+   "name": null,
+   "n": 9,
+   "t_s": [
+    406.6,
+    406.6,
+    419.8,
+    419.8,
+    470.3,
+    470.3,
+    470.3,
+    506.5,
+    506.5
+   ],
+   "start_t_s": [
+    406.6,
+    406.6,
+    419.8,
+    419.8,
+    470.3,
+    470.3,
+    470.3,
+    506.5,
+    506.5
+   ]
+  },
+  "1241463": {
+   "name": null,
+   "n": 3,
+   "t_s": [
+    529.6,
+    549.1,
+    572.1
+   ],
+   "start_t_s": [
+    527.8,
+    547.1,
+    570.1
+   ]
+  },
+  "1242860": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    936.3,
+    961.3
+   ],
+   "start_t_s": [
+    932.4,
+    957.3
+   ]
+  },
+  "1243002": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    982.6
+   ],
+   "start_t_s": [
+    982.6
+   ]
+  },
+  "1243011": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    981.4
+   ],
+   "start_t_s": [
+    981.4
+   ]
+  },
+  "1243273": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    981.5
+   ],
+   "start_t_s": [
+    981.5
+   ]
+  },
+  "1243569": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    940.4,
+    965.3
+   ],
+   "start_t_s": [
+    940.4,
+    965.3
+   ]
+  },
+  "1246687": {
+   "name": "Lightning Bolt",
+   "n": 20,
+   "t_s": [
+    711.8,
+    711.8,
+    715.4,
+    734.1,
+    737.4,
+    737.4,
+    743.3,
+    751.8,
+    752.2,
+    766.4,
+    766.4,
+    770.2,
+    772.9,
+    776.2,
+    782.9,
+    786.3,
+    789.6,
+    789.6,
+    799.3,
+    802.9
+   ],
+   "start_t_s": [
+    709.2,
+    709.4,
+    712.9,
+    712.9,
+    726.2,
+    731.5,
+    734.7,
+    734.8,
+    740.8,
+    745.6,
+    749.3,
+    749.6,
+    752.9,
+    754.1,
+    754.1,
+    763.9,
+    763.9,
+    767.6,
+    767.6,
+    770.4,
+    773.7,
+    775.0,
+    780.4,
+    783.7,
+    787.0,
+    787.0,
+    796.7,
+    800.4,
+    804.0,
+    847.7,
+    855.1
+   ]
+  },
+  "1246820": {
+   "name": null,
+   "n": 15,
+   "t_s": [
+    718.9,
+    724.2,
+    727.8,
+    734.7,
+    740.0,
+    743.2,
+    750.5,
+    755.3,
+    758.2,
+    789.4,
+    791.9,
+    805.2,
+    807.7,
+    821.0,
+    825.9
+   ],
+   "start_t_s": [
+    718.9,
+    724.2,
+    727.8,
+    734.7,
+    740.0,
+    743.2,
+    750.5,
+    755.3,
+    758.2,
+    789.4,
+    791.9,
+    805.2,
+    807.7,
+    821.0,
+    825.9
+   ]
+  },
+  "1246821": {
+   "name": null,
+   "n": 15,
+   "t_s": [
+    719.0,
+    724.2,
+    727.8,
+    734.8,
+    740.0,
+    743.4,
+    750.6,
+    755.3,
+    758.3,
+    789.4,
+    791.9,
+    805.3,
+    807.7,
+    821.0,
+    825.9
+   ],
+   "start_t_s": [
+    719.0,
+    724.2,
+    727.8,
+    734.8,
+    740.0,
+    743.4,
+    750.6,
+    755.3,
+    758.3,
+    789.4,
+    791.9,
+    805.3,
+    807.7,
+    821.0,
+    825.9
+   ]
+  },
+  "1246847": {
+   "name": "Shoot",
+   "n": 92,
+   "t_s": [
+    720.1,
+    722.2,
+    725.0,
+    732.3,
+    733.1,
+    733.6,
+    735.5,
+    736.7,
+    737.9,
+    739.1,
+    739.4,
+    740.3,
+    742.0,
+    742.8,
+    744.0,
+    744.4,
+    745.2,
+    746.4,
+    746.4,
+    749.3,
+    751.3,
+    751.6,
+    751.6,
+    753.7,
+    753.7,
+    755.3,
+    756.1,
+    756.1,
+    757.3,
+    758.5,
+    758.5,
+    760.3,
+    761.1,
+    761.1,
+    762.7,
+    763.5,
+    763.5,
+    765.1,
+    765.9,
+    765.9,
+    767.6,
+    769.6,
+    770.0,
+    770.8,
+    772.0,
+    774.4,
+    774.6,
+    775.6,
+    778.0,
+    778.1,
+    780.5,
+    781.8,
+    782.9,
+    785.4,
+    787.8,
+    790.2,
+    793.5,
+    793.9,
+    794.3,
+    796.3,
+    796.3,
+    796.3,
+    798.8,
+    800.0,
+    800.4,
+    801.2,
+    802.4,
+    802.8,
+    803.6,
+    804.8,
+    806.0,
+    806.5,
+    807.2,
+    808.5,
+    808.9,
+    809.7,
+    810.9,
+    811.3,
+    812.2,
+    813.3,
+    813.7,
+    814.5,
+    815.7,
+    816.1,
+    817.0,
+    819.2,
+    821.8,
+    827.1,
+    829.2,
+    831.6,
+    834.0,
+    836.4
+   ],
+   "start_t_s": [
+    718.1,
+    720.2,
+    723.0,
+    730.3,
+    731.1,
+    731.6,
+    733.5,
+    734.7,
+    735.9,
+    737.1,
+    737.4,
+    738.3,
+    740.0,
+    740.8,
+    742.0,
+    742.4,
+    743.2,
+    744.4,
+    744.4,
+    745.6,
+    747.4,
+    749.3,
+    749.6,
+    749.6,
+    751.7,
+    751.7,
+    753.3,
+    754.1,
+    754.1,
+    755.3,
+    756.5,
+    756.5,
+    758.2,
+    759.0,
+    759.0,
+    760.7,
+    761.5,
+    761.5,
+    763.1,
+    763.9,
+    763.9,
+    765.5,
+    767.6,
+    768.0,
+    768.8,
+    770.0,
+    772.4,
+    772.6,
+    773.7,
+    774.9,
+    776.0,
+    776.1,
+    778.5,
+    779.7,
+    780.9,
+    782.2,
+    783.4,
+    785.8,
+    788.2,
+    791.4,
+    791.9,
+    792.3,
+    794.3,
+    794.3,
+    794.3,
+    796.7,
+    798.0,
+    798.4,
+    799.2,
+    800.4,
+    800.8,
+    801.6,
+    802.8,
+    804.0,
+    804.5,
+    805.2,
+    806.6,
+    806.9,
+    807.7,
+    808.9,
+    809.3,
+    810.1,
+    811.4,
+    811.7,
+    812.6,
+    813.8,
+    814.2,
+    814.9,
+    816.6,
+    817.2,
+    819.8,
+    825.2,
+    827.1,
+    829.5,
+    832.0,
+    834.4,
+    836.8
+   ]
+  },
+  "1246860": {
+   "name": null,
+   "n": 11,
+   "t_s": [
+    725.4,
+    739.5,
+    740.8,
+    751.7,
+    767.6,
+    772.4,
+    778.5,
+    790.7,
+    796.7,
+    803.2,
+    816.2
+   ],
+   "start_t_s": [
+    725.4,
+    739.5,
+    740.8,
+    751.7,
+    767.6,
+    772.4,
+    778.5,
+    790.7,
+    796.7,
+    803.2,
+    816.2
+   ]
+  },
+  "1246957": {
+   "name": "Primal Echo",
+   "n": 5,
+   "t_s": [
+    721.5,
+    744.6,
+    793.6,
+    804.6,
+    816.7
+   ],
+   "start_t_s": [
+    718.5,
+    741.6,
+    790.6,
+    801.6,
+    813.7
+   ]
+  },
+  "1246986": {
+   "name": null,
+   "n": 6,
+   "t_s": [
+    727.8,
+    749.7,
+    797.5,
+    803.6,
+    815.7,
+    823.0
+   ],
+   "start_t_s": [
+    725.8,
+    747.7,
+    795.5,
+    801.6,
+    813.8,
+    821.0
+   ]
+  },
+  "1251027": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    900.1
+   ],
+   "start_t_s": [
+    900.1
+   ]
+  },
+  "1253083": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    680.7
+   ],
+   "start_t_s": [
+    680.7
+   ]
+  },
+  "1264753": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    900.3
+   ],
+   "start_t_s": [
+    900.3
+   ]
+  },
+  "1266178": {
+   "name": null,
+   "n": 4,
+   "t_s": [
+    495.1,
+    497.4,
+    499.2,
+    562.9
+   ],
+   "start_t_s": [
+    495.1,
+    497.4,
+    499.2,
+    562.9
+   ]
+  },
+  "1266207": {
+   "name": null,
+   "n": 6,
+   "t_s": [
+    736.3,
+    767.6,
+    771.2,
+    774.9,
+    790.6,
+    796.8
+   ],
+   "start_t_s": [
+    736.3,
+    767.6,
+    771.2,
+    774.9,
+    790.6,
+    796.8
+   ]
+  },
+  "1290205": {
+   "name": null,
+   "n": 0,
+   "t_s": [],
+   "start_t_s": [
+    873.8,
+    885.8,
+    893.1
+   ]
+  },
+  "1296518": {
+   "name": null,
+   "n": 6,
+   "t_s": [
+    422.7,
+    464.8,
+    483.0,
+    530.1,
+    548.3,
+    566.5
+   ],
+   "start_t_s": [
+    422.7,
+    464.8,
+    483.0,
+    530.1,
+    548.3,
+    566.5
+   ]
+  },
+  "1296722": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    884.9
+   ],
+   "start_t_s": [
+    880.9,
+    896.7
+   ]
+  },
+  "1297696": {
+   "name": null,
+   "n": 4,
+   "t_s": [
+    54.0,
+    62.8,
+    84.3,
+    370.0
+   ],
+   "start_t_s": [
+    50.4,
+    59.3,
+    70.2,
+    80.8,
+    88.5,
+    112.4,
+    151.6,
+    157.7,
+    361.6,
+    366.5
+   ]
+  },
+  "1297701": {
+   "name": "Rotten Ground",
+   "n": 47,
+   "t_s": [
+    41.4,
+    55.0,
+    56.7,
+    57.8,
+    59.3,
+    60.5,
+    63.9,
+    71.5,
+    73.1,
+    73.5,
+    73.5,
+    73.8,
+    74.4,
+    75.3,
+    77.2,
+    77.2,
+    77.4,
+    81.4,
+    84.3,
+    90.2,
+    90.2,
+    90.2,
+    90.2,
+    94.1,
+    150.0,
+    150.0,
+    154.9,
+    165.8,
+    167.0,
+    167.1,
+    167.1,
+    360.1,
+    360.3,
+    362.5,
+    363.7,
+    378.3,
+    378.3,
+    380.7,
+    380.7,
+    381.3,
+    381.8,
+    381.9,
+    383.4,
+    384.5,
+    392.9,
+    393.3,
+    394.0
+   ],
+   "start_t_s": [
+    41.4,
+    55.0,
+    56.7,
+    57.8,
+    59.3,
+    60.5,
+    63.9,
+    71.5,
+    73.1,
+    73.5,
+    73.5,
+    73.8,
+    74.4,
+    75.3,
+    77.2,
+    77.2,
+    77.4,
+    81.4,
+    84.3,
+    90.2,
+    90.2,
+    90.2,
+    90.2,
+    94.1,
+    150.0,
+    150.0,
+    154.9,
+    165.8,
+    167.0,
+    167.1,
+    167.1,
+    360.1,
+    360.3,
+    362.5,
+    363.7,
+    378.3,
+    378.3,
+    380.7,
+    380.7,
+    381.3,
+    381.8,
+    381.9,
+    383.4,
+    384.5,
+    392.9,
+    393.3,
+    394.0
+   ]
+  },
+  "1297749": {
+   "name": "Frozen Tempest",
+   "n": 3,
+   "t_s": [
+    661.1,
+    661.3,
+    666.8
+   ],
+   "start_t_s": [
+    661.1,
+    661.3,
+    666.8
+   ]
+  },
+  "1297778": {
+   "name": "Arc Lightning",
+   "n": 3,
+   "t_s": [
+    733.8,
+    753.3,
+    761.8
+   ],
+   "start_t_s": [
+    718.9,
+    729.8,
+    738.3,
+    749.3,
+    756.5,
+    757.8,
+    760.3,
+    777.3,
+    783.4,
+    790.7,
+    841.1
+   ]
+  },
+  "1297792": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    947.3,
+    972.4
+   ],
+   "start_t_s": [
+    940.4,
+    965.3
+   ]
+  },
+  "1297797": {
+   "name": "Forceful Slam",
+   "n": 2,
+   "t_s": [
+    955.3,
+    980.3
+   ],
+   "start_t_s": [
+    950.3,
+    975.3
+   ]
+  },
+  "1309919": {
+   "name": null,
+   "n": 3,
+   "t_s": [
+    471.3,
+    514.1,
+    540.9
+   ],
+   "start_t_s": [
+    462.4,
+    467.8,
+    487.8,
+    494.0,
+    498.2,
+    510.6,
+    510.6,
+    535.0,
+    537.3
+   ]
+  },
+  "1309925": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    890.0
+   ],
+   "start_t_s": [
+    887.0
+   ]
+  },
+  "1309947": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    331.4
+   ],
+   "start_t_s": [
+    331.4
+   ]
+  }
+ },
+ "ability_names": {
+  "1": "Melee",
+  "3": "Falling",
+  "124255": "Stagger",
+  "1234681": "Ravenous Bellow",
+  "1234734": "Spoiled Supplies",
+  "1234846": "Toxic Spores",
+  "1235125": "Hearty Bellow",
+  "1235405": "Bonespiked",
+  "1235549": "Glacial Torment",
+  "1235635": "Raging Squall",
+  "1235641": "Raging Squall",
+  "1235658": "Frozen Tempest",
+  "1238439": "Razor Dive",
+  "1238725": "Feast of Misery",
+  "1239871": "Cryo Surge",
+  "1240280": "Pulverize",
+  "1241214": "Earth Bolt",
+  "1241464": "Glacial Tomb",
+  "1242887": "Echoing Maul",
+  "1243408": "Echoing Fury",
+  "1246687": "Lightning Bolt",
+  "1246825": "Searing Magma",
+  "1246847": "Shoot",
+  "1246957": "Primal Echo",
+  "1247030": "Poison Spear Volley",
+  "1247366": "Earthquake",
+  "1247367": "Earthquake",
+  "1252825": "Harsh Winds",
+  "1261976": "Echoing Fury",
+  "1262253": "Demoralizing Scream",
+  "1263590": "Rimeshatter",
+  "1265400": "Frostbite",
+  "1296519": "Rumbling Ward",
+  "1297699": "Rotten Supplies",
+  "1297701": "Rotten Ground",
+  "1297749": "Frozen Tempest",
+  "1297778": "Arc Lightning",
+  "1297793": "Overwhelming Onslaught",
+  "1297797": "Forceful Slam",
+  "1309931": "Volatile Flames",
+  "1309964": "Harsh Winter",
+  "1311572": "Melee"
+ },
+ "report_start_ms": 1797044259568,
+ "fight_start_ms": 1503371,
+ "interrupts": {
+  "spells": {
+   "1241214": {
+    "name": "Earth Bolt",
+    "begun": 41,
+    "completed": 25,
+    "interrupted": 8,
+    "kicks": 10,
+    "kicks_on_interrupted": 9,
+    "kicks_not_landed": 1,
+    "interrupted_fraction": 0.1951219512195122,
+    "kicks_per_interrupted": 1.125,
+    "kicks_not_landed_fraction": 0.1
+   },
+   "1246687": {
+    "name": "Lightning Bolt",
+    "begun": 31,
+    "completed": 20,
+    "interrupted": 6,
+    "kicks": 6,
+    "kicks_on_interrupted": 6,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.1935483870967742,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.0
+   },
+   "1297778": {
+    "name": "Arc Lightning",
+    "begun": 11,
+    "completed": 3,
+    "interrupted": 4,
+    "kicks": 4,
+    "kicks_on_interrupted": 4,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.36363636363636365,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.0
+   },
+   "1309919": {
+    "name": "Frigid Roar",
+    "begun": 9,
+    "completed": 3,
+    "interrupted": 4,
+    "kicks": 4,
+    "kicks_on_interrupted": 4,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.4444444444444444,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.0
+   },
+   "1297696": {
+    "name": "Healing Breeze",
+    "begun": 10,
+    "completed": 4,
+    "interrupted": 3,
+    "kicks": 4,
+    "kicks_on_interrupted": 3,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.3,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.0
+   },
+   "1290205": {
+    "name": "Lightning Bolt",
+    "begun": 3,
+    "completed": 0,
+    "interrupted": 3,
+    "kicks": 3,
+    "kicks_on_interrupted": 3,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 1.0,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.0
+   },
+   "1235829": {
+    "name": "Winter's Shroud",
+    "begun": 1,
+    "completed": 0,
+    "interrupted": 1,
+    "kicks": 1,
+    "kicks_on_interrupted": 1,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 1.0,
+    "kicks_per_interrupted": 1.0,
+    "kicks_not_landed_fraction": 0.0
+   },
+   "1246847": {
+    "name": "Shoot",
+    "begun": 97,
+    "completed": 92,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1238801": {
+    "name": "Insatiable Hunger",
+    "begun": 15,
+    "completed": 13,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1216815": {
+    "name": "Void Pulsar",
+    "begun": 10,
+    "completed": 0,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1238760": {
+    "name": "Starvation Effigy",
+    "begun": 6,
+    "completed": 6,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1246986": {
+    "name": "Poison Spear Volley",
+    "begun": 6,
+    "completed": 6,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1238687": {
+    "name": "Feast of Misery",
+    "begun": 5,
+    "completed": 4,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1246957": {
+    "name": "Primal Echo",
+    "begun": 5,
+    "completed": 5,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1241463": {
+    "name": "Glacial Tomb",
+    "begun": 3,
+    "completed": 3,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235129": {
+    "name": "Bonespike Slam",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235548": {
+    "name": "Glacial Torment",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1240280": {
+    "name": "Pulverize",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1242860": {
+    "name": "Echoing Maul",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1296722": {
+    "name": "Earthquake",
+    "begun": 2,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1297792": {
+    "name": "Overwhelming Onslaught",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1297797": {
+    "name": "Forceful Slam",
+    "begun": 2,
+    "completed": 2,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "461870": {
+    "name": "Xal'atath's Bargain",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1234681": {
+    "name": "Ravenous Bellow",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235072": {
+    "name": "Resourceful Measures",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235075": {
+    "name": "Resourceful Measures",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235076": {
+    "name": "Resourceful Measures",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235125": {
+    "name": "Hearty Bellow",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235623": {
+    "name": "Raging Squall",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235656": {
+    "name": "Frozen Tempest",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1235783": {
+    "name": "Shattering Frostspike",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1239394": {
+    "name": "Scavenge",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1309925": {
+    "name": "Volatile Totem",
+    "begun": 1,
+    "completed": 1,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   },
+   "1309947": {
+    "name": "Harsh Winter",
+    "begun": 1,
+    "completed": 0,
+    "interrupted": 0,
+    "kicks": 0,
+    "kicks_on_interrupted": 0,
+    "kicks_not_landed": 0,
+    "interrupted_fraction": 0.0,
+    "kicks_per_interrupted": null,
+    "kicks_not_landed_fraction": null
+   }
+  },
+  "interrupt_events": 38,
+  "by_spec": {
+   "Warrior-Arms": 26,
+   "Monk-Brewmaster": 7,
+   "Hunter-BeastMastery": 4,
+   "other": 1
+  },
+  "kick_casts": 37,
+  "kick_casts_landed": 29,
+  "kick_casts_not_landed_fraction": 0.21621621621621623,
+  "not_landed_note": null
+ },
+ "adds": [
+  {
+   "entry": 241809,
+   "name": "Curious Yearling",
+   "n": 16,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 20.175999999999995,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 40.328,
+     "death_s": 62.247,
+     "lifetime_s": 21.918999999999997,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 40.486,
+     "death_s": 63.21,
+     "lifetime_s": 22.724000000000004,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 113.639,
+     "death_s": 145.503,
+     "lifetime_s": 31.86399999999999,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 123.668,
+     "death_s": 144.191,
+     "lifetime_s": 20.522999999999996,
+     "alive": false
+    },
+    {
+     "instance": 6,
+     "first_s": 123.669,
+     "death_s": 145.171,
+     "lifetime_s": 21.501999999999995,
+     "alive": false
+    },
+    {
+     "instance": 7,
+     "first_s": 123.669,
+     "death_s": 142.798,
+     "lifetime_s": 19.129000000000005,
+     "alive": false
+    },
+    {
+     "instance": 8,
+     "first_s": 123.675,
+     "death_s": 143.504,
+     "lifetime_s": 19.828999999999994,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 124.843,
+     "death_s": 166.123,
+     "lifetime_s": 41.27999999999999,
+     "alive": false
+    },
+    {
+     "instance": 9,
+     "first_s": 353.624,
+     "death_s": 368.16,
+     "lifetime_s": 14.536000000000001,
+     "alive": false
+    },
+    {
+     "instance": 10,
+     "first_s": 354.054,
+     "death_s": 368.985,
+     "lifetime_s": 14.93100000000004,
+     "alive": false
+    },
+    {
+     "instance": 11,
+     "first_s": 354.054,
+     "death_s": 370.847,
+     "lifetime_s": 16.793000000000006,
+     "alive": false
+    },
+    {
+     "instance": 12,
+     "first_s": 354.054,
+     "death_s": 369.62,
+     "lifetime_s": 15.566000000000031,
+     "alive": false
+    },
+    {
+     "instance": 13,
+     "first_s": 406.582,
+     "death_s": 428.26,
+     "lifetime_s": 21.677999999999997,
+     "alive": false
+    },
+    {
+     "instance": 14,
+     "first_s": 406.582,
+     "death_s": 429.936,
+     "lifetime_s": 23.353999999999985,
+     "alive": false
+    },
+    {
+     "instance": 15,
+     "first_s": 414.095,
+     "death_s": 423.224,
+     "lifetime_s": 9.128999999999962,
+     "alive": false
+    },
+    {
+     "instance": 16,
+     "first_s": 414.095,
+     "death_s": 427.442,
+     "lifetime_s": 13.34699999999998,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 246591,
+   "name": "Glacial Tomb",
+   "n": 14,
+   "alive_at_kill": 4,
+   "median_lifetime_s": 3.2975000000000136,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 529.76,
+     "death_s": null,
+     "lifetime_s": 461.702,
+     "alive": true
+    },
+    {
+     "instance": 2,
+     "first_s": 529.76,
+     "death_s": null,
+     "lifetime_s": 461.702,
+     "alive": true
+    },
+    {
+     "instance": 3,
+     "first_s": 529.76,
+     "death_s": 533.775,
+     "lifetime_s": 4.014999999999986,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 530.371,
+     "death_s": null,
+     "lifetime_s": 461.091,
+     "alive": true
+    },
+    {
+     "instance": 5,
+     "first_s": 530.438,
+     "death_s": null,
+     "lifetime_s": 461.024,
+     "alive": true
+    },
+    {
+     "instance": 6,
+     "first_s": 549.166,
+     "death_s": 551.334,
+     "lifetime_s": 2.1679999999998927,
+     "alive": false
+    },
+    {
+     "instance": 7,
+     "first_s": 549.166,
+     "death_s": 553.235,
+     "lifetime_s": 4.06899999999996,
+     "alive": false
+    },
+    {
+     "instance": 8,
+     "first_s": 549.776,
+     "death_s": 554.562,
+     "lifetime_s": 4.786000000000058,
+     "alive": false
+    },
+    {
+     "instance": 9,
+     "first_s": 553.337,
+     "death_s": 564.019,
+     "lifetime_s": 10.682000000000016,
+     "alive": false
+    },
+    {
+     "instance": 11,
+     "first_s": 572.151,
+     "death_s": 574.024,
+     "lifetime_s": 1.8730000000000473,
+     "alive": false
+    },
+    {
+     "instance": 12,
+     "first_s": 572.151,
+     "death_s": 572.946,
+     "lifetime_s": 0.7950000000000728,
+     "alive": false
+    },
+    {
+     "instance": 13,
+     "first_s": 572.343,
+     "death_s": 573.741,
+     "lifetime_s": 1.3980000000000246,
+     "alive": false
+    },
+    {
+     "instance": 14,
+     "first_s": 572.627,
+     "death_s": 575.207,
+     "lifetime_s": 2.580000000000041,
+     "alive": false
+    },
+    {
+     "instance": 10,
+     "first_s": 572.866,
+     "death_s": 580.798,
+     "lifetime_s": 7.932000000000016,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241813,
+   "name": "Thornclaw Gatherer",
+   "n": 13,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 37.123999999999995,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 29.319,
+     "death_s": 74.678,
+     "lifetime_s": 45.358999999999995,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 29.319,
+     "death_s": 80.591,
+     "lifetime_s": 51.27199999999999,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 31.57,
+     "death_s": 91.303,
+     "lifetime_s": 59.733,
+     "alive": false
+    },
+    {
+     "instance": 9,
+     "first_s": 48.485,
+     "death_s": 85.609,
+     "lifetime_s": 37.123999999999995,
+     "alive": false
+    },
+    {
+     "instance": 11,
+     "first_s": 49.905,
+     "death_s": 76.916,
+     "lifetime_s": 27.010999999999996,
+     "alive": false
+    },
+    {
+     "instance": 10,
+     "first_s": 56.489,
+     "death_s": 80.21,
+     "lifetime_s": 23.720999999999997,
+     "alive": false
+    },
+    {
+     "instance": 8,
+     "first_s": 57.372,
+     "death_s": 80.346,
+     "lifetime_s": 22.974000000000004,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 62.626,
+     "death_s": 95.336,
+     "lifetime_s": 32.71,
+     "alive": false
+    },
+    {
+     "instance": 14,
+     "first_s": 142.546,
+     "death_s": 172.872,
+     "lifetime_s": 30.326000000000022,
+     "alive": false
+    },
+    {
+     "instance": 18,
+     "first_s": 352.072,
+     "death_s": 398.333,
+     "lifetime_s": 46.261000000000024,
+     "alive": false
+    },
+    {
+     "instance": 16,
+     "first_s": 353.478,
+     "death_s": 397.378,
+     "lifetime_s": 43.89999999999998,
+     "alive": false
+    },
+    {
+     "instance": 15,
+     "first_s": 353.757,
+     "death_s": 394.827,
+     "lifetime_s": 41.06999999999999,
+     "alive": false
+    },
+    {
+     "instance": 17,
+     "first_s": 360.288,
+     "death_s": 395.43,
+     "lifetime_s": 35.141999999999996,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 248666,
+   "name": "Magma Totem",
+   "n": 12,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 0.9074999999999136,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 721.886,
+     "death_s": 721.915,
+     "lifetime_s": 0.028999999999996362,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 729.047,
+     "death_s": 729.762,
+     "lifetime_s": 0.7149999999999181,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 733.339,
+     "death_s": 733.429,
+     "lifetime_s": 0.08999999999991815,
+     "alive": false
+    },
+    {
+     "instance": 6,
+     "first_s": 743.705,
+     "death_s": 744.805,
+     "lifetime_s": 1.099999999999909,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 744.59,
+     "death_s": 744.59,
+     "lifetime_s": 0.0,
+     "alive": false
+    },
+    {
+     "instance": 7,
+     "first_s": 761.404,
+     "death_s": 761.435,
+     "lifetime_s": 0.03099999999994907,
+     "alive": false
+    },
+    {
+     "instance": 10,
+     "first_s": 794.829,
+     "death_s": 799.817,
+     "lifetime_s": 4.988000000000056,
+     "alive": false
+    },
+    {
+     "instance": 11,
+     "first_s": 794.829,
+     "death_s": 797.811,
+     "lifetime_s": 2.9820000000000846,
+     "alive": false
+    },
+    {
+     "instance": 12,
+     "first_s": 805.352,
+     "death_s": 805.727,
+     "lifetime_s": 0.375,
+     "alive": false
+    },
+    {
+     "instance": 13,
+     "first_s": 818.44,
+     "death_s": 821.454,
+     "lifetime_s": 3.0139999999998963,
+     "alive": false
+    },
+    {
+     "instance": 14,
+     "first_s": 821.034,
+     "death_s": 823.442,
+     "lifetime_s": 2.4080000000000155,
+     "alive": false
+    },
+    {
+     "instance": 15,
+     "first_s": 826.438,
+     "death_s": 828.624,
+     "lifetime_s": 2.1860000000000355,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241816,
+   "name": "Keen-Eyed Striker",
+   "n": 9,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 49.166000000000004,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 32.182,
+     "death_s": 88.43,
+     "lifetime_s": 56.248000000000005,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 40.486,
+     "death_s": 89.652,
+     "lifetime_s": 49.166000000000004,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 40.486,
+     "death_s": 79.519,
+     "lifetime_s": 39.03300000000001,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 111.902,
+     "death_s": 161.503,
+     "lifetime_s": 49.600999999999985,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 112.079,
+     "death_s": 175.004,
+     "lifetime_s": 62.925,
+     "alive": false
+    },
+    {
+     "instance": 6,
+     "first_s": 112.079,
+     "death_s": 171.71,
+     "lifetime_s": 59.631000000000014,
+     "alive": false
+    },
+    {
+     "instance": 7,
+     "first_s": 352.073,
+     "death_s": 383.551,
+     "lifetime_s": 31.47800000000001,
+     "alive": false
+    },
+    {
+     "instance": 8,
+     "first_s": 356.39,
+     "death_s": 400.291,
+     "lifetime_s": 43.90100000000001,
+     "alive": false
+    },
+    {
+     "instance": 9,
+     "first_s": 413.121,
+     "death_s": 448.601,
+     "lifetime_s": 35.48000000000002,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241874,
+   "name": "Frostfang",
+   "n": 9,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 29.692000000000007,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 408.486,
+     "death_s": 444.154,
+     "lifetime_s": 35.668000000000006,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 408.486,
+     "death_s": 444.929,
+     "lifetime_s": 36.442999999999984,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 422.067,
+     "death_s": 439.152,
+     "lifetime_s": 17.08499999999998,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 423.29,
+     "death_s": 440.161,
+     "lifetime_s": 16.87099999999998,
+     "alive": false
+    },
+    {
+     "instance": 11,
+     "first_s": 471.597,
+     "death_s": 500.31,
+     "lifetime_s": 28.713000000000022,
+     "alive": false
+    },
+    {
+     "instance": 12,
+     "first_s": 471.613,
+     "death_s": 497.67,
+     "lifetime_s": 26.057000000000016,
+     "alive": false
+    },
+    {
+     "instance": 13,
+     "first_s": 471.613,
+     "death_s": 501.305,
+     "lifetime_s": 29.692000000000007,
+     "alive": false
+    },
+    {
+     "instance": 14,
+     "first_s": 507.276,
+     "death_s": 557.077,
+     "lifetime_s": 49.80099999999999,
+     "alive": false
+    },
+    {
+     "instance": 15,
+     "first_s": 507.517,
+     "death_s": 560.35,
+     "lifetime_s": 52.83300000000003,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241808,
+   "name": "Territorial Matriarch",
+   "n": 8,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 38.788999999999994,
+   "units": [
+    {
+     "instance": 3,
+     "first_s": 40.486,
+     "death_s": 92.323,
+     "lifetime_s": 51.836999999999996,
+     "alive": false
+    },
+    {
+     "instance": 7,
+     "first_s": 113.013,
+     "death_s": 158.933,
+     "lifetime_s": 45.91999999999999,
+     "alive": false
+    },
+    {
+     "instance": 8,
+     "first_s": 123.675,
+     "death_s": 162.837,
+     "lifetime_s": 39.16199999999999,
+     "alive": false
+    },
+    {
+     "instance": 11,
+     "first_s": 353.624,
+     "death_s": 401.289,
+     "lifetime_s": 47.664999999999964,
+     "alive": false
+    },
+    {
+     "instance": 10,
+     "first_s": 354.054,
+     "death_s": 386.745,
+     "lifetime_s": 32.69100000000003,
+     "alive": false
+    },
+    {
+     "instance": 13,
+     "first_s": 406.582,
+     "death_s": 444.998,
+     "lifetime_s": 38.416,
+     "alive": false
+    },
+    {
+     "instance": 14,
+     "first_s": 407.625,
+     "death_s": 441.23,
+     "lifetime_s": 33.60500000000002,
+     "alive": false
+    },
+    {
+     "instance": 12,
+     "first_s": 413.686,
+     "death_s": 447.825,
+     "lifetime_s": 34.13900000000001,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241814,
+   "name": "Earthwhisper Tender",
+   "n": 6,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 25.659999999999997,
+   "units": [
+    {
+     "instance": 2,
+     "first_s": 42.637,
+     "death_s": 115.588,
+     "lifetime_s": 72.951,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 49.71,
+     "death_s": 98.231,
+     "lifetime_s": 48.520999999999994,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 56.298,
+     "death_s": 71.425,
+     "lifetime_s": 15.126999999999995,
+     "alive": false
+    },
+    {
+     "instance": 1,
+     "first_s": 142.546,
+     "death_s": 167.998,
+     "lifetime_s": 25.451999999999998,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 352.073,
+     "death_s": 375.749,
+     "lifetime_s": 23.676000000000045,
+     "alive": false
+    },
+    {
+     "instance": 6,
+     "first_s": 356.39,
+     "death_s": 382.258,
+     "lifetime_s": 25.867999999999995,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245139,
+   "name": "Stormbound Mystic",
+   "n": 5,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 67.42100000000005,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 709.938,
+     "death_s": 783.666,
+     "lifetime_s": 73.72800000000007,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 709.938,
+     "death_s": 777.359,
+     "lifetime_s": 67.42100000000005,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 731.519,
+     "death_s": 761.879,
+     "lifetime_s": 30.360000000000014,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 783.739,
+     "death_s": 809.508,
+     "lifetime_s": 25.769000000000005,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 787.057,
+     "death_s": 858.873,
+     "lifetime_s": 71.81600000000003,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245143,
+   "name": "Ruthless Totemcaller",
+   "n": 5,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 42.74400000000003,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 709.689,
+     "death_s": 761.434,
+     "lifetime_s": 51.745000000000005,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 719.175,
+     "death_s": 759.916,
+     "lifetime_s": 40.7410000000001,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 719.175,
+     "death_s": 759.817,
+     "lifetime_s": 40.64200000000005,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 783.752,
+     "death_s": 826.496,
+     "lifetime_s": 42.74400000000003,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 783.752,
+     "death_s": 832.046,
+     "lifetime_s": 48.294000000000096,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245567,
+   "name": "Starvation Effigy",
+   "n": 5,
+   "alive_at_kill": 2,
+   "median_lifetime_s": 22.684999999999974,
+   "units": [
+    {
+     "instance": 2,
+     "first_s": 135.257,
+     "death_s": 186.741,
+     "lifetime_s": 51.48400000000001,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 147.013,
+     "death_s": null,
+     "lifetime_s": 844.449,
+     "alive": true
+    },
+    {
+     "instance": 4,
+     "first_s": 168.074,
+     "death_s": 190.759,
+     "lifetime_s": 22.684999999999974,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 176.312,
+     "death_s": null,
+     "lifetime_s": 815.15,
+     "alive": true
+    },
+    {
+     "instance": 1,
+     "first_s": 199.143,
+     "death_s": 203.764,
+     "lifetime_s": 4.621000000000009,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241872,
+   "name": "Frigid Mauler",
+   "n": 4,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 41.96749999999997,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 454.623,
+     "death_s": 496.33,
+     "lifetime_s": 41.706999999999994,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 457.971,
+     "death_s": 498.331,
+     "lifetime_s": 40.360000000000014,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 504.74,
+     "death_s": 546.968,
+     "lifetime_s": 42.22799999999995,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 504.74,
+     "death_s": 557.349,
+     "lifetime_s": 52.60900000000004,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241876,
+   "name": "Glacial Revenant",
+   "n": 4,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 33.299499999999995,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 457.971,
+     "death_s": 495.121,
+     "lifetime_s": 37.14999999999998,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 469.716,
+     "death_s": 499.165,
+     "lifetime_s": 29.449000000000012,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 473.051,
+     "death_s": 497.459,
+     "lifetime_s": 24.408000000000015,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 520.535,
+     "death_s": 562.897,
+     "lifetime_s": 42.36200000000008,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245145,
+   "name": "Bonded Beasttamer",
+   "n": 4,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 69.30149999999998,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 719.175,
+     "death_s": 817.2,
+     "lifetime_s": 98.02500000000009,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 731.52,
+     "death_s": 774.954,
+     "lifetime_s": 43.43399999999997,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 732.532,
+     "death_s": 817.201,
+     "lifetime_s": 84.66899999999998,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 783.739,
+     "death_s": 837.673,
+     "lifetime_s": 53.93399999999997,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245190,
+   "name": "Loyal Saberfang",
+   "n": 4,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 34.976000000000056,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 719.175,
+     "death_s": 760.283,
+     "lifetime_s": 41.10800000000006,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 731.519,
+     "death_s": 761.965,
+     "lifetime_s": 30.446000000000026,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 732.532,
+     "death_s": 758.788,
+     "lifetime_s": 26.255999999999972,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 783.752,
+     "death_s": 823.258,
+     "lifetime_s": 39.506000000000085,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241911,
+   "name": "Terra Rumbler",
+   "n": 3,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 31.887,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 413.121,
+     "death_s": 439.612,
+     "lifetime_s": 26.491000000000042,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 457.971,
+     "death_s": 489.858,
+     "lifetime_s": 31.887,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 522.02,
+     "death_s": 573.607,
+     "lifetime_s": 51.58699999999999,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245146,
+   "name": "Grizzled Warbringer",
+   "n": 3,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 44.452,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 713.94,
+     "death_s": 758.392,
+     "lifetime_s": 44.452,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 787.057,
+     "death_s": 835.179,
+     "lifetime_s": 48.12199999999996,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 787.057,
+     "death_s": 822.442,
+     "lifetime_s": 35.38499999999999,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245855,
+   "name": "Spirit of Hunger",
+   "n": 3,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 34.58000000000001,
+   "units": [
+    {
+     "instance": 2,
+     "first_s": 125.808,
+     "death_s": 183.02,
+     "lifetime_s": 57.212,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 130.348,
+     "death_s": 153.745,
+     "lifetime_s": 23.39699999999999,
+     "alive": false
+    },
+    {
+     "instance": 1,
+     "first_s": 142.559,
+     "death_s": 177.139,
+     "lifetime_s": 34.58000000000001,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 272074,
+   "name": "Volatile Totem",
+   "n": 2,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 1.9089999999999918,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 890.832,
+     "death_s": 893.341,
+     "lifetime_s": 2.5090000000000146,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 894.216,
+     "death_s": 895.525,
+     "lifetime_s": 1.308999999999969,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241812,
+   "name": "The Hoardmonger",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 75.28799999999998,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 254.886,
+     "death_s": 330.174,
+     "lifetime_s": 75.28799999999998,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 241869,
+   "name": "Avatar of Determination",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 53.835000000000036,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 521.372,
+     "death_s": 575.207,
+     "lifetime_s": 53.835000000000036,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 244100,
+   "name": "Sentinel of Winter",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 74.04599999999994,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 605.349,
+     "death_s": 679.395,
+     "lifetime_s": 74.04599999999994,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 244759,
+   "name": "Fractured Shivercore",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 5.765999999999963,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 635.44,
+     "death_s": 641.206,
+     "lifetime_s": 5.765999999999963,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 244889,
+   "name": "Loa Speaker Nanea",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 37.472999999999956,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 873.807,
+     "death_s": 911.28,
+     "lifetime_s": 37.472999999999956,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 245752,
+   "name": "Keen-Eyed Striker",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 43.734,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 25.213,
+     "death_s": 68.947,
+     "lifetime_s": 43.734,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 246404,
+   "name": "Nalorakk",
+   "n": 1,
+   "alive_at_kill": 1,
+   "median_lifetime_s": null,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 927.323,
+     "death_s": null,
+     "lifetime_s": 64.13900000000001,
+     "alive": true
+    }
+   ]
+  },
+  {
+   "entry": 250478,
+   "name": "The Winter Squall",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 19.57000000000005,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 526.401,
+     "death_s": 545.971,
+     "lifetime_s": 19.57000000000005,
+     "alive": false
+    }
+   ]
+  }
+ ],
+ "spawns": [
+  {
+   "entry": 241813,
+   "name": "Thornclaw Gatherer",
+   "kind": "NPC",
+   "instance_count": 21,
+   "group_count": 7,
+   "pet_owner": null
+  },
+  {
+   "entry": 241874,
+   "name": "Frostfang",
+   "kind": "NPC",
+   "instance_count": 19,
+   "group_count": 7,
+   "pet_owner": null
+  },
+  {
+   "entry": 241808,
+   "name": "Territorial Matriarch",
+   "kind": "NPC",
+   "instance_count": 18,
+   "group_count": 6,
+   "pet_owner": null
+  },
+  {
+   "entry": 241809,
+   "name": "Curious Yearling",
+   "kind": "NPC",
+   "instance_count": 16,
+   "group_count": 7,
+   "pet_owner": null
+  },
+  {
+   "entry": 248666,
+   "name": "Magma Totem",
+   "kind": "NPC",
+   "instance_count": 15,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 246591,
+   "name": "Glacial Tomb",
+   "kind": "NPC",
+   "instance_count": 14,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 236933,
+   "name": "Xal'atath",
+   "kind": "NPC",
+   "instance_count": 10,
+   "group_count": 13,
+   "pet_owner": null
+  },
+  {
+   "entry": 241816,
+   "name": "Keen-Eyed Striker",
+   "kind": "NPC",
+   "instance_count": 9,
+   "group_count": 4,
+   "pet_owner": null
+  },
+  {
+   "entry": 241814,
+   "name": "Earthwhisper Tender",
+   "kind": "NPC",
+   "instance_count": 6,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 245567,
+   "name": "Starvation Effigy",
+   "kind": "NPC",
+   "instance_count": 6,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 244696,
+   "name": "Raging Squall",
+   "kind": "NPC",
+   "instance_count": 5,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 245139,
+   "name": "Stormbound Mystic",
+   "kind": "NPC",
+   "instance_count": 5,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 245143,
+   "name": "Ruthless Totemcaller",
+   "kind": "NPC",
+   "instance_count": 5,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 241872,
+   "name": "Frigid Mauler",
+   "kind": "NPC",
+   "instance_count": 4,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 241876,
+   "name": "Glacial Revenant",
+   "kind": "NPC",
+   "instance_count": 4,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 245145,
+   "name": "Bonded Beasttamer",
+   "kind": "NPC",
+   "instance_count": 4,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 245190,
+   "name": "Loyal Saberfang",
+   "kind": "NPC",
+   "instance_count": 4,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 241911,
+   "name": "Terra Rumbler",
+   "kind": "NPC",
+   "instance_count": 3,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 245146,
+   "name": "Grizzled Warbringer",
+   "kind": "NPC",
+   "instance_count": 3,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 245148,
+   "name": "Grizzled Warbringer",
+   "kind": "NPC",
+   "instance_count": 3,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 245855,
+   "name": "Spirit of Hunger",
+   "kind": "NPC",
+   "instance_count": 3,
+   "group_count": 4,
+   "pet_owner": null
+  },
+  {
+   "entry": 272074,
+   "name": "Volatile Totem",
+   "kind": "NPC",
+   "instance_count": 3,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 244759,
+   "name": "Fractured Shivercore",
+   "kind": "NPC",
+   "instance_count": 2,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 229227,
+   "name": "Xal'atath",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 241812,
+   "name": "The Hoardmonger",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 3,
+   "pet_owner": null
+  },
+  {
+   "entry": 241869,
+   "name": "Avatar of Determination",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 244100,
+   "name": "Sentinel of Winter",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 244889,
+   "name": "Loa Speaker Nanea",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 245752,
+   "name": "Keen-Eyed Striker",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  },
+  {
+   "entry": 246404,
+   "name": "Nalorakk",
+   "kind": "Boss",
+   "instance_count": 1,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 250478,
+   "name": "The Winter Squall",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 2,
+   "pet_owner": null
+  },
+  {
+   "entry": 251189,
+   "name": "Snow Orb Stalker",
+   "kind": "NPC",
+   "instance_count": 1,
+   "group_count": 1,
+   "pet_owner": null
+  }
+ ],
+ "keystone": 6
+}

@@ -501,7 +501,7 @@ def search_options(f):
         click.option("--character", help="NAME-REALMSLUG-REGION: read this character's profile instead of the listing"),
         click.option("--wcl-key", type=click.IntRange(min=2), help="read the best runs of the players ranked at this key level on Warcraft Logs"),
         click.option("--players", type=click.IntRange(min=1), default=10, show_default=True, help="--wcl-key: players to read"),
-        click.option("--logs-only", is_flag=True, help="keep runs without a video too; with the Warcraft Logs lookup, list only runs that have a log"),
+        click.option("--logs-only", is_flag=True, help="keep runs without a video too; with the Warcraft Logs lookup, list only runs that have a log; save stores the run for its log alone (no video)"),
         click.option("--offline", is_flag=True, help="read only the response caches"),
         click.option("--reserve", type=int, default=40, show_default=True, help="stop when fewer Warcraft Logs points remain this hour"),
         click.option("--wait", is_flag=True, help="sleep to the hourly reset instead of stopping"),
@@ -594,10 +594,13 @@ def select_videos(videos, labels, which):
                                          v["character"]["class"]["name"].lower().replace(" ", ""))]
 
 
+EXPORT_WAIT = False   # set by `save --wait`: the export sleeps to the hourly reset as the lookup does
+
+
 def export_wcl(match, offline):
     """Store the Warcraft Logs fight through `wcl-ref export --store`; the stem it stored under."""
     out = run_tool([WCL_REF, "export", "--report", match["report"], "--fight", match["fight"], "--store", "--no-stage"]
-                   + (["--offline"] if offline else []))
+                   + (["--offline"] if offline else []) + (["--wait"] if EXPORT_WAIT else []))
     stored = wcllib.stored_references(match.get("encounter_id"), "dungeon-mythic-plus", ROOT / "docs" / "reference" / "wcl", Fail)
     for r in stored:
         if (r["report"], r["fight"]) == (match["report"], match["fight"]):
@@ -628,9 +631,11 @@ def fetch_video(run, video, labels):
 def save(target, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players, logs_only, offline, reserve, wait, best,
          which, no_wcl):
     """Store a run (TARGET a run id) or the first N runs of a dungeon (TARGET a slug, with --best N) that have both."""
+    global EXPORT_WAIT
+    EXPORT_WAIT = wait
     if target.isdigit() and not best:
         rio, w = make_rio(offline), make_wcl(offline, reserve, wait)
-        done = [save_run(rio, w, season, int(target), which, no_wcl, offline)]
+        done = [save_run(rio, w, season, int(target), which, no_wcl, offline, logs_only)]
     elif best:
         rio, w, args = prepare(target, season, region, affixes, page, pages, min_key, max_key, key, character, wcl_key, players, logs_only,
                                offline, reserve, wait, not no_wcl)
@@ -641,7 +646,7 @@ def save(target, season, region, affixes, page, pages, min_key, max_key, key, ch
                 if not found:
                     click.echo(f"{d['keystone_run_id']}: no log, skipped")
                     continue
-            done.append(save_run(rio, w, season, d["keystone_run_id"], which, no_wcl, offline))
+            done.append(save_run(rio, w, season, d["keystone_run_id"], which, no_wcl, offline, logs_only))
             if len(done) >= best:
                 break
         if len(done) < best:
@@ -652,7 +657,10 @@ def save(target, season, region, affixes, page, pages, min_key, max_key, key, ch
         click.echo(f"{p.relative_to(ROOT)}")
 
 
-def save_run(rio, w, season, run_id, which, no_wcl, offline):
+def save_run(rio, w, season, run_id, which, no_wcl, offline, logs_only=False):
+    """Store one run. `logs_only` stores it for its Warcraft Logs fight alone: no video is fetched, and a run with no log is an error."""
+    if logs_only and no_wcl:
+        raise Fail("--logs-only needs the Warcraft Logs lookup; drop --no-wcl")
     d = rio.details(season, run_id)
     labels = roster_labels(d["roster"])
     match, others, searched, stem = None, [], None, None
@@ -665,8 +673,10 @@ def save_run(rio, w, season, run_id, which, no_wcl, offline):
                 stem, _ = export_wcl(match, offline)
     except BudgetExhausted as e:
         raise Fail(f"{e}; the cache keeps what was read")
+    if logs_only and match is None:
+        raise Fail(f"run {run_id}: no whole-run Warcraft Logs fight found ({searched} reports searched); nothing stored")
     saved = {}
-    for v in select_videos(d.get("videos") or [], labels, which):
+    for v in select_videos(d.get("videos") or [], labels, "none" if logs_only else which):
         saved[v["videoId"]] = fetch_video(d, v, labels)
     doc = record_of(d, labels, match, others, searched, season, saved, stem)
     path = store_dir(d["dungeon"]["slug"]) / f"{run_id}.json"

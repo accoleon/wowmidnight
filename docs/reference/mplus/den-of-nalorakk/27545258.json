@@ -1,0 +1,87 @@
+{
+ "schema": 1,
+ "run_id": 27545258,
+ "season": "season-mn-2",
+ "dungeon": {
+  "name": "Den of Nalorakk",
+  "slug": "den-of-nalorakk",
+  "short_name": "DON",
+  "wow_instance_id": 2825,
+  "map_challenge_mode_id": 586,
+  "keystone_timer_ms": 1920999,
+  "num_bosses": 3
+ },
+ "mythic_level": 13,
+ "completed_at": "2026-12-16T16:46:31.000Z",
+ "clear_time_ms": 968023,
+ "keystone_time_ms": 1920999,
+ "num_chests": 3,
+ "score": 395,
+ "affixes": [
+  "Tyrannical",
+  "Fortified",
+  "Xal'atath's Guile"
+ ],
+ "logged_run_id": null,
+ "route_key": null,
+ "total_enemy_forces": null,
+ "deaths": [],
+ "roster": [
+  {
+   "label": "Priest-Holy 1",
+   "class": "Priest",
+   "spec": "Holy",
+   "role": "healer"
+  },
+  {
+   "label": "Rogue-Subtlety 1",
+   "class": "Rogue",
+   "spec": "Subtlety",
+   "role": "dps"
+  },
+  {
+   "label": "Warrior-Protection 1",
+   "class": "Warrior",
+   "spec": "Protection",
+   "role": "tank"
+  },
+  {
+   "label": "Shaman-Elemental 1",
+   "class": "Shaman",
+   "spec": "Elemental",
+   "role": "dps"
+  },
+  {
+   "label": "Mage-Arcane 1",
+   "class": "Mage",
+   "spec": "Arcane",
+   "role": "dps"
+  }
+ ],
+ "videos": [],
+ "wcl": {
+  "status": "matched",
+  "encounter_id": 12825,
+  "stem": "12825-dungeon-mythic-plus-den-of-nalorakk-JbjgCnQzK3Bdmw27-4",
+  "report": "JbjgCnQzK3Bdmw27",
+  "fight": 4,
+  "end_delta_s": 1.417,
+  "report_start_ms": 1797433117055,
+  "fight_start_ms": 1797438616452,
+  "fight_end_ms": 1797439592417,
+  "keystone_level": 13,
+  "keystone_time_ms": 968023,
+  "keystone_time_delta_ms": 0,
+  "other_logs": [],
+  "reports_searched": 8
+ },
+ "clock": {
+  "run_start_utc": "2026-12-16T16:30:22.977Z",
+  "fight_start_utc": "2026-12-16T16:30:16.452Z",
+  "fight_start_minus_run_start_s": -6.525,
+  "source": "warcraftlogs",
+  "video_s_at_fight_start": {}
+ },
+ "pulls": [],
+ "enemies": []
+}
