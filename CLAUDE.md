@@ -58,7 +58,7 @@ Concise writing never limits how much code a review or a fix reads.
   (`tools/dispatch/dispatch`).
 - **The Agent prompt is the run's task**: the cause or code path read in this session, the observable, a
   `## Staging` block that starts the parties at the measured window, and a check that names that window and
-  ends there - one wave per build, never a fixed-length soak - and the time budget. Nothing is stored as a brief.
+  ends there - one wave per build, never a fixed-length wave - and the time budget. Nothing is stored as a brief.
 - **The session that ran it reviews it** as its critical reviewer: whether the branch's C++ and SQL make
   sense and fix the problem, then the report's claims against the slice's raw logs (the `wow-roadmap` skill).
   A failed run is debugged in this session before the next Agent call.

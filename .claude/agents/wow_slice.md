@@ -142,7 +142,7 @@ clock. Read the code path the task names, fix it, then run the task's check to s
      - a DB fact after `saveall` or a command: `--db "SELECT <truthy when done>"`
      - a console answer (a teleport landed, `bots list`, `bots dungeon status`): `--console 'bots position X'
        --grep 'RE'`
-     - time passing (a soak, a bot left to run): `--for SECS`
+     - time passing (a bot left to run): `--for SECS`
      - a client `.wth` answer: `observe <slice> wth get|eval|do <char> ...` sends it and prints the reply JSON
        (0 ok=1, 1 ok=0, 2 refused, 124 no reply)
 
