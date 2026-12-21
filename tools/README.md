@@ -19,6 +19,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `isolate/` | `tools/isolate/isolate create <name>` | worktrees for any item work at `.claude/worktrees/<name>` on `work/<name>` (every Claude Code worktree, through the WorktreeCreate hook): `create`/`list`/`remove`/`hold` |
 | `log-retention/` | `tools/log-retention/log-retention run` | rotated worldserver logs: gzip after 1 day, delete after 5, 10 GiB cap (`run`/`install`/`status`; an hourly user timer); `prune-logs.sh` dedupes the runtime logs |
 | `mmapbench/` | `tools/mmapbench/mmapbench --help` | benchmark/profiling harness for `mmaps_generator` against its experiment copy |
+| `mplus-compare/` | `tools/mplus-compare/mplus-compare all --ref RUN --ours ARCHIVE --out DIR` | offline reference-vs-ours Mythic+ analyses (audit, survival, gather, healer, tank-gather, kicks, census) of a cached Warcraft Logs fight against a bots-events archive, with a ranked list of the largest gaps |
 | `observe/` | `tools/observe/observe <live|SLICE> snapshot` | read-only stack view: `snapshot` (readiness/binary/bots/migrations, absent evidence is `missing:<why>`), boot-scoped `logs --since-boot` / byte-cursor `--cursor FILE`, plus `console`/`exec`/`db`/`ready` |
 | `progress/` | `tools/progress/progress` | what the live Claude Code Agent runs are doing (item, elapsed vs budget, idle, last tool calls, slice container); no model call |
 | `queue/` | `tools/queue/drain status` | the local merge queue's drainer: `run` lands every queued head under the landing lock, `serve` is the daemon |
