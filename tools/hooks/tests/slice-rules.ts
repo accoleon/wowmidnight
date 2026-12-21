@@ -131,7 +131,7 @@ const tc = (name: string, got: string, want: string) => {
 
 // the subagent's task from its transcript
 {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const dir = mkdtempSync(join(tmpdir(), "subprompt-"));
@@ -143,6 +143,7 @@ const tc = (name: string, got: string, want: string) => {
   tc("task: own transcript path", subagentPrompt({ transcript_path: join(dir, "sess", "subagents", "agent-abc.jsonl"), agent_id: "abc" }) === TASK ? "yes" : "no", "yes");
   tc("task: missing file", subagentPrompt({ ...inp, agent_id: "zzz" }) === undefined ? "undef" : "x", "undef");
   tc("task: bad agent id", subagentPrompt({ ...inp, agent_id: "../x" }) === undefined ? "undef" : "x", "undef");
+  rmSync(dir, { recursive: true, force: true });
 }
 
 // staging parser
