@@ -373,3 +373,153 @@ def test_tank_position_without_cached_positions_stops(env):
     r = run(env, "tank-position", "--ref", "123", "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"))
     assert r.returncode == 2
     assert "carries positions" in r.stderr
+
+
+# ---------------------------------------------------------------- accept
+
+def make_accept_cache(root):
+    """make_cache plus one boss pull (fight 10-70 s): 'Big' (entry 501) begins Slam at 5, 25 and 45 s of the pull, each hit
+    1000 on the tank and 100 on the healer; the 'Brute' (entry 500) is trash worth 10 forces."""
+    cache = make_cache(root)
+    page(cache, 20, '{ reportData { report(code: "%s") { masterData { actors { id gameID name type subType } abilities { gameID name } } } } }' % CODE,
+         {"reportData": {"report": {"masterData": {"actors": [{"id": 11, "gameID": 501, "name": "Big", "type": "NPC", "subType": "Boss"}],
+                                                     "abilities": [{"gameID": 900, "name": "Boss Slam"}]}}}})
+    at = (15, 35, 55)
+    page(cache, 21, ev_query("Casts", "Enemies", START, START + 100_000),
+         events([{"timestamp": ms(t), "type": "begincast", "sourceID": 11, "abilityGameID": 900} for t in at]))
+    hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 11, "targetID": who, "abilityGameID": 900, "amount": amount}
+            for t in at for who, amount in ((1, 1000), (2, 100))]
+    page(cache, 22, ev_query("DamageTaken", "Friendlies", START, START + 100_000, ", x: 1"), events(hits))
+    (root / "store" / "test-dungeon" / "123.json").write_text(json.dumps({
+        "run_id": 123, "mythic_level": 10, "roster": [], "affixes": [], "dungeon": {"wow_instance_id": 1}, "total_enemy_forces": 10,
+        "enemies": [{"npc_id": 500, "enemy_forces_value": 10, "count": 1}],
+        "pulls": [{"boss": "Big", "wow_encounter_id": 77, "is_success": True, "fight_start_s": 10, "fight_end_s": 70}],
+        "wcl": {"report": CODE, "fight": FIGHT, "report_start_ms": 0, "fight_start_ms": START, "fight_end_ms": START + 100_000}}))
+    return cache
+
+
+def make_accept_db(root, pull_s=60, result="kill", amount=1000, casts=(5, 25, 45), encounter=True):
+    """make_db plus the trash kill and the party's boss pull at key +100 s."""
+    p = make_db(root)
+    con = sqlite3.connect(p)
+    con.executescript("""create table encounter (id integer primary key, run_id int, map int, instance_id int, encounter_id int,
+      opened_ms int, ended_ms int, result text); create table encounter_player (encounter int, guid int);""")
+
+    def ev(t, guid, sub, feat, typ, payload):
+        con.execute("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,?,?,?,?,?)",
+                    (T0 + int(t * 1000), guid, sub, feat, typ, json.dumps(payload)))
+    ev(50, 1, "Group", "pull", "kill", {"group": "Party-1", "entry": 500, "guid": "C0"})
+    if encounter:
+        con.execute("insert into encounter values (1, 1, 1, 7, 77, ?, ?, ?)", (T0 + 100_000, T0 + 100_000 + pull_s * 1000, result))
+        con.executemany("insert into encounter_player values (1, ?)", [(1,), (2,), (3,)])
+    for t in casts:
+        ev(100 + t, None, "Combat", "timeline", "enemy_cast_begin", {"spell": 900, "caster_entry": 501, "instance_id": 7})
+        for guid, a in ((1, amount), (2, amount // 10)):
+            ev(100 + t, guid, "Combat", "damage", "taken", {"spell": 900, "source_entry": 501, "original": a})
+    ev(300, None, "Group", "run", "end", {"group": "Party-1", "ended_by": "finished"})
+    con.commit()
+    con.close()
+    return p
+
+
+def accept(env, db, *args):
+    r = run(env, "accept", "--ref", "123", "--ours", str(db), "--cache", str(env / "wcl"), "--json", str(env / "acc.json"), *args)
+    doc = json.loads((env / "acc.json").read_text()) if r.returncode in (0, 1) else None
+    return r, doc
+
+
+def verdicts(doc):
+    return {p["point"].split("run 1 qa: ")[-1]: p["verdict"] for p in doc["points"]}
+
+
+def test_accept_pass(env):
+    make_accept_cache(env)
+    r, doc = accept(env, make_accept_db(env))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert set(verdicts(doc).values()) == {"pass"}
+    k = doc["keystone"][0]
+    assert (k["finished"], k["time"], k["forces"], k["deaths"]) == (True, 160.0, 10, 0)
+    c = doc["casts"][0]
+    assert (c["ours_casts"], c["expected_casts"], c["ours_first"], c["ours_interval"]) == (3, 3, 5.0, 20.0)
+    assert doc["damage"][0]["specs"]["Monk-Brewmaster"]["ratio"] == pytest.approx(1.0)
+    assert "Keystone per party" in r.stdout
+
+
+def test_accept_fail_and_scaling(env):
+    make_accept_cache(env)
+    r, doc = accept(env, make_accept_db(env, amount=2000), "--limit-sec", "150")
+    assert r.returncode == 1, r.stderr
+    v = verdicts(doc)
+    assert v["keystone finished in 150 s"] == "fail"
+    assert v["Big: Boss Slam damage on Monk-Brewmaster"] == "fail" and v["Big: Boss Slam casts"] == "pass"
+
+
+def test_accept_short_pull_is_scaled_and_unreached_is_not_measured(env):
+    make_accept_cache(env)
+    # a 30 s wipe is held against the reference's first 30 s: two casts, not three
+    r, doc = accept(env, make_accept_db(env, pull_s=30, result="wipe", casts=(5, 25)))
+    assert r.returncode == 1, r.stderr
+    v = verdicts(doc)
+    assert v["Big: Boss Slam casts"] == "pass" and v["Big killed"] == "fail" and v["Big kill time"] == "not measured"
+    assert doc["damage"][0]["specs"]["Monk-Brewmaster"]["expected"] == 2000
+
+
+def test_accept_boss_never_reached(env):
+    make_accept_cache(env)
+    r, doc = accept(env, make_accept_db(env, encounter=False, casts=()))
+    assert r.returncode == 1, r.stderr
+    v = verdicts(doc)
+    assert v["Big killed"] == "not measured" and v["Big: Boss Slam casts"] == "not measured"
+    assert v["Big: Boss Slam damage on Shaman-Restoration"] == "not measured"
+    assert doc["count"]["pass"] == 0 and "n/m" in r.stdout
+
+
+def test_accept_plan(env):
+    make_accept_cache(env)
+    db = make_accept_db(env)
+    plan = env / "plan.txt"
+    plan.write_text("# comment\nslams | select count(*) from event where type='enemy_cast_begin' and run_id=:run | 3..3\n"
+                    "joined | SELECT count(*) FROM bot WHERE name || 'x' LIKE '%qax' | >=3\n")
+    r, doc = accept(env, f"{db}:1", "--plan", str(plan))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [x["value"] for x in doc["plan"]] == [3, 3]
+    plan.write_text("low | select count(*) from bot | <=2\nnothing | select max(t) from event where type='nope' | =1\n")
+    r, doc = accept(env, db, "--plan", str(plan))
+    assert r.returncode == 1, r.stderr
+    assert [x["verdict"] for x in doc["plan"]] == ["fail", "not measured"]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("x | select t from event where type='nope' | =1", "returned no row"),
+    ("x | select t from event | =1", "one row of one number"),
+    ("x | select name from bot limit 1 | =1", "not a number"),
+    ("x | select nope from bot | =1", "no such column"),
+    ("x | delete from event | =1", "not a SELECT"),
+    ("x | with a as (select 1) delete from event | =1", "not authorized"),
+    ("x | select 1; delete from event | =1", "one statement"),
+    ("x | select 1 | about 3", "range"),
+    ("x | select 1", "expected"),
+])
+def test_accept_plan_rejects(env, line, message):
+    make_accept_cache(env)
+    db = make_accept_db(env)
+
+    def rows():
+        con = sqlite3.connect(db)
+        try:
+            return con.execute("select count(*) from event").fetchone()[0]
+        finally:
+            con.close()
+    before = rows()
+    plan = env / "plan.txt"
+    plan.write_text(line + "\n")
+    r, _ = accept(env, db, "--plan", str(plan))
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert message in r.stderr
+    assert rows() == before
+
+
+def test_accept_unusable_input(env):
+    make_accept_cache(env)
+    r, _ = accept(env, env / "missing.sqlite")
+    assert r.returncode == 2 and "no telemetry file" in r.stderr

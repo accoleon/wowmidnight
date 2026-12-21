@@ -10,6 +10,7 @@ tools/mplus-compare/mplus-compare audit       --ref 26582959 --ours ARCHIVE --wi
 tools/mplus-compare/mplus-compare survival    --ref 26582959 --ours ARCHIVE                 # gather:1 by default
 tools/mplus-compare/mplus-compare tank-position --ref 26582959 --window gather:1            # reference side; ours has no positions
 tools/mplus-compare/mplus-compare all         --ref 26582959 --ours ARCHIVE --out DIR       # report.md + report.json
+tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN] [--limit-sec 1921] [--plan FILE] [--json OUT]
 ```
 
 | subcommand | question it answers | reference pages it needs |
@@ -24,6 +25,7 @@ tools/mplus-compare/mplus-compare all         --ref 26582959 --ours ARCHIVE --ou
 | `census` | every ability's casts per minute per spec; abilities the reference casts and ours never does | Casts/Friendlies |
 | `all` | every analysis above (`tank-position` only when a cached page carries positions); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
+| `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
 
 ## Inputs
 
@@ -50,6 +52,37 @@ shortfall leads; a term where ours is ahead is not listed.
 
 A window the cached pages do not cover stops the command with exit 2 and names the data type and the cached span;
 `all` prints the other analyses and exits 1.
+
+## Acceptance
+
+`accept` judges every keystone party of `--ours` (repeatable; `--party`, `--level` as above) against the reference.
+A ratio passes inside 0.75-1.33, ends included. A point is `pass`, `fail` or `not measured`.
+
+| point | how |
+|---|---|
+| keystone finished, per party | every reference boss killed and the forces of the party's `Group.pull.kill` rows (per creature the reference run's values) at the reference's total; time = key start to the later of the two plus death penalties (5 s; 15 s under Xal'atath's Guile, not below the final minute); within `--limit-sec` |
+| boss killed and kill time, per party that reached it | the `encounter` rows; kill time over the reference pull's duration. A boss no party reached or killed is one `not measured` point |
+| casts, first cast, interval per boss ability (by name) | reference `begincast` against `Combat.timeline.enemy_cast_begin`, pooled over all pulls; first cast and interval are medians, a pull that lasted past 1.33 times the reference's time without the cast counting as never |
+| damage taken per member and ability, per spec | reference amount + absorbed against `Combat.damage.taken` `original`; an ability the reference takes none of fails when ours take any |
+| `--plan` lines | one number per query |
+
+Each of our pulls is held against what the reference shows within the same number of seconds (past the reference's
+kill, its rate); when the reference has nothing that early and ours does, against its whole-kill rate over our pulls'
+lengths. Creatures with Enemy Forces are trash and are left out of the boss's casts and damage. Casts with no cast bar
+are not in the event log: they are listed, not judged (their damage is). Wipes, deaths and the share of the run in
+combat (gaps of at most 5 s joined) are printed for information. GM help is not checked.
+
+`--plan` is a text file, one check per line, `#` for comment lines:
+
+```
+name | SELECT ... (one row, one column) | LOW..HIGH      # or >=X, <=X, =X
+```
+
+The query runs on each `--ours` database, opened read-only with only reads authorized; `:run` is the selected run id
+when `PATH:RUN` names one. A NULL result is `not measured`.
+
+Exit 0: every point passes. Exit 1: a point fails or is not measured. Exit 2: unusable input, including a plan
+query that is not a SELECT, returns no row or does not return one number.
 
 ## Reproduced numbers
 
