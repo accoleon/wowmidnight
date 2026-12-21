@@ -2023,6 +2023,7 @@ ACCEPT_LIMIT_SEC = 1921
 # left below the final minute
 DEATH_PENALTY_S, GUILE_PENALTY_S, GUILE_FLOOR_S = 5, 15, 60
 PASS, FAILED, UNMEASURED = "pass", "fail", "not measured"
+SERVER_ROWS, KILL_ROWS = "server rows", "kill estimate"   # how a party's keystone was read
 
 
 def band(r):
@@ -2222,38 +2223,76 @@ def party_bosses(P, bosses, map_id, end, trash, spells, begins):
     return out
 
 
-def party_keystone(P, end, pulls, bosses, forces, need, limit, guile):
-    """Finished = every reference boss killed and the party's kills reach the forces the key needs; its time is from the key
-    start to the later of the two, plus the death penalties."""
-    seen, have, forces_at, unknown = set(), 0.0, None, set()
-    for t, p in P.db.q("select t, payload from event where subsystem='Group' and feature='pull' and type='kill' and run_id=? and "
-                       "json_extract(payload,'$.group')=? and t between ? and ? order by t", P.run, P.group, P.start, end):
-        d = json.loads(p)
-        if d.get("guid") in seen:
-            continue
-        seen.add(d.get("guid"))
-        if d.get("entry") not in forces:
-            unknown.add(d.get("entry"))
-        have += forces.get(d.get("entry"), 0)
-        if forces_at is None and need and have >= need:
-            forces_at = t
-    kills = []
-    for b in bosses:
-        k = [p for p in pulls.get(b["id"], []) if p["result"] == "kill"]
-        kills.append(k[0]["ended"] if k else None)
-    done = max(kills + [forces_at]) if all(kills) and forces_at else None
-    deaths = sorted(t for ts in P.deaths.values() for t in ts if t <= (done or end))
+def estimated_penalty(P, deaths, limit, guile):
+    """The death penalty (s) of the deaths at these times, for a party whose archive has no keystone rows."""
     penalty = 0.0
     for t in deaths:
         add = GUILE_PENALTY_S if guile else DEATH_PENALTY_S
         if guile:
             add = min(add, max(0.0, limit - (t - P.start) / 1000 - penalty - GUILE_FLOOR_S))
         penalty += add
-    time = (done - P.start) / 1000 + penalty if done else None
-    return {"party": P.label, "finished": done is not None, "time": time, "verdict": PASS if done and time <= limit else FAILED,
-            "bosses_killed": sum(1 for k in kills if k), "forces": have, "forces_need": need, "penalty": penalty,
-            "wipes": sum(1 for w in P.wipes if w <= (done or end)), "deaths": len(deaths), "end_ms": done or end,
-            "unknown_entries": sorted(x for x in unknown if x)}
+    return penalty
+
+
+def server_keystone(P, limit):
+    """The party's keystone as the server's Group.run.keystone_* rows state it, or None when it has no forces and no completion
+    row. The completion row's elapsed_ms holds the death penalties."""
+    last = {}
+    for t, kind, p in P.db.q("select t, type, payload from event where subsystem='Group' and feature='run' and type in "
+                             "('keystone_complete','keystone_forces','keystone_penalty') and run_id=? and "
+                             "json_extract(payload,'$.group')=? and json_extract(payload,'$.instance_id')=? and t>=? order by t, id",
+                             P.run, P.group, P.instance, P.start):
+        last[kind] = (t, json.loads(p))
+    done = last.get("keystone_complete")
+    total = done or last.get("keystone_forces")
+    if not total:
+        return None
+    pen = done[1] if done else last.get("keystone_penalty", (None, {}))[1]
+    out = {"finished": done is not None, "time": done[1]["elapsed_ms"] / 1000 if done else None,
+           "forces": total[1]["forces"], "forces_need": total[1]["forces_need"], "penalty": pen.get("penalty_s", 0.0),
+           "deaths": pen.get("deaths", 0), "done_ms": done[0] if done else None, "note": None}
+    if done:
+        limit_ms, in_time = done[1]["limit_ms"], bool(done[1]["in_time"])
+        if limit_ms != round(limit * 1000) or in_time != (out["time"] <= limit):
+            out["note"] = (f"the server's completion row says limit {limit_ms / 1000:g} s, {'in' if in_time else 'not in'} time; "
+                           f"judged against {limit:g} s")
+    return out
+
+
+def party_keystone(P, end, pulls, bosses, forces, need, limit, guile):
+    """One party's keystone, by the server's keystone rows when the archive has them. Without them: finished = every reference
+    boss killed and the party's kills reach the forces the key needs; its time is from the key start to the later of the two,
+    plus the death penalties."""
+    kills = []
+    for b in bosses:
+        k = [p for p in pulls.get(b["id"], []) if p["result"] == "kill"]
+        kills.append(k[0]["ended"] if k else None)
+    row = server_keystone(P, limit)
+    if row:
+        done, reading, unknown = row.pop("done_ms"), SERVER_ROWS, set()
+    else:
+        reading = KILL_ROWS
+        seen, have, forces_at, unknown = set(), 0.0, None, set()
+        for t, p in P.db.q("select t, payload from event where subsystem='Group' and feature='pull' and type='kill' and run_id=? "
+                           "and json_extract(payload,'$.group')=? and t between ? and ? order by t", P.run, P.group, P.start, end):
+            d = json.loads(p)
+            if d.get("guid") in seen:
+                continue
+            seen.add(d.get("guid"))
+            if d.get("entry") not in forces:
+                unknown.add(d.get("entry"))
+            have += forces.get(d.get("entry"), 0)
+            if forces_at is None and need and have >= need:
+                forces_at = t
+        done = max(kills + [forces_at]) if all(kills) and forces_at else None
+        deaths = sorted(t for ts in P.deaths.values() for t in ts if t <= (done or end))
+        penalty = estimated_penalty(P, deaths, limit, guile)
+        row = {"finished": done is not None, "time": (done - P.start) / 1000 + penalty if done else None, "forces": have,
+               "forces_need": need, "penalty": penalty, "deaths": len(deaths), "note": None}
+    return {**row, "party": P.label, "reading": reading,
+            "verdict": PASS if row["finished"] and row["time"] <= limit else FAILED,
+            "bosses_killed": sum(1 for k in kills if k), "wipes": sum(1 for w in P.wipes if w <= (done or end)),
+            "end_ms": done or end, "unknown_entries": sorted(x for x in unknown if x)}
 
 
 def our_combat_share(P, end):
@@ -2374,19 +2413,21 @@ def accept_sections(rep):
 
     keys, n = rep["keystone"], len(rep["keystone"])
     ks = Section("keystone", "Keystone per party")
-    ks.sources.append(f"Group.run.keystone / end, Group.pull.kill, Group.wipe.wipe, Combat.death.died, Combat.damage.done and "
-                      f"taken; limit {rep['limit_sec']:g} s; time = key start to the last boss kill or the needed forces, plus death "
-                      "penalties")
+    ks.sources.append(f"Group.run.keystone / end, Group.wipe.wipe, Combat.damage.done and taken; limit {rep['limit_sec']:g} s; "
+                      f"reading '{SERVER_ROWS}': Group.run.keystone_complete / keystone_forces / keystone_penalty, time = the "
+                      f"completion row's elapsed_ms (penalties in it); reading '{KILL_ROWS}': Group.pull.kill and Combat.death.died, "
+                      "time = key start to the last boss kill or the needed forces, plus death penalties")
     rows = [[k["party"], mark("yes" if k["finished"] else "no", k["verdict"]), num(k["time"]), f"{k['bosses_killed']}",
              f"{k['forces']:.0f}/{k['forces_need']}", k["wipes"], k["deaths"], num(k["combat_share"], 2), num(k["combat_ratio"], 2),
-             k["ended"]] for k in keys]
+             k["ended"], k["reading"]] for k in keys]
     rows.append(["all parties", f"{sum(k['finished'] for k in keys)}/{n} finished", num(med([k["time"] for k in keys])),
                  f"{sum(k['bosses_killed'] for k in keys)}", "-", sum(k["wipes"] for k in keys), sum(k["deaths"] for k in keys),
-                 num(med([k["combat_share"] for k in keys]), 2), num(med([k["combat_ratio"] for k in keys]), 2), "medians"])
+                 num(med([k["combat_share"] for k in keys]), 2), num(med([k["combat_ratio"] for k in keys]), 2), "medians", "-"])
     ks.table("Finished in time (judged); wipes, deaths and the share of time in combat (information)",
-             ["party", "finished", "time s", "bosses", "forces", "wipes", "deaths", "combat", "of ref", "end"], rows)
-    ks.notes.append(f"reference share of its fight in combat {num(rep['combat_share_ref'], 2)}; forces per creature are the "
-                    "reference run's values")
+             ["party", "finished", "time s", "bosses", "forces", "wipes", "deaths", "combat", "of ref", "end", "reading"], rows)
+    ks.notes.append(f"reference share of its fight in combat {num(rep['combat_share_ref'], 2)}; forces per creature in reading "
+                    f"'{KILL_ROWS}' are the reference run's values")
+    ks.notes += [f"{k['party']}: {k['note']}" for k in keys if k["note"]]
     unknown = sorted({e for k in keys for e in k["unknown_entries"]})
     if unknown:
         ks.notes.append(f"killed creature entries the reference run has no forces value for (counted 0): {unknown}")

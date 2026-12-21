@@ -60,11 +60,20 @@ A ratio passes inside 0.75-1.33, ends included. A point is `pass`, `fail` or `no
 
 | point | how |
 |---|---|
-| keystone finished, per party | every reference boss killed and the forces of the party's `Group.pull.kill` rows (per creature the reference run's values) at the reference's total; time = key start to the later of the two plus death penalties (5 s; 15 s under Xal'atath's Guile, not below the final minute); within `--limit-sec` |
+| keystone finished, per party | one of the two readings below; a finished key passes with its time within `--limit-sec` |
 | boss killed and kill time, per party that reached it | the `encounter` rows; kill time over the reference pull's duration. A boss no party reached or killed is one `not measured` point |
 | casts, first cast, interval per boss ability (by name) | reference `begincast` against `Combat.timeline.enemy_cast_begin`, pooled over all pulls; first cast and interval are medians, a pull that lasted past 1.33 times the reference's time without the cast counting as never |
 | damage taken per member and ability, per spec | reference amount + absorbed against `Combat.damage.taken` `original`; an ability the reference takes none of fails when ours take any |
 | `--plan` lines | one number per query |
+
+The keystone table names each party's reading:
+
+| reading | when | finished, time, forces, deaths |
+|---|---|---|
+| `server rows` | the party (run, group, instance) has a `Group.run.keystone_forces` or `keystone_complete` row from the key start on | finished only with a `keystone_complete` row: time = its `elapsed_ms` (death penalties included); forces, penalty, deaths and end are that row's. Not finished: forces from the last `keystone_forces` row, penalty and deaths from the last `keystone_penalty` row (0 without one). A note is printed when the completion row's `limit_ms` or `in_time` disagrees with `--limit-sec` |
+| `kill estimate` | otherwise | finished = every reference boss killed and the forces of the party's `Group.pull.kill` rows (per creature the reference run's values) at the reference's total; time = key start to the later of the two plus death penalties (5 s; 15 s under Xal'atath's Guile, not below the final minute) |
+
+Bosses killed and wipes are read the same way in both.
 
 Each of our pulls is held against what the reference shows within the same number of seconds (past the reference's
 kill, its rate); when the reference has nothing that early and ours does, against its whole-kill rate over our pulls'

@@ -445,6 +445,82 @@ def test_accept_pass(env):
     assert "Keystone per party" in r.stdout
 
 
+def add_keystone_rows(db, *rows, group="Party-1", instance=7):
+    """(seconds, type, payload) Group.run.keystone_* rows of the party, about its leader."""
+    con = sqlite3.connect(db)
+    for t, typ, payload in rows:
+        con.execute("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,1,'Group','run',?,?)",
+                    (T0 + int(t * 1000), typ, json.dumps({"group": group, "instance_id": instance, **payload})))
+    con.commit()
+    con.close()
+    return db
+
+
+def forces_row(t, forces):
+    return (t, "keystone_forces", {"forces": forces, "forces_need": 12, "elapsed_ms": int(t * 1000)})
+
+
+def complete_row(t, elapsed_ms, limit_ms=1_921_000, in_time=True):
+    return (t, "keystone_complete", {"elapsed_ms": elapsed_ms, "limit_ms": limit_ms, "in_time": in_time, "deaths": 2,
+                                     "penalty_s": 10.0, "forces": 12, "forces_need": 12})
+
+
+def keystone(env, *rows, args=()):
+    make_accept_cache(env)
+    r, doc = accept(env, add_keystone_rows(make_accept_db(env), *rows), *args)
+    return r, doc["keystone"][0]
+
+
+def test_accept_server_completed_in_time(env):
+    r, k = keystone(env, forces_row(50, 4), forces_row(150, 12), complete_row(170, 180_000))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (k["reading"], k["finished"], k["verdict"], k["time"], k["penalty"], k["deaths"], k["forces"], k["forces_need"]) == \
+        ("server rows", True, "pass", 180.0, 10.0, 2, 12, 12)
+    assert (k["bosses_killed"], k["unknown_entries"], k["note"]) == (1, [], None)
+    assert "server rows" in r.stdout
+
+
+def test_accept_server_completed_over_the_limit(env):
+    r, k = keystone(env, complete_row(170, 180_000, limit_ms=175_000, in_time=False), args=("--limit-sec", "175"))
+    assert r.returncode == 1, r.stderr
+    assert (k["finished"], k["verdict"], k["time"], k["note"]) == (True, "fail", 180.0, None)
+
+
+def test_accept_server_not_completed(env):
+    # another party's and another instance's rows are not this party's
+    make_accept_cache(env)
+    db = add_keystone_rows(make_accept_db(env), forces_row(50, 4), forces_row(150, 9),
+                           (60, "keystone_penalty", {"penalty_s": 5.0, "deaths": 1}),
+                           (90, "keystone_penalty", {"penalty_s": 10.0, "deaths": 2}))
+    add_keystone_rows(db, complete_row(170, 180_000), group="Party-2")
+    add_keystone_rows(db, complete_row(171, 180_000), instance=8)
+    r, doc = accept(env, db)
+    k = doc["keystone"][0]
+    assert r.returncode == 1, r.stderr
+    assert (k["reading"], k["finished"], k["verdict"], k["time"], k["forces"], k["forces_need"], k["penalty"], k["deaths"],
+            k["ended"]) == ("server rows", False, "fail", None, 9, 12, 10.0, 2, "run ended")
+
+
+def test_accept_server_not_completed_without_penalty_rows(env):
+    _, k = keystone(env, forces_row(50, 4))
+    assert (k["finished"], k["penalty"], k["deaths"], k["forces"]) == (False, 0, 0, 4)
+
+
+def test_accept_old_archive_is_estimated(env):
+    # a penalty row alone leaves the present reading
+    r, k = keystone(env, (60, "keystone_penalty", {"penalty_s": 5.0, "deaths": 1}))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (k["reading"], k["finished"], k["time"], k["forces"], k["forces_need"], k["deaths"]) == \
+        ("kill estimate", True, 160.0, 10, 10, 0)
+
+
+def test_accept_server_limit_disagreement_is_noted(env):
+    r, k = keystone(env, complete_row(170, 180_000, limit_ms=170_000, in_time=False))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert k["verdict"] == "pass"
+    assert "limit 170 s, not in time; judged against 1921 s" in k["note"] and k["note"] in r.stdout
+
+
 def test_accept_fail_and_scaling(env):
     make_accept_cache(env)
     r, doc = accept(env, make_accept_db(env, amount=2000), "--limit-sec", "150")
