@@ -7,6 +7,7 @@ import gzip
 import importlib.machinery
 import importlib.util
 import json
+import math
 import os
 import sqlite3
 import subprocess
@@ -259,3 +260,116 @@ def test_category_table_first(mc):
     assert sp.category(119582, 268) == "mitigation/control"
     assert sp.category(121253, 268) == "tag/damage"
     assert sp.category(999999, 268) == "other"
+
+
+# ---------------------------------------------------------------- tank-position
+
+class FakeRef:
+    """positions() rows [t, x, y, facing, hp, maxhp] per "id.instance"; the same near() as RefFight."""
+
+    def __init__(self, mc, pos):
+        self.pos = pos
+        self.near = lambda key, t, tol=1.0: mc.RefFight.near(self, key, t, tol)
+
+    def positions(self):
+        return self.pos
+
+    def master(self):
+        return {1: {"type": "Player"}, 10: {"type": "NPC"}, 11: {"type": "Pet"}}, {}
+
+    def players(self):
+        return {1: {"role": "tank"}}
+
+
+def walk(t0, t1, x0, v, facing, step=0.5):
+    n = int(round((t1 - t0) / step))
+    return [[t0 + i * step, x0 + v * i * step, 0.0, facing, 100, 100] for i in range(n + 1)]
+
+
+def test_tank_motion_direction_and_gaps(mc):
+    fwd = FakeRef(mc, {"1.0": walk(0, 10, 0, 8.0, 0.0)})
+    assert mc.tank_motion(fwd, "1.0", 5.0) == pytest.approx((8.0, 0.0))
+    back = FakeRef(mc, {"1.0": walk(0, 10, 0, 8.0, 3.14159)})
+    v, d = mc.tank_motion(back, "1.0", 5.0)
+    assert v == pytest.approx(8.0) and abs(d) == pytest.approx(180, abs=0.1)
+    side = FakeRef(mc, {"1.0": walk(0, 10, 0, 8.0, -1.5707963)})
+    assert mc.tank_motion(side, "1.0", 5.0)[1] == pytest.approx(90, abs=0.1)
+    still = FakeRef(mc, {"1.0": walk(0, 10, 0, 0.0, 0.0)})
+    assert mc.tank_motion(still, "1.0", 5.0) == (0.0, None)
+    # a Roll: 40 yd in one sample step is a gap, not 80 yd/s
+    roll = FakeRef(mc, {"1.0": [[4.5, 0, 0, 0, 100, 100], [5.0, 40, 0, 0, 100, 100], [5.5, 41, 0, 0, 100, 100]]})
+    assert mc.tank_motion(roll, "1.0", 5.0) == (None, None)
+    # a sample gap: nothing between 3 and 9 s
+    gap = FakeRef(mc, {"1.0": [[3.0, 0, 0, 0, 100, 100], [9.0, 10, 0, 0, 100, 100]]})
+    assert mc.tank_motion(gap, "1.0", 6.0) == (None, None)
+
+
+def test_pack_around(mc):
+    tank = [5.0, 0.0, 0.0, 0.0, 100, 100]    # facing +x
+    ref = FakeRef(mc, {"10.0": [[5.0, 5, 0, 0, 50, 100]],      # in front, close
+                       "10.1": [[5.0, -4, 0, 0, 50, 100]],     # behind, close
+                       "10.2": [[5.0, 20, 0, 0, 50, 100]],     # within 30, not close
+                       "10.3": [[5.0, 50, 0, 0, 50, 100]],     # out of range
+                       "10.4": [[5.0, 3, 0, 0, 0, 100]],       # dead
+                       "10.5": [[5.0, 0, 3, 0, 50, 100]]})
+    n30, w8, behind, spread, cd, ca = mc.pack_around(ref, tank, list(ref.pos), 5.0)
+    assert (n30, w8, behind) == (4, 3, 1)
+    assert cd == pytest.approx(math.hypot(21 / 4, 3 / 4))
+    assert mc.pack_around(ref, tank, [], 5.0) == (0, 0, 0, None, None, None)
+
+
+def test_tank_position_rows_and_summary(mc):
+    pos = {"1.0": walk(0, 10, 0, 12.0, 0.0) + walk(10.5, 30, 120, 0.0, 0.0)}
+    ref = FakeRef(mc, pos)
+    for i in range(4):   # four creatures arrive within 8 yd of the tank two seconds after the stand at 10 s
+        pos[f"10.{i}"] = [[t / 2, 120 + 4 + i if t >= 24 else 120 + 25, 0.0, 0.0, 100, 100] for t in range(0, 60)]
+    pos["11.0"] = [[5.0, 1, 0, 0, 100, 100]]   # not an NPC actor: ignored
+    rows = mc.tank_position_rows(ref, 1, 4.0, 20.0)
+    assert [r["t"] for r in rows][:3] == [4.0, 4.5, 5.0]
+    assert rows[0]["speed"] == pytest.approx(12.0) and rows[0]["dir"] == pytest.approx(0.0, abs=0.01)
+    ph = mc.phase_summary(rows, 10.0)
+    assert ph["walk"]["speed"] == pytest.approx(12.0)
+    assert ph["walk"]["forward"] == 1.0 and ph["walk"]["strafe"] == 0.0
+    assert ph["stand"]["pack"] == 4
+    assert ph["stand"]["t90"] == pytest.approx(2.0)
+    assert ph["stand"]["spread"][0] is not None
+
+
+def add_positions(env):
+    cache = env / "wcl"
+    ev = []
+    for i in range(0, 80):    # fight 0-40 s, one sample per 0.5 s: the tank walks to x=120 by 10 s, then stands
+        t = i / 2
+        ev.append({"timestamp": ms(t), "type": "cast", "sourceID": 1, "sourceInstance": 0, "resourceActor": 1,
+                   "x": int(min(t, 10) * 1200), "y": 0, "facing": 0, "hitPoints": 100, "maxHitPoints": 100})
+        ev.append({"timestamp": ms(t), "type": "cast", "sourceID": 10, "sourceInstance": 0, "resourceActor": 1,
+                   "x": int(min(t, 10) * 1200) + 500, "y": 0, "facing": 0, "hitPoints": 100, "maxHitPoints": 100})
+    page(cache, 9, ev_query("Resources", "Friendlies", START, START + 100_000), events(ev))
+
+
+def test_tank_position_cli_reference_only(env):
+    make_cache(env)
+    add_positions(env)
+    r = run(env, "tank-position", "--ref", "123", "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"), "--json")
+    assert r.returncode == 0, r.stderr
+    sec = json.loads(r.stdout)["sections"][0]
+    rows = {row[0]: row for row in sec["tables"][0]["rows"]}
+    assert rows[6.0][1:5] == ["walk", pytest.approx(12.0), 0, 1]
+    assert rows[12.0][1] == "stand" and rows[12.0][2] == pytest.approx(0.0)
+    assert sec["headline"]["walk median yd/s"] == pytest.approx(12.0)
+
+
+def test_tank_position_ours_lacks_positions(env):
+    make_cache(env)
+    add_positions(env)
+    db = make_db(env)
+    r = run(env, "tank-position", "--ref", "123", "--ours", str(db), "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"))
+    assert r.returncode == 0, r.stderr
+    assert "ours: no positions in telemetry (needs" in r.stdout
+
+
+def test_tank_position_without_cached_positions_stops(env):
+    make_cache(env)
+    r = run(env, "tank-position", "--ref", "123", "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"))
+    assert r.returncode == 2
+    assert "carries positions" in r.stderr

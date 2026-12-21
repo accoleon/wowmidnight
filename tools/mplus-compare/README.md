@@ -8,6 +8,7 @@ Offline reference-vs-ours analyses of a retail Mythic+ fight against bot telemet
 tools/mplus-compare/mplus-compare anchors     --ref 26582959 --ours ARCHIVE[:RUN,...]
 tools/mplus-compare/mplus-compare audit       --ref 26582959 --ours ARCHIVE --window run --ref-end 125 --pulls 10
 tools/mplus-compare/mplus-compare survival    --ref 26582959 --ours ARCHIVE                 # gather:1 by default
+tools/mplus-compare/mplus-compare tank-position --ref 26582959 --window gather:1            # reference side; ours has no positions
 tools/mplus-compare/mplus-compare all         --ref 26582959 --ours ARCHIVE --out DIR       # report.md + report.json
 ```
 
@@ -18,9 +19,10 @@ tools/mplus-compare/mplus-compare all         --ref 26582959 --ours ARCHIVE --ou
 | `gather` | first damage on the new pack from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
 | `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
 | `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand | Casts/Friendlies, positions (optional) |
+| `tank-position` | per 0.5 s the tank's speed and direction against its facing (forward, strafe, back), the creatures within 30 and 8 yd and behind, the pack's spread and centroid; per phase (walk, stand) the median speed, direction shares, time to 90% of the pack within 8 yd, spread at stand +0/+4/+8 s | positions (resources) on any cached page; the reference side only: ours carries no creature positions and no continuous tank facing, so it prints a line saying what is missing |
 | `kicks` | enemy casts begun, interrupted, stopped, completed per caster | Casts/Enemies, Interrupts/Friendlies |
 | `census` | every ability's casts per minute per spec; abilities the reference casts and ours never does | Casts/Friendlies |
-| `all` | every analysis above; `--out DIR` writes a markdown report with the ranked gaps | all of the above |
+| `all` | every analysis above (`tank-position` only when a cached page carries positions); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
 
 ## Inputs

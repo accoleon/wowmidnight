@@ -27,6 +27,7 @@ reference fight from the Warcraft Logs response cache only and ours from a bots-
 | who starts damage late on a gathered pack, which burst and area casts come late or hit fewer creatures | `gather` |
 | what the healer heals, on whom, how early, and whether its projection matched the damage that came | `healer` |
 | how the tank gathers: casts per category, walk speed, health at the stand | `tank-gather` |
+| how the tank moves against its facing and the pack around it (reference only) | `tank-position` |
 | which casters get interrupted, which complete | `kicks` |
 | which abilities the reference casts and ours never does, casts per minute per spec | `census` |
 | all of the above with the ranked gaps | `all --out DIR` |
