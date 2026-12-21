@@ -92,11 +92,13 @@ periodic save, `.save`/`saveall`).
 - **When the task's method cannot be done, stop**: commit what exists, hold the stack and report with
   **Blockers** (what failed, the read that shows it). Evidence from a method the task did not name - another
   staging method, a bot, a DB write, a GM shortcut - is rejected and costs a second run.
-- **Think about the results; do not just run the script.** Run the task's first check **first**; when it
-  fails, the rest of the run is analysis: read the failing cases' traces, open the code path they hit, test a
-  hypothesis with the cheapest tool (offline harness, a query, one targeted case) and report the hypothesis
-  with the read that supports or kills it. Never start a long batch after a failed check or re-run an unchanged
-  offline side.
+- **A run codes; the server only confirms.** Read the code, SQL and data the task names and change them before
+  the first build. Run the task's check over only the window it measures (the first stands, one boss attempt
+  staged at its start), then end the wave; a party that wipes twice on the same pull with no change in between
+  ends it too. When the check fails, the rest of the run is offline analysis: read the failing cases' traces,
+  open the code path they hit, test a hypothesis with the cheapest tool (offline harness, a query, one targeted
+  case), change the code, and only then run again. Never leave a stack running to watch, start a long batch
+  after a failed check, or run a second wave on an unchanged build.
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
 - **Hand off at the context limit.** When the run's context nears 150K tokens, finish the current step, commit,
   hold the stack and end with the report and its `## Next` section. A long read (a video's frames, a source
