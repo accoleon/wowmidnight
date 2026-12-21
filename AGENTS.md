@@ -19,6 +19,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
 | Python CLI house style | [`docs/python-tooling.md`](docs/python-tooling.md) |
 | a retail Mythic+ run with its video and Warcraft Logs fight (rotations, routes, dungeon fidelity) | the `wow-mplus-ref` skill; `tools/mplus-ref/mplus-ref --help` |
+| our Mythic+ parties against that reference (damage, the tank, the healer, gathers, kicks, casts; the largest gaps ranked) | the `wow-mplus-compare` skill; `tools/mplus-compare/mplus-compare --help` |
 | what a bot did (structured events per bot, SQLite) | `tools/telemetry/telemetry --help`; [`docs/bot-events.md`](docs/bot-events.md) |
 | leveling rate per day / cause | `tools/leveling/leveling --help` |
 | a live bot that keeps stalling: watch it and fix each stall | `tools/bot-watch/bot-watch --help`; [`tools/bot-watch/README.md`](tools/bot-watch/README.md) (`check`/`--dry-run` for debugging; `--billing api` bills the API key, [`docs/operations.md`](docs/operations.md); the user launches `run` in a terminal) |

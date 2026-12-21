@@ -174,6 +174,9 @@ clock. Read the code path the task names, fix it, then run the task's check to s
      commits that output (and its `--json`) per pull under `docs/evidence/<set>/` and reports each boss ability's
      damage taken, casts and timing against the reference. `--wcl` (the median of sampled kills) is a per-spell
      diagnostic only. A hand-written query over `Combat.damage.done` events does not stand in for it.
+   - **A Mythic+ check is measured with `tools/mplus-compare/mplus-compare`** against the run's retail reference
+     (the `wow-mplus-compare` skill): the subcommand that answers the check, on the slice's bots-events archive, its
+     output committed under `docs/evidence/<set>/`; the run writes no reader of its own for what a subcommand measures.
    - **A boss-script edit regenerates its SQL before the run ends**: the `bot_boss_event_cast` SQL records each
      script's file:line; `./dev-loop.sh --stack` prints the regenerate command when it is stale, and the run
      commits the result. A `.guide` change is compiled with `tools/dungeon-guide/compile_dungeon_guide.py
