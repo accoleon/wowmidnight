@@ -5,8 +5,8 @@
  * (the `./` matters: a bare path is a name filter, so bun scans the whole checkout, runtime symlinks
  * included, and hangs).
  */
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -103,18 +103,23 @@ describe("oversize read rule", () => {
     const { tmpdir } = await import("node:os");
     const { oversizeBytes } = await import("../noise-rules.ts");
     const dir = mkdtempSync(`${tmpdir()}/noise-`);
-    const big = "x".repeat(200 * 1024);
-    for (const name of ["shot.png", "shot.JPG", "shot.jpeg", "shot.webp"]) {
-      writeFileSync(`${dir}/${name}`, big);
-      expect(oversizeBytes(`${dir}/${name}`)).toBeUndefined();
+    try {
+      const big = "x".repeat(200 * 1024);
+      for (const name of ["shot.png", "shot.JPG", "shot.jpeg", "shot.webp"]) {
+        writeFileSync(`${dir}/${name}`, big);
+        expect(oversizeBytes(`${dir}/${name}`)).toBeUndefined();
+      }
+      writeFileSync(`${dir}/log.md`, big);
+      expect(oversizeBytes(`${dir}/log.md`)).toBe(200 * 1024);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    writeFileSync(`${dir}/log.md`, big);
-    expect(oversizeBytes(`${dir}/log.md`)).toBe(200 * 1024);
   });
 });
 
 describe("source reads are not refused", () => {
   const dir = mkdtempSync(join(tmpdir(), "bigread-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "big.cpp"), Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n") + "\n");
   test("long sed spans, whole-file cat and recursive grep pass", () => {
     expect(verdict("sed -n 2820,2920p a.cpp")).toBe("allow");

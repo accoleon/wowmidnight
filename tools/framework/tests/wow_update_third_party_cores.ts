@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -211,6 +211,7 @@ const HUB = "third-party-cores/LrdPsychoChains-WOW-HUB";
   ok("mine reads the range from the ledger", mined.calls.some((c) => c.args.includes(`${"a".repeat(40)}..${"b".repeat(40)}`)));
   const lone = await build(stubCores({}, root).pi).execute("t", { op: "mine", since: "abc" });
   ok("--since without one --core is refused", lone.content[0].text.includes("--since needs --core"));
+  rmSync(root, { recursive: true, force: true });
 }
 
 process.exit(failed);

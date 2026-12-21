@@ -1,6 +1,6 @@
 /** The SendMessage resume guard (`resume-rules.ts`) through the PreToolUse `decide`. Run: `bun test ./tools/hooks/tests`. */
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,8 +15,12 @@ const attachment = JSON.stringify({ type: "attachment" });
 const report = JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "acceptance: pass" }] } });
 
 /** A parent session transcript path with one subagent (meta + transcript of `bytes` bytes of filler). */
+const fixtureDirs: string[] = [];
+afterAll(() => { for (const dir of fixtureDirs) rmSync(dir, { recursive: true, force: true }); });
+
 function fixture(lines: string[], meta: Record<string, unknown>, bytes: number) {
   const dir = mkdtempSync(join(tmpdir(), "resume-"));
+  fixtureDirs.push(dir);
   const parent = join(dir, "sess.jsonl");
   const sub = join(dir, "sess", "subagents");
   mkdirSync(sub, { recursive: true });
