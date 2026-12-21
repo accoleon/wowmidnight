@@ -42,9 +42,10 @@ lands what improves the item and starts the next run, without waiting on the use
   boss, a slower kill); the gap it exposes is fixed in the bot framework, rotations, talents and guides,
   never by weakening the mechanic.
 - **Measure every pull against the reference**: the encounter report (`tools/telemetry/telemetry ... --ref`) per
-  spec and role - damage, healing, damage taken, casts per minute, cooldowns, deaths, kill time. A bot that
-  beats its reference player is reviewed critically: it can hide missing mechanics, positioning or wrong
-  damage numbers.
+  spec and role - damage, healing, damage taken, casts per minute, cooldowns, deaths, kill time; a Mythic+
+  run's trash and gathers with `tools/mplus-compare/mplus-compare all` (the `wow-mplus-compare` skill), whose
+  ranked gaps pick the next run. A bot that beats its reference player is reviewed critically: it can hide
+  missing mechanics, positioning or wrong damage numbers.
 - **A sub-goal passes** on its acceptance: record it on the item, produce the milestone output, start the next
   sub-goal the same way.
 - **Report at each landing** in text: what landed, the measured change against the reference, what runs next.

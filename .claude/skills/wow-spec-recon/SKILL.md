@@ -69,6 +69,8 @@ Compare one measure at a time, each against the same reference player:
    gear, buffs, critical strikes and taken modifiers.
 4. **Buff uptime, stacks and proc rate** (`wcl-ref buffs` against our aura events), and a resource's gains and
    spends per minute by source.
+In a Mythic+ dungeon, `tools/mplus-compare/mplus-compare audit` and `census` give measures 1 and 2 per spec and
+ability against the stored retail run (the `wow-mplus-compare` skill).
 A rate that matches solo against a target dummy but not in a raid points at the bot (movement, targeting, a
 rotation gate); a rate that is off solo points at a spell script or client data.
 

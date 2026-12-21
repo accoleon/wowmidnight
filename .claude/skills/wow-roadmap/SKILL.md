@@ -91,7 +91,8 @@ failed-landing lines.
    ability's damage taken over 5 k/s, its casts and its timing within 0.75-1.33 of the reference over the phases
    the pull reaches, avoidable damage at or below it; a missing or weaker mechanic fails. A kill passes between the
    reference time and the reference + 25%; a faster kill fails (missing or weak mechanics), and a wipe is not a
-   kill.
+   kill. A Mythic+ run's claim is re-measured with `tools/mplus-compare/mplus-compare` on the slice's archive
+   against the same reference and window (the `wow-mplus-compare` skill).
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
    and committed on the slice branch in this session, and the new tip is reviewed.

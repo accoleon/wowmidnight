@@ -1,0 +1,101 @@
+# mplus-compare
+
+Offline reference-vs-ours analyses of a retail Mythic+ fight against bot telemetry. The reference is a stored
+`mplus-ref` run (or `CODE#FIGHT`) read only from the Warcraft Logs response cache; ours is a bots-events archive
+(`.sqlite` or `.sqlite.zst`). No network, no live database.
+
+```
+tools/mplus-compare/mplus-compare anchors     --ref 26582959 --ours ARCHIVE[:RUN,...]
+tools/mplus-compare/mplus-compare audit       --ref 26582959 --ours ARCHIVE --window run --ref-end 125 --pulls 10
+tools/mplus-compare/mplus-compare survival    --ref 26582959 --ours ARCHIVE                 # gather:1 by default
+tools/mplus-compare/mplus-compare all         --ref 26582959 --ours ARCHIVE --out DIR       # report.md + report.json
+```
+
+| subcommand | question it answers | reference pages it needs |
+|---|---|---|
+| `audit` | damage per in-combat second per spec and per ability; casts/min, hits/cast, per hit, crit, targets per second | DamageDone/Friendlies (else DamageTaken/Enemies), Casts/Friendlies |
+| `survival` | the tank's incoming damage, avoidance, absorbs, the spec's deferred-damage pool (Stagger), healing received, effective loss | DamageTaken/Friendlies, Healing/Friendlies |
+| `gather` | first damage on the new pack from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
+| `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
+| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand | Casts/Friendlies, positions (optional) |
+| `kicks` | enemy casts begun, interrupted, stopped, completed per caster | Casts/Enemies, Interrupts/Friendlies |
+| `census` | every ability's casts per minute per spec; abilities the reference casts and ours never does | Casts/Friendlies |
+| `all` | every analysis above; `--out DIR` writes a markdown report with the ranked gaps | all of the above |
+| `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
+
+## Inputs
+
+- `--ref`: a stored `mplus-ref` run id (`docs/reference/mplus/<dungeon>/<id>.json`) or `CODE#FIGHT`. Fetch missing pages
+  with `tools/wcl-ref/wcl-ref` first; `anchors` lists what the cache holds per data type.
+- `--ours PATH[:RUN,...]` (repeatable; optional, without it only the reference is printed). Parties are the
+  `Group.run.keystone` rows with `result=running`; `--level` (default: the reference's key level, 0 = any) and
+  `--party SUFFIX,...` select them. Members' specs come from `Combat.spec.spec_set`, roles from the spec. Ours is
+  matched to the reference by spec; `tank-gather` falls back to the tank role when no party has the reference
+  tank's spec, and says so.
+- `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. Ours' gather is the K-th `Group.pull.chain` whose begin
+  row holds `--gather-min` creatures or more, at its tank's `stand` row; the reference's is the K-th cluster of
+  first contacts, its stand where the tank stops (two seconds under 7.5 yd/s). `--ref-begin`/`--ref-stand` replace
+  the detected anchors; `--before`/`--after` cut stand windows.
+- Per-spec spell roles (interrupt, mobility, mitigation, tag, burst, deferred-damage pool) are the `SPEC_KIT` table
+  keyed by spec id; a spell the table does not name falls back to its DB2 SpellEffect rows.
+
+## Output
+
+Plain text by default, `--json` for machine use, `--out DIR` for `report.md` and `report.json`. Every section lists
+its `source:` lines (data types, telemetry rows, window, definitions). The ranked gaps weigh each term's shortfall
+`|1 - ours/reference|` (capped at 3) by the reference value's share of its table, so a large ability with a large
+shortfall leads; a term where ours is ahead is not listed.
+
+A window the cached pages do not cover stops the command with exit 2 and names the data type and the cached span;
+`all` prints the other analyses and exits 1.
+
+## Reproduced numbers
+
+The reference is `26582959` (`Rq8vjW6TXLaMwYPA#1`, +24 Den of Nalorakk). Archives are
+`$RUNTIME_ROOT/evidence/<set>/bots-events-final.sqlite.zst`.
+
+| analysis | command | term | original | mplus-compare |
+|---|---|---|---|---|
+| audit | `audit --ours i1903bm:3,4 --window run --ref-end 125 --pulls 10` | party damage per in-combat s, ours/reference | 0.29 | 0.29 |
+| | | Brewmaster / Restoration / Arms / Outlaw / Feral ratio | 0.36 / 0.44 / 0.31 / 0.40 / 0.17 | 0.36 / 0.44 / 0.31 / 0.40 / 0.17 |
+| | | reference per in-combat s (Brewmaster, Restoration, Arms, Outlaw, Feral) | 474k, 87k, 1.12M, 894k, 1.51M | same |
+| | | 7+ targets ratio Brewmaster / Restoration / Arms / Feral | 0.48 / 0.70 / 0.47 / 0.33 | 0.48 / 0.69 / 0.47 / 0.33 |
+| survival | `survival --ours i1903bv` (gather:1, detected stand 31 s) | effective loss /s, reference / ours | 156k / 335k | 155.5k / 334.6k |
+| | | Stagger cleared share, reference / ours | 0.76 / 0.36 | 0.76 / 0.36 |
+| | | melee swings /s, reference / ours | 5.8 / 2.45 | 5.78 / 2.45 |
+| | | tanks dead in the window | 16 of 18 | 16 of 18 |
+| gather | `gather --ours i1903by:6 --ref-begin 16 --ref-stand 31` | parties | 13 | 13 |
+| | | first cast after the stand, ours median: Avatar / Bladestorm / Primal Wrath / Invoke Niuzao | +0.2 / +2.3 / +3.2 / +0.4 s | +0.22 / +2.33 / +3.18 / +0.38 s |
+| | | Keg Smash: before the stand / after (median creatures) / first after | 45 (5) / 49 (14) / +2.3 s | 45 (5) / 49 (14) / +2.30 s |
+| | | Incarnation / Tiger's Fury / Adrenaline Rush / Killing Spree first after | +0.3 / +0.4 / +0.6 / +8.2 s | +0.29 / +0.39 / +0.61 / +8.22 s |
+| | | Chain Heal first after | +9.9 s | +11.9 s (see below) |
+| | | Feral first damage, reference / ours median; Arms stack /s reference / ours | +1.4 / -6.5; 1.79M / 588k | +1.4 / -6.45; 1.79M / 587.8k |
+| healer | `healer --ours i1903cb:4,5,6 --ref-stand 31` | Brewmaster stand picks; median now / projected / predicted loss / rate loss % | 192; 92 / 0 / 208 / 56 | 192; 92.4 / 0 / 207.5 / 55.8 |
+| | | actual original / removed %; projected 0; swing term | 246 / 70; 136; 186 | 246.1 / 70.2; 136; 186 |
+| tank-gather | `tank-gather --ours i1903ch:5,6 --ref-begin 16 --ref-stand 31` | parties; tank speed yd/s reference / ours | 15; 11.8 / 6.9 | 15; 11.8 / 6.92 |
+| | | casts /s mitigation/control, tag/damage, mobility, other (ours; reference) | 0.60, 0.38, 0.25, 0.13 (0.13, 0.47, 0.27, 0.07) | 0.60, 0.37, 0.25, 0.13 (0.13, 0.47, 0.27, 0.07) |
+| | `... --ours i1903cc:7,8,9,10` | parties; speed; mitigation/control /s | 72; 7.0; 0.52 | 72; 6.96; 0.52 |
+| | `... --ours i1903cf:5,6,7` | parties; mitigation/control /s | 27; within 0.52-0.60 | 27; 0.56 |
+
+Chain Heal differs by definition: the original took every `Combat.heal.cast` row (the healer's pick) as a cast,
+so a pick whose cast never went off counted and a cast with both a rotation row and a pick counted twice (73 rows
+after the stand). mplus-compare takes the rotation rows without a not-cast reason, a pick only for a spell with no
+rotation row, and the same spell within 0.35 s once (40 casts). Counting every pick gives +9.9 s again.
+
+## A second reference with no code change
+
+`all --ref 27681167 --ours i1903cf --level 0 --ref-begin 17 --ref-stand 42` (`8AfJQyt2FxjqMhZD#1`, +23 Den of
+Nalorakk; Guardian tank, Holy healer, Elemental, Arms, Subtlety):
+
+- generic as written: the reference players and specs (playerDetails), its gathers (first-contact clusters),
+  `audit`, `census`, `gather` and `kicks` for the spec ours shares (Arms) and per caster; the DB2 category fallback
+  for Guardian and Holy spells; `tank-gather` compares the Guardian with every party's Brewmaster by role.
+- read through a fallback: the cache holds DamageDone/Friendlies only for 91-452 s, so damage done is read from the
+  DamageTaken/Enemies pages (the same events), and the report says so.
+- stops loudly: `survival` and `healer` (no DamageTaken/Friendlies or Healing pages are cached) and the reference
+  stand (no position pages: `--ref-stand` is required).
+
+## Tests
+
+`tools/mplus-compare/tests/selftest.sh` (pytest over a generated cache and database; registered in
+`tools/tests/run-all.sh` and `tools/tests/precommit-map.txt`).

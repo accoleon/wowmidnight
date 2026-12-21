@@ -39,6 +39,8 @@ Warcraft Logs 3 s between live requests; cached after the first); never loop `fi
   with `wow-video-recon` at the fight time `show` converts to video time (`file time = fight time + video_s_at_fight_start -
   media.video_s_at_file_start`).
 
+Our parties are measured against a stored run with the `wow-mplus-compare` skill.
+
 ## Limits
 
 The run's key level is the key of the retail group, not the bots' +2: scale what is read from it (the spec rotation and a pack's
