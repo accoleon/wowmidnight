@@ -178,6 +178,8 @@ tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul
 encounter 3207 | The Hoardmonger
   boss 241812 | The Hoardmonger
   soak 241812 1234740 radius 2 soakers 1 prefer_low 1234846 areatrigger | Rotten Mushroom: one member touches each mushroom before it bursts (Putrid Burst)
+  raid_cooldown 1234681 from 0 to 10000 | Ravenous Bellow: a 3 s cast, the hit on the whole party and 10 s of bleed; the +24 reference answers the second one with Rallying Cry and Healing Tide Totem
+  raid_cooldown 1235125 from 0 to 10000 | Hearty Bellow: the Meat Pile's bellow, the same hit and bleed; the +24 reference answers them with Spirit Link Totem and Healing Tide Totem
 end
 
 # Nalorakk's encounter policy. Mythic and Mythic Keystone: Overwhelming Onslaught sends Zul'jarra behind the tank, where she
