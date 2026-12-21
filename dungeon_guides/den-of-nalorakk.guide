@@ -47,7 +47,7 @@ kill_first 244759 | Fractured Shivercore (Sentinel of Winter 1235783): Winter's 
 # The dream trash pulls before the Hoardmonger.
 pull 11 spawn 11000579,11000585,11000580,11000593,11000567,11000551,11000557,11000562,11000564,11000592,11000591,11000553,11000558,11000566 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
 # The keystone route's first gather (route pulls 1-8, Rq8vjW6TXLaMwYPA#1 first hits 20.8-29 s): one chained pull.
-pull 12 spawn 11000510,11000513,11000485,11000473,11000520,11000527,11000506,11000522,11000542,11000514,11000533,11000543,11000508,11000539,11000504,11000528,11000500 | route pulls 1-8: Thornclaw Gatherer x6, Territorial Matriarch x2, Curious Yearling x3, Keen-Eyed Striker x3, Earthwhisper Tender x2, Spirit of Hunger x1; 17 spawns
+pull 12 spawn 11000510,11000513,11000485,11000473,11000520,11000527,11000506,11000522,11000542,11000514,11000533,11000543,12197020,11000508,11000504,11000528,11000500 | route pulls 1-8: Thornclaw Gatherer x6, Territorial Matriarch x2, Curious Yearling x4, Keen-Eyed Striker x3, Earthwhisper Tender x1, Spirit of Hunger x1; 17 spawns
 # Where each chained gather ends (docs/evidence/i1903bu/gather-stands.md: the reference positions per second and the two
 # videos). The first gather: the party waits on the Earthwhisper Tenders' spot (route pulls 6 and 8) while the Outlaw tags
 # route pulls 1 and 4 north-west and brings them in, the Brewmaster draws the rest south and east and walks them back
@@ -67,13 +67,13 @@ pull 21 spawn 11000541,11000529,11000535,11000505,11000525,11000530,11000594,110
 # A route pull also holds the spawns that join its fight here: the other members of a route spawn's creature_formations
 # group and the hostile spawns within 12 yd of one (CallAssistance), which the reference did not fight.
 # Derivation: docs/evidence/i1903d/ (wcl_positions.py, ref_route.py, route_lines.py). route total 773 of 729 = 106.0%; route pulls 27
-# route (Mythic Keystone) before kill 241812 (The Hoardmonger): 190 forces
+# route (Mythic Keystone) before kill 241812 (The Hoardmonger): 184 forces
 route keystone 1 spawn 11000510,11000513 | reference first hit 21-21 s, 10 forces: Thornclaw Gatherer x2
 route keystone 2 spawn 11000485,11000473 | reference first hit 21-21 s, 10 forces: Thornclaw Gatherer x2
 route keystone 3 spawn 11000520 | reference first hit 24-24 s, 5 forces: Thornclaw Gatherer x1
 route keystone 4 spawn 11000527,11000506,11000522 | reference first hit 26-26 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
-route keystone 5 spawn 11000542,11000514,11000533,11000543 | reference first hit 27-27 s, 22 forces: Curious Yearling x1, Keen-Eyed Striker x2, Territorial Matriarch x1
-route keystone 6 spawn 11000508,11000539 | reference first hit 27-27 s and 1 linked, 12 forces: Earthwhisper Tender x1, Thornclaw Gatherer x1
+route keystone 5 spawn 11000542,11000514,11000533,11000543,12197020 | reference first hit 27-27 s, 23 forces: Curious Yearling x2, Keen-Eyed Striker x2, Territorial Matriarch x1
+route keystone 6 spawn 11000508 | reference first hit 27-27 s, 5 forces: Thornclaw Gatherer x1 (the one Earthwhisper Tender at this spot on Mythic is 11000528, route pull 8)
 route keystone 7 spawn 11000504 | reference first hit 28-28 s, 25 forces: Spirit of Hunger x1
 # The reference shaman casts Bloodlust at 34.3 s on this Spirit of Hunger, 6 s after its first hit.
 lust route 7 | Spirit of Hunger: the reference Bloodlust at 34.3 s
