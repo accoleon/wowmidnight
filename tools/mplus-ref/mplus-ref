@@ -13,6 +13,7 @@
   mplus-ref save DUNGEON --best N [find options]                store the first N runs that have both a video and a Warcraft Logs fight
   mplus-ref list [DUNGEON]                                      the stored runs
   mplus-ref show RUN_ID                                         one stored run
+  mplus-ref races [RUN_ID...] [--offline]                       add each player's race to stored runs from the raider.io record
   mplus-ref path RUN_ID [--file json|wcl|video]                 a stored run's file path
 
 The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
@@ -208,6 +209,30 @@ def roster_labels(roster):
     return out
 
 
+def race_of(character):
+    """The race name of a raider.io character, or None when the record has none."""
+    return (character.get("race") or {}).get("name")
+
+
+def add_races(doc, details):
+    """Set `race` on each roster entry of a stored run from its raider.io record, joined by `Class-Spec n` label; True when a
+    value changed. Every entry's label, class and spec must be in the record, else Fail and the document is left as it was."""
+    labels = roster_labels(details["roster"])
+    by_label = {labels[r["character"]["name"]]: r["character"] for r in details["roster"]}
+    found = []
+    for entry in doc["roster"]:
+        c = by_label.get(entry["label"])
+        if c is None or (c["class"]["name"], c["spec"]["name"]) != (entry["class"], entry["spec"]):
+            raise Fail(f"run {doc['run_id']}: the raider.io record has no {entry['label']} ({entry['spec']} {entry['class']})")
+        if not race_of(c):
+            raise Fail(f"run {doc['run_id']}: the raider.io record names no race for {entry['label']}")
+        found.append((entry, race_of(c)))
+    changed = any(entry.get("race") != race for entry, race in found)
+    for entry, race in found:
+        entry["race"] = race
+    return changed
+
+
 def anonymize(obj, labels):
     """A copy of a raider.io structure with each `character` replaced by its label and no name, realm or stream left."""
     if isinstance(obj, dict):
@@ -322,7 +347,8 @@ def record_of(details, labels, match, others, searched, season, videos_saved, wc
         route_key=ld.get("route_key"), total_enemy_forces=ld.get("total_enemy_forces"),
         deaths=anonymize(ld.get("deaths") or [], labels),
         roster=[dict(label=lab, **{"class": r["character"]["class"]["name"]}, spec=r["character"]["spec"]["name"],
-                     role=r["character"]["spec"].get("role")) for r, lab in
+                     role=r["character"]["spec"].get("role"),
+                     **({"race": race_of(r["character"])} if race_of(r["character"]) else {})) for r, lab in
                 ((r, labels[r["character"]["name"]]) for r in details["roster"])],
         videos=videos, wcl=wcl, clock=clk, pulls=pulls_of(details, clk),
         enemies=[{k: e.get(k) for k in ("npc_id", "name", "count", "enemy_forces_value", "started_at", "finished_at",
@@ -444,6 +470,10 @@ def stored_runs(slug=None):
     """[(path, document)] of the stored runs, by dungeon and run id."""
     base = [store_dir(slug)] if slug else sorted(p for p in STORE.glob("*") if p.is_dir())
     return [(p, json.loads(p.read_text())) for d in base for p in sorted(d.glob("*.json"))]
+
+
+def write_doc(path, doc):
+    path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
 
 def find_stored(run_id):
@@ -684,7 +714,7 @@ def save_run(rio, w, season, run_id, which, no_wcl, offline, logs_only=False):
     if path.exists():   # a re-save keeps the media of an earlier one
         for v, old in zip(doc["videos"], json.loads(path.read_text())["videos"]):
             v["media"] = v["media"] or old.get("media")
-    path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    write_doc(path, doc)
     wcl = doc["wcl"]
     click.echo(f"run {run_id}: +{doc['mythic_level']} {doc['dungeon']['name']}, log "
                f"{wcl['report'] + '#' + str(wcl['fight']) if wcl['status'] == 'matched' else wcl['status']}, "
@@ -749,6 +779,28 @@ def path(run_id, kind):
             raise Fail(f"run {run_id} has no saved video")
         for f in files:
             click.echo(f)
+
+
+@cli.command()
+@click.argument("run_ids", type=int, nargs=-1)
+@click.option("--offline", is_flag=True, help="read only the response cache")
+def races(run_ids, offline):
+    """Add each player's race to stored runs (default: all) from the raider.io record; no other field changes, no video."""
+    rio = make_rio(offline)
+    rows = [find_stored(i) for i in run_ids] if run_ids else stored_runs()
+    failed = changed = 0
+    for path, doc in rows:
+        try:
+            if add_races(doc, rio.details(doc["season"], doc["run_id"])):
+                write_doc(path, doc)
+                changed += 1
+        except Fail as e:
+            failed += 1
+            click.echo(f"mplus-ref: {e}", err=True)
+    click.echo(f"{len(rows)} stored runs: {changed} updated, {len(rows) - changed - failed} already had the races, {failed} failed "
+               f"({rio.live} live raider.io requests, {rio.cached} cached)")
+    if failed:
+        raise Fail(f"{failed} runs got no race")
 
 
 def main():

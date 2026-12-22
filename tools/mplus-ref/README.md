@@ -14,6 +14,7 @@ tools/mplus-ref/mplus-ref save RUN_ID [--video all|SPEC|none] [--no-wcl] [--offl
 tools/mplus-ref/mplus-ref save DUNGEON --best N [find options] [--video ...]
 tools/mplus-ref/mplus-ref list [DUNGEON]
 tools/mplus-ref/mplus-ref show RUN_ID
+tools/mplus-ref/mplus-ref races [RUN_ID...] [--offline]
 tools/mplus-ref/mplus-ref path RUN_ID [--file json|wcl|video]
 ```
 
@@ -65,9 +66,11 @@ video. raider.io's own `approximate_relative_*` agree within about a second. A d
 ## The store
 
 - `docs/reference/mplus/<dungeon-slug>/<run id>.json` (git): the run (key, affixes, times, score, `route_key`, `total_enemy_forces`,
-  roster, deaths, the enemies killed with their forces and times), the log match, the clock, the boss pulls, the videos. Players are
+  roster with each player's race, deaths, the enemies killed with their forces and times), the log match, the clock, the boss pulls, the videos. Players are
   `Class-Spec n` labels (the labels of `wcl-ref`); no character name, realm or guild is stored. The `pov` of a video is the label of
   the player who recorded it.
+- `races` adds each player's race to stored runs (all of them without a RUN_ID) from the raider.io record, joined by label, class
+  and spec; no other field changes and no video is downloaded. `--offline` reads the response cache only.
 - The Warcraft Logs fight is stored through `wcl-ref export --report CODE --fight ID --store` under `docs/reference/wcl/`
   (`12825-dungeon-mythic-plus-<slug>[-<code>-<fight>]`; the first stored run of a dungeon is the default reference of
   `wcl-ref players|casts|spawns|events 12825 --difficulty dungeon-mythic-plus`; later ones take `--ref CODE#FIGHT`). A Mythic+ fight is

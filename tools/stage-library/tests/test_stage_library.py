@@ -756,6 +756,102 @@ class FinderRole(unittest.TestCase):
 
 
 @needs_db2
+class LoggedRaces(unittest.TestCase):
+    """from-report with a stored mplus-ref run of the fight: each bot has its player's race."""
+
+    def players(self, specs):
+        fx = fixture_fight()
+        out = []
+        for i, p in enumerate(sl.players_of(fx["player_details"])):
+            out.append((i, p, sl.player_spec(p, specs)))
+        return fx, out
+
+    def entry(self, specs, spec_id, race):
+        return {"class": specs.class_name[specs.spec[spec_id]["class_id"]], "spec": specs.spec[spec_id]["name"], "race": race}
+
+    def render(self, base, roster, log=None, **kw):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            run = Path(base) / "dungeon" / "77.json"
+            run.parent.mkdir(exist_ok=True)
+            log = log or {"status": "matched", "report": fx["code"], "fight": fx["fight"]}
+            run.write_text(json.dumps({"run_id": 77, "wcl": log, "roster": roster}))
+            return sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"], mplus_dir=base, **kw)
+
+    def usable(self, specs, spec_id, side, not_=()):
+        class_id = specs.spec[spec_id]["class_id"]
+        races = [specs.race_name[r] for r in sl.CLASS_RACES[side][class_id] if (r, class_id) in specs.race_class_pairs]
+        return next((r for r in races if r not in not_), races[0])   # an Evoker is only Dracthyr
+
+    def test_each_bot_has_the_logged_race(self):
+        specs, _ = data()
+        _, players = self.players(specs)
+        roster = [self.entry(specs, s, self.usable(specs, s, "horde")) for _, _, s in players]
+        other = {"status": "matched", "report": "Elsewhere", "fight": 1,
+                 "other_logs": [{"report": fixture_fight()["code"], "fight": fixture_fight()["fight"]}]}
+        with tempfile.TemporaryDirectory() as base:
+            for log in (None, other):
+                text = self.render(base, roster, log)
+                got = sorted(l.split()[2] for l in text.splitlines() if l.startswith("bot "))
+                self.assertEqual(got, sorted(sl.word(r["race"]) for r in roster))
+                self.assertIn("# races logged (mplus-ref run 77): ", text)
+                self.assertNotIn("# races picked", text)
+            text = self.render(base, roster, {"status": "matched", "report": "Elsewhere", "fight": 1})
+        self.assertNotIn("# races logged", text)
+        self.assertIn("# races picked (not the player's): ", text)
+
+    def test_the_other_faction_is_picked_and_said(self):
+        specs, _ = data()
+        _, players = self.players(specs)
+        roster = [self.entry(specs, s, self.usable(specs, s, "horde" if n else "alliance", ("Dracthyr",)))
+                  for n, (_, _, s) in enumerate(players)]
+        with tempfile.TemporaryDirectory() as base:
+            text = self.render(base, roster)
+        self.assertEqual(text.count("which cannot join the Horde group"), 1)
+        self.assertEqual(len(re.findall(r"^# races picked \(not the player's\): \w+ \w+$", text, re.M)), 1)
+
+    def test_a_race_the_class_cannot_have_is_refused(self):
+        specs, _ = data()
+        _, players = self.players(specs)
+        roster = [self.entry(specs, s, "TBD NPC Race 1") for _, _, s in players]
+        with tempfile.TemporaryDirectory() as base:
+            with self.assertRaisesRegex(sl.StageError, "no such race"):
+                self.render(base, roster)
+
+    def test_two_of_a_spec(self):
+        specs, _ = data()
+        spec = next(i for i, s in specs.spec.items() if s["name"] == "Arms")
+        players = [(0, spec), (1, spec)]
+
+        def join(a, b, casts=(None, None), spirit=(None, None)):
+            roster = [self.entry(specs, spec, a), self.entry(specs, spec, b)]
+            return sl.join_races(specs, roster, players, lambda i: (casts[i], spirit[i]))
+
+        def never(i):
+            raise AssertionError("evidence asked for twins of one race")
+        self.assertEqual(sl.join_races(specs, [self.entry(specs, spec, "Orc")] * 2, players, never), {0: "Orc", 1: "Orc"})
+        self.assertEqual(join("Dwarf", "Gnome"), {})
+        self.assertEqual(join("Dwarf", "Gnome", casts=(None, "Dwarf")), {1: "Dwarf", 0: "Gnome"})
+        self.assertEqual(join("Human", "Gnome", spirit=(False, None)), {0: "Gnome", 1: "Human"})
+        self.assertEqual(join("Orc", "Gnome", spirit=(False, False)), {})
+        self.assertEqual(sl.join_races(specs, [self.entry(specs, spec, "Orc")], players, never), {})
+
+    def test_racial_spells(self):
+        specs, _ = data()
+        self.assertEqual((specs.racial_spells[20594], specs.racial_spells[58984]), ("Dwarf", "NightElf"))
+
+    def test_the_fit_follows_a_logged_race(self):
+        gs = sl.GearStats()
+        if not gs.have_tables:
+            self.skipTest("game tables not found")
+        fx = json.loads((FIXTURES / "crafted-player.json").read_text())
+        ci = fx.get("combatantInfo", fx)
+        plain, human = gs.crafted_pairs(ci, 1), gs.crafted_pairs(ci, 1, human=True)
+        for k, v in plain["sheet"].items():
+            self.assertEqual(plain["residual"][k] - human["residual"][k], sl.round_half_up(v - v / sl.HUMAN_SPIRIT))
+
+
 class Faction(unittest.TestCase):
     def test_dual_faction_race_names_the_file_faction(self):
         specs, talents = data()
