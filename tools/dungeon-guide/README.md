@@ -37,10 +37,12 @@ with creature 244941 | comment     # an entry the party uses for the gate (gameo
 boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
 carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
-lust route 7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
+named_route ID NAME tank SPECIALIZATION | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
+lust route [NAME/]7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
-pull CHAIN spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
+pull CHAIN [of NAME] spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
+route keystone/NAME PULL spawn S[,S...] [into BOSS [keys MIN[-MAX]]] | label   # a pull of a named route
 tip ROLE text                      # ROLE = EVERYONE | TANK | HEALER | DAMAGE, or `-` for none
 ```
 
@@ -57,6 +59,13 @@ by one, as a prison is) and no encounter policy of the guide is engaged, the ins
 (`BotAI::PlanTargetOrders`, `BotTargetPlan::Plan`) orders every damage dealer onto the first one (lowest priority, then
 the one summoned first); the tank is ordered onto it only while it tanks nothing else, and the healers are not ordered.
 Table `bot_dungeon_kill_first`, loaded by `BotInstanceController::LoadKillFirst`.
+
+`named_route` adds a Mythic Keystone route beside the guide's own. ID starts at 1; NAME is lower-case letters, digits and
+hyphens, at most 32 characters, not `default` or `auto`; SPECIALIZATION is a tank's ChrSpecialization id (66, 73, 104, 250,
+268, 581). The ID, name and specialization are each used once per guide, and the route has at least one `route keystone/NAME`
+line. Chain ids are unique across all routes. A party follows the route it was given, else the route of its tank's
+specialization, else the guide's own. Table `bot_dungeon_route`; the route pull, pull chain and lust tables hold the ID in
+their `route` column (0: the guide's own route). Both compiler outputs (guide steps and `--encounters`) carry its rows.
 
 A `lust` line names a `route keystone` pull the party lusts on (a pull number once per guide; the guide must hold that
 route line). In a running Mythic Keystone, out of a boss pull, once a creature of one of the pull's spawns fights the
@@ -164,6 +173,7 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   arena X Y radius YD | name                     # the round floor the fight stays on (an island once its bridges withdraw)
   walk_out CASTER SPELL yards YD | name
   cover ENTRY from CASTER during SPELL stand YD [tank YD] arc ANGLE | name   # the party stands behind ENTRY while CASTER casts SPELL at it
+  tank_at BOSS X Y from PCT to PCT [before CAST_SPELL lead MS] | name   # where the boss's tank stands; the boss follows
   raid_cooldown SPELL from MS to MS | name
   tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS]
   tanks each_boss | name                         # the controller's tank lane holds one party tank on each boss
@@ -190,6 +200,16 @@ creature holds the spell's aura, every member stands behind it on the side away 
 behind it on the line from the caster (default: `stand`), the others `stand` yards behind it spread evenly over `arc` each
 side of the line in guid order; a member already inside the arc within `stand` and 3 yd holds where it stands. A tank in
 a tank soak set stays in the soak. The caster must be a `boss` of the block. Table `bot_encounter_cover`.
+A negative `stand` or `tank` (above -5) is that many yards before the cover, on the line and the same for every member.
+
+`tank_at` places the boss's tank at X Y while the boss's health is at most the first percentage and above the second; with
+`before CAST_SPELL lead MS` the line holds only from MS before the boss begins that cast until the cast ends. The first line
+that holds wins, so a line with a cast stands above the line of the same health band without one. Lines for one cast with the
+same lead are alternative spots, taken while creatures nobody can stand by hold the first; a line with a shorter lead is the
+next leg of the way. The boss comes to melee reach of its tank from the side it was held on, and faces the tank. Ground
+effects, soaks, cover and shelters outrank the spot; a real player is never placed. The spot may lie past the `arena` rim. It
+needs `tanks` and a `boss` of the block; a line below one that already holds its health band without a cast, and a repeated
+spot for one cast, are refused. Table `bot_encounter_tank_at`.
 
 The tank lane (`BotTankOrders`, the instance controller) runs an encounter with `tanks each_boss`: one party tank
 holds each engaged boss (the boss's current tank first), and the lane's taunt orders carry out the `tank_swap` (a boss
@@ -218,7 +238,7 @@ healer melee ranged damage`; condition `not_slowed`.
 | `bot_encounter_soak`, `bot_encounter_hold_cast`, `bot_encounter_walk_out`, `bot_encounter_raid_cooldown`, `bot_encounter_tactic` | one per rule, in line order |
 | `bot_encounter_arena` | one per block with an `arena` line |
 | `bot_encounter_tanks` | one per block with a `tanks` line, with the `tank_swap` line's `per_boss` and `close` |
-| `bot_encounter_tank_soak`, `bot_encounter_still_home` | one per rule, in line order |
+| `bot_encounter_tank_soak`, `bot_encounter_still_home`, `bot_encounter_tank_at` | one per rule, in line order |
 | `bot_encounter_stand_pair` | one per block with a `stand between` line |
 | `bot_encounter_cover` | one per `cover` line, in line order |
 | `bot_hazard_spell_area` | one per `hazard` line, its comment `dungeon_guides/<file>: ...` |

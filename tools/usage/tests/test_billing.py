@@ -15,6 +15,7 @@ import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
@@ -148,8 +149,10 @@ class SliceCaps(unittest.TestCase):
                 (d / "agent-a.jsonl").write_text("{}\n")
                 (d / "agent-a.meta.json").write_text(json.dumps({"agentType": "wow_slice"}))
                 roots.append(str(proj))
-            self.assertEqual(us.live_slices_split(time.time(), roots), {"plan": 1, "api": 1})
-            self.assertEqual(us.live_slices(time.time(), roots), 2)
+            # An empty dispatch registry: the real one counts the machine's own live runs.
+            with mock.patch.object(us, "dispatch_dir", return_value=Path(t) / "dispatch"):
+                self.assertEqual(us.live_slices_split(time.time(), roots), {"plan": 1, "api": 1})
+                self.assertEqual(us.live_slices(time.time(), roots), 2)
 
 
 class Resolve(unittest.TestCase):
