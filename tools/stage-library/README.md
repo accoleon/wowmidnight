@@ -42,6 +42,12 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   second and third largest residuals are within 10%. All unlogged items of one player get the same pair, and the residual
   also holds consumable, raid buff and trinket-proc stats the sheet was read with, so it is exact only for a player
   without those. `build` templates are not marked.
+- Set pieces converted from another item keep that item's secondary stat types, which no bonus id names. `from-report` reads them from the
+  fight's CombatantInfo event (`GearStats.converted_pairs`): the pairs of the set pieces and of the unlogged crafted items that make gear,
+  enchants, gems, flask and weapon oil equal the sheet at the pull, written as `crafted_stats=<a>/<b>` with `# stats-from-sheet (within
+  N; off the sheet: ...)`. The sheet's sum does not depend on the pairs, so a sum above the budget is a short buff that runs at the pull
+  (Liquid Luster, a stat rune, Devastating Power, a Venomcursed proc): it is named in the comment and taken off before the fit. A sum no set of
+  those buffs explains, or a fit more than 40 off, writes no pair.
 - `suffix`: the file with X (letters) appended to every name on `bot`, `party` and `raid` lines, a base name cut so base
   and suffix stay within 12 characters; two names that become one are an error. `./stack.sh stage|new --suffix X` uses it.
 - `build`: `stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage`, a `template` per spec and tier. Tiers
