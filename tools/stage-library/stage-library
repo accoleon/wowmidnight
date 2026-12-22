@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.1,<9"]
+# dependencies = ["click>=8.1,<9", "numpy>=2,<3"]
 # ///
 """stage-library - stage files from Warcraft Logs.
 
@@ -41,6 +41,8 @@ import string
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
@@ -176,6 +178,9 @@ CLASS_RACES = {
 }
 
 
+RACE_HUMAN = 1
+
+
 def faction_for(code, fight):
     return ("alliance", "horde")[sha_int("faction", code, fight) % 2]
 
@@ -188,10 +193,15 @@ def both_factions(specs, race_word):
     return race_word in sides[0] and race_word in sides[1]
 
 
-def race_for(specs, faction, class_id, code, fight, index):
+def race_for(specs, faction, class_id, code, fight, index, human=None):
     """(race word, 'male'|'female') for bot `index`: deterministic per report, fight and index, from the
-    races the class allows in the file's faction."""
+    races the class allows in the file's faction. A Human has 2 percent more of every secondary rating (The Human Spirit 20598):
+    `human` True takes Human, False any other race, None leaves the choice open."""
     races = [r for r in CLASS_RACES[faction][class_id] if specs.allowed(class_id, r)]
+    if human and faction == "alliance" and RACE_HUMAN in races:
+        races = [RACE_HUMAN]
+    elif human is False:
+        races = [r for r in races if r != RACE_HUMAN] or races
     if not races:
         raise StageError("no race for class %d in %s" % (class_id, faction))
     h = sha_int("race", code, fight, index)
@@ -674,9 +684,28 @@ SECONDARY = {32: "crit", 36: "haste", 40: "versatility", 49: "mastery"}
 SECONDARY_ID = {v: k for k, v in SECONDARY.items()}
 SHEET_KEY = {"crit": "Crit", "haste": "Haste", "mastery": "Mastery", "versatility": "Versatility"}
 AMBIGUOUS_RATIO = 0.10
+AURA_MOD_RATING = 189
+# SpellEffect.EffectMiscValue1 of a flask's rating aura -> the secondary it raises
+RATING_MASK_STAT = {1792: "crit", 917504: "haste", 33554432: "mastery", 1879048192: "versatility"}
 ENCHANT_STAT = 5  # SpellItemEnchantment effect type ITEM_ENCHANTMENT_TYPE_STAT
 ENCHANT_SCALE_AS_GEM = 0x20
 # RandPropPoints column of an inventory type; the multiplier row of CombatRatingsMultByILvl by inventory type.
+# Ratings a combatant sheet can hold at the pull beside gear, enchants, gems and consumables: short buffs that run out. Each is
+# (carrier, spell, {stat: SpellEffect coefficient}, item level); the amounts scale by RandPropPoints of the carrier's item level.
+FOOD_RATING = 50                   # the food that raises one secondary (Well Fed 1232086, 1232087, 1232089)
+LIQUID_LUSTER = 1295132            # potion: Versatility while it lasts
+RUNE_STAT_COEFFICIENT = 0.198392 * 1.7  # Folio power 1288183 effect 2 times the stat rune buff's 170 / 100
+FOLIO_ITEM_LEVELS = (306, 295)     # the Folio item levels whose stat rune amounts logged sheets show
+DEVASTATING_POWER = (281215, 1310404, 9)     # trinket, equip spell (Critical Strike a stack), stacks looked for
+VENOMCURSED_ASCENDANCE = (13987, 1317582)    # bonus list, equip spell: one secondary up, the other three down
+VENOMCURSED_SINGLE = {13708: (1307906, "crit")}  # bonus list -> equip spell, the secondary that goes up
+SHEET_TOLERANCE = 5                # rounding of the sheet's sum
+LOWER_FLASK = "flask of item level 278"
+HUMAN_SPIRIT = 1.02                # The Human Spirit 20598: every secondary rating of a Human
+FIT_LIMIT = 40                     # a fit further off than this writes no pair
+FIT_SLACK = 3                      # among pairs this close to the best fit, the fewest changed pieces win
+MAX_FIT_PIECES = 6                 # 12 pairs a piece: 12^6 sums; the smallest further set pieces keep their own pair
+CONVERTED_SLOTS = ("head", "shoulder", "back", "chest", "wrist", "hands", "waist", "legs", "feet")
 RPP_COLUMN = {1: 0, 4: 0, 5: 0, 7: 0, 15: 0, 17: 0, 20: 0, 25: 0, 26: 0, 3: 1, 6: 1, 8: 1, 10: 1, 12: 1,
               2: 2, 9: 2, 11: 2, 16: 2, 13: 3, 14: 3, 21: 3, 22: 3, 23: 3, 28: 4}
 # SpellScaling.txt column of a class id (SpellItemEnchantment.ScalingClass) and of the negative scaling classes.
@@ -802,7 +831,7 @@ class GearStats:
                 hi = e["MaxLevel"] or max(self.spell_scaling)
                 col = self.spell_scaling.get(min(max(level, lo), hi), {}).get(
                     SPELL_SCALING_CLASS.get(e["ScalingClass"] if e["ScalingClass"] < 0 else class_id, ""), 0.0)
-                amount = int(e["EffectScalingPoints%d" % s] * col)
+                amount = round_half_up(e["EffectScalingPoints%d" % s] * col)
             name = SECONDARY[e["EffectArg%d" % s]]
             out[name] = out.get(name, 0) + max(amount, 1)
         return out
@@ -828,6 +857,152 @@ class GearStats:
                 for k, v in p.items():
                     total[k] = total.get(k, 0) + v
         return total, unlogged
+
+    def scaled(self, coefficient, item_level, inv=13):
+        """An item spell effect of scaling class -7: coefficient x RandPropPoints x the rating multiplier of the item's slot."""
+        return coefficient * self.rpp[item_level]["SuperiorF1"] * self.multiplier(item_level, inv)
+
+    def coefficient(self, spell_id, index=0):
+        """SpellEffect.Coefficient of one effect."""
+        if not hasattr(self, "_coefficient"):
+            wanted = {DEVASTATING_POWER[1], VENOMCURSED_ASCENDANCE[1], LIQUID_LUSTER, *(s for s, _ in VENOMCURSED_SINGLE.values())}
+            self._coefficient = {}
+            self.flask, self.food = {}, {}
+            names = self.table("SpellName").by_id
+            for r in self.table("SpellEffect").records:
+                sid = r["SpellID"]
+                if sid in wanted:
+                    self._coefficient[sid, r["EffectIndex"]] = r["Coefficient"]
+                elif r["EffectAura"] == AURA_MOD_RATING and r["ScalingClass"] == -7 and sid in names and names[sid]["Name"].startswith("Flask of"):
+                    stat = RATING_MASK_STAT.get(r["EffectMiscValue1"])
+                    if stat:
+                        self.flask[sid] = (stat, r["Coefficient"])
+                elif r["EffectAura"] == AURA_MOD_RATING and r["EffectMiscValue1"] in RATING_MASK_STAT and sid in names \
+                        and names[sid]["Name"].endswith("Well Fed"):
+                    self.food[sid] = RATING_MASK_STAT[r["EffectMiscValue1"]]
+        return self._coefficient.get((spell_id, index), 0.0)
+
+    def buff_sets(self, gear, stat_rune=None, flask=None):
+        """Every set of short buffs the wearer can have at the pull, as [(names, {stat: rating})]: Liquid Luster of either crafted
+        quality, the stat rune once or twice, the trinket's stacks and the wearer's Venomcursed items."""
+        names = list(SHEET_KEY)
+        groups = [[("", {})] + [("Liquid Luster (item level %d)" % il, {"versatility": round_half_up(
+            self.coefficient(LIQUID_LUSTER) * self.rpp[il]["SuperiorF1"])}) for il in (295, 278)]]
+        groups.append([("", {})] + [("stat rune %s x%d (Folio item level %d)" % (k, n, il),
+                                     {k: round_half_up(RUNE_STAT_COEFFICIENT * self.rpp[il]["SuperiorF1"] * n)})
+                                    for il in FOLIO_ITEM_LEVELS for k in ([stat_rune] if stat_rune else names) for n in (1, 2)])
+        if flask:
+            lower = round_half_up(self.scaled(flask[1], 278)) - round_half_up(self.scaled(flask[1], 295))
+            groups.append([("", {}), (LOWER_FLASK, {flask[0]: lower})])
+        for g in gear:
+            il, bonus = g.get("itemLevel") or 0, g.get("bonusIDs") or []
+            if g.get("id") == DEVASTATING_POWER[0]:
+                one = int(self.scaled(self.coefficient(DEVASTATING_POWER[1]), il))
+                groups.append([("", {})] + [("Devastating Power x%d" % n, {"crit": one * n}) for n in range(1, DEVASTATING_POWER[2] + 1)])
+            if VENOMCURSED_ASCENDANCE[0] in bonus:
+                up, down = (round_half_up(self.scaled(self.coefficient(VENOMCURSED_ASCENDANCE[1], i), il, 2)) for i in (0, 1))
+                groups.append([("", {})] + [("Venomcursed Ascendance %s" % k, {n: up if n == k else down for n in names}) for k in names])
+            for b, (spell, k) in VENOMCURSED_SINGLE.items():
+                if b in bonus:
+                    up, down = (int(self.scaled(self.coefficient(spell, i), il)) for i in (0, 1))
+                    groups.append([("", {}), ("Venomcursed %s" % k, {n: up if n == k else down for n in names})])
+        out = []
+        for combo in itertools.product(*groups):
+            total = {}
+            for _, stats in combo:
+                for k, v in stats.items():
+                    total[k] = total.get(k, 0) + v
+            out.append(([n for n, _ in combo if n], total))
+        return sorted(out, key=lambda x: len(x[0]))
+
+    def converted_pairs(self, event, class_id, stat_rune=None, level=MAX_LEVEL):
+        """The secondary stat pair of each class piece (armor of one class: the set and its cloak, wrist, waist and feet; a piece converted from another item keeps that item's stat types, which no
+        bonus id names) and each unlogged crafted item, read from a CombatantInfo event: the pairs that make gear, enchants, gems, flask and
+        weapon oil equal the logged sheet. Short buffs at the pull are taken off first: the sheet's sum does not depend on the pairs,
+        so the sum left over names them. {"pairs": {slot: [stat ids]}, "buffs": [names], "error": largest error or None}; "error" None
+        when no set of buffs and pairs meets the sheet, and then no pair is written."""
+        sheet = event_sheet(event)
+        if not self.have_tables or not sheet:
+            return None
+        names = list(SHEET_KEY)
+        gear = [dict(g, slot=g.get("slot", i)) for i, g in enumerate(event.get("gear") or [])]
+        total, unlogged = self.gear_only(gear, class_id, level)
+        self.coefficient(0)
+        flask = None
+        for a in event.get("auras") or []:
+            if a.get("ability") in self.flask:
+                flask = self.flask[a["ability"]]
+                total[flask[0]] = total.get(flask[0], 0) + round_half_up(self.scaled(flask[1], 295))
+            elif a.get("ability") in self.food:
+                stat = self.food[a["ability"]]
+                total[stat] = total.get(stat, 0) + FOOD_RATING
+        for g in gear:
+            if g.get("temporaryEnchant") and g.get("id"):
+                for k, v in self.enchant_stats(g["temporaryEnchant"], class_id, level).items():
+                    total[k] = total.get(k, 0) + v
+        pieces = []
+        for g in gear:
+            row = self.sparse.get(g.get("id")) if g.get("id") else None
+            slot = WCL_SLOT.get(g["slot"])
+            if row is None or slot in (None, "tabard"):
+                continue
+            stats, slots = self.item_stats(g["id"], g.get("itemLevel") or 0, g.get("quality") or 0, g.get("bonusIDs") or [])
+            if slots:
+                values, now = sorted(slots.values(), reverse=True), ()
+            elif row["AllowableClass"] == 1 << (class_id - 1) and slot in CONVERTED_SLOTS and len(stats) == 2:
+                now, values = zip(*sorted(stats.items(), key=lambda kv: -kv[1]))
+            else:
+                continue
+            if len(values) == 2:
+                choices = [((a, b), (values[0], values[1])) for a in names for b in names if a != b]
+            else:
+                choices = [((a,), (values[0],)) for a in names]
+            pieces.append((slot, now, choices))
+        pieces.sort(key=lambda p: (bool(p[1]), -sum(p[2][0][1])))
+        for _, now, choices in pieces[:MAX_FIT_PIECES]:
+            for k, v in zip(now, choices[0][1]):
+                total[k] -= v
+        while len(pieces) > MAX_FIT_PIECES and pieces[-1][1]:
+            pieces.pop()
+        left = {k: sheet[k] - total.get(k, 0) for k in names}
+        budget = sum(sum(c[0][1]) for _, _, c in pieces)
+        result = {"pairs": {}, "buffs": [], "error": None, "left": left, "over": sum(left.values()) - budget}
+        if len(pieces) > MAX_FIT_PIECES:
+            return result
+        sums, cost = np.zeros((1, 4), int), np.zeros(1, int)
+        for _, now, choices in pieces:
+            step = np.zeros((len(choices), 4), int)
+            for row, (stats, values) in enumerate(choices):
+                for k, v in zip(stats, values):
+                    step[row, names.index(k)] += v
+            sums = (sums[:, None] + step[None]).reshape(-1, 4)
+            cost = (cost[:, None] + np.array([bool(now) and stats != now for stats, _ in choices], int)[None]).reshape(-1)
+        best = None
+        spirit = {k: round_half_up(sheet[k] - sheet[k] / HUMAN_SPIRIT) for k in names}
+        candidates = [(buffs + extra, amounts, less) for buffs, amounts in self.buff_sets(gear, stat_rune, flask)
+                      for extra, less in (([], {}), (["The Human Spirit"], spirit))]
+        # the fewest buffs that explain the sum; the lower flask quality counts as two (most logged players drink the higher one)
+        for unlikely, (buffs, amounts, less) in sorted(((len(c[0]) + (LOWER_FLASK in c[0]), c) for c in candidates), key=lambda x: x[0]):
+            if best and unlikely > best[4]:
+                break
+            want = np.array([left[k] - amounts.get(k, 0) - less.get(k, 0) for k in names])
+            if abs(int(want.sum()) - budget) > SHEET_TOLERANCE:
+                continue
+            error = np.abs(sums - want).max(1)
+            near = np.where(error <= error.min() + FIT_SLACK)[0]
+            at = near[np.lexsort((error[near], cost[near]))[0]]
+            if best is None or error.min() < best[0]:
+                best = (int(error.min()), buffs, int(at), int(error[at]), unlikely)
+        if best and best[3] <= FIT_LIMIT:
+            result.update(buffs=best[1], error=best[3])
+            at, picked = best[2], []
+            for _, _, choices in reversed(pieces):
+                at, k = divmod(at, len(choices))
+                picked.append(choices[k][0])
+            for (slot, now, _), stats in zip(pieces, reversed(picked)):
+                if stats != now:
+                    result["pairs"][slot] = [SECONDARY_ID[k] for k in stats]
+        return result
 
     def crafted_pairs(self, ci, class_id, level=MAX_LEVEL):
         """For a combatantInfo: None when no gear entry is unlogged, else {"items": [gear entries], "sheet": {...} or None,
@@ -859,6 +1034,12 @@ class GearStats:
         return res
 
 
+def event_sheet(event):
+    """{stat name: rating} of a CombatantInfo event (the snapshot at the pull)."""
+    keys = {"crit": "critSpell", "haste": "hasteSpell", "mastery": "mastery", "versatility": "versatilityDamageDone"}
+    return {k: event.get(v) for k, v in keys.items()} if all(event.get(v) is not None for v in keys.values()) else None
+
+
 def crafted_marks(res):
     """{slot name: (crafted_stats pair or None, comment)} for the unlogged entries of `GearStats.crafted_pairs`."""
     marks = {}
@@ -871,6 +1052,17 @@ def crafted_marks(res):
             comment += "; " + res["ambiguous"]
         marks[slot] = (res["pair"][: res["slots"][g["id"]]] if res["pair"] else None, comment)
     return marks
+
+
+def fitted_marks(fit, marks):
+    """`marks` with the pairs `GearStats.converted_pairs` read from the sheet at the pull in place of its own."""
+    if not fit or fit["error"] is None:
+        return marks
+    out = dict(marks or {})
+    note = "stats-from-sheet (within %d%s)" % (fit["error"], "; off the sheet: " + ", ".join(fit["buffs"]) if fit["buffs"] else "")
+    for slot, pair in fit["pairs"].items():
+        out[slot] = (pair, ("crafted-stats-unlogged; " if slot in out else "") + note)
+    return out
 
 
 def block_lines(spec_name, loadout, marks=None):
@@ -906,6 +1098,7 @@ RUNE_ECHOES = 1289063                                 # Echoes
 RUNE_STAT_BUFFS = {1287772: 1279609, 1287774: 1279610, 1287771: 1279612, 1287770: 1279613}
 RUNE_STAT_NAMES = {1287772: "Critical Power", 1287774: "Burning Haste", 1287771: "Masterful Cunning",
                    1287770: "Versatile Warrior"}
+RUNE_BUFF_STAT = {1287772: "crit", 1287774: "haste", 1287771: "mastery", 1287770: "versatility"}
 RUNE_ABILITIES = sorted({*RUNE_FIRE.values(), *RUNE_ORBS.values(), RUNE_ORBS_AURA, RUNE_MENDING, RUNE_SHELL,
                          *RUNE_LINGER.values(), RUNE_ECHOES, *RUNE_STAT_BUFFS})
 # Overload doubles the Core Rune: its damage hit is about 6000 unmitigated with it and about 3000 without (the
@@ -943,7 +1136,7 @@ class Flasks:
 
     def __init__(self, dbc=DB2_DIR):
         table = open_db2(dbc)
-        effect = {r.id: r["SpellID"] for r in table("ItemEffect").records}
+        effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}  # `records` leaves out the copied rows
         item = table("Item").by_id
         sparse = {r.id: (r["Display"], r["ExpansionID"], r["ItemLevel"]) for r in table("ItemSparse").records}
         flask = {i: sparse[i] for i, row in item.items()
@@ -971,11 +1164,12 @@ class Flasks:
 
 class Potions:
     """`{on-use spell id: potion item id}` from DB2: ItemEffect.SpellID of an item of class 0 (consumable), subclass 1 (potion);
-    of the items that share a spell (the crafted qualities of one potion) the highest ItemSparse.ItemLevel."""
+    of the items that share a spell (the crafted qualities of one potion, its Fleeting copies) the highest ItemSparse.ItemLevel, the
+    lowest id of those."""
 
     def __init__(self, dbc=DB2_DIR):
         table = open_db2(dbc)
-        effect = {r.id: r["SpellID"] for r in table("ItemEffect").records}
+        effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}  # `records` leaves out the copied rows
         item = table("Item").by_id
         level = {r.id: r["ItemLevel"] for r in table("ItemSparse").records}
         self.item = {}
@@ -986,7 +1180,7 @@ class Potions:
             if r["ItemID"] not in level:
                 continue
             had = self.item.get(spell)
-            if had is None or (level[r["ItemID"]], r["ItemID"]) > (level[had], had):
+            if had is None or (level[r["ItemID"]], -r["ItemID"]) > (level[had], -had):
                 self.item[spell] = r["ItemID"]
 
     def of_casts(self, cast_counts):
@@ -1004,12 +1198,11 @@ def q_combatant_info(code, fight):
             % (code, fight))
 
 
-def flask_items(wcl, flasks, code, fight):
-    """`{report actor id: [flask item ids]}` from the fight's CombatantInfo events (the auras at the pull)."""
-    events = wcl.query(q_combatant_info(code, fight))["reportData"]["report"]["events"]["data"]
+def pull_events(wcl, code, fight):
+    """`{report actor id: its first CombatantInfo event}` of the fight: the sheet, gear and auras at the pull."""
     got = {}
-    for e in events:
-        got.setdefault(e.get("sourceID"), flasks.of_auras(e.get("auras")))
+    for e in wcl.query(q_combatant_info(code, fight))["reportData"]["report"]["events"]["data"]:
+        got.setdefault(e.get("sourceID"), e)
     return got
 
 
@@ -1294,7 +1487,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     if not players:
         raise StageError("fight %d of %s has no players" % (fight, code))
     rune_log = rune_events(wcl, code, fight) if runes else []
-    flask_log = flask_items(wcl, flasks, code, fight) if flasks else {}
+    pulls = pull_events(wcl, code, fight) if flasks or gear_stats else {}
     drank = {p["name"]: potions.of_casts(p.get("cast_counts")) for p in ref_players or []} if potions else {}
     faction = faction_for(code, fight)
     used = set()
@@ -1305,16 +1498,25 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             continue
         spec = lo["spec"]
         class_id = specs.spec[spec]["class_id"]
-        race, gender = race_for(specs, faction, class_id, code, fight, i)
         name = gen_name("%s|%d|%d" % (code, fight, i), used, avoid=[p.get("name", "")])
+        pull = pulls.get(p.get("id"), {})
+        build = rune_build(rune_log, p.get("id")) if rune_log else None
+        marks, human = None, None
+        if gear_stats:
+            stat_rune = next((RUNE_BUFF_STAT[b] for b, passive in RUNE_STAT_BUFFS.items() if build and passive in build[0]), None)
+            fit = gear_stats.converted_pairs(pull, class_id, stat_rune, level)
+            if fit and fit["error"] is not None:
+                human = "The Human Spirit" in fit["buffs"]
+            marks = fitted_marks(fit, crafted_marks(gear_stats.crafted_pairs(cinfo(p), class_id, level)))
+        race, gender = race_for(specs, faction, class_id, code, fight, i, human)
         bots.append({"name": name, "label": (labels or {}).get(str(p.get("id"))),
-                     "flasks": flask_log.get(p.get("id"), []),
+                     "flasks": flasks.of_auras(pull.get("auras")) if flasks else [],
                      "potions": drank.get((labels or {}).get(str(p.get("id"))), []),
-                     "runes": rune_build(rune_log, p.get("id")) if rune_log else None, "race": race, "gender": gender,
+                     "runes": build, "race": race, "gender": gender,
                      "faction": faction.capitalize() if both_factions(specs, race) else None,
                      "class": specs.class_word(spec),
                      "spec": specs.spec_word(spec), "spec_name": specs.spec[spec]["name"], "lo": lo,
-                     "marks": crafted_marks(gear_stats.crafted_pairs(cinfo(p), class_id, level)) if gear_stats else None})
+                     "marks": marks})
     if not bots:
         raise StageError("fight %d of %s: no player with a specialization and gear" % (fight, code))
     if len(bots) > RAID_BOT_LIMIT:

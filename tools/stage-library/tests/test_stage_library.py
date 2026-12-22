@@ -671,9 +671,9 @@ class FromReportPotions(unittest.TestCase):
 
     def test_potions_map_the_spell_to_its_item(self):
         p = sl.Potions()
-        self.assertEqual(p.item.get(self.RECKLESSNESS), 241289)
-        self.assertEqual(p.item.get(self.LIGHTS_POTENTIAL), 241309)
-        self.assertEqual(p.of_casts({str(self.LIGHTS_POTENTIAL): {"n": 2}, "1459": {"n": 9}}), [(241309, 2)])
+        self.assertEqual(p.item.get(self.RECKLESSNESS), 241288)
+        self.assertEqual(p.item.get(self.LIGHTS_POTENTIAL), 241308)
+        self.assertEqual(p.of_casts({str(self.LIGHTS_POTENTIAL): {"n": 2}, "1459": {"n": 9}}), [(241308, 2)])
 
     def test_reference_player_potion_gives_its_item(self):
         specs, talents = data()
@@ -687,7 +687,7 @@ class FromReportPotions(unittest.TestCase):
                                     ref_players=ref, potions=sl.Potions())
         gives = re.findall(r"(?m)^  \.bots give (\w+) (\d+) (\d+)$", text)
         self.assertEqual(len(gives), 1)
-        self.assertEqual(gives[0][1:], ("241289", "1"))
+        self.assertEqual(gives[0][1:], ("241288", "1"))
         self.assertEqual(gives[0][0], re.findall(r"(?m)^bot (\w+) ", text)[0])
 
 
@@ -997,6 +997,58 @@ class CraftedStats(unittest.TestCase):
         self.assertFalse(self.gs.is_unlogged(237835, [rows[0][0]]))
         self.assertTrue(self.gs.is_unlogged(237835, []))
         self.assertFalse(self.gs.is_unlogged(271456, []))
+
+
+@needs_db2
+class ConvertedStats(unittest.TestCase):
+    """The stat pairs of set pieces from a CombatantInfo sheet: a sheet built from known pairs gives them back, with a short
+    buff at the pull named instead of spread over the pieces."""
+
+    GEAR = [{"id": 271456, "itemLevel": 334, "quality": 4, "slot": 0}, {"id": 271454, "itemLevel": 334, "quality": 4, "slot": 2},
+            {"id": 271459, "itemLevel": 344, "quality": 4, "slot": 4, "gems": [{"id": 240890}]},
+            {"id": 281029, "itemLevel": 334, "quality": 4, "slot": 10}]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gs = sl.GearStats()
+        if not cls.gs.have_tables:
+            raise unittest.SkipTest("game tables (data-*/gt) not found")
+
+    def event(self, swap=(), add=None, auras=()):
+        gear = [dict(g) for g in self.GEAR]
+        total = dict.fromkeys(sl.SHEET_KEY, 0)
+        total.update(self.gs.gear_only(gear, 1)[0])
+        for i, to in swap:
+            stats, _ = self.gs.item_stats(gear[i]["id"], gear[i]["itemLevel"], 4, [])
+            for (k, v), n in zip(sorted(stats.items(), key=lambda kv: -kv[1]), to):
+                total[k] -= v
+                total[n] += v
+        for k, v in (add or {}).items():
+            total[k] += v
+        return {"gear": gear, "auras": [{"ability": a} for a in auras], "critSpell": total["crit"], "hasteSpell": total["haste"],
+                "mastery": total["mastery"], "versatilityDamageDone": total["versatility"]}
+
+    def test_gem_rating_is_rounded(self):
+        self.assertEqual(self.gs.enchant_stats(8117, 1, gem=True), {"haste": 16, "crit": 7})
+
+    def test_unconverted_gear_writes_no_pair(self):
+        fit = self.gs.converted_pairs(self.event(), 1)
+        self.assertEqual((fit["pairs"], fit["buffs"], fit["error"]), ({}, [], 0))
+
+    def test_converted_piece_is_found(self):
+        fit = self.gs.converted_pairs(self.event(swap=[(2, ("versatility", "haste"))]), 1)
+        self.assertEqual(fit["pairs"], {"chest": [40, 36]})
+
+    def test_potion_and_flask_are_taken_off(self):
+        event = self.event(swap=[(2, ("versatility", "haste"))], add={"versatility": 420, "haste": 165}, auras=[1235110])
+        fit = self.gs.converted_pairs(event, 1)
+        self.assertEqual(fit["buffs"], ["Liquid Luster (item level 295)"])
+        self.assertEqual(fit["pairs"], {"chest": [40, 36]})
+
+    def test_unknown_sum_writes_no_pair(self):
+        fit = self.gs.converted_pairs(self.event(add={"crit": 1000}), 1)
+        self.assertIsNone(fit["error"])
+        self.assertEqual(sl.fitted_marks(fit, {"chest": (None, "x")}), {"chest": (None, "x")})
 
 
 class DifficultyWords(unittest.TestCase):
