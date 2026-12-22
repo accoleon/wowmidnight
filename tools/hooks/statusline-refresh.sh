@@ -57,7 +57,8 @@ if [ -n "$live" ]; then
   fi
 fi
 
-stacks=$(find stacks/active/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+# a slice stack has a .env; the stage files' directory and a removed stack's leftover build/ do not
+stacks=$(find stacks/active/ -mindepth 2 -maxdepth 2 -name .env 2>/dev/null | wc -l)
 open=$(tools/roadmap/roadmap stats 2>/dev/null | sed -nE 's/^by region *:.*open=([0-9]+).*/\1/p')
 # the sweep's open causes, each with its action; resolved held stacks drop out (item 523)
 attn=$(tools/hooks/sweep-attn.sh 2>/dev/null || true)
