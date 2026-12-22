@@ -10,14 +10,20 @@ tools/stage-library/stage-library readme
 tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...]
 ```
 
-- `from-report`: one logged fight. One `bot` block per player (generated letters-only name, race from the
-  class's allowed races, class and spec from the logged specID, level 90, the talent export string, every
+- `from-report`: one logged fight. One `bot` block per player (generated letters-only name, race as below, class and spec from the logged specID, level 90, the talent export string, every
   equipped slot as a SimulationCraft line), then one `raid` block (a `party` block for 5 or fewer players).
   A race playable by both factions (Dracthyr) carries the file's faction word, so it joins the raid. The header comment
   holds the report, fight, encounter, difficulty and each bot's Warcraft Logs item level; no player name. `--reference`
   adds a `# reference: <NAME>` header line, and `--labels` (a JSON map of report actor id to label) puts a
   `# reference-player: <label>` comment above each bot's line: `tools/wcl-ref/wcl-ref` passes both, so a bot is linked to the
   reference player it was staged from.
+- Races: Warcraft Logs names none. A stored `mplus-ref` run (`docs/reference/mplus`) that names the report and fight (its log or
+  one of its `other_logs`) gives each player's race, joined by class and spec. Two players of one class and spec with different
+  races are told apart by a racial they cast (`--labels` with `--reference-file`) or by The Human Spirit in the sheet; else both
+  are picked. A group is one faction: it takes the side of most logged players, and a player of the other side gets a picked
+  race and a header line naming the logged one. A logged race the class cannot have (CharBaseInfo) is an error. Without a
+  logged race the race is picked from the class's races, Human or not by The Human Spirit in the sheet. The header lists which
+  races are logged and which are picked. With a logged race the sheet fit takes The Human Spirit off for a Human only.
 - `flasks`: a player with a flask aura in its CombatantInfo at the pull (the aura's spell is an `ItemEffect` of a consumable item of
   subclass 3, found through `ItemXItemEffect`) gets `  .bots give <bot> <item> 1` in its bot block; a player with none gets no line.
   `--no-flasks` skips it (one extra events query). Augment runes and food are not written.
@@ -42,6 +48,12 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   second and third largest residuals are within 10%. All unlogged items of one player get the same pair, and the residual
   also holds consumable, raid buff and trinket-proc stats the sheet was read with, so it is exact only for a player
   without those. `build` templates are not marked.
+- Set pieces converted from another item keep that item's secondary stat types, which no bonus id names. `from-report` reads them from the
+  fight's CombatantInfo event (`GearStats.converted_pairs`): the pairs of the set pieces and of the unlogged crafted items that make gear,
+  enchants, gems, flask and weapon oil equal the sheet at the pull, written as `crafted_stats=<a>/<b>` with `# stats-from-sheet (within
+  N; off the sheet: ...)`. The sheet's sum does not depend on the pairs, so a sum above the budget is a short buff that runs at the pull
+  (Liquid Luster, a stat rune, Devastating Power, a Venomcursed proc): it is named in the comment and taken off before the fit. A sum no set of
+  those buffs explains, or a fit more than 40 off, writes no pair.
 - `suffix`: the file with X (letters) appended to every name on `bot`, `party` and `raid` lines, a base name cut so base
   and suffix stay within 12 characters; two names that become one are an error. `./stack.sh stage|new --suffix X` uses it.
 - `build`: `stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage`, a `template` per spec and tier. Tiers
