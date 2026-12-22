@@ -42,31 +42,36 @@
    "label": "DemonHunter-Havoc 1",
    "class": "Demon Hunter",
    "spec": "Havoc",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Paladin-Holy 1",
    "class": "Paladin",
    "spec": "Holy",
-   "role": "healer"
+   "role": "healer",
+   "race": "Dwarf"
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
-   "role": "tank"
+   "role": "tank",
+   "race": "Night Elf"
   },
   {
    "label": "Hunter-BeastMastery 1",
    "class": "Hunter",
    "spec": "Beast Mastery",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Warlock-Demonology 1",
    "class": "Warlock",
    "spec": "Demonology",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   }
  ],
  "videos": [],

@@ -33,31 +33,36 @@
    "label": "Warlock-Destruction 1",
    "class": "Warlock",
    "spec": "Destruction",
-   "role": "dps"
+   "role": "dps",
+   "race": "Gnome"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Human"
   },
   {
    "label": "Mage-Arcane 1",
    "class": "Mage",
    "spec": "Arcane",
-   "role": "dps"
+   "role": "dps",
+   "race": "Void Elf"
   },
   {
    "label": "Druid-Restoration 1",
    "class": "Druid",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Worgen"
   },
   {
    "label": "Monk-Brewmaster 1",
    "class": "Monk",
    "spec": "Brewmaster",
-   "role": "tank"
+   "role": "tank",
+   "race": "Night Elf"
   }
  ],
  "videos": [],

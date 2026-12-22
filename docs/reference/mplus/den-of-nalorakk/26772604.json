@@ -42,31 +42,36 @@
    "label": "Priest-Holy 1",
    "class": "Priest",
    "spec": "Holy",
-   "role": "healer"
+   "role": "healer",
+   "race": "Haranir"
   },
   {
    "label": "Hunter-BeastMastery 1",
    "class": "Hunter",
    "spec": "Beast Mastery",
-   "role": "dps"
+   "role": "dps",
+   "race": "Orc"
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
-   "role": "tank"
+   "role": "tank",
+   "race": "Night Elf"
   },
   {
    "label": "Shaman-Enhancement 1",
    "class": "Shaman",
    "spec": "Enhancement",
-   "role": "dps"
+   "role": "dps",
+   "race": "Orc"
   },
   {
    "label": "DemonHunter-Devourer 1",
    "class": "Demon Hunter",
    "spec": "Devourer",
-   "role": "dps"
+   "role": "dps",
+   "race": "Void Elf"
   }
  ],
  "videos": [],

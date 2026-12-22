@@ -31,31 +31,36 @@
    "label": "Shaman-Enhancement 1",
    "class": "Shaman",
    "spec": "Enhancement",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   },
   {
    "label": "Priest-Discipline 1",
    "class": "Priest",
    "spec": "Discipline",
-   "role": "healer"
+   "role": "healer",
+   "race": "Night Elf"
   },
   {
    "label": "Druid-Balance 1",
    "class": "Druid",
    "spec": "Balance",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
-   "role": "tank"
+   "role": "tank",
+   "race": "Night Elf"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   }
  ],
  "videos": [],

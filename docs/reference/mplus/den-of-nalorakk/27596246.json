@@ -42,31 +42,36 @@
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
-   "role": "tank"
+   "role": "tank",
+   "race": "Night Elf"
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Dwarf"
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   },
   {
    "label": "DeathKnight-Frost 1",
    "class": "Death Knight",
    "spec": "Frost",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   }
  ],
  "videos": [

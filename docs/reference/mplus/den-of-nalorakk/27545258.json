@@ -31,31 +31,36 @@
    "label": "Priest-Holy 1",
    "class": "Priest",
    "spec": "Holy",
-   "role": "healer"
+   "role": "healer",
+   "race": "Night Elf"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Void Elf"
   },
   {
    "label": "Warrior-Protection 1",
    "class": "Warrior",
    "spec": "Protection",
-   "role": "tank"
+   "role": "tank",
+   "race": "Dwarf"
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
-   "role": "dps"
+   "role": "dps",
+   "race": "Draenei"
   },
   {
    "label": "Mage-Arcane 1",
    "class": "Mage",
    "spec": "Arcane",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   }
  ],
  "videos": [],

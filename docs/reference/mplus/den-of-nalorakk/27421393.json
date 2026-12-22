@@ -35,31 +35,36 @@
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
-   "role": "tank"
+   "role": "tank",
+   "race": "Blood Elf"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Druid-Balance 1",
    "class": "Druid",
    "spec": "Balance",
-   "role": "dps"
+   "role": "dps",
+   "race": "Tauren"
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
-   "role": "dps"
+   "role": "dps",
+   "race": "Tauren"
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Troll"
   }
  ],
  "videos": [],

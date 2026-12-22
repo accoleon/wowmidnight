@@ -36,31 +36,36 @@
    "label": "Druid-Feral 1",
    "class": "Druid",
    "spec": "Feral",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
-   "role": "dps"
+   "role": "dps",
+   "race": "Blood Elf"
   },
   {
    "label": "Priest-Discipline 1",
    "class": "Priest",
    "spec": "Discipline",
-   "role": "healer"
+   "role": "healer",
+   "race": "Dracthyr"
   },
   {
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
-   "role": "tank"
+   "role": "tank",
+   "race": "Blood Elf"
   },
   {
    "label": "Mage-Frost 1",
    "class": "Mage",
    "spec": "Frost",
-   "role": "dps"
+   "role": "dps",
+   "race": "Void Elf"
   }
  ],
  "videos": [],
