@@ -27,31 +27,36 @@
    "label": "Hunter-BeastMastery 1",
    "class": "Hunter",
    "spec": "Beast Mastery",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
-   "role": "tank"
+   "role": "tank",
+   "race": "Blood Elf"
   },
   {
    "label": "Monk-Windwalker 1",
    "class": "Monk",
    "spec": "Windwalker",
-   "role": "dps"
+   "role": "dps",
+   "race": "Pandaren"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Human"
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Dwarf"
   }
  ],
  "videos": [],

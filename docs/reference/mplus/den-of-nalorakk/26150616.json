@@ -37,31 +37,36 @@
    "label": "Mage-Arcane 1",
    "class": "Mage",
    "spec": "Arcane",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Blood Elf"
   },
   {
    "label": "Druid-Restoration 1",
    "class": "Druid",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Night Elf"
   },
   {
    "label": "Paladin-Holy 1",
    "class": "Paladin",
    "spec": "Holy",
-   "role": "healer"
+   "role": "healer",
+   "race": "Zandalari Troll"
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
-   "role": "tank"
+   "role": "tank",
+   "race": "Haranir"
   }
  ],
  "videos": [],

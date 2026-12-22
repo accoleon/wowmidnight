@@ -47,31 +47,36 @@
    "label": "Paladin-Protection 1",
    "class": "Paladin",
    "spec": "Protection",
-   "role": "tank"
+   "role": "tank",
+   "race": "Human"
   },
   {
    "label": "DemonHunter-Devourer 1",
    "class": "Demon Hunter",
    "spec": "Devourer",
-   "role": "dps"
+   "role": "dps",
+   "race": "Blood Elf"
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Orc"
   }
  ],
  "videos": [],

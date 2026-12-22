@@ -30,31 +30,36 @@
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
-   "role": "tank"
+   "role": "tank",
+   "race": "Night Elf"
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Draenei"
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
-   "role": "dps"
+   "role": "dps",
+   "race": "Earthen"
   },
   {
    "label": "Shaman-Elemental 2",
    "class": "Shaman",
    "spec": "Elemental",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dark Iron Dwarf"
   },
   {
    "label": "Shaman-Enhancement 1",
    "class": "Shaman",
    "spec": "Enhancement",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   }
  ],
  "videos": [],

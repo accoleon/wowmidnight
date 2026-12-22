@@ -31,31 +31,36 @@
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
-   "role": "healer"
+   "role": "healer",
+   "race": "Orc"
   },
   {
    "label": "Monk-Brewmaster 1",
    "class": "Monk",
    "spec": "Brewmaster",
-   "role": "tank"
+   "role": "tank",
+   "race": "Dwarf"
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   },
   {
    "label": "Rogue-Outlaw 1",
    "class": "Rogue",
    "spec": "Outlaw",
-   "role": "dps"
+   "role": "dps",
+   "race": "Dwarf"
   },
   {
    "label": "Druid-Feral 1",
    "class": "Druid",
    "spec": "Feral",
-   "role": "dps"
+   "role": "dps",
+   "race": "Night Elf"
   }
  ],
  "videos": [
