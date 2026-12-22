@@ -8,7 +8,8 @@
 A stage file is what the worldserver's `.bots stage` runs to create and gear bots (the grammar is the
 wow-bot-staging skill's). This tool writes them from logged fights:
 
-  from-report CODE --fight ID   one logged fight -> a stage file: a bot per player (generated name, race,
+  from-report CODE --fight ID   one logged fight -> a stage file: a bot per player (generated name, race (the logged
+                                player's from a stored mplus-ref run, else picked),
                                 class, spec, level, talent export string, every gear slot) and a raid or
                                 party block.
   build --zone ID               the committed library stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage:
@@ -63,6 +64,7 @@ DB2_DIR = SHARED / "data" / "dbc" / "enUS"
 RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or MAIN.parent / "wowmidnight-runtime")
 WCL_CACHE = RUNTIME_ROOT / "cache" / "warcraftlogs"
 LIBRARY = ROOT / "stage-library"
+MPLUS_DIR = ROOT / "docs" / "reference" / "mplus"  # the stored mplus-ref runs
 
 MAX_LEVEL = 90  # the content's maximum level (Midnight)
 TIERS = ("p25", "p50", "p90", "top")
@@ -136,6 +138,22 @@ class Specs:
         self.race_faction = {r.id: r.get("Alliance") for r in races}   # 0 Alliance, 1 Horde
         self.race_bit = {r.id: r.get("PlayableRaceBit") for r in races}
         self.race_class_mask = self._class_race_masks(table)
+        self.race_class_pairs = {(r.get("RaceID"), r.get("ClassID")) for r in table("CharBaseInfo").records}
+        self.racial_spells = self._racial_spells(table)
+
+    def _racial_spells(self, table):
+        """{spell id: race word} from the `Racial - <race>` skill lines (the client spells one line Mechgnome)."""
+        lines = {}
+        for r in table("SkillLine").records:
+            name = str(r.get("DisplayName"))
+            if name.startswith("Racial - "):
+                lines[r.id] = word(name[len("Racial - "):].replace("Mechgnome", "Mechagnome"))
+        return {r.get("Spell"): lines[r.get("SkillLine")] for r in table("SkillLineAbility").records if r.get("SkillLine") in lines}
+
+    def race_ids(self, race_word, class_id=None):
+        """The playable ChrRaces ids of a race word (two for a race of both factions), those the class can be when given."""
+        return [i for i, n in self.race_name.items() if self.race_playable.get(i) and word(n) == race_word
+                and (class_id is None or (i, class_id) in self.race_class_pairs)]
 
     def _class_race_masks(self, table):
         """{class id: race mask} from the class skill lines (category 7) whose SkillRaceClassInfo restricts races."""
@@ -188,9 +206,7 @@ def faction_for(code, fight):
 def both_factions(specs, race_word):
     """True when the race (by its header word) is playable on both sides (Dracthyr): the header then needs a faction word,
     or the race stages as its default faction."""
-    sides = [{word(specs.race_name[r]) for races in CLASS_RACES[f].values() for r in races if r in specs.race_name}
-             for f in ("alliance", "horde")]
-    return race_word in sides[0] and race_word in sides[1]
+    return {specs.race_faction[r] for r in specs.race_ids(race_word)} >= {0, 1}
 
 
 def race_for(specs, faction, class_id, code, fight, index, human=None):
@@ -206,6 +222,77 @@ def race_for(specs, faction, class_id, code, fight, index, human=None):
         raise StageError("no race for class %d in %s" % (class_id, faction))
     h = sha_int("race", code, fight, index)
     return word(specs.race_name[races[h % len(races)]]), ("male", "female")[(h >> 20) & 1]
+
+
+FACTION_SIDE = {"alliance": 0, "horde": 1}
+
+
+def stored_roster(code, fight, base=None):
+    """(run id, roster) of the stored mplus-ref run that names this report and fight (its log or one of its `other_logs`) and
+    has races, else (None, [])."""
+    for path in sorted(Path(base or MPLUS_DIR).glob("*/*.json")):
+        doc = json.loads(path.read_text())
+        log = doc.get("wcl") or {}
+        if log.get("status") != "matched":
+            continue
+        if any((m["report"], m["fight"]) == (code, fight) for m in [log] + (log.get("other_logs") or [])):
+            if any(r.get("race") for r in doc["roster"]):
+                return doc["run_id"], doc["roster"]
+    return None, []
+
+
+def join_races(specs, roster, players, evidence):
+    """{player index: race word} of the players whose logged race is certain. `players` is [(index, spec id)], `roster` the
+    stored run's entries, `evidence(index)` -> (race word of a racial the player cast or None, has The Human Spirit: True,
+    False or None), asked only for players of one class and spec whose logged races differ."""
+    logged = defaultdict(list)
+    for r in roster:
+        logged[word(r["class"]), word(r["spec"])].append(word(r["race"]) if r.get("race") else None)
+    groups = defaultdict(list)
+    for i, spec_id in players:
+        groups[specs.class_word(spec_id), specs.spec_word(spec_id)].append(i)
+    out = {}
+    for key, indexes in groups.items():
+        races = list(logged.get(key, []))
+        if None in races or len(indexes) > len(races):
+            continue
+        if len(set(races)) == 1:
+            out.update(dict.fromkeys(indexes, races[0]))
+            continue
+        if len(indexes) != len(races):
+            continue
+        known = {i: evidence(i) for i in indexes}
+        open_ = list(indexes)
+
+        def take(i, race):
+            out[i] = race
+            races.remove(race)
+            open_.remove(i)
+
+        for i in indexes:   # a racial cast is proof; the sheet fit only an estimate, so it comes after
+            if known[i][0] in races:
+                take(i, known[i][0])
+        progress = True
+        while open_ and progress:
+            progress = False
+            for i in list(open_):
+                spirit = known[i][1]
+                fits = {r for r in races if spirit is None or (r == "Human") == spirit}
+                if len(set(races)) == 1:
+                    fits = set(races)
+                if len(fits) == 1:
+                    take(i, fits.pop())
+                    progress = True
+    return out
+
+
+def group_faction(specs, races, code, fight):
+    """The one faction of the file (a group cannot hold both): the side of most logged one-faction races, else the report's pick."""
+    sides = [{specs.race_faction[i] for i in specs.race_ids(r)} for r in races]
+    alliance, horde = (sum(s == {side} for s in sides) for side in (0, 1))
+    if alliance == horde:
+        return faction_for(code, fight)
+    return "alliance" if alliance > horde else "horde"
 
 
 # ---------------------------------------------------------------------------
@@ -915,12 +1002,13 @@ class GearStats:
             out.append(([n for n, _ in combo if n], total))
         return sorted(out, key=lambda x: len(x[0]))
 
-    def converted_pairs(self, event, class_id, stat_rune=None, level=MAX_LEVEL):
+    def converted_pairs(self, event, class_id, stat_rune=None, level=MAX_LEVEL, human=None):
         """The secondary stat pair of each class piece (armor of one class: the set and its cloak, wrist, waist and feet; a piece converted from another item keeps that item's stat types, which no
         bonus id names) and each unlogged crafted item, read from a CombatantInfo event: the pairs that make gear, enchants, gems, flask and
         weapon oil equal the logged sheet. Short buffs at the pull are taken off first: the sheet's sum does not depend on the pairs,
         so the sum left over names them. {"pairs": {slot: [stat ids]}, "buffs": [names], "error": largest error or None}; "error" None
-        when no set of buffs and pairs meets the sheet, and then no pair is written."""
+        when no set of buffs and pairs meets the sheet, and then no pair is written. `human` True or False is a logged race: the
+        fit takes The Human Spirit off the sheet or leaves it out; None tries both."""
         sheet = event_sheet(event)
         if not self.have_tables or not sheet:
             return None
@@ -980,7 +1068,8 @@ class GearStats:
         best = None
         spirit = {k: round_half_up(sheet[k] - sheet[k] / HUMAN_SPIRIT) for k in names}
         candidates = [(buffs + extra, amounts, less) for buffs, amounts in self.buff_sets(gear, stat_rune, flask)
-                      for extra, less in (([], {}), (["The Human Spirit"], spirit))]
+                      for extra, less, is_human in (([], {}, False), (["The Human Spirit"], spirit, True))
+                      if human is None or human == is_human]
         # the fewest buffs that explain the sum; the lower flask quality counts as two (most logged players drink the higher one)
         for unlikely, (buffs, amounts, less) in sorted(((len(c[0]) + (LOWER_FLASK in c[0]), c) for c in candidates), key=lambda x: x[0]):
             if best and unlikely > best[4]:
@@ -1004,11 +1093,11 @@ class GearStats:
                     result["pairs"][slot] = [SECONDARY_ID[k] for k in stats]
         return result
 
-    def crafted_pairs(self, ci, class_id, level=MAX_LEVEL):
+    def crafted_pairs(self, ci, class_id, level=MAX_LEVEL, human=False):
         """For a combatantInfo: None when no gear entry is unlogged, else {"items": [gear entries], "sheet": {...} or None,
         "residual": {stat name: rating} or None, "pair": [stat ids] or None, "ambiguous": text or None}. The pair holds
         the two largest secondaries of (logged sheet - gear-only stats of the logged items - enchants and gems). Without the game
-        tables the items are marked and no pair is written."""
+        tables the items are marked and no pair is written. `human` (a logged race) takes The Human Spirit off the sheet."""
         gear = ci.get("gear") or []
         if not self.have_tables:
             unlogged = [g for g in gear if g.get("id") and WCL_SLOT.get(g.get("slot")) not in (None, "tabard")
@@ -1023,7 +1112,8 @@ class GearStats:
         if not self.have_tables or not all(SHEET_KEY[k] in stats for k in SHEET_KEY):
             return res
         res["sheet"] = {k: stats[SHEET_KEY[k]].get("max", 0) for k in SHEET_KEY}
-        res["residual"] = {k: res["sheet"][k] - total.get(k, 0) for k in SHEET_KEY}
+        spirit = {k: round_half_up(v - v / HUMAN_SPIRIT) if human else 0 for k, v in res["sheet"].items()}
+        res["residual"] = {k: res["sheet"][k] - spirit[k] - total.get(k, 0) for k in SHEET_KEY}
         ranked = sorted(res["residual"].items(), key=lambda kv: (-kv[1], kv[0]))
         if ranked[1][1] <= 0:
             return res
@@ -1468,7 +1558,7 @@ def group_lines(wcl, specs, code, fight, wcl_difficulty, encounter):
 # ---------------------------------------------------------------------------
 
 def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
-                  gear_stats=None, runes=False, ref_players=None, flasks=None, potions=None):
+                  gear_stats=None, runes=False, ref_players=None, flasks=None, potions=None, mplus_dir=None):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
     the bot's line). `runes` adds each bot's `runes` line, read from the fight's Omnium Folio rune events; a fight with no
@@ -1476,7 +1566,9 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     with `labels`, a bot whose reference player queued off its spec's role (more spec roles than the finder dungeon's seats)
     gets a `finder_role` line and a `#` comment with the evidence. `flasks` (a Flasks) adds a `.bots give <bot> <item> 1` line
     for each flask aura its player had at the pull (CombatantInfo). `potions` (a Potions) with `labels` and `ref_players` adds a
-    `.bots give <bot> <item> <uses>` line for each potion its reference player drank in the fight (its `cast_counts`)."""
+    `.bots give <bot> <item> <uses>` line for each potion its reference player drank in the fight (its `cast_counts`).
+    A stored mplus-ref run of this report and fight under `mplus_dir` gives the players' races (`join_races`); the rest are
+    picked (`race_for`), and the header says which is which."""
     code = valid_code(code)
     info = wcl.query(q_fight(code, fight))["reportData"]["report"]["fights"]
     if not info:
@@ -1489,27 +1581,59 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     rune_log = rune_events(wcl, code, fight) if runes else []
     pulls = pull_events(wcl, code, fight) if flasks or gear_stats else {}
     drank = {p["name"]: potions.of_casts(p.get("cast_counts")) for p in ref_players or []} if potions else {}
-    faction = faction_for(code, fight)
-    used = set()
-    bots = []
+    staged = {}
     for i, p in enumerate(players):
         lo = loadout_of(p, specs, talents)
         if lo is None:
             continue
+        pull = pulls.get(p.get("id"), {})
+        build = rune_build(rune_log, p.get("id")) if rune_log else None
+        stat_rune = next((RUNE_BUFF_STAT[b] for b, passive in RUNE_STAT_BUFFS.items() if build and passive in build[0]), None)
+        staged[i] = (lo, pull, build, stat_rune)
+
+    casts = {p["name"]: p.get("cast_counts") or {} for p in ref_players or []}
+
+    def evidence(i):
+        if i not in staged:
+            return None, None
+        lo, pull, _, stat_rune = staged[i]
+        cast = casts.get((labels or {}).get(str(players[i].get("id"))), {})
+        racial = next((specs.racial_spells[int(s)] for s in cast if int(s) in specs.racial_spells), None)
+        fit = gear_stats and gear_stats.converted_pairs(pull, specs.spec[lo["spec"]]["class_id"], stat_rune, level)
+        return racial, "The Human Spirit" in fit["buffs"] if fit and fit["error"] is not None else None
+
+    run_id, roster = stored_roster(code, fight, mplus_dir)
+    logged = join_races(specs, roster, [(i, s) for i, p in enumerate(players) if (s := player_spec(p, specs))], evidence)
+    for i, race in logged.items():
+        spec_id = player_spec(players[i], specs)
+        class_id = specs.spec[spec_id]["class_id"]
+        if not specs.race_ids(race, class_id):
+            raise StageError("mplus-ref run %s logs a %s %s: the DB2 files (CharBaseInfo) give the class no such race"
+                             % (run_id, race, specs.class_word(spec_id)))
+    faction = group_faction(specs, [logged[i] for i in staged if i in logged], code, fight)
+    used = set()
+    bots = []
+    for i, p in enumerate(players):
+        if i not in staged:
+            continue
+        lo, pull, build, stat_rune = staged[i]
         spec = lo["spec"]
         class_id = specs.spec[spec]["class_id"]
         name = gen_name("%s|%d|%d" % (code, fight, i), used, avoid=[p.get("name", "")])
-        pull = pulls.get(p.get("id"), {})
-        build = rune_build(rune_log, p.get("id")) if rune_log else None
-        marks, human = None, None
+        marks, human = None, logged[i] == "Human" if i in logged else None
         if gear_stats:
-            stat_rune = next((RUNE_BUFF_STAT[b] for b, passive in RUNE_STAT_BUFFS.items() if build and passive in build[0]), None)
-            fit = gear_stats.converted_pairs(pull, class_id, stat_rune, level)
-            if fit and fit["error"] is not None:
+            fit = gear_stats.converted_pairs(pull, class_id, stat_rune, level, human)
+            marks = fitted_marks(fit, crafted_marks(gear_stats.crafted_pairs(cinfo(p), class_id, level, bool(human))))
+            if human is None and fit and fit["error"] is not None:
                 human = "The Human Spirit" in fit["buffs"]
-            marks = fitted_marks(fit, crafted_marks(gear_stats.crafted_pairs(cinfo(p), class_id, level)))
         race, gender = race_for(specs, faction, class_id, code, fight, i, human)
-        bots.append({"name": name, "label": (labels or {}).get(str(p.get("id"))),
+        other_side = None
+        if i in logged:
+            if any(specs.race_faction[r] == FACTION_SIDE[faction] for r in specs.race_ids(logged[i], class_id)):
+                race = logged[i]
+            else:
+                other_side = logged[i]
+        bots.append({"name": name, "logged": i in logged and not other_side, "other_side": other_side, "label": (labels or {}).get(str(p.get("id"))),
                      "flasks": flasks.of_auras(pull.get("auras")) if flasks else [],
                      "potions": drank.get((labels or {}).get(str(p.get("id"))), []),
                      "runes": build, "race": race, "gender": gender,
@@ -1530,6 +1654,16 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
               "# bot item level (Warcraft Logs average equipped):"]
     for b in bots:
         lines.append("#   %-12s %-12s %-14s %s" % (b["name"], b["class"], b["spec"], num(b["lo"]["ilvl"])))
+    known = ["%s %s" % (b["name"], b["race"]) for b in bots if b["logged"]]
+    picked = ["%s %s" % (b["name"], b["race"]) for b in bots if not b["logged"]]
+    if known:
+        lines.append("# races logged (mplus-ref run %s): %s" % (run_id, ", ".join(known)))
+    if picked:
+        lines.append("# races picked (not the player's): %s" % ", ".join(picked))
+    for b in bots:
+        if b["other_side"]:
+            lines.append("# %s: the player is %s, which cannot join the %s group (a group is one faction)"
+                         % (b["name"], b["other_side"], faction.capitalize()))
     missing = [b for b in bots if not b["lo"]["talents"]]
     for b in missing:
         lines.append("# %s: no talents line (%s)" % (b["name"], b["lo"]["talents_why"]))

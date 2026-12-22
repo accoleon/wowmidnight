@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parent / "mplus-ref"
@@ -275,3 +276,47 @@ def test_logs_only_keeps_runs_without_a_video(mp, tmp_path):
 def test_summarize_reports_timed_and_specs(mp, details):
     s = mp.summarize(details, mp.roster_labels(details["roster"]), None, [], None)
     assert s["timed"] == (details["clear_time_ms"] <= details["keystone_time_ms"]) and len(s["specs"]) == len(details["roster"])
+
+
+def raced(details):
+    """The fixture's roster with a race on each character."""
+    races = ["Dwarf", "Night Elf", "Human", "Tauren", "Orc"]
+    return dict(details, roster=[dict(r, character=dict(r["character"], race=dict(name=n))) for r, n in zip(details["roster"], races)])
+
+
+def test_record_keeps_each_race(mp, details):
+    d = raced(details)
+    rec = mp.record_of(d, mp.roster_labels(d["roster"]), None, [], 0, "season-x", {}, None)
+    assert [r["race"] for r in rec["roster"]] == ["Dwarf", "Night Elf", "Human", "Tauren", "Orc"]
+    assert d["roster"][0]["character"]["name"] not in json.dumps(rec)
+
+
+def test_races_fills_stored_runs_from_the_cache(mp, details, tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "STORE", tmp_path / "store")
+    monkeypatch.setattr(mp, "runtime_root", lambda: tmp_path)
+    plain = dict(details, roster=[dict(r, character={k: v for k, v in r["character"].items() if k != "race"})
+                                  for r in details["roster"]])
+    old = mp.record_of(plain, mp.roster_labels(plain["roster"]), None, [], 0, "season-mn-2", {}, None)
+    path = tmp_path / "store" / "den-of-nalorakk" / f"{old['run_id']}.json"
+    path.parent.mkdir(parents=True)
+    mp.write_doc(path, old)
+    cli = CliRunner()
+    missing = cli.invoke(mp.cli, ["races", "--offline"])
+    assert isinstance(missing.exception, mp.Fail) and json.loads(path.read_text()) == old
+    rio = mp.make_rio(False)
+    rio.transport = FakeTransport((200, {}, json.dumps(raced(details)).encode()))
+    rio.details("season-mn-2", old["run_id"])   # fills the cache
+    assert cli.invoke(mp.cli, ["races", str(old["run_id"]), "--offline"]).exit_code == 0
+    new = json.loads(path.read_text())
+    assert [r.pop("race") for r in new["roster"]] == ["Dwarf", "Night Elf", "Human", "Tauren", "Orc"] and new == old
+    before = path.read_bytes()
+    assert "0 updated, 0 already" not in cli.invoke(mp.cli, ["races", "--offline"]).output
+    assert [r["race"] for r in json.loads(path.read_text())["roster"]][0] == "Dwarf"
+
+
+def test_add_races_refuses_another_roster(mp, details):
+    d = raced(details)
+    doc = dict(run_id=1, roster=[dict(label="Mage-Frost 1", **{"class": "Mage"}, spec="Frost")])
+    with pytest.raises(mp.Fail, match="Mage-Frost 1"):
+        mp.add_races(doc, d)
+    assert "race" not in doc["roster"][0]
