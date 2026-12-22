@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import sys
 import types
 
@@ -1180,3 +1181,100 @@ def test_named_route_rows_carry_the_route_id(tmp_path):
 def test_named_route_refusals(old, new, fragment):
     problems = refusal(NAMED.replace(old, new, 1))
     assert any(fragment in p[2] for p in problems), problems
+
+
+# -- the `passage` line ------------------------------------------------------------------------------------------
+
+
+# The hand-written migrations of the Den's passages, in the order the updater applies them.
+HAND_WRITTEN = os.path.join(HERE, "fixtures", "passage")
+PASSAGE_COLUMNS = {
+    "bot_dungeon_passage": "before_pull, comment",
+    "bot_dungeon_passage_point": "ordinal, x, y, z, jump",
+    "bot_dungeon_passage_spawn": "spawn_id",
+    "bot_dungeon_passage_means": "ordinal, means, spell_id, hold_spawn, turn_spell DEFAULT 0, turn_x DEFAULT 0, "
+                                 "turn_y DEFAULT 0, turn_z DEFAULT 0",
+}
+
+
+def passage_rows(*scripts):
+    """table -> the sorted Den rows after the scripts' INSERT, UPDATE and DELETE statements on the passage tables."""
+    db = sqlite3.connect(":memory:")
+    for table, columns in PASSAGE_COLUMNS.items():
+        db.execute(f"CREATE TABLE {table} (map_id, difficulty_id, route, passage, {columns})")
+    for script in scripts:
+        statement = ""
+        for line in script.splitlines(keepends=True):
+            if not statement and (not line.strip() or line.startswith("--")):
+                continue
+            statement += line
+            if sqlite3.complete_statement(statement):
+                if re.match(r"(INSERT INTO|UPDATE|DELETE FROM) `bot_dungeon_passage", statement):
+                    db.execute(statement)
+                statement = ""
+    return {t: sorted(db.execute(f"SELECT * FROM {t} WHERE map_id = 2825")) for t in PASSAGE_COLUMNS}
+
+
+def test_den_passage_rows_equal_the_hand_written_rows():
+    hand = passage_rows(*(open(os.path.join(HAND_WRITTEN, n), encoding="utf-8").read()
+                          for n in sorted(os.listdir(HAND_WRITTEN))))
+    args = types.SimpleNamespace(offline=True, engine=None)
+    problems = cdg.Problems()
+    _guides, sql = cdg.compile_encounters(os.path.join(REPO, "dungeon_guides"), args, problems)
+    assert not problems.items, problems.items
+    compiled = passage_rows(sql)
+    assert [len(hand[t]) for t in PASSAGE_COLUMNS] == [2, 12, 8, 3]
+    assert compiled == hand
+    assert sql.index("COLUMN_NAME = 'turn_spell'") < sql.index("DELETE FROM `bot_dungeon_passage_means`")
+
+
+PASSAGES = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nkill 10 ", 1)
+PASSAGE = "passage keystone 1 before 1 spawn 5002,5003 way 1 2 3 jump 4 5 6 by walk by hold 5003 by conceal 7 turn 8 at 1 2 3 | c\n"
+
+
+def test_passage_line_parses_every_field():
+    guide, problems = parse(PASSAGES + PASSAGE)
+    assert not problems, problems
+    p = guide.passages[0]
+    assert (p.difficulty, p.route, p.id, p.before_pull, p.spawns, p.comment) == (8, 0, 1, 1, [5002, 5003], "c")
+    assert p.way == [(1, 2, 3, 0), (4, 5, 6, 1)]
+    assert p.means == [("walk", 0, 0, 0, (0, 0, 0)), ("hold", 0, 5003, 0, (0, 0, 0)), ("conceal", 7, 0, 8, (1, 2, 3))]
+
+
+@pytest.mark.parametrize("old, new, fragment", [
+    ("before 1 spawn", "after 1 spawn", "expected `passage"),
+    ("keystone 1 before", "keystone 0 before", "a passage id starts at 1"),
+    ("before 1 spawn", "before 0 spawn", "its number starts at 1"),
+    ("before 1 spawn", "before 2 spawn", "not a `route keystone 2` line"),
+    ("keystone 1 before", "keystone/frost 1 before", "no `named_route ID frost"),
+    ("spawn 5002,5003 ", "spawn ", "names the spawns"),
+    ("5002,5003", "5003,5003", "listed twice"),
+    (" jump 4 5 6", "", "at least two points"),
+    ("jump 4 5 6 by walk by hold 5003 by conceal 7 turn 8 at 1 2 3", "jump 4 5", "`jump` needs X Y Z"),
+    ("jump 4 5 6", "jump 4 x 6", "y must be a number"),
+    ("by walk", "by fly", "unknown means 'fly'"),
+    ("by walk", "walk", "expected `passage"),
+    ("by conceal 7 turn 8 at 1 2 3", "by conceal", "`by conceal` needs the spell"),
+    ("conceal 7", "conceal 0", "`by conceal` needs the spell"),
+    ("by hold 5003", "by hold 0", "`by hold` needs the spawn"),
+    ("by hold 5003", "by hold 9", "not a spawn of the passage"),
+    ("turn 8 at", "turn 0 at", "`turn` needs a spell"),
+    ("turn 8 at 1 2 3", "turn 8 1 2 3", "expected `turn SPELL at X Y Z`"),
+])
+def test_passage_refusals_name_their_line(old, new, fragment):
+    assert old in PASSAGE
+    problems = refusal(PASSAGES + PASSAGE.replace(old, new, 1))
+    assert any(p[1] == 16 and fragment in p[2] for p in problems), problems
+
+
+def test_passage_id_given_twice_refuses():
+    problems = refusal(PASSAGES + PASSAGE + PASSAGE)
+    assert any(p[1] == 17 and "already given on line 16" in p[2] for p in problems), problems
+
+
+def test_passage_world_checks(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5002": 701}
+    _sql, problems = route_online(tmp_path, world, PASSAGES + PASSAGE)
+    messages = [p[2] for p in problems if p[1] == 16]
+    assert "passage spawn 5003 is not a creature spawn on map 900" in messages

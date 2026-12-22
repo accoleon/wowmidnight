@@ -189,6 +189,21 @@ class RoutePull:
 
 
 @dataclass
+class Passage:
+    """A `passage DIFFICULTY[/NAME] ID before PULL spawn ... way ... by ... | comment` line: a stretch of the route on which the
+    party passes creatures it does not fight there (`BotPassageOrders::LoadTable`)."""
+    line: int
+    difficulty: int
+    route: int
+    id: int
+    before_pull: int
+    spawns: list
+    way: list       # (x, y, z, jump)
+    means: list     # (kind, spell, hold spawn, turn spell, (turn x, y, z)), in the order they are tried
+    comment: str
+
+
+@dataclass
 class Gate:
     line: int
     boss: int
@@ -279,6 +294,7 @@ class Guide:
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
     routes: list = field(default_factory=list)      # RoutePull, in file order
+    passages: list = field(default_factory=list)    # Passage, in file order
     encounters: list = field(default_factory=list)
     wings: list = field(default_factory=list)       # a raid: its raid finder wing guides (Guide, kind wing)
 
@@ -434,6 +450,13 @@ def parse_text(text, path, problems):
         if (route, number) not in keystone:
             of = next((f"/{r.name}" for r in guide.named_routes if r.id == route), "")
             problems.add(path, lineno, f"lust route {number} is not a `route keystone{of} {number}` line of the guide")
+    pulled = {(r.difficulty, r.route, r.number) for r in guide.routes}
+    for p in guide.passages:
+        if (p.difficulty, p.route, p.before_pull) not in pulled:
+            of = next((f"/{r.name}" for r in guide.named_routes if r.id == p.route), "")
+            word = next((w for w, d in ROUTE_DIFFICULTIES.items() if d == p.difficulty), p.difficulty)
+            problems.add(path, p.line, f"passage {p.id} comes before route pull {p.before_pull}, which is not a "
+                                       f"`route {word}{of} {p.before_pull}` line of the guide")
     routed = {r.route for r in guide.routes}
     for named in guide.named_routes:
         if named.id not in routed:
@@ -765,8 +788,84 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                            f"(line {other.line})")
         g.routes.append(RoutePull(lineno, difficulty, number, spawns, label, 0, into, key_min, key_max, route))
         return prev
+    if word == "passage":
+        g.passages.append(_parse_passage(g, rest, lineno))
+        return prev
     raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, named_route, lust, stand, walk, "
-               "kill, pull, route, wing, encounter)")
+               "kill, pull, route, passage, wing, encounter)")
+
+
+PASSAGE_USAGE = ("passage DIFFICULTY[/NAME] ID before PULL spawn SPAWN[,SPAWN...] way X Y Z way|jump X Y Z "
+                 "[way|jump X Y Z ...] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN ...] | comment")
+
+
+def _parse_passage(g, rest, lineno):
+    head, comment = _split_label(rest)
+    t = head.split()
+    usage = f"expected `{PASSAGE_USAGE}`"
+    if len(t) < 6 or t[2] != "before" or t[4] != "spawn":
+        raise _Bad(usage)
+    word, sep, name = t[0].partition("/")
+    route = _route_id(g, name if sep else None)
+    difficulty = ROUTE_DIFFICULTIES.get(word.lower()) or _uint(word, "difficulty (keystone, mythic, heroic, normal or a DifficultyID)")
+    if route and difficulty != ROUTE_DIFFICULTIES["keystone"]:
+        raise _Bad("a named route is a keystone route")
+    number = _uint(t[1], "passage id")
+    if number == 0:
+        raise _Bad("a passage id starts at 1")
+    before = _uint(t[3], "route pull number")
+    if before == 0:
+        raise _Bad("a passage comes before a route pull: its number starts at 1")
+    i = 5
+    while i < len(t) and t[i] not in ("way", "jump", "by"):
+        i += 1
+    spawn_text = "".join(t[5:i])
+    if not spawn_text:
+        raise _Bad("a passage names the spawns the party passes")
+    spawns = [_uint(x, "spawn id", 0xFFFFFFFFFFFFFFFF) for x in spawn_text.split(",")]
+    if len(set(spawns)) != len(spawns):
+        raise _Bad("a spawn is listed twice in the passage")
+    way = []
+    while i < len(t) and t[i] in ("way", "jump"):
+        if len(t) - i < 4:
+            raise _Bad(f"`{t[i]}` needs X Y Z")
+        way.append((*(_num(v, a) for v, a in zip(t[i + 1:i + 4], "xyz")), int(t[i] == "jump")))
+        i += 4
+    if len(way) < 2:
+        raise _Bad("the way of a passage has at least two points")
+    means = []
+    while i < len(t):
+        if t[i] != "by" or i + 1 >= len(t):
+            raise _Bad(usage)
+        kind, i = t[i + 1], i + 2
+        spell, hold, turn_spell, turn = 0, 0, 0, (0.0, 0.0, 0.0)
+        if kind not in ("walk", "conceal", "hold"):
+            raise _Bad(f"unknown means {kind!r} (walk, conceal, hold)")
+        if kind == "conceal":
+            spell = _uint(t[i], "conceal spell") if i < len(t) else 0
+            if not spell:
+                raise _Bad("`by conceal` needs the spell a member casts")
+            i += 1
+            if i < len(t) and t[i] == "turn":
+                if len(t) - i < 6 or t[i + 2] != "at":
+                    raise _Bad("expected `turn SPELL at X Y Z`")
+                turn_spell = _uint(t[i + 1], "turn spell")
+                if not turn_spell:
+                    raise _Bad("`turn` needs a spell")
+                turn = tuple(_num(v, a) for v, a in zip(t[i + 3:i + 6], ("turn x", "turn y", "turn z")))
+                i += 6
+        elif kind == "hold":
+            hold = _uint(t[i], "hold spawn", 0xFFFFFFFFFFFFFFFF) if i < len(t) else 0
+            if not hold:
+                raise _Bad("`by hold` needs the spawn a member holds")
+            if hold not in spawns:
+                raise _Bad(f"hold spawn {hold} is not a spawn of the passage")
+            i += 1
+        means.append((kind, spell, hold, turn_spell, turn))
+    for other in g.passages:
+        if (other.difficulty, other.route, other.id) == (difficulty, route, number):
+            raise _Bad(f"passage {number} of the route is already given on line {other.line}")
+    return Passage(lineno, difficulty, route, number, before, spawns, way, means, comment)
 
 
 # ---------------------------------------------------------------------------
@@ -1509,6 +1608,11 @@ def check_routes_world(guides, world, problems):
                 for sp in r.spawns:
                     if sp not in have:
                         problems.add(g.path, r.line, f"route spawn {sp} is not a creature spawn on map {g.map_id}")
+            passed = world.creature_spawn_entries(g.map_id, {sp for p in body.passages for sp in p.spawns})
+            for p in body.passages:
+                for sp in p.spawns:
+                    if sp not in passed:
+                        problems.add(g.path, p.line, f"passage spawn {sp} is not a creature spawn on map {g.map_id}")
 
 
 def route_sql(guides):
@@ -1536,6 +1640,75 @@ def route_sql(guides):
     if named:
         out.append("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `comment`) VALUES\n"
                    + ",\n".join(named) + ";\n")
+    return "".join(out)
+
+
+# The passage tables (BotPassageOrders::LoadTable).
+_PASSAGE_KEY = ("  `map_id` INT UNSIGNED NOT NULL,\n"
+                "  `difficulty_id` INT UNSIGNED NOT NULL COMMENT 'DifficultyID; 8 = Mythic Keystone',\n"
+                "  `route` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the named route (bot_dungeon_route), 0 = the route with no name',\n"
+                "  `passage` INT UNSIGNED NOT NULL,\n")
+PASSAGE_TABLES = (
+    ("bot_dungeon_passage",
+     "  `before_pull` INT UNSIGNED NOT NULL COMMENT 'the route pull the passage leads to',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`, `passage`)\n",
+     "Bots: the passages of a keystone route (dungeon guide)"),
+    ("bot_dungeon_passage_point",
+     "  `ordinal` INT UNSIGNED NOT NULL COMMENT 'the first point is where the party gathers, the last where the passage ends',\n"
+     "  `x` FLOAT NOT NULL,\n"
+     "  `y` FLOAT NOT NULL,\n"
+     "  `z` FLOAT NOT NULL,\n"
+     "  `jump` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1 = reached by a jump from the point before it',\n"
+     "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`, `passage`, `ordinal`)\n",
+     "Bots: the way of a passage"),
+    ("bot_dungeon_passage_spawn",
+     "  `spawn_id` BIGINT UNSIGNED NOT NULL,\n"
+     "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`, `passage`, `spawn_id`)\n",
+     "Bots: the creatures a passage leads past"),
+    ("bot_dungeon_passage_means",
+     "  `ordinal` INT UNSIGNED NOT NULL COMMENT 'the order the means are tried in',\n"
+     "  `means` ENUM('walk','conceal','hold') NOT NULL COMMENT 'walk = the way is clear of every creature; conceal = a member casts spell_id over the party; hold = a member holds hold_spawn under a crowd control',\n"
+     "  `spell_id` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `hold_spawn` BIGINT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`, `passage`, `ordinal`)\n",
+     "Bots: the means of a passage in order of preference"),
+)
+# Added when missing, so the migration re-runs on a table created without them.
+PASSAGE_MEANS_COLUMNS = (
+    ("turn_spell", "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''cast on the walk by the concealing member at turn_x, turn_y, "
+                   "turn_z, 0 = none''"),
+    ("turn_x", "FLOAT NOT NULL DEFAULT 0"),
+    ("turn_y", "FLOAT NOT NULL DEFAULT 0"),
+    ("turn_z", "FLOAT NOT NULL DEFAULT 0"),
+)
+
+
+def passage_sql(guides):
+    """The passage tables hold only guide rows: every row is deleted and each guide's passages inserted again."""
+    out = [f"CREATE TABLE IF NOT EXISTS `{t}` (\n{_PASSAGE_KEY}{body}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='{c}';\n"
+           for t, body, c in PASSAGE_TABLES]
+    out += [_add_column_sql("bot_dungeon_passage_means", c, d) for c, d in PASSAGE_MEANS_COLUMNS]
+    out += [f"DELETE FROM `{t}`;\n" for t, _body, _c in PASSAGE_TABLES]
+    passages, points, spawns, means = [], [], [], []
+    for g in guides:
+        for body in _bodies(g):
+            for p in body.passages:
+                key = f"{g.map_id}, {p.difficulty}, {p.route}, {p.id}"
+                passages.append(f"({key}, {p.before_pull}, {q(p.comment[:255])})")
+                points += [f"({key}, {n}, {fnum(x)}, {fnum(y)}, {fnum(z)}, {jump})" for n, (x, y, z, jump) in enumerate(p.way)]
+                spawns += [f"({key}, {sp})" for sp in p.spawns]
+                means += [f"({key}, {n}, {q(kind)}, {spell}, {hold}, {turn_spell}, {', '.join(map(fnum, turn))})"
+                          for n, (kind, spell, hold, turn_spell, turn) in enumerate(p.means)]
+    for table, columns, rows in (
+            ("bot_dungeon_passage", "`before_pull`, `comment`", passages),
+            ("bot_dungeon_passage_point", "`ordinal`, `x`, `y`, `z`, `jump`", points),
+            ("bot_dungeon_passage_spawn", "`spawn_id`", spawns),
+            ("bot_dungeon_passage_means", "`ordinal`, `means`, `spell_id`, `hold_spawn`, `turn_spell`, `turn_x`, `turn_y`, "
+                                          "`turn_z`", means)):
+        if rows:
+            out.append(f"INSERT INTO `{table}` (`map_id`, `difficulty_id`, `route`, `passage`, {columns}) VALUES\n"
+                       + ",\n".join(rows) + ";\n")
     return "".join(out)
 
 
@@ -1900,6 +2073,12 @@ def check_encounters_world(guides, world, db2, problems):
             for line, spell, what in encounter_spells(enc):
                 if spell not in spells:
                     problems.add(g.path, line, f"{what} {spell} is not a spell of the client data (SpellName)")
+        for body in _bodies(g) if db2 is not None else ():
+            for p in body.passages:
+                for _kind, spell, _hold, turn_spell, _turn in p.means:
+                    for what, value in (("conceal spell", spell), ("turn spell", turn_spell)):
+                        if value and value not in db2[1]:
+                            problems.add(g.path, p.line, f"{what} {value} is not a spell of the client data (SpellName)")
     if db2 is None:
         problems.add(guides[0].path if guides else "-", 1, "client DB2 unreadable (dev-tools/wowdb2): no DungeonEncounter "
                                                            "or spell check")
@@ -2057,6 +2236,7 @@ def encounter_sql(guides):
                            % (enc.id, i, q(verb), q(target), q(",".join(roles)), q(",".join(conds)), gap,
                               q(comment[:255])))
     out.append(route_sql(guides))
+    out.append(passage_sql(guides))
     return "".join(out)
 
 
@@ -2134,7 +2314,7 @@ def main(argv=None):
     ap.add_argument("--mmaps", default=_shared(os.path.join("data", "mmaps")), help="mmap directory")
     ap.add_argument("--encounters", action="store_true",
                     help="compile the encounter blocks into the bot_encounter tables and the route lines into "
-                         "bot_dungeon_route_pull instead of the guide steps "
+                         "bot_dungeon_route_pull and the passage lines into the bot_dungeon_passage tables instead of the guide steps "
                          "(--out default: build/dungeon-guides/bot_encounters.sql)")
     ap.add_argument("--engine", default=None,
                     help="the engine's BotEncounter.cpp whose verb, selector, role and condition names the encounter "

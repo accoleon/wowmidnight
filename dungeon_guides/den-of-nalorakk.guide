@@ -230,6 +230,12 @@ route keystone/blood 33 spawn 11000482,11000486,11000481 | reference first hit 1
 route keystone/blood 34 spawn 12190001 | reference first hit 1436 s, 35 forces: Loa Speaker Nanea x1
 route keystone/blood 35 spawn 11000460,12197003,12197001,12197000,12197002 into 246404 keys 20 | reference first hit 1567-1571 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1699 s, the boss is pulled at 1587 s
 lust route blood/32 | the reference Heroism at 1366 s
+# Route blood passes two packs on its way to Nalorakk. The first way needs no ability, or a member holding a Stormbound
+# Mystic. The second has only Shroud of Concealment (114018): a party without a Rogue pulls the pack. The concealing
+# Rogue turns that pack to the south-west with Distract (1725); the way leads down the middle of the stairs, whose north
+# corner has no navmesh, along the causeway's north edge and jumps the gap in its navmesh.
+passage keystone/blood 1 before 30 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
+passage keystone/blood 2 before 32 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4835 -4861.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
