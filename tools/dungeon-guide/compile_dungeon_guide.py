@@ -80,8 +80,8 @@ STAND_ANGLES = ("bearing", "ranged_arc", "healer_arc")
 CARRIED_KEYS = ("min", "dispel_min", "dispel_clear", "burst", "burst_delay_ms", "dispel_wait_left_ms")
 CARRIED_INTS = ("burst", "burst_delay_ms", "dispel_wait_left_ms")
 ENCOUNTER_WORDS = ("boss", "priority", "intercept", "spread", "shield", "soak", "tank_swap", "no_go", "stand", "carried",
-                   "arena", "walk_out", "cover", "raid_cooldown", "tactic", "tanks", "tank_soak", "still_home", "hazard",
-                   "swim")
+                   "arena", "walk_out", "cover", "raid_cooldown", "tactic", "tanks", "tank_soak", "still_home", "tank_at",
+                   "hazard", "swim")
 SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried", "arena", "tanks")
 # `tanks`: how the controller's tank lane (BotTankOrders) assigns the party's tanks to the encounter's bosses.
 TANK_ASSIGNS = ("each_boss",)
@@ -93,6 +93,10 @@ WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "boon"
 # `route DIFFICULTY ...`: a difficulty word or a DifficultyID; `keystone` is Mythic Keystone (DifficultyID 8), the route a
 # run follows while the map's challenge mode exists.
 ROUTE_DIFFICULTIES = {"normal": 1, "heroic": 2, "keystone": 8, "mythic": 23}
+# `named_route ... tank SPECIALIZATION`: the ChrSpecialization ids of the tank specializations (Protection Paladin,
+# Protection Warrior, Guardian, Blood, Brewmaster, Vengeance).
+TANK_SPECS = (66, 73, 104, 250, 268, 581)
+ROUTE_NAME_MAX = 32  # bot_dungeon_route.name
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +137,18 @@ class GateUse:
 
 
 @dataclass
+class NamedRoute:
+    """A `named_route ID NAME tank SPECIALIZATION | comment` line: another Mythic Keystone route of the dungeon, followed by the
+    parties whose tank has that specialization (ChrSpecialization id). `route keystone/NAME`, `pull CHAIN of NAME` and
+    `lust route NAME/PULL` lines belong to it; the lines without a name belong to the guide's own route (id 0)."""
+    line: int
+    id: int
+    name: str
+    tank_spec: int
+    comment: str
+
+
+@dataclass
 class ChainStand:
     """A `stand chain CHAIN party X Y Z [tag S[,S...]] | comment` or `stand chain CHAIN tank | comment` line: where a
     chained pull's gather ends."""
@@ -151,6 +167,7 @@ class Pull:
     chain: int
     spawns: list
     label: str
+    route: int = 0
 
 
 @dataclass
@@ -168,6 +185,7 @@ class RoutePull:
     into: int = 0
     key_min: int = 0
     key_max: int = 0
+    route: int = 0
 
 
 @dataclass
@@ -227,6 +245,7 @@ class Encounter:
     tanks: tuple | None = None                      # (line, assign, comment)
     tank_soaks: list = field(default_factory=list)  # (line, caster, spell, share, gap_ms, comment)
     still_homes: list = field(default_factory=list) # (line, boss entry, comment)
+    tank_ats: list = field(default_factory=list)    # (line, boss entry, x, y, from pct, to pct, cast spell, lead ms, comment)
     stand_pair: tuple | None = None                 # (line, boss a, boss b, gap yd, comment)
     hazards: list = field(default_factory=list)     # (line, trigger spell, kind, area spell, area_yd, gather entry, comment, drop_edge)
     swims: list = field(default_factory=list)       # (line, (x, y, z), (x, y, z), radius, comment)
@@ -252,7 +271,8 @@ class Guide:
     gates: list = field(default_factory=list)
     boons: list = field(default_factory=list)
     kill_first: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
-    lusts: list = field(default_factory=list)       # (line, Mythic Keystone route pull number, comment), in file order
+    lusts: list = field(default_factory=list)       # (line, Mythic Keystone route pull number, comment, route id), in file order
+    named_routes: list = field(default_factory=list)  # NamedRoute, in file order
     carry_kills: list = field(default_factory=list)  # (line, carry boss entry, creature entry, comment), in kill order
     chain_stands: list = field(default_factory=list)  # ChainStand, in file order
     kills: list = field(default_factory=list)
@@ -409,10 +429,15 @@ def parse_text(text, path, problems):
     ids = _check_body(guide, path, problems, 1)
     if ids > STEPS_PER_MAP:
         problems.add(path, 1, f"{ids} step rows exceed the {STEPS_PER_MAP} ids reserved per map")
-    keystone = {r.number for r in guide.routes if r.difficulty == ROUTE_DIFFICULTIES["keystone"]}
-    for lineno, number, _c in guide.lusts:
-        if number not in keystone:
-            problems.add(path, lineno, f"lust route {number} is not a `route keystone {number}` line of the guide")
+    keystone = {(r.route, r.number) for r in guide.routes if r.difficulty == ROUTE_DIFFICULTIES["keystone"]}
+    for lineno, number, _c, route in guide.lusts:
+        if (route, number) not in keystone:
+            of = next((f"/{r.name}" for r in guide.named_routes if r.id == route), "")
+            problems.add(path, lineno, f"lust route {number} is not a `route keystone{of} {number}` line of the guide")
+    routed = {r.route for r in guide.routes}
+    for named in guide.named_routes:
+        if named.id not in routed:
+            problems.add(path, named.line, f"named_route {named.name} has no `route keystone/{named.name}` line")
     chains = {p.chain: p for p in guide.pulls}
     for st in guide.chain_stands:
         if st.chain not in chains:
@@ -481,6 +506,16 @@ def _check_body(guide, path, problems, line):
                                            f"({sorted(guide.floors.values())})")
     ids += len(guide.intro)
     return ids
+
+
+def _route_id(g, name):
+    """The id of the named route `name` declared above, 0 for no name (None)."""
+    if name is None:
+        return 0
+    for r in g.named_routes:
+        if r.name == name:
+            return r.id
+    raise _Bad(f"no `named_route ID {name} ...` line above")
 
 
 def _parse_line(g, word, rest, lineno, pending, prev):
@@ -611,16 +646,32 @@ def _parse_line(g, word, rest, lineno, pending, prev):
             g.chain_stands.append(ChainStand(lineno, chain, "party", (_num(m.group(4), "x"), _num(m.group(5), "y"),
                                                                      _num(m.group(6), "z")), tags, comment))
         return prev
+    if word == "named_route":
+        head, comment = _split_label(rest)
+        m = re.fullmatch(r"(\d+)\s+([a-z][a-z0-9-]*)\s+tank\s+(\d+)", head)
+        if not m or int(m.group(1)) == 0 or m.group(2) in ("default", "auto"):
+            raise _Bad("expected `named_route ID NAME tank SPECIALIZATION_ID | comment` (ID from 1; not default or auto)")
+        if len(m.group(2)) > ROUTE_NAME_MAX:
+            raise _Bad(f"a route name is at most {ROUTE_NAME_MAX} characters")
+        if int(m.group(3)) not in TANK_SPECS:
+            raise _Bad(f"{m.group(3)} is not a tank specialization id ({', '.join(map(str, TANK_SPECS))})")
+        for other in g.named_routes:
+            if other.id == int(m.group(1)) or other.name == m.group(2) or other.tank_spec == int(m.group(3)):
+                raise _Bad(f"its id, name or tank specialization is already given on line {other.line}")
+        g.named_routes.append(NamedRoute(lineno, int(m.group(1)), m.group(2), int(m.group(3)), comment))
+        return prev
     if word == "lust":
         head, comment = _split_label(rest)
         t = head.split()
         if len(t) != 2 or t[0] != "route":
-            raise _Bad("expected `lust route PULL | comment`")
-        number = _uint(t[1], "route pull number")
+            raise _Bad("expected `lust route [NAME/]PULL | comment`")
+        name, sep, num = t[1].rpartition("/")
+        route = _route_id(g, name if sep else None)
+        number = _uint(num, "route pull number")
         for other in g.lusts:
-            if other[1] == number:
+            if other[1] == number and other[3] == route:
                 raise _Bad(f"lust route {number} is already given on line {other[0]}")
-        g.lusts.append((lineno, number, comment))
+        g.lusts.append((lineno, number, comment, route))
         return prev
     if word == "with":
         if prev not in ("gate", "with"):
@@ -654,9 +705,11 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         return "kill"
     if word == "pull":
         head, label = _split_label(rest)
-        t = head.split(None, 2)
+        m = re.fullmatch(r"(\S+)\s+of\s+(\S+)\s+(spawn\s.*)", head)
+        route = _route_id(g, m.group(2)) if m else 0
+        t = (f"{m.group(1)} {m.group(3)}" if m else head).split(None, 2)
         if len(t) != 3 or t[1] != "spawn":
-            raise _Bad("expected `pull CHAIN spawn SPAWN[,SPAWN...] | label`")
+            raise _Bad("expected `pull CHAIN [of NAME] spawn SPAWN[,SPAWN...] | label`")
         chain = _uint(t[0], "chain id")
         spawns = [_uint(x, "spawn id", 0xFFFFFFFFFFFFFFFF) for x in t[2].replace(" ", "").split(",")]
         if len(set(spawns)) != len(spawns):
@@ -664,17 +717,21 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         for other in g.pulls:
             if other.chain == chain:
                 raise _Bad(f"chain {chain} is already given on line {other.line}")
-            if set(other.spawns) & set(spawns):
+            if other.route == route and set(other.spawns) & set(spawns):
                 raise _Bad(f"spawn {sorted(set(other.spawns) & set(spawns))[0]} already belongs to chain "
                            f"{other.chain} (line {other.line})")
-        g.pulls.append(Pull(lineno, chain, spawns, label))
+        g.pulls.append(Pull(lineno, chain, spawns, label, route))
         return prev
     if word == "route":
         head, label = _split_label(rest)
         t = head.split(None, 3)
         if len(t) != 4 or t[2] != "spawn":
             raise _Bad("expected `route DIFFICULTY PULL spawn SPAWN[,SPAWN...] [into BOSS [keys MIN[-MAX]]] | label`")
-        difficulty = ROUTE_DIFFICULTIES.get(t[0].lower()) or _uint(t[0], "difficulty (keystone, mythic, heroic, normal or a DifficultyID)")
+        word0, sep, name = t[0].partition("/")
+        route = _route_id(g, name if sep else None)
+        difficulty = ROUTE_DIFFICULTIES.get(word0.lower()) or _uint(word0, "difficulty (keystone, mythic, heroic, normal or a DifficultyID)")
+        if route and difficulty != ROUTE_DIFFICULTIES["keystone"]:
+            raise _Bad("a named route is a keystone route")
         number = _uint(t[1], "route pull number")
         if number == 0:
             raise _Bad("a route pull number starts at 1")
@@ -699,16 +756,16 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         if len(set(spawns)) != len(spawns):
             raise _Bad("a spawn is listed twice in the route pull")
         for other in g.routes:
-            if other.difficulty != difficulty:
+            if other.difficulty != difficulty or other.route != route:
                 continue
             if other.number >= number:
                 raise _Bad(f"route pull {number} does not follow route pull {other.number} (line {other.line}): numbers rise in file order")
             if set(other.spawns) & set(spawns):
                 raise _Bad(f"spawn {sorted(set(other.spawns) & set(spawns))[0]} is already on route pull {other.number} "
                            f"(line {other.line})")
-        g.routes.append(RoutePull(lineno, difficulty, number, spawns, label, 0, into, key_min, key_max))
+        g.routes.append(RoutePull(lineno, difficulty, number, spawns, label, 0, into, key_min, key_max, route))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, lust, stand, walk, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, named_route, lust, stand, walk, "
                "kill, pull, route, wing, encounter)")
 
 
@@ -879,13 +936,13 @@ def _parse_encounter_line(enc, word, rest):
         f = _pairs(t[5:], ("stand", "tank", "arc"), usage)
         if "stand" not in f or "arc" not in f:
             raise _Bad(f"expected `{usage}`: a cover names the members' stand and arc")
-        stand = _yards(f["stand"], "stand")
-        tank = _yards(f["tank"], "tank") if "tank" in f else stand
+        stand = _num(f["stand"], "stand")
+        tank = _num(f["tank"], "tank") if "tank" in f else stand
         arc = _angle(f["arc"], "arc")
         if not 0.0 < arc < 1.5707963:
             raise _Bad("arc is the half arc each side of the line behind the cover: above 0, below 90deg")
-        if stand <= 0.0 or tank <= 0.0:
-            raise _Bad("stand and tank are yards behind the cover: above 0")
+        if not (-5.0 < stand and stand != 0.0 and -5.0 < tank and tank != 0.0):
+            raise _Bad("stand and tank are yards behind the cover, or before it when negative: above -5, not 0")
         enc.covers.append((line, _uint(t[0], "cover entry"), _uint(t[2], "caster entry"), _uint(t[4], "cast spell"), stand, tank,
                            arc, comment))
     elif word == "tanks":
@@ -909,6 +966,30 @@ def _parse_encounter_line(enc, word, rest):
         if any(r[1] == entry for r in enc.still_homes):
             raise _Bad(f"still_home {entry} is listed twice")
         enc.still_homes.append((line, entry, comment))
+    elif word == "tank_at":
+        usage = "tank_at BOSS_ENTRY X Y from PCT to PCT [before CAST_SPELL lead MS] | name"
+        if len(t) < 3:
+            raise _Bad(f"expected `{usage}`")
+        f = _pairs(t[3:], ("from", "to", "before", "lead"), usage)
+        if "from" not in f or "to" not in f or ("before" in f) != ("lead" in f):
+            raise _Bad(f"expected `{usage}`")
+        hi, lo = _num(f["from"], "from"), _num(f["to"], "to")
+        if not 0.0 <= lo < hi <= 100.0:
+            raise _Bad("the health band is `from` above `to`, both within 0-100")
+        entry = _uint(t[0], "boss entry")
+        spell = _uint(f["before"], "cast spell") if "before" in f else 0
+        if "before" in f and not spell:
+            raise _Bad("`before` needs a cast spell id")
+        lead = _uint(f["lead"], "lead") if "lead" in f else 0
+        for r in enc.tank_ats:
+            if r[1] != entry or lo >= r[4] or r[5] >= hi:
+                continue
+            if not r[6]:
+                raise _Bad(f"tank_at {entry}: line {r[0]} already holds the band {_fexact(hi)}-{_fexact(lo)}" if spell else
+                           f"tank_at {entry}: the band {_fexact(hi)}-{_fexact(lo)} overlaps the band of line {r[0]}")
+            if r[6] == spell and r[2:4] == (_num(t[1], "x"), _num(t[2], "y")):
+                raise _Bad(f"tank_at {entry}: `before {spell}` is listed twice for one health band and place (line {r[0]})")
+        enc.tank_ats.append((line, entry, _num(t[1], "x"), _num(t[2], "y"), hi, lo, spell, lead, comment))
     elif word == "hazard":
         usage = "hazard TRIGGER_SPELL KIND AREA_SPELL [area_yd YD] [gather ENTRY] [drop_edge] | comment"
         drop_edge = bool(t) and t[-1] == "drop_edge"
@@ -976,7 +1057,8 @@ def _close_encounter(enc, path, problems):
         problems.add(path, enc.carried[0], "the carried aura's distances are from the no-go disk's centre: the encounter "
                                            "needs `no_go`")
     bosses = {u[1] for u in enc.units.get("boss", [])}
-    lane_lines = [(r[0], "tank_soak") for r in enc.tank_soaks] + [(r[0], "still_home") for r in enc.still_homes]
+    lane_lines = [(r[0], "tank_soak") for r in enc.tank_soaks] + [(r[0], "still_home") for r in enc.still_homes] \
+        + [(r[0], "tank_at") for r in enc.tank_ats]
     if enc.tank_swap is not None and (enc.tank_swap[5] or enc.tank_swap[6]):
         lane_lines.append((enc.tank_swap[0], "tank_swap per_boss/close"))
     if enc.tanks is None:
@@ -996,6 +1078,9 @@ def _close_encounter(enc, path, problems):
     for line, entry, _c in enc.still_homes:
         if entry not in bosses:
             problems.add(path, line, f"still_home {entry} is not a `boss` of the encounter")
+    for line, entry, *_rest in enc.tank_ats:
+        if entry not in bosses:
+            problems.add(path, line, f"tank_at {entry} is not a `boss` of the encounter")
     if enc.stand_pair is not None:
         for entry in enc.stand_pair[1:3]:
             if entry not in bosses:
@@ -1365,6 +1450,47 @@ ROUTE_PULL_SQL = (
 # when missing, so the migration re-runs.
 
 
+# The `route` column of the route, chain and lust tables: the id of the named route the row belongs to (0: the guide's own route).
+_ROUTE_COLUMN = ("INT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the named route the row belongs to (bot_dungeon_route), "
+                 "0 = the route with no name'' AFTER `%s`, DROP PRIMARY KEY, ADD PRIMARY KEY (%s)")
+_SPAWN_KEY = ", DROP INDEX `spawn`, ADD UNIQUE KEY `spawn` (%s)"
+
+
+def pull_chain_route_sql():
+    return _add_column_sql("bot_dungeon_pull_chain", "route", _ROUTE_COLUMN % ("map_id", "`map_id`, `chain`, `ordinal`")
+                           + _SPAWN_KEY % "`map_id`, `route`, `spawn_id`")
+
+
+def lust_route_sql():
+    return _add_column_sql("bot_dungeon_lust", "route", _ROUTE_COLUMN % ("difficulty_id", "`map_id`, `difficulty_id`, `route`, `pull`"))
+
+
+def route_pull_route_sql():
+    return _add_column_sql("bot_dungeon_route_pull", "route",
+                           _ROUTE_COLUMN % ("difficulty_id", "`map_id`, `difficulty_id`, `route`, `pull`, `ordinal`")
+                           + _SPAWN_KEY % "`map_id`, `difficulty_id`, `route`, `spawn_id`")
+
+
+# `bot_dungeon_route`: a map's named keystone routes and whose parties follow them (BotInstanceController::LoadNamedRoutes).
+NAMED_ROUTE_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_route` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `difficulty_id` INT UNSIGNED NOT NULL COMMENT 'DifficultyID; 8 = Mythic Keystone',\n"
+    "  `route` INT UNSIGNED NOT NULL COMMENT 'the id in the route column of the route, chain and lust tables; from 1',\n"
+    "  `name` VARCHAR(32) NOT NULL,\n"
+    "  `tank_spec` INT UNSIGNED NOT NULL COMMENT 'the parties with a tank of this specialization (ChrSpecialization) follow it',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`),\n"
+    "  UNIQUE KEY `name` (`map_id`, `difficulty_id`, `name`),\n"
+    "  UNIQUE KEY `tank_spec` (`map_id`, `difficulty_id`, `tank_spec`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the named keystone routes of a dungeon (dungeon guide)';\n")
+
+
+def named_route_rows(guide):
+    return [f"({guide.map_id}, {ROUTE_DIFFICULTIES['keystone']}, {r.id}, {q(r.name)}, {r.tank_spec}, {q(r.comment[:255])})"
+            for r in guide.named_routes]
+
+
 def route_bosses(body):
     """Each route pull's boss: the entry of the first `kill` line after it, 0 after the last."""
     for r in body.routes:
@@ -1394,17 +1520,22 @@ def route_sql(guides):
                            "''the lowest keystone level the carry holds at, 0 = every level''"),
            _add_column_sql("bot_dungeon_route_pull", "key_max", "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT "
                            "''the highest keystone level the carry holds at, 0 = no upper bound''"),
-           "DELETE FROM `bot_dungeon_route_pull`;\n"]
+           route_pull_route_sql(), NAMED_ROUTE_SQL,
+           "DELETE FROM `bot_dungeon_route`;\nDELETE FROM `bot_dungeon_route_pull`;\n"]
     rows = []
     for g in guides:
         for body in _bodies(g):
             route_bosses(body)
             rows += [f"({g.map_id}, {r.difficulty}, {r.number}, {n}, {sp}, {body.pull_entries.get(sp, 0)}, {r.boss}, "
-                     f"{r.into}, {r.key_min}, {r.key_max})"
+                     f"{r.into}, {r.key_min}, {r.key_max}, {r.route})"
                      for r in body.routes for n, sp in enumerate(r.spawns)]
     if rows:
         out.append("INSERT INTO `bot_dungeon_route_pull` (`map_id`, `difficulty_id`, `pull`, `ordinal`, `spawn_id`, `entry`, "
-                   "`boss_entry`, `into_boss`, `key_min`, `key_max`) VALUES\n" + ",\n".join(rows) + ";\n")
+                   "`boss_entry`, `into_boss`, `key_min`, `key_max`, `route`) VALUES\n" + ",\n".join(rows) + ";\n")
+    named = [row for g in guides for row in named_route_rows(g)]
+    if named:
+        out.append("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `comment`) VALUES\n"
+                   + ",\n".join(named) + ";\n")
     return "".join(out)
 
 
@@ -1487,15 +1618,15 @@ def guide_sql(guide, names, spawns, entrance, offline):
         out.append("INSERT INTO bot_dungeon_chain_stand (map_id,chain,kind,x,y,z,tags,comment) VALUES (%d,%d,%d,%s,%s,%s,%s,%s);\n"
                    % (m, st.chain, 1 if st.kind == "party" else 2, fnum(st.point[0]), fnum(st.point[1]), fnum(st.point[2]),
                       q(",".join(map(str, st.tags))), q(st.comment[:255])))
-    for _line, number, comment in guide.lusts:
-        out.append("INSERT INTO bot_dungeon_lust (map_id,difficulty_id,pull,comment) VALUES (%d,%d,%d,%s);\n"
-                   % (m, ROUTE_DIFFICULTIES["keystone"], number, q(comment[:255])))
+    for _line, number, comment, route in guide.lusts:
+        out.append("INSERT INTO bot_dungeon_lust (map_id,difficulty_id,route,pull,comment) VALUES (%d,%d,%d,%d,%s);\n"
+                   % (m, ROUTE_DIFFICULTIES["keystone"], route, number, q(comment[:255])))
     if not offline:
-        rows = [f"({m}, {p.chain}, {n}, {sp}, {body.pull_entries[sp]})" for body in _bodies(guide) for p in body.pulls
+        rows = [f"({m}, {p.route}, {p.chain}, {n}, {sp}, {body.pull_entries[sp]})" for body in _bodies(guide) for p in body.pulls
                 for n, sp in enumerate(p.spawns)]
         if any(b.pulls for b in _bodies(guide)):
             out.append(f"DELETE FROM `bot_dungeon_pull_chain` WHERE `map_id` = {m};\n")
-            out.append("INSERT INTO `bot_dungeon_pull_chain` (`map_id`, `chain`, `ordinal`, `spawn_id`, `entry`) VALUES\n"
+            out.append("INSERT INTO `bot_dungeon_pull_chain` (`map_id`, `route`, `chain`, `ordinal`, `spawn_id`, `entry`) VALUES\n"
                        + ",\n".join(rows) + ";\n")
     return "".join(out)
 
@@ -1508,10 +1639,10 @@ def render(compiled, offline):
     head += BOON_SQL
     head += KILL_FIRST_SQL
     head += CARRY_KILL_SQL
-    head += LUST_SQL
+    head += LUST_SQL + lust_route_sql()
     head += CHAIN_STAND_SQL
     if not offline and any(b.pulls for g, *_rest in compiled for b in _bodies(g)):
-        head += PULL_CHAIN_SQL
+        head += PULL_CHAIN_SQL + pull_chain_route_sql()
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)
 
 
@@ -1650,6 +1781,20 @@ ENCOUNTER_TABLES += (
      "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
      "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: bosses whose tank waits at their home';\n"),
+    ("bot_encounter_tank_at",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_tank_at` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `boss_entry` INT UNSIGNED NOT NULL,\n"
+     "  `x` FLOAT NOT NULL,\n"
+     "  `y` FLOAT NOT NULL,\n"
+     "  `from_pct` FLOAT NOT NULL COMMENT 'the band holds while the boss health is at most this',\n"
+     "  `to_pct` FLOAT NOT NULL COMMENT 'and above this',\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the spot holds round this cast of the boss; 0 = at any time',\n"
+     "  `lead_ms` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'from this long before the cast begins until it ends',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: where the tank holds a boss, the first row that holds';\n"),
     ("bot_encounter_cover",
      "CREATE TABLE IF NOT EXISTS `bot_encounter_cover` (\n"
      "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
@@ -1705,6 +1850,7 @@ def encounter_spells(enc):
     out += [(r[0], r[1], "raid_cooldown spell") for r in enc.raid_cooldowns]
     out += [(r[0], r[2], "tank_soak spell") for r in enc.tank_soaks]
     out += [(r[0], r[3], "cover spell") for r in enc.covers]
+    out += [(r[0], r[6], "tank_at cast") for r in enc.tank_ats if r[6]]
     out += [(r[0], r[1], "hazard trigger spell") for r in enc.hazards]
     out += [(r[0], r[3], "hazard area spell") for r in enc.hazards]
     return out
@@ -1884,6 +2030,10 @@ def encounter_sql(guides):
             for i, (_l, entry, comment) in enumerate(enc.still_homes):
                 out.append("INSERT INTO `bot_encounter_still_home` (dungeon_encounter_id,idx,boss_entry,comment) VALUES "
                            "(%d,%d,%d,%s);\n" % (enc.id, i, entry, q(comment[:255])))
+            for i, (_l, entry, x, y, hi, lo, spell, lead, comment) in enumerate(enc.tank_ats):
+                out.append("INSERT INTO `bot_encounter_tank_at` (dungeon_encounter_id,idx,boss_entry,x,y,from_pct,to_pct,"
+                           "cast_spell,lead_ms,comment) VALUES (%d,%d,%d,%s,%s,%s,%s,%d,%d,%s);\n"
+                           % (enc.id, i, entry, _fexact(x), _fexact(y), _fexact(hi), _fexact(lo), spell, lead, q(comment[:255])))
             if enc.stand_pair:
                 _l, a, b, gap, comment = enc.stand_pair
                 out.append("INSERT INTO `bot_encounter_stand_pair` (dungeon_encounter_id,boss_a,boss_b,gap_yd,comment) "
@@ -2074,6 +2224,7 @@ def _finish(args, srcdir, guides, sql, problems):
                       f"{f', {len(enc.tank_soaks)} tank_soak' if enc.tank_soaks else ''}"
                       f"{f', {len(enc.covers)} cover' if enc.covers else ''}"
                       f"{f', {len(enc.still_homes)} still_home' if enc.still_homes else ''}"
+                      f"{f', {len(enc.tank_ats)} tank_at' if enc.tank_ats else ''}"
                       f"{', stand between' if enc.stand_pair else ''}"
                       f"{f', {len(enc.hazards)} hazard' if enc.hazards else ''}{f', {len(enc.swims)} swim' if enc.swims else ''}")
     return _write_or_check(args, sql, out, sum(len(g.encounters) for g in guides))

@@ -104,9 +104,9 @@ def test_den_sql_rows():
         "DELETE FROM bot_dungeon_carry_kill WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_chain_stand WHERE map_id = 2825;"]
     steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
-    assert len(steps) == 20
+    assert len(steps) == 22
     ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
-    assert ids == list(range(1002825000, 1002825020))
+    assert ids == list(range(1002825000, 1002825022))
     kills = [l for l in steps if ",'kill'," in l]
     assert len(kills) == 3
     assert ("VALUES (1002825001,'native','Den of Nalorakk','Both',NULL,NULL,1,'kill',NULL,NULL,NULL,NULL,241812,"
@@ -121,7 +121,7 @@ def test_den_sql_rows():
     paths = [l for l in lines if l.startswith("INSERT INTO bot_guide_step_path")]
     assert len(paths) == 18
     assert paths[0].endswith("VALUES (1002825009,0,2825,4242.4,-5250.7,2514);")
-    assert paths[-1].endswith("VALUES (1002825014,8,2825,5016.0,-4846.0,2513);")
+    assert paths[-1].endswith("VALUES (1002825016,8,2825,5016.0,-4846.0,2513);")
     guide_row = [l for l in lines if l.startswith("INSERT INTO bot_dungeon_guide")]
     assert guide_row == ["INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,faction,"
                          "level_min,level_max,boss_count) VALUES (2825,'native','Den of Nalorakk','Den of Nalorakk',"
@@ -208,11 +208,12 @@ def test_kill_first_refusals(new, fragment):
 def test_den_lust_rows():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert [(n, c.split(":")[0]) for _l, n, c in guide.lusts] == [(7, "Spirit of Hunger"), (20, "Avatar of Determination")]
+    assert [(r, n) for _l, n, _c, r in guide.lusts] == [(0, 7), (1, 4), (0, 20), (1, 21), (1, 32)]
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust`" in sql
     rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_lust")]
-    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows] == ["(2825,8,7", "(2825,8,20"]
+    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows] == [
+        "(2825,8,0,7", "(2825,8,1,4", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,1,32"]
 
 
 LUSTS = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nroute mythic 2 spawn 5002 | b\nkill 10 ", 1)
@@ -221,11 +222,11 @@ LUSTS = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nroute mythic
 def test_lust_line_names_a_keystone_route_pull():
     guide, problems = parse(LUSTS + "lust route 1 | the first\n")
     assert not problems
-    assert [(n, c) for _l, n, c in guide.lusts] == [(1, "the first")]
+    assert [(n, c, r) for _l, n, c, r in guide.lusts] == [(1, "the first", 0)]
 
 
 @pytest.mark.parametrize("new, fragment", [
-    ("lust 1 | x", "expected `lust route PULL"),
+    ("lust 1 | x", "expected `lust route [NAME/]PULL"),
     ("lust route x | x", "route pull number"),
     ("lust route 1 | a\nlust route 1 | b", "lust route 1 is already given on line"),
     ("lust route 2 | x", "lust route 2 is not a `route keystone 2` line"),
@@ -767,6 +768,69 @@ def test_twins_refusals_name_their_line(edit, line, message):
     assert any(l == line and message in m for _p, l, m in problems), problems
 
 
+TANK_AT = """\
+raid Test Raid
+map 901
+encounter 62 | Wall
+  boss 20 | the boss
+  tanks each_boss | one tank
+  tank_at 20 5 6.5 from 100 to 0 before 920 lead 9000 | the wall for the cast
+  tank_at 20 7 8 from 100 to 40 | the middle
+  tank_at 20 9 -8 from 40 to 0 | the far side
+end
+"""
+
+
+def test_tank_at_parses_and_emits_rows(tmp_path):
+    guide, problems = parse(TANK_AT, "w.guide")
+    assert not problems
+    assert [r[1:8] for r in guide.encounters[0].tank_ats] == [(20, 5.0, 6.5, 100.0, 0.0, 920, 9000), (20, 7.0, 8.0, 100.0, 40.0, 0, 0),
+                                                              (20, 9.0, -8.0, 40.0, 0.0, 0, 0)]
+    (tmp_path / "w.guide").write_text(TANK_AT)
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert not problems
+    assert "cast_spell,lead_ms,comment) VALUES (62,0,20,5,6.5,100,0,920,9000,'the wall for the cast');" in sql
+    assert "VALUES (62,2,20,9,-8,40,0,0,0,'the far side');" in sql
+
+
+def test_tank_at_takes_a_second_spot_for_one_cast():
+    second = "  tank_at 20 3 -4 from 100 to 0 before 920 lead 9000 | the second spot\n"
+    guide, problems = parse(TANK_AT.replace("  tank_at 20 7 8", second + "  tank_at 20 7 8"), "w.guide")
+    assert not problems
+    assert [r[2:4] for r in guide.encounters[0].tank_ats[:2]] == [(5.0, 6.5), (3.0, -4.0)]
+
+
+def test_tank_at_takes_a_shorter_lead_as_the_next_leg():
+    leg = "  tank_at 20 3 -4 from 100 to 0 before 920 lead 3500 | on along the wall\n"
+    guide, problems = parse(TANK_AT.replace("  tank_at 20 7 8", leg + "  tank_at 20 7 8"), "w.guide")
+    assert not problems
+    assert [r[6:8] for r in guide.encounters[0].tank_ats[:2]] == [(920, 9000), (920, 3500)]
+
+
+def test_tank_at_cast_spell_is_one_of_the_block_spells():
+    guide, problems = parse(TANK_AT, "w.guide")
+    assert not problems
+    assert [(line, spell) for line, spell, what in cdg.encounter_spells(guide.encounters[0]) if what == "tank_at cast"] == [
+        (6, 920)]
+
+
+@pytest.mark.parametrize("edit, line, message", [
+    (("  tanks each_boss | one tank\n", ""), 5, "the encounter needs `tanks`"),
+    (("tank_at 20 5 6.5", "tank_at 22 5 6.5"), 6, "tank_at 22 is not a `boss`"),
+    (("before 920 lead 9000", "before 920"), 6, "expected `tank_at"),
+    (("from 100 to 40", "from 40 to 100"), 7, "the health band is"),
+    (("from 40 to 0", "from 50 to 0"), 8, "overlaps the band of line 7"),
+    (("tank_at 20 9 -8 from 40 to 0 |", "tank_at 20 5 6.5 from 40 to 0 before 920 lead 1 |"), 8, "is listed twice"),
+    (("from 40 to 0 |", "from 40 to 0 before 0 lead 1 |"), 8, "`before` needs a cast spell id"),
+    (("from 40 to 0 |", "from 50 to 0 before 921 lead 1 |"), 8, "already holds the band"),
+])
+def test_tank_at_refusals_name_their_line(edit, line, message):
+    problems = refusal(TANK_AT.replace(*edit))
+    assert any(l == line and message in m for _p, l, m in problems), problems
+
+
 COVER = """\
 raid Test Raid
 map 901
@@ -793,6 +857,11 @@ def test_cover_line_parses_and_emits_its_row(tmp_path):
     assert "VALUES (70,0,31,30,950,7,2,0.6108652381980153,'stand behind the barrier');" in sql
 
 
+def test_cover_stand_before_the_cover():
+    guide, problems = parse(COVER.replace("stand 7 tank 2", "stand -1.5"), "c.guide")
+    assert not problems and guide.encounters[0].covers[0][4:6] == (-1.5, -1.5)
+
+
 def test_cover_tank_defaults_to_stand():
     guide, problems = parse(COVER.replace(" tank 2", ""), "c.guide")
     assert not problems and guide.encounters[0].covers[0][5] == 7.0
@@ -804,7 +873,7 @@ def test_cover_tank_defaults_to_stand():
     ((" arc 35deg", ""), "a cover names the members' stand and arc"),
     (("arc 35deg", "arc 35"), "arc needs its unit"),
     (("arc 35deg", "arc 95deg"), "below 90deg"),
-    (("stand 7", "stand 0"), "stand and tank are yards behind the cover: above 0"),
+    (("stand 7", "stand 0"), "stand and tank are yards behind the cover, or before it when negative"),
     (("tank 2", "reach 2"), "unknown field 'reach'"),
 ])
 def test_cover_refusals_name_their_line(edit, message):
@@ -830,7 +899,7 @@ def test_pull_line_parses_in_order():
 
 
 @pytest.mark.parametrize("line,fragment", [
-    ("pull 11 5001", "expected `pull CHAIN spawn"),
+    ("pull 11 5001", "expected `pull CHAIN [of NAME] spawn"),
     ("pull x spawn 5001", "chain id"),
     ("pull 11 spawn 5001,5001", "listed twice"),
     ("pull 11 spawn 5009", "chain 11 is already given on line 15"),
@@ -849,8 +918,8 @@ def test_pull_rows_are_emitted_with_the_world_entries(tmp_path):
     sql = cdg.render(compiled, False)
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_pull_chain`" in sql
     assert ("DELETE FROM `bot_dungeon_pull_chain` WHERE `map_id` = 900;\n"
-            "INSERT INTO `bot_dungeon_pull_chain` (`map_id`, `chain`, `ordinal`, `spawn_id`, `entry`) VALUES\n"
-            "(900, 11, 0, 5001, 700),\n(900, 11, 1, 5002, 701),\n(900, 12, 0, 5003, 702);\n") in sql
+            "INSERT INTO `bot_dungeon_pull_chain` (`map_id`, `route`, `chain`, `ordinal`, `spawn_id`, `entry`) VALUES\n"
+            "(900, 0, 11, 0, 5001, 700),\n(900, 0, 11, 1, 5002, 701),\n(900, 0, 12, 0, 5003, 702);\n") in sql
     assert cdg.render(compiled, False) == sql
 
 
@@ -869,7 +938,10 @@ def test_offline_emits_no_pull_rows(tmp_path):
 def test_den_pull_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert len(guide.pulls) == 16 and sum(len(p.spawns) for p in guide.pulls) == 140
+    own = [p for p in guide.pulls if p.route == 0]
+    assert len(own) == 16 and sum(len(p.spawns) for p in own) == 140
+    named = [p for p in guide.pulls if p.route == 1]
+    assert len(named) == 8 and sum(len(p.spawns) for p in named) == 91
 
 
 ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
@@ -918,11 +990,11 @@ def test_route_rows_bind_each_pull_to_the_next_kill(tmp_path):
     assert not problems, problems
     assert "-- Test Den (map 900): dungeon_guides/t.guide sha256 " in sql
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_route_pull`" in sql
-    assert ("DELETE FROM `bot_dungeon_route_pull`;\n"
+    assert ("DELETE FROM `bot_dungeon_route`;\nDELETE FROM `bot_dungeon_route_pull`;\n"
             "INSERT INTO `bot_dungeon_route_pull` (`map_id`, `difficulty_id`, `pull`, `ordinal`, `spawn_id`, `entry`, "
-            "`boss_entry`, `into_boss`, `key_min`, `key_max`) VALUES\n"
-            "(900, 8, 1, 0, 5001, 700, 10, 0, 0, 0),\n(900, 8, 1, 1, 5002, 701, 10, 0, 0, 0),\n"
-            "(900, 8, 2, 0, 5003, 702, 10, 0, 0, 0),\n(900, 23, 1, 0, 5004, 703, 0, 0, 0, 0);\n") in sql
+            "`boss_entry`, `into_boss`, `key_min`, `key_max`, `route`) VALUES\n"
+            "(900, 8, 1, 0, 5001, 700, 10, 0, 0, 0, 0),\n(900, 8, 1, 1, 5002, 701, 10, 0, 0, 0, 0),\n"
+            "(900, 8, 2, 0, 5003, 702, 10, 0, 0, 0, 0),\n(900, 23, 1, 0, 5004, 703, 0, 0, 0, 0, 0);\n") in sql
     assert route_online(tmp_path, world) == (sql, [])
 
 
@@ -946,7 +1018,11 @@ def test_the_guide_steps_compile_emits_no_route_rows(tmp_path):
 def test_den_route_lines():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert len(guide.routes) == 28 and sum(len(r.spawns) for r in guide.routes) == 125
+    own = [r for r in guide.routes if r.route == 0]
+    assert len(own) == 27 and sum(len(r.spawns) for r in own) == 107
+    named = [r for r in guide.routes if r.route == 1]
+    assert len(named) == 35 and sum(len(r.spawns) for r in named) == 110
+    assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes] == [(1, "blood", 250)]
     assert {r.difficulty for r in guide.routes} == {8}
 
 
@@ -995,9 +1071,9 @@ def test_route_into_rows_carry_the_boss_and_keys(tmp_path):
     for column in ("into_boss", "key_min", "key_max"):
         assert (f"AND TABLE_NAME = 'bot_dungeon_route_pull' AND COLUMN_NAME = '{column}');\n"
                 f"SET @s := IF(@c = 0, 'ALTER TABLE `bot_dungeon_route_pull` ADD COLUMN `{column}` INT UNSIGNED") in sql
-    assert ("(900, 8, 1, 0, 5001, 700, 10, 0, 0, 0),\n(900, 8, 1, 1, 5002, 701, 10, 0, 0, 0),\n"
-            "(900, 8, 2, 0, 5003, 702, 10, 10, 4, 0),\n(900, 8, 3, 0, 5005, 704, 10, 10, 4, 9),\n"
-            "(900, 23, 1, 0, 5006, 705, 10, 10, 0, 0);\n") in sql
+    assert ("(900, 8, 1, 0, 5001, 700, 10, 0, 0, 0, 0),\n(900, 8, 1, 1, 5002, 701, 10, 0, 0, 0, 0),\n"
+            "(900, 8, 2, 0, 5003, 702, 10, 10, 4, 0, 0),\n(900, 8, 3, 0, 5005, 704, 10, 10, 4, 9, 0),\n"
+            "(900, 23, 1, 0, 5006, 705, 10, 10, 0, 0, 0);\n") in sql
     # The column adds come before the DELETE and the INSERT that name them.
     assert sql.index("COLUMN_NAME = 'key_max'") < sql.index("DELETE FROM `bot_dungeon_route_pull`")
 
@@ -1005,7 +1081,7 @@ def test_route_into_rows_carry_the_boss_and_keys(tmp_path):
 def test_den_carries_route_13_and_14_into_the_hoardmonger():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    carried = [(r.number, r.into, r.key_min, r.key_max) for r in guide.routes if r.into]
+    carried = [(r.number, r.into, r.key_min, r.key_max) for r in guide.routes if r.into and r.route == 0]
     assert carried == [(13, 241812, 20, 0), (14, 241812, 4, 0)]
 
 
@@ -1039,3 +1115,68 @@ def test_den_carry_kill_rows():
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_carry_kill`" in sql
     rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_carry_kill")]
     assert [r.split("VALUES ")[1][:22] for r in rows] == ["(2825,241812,0,241809,", "(2825,241812,1,241814,"]
+
+
+# -- named routes ------------------------------------------------------------------------------------------------
+
+
+NAMED = SMALL.replace("kill 10 ", "named_route 1 blood tank 250 | the Blood route\n"
+                                  "pull 11 spawn 5001,5002 | own chain\n"
+                                  "pull 1010 of blood spawn 5002,5001 | blood chain\n"
+                                  "route keystone 1 spawn 5001 | own first\n"
+                                  "route keystone/blood 1 spawn 5002,5001 | blood first\n"
+                                  "lust route 1 | own lust\n"
+                                  "lust route blood/1 | blood lust\n"
+                                  "kill 10 ", 1)
+
+
+def test_named_route_lines_parse():
+    guide, problems = parse(NAMED)
+    assert not problems, problems
+    assert [(r.id, r.name, r.tank_spec, r.comment) for r in guide.named_routes] == [(1, "blood", 250, "the Blood route")]
+    assert [(p.route, p.chain) for p in guide.pulls] == [(0, 11), (1, 1010)]
+    assert [(r.route, r.number, r.spawns, r.boss) for r in guide.routes] == [(0, 1, [5001], 10), (1, 1, [5002, 5001], 10)]
+    assert [(n, r) for _l, n, _c, r in guide.lusts] == [(1, 0), (1, 1)]
+
+
+def test_named_route_rows_carry_the_route_id(tmp_path):
+    world = json.loads(json.dumps(WORLD))
+    world["pulls"] = {"5001": 700, "5002": 701}
+    sql, problems = route_online(tmp_path, world, NAMED)
+    assert not problems, problems
+    assert ("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `comment`) VALUES\n"
+            "(900, 8, 1, 'blood', 250, 'the Blood route');\n") in sql
+    assert ("(900, 8, 1, 0, 5001, 700, 10, 0, 0, 0, 0),\n(900, 8, 1, 0, 5002, 701, 10, 0, 0, 0, 1),\n"
+            "(900, 8, 1, 1, 5001, 700, 10, 0, 0, 0, 1);\n") in sql
+    # The route column is added before the DELETE and the INSERT that name it.
+    assert sql.index("AND TABLE_NAME = 'bot_dungeon_route_pull' AND COLUMN_NAME = 'route'") < sql.index(
+        "DELETE FROM `bot_dungeon_route_pull`")
+
+    compiled, problems, _r = online(tmp_path, world=world, text=NAMED)
+    assert not problems.items, problems.items
+    steps = cdg.render(compiled, False)
+    assert "(900, 0, 11, 0, 5001, 700),\n(900, 0, 11, 1, 5002, 701),\n(900, 1, 1010, 0, 5002, 701)," in steps
+    assert "INSERT INTO bot_dungeon_lust (map_id,difficulty_id,route,pull,comment) VALUES (900,8,1,1,'blood lust');" in steps
+    for table in ("bot_dungeon_lust", "bot_dungeon_pull_chain"):
+        assert f"ALTER TABLE `{table}` ADD COLUMN `route`" in steps
+
+
+@pytest.mark.parametrize("old, new, fragment", [
+    ("blood tank 250", "blood tank 999", "999 is not a tank specialization id"),
+    ("blood tank 250", "blood tank 251", "251 is not a tank specialization id"),
+    ("named_route 1 blood", "named_route 0 blood", "expected `named_route"),
+    ("named_route 1 blood", "named_route 1 auto", "expected `named_route"),
+    ("named_route 1 blood", "named_route 1 " + "b" * 33, "a route name is at most 32 characters"),
+    ("pull 11 spawn", "named_route 2 blood tank 73\npull 11 spawn", "is already given on line"),
+    ("pull 11 spawn", "named_route 1 other tank 73\npull 11 spawn", "is already given on line"),
+    ("pull 11 spawn", "named_route 2 other tank 250\npull 11 spawn", "is already given on line"),
+    ("pull 11 spawn", "named_route 2 other tank 73\npull 11 spawn", "has no `route keystone/other` line"),
+    ("of blood", "of frost", "no `named_route ID frost ...` line above"),
+    ("route keystone/blood 1", "route keystone/ 1", "no `named_route ID  ...` line above"),
+    ("route keystone/blood 1", "route mythic/blood 1", "a named route is a keystone route"),
+    ("lust route blood/1", "lust route /1", "no `named_route ID  ...` line above"),
+    ("lust route blood/1", "lust route blood/2", "is not a `route keystone/blood 2` line"),
+])
+def test_named_route_refusals(old, new, fragment):
+    problems = refusal(NAMED.replace(old, new, 1))
+    assert any(fragment in p[2] for p in problems), problems

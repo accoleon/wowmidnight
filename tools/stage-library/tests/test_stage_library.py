@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -1172,5 +1173,27 @@ class RandPropPointsColumnTest(unittest.TestCase):
         self.assertEqual(sl.RPP_COLUMN[16], 2)  # cloak stays on the jewelry column
 
 
+def run_classes():
+    """Each test class in a process of its own, four at a time (some load the client's item tables for a minute); exit 1 when one
+    fails or the processes together ran fewer tests than the file holds."""
+    suites = {type(t).__name__: 0 for s in unittest.defaultTestLoader.loadTestsFromModule(sys.modules["__main__"]) for t in s}
+
+    def run(name):
+        return subprocess.run([sys.executable, str(Path(__file__).resolve()), name], capture_output=True, text=True)
+
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(run, suites))
+    ran = sum(int(m) for r in results for m in re.findall(r"^Ran (\d+) test", r.stderr, re.M))
+    want = unittest.defaultTestLoader.loadTestsFromModule(sys.modules["__main__"]).countTestCases()
+    for name, r in zip(suites, results):
+        if r.returncode:
+            print(f"== {name} exit {r.returncode}\n{r.stdout}{r.stderr}", file=sys.stderr)
+    failed = [n for n, r in zip(suites, results) if r.returncode]
+    print(f"Ran {ran} of {want} tests in {len(suites)} classes; failed: {', '.join(failed) or 'none'}", file=sys.stderr)
+    return 1 if failed or ran != want else 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    sys.exit(run_classes())
