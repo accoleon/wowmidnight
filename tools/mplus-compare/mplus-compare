@@ -475,12 +475,12 @@ class RefFight:
 
     def positions(self):
         """{"id.instance": [[t, x, y, facing, hp, maxhp], ...]} from every cached page of the report that carries resources
-        (Warcraft Logs x, y / 100 = yards; facing / 100 = radians); cached as JSON by the set of pages read."""
+        (Warcraft Logs x, y / 100 = yards; its facing turns clockwise: heading = -facing / 100 radians); cached as JSON by the set of pages read."""
         if self._pos is not None:
             return self._pos
         names = sorted(n for n, q in self.pages.items() if "events(" in q)
         key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
-        path = runtime_root() / "cache" / "mplus-compare" / f"pos-{self.code}-{self.fight}-{key}.json"
+        path = runtime_root() / "cache" / "mplus-compare" / f"pos2-{self.code}-{self.fight}-{key}.json"
         try:
             self._pos = json.loads(path.read_text())
             return self._pos
@@ -498,7 +498,7 @@ class RefFight:
                 if k in seen:
                     continue
                 seen.add(k)
-                pos[f"{a}.{i}"].append([round(self.fs(e["timestamp"]), 3), e["x"] / 100, e["y"] / 100, e.get("facing", 0) / 100,
+                pos[f"{a}.{i}"].append([round(self.fs(e["timestamp"]), 3), e["x"] / 100, e["y"] / 100, -e.get("facing", 0) / 100,
                                         e.get("hitPoints", 0), e.get("maxHitPoints", 0)])
         for v in pos.values():
             v.sort()

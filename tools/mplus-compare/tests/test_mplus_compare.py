@@ -335,13 +335,13 @@ def test_tank_position_rows_and_summary(mc):
     assert ph["stand"]["spread"][0] is not None
 
 
-def add_positions(env):
+def add_positions(env, along="x", facing=0):
     cache = env / "wcl"
     ev = []
     for i in range(0, 80):    # fight 0-40 s, one sample per 0.5 s: the tank walks to x=120 by 10 s, then stands
         t = i / 2
         ev.append({"timestamp": ms(t), "type": "cast", "sourceID": 1, "sourceInstance": 0, "resourceActor": 1,
-                   "x": int(min(t, 10) * 1200), "y": 0, "facing": 0, "hitPoints": 100, "maxHitPoints": 100})
+                   "x": 0, "y": 0, along: int(min(t, 10) * 1200), "facing": facing, "hitPoints": 100, "maxHitPoints": 100})
         ev.append({"timestamp": ms(t), "type": "cast", "sourceID": 10, "sourceInstance": 0, "resourceActor": 1,
                    "x": int(min(t, 10) * 1200) + 500, "y": 0, "facing": 0, "hitPoints": 100, "maxHitPoints": 100})
     page(cache, 9, ev_query("Resources", "Friendlies", START, START + 100_000), events(ev))
@@ -357,6 +357,15 @@ def test_tank_position_cli_reference_only(env):
     assert rows[6.0][1:5] == ["walk", pytest.approx(12.0), 0, 1]
     assert rows[12.0][1] == "stand" and rows[12.0][2] == pytest.approx(0.0)
     assert sec["headline"]["walk median yd/s"] == pytest.approx(12.0)
+
+
+def test_tank_position_reads_the_facing_clockwise(env):
+    make_cache(env)
+    add_positions(env, "y", -157)    # walks along +y with its face to +y: Warcraft Logs writes -pi/2
+    r = run(env, "tank-position", "--ref", "123", "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"), "--json")
+    assert r.returncode == 0, r.stderr
+    rows = {row[0]: row for row in json.loads(r.stdout)["sections"][0]["tables"][0]["rows"]}
+    assert rows[6.0][3] == pytest.approx(0, abs=1)
 
 
 def test_tank_position_ours_lacks_positions(env):
