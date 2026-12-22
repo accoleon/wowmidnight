@@ -43,6 +43,7 @@ walk X Y Z UIMAP | label           # a point walked before the next kill (z is f
 kill 241812 X Y UIMAP [radius R] | boss name
 pull CHAIN [of NAME] spawn S[,S...] | label  # the creature spawns (creature.guid) one chained pull gathers; chain ids and spawns are unique per map
 route keystone/NAME PULL spawn S[,S...] [into BOSS [keys MIN[-MAX]]] | label   # a pull of a named route
+passage keystone/NAME ID before PULL spawn S[,S...] way X Y Z jump X Y Z by walk | comment   # creatures passed unfought (below)
 tip ROLE text                      # ROLE = EVERYONE | TANK | HEALER | DAMAGE, or `-` for none
 ```
 
@@ -84,6 +85,26 @@ levels the pull is fought where it is pulled. Table `bot_dungeon_route_pull` (`i
 compiled by `--encounters`; `BotCarryOrders` (what waits for the carry boss), `BotPullApproachOrders` (the carry
 gather).
 
+A `passage` line is a stretch of a pull route on which the party passes creatures it does not fight there
+(`BotPassageOrders`), written on one line:
+
+```
+passage DIFFICULTY[/NAME] ID before PULL spawn S[,S...] way X Y Z way|jump X Y Z [way|jump X Y Z ...] [by MEANS ...] | comment
+MEANS = walk | conceal SPELL [turn SPELL at X Y Z] | hold SPAWN
+
+passage keystone/blood 2 before 32 spawn 11000460,12197000 way 4780 -4868 -42 way 4798 -4868.5 -55.9 jump 4818.8 -4860.9 -55.4 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment
+```
+
+DIFFICULTY and `/NAME` are a `route` line's; ID (from 1, unique in its route) numbers the passage; PULL is the `route`
+pull of the same route it leads to. `spawn` lists the creatures passed (`creature.guid`). The points are the way in order:
+the party gathers at the first and the passage ends at the last; `jump` is a point reached by a jump from the one before
+it. Each `by` is a means, tried in line order: `walk` (the way is clear of every creature), `conceal SPELL` (a member casts
+it over the party; with `turn`, that member casts the turn spell at X Y Z on the walk, turning the creatures there) and
+`hold SPAWN` (a member holds one of the passed creatures under a crowd control). With no means left, or no `by` at all,
+the creatures are pulled. Tables `bot_dungeon_passage`, `bot_dungeon_passage_point`, `bot_dungeon_passage_spawn` and
+`bot_dungeon_passage_means` (`ordinal` = place in the line), compiled by `--encounters`, which deletes every row of the
+four and inserts the guides' rows again.
+
 A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
 BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
 `bot_dungeon_carry_kill` (`map_id`, `boss_entry`, `idx`, `entry`), loaded by `BotInstanceController::LoadCarryKill`.
@@ -118,6 +139,10 @@ Each refuses the whole run (exit 1, nothing written) with `file:line: what`:
   point at its nearest spawn's z);
 - a kill entry missing from `world.creature_template` or without a spawn on the instance map;
 - a `pull` spawn that is not a `world.creature` spawn on the instance map;
+- a `passage` whose way has under two points, with no spawn, a pull or ID of 0, a repeated spawn or ID, a `before` pull
+  that is not a `route` line of its route, a `conceal` without a spell, or a `hold` without a spawn of the passage; with
+  `--encounters` and not `--offline`, a passed spawn that is not a `world.creature` spawn on the instance map and a
+  conceal or turn spell missing from the client `SpellName`;
 - a floor's UiMap that is not a UiMap of the instance map (client DB2 `UiMapAssignment`, through `dev-tools/wowdb2`);
 - a use or gate-use entry missing from `gameobject_template` / `creature_template`, or a gossip menu + option
   missing from `gossip_menu_option`;
