@@ -50,9 +50,9 @@ subsystem you are about to touch, and add one when you find a new class.
   locking does not apply. Per-bot state lives on `BotAI`; a read-mostly cache is built at `Load()` or
   behind a `std::shared_mutex`; only cross-bot state takes a narrow mutex. A landing whose diff
   changes shared state (a `Bot*Mgr.h` member, a non-const `static`, a lock/atomic/thread, core threading
-  code: `tools/tsan/tsan needs`) runs the ThreadSanitizer gate once per batch: the tip built with clang
-  `-DTSAN=1` on a throwaway stack and booted with the pool bots (`tools/tsan/tsan gate`); a report whose
-  access is in `src/server/game/Bots/` fails it. A race the diff cannot show (an existing member newly
+  code: `tools/tsan/tsan needs`) starts the ThreadSanitizer gate after it is live
+  (`tools/tsan/tsan after`): the newest landed tip built with clang `-DTSAN=1` on a throwaway stack and booted
+  with the pool bots; a report whose access is in `src/server/game/Bots/` opens a priority 1 roadmap item. A race the diff cannot show (an existing member newly
   written from a map-update thread) is caught by the nightly full run (`tools/tsan/tsan nightly`,
   `wow-tsan-nightly.timer`), which opens a roadmap item. An accepted report is a reasoned line in
   `tools/tsan/suppressions.txt`.

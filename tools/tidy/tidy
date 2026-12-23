@@ -9,11 +9,13 @@
       exit 0 when the diff A..B changes a .cpp/.h/.hpp under src/ (dep/ is not analyzed); the files are
       listed. 1 when it does not.
   tidy gate --base A --tip B [--repo DIR] [--jobs N] [--max-tus N]
-      analyze the translation units the diff touches (a changed .cpp; for a changed header the .cpp files
-      that include it, directly or through other headers, capped at --max-tus and the cap reported) at A
-      AND at B. A finding at B that A does not have is NEW and fails the gate; one A also has is `existing`
-      and only printed. A finding is judged by file + check + enclosing function + normalized message, not
-      by line, so a code move does not make an old finding new. Upstream code counts like project code.
+      analyze the translation units the diff touches at B: every changed .cpp, and for a changed header that
+      no changed .cpp includes (directly or through other headers) one .cpp that does; at most --max-tus in
+      all, the cap reported. A finding at B that A does not have is NEW and fails the gate; one A also has is
+      `existing` and only printed. A TU's findings at A are read from the cached result of the nearest
+      revision at or before A that has one; only a TU with a finding that result lacks is analyzed at A
+      itself. A finding is judged by file + check + enclosing function + normalized message, not by line, so
+      a code move does not make an old finding new. Upstream code counts like project code.
   tidy baseline [--rev R] [--only SUBSTRING]... [--jobs N]
       analyze every translation unit under src/ at R (default `bots`); the report is written to
       $RUNTIME_ROOT/tidy/baseline-<sha>.json and .txt (grouped by check and directory). No roadmap writes.
@@ -30,6 +32,10 @@ is dropped (clang-tidy cannot read a PCH it did not build) while its `-include c
 headers are parsed as text. Results are cached per revision, so the
 tip of one gate is the base of the next.
 
+WOW_TIDY_POOL names a set of worktrees, build directories and a lock of its own (the merge queue's is `queue`), so
+runs in different pools do not wait for each other; the result cache is shared. A run removes the containers whose
+run is gone, and its own when it is terminated. The containers leave the last 8 hyperthreads to the live stack.
+
 A TU that exceeds --tu-timeout is reported as `timeout` and left out of the comparison, as is one that does
 not compile (`error`); it is not a finding. `suppressions.txt` (next to this file) holds accepted findings,
 one `<fingerprint or substring of file|check|function|message>  <reason>` per line.
@@ -43,8 +49,10 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import time
+import traceback
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -67,6 +75,9 @@ SRC_FILE = re.compile(r"^src/.*\.(cpp|h|hpp)$")
 HEADER = re.compile(r"\.(h|hpp)$")
 HEADER_FILTER = r"^/src/src/"
 CACHE_VERSION = 1
+POOL = os.environ.get("WOW_TIDY_POOL") or ""
+CONTAINER = re.compile(r"^tidy-(?:[a-z]+-)?[ab]-(\d+)$")
+LIVE = set()   # this run's containers, removed when it is terminated
 
 
 class Fail(Exception):
@@ -86,6 +97,13 @@ def tidy_dir():
         import landing_lock
         root = landing_lock.runtime_root()
     return root / "tidy"
+
+
+def pool_dir():
+    """The home of this pool's lock, worktrees and build directories; the default pool's is tidy_dir() itself."""
+    if POOL and not re.fullmatch(r"[a-z]+", POOL):
+        raise Fail(f"WOW_TIDY_POOL '{POOL}' is not a lower-case word")
+    return tidy_dir() / f"pool-{POOL}" if POOL else tidy_dir()
 
 
 def git(repo, *args, check=True):
@@ -109,44 +127,52 @@ def changed_files(repo, base, tip):
     return [f for f in out.splitlines() if SRC_FILE.match(f)]
 
 
-def includers(repo, rev, headers, depth=3):
-    """-> {.cpp path: depth} of the files that include one of `headers`, transitively through headers."""
-    found, frontier, seen = {}, list(headers), set(headers)
+INCLUDE = re.compile(r'#\s*include\s*[<"](?:[^">]*/)?([^">/]+)[">]')
+
+
+def include_graph(repo, rev):
+    """-> {file name: the src/ files with an #include of a file of that name}."""
+    out = git(repo, "grep", "-I", "-E", r"^\s*#\s*include", rev, "--", "src/*.cpp", "src/*.h", "src/*.hpp", check=False)
+    graph = defaultdict(set)
+    for line in out.splitlines():
+        _, path, text = line.split(":", 2)
+        m = INCLUDE.search(text)
+        if m:
+            graph[m.group(1)].add(path)
+    return graph
+
+
+def includers(graph, header, depth=3):
+    """-> {.cpp path: depth} of the files that include `header`, transitively through headers."""
+    found, frontier, seen = {}, [header], {header}
     for level in range(1, depth + 1):
-        if not frontier:
-            break
-        names = "|".join(re.escape(Path(h).name) for h in frontier)
-        pattern = rf'#\s*include\s*[<"]([^">]*/)?({names})[">]'
-        out = git(repo, "grep", "-l", "-E", pattern, rev, "--", "src/*.cpp", "src/*.h", "src/*.hpp", check=False)
-        frontier = []
-        for line in out.splitlines():
-            path = line.split(":", 1)[1] if ":" in line else line
-            if path in seen:
-                continue
-            seen.add(path)
-            if HEADER.search(path):
-                frontier.append(path)
-            else:
-                found[path] = level
+        paths = {p for h in frontier for p in graph.get(Path(h).name, ())} - seen
+        seen |= paths
+        frontier = [p for p in paths if HEADER.search(p)]
+        found.update({p: level for p in paths if not HEADER.search(p)})
     return found
 
 
 def select_tus(repo, base, tip, cap):
-    """-> (tus, notes): the changed .cpp files, then the includers of the changed headers (nearest first,
-    then those next to the header), at most `cap` in all (the changed .cpp files are always kept)."""
+    """-> (tus, notes): the changed .cpp files, then one including .cpp for each changed header none of them
+    includes (its own .cpp first, then the nearest, then one next to it), at most `cap` in all (the changed .cpp
+    files are always kept)."""
     files = changed_files(repo, base, tip)
     tus = [f for f in files if f.endswith(".cpp")]
     headers = [f for f in files if HEADER.search(f)]
     notes = []
     if headers:
-        inc = includers(repo, tip, headers)
-        hdirs = {str(Path(h).parent) for h in headers}
-        order = sorted((p for p in inc if p not in tus), key=lambda p: (inc[p], str(Path(p).parent) not in hdirs, p))
+        graph, extra = include_graph(repo, tip), []
+        for h in headers:
+            inc = includers(graph, h)
+            if not inc or any(t in inc for t in tus + extra):
+                continue
+            extra.append(min(inc, key=lambda p: (Path(p).stem != Path(h).stem, inc[p], Path(p).parent != Path(h).parent, p)))
         room = max(0, cap - len(tus))
-        notes.append(f"{len(headers)} changed header(s) are included by {len(order)} other .cpp file(s)")
-        if len(order) > room:
-            notes.append(f"capped: {room} of {len(order)} including .cpp file(s) analyzed (--max-tus {cap})")
-        tus += order[:room]
+        notes.append(f"{len(headers)} changed header(s): {len(extra)} including .cpp file(s) analyzed for them")
+        if len(extra) > room:
+            notes.append(f"capped: {room} of {len(extra)} including .cpp file(s) analyzed (--max-tus {cap})")
+        tus += extra[:room]
     return tus, notes
 
 
@@ -293,15 +319,47 @@ def cmake_args():
     return out.splitlines()
 
 
+def cpuset():
+    """All but the last 8 hyperthreads (the live stack's), as dev-loop.sh pins its builders; "" is no pin."""
+    n = os.cpu_count() or 8
+    return os.environ.get("WOW_TIDY_CPUSET", f"0-{n - 9}" if n > 8 else "")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def reap_containers():
+    """Remove the containers of runs that are gone (a run killed outright cannot remove its own)."""
+    _, out = docker("ps", "-a", "--filter", "name=^tidy-", "--format", "{{.Names}}", check=False)
+    for name in out.split():
+        m = CONTAINER.match(name)
+        if m and not alive(int(m.group(1))):
+            docker("rm", "-f", name, check=False)
+            say(f"tidy: removed {name}, a container of a run that is gone")
+
+
+def terminated(signum, frame):
+    for name in list(LIVE):
+        docker("rm", "-f", name, check=False)
+    os._exit(128 + signum)
+
+
 class Tree:
     """One revision checked out in a worktree of the TrinityCore repo, configured in a build directory of its
     own, inside one long-lived container of the tidy image."""
 
     def __init__(self, repo, slot):
         self.repo, self.slot = Path(repo), slot
-        self.wt = tidy_dir() / "wt" / f"tidy-{slot}"
-        self.build = tidy_dir() / "build" / slot
-        self.name = f"tidy-{slot}-{os.getpid()}"
+        self.wt = pool_dir() / "wt" / f"tidy-{slot}"
+        self.build = pool_dir() / "build" / slot
+        self.name = f"tidy-{POOL + '-' if POOL else ''}{slot}-{os.getpid()}"
         self.up = False
 
     def checkout(self, sha):
@@ -317,7 +375,9 @@ class Tree:
         common = Path(git(self.repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
         uid = f"{os.getuid()}:{os.getgid()}"
         docker("rm", "-f", self.name, check=False)
-        docker("run", "-d", "--name", self.name, "--entrypoint", "sleep", "-u", uid, "-w", "/build", "-e", "HOME=/tmp",
+        cpus = cpuset()
+        LIVE.add(self.name)
+        docker("run", "-d", "--name", self.name, *(["--cpuset-cpus", cpus] if cpus else []), "--entrypoint", "sleep", "-u", uid, "-w", "/build", "-e", "HOME=/tmp",
                "-e", "GIT_OPTIONAL_LOCKS=0", "-v", f"{self.wt}:/src:ro", "-v", f"{common}:{common}:ro",
                "-v", f"{self.build}:/build", "-v", f"{HERE}:/tidy:ro", IMAGE, "infinity")
         self.up = True
@@ -326,6 +386,7 @@ class Tree:
     def stop(self):
         if self.up:
             docker("rm", "-f", self.name, check=False)
+            LIVE.discard(self.name)
             self.up = False
 
     def exec(self, *argv, timeout=None, check=True):
@@ -392,7 +453,41 @@ def cache_load(sha):
 def cache_save(sha, tus):
     p = cache_path(sha)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"cfg": config_hash(), "tus": tus}))
+    tmp = p.with_suffix(f".tmp-{os.getpid()}")   # a run in another pool may read or write the same revision
+    tmp.write_text(json.dumps({"cfg": config_hash(), "tus": {**cache_load(sha), **tus}}))
+    os.replace(tmp, p)
+
+
+def nearest_results(repo, rev, tus):
+    """-> {tu: (sha, result)}: each TU's `ok` result at the nearest cached revision, `rev` or an ancestor of it.
+    Only ancestors count: a finding of a branch that never landed is not a known one."""
+    d = tidy_dir() / "cache"
+    cached = {p.stem for p in d.glob("*.json")} if d.is_dir() else set()
+    found = {}
+    for sha in git(repo, "rev-list", "-n", "5000", rev).split():
+        if len(found) == len(tus):
+            break
+        if sha not in cached:
+            continue
+        results = cache_load(sha)
+        for t in tus:
+            if t not in found and results.get(t, {}).get("status") == "ok":
+                found[t] = (sha, results[t])
+    return found
+
+
+def unknown_findings(result, known, rows):
+    """The findings of one TU's result, past the suppressed ones, that `known` (the TU's older result or None) lacks."""
+    if result["status"] != "ok":
+        return []
+    left = Counter(f["key"] for f in known["findings"]) if known else Counter()
+    out = []
+    for f in result["findings"]:
+        if left[f["key"]] > 0:
+            left[f["key"]] -= 1
+        elif not suppressed_by(f, rows):
+            out.append(f)
+    return out
 
 
 def analyze_tu(tree, tu):
@@ -445,7 +540,7 @@ def default_jobs():
 
 class Lock:
     def __enter__(self):
-        d = tidy_dir()
+        d = pool_dir()
         d.mkdir(parents=True, exist_ok=True)
         self.f = open(d / "lock", "w")
         fcntl.flock(self.f, fcntl.LOCK_EX)
@@ -503,8 +598,13 @@ def gate_cmd(base, tip, repo, jobs, max_tus):
     t0 = time.time()
     with Lock():
         ensure_image()
-        res_a = analyze(repo, a, "a", tus, jobs, "base")
+        reap_containers()
         res_b = analyze(repo, b, "b", tus, jobs, "tip")
+        known = nearest_results(repo, a, tus)
+        doubt = [t for t in tus if unknown_findings(res_b[t], known[t][1] if t in known else None, rows)]
+        at_base = analyze(repo, a, "a", doubt, jobs, "base") if doubt else {}
+    nothing = {"status": "ok", "findings": []}   # the tip has no unsuppressed finding there either
+    res_a = {t: at_base.get(t) or (known[t][1] if t in known else nothing) for t in tus}
     comparable = [t for t in tus if res_a[t]["status"] in ("ok", "absent") and res_b[t]["status"] == "ok"]
     for t in tus:
         for label, res in (("base", res_a[t]), ("tip", res_b[t])):
@@ -530,7 +630,7 @@ def gate_cmd(base, tip, repo, jobs, max_tus):
         say(show(f, "existing"))
     if len(existing) > 30:
         say(f"tidy: ... {len(existing) - 30} more existing finding(s)")
-    say(f"tidy: {len(comparable)} of {len(tus)} TU(s) compared in {time.time() - t0:.0f} s: "
+    say(f"tidy: {len(comparable)} of {len(tus)} TU(s) compared in {time.time() - t0:.0f} s, {len(doubt)} checked at the base: "
         f"{len(fresh)} new, {len(existing)} existing, {len(accepted)} suppressed")
     if fresh:
         say("clang-tidy: new finding(s)")
@@ -550,6 +650,7 @@ def baseline_cmd(rev, repo, only, jobs):
     t0 = time.time()
     with Lock():
         ensure_image()
+        reap_containers()
         res = analyze(repo, sha, "a", tus, jobs, "baseline")
     rows = load_suppressions()
     allf = [f for t in tus for f in res[t]["findings"] if not suppressed_by(f, rows)]
@@ -570,8 +671,12 @@ def baseline_cmd(rev, repo, only, jobs):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, terminated)
     try:
         cli()
     except Fail as e:
         sys.stderr.write(f"tidy: {e}\n")
+        sys.exit(2)
+    except Exception:   # never exit 1: that is an answer of `needs` and `gate`
+        traceback.print_exc()
         sys.exit(2)

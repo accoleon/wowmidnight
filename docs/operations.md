@@ -202,16 +202,20 @@ batch (a build failure bisects the batch), `:local` tagged `:prev` first and ret
 SHA when the live watch fails (the log names the migrations that stay applied); a batch that added a schema
 migration is held instead (no retag, `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`), then the plan of each auto-vplan head
 is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one headless judge: quota-gated on the plan, capped on the API key - *Headless Claude billing* above).
-Before the build the batch passes two gates on its C++ (the batch tip, then head by head from the pre-batch tip when it
-fails, so only the head that adds the problem fails): `tools/tidy/tidy` (clang-tidy static analysis, below) and, when the
-diff changes shared state, `tools/tsan/tsan` (ThreadSanitizer).
+Beside the build the batch passes the clang-tidy gate on its C++ (`tools/tidy/tidy`, below; the batch tip, then head by
+head from the pre-batch tip when it fails, so only the head that adds the problem fails and the rest is built again).
+After a landing whose diff changes shared state the queue starts `tools/tsan/tsan after` detached: the ThreadSanitizer
+gate on the newest landed tip, one run at a time, output in `$RUNTIME_ROOT/queue/tsan.log`; a race opens a priority 1
+roadmap item.
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain
 install|status|release|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
 
 ## Static analysis gate (clang-tidy)
 
-`tools/tidy/tidy gate --base A --tip B` analyzes the translation units a diff touches (a changed `.cpp`; for a changed
-header, the `.cpp` files that include it, capped with the cap reported) at A and at B with the checks in
+`tools/tidy/tidy gate --base A --tip B` analyzes the translation units a diff touches at B: every changed `.cpp`, and one
+including `.cpp` for a changed header no changed `.cpp` includes (capped with the cap reported). A TU's findings at A come
+from the nearest cached revision at or before A; only a TU with a finding that result lacks is analyzed at A.
+`WOW_TIDY_POOL` gives a run its own lock, worktrees and build directories (the queue's is `queue`). The checks are
 `tools/tidy/clang-tidy.yaml` (the analyzer's null-dereference, C++ and malloc checkers and the crash-relevant `bugprone`
 ones). A finding at B that A lacks fails; findings are matched by file, check, enclosing function and normalized
 message, so a moved line is not new. Upstream TrinityCore code counts like `src/server/game/Bots/` code. clang-tidy-19
