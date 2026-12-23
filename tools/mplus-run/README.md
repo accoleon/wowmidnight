@@ -43,7 +43,7 @@ of each part go to stderr.
 | damage and healing per second of the clock | enemy forces and bosses by the clock; per place, gather and stack apart: seconds, creatures, enemy forces, damage, DPS and HPS of the party and DPS per spec beside the nearest log; the seconds until 25, 50, 75 and 90 % of a place's damage is dealt; DPS by the number of creatures in the fight |
 | seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
 | deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
-| gathers | packs, draws, creatures struck; the planner's death chance against the deaths |
+| gathers | packs, draws, creatures struck; the planner's death chance against the deaths; its reasons with what they cost, and each risky gather |
 | seconds out of combat | by cause, and the longest waits with the tank's rows and the reasons |
 | mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report |
 
