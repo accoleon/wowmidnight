@@ -48,6 +48,15 @@ def row(level=10, xp=100, step=5, x=100, y=100, map=1, online=True, reason=""):
     return bw.Row(online, level, xp, x, y, map, step, reason)
 
 
+POLL_HEAD = "online\tlevel\txp\tx\ty\tmap\tstep\treason\tguide\tstep_order\talive\n"
+
+
+def poll_text(values):
+    """The poll's answer: 8 columns are padded with no guide key, no step_order and a live bot."""
+    values = tuple(values) + ("", "", 1)[len(values) - 8:]
+    return POLL_HEAD + "\t".join(str(v).replace("\\", "\\\\") for v in values) + "\n"
+
+
 def feed(det, rows, dt=120):
     """Poll every row dt seconds apart; return the verdict kinds."""
     return [(v.kind if (v := det.poll(r, i * dt)) else None) for i, r in enumerate(rows)]
@@ -127,13 +136,12 @@ def test_no_step_no_dwell():
 # ---- poll row parsing -----------------------------------------------------------------------
 
 def test_parse_poll():
-    head = "online\tlevel\txp\tx\ty\tmap\tstep\treason"
-    r = bw.parse_poll(f"{head}\n1\t12\t300\t-1234\t55\t0\t17\t\n")
-    assert r == bw.Row(True, 12, 300, -1234, 55, 0, 17, "")
-    r = bw.parse_poll(f"{head}\n0\t12\t300\t1\t2\t0\t\tno path\n")
-    assert (r.online, r.step, r.reason) == (False, None, "no path")
+    r = bw.parse_poll(poll_text((1, 12, 300, -1234, 55, 0, 17, "", "Guides\\X", 9, 1)))
+    assert r == bw.Row(True, 12, 300, -1234, 55, 0, 17, "", "Guides\\X", 9, True)
+    r = bw.parse_poll(poll_text((0, 12, 300, 1, 2, 0, "", "no path", "", "", 0)))
+    assert (r.online, r.step, r.reason, r.order, r.alive) == (False, None, "no path", None, False)
     with pytest.raises(bw.WatchError):
-        bw.parse_poll(head + "\n")
+        bw.parse_poll(POLL_HEAD)
 
 
 # ---- result parser --------------------------------------------------------------------------
@@ -282,7 +290,7 @@ def test_events_tail_is_read_only_and_tolerates_a_missing_file(tmp_path):
 
 class FakeLive:
     def __init__(self, rows, claude_results=(), queue_waits=((0, "landed"),), online_after=0, diagnoses=None,
-                 roadmap="", lifecycles=("in-progress",)):
+                 roadmap="", lifecycles=("open",)):
         self.lifecycles = list(lifecycles)
         self.rows = list(rows)
         self.claude_results = list(claude_results)
@@ -302,7 +310,7 @@ class FakeLive:
         self.dbs.append((database, sql))
         if sql.startswith("SELECT c.online"):
             r = self.rows.pop(0) if len(self.rows) > 1 else self.rows[0]
-            return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, r)) + "\n"
+            return poll_text(r)
         if "SELECT online" in sql:
             self.online_polls -= 1
             return "online\n" + ("1" if self.online_polls < 0 else "0") + "\n"
@@ -324,6 +332,12 @@ class FakeLive:
     def roadmap_search(self, pattern):
         self.searches.append(pattern)
         return self.roadmap
+
+    def items_naming(self, qids):
+        return getattr(self, "items", [])
+
+    def roadmap_note(self, item, note, reopen=False):
+        self.notes = getattr(self, "notes", []) + [(item, note, reopen)]
 
     def roadmap_add(self, what, note):
         self.minted = getattr(self, "minted", []) + [(what, note)]
@@ -369,6 +383,11 @@ def run(live, tmp_path, **over):
     return bw.run_loop(live, args, "Foo", 5, sleep=lambda s: None, clock=lambda: 0.0, logroot=tmp_path / "logs")
 
 
+def records(tmp_path):
+    import json
+    return json.loads((tmp_path / "logs" / "Foo" / "fixes.json").read_text())["records"]
+
+
 def test_done_immediately(tmp_path):
     live = FakeLive([DONE])
     assert run(live, tmp_path) == 0
@@ -380,7 +399,9 @@ def test_queued_fix_then_restage_then_done(tmp_path):
     live = FakeLive([STOPPED, DONE], [result_json(status="queued", item=77, restage=steps, note="n")],
                     online_after=1)
     assert run(live, tmp_path) == 0
-    assert live.consoles[-2:] == [".bots resume Foo", ".bots save Foo"]
+    assert [c for c in live.consoles if c != ".bots save Foo"] == [".bots resume Foo"]
+    rec, = records(tmp_path)          # this packet names no guide step: there is nothing to rewind to
+    assert rec["state"] == "landed" and rec["item"] == 77 and "no guide step" in rec["blocked"]
     assert ("characters", "UPDATE bot_stopped SET step=3 WHERE guid=5") in live.dbs
     assert (tmp_path / "logs" / "Foo").is_dir()
     argv = live.prompts[0][1]
@@ -472,10 +493,6 @@ def test_lookup_guid_rejects_odd_names():
     assert bw.lookup_guid(L(), "Foo") == 12
     with pytest.raises(bw.WatchError):
         bw.lookup_guid(L(), "x' OR '1'='1")
-
-
-if __name__ == "__main__":
-    sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
 
 
 # ---- live-restart retries -------------------------------------------------------------------
@@ -894,7 +911,7 @@ def test_fix_prompt_carries_diagnosis_and_picks_sonnet(tmp_path):
     prompt = argv[-1]
     assert "the router skips the step" in prompt and "a.cpp:1" in prompt and "no path" in prompt
     assert "The slice model is sonnet." in prompt and "## Trace" not in prompt
-    assert "mint a new P3 item" in prompt and "a new stall" in prompt
+    assert "claim item 5001" in prompt and "a new stall" in prompt and "mint a new" not in prompt
     assert live.fix_billings == ["plan"] and "--max-budget-usd" not in argv
 
 
@@ -952,21 +969,21 @@ import time as _time
 FWD = [{"console": ".bots goal Foo none"}, {"console": ".bots resume Foo"}, {"wait_online": True},
        {"console": ".bots quest Foo remove 4242"}, {"console": ".bots goal Foo questing"},
        {"console": ".bots guide stage Foo 64"}]
-REWIND = [{"db": "characters", "sql": "UPDATE character_bot_route SET step=1 WHERE guid=5"}]
 
 
 def cursor_live(rows=(STOPPED, DONE), *a, **kw):
     """A FakeLive whose packet names quest 4242 (bot_stopped) and Zygor step_order 63 (character_bot_route)."""
     live = FakeLive(rows, *a, **kw)
+    live.place = (4242, 63)
     plain = live.db
 
     def db(sql, database="characters"):
         if sql.startswith("SELECT * FROM bot_stopped"):
             live.dbs.append((database, sql))
-            return "guid\tstep\tquest_id\treason\n5\t4\t4242\tno path\n"
+            return f"guid\tstep\tquest_id\treason\n5\t4\t{live.place[0]}\tno path\n"
         if sql.startswith("SELECT * FROM character_bot_route"):
             live.dbs.append((database, sql))
-            return "guid\tguide_key\tstep\tstep_order\n5\tLeveling Guides\\\\X\t4\t63\n"
+            return f"guid\tguide_key\tstep\tstep_order\n5\tLeveling Guides\\\\X\t4\t{live.place[1]}\n"
         return plain(sql, database)
 
     live.db = db
@@ -985,26 +1002,26 @@ def test_parse_forward_fields():
     d = bw.parse_diagnosis(diag_json(verdict="forward", item=None, what="quest 4242 kills the bot", forward=FWD))
     assert d == {"verdict": "forward", "note": "", "restage": [], "forward": FWD, "item": None,
                  "what": "quest 4242 kills the bot"}
-    d = bw.parse_diagnosis(diag_json(verdict="code_fix", what="w", cause="c", forward=FWD, after_landing=REWIND))
-    assert d["forward"] == FWD and d["after_landing"] == REWIND
-    assert bw.parse_diagnosis(diag_json(verdict="code_fix", what="w", cause="c"))["after_landing"] == []
+    assert bw.parse_diagnosis(diag_json(verdict="code_fix", what="w", cause="c", forward=FWD))["forward"] == FWD
     assert bw.parse_diagnosis(diag_json(verdict="give_up", note="n", forward=FWD))["forward"] == FWD
     assert bw.parse_diagnosis(diag_json(verdict="forward", forward=FWD))["verdict"] == "give_up"   # no item or what
     assert bw.parse_diagnosis(diag_json(verdict="forward", what="w", forward=[{"console": "x"}]))["verdict"] == "give_up"
     assert bw.parse_result(line('{"status": "forward", "forward": [], "note": "n"}')) == \
         {"status": "forward", "note": "n", "forward": []}
-    r = bw.parse_result(line(_json.dumps({"status": "queued", "item": 7, "after_landing": REWIND})))
-    assert r["after_landing"] == REWIND
-    assert "after_landing" not in bw.parse_result(line('{"status": "queued", "item": 7}'))
+    r = bw.parse_result(line('{"status": "forward", "forward": [], "partial": "the second objective"}'))
+    assert r["partial"] == "the second objective"
+    assert "partial" not in bw.parse_result(line('{"status": "queued", "item": 7}'))
 
 
 def test_prompts_carry_the_forward_rules():
     diag = bw.build_diagnosis_prompt("Bot", 1, "packet")
-    for text in ('"forward": [STEP...]', '"after_landing": [STEP...]', "`forward`: the quest kills the bot",
+    for text in ('"forward": [STEP...]', "rewinds the\n     bot to the quest by itself", "`forward`: the quest kills the bot",
                  ".bots guide stage Bot <step_order>", ".bots quest Bot remove|complete|add|reward"):
         assert text in diag
     fix = bw.build_prompt("Bot", 1, "packet", forwarded=True)
-    assert bw.FIX_MODE_FORWARDED in fix and '"status": "forward"' in fix and '"after_landing"' in fix
+    assert bw.FIX_MODE_FORWARDED in fix and '"status": "forward"' in fix
+    assert "after_landing" not in fix + diag
+    assert "not queued as complete while a part is" in fix and '"partial"' in fix
     assert "Do not wait for the landing" in fix
     assert bw.FIX_MODE_WAITING in bw.build_prompt("Bot", 1, "packet")
 
@@ -1067,12 +1084,12 @@ class SlowFixLive:
                 self.events.append("poll")
                 assert self.polls < 5000, "the run never ended"
                 if self.polls <= self.stalls:
-                    return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, STOPPED)) + "\n"
+                    return poll_text(STOPPED)
                 if done_when(self):
-                    return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, DONE)) + "\n"
+                    return poll_text(DONE)
                 if self.polls == self.stalls + 3:
                     self.release.set()
-                return f"online\tlevel\txp\tx\ty\tmap\tstep\treason\n1\t10\t{1000 + self.polls}\t1\t1\t0\t70\t\n"
+                return poll_text((1, 10, 1000 + self.polls, 1, 1, 0, 70, ""))
             return db(sql, database)
 
         def slow_claude(argv, prompt, logdir, tag, billing=None):
@@ -1101,12 +1118,9 @@ def run_spin(live, tmp_path, **over):
                        logroot=tmp_path / "logs")
 
 
-def diag_pipelined(after=None):
-    kw = dict(verdict="code_fix", item=None, what="quest 4242 stalls", cause="the router skips the step",
-              code_paths=["a.cpp:1"], staging=[], time_budget_min=45, trace=False, forward=FWD)
-    if after is not None:
-        kw["after_landing"] = after
-    return diag_json(**kw)
+def diag_pipelined():
+    return diag_json(verdict="code_fix", item=None, what="quest 4242 stalls", cause="the router skips the step",
+                     code_paths=["a.cpp:1"], staging=[], time_budget_min=45, trace=False, forward=FWD)
 
 
 def after_landing_resume(s):
@@ -1125,21 +1139,6 @@ def test_code_fix_forwards_first_and_polls_while_the_fix_runs(tmp_path):
     assert bw.FIX_MODE_FORWARDED in s.live.prompts[0][1][-1]
     after = ev[end:]
     assert "console:.bots resume Foo" in after                # the post-restart resume
-    assert not any(d[1].startswith("UPDATE character_bot_route") for d in s.live.dbs)   # no rewind given
-
-
-def test_after_landing_runs_only_when_given(tmp_path):
-    s = SlowFixLive([diag_pipelined(after=REWIND)], [result_json(status="queued", item=77)], after_landing_resume)
-    assert run_spin(s.live, tmp_path) == 0
-    assert ("characters", REWIND[0]["sql"]) in s.live.dbs
-    assert s.events.index("fix-end") < s.events.index("console:.bots resume Foo", s.events.index("fix-end"))
-
-
-def test_the_result_after_landing_overrides_the_diagnosis(tmp_path):
-    s = SlowFixLive([diag_pipelined(after=REWIND)], [result_json(status="queued", item=77, after_landing=[])],
-                    after_landing_resume)
-    assert run_spin(s.live, tmp_path) == 0
-    assert ("characters", REWIND[0]["sql"]) not in s.live.dbs
 
 
 def test_landing_sleeps_out_the_restart_before_the_resume(tmp_path):
@@ -1174,8 +1173,9 @@ def test_a_second_stall_while_a_fix_is_in_flight_waits_for_the_slot(tmp_path):
         if sql.startswith("SELECT c.online"):
             seen["n"] += 1
             if seen["n"] == 2:
+                s.live.place = (4343, 80)
                 s.events.append("poll")
-                return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, other)) + "\n"
+                return poll_text(other)
         return base(sql, database)
 
     s.live.db = db
@@ -1199,7 +1199,8 @@ def test_max_parallel_fixes_two_runs_both_at_once(tmp_path):
         if sql.startswith("SELECT c.online"):
             seen["n"] += 1
             if seen["n"] == 2:
-                return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, other)) + "\n"
+                s.live.place = (4343, 80)
+                return poll_text(other)
         return base(sql, database)
 
     s.live.db = db
@@ -1267,3 +1268,646 @@ def test_live_last_cost_is_per_thread():
 def test_run_has_max_parallel_fixes_default_one():
     opt = next(p for p in bw.run.params if p.name == "max_parallel_fixes")
     assert opt.default == 1
+
+
+# ---- the fix store, the proof, report and import --------------------------------------------
+
+GUIDE = "RestedXP\\bc) Val'sharah (A) 2"
+QUEST = 4242
+FIX = result_json(status="queued", item=5001, note="fixed")
+
+
+class Sim(FakeLive):
+    """A bot on a small guide: quest 4242 is accepted at step_order 60, worked at 63 and turned in at 66. While
+    `broken`, step 63 stops the bot. The console and the queries the proof uses act on this state."""
+
+    def __init__(self, tmp_path, claude=(FIX,), done=None, lands=True, diagnoses=None, **kw):
+        super().__init__([STOPPED], list(claude), diagnoses=diagnoses or [diag_pipelined()] * 5, **kw)
+        self.tmp, self.lands, self.is_done = tmp_path, lands, done or (lambda s: False)
+        self.guide, self.order, self.reason, self.broken = GUIDE, 60, "", True
+        self.log, self.rewarded, self.polls, self.alive = {}, set(), 0, 1
+        self.accepts, self.takes_quest, self.addon = True, True, (0, 0, 0, 0)
+        self.life = "open"
+        self.at_poll = lambda s: None
+        self.events = []
+
+    def records(self):
+        path = self.tmp / "logs" / "Foo" / "fixes.json"
+        return _json.loads(path.read_text())["records"] if path.exists() else []
+
+    def rec(self, quest=QUEST):
+        return next((r for r in self.records() if r["quest"] == quest), None)
+
+    def walk(self):
+        if self.reason:
+            return
+        q = self.log.get(QUEST)
+        if self.order == 60 and q is None and QUEST not in self.rewarded and self.takes_quest:
+            self.log[QUEST] = 3
+            self.order = 63
+        elif self.order == 63 and q == 3 and self.broken:
+            self.reason = "objective_no_credit"
+        elif self.order == 63 and q == 3:
+            self.log[QUEST] = 1
+            self.order = 66
+        elif self.order == 66 and q == 1:
+            del self.log[QUEST]
+            self.rewarded.add(QUEST)
+            self.order = 67
+        else:
+            self.order += 1
+
+    def db(self, sql, database="characters"):
+        self.dbs.append((database, sql))
+        if sql.startswith("SELECT c.online"):
+            self.polls += 1
+            assert self.polls < 3000, "the run never ended"
+            self.at_poll(self)
+            self.walk()
+            level = 20 if self.is_done(self) else 10
+            return poll_text((int(not self.reason), level, 1000 + self.polls, 1, 1, 0, self.order + 100, self.reason,
+                              self.guide, self.order, self.alive))
+        if sql.startswith("SELECT online"):
+            return "online\n1\n"
+        if sql.startswith("SELECT * FROM bot_stopped"):
+            return f"guid\tquest_id\treason\n5\t{QUEST}\t{self.reason}\n" if self.reason else ""
+        if sql.startswith("SELECT * FROM character_bot_route"):
+            key = self.guide.replace("\\", "\\\\")
+            return f"guid\tguide_key\tstep\tstep_order\n5\t{key}\t{self.order + 100}\t{self.order}\n"
+        if "AS rewarded" in sql:
+            q = int(sql.split("quest=")[1].split()[0])
+            return f"rewarded\tstatus\n{int(q in self.rewarded)}\t{self.log.get(q, 0)}\n"
+        if sql.startswith("SELECT action, step_order"):
+            assert "Val''sharah" in sql and "RestedXP\\\\bc" in sql        # escaped for MySQL
+            q = int(sql.split("quest_id=")[1].split()[0])
+            if q != QUEST:
+                return f"action\tstep_order\naccept\t{q // 100}\nturnin\t{q // 100}\n"
+            return "action\tstep_order\n" + ("accept\t60\n" if self.accepts else "") + "kill\t63\nturnin\t66\n"
+        if "AS max_level" in sql:
+            return "max_level\tprev\tgrp\tcrumb\n" + "\t".join(map(str, self.addon)) + "\n"
+        if "AS kind" in sql:
+            return ("kind\tquest\n" + "".join(f"rewarded\t{q}\n" for q in self.rewarded)
+                    + "".join(f"{'incomplete' if v == 3 else 'held'}\t{q}\n" for q, v in self.log.items()))
+        return "col\nval\n"
+
+    def console(self, line):
+        self.consoles.append(line)
+        w = line.split()
+        if w[1] == "resume":
+            self.reason = ""
+        elif w[1] == "quest":
+            q = int(w[4])
+            if w[3] == "remove":
+                self.log.pop(q, None)
+                self.rewarded.discard(q)
+            elif w[3] == "add":
+                self.log[q] = 3
+            elif w[3] == "reward":
+                self.log.pop(q, None)
+                self.rewarded.add(q)
+            elif w[3] == "complete":
+                self.log[q] = 1
+            return f"Bot 'Foo' quest {q} {w[3]}: status {6 if q in self.rewarded else self.log.get(q, 0)} (x)"
+        elif w[1] == "guide":
+            self.order, key = int(w[4]), line.split(" ", 5)[5] if len(w) > 5 else self.guide
+            self.guide = key
+            return f"Bot 'Foo' staged at guide '{key}' step_order {self.order} (index 1)"
+        return ""
+
+    def queue_wait(self, item):
+        if self.lands:
+            self.broken = False
+        self.life = "delivered"
+        return 0, "landed"
+
+    def item_lifecycle(self, item):
+        return self.life
+
+    def roadmap_note(self, item, note, reopen=False):
+        super().roadmap_note(item, note, reopen)
+        self.life = "open" if reopen else self.life
+
+
+def settled(state):
+    """The quest's record is in `state` and the bot is back on its way."""
+    return lambda s: (r := s.rec()) is not None and r["state"] == state and not r["cursor_due"]
+
+
+def seed(tmp_path, state, **over):
+    """A store holding one record of quest 4242, as an ended run leaves it."""
+    botdir = tmp_path / "logs" / "Foo"
+    logdir = botdir / "20250101T000000Z"
+    logdir.mkdir(parents=True, exist_ok=True)
+    (logdir / "packet.txt").write_text("verdict: STUCK stopped (objective_no_credit)\n")
+    store = bw.FixStore(botdir / "fixes.json")
+    fields = {"item": 5001, "item_at": "open", "diag": bw.parse_diagnosis(diag_pipelined()), "mint": True, **over}
+    quest, order = fields.pop("quest", QUEST), fields.pop("order", 63)
+    rec = store.stall(GUIDE, order + 100, order, quest, logdir, "pending", **fields)
+    return store, store.update(rec, state=state)
+
+
+def test_the_item_is_minted_before_the_forward_and_the_quest_is_proven(tmp_path):
+    live = Sim(tmp_path, done=settled("proven"))
+    order = []
+    add, console = live.roadmap_add, live.console
+    live.roadmap_add = lambda what, note: order.append("mint") or add(what, note)
+    live.console = lambda ln: order.append(ln) or console(ln)
+    assert run_spin(live, tmp_path) == 0
+    assert "quest 4242" in live.minted[0][0] and live.minted[0][1].startswith("proposed: ")
+    assert order.index("mint") < order.index(".bots quest Foo remove 4242")
+    rec = live.rec()
+    assert (rec["state"], rec["item"], rec["attempts"], rec["guide"], rec["step_order"]) == ("proven", 5001, 1, GUIDE, 63)
+    assert [(c["quest"], c["verb"]) for c in rec["credits"]] == [(4242, "remove")]
+    assert rec["forward"] == FWD and QUEST in live.rewarded
+    assert not [c for c in live.consoles if " reward " in c or " complete " in c]
+
+
+def test_the_rewind_stages_the_accept_row_and_returns_to_the_stored_cursor(tmp_path):
+    live = Sim(tmp_path, done=settled("proven"))
+    live.broken = False
+    live.rewarded.add(QUEST)                     # forwarded with a reward; the fix landed since
+    live.order = 200
+    seed(tmp_path, "landed")
+    assert run_spin(live, tmp_path) == 0
+    sent = [c for c in live.consoles if c != ".bots save Foo"]
+    rewind = sent.index(f".bots guide stage Foo 60 {GUIDE}")
+    assert sent[:rewind + 1] == [".bots goal Foo none", ".bots resume Foo", ".bots quest Foo remove 4242",
+                                 ".bots goal Foo questing", f".bots guide stage Foo 60 {GUIDE}"]
+    assert sent[-1] == f".bots guide stage Foo 201 {GUIDE}"
+    assert live.rec()["cursor"] is None and not live.prompts
+
+
+def test_a_failed_proof_reopens_the_item_diagnoses_again_and_returns(tmp_path):
+    second = result_json(status="queued", item=5001, note="fixed for good")
+    live = Sim(tmp_path, claude=[FIX, second], lands=False, done=settled("proven"))
+    fixes = []
+    wait = live.queue_wait
+
+    def queue_wait(item):
+        fixes.append(item)
+        live.lands = len(fixes) == 2
+        return wait(item)
+
+    live.queue_wait = queue_wait
+    assert run_spin(live, tmp_path) == 0
+    rec = live.rec()
+    assert rec["state"] == "proven" and rec["attempts"] == 2
+    assert [p["result"] for p in rec["proofs"]] == ["failed", "proven"]
+    (item, note, reopened), = live.notes
+    assert item == 5001 and reopened and "quest 4242" in note and "objective_no_credit" in note
+    assert len(live.diag_calls) == 2 and "earlier attempt: item 5001 landed a fix" in live.diag_calls[1][1]
+    assert "earlier attempt: item 5001" in live.prompts[1][1][-1]
+    assert len(live.minted) == 1
+
+
+def test_proofs_are_capped_then_stay_failed(tmp_path):
+    live = Sim(tmp_path, claude=[FIX] * 9, lands=False,
+               done=lambda s: settled("failed")(s) and s.rec()["attempts"] == bw.PROOF_CAP)
+    assert run_spin(live, tmp_path) == 0
+    rec = live.rec()
+    assert rec["state"] == "failed" and len(rec["proofs"]) == bw.PROOF_CAP == 3
+    assert len(live.prompts) == 3 and len(live.notes) == 3
+
+
+def test_a_failed_proof_without_a_diagnosis_keeps_the_fix(tmp_path):
+    live = Sim(tmp_path)
+    store, rec = seed(tmp_path, "proving", attempts=1)
+    store.update(rec, proof={"order": 60, "last_order": 66, "seen": True, "passed": 0, "event": 0, "t": 0},
+                 cursor={"guide": GUIDE, "step": 300, "step_order": 200}, cursor_due=True)
+    state = {}
+    bw.EVENTS_DB = tmp_path / "none.sqlite"
+    live.claude = lambda *a: (_ for _ in ()).throw(bw.Stop("no result"))
+    proofs = bw.Proofs(live, {**ARGS, "diagnosis_billing": "plan"}, "Foo", 5, store, state, lambda s: None,
+                       lambda *a, **k: None, tmp_path / "logs")
+    row_ = row(reason="objective_no_credit", step=163, online=False)
+    proofs.finish(rec, "failed", "stopped", bw.Verdict("stopped", 163, "x"), row_)
+    assert rec["state"] == "pending" and rec["diag"]["trace"] and "did not hold" in rec["diag"]["cause"]
+    assert live.consoles[-1] == f".bots guide stage Foo 200 {GUIDE}" and not rec["cursor_due"]
+
+
+def test_a_rewarded_quest_is_given_back_when_its_proof_fails(tmp_path):
+    """The rewind took the rewarded flag; a later quest of the chain needs it, so the return credits it again."""
+    live = Sim(tmp_path, lands=False, claude=[result_json(status="give_up", note="n")] * 3, done=settled("dropped"))
+    live.rewarded.add(QUEST)
+    live.order = 200
+    seed(tmp_path, "landed")
+    assert run_spin(live, tmp_path) == 0
+    assert ".bots quest Foo reward 4242" in live.consoles
+    assert [c["verb"] for c in live.rec()["credits"]] == ["reward"]
+
+
+@pytest.mark.parametrize("state", ["pending", "fixing"])
+def test_a_restart_starts_the_owed_fix(tmp_path, state):
+    live = Sim(tmp_path, done=settled("proven"))
+    live.order = 100
+    if state == "fixing":
+        live.life = "in-progress"            # the dead session claimed it
+    seed(tmp_path, state)
+    assert run_spin(live, tmp_path) == 0
+    assert len(live.prompts) == 1 and not live.diag_calls and not getattr(live, "minted", [])
+    prompt = live.prompts[0][1][-1]
+    assert "claim item 5001" in prompt
+    assert ("ended without a landing" in prompt) == (state == "fixing")
+
+
+def test_a_restart_waits_for_a_head_still_in_the_queue(tmp_path):
+    live = Sim(tmp_path, claude=[], done=settled("proven"))
+    live.order, live.life = 100, "integrating"
+    live.status_text = "#3 item 5001 slice slice/x@abcdef landing"
+    seed(tmp_path, "landing", item_at="in-progress")
+    assert run_spin(live, tmp_path) == 0
+    assert not live.prompts and live.rec()["state"] == "proven"
+
+
+def test_an_item_landed_elsewhere_goes_straight_to_the_proof(tmp_path):
+    live = Sim(tmp_path, claude=[], done=settled("proven"))
+    live.order, live.life, live.broken = 100, "verified", False
+    seed(tmp_path, "pending")
+    assert run_spin(live, tmp_path) == 0
+    assert not live.prompts and live.rec()["state"] == "proven"
+
+
+def test_a_regression_of_a_landed_item_is_fixed_before_its_proof(tmp_path):
+    live = Sim(tmp_path, done=settled("proven"))
+    live.order, live.life = 100, "verified"
+    seed(tmp_path, "pending", item_at="verified")
+    assert run_spin(live, tmp_path) == 0
+    assert len(live.prompts) == 1
+
+
+def test_an_item_another_session_holds_is_waited_for(tmp_path):
+    now = {"t": 0.0}
+    live = Sim(tmp_path, claude=[], done=settled("proven"))
+    live.order, live.life, live.broken = 100, "in-progress", False
+    seed(tmp_path, "pending")
+    looks = []
+    lifecycle = live.item_lifecycle
+
+    def item_lifecycle(item):
+        looks.append(now["t"])
+        if len(looks) > 6:
+            live.life = "delivered"
+        return lifecycle(item)
+
+    live.item_lifecycle = item_lifecycle
+    bw.EVENTS_DB, bw.RULES_FILE = tmp_path / "none.sqlite", tmp_path / "no-rules.json"
+
+    def sleep(s):
+        now["t"] += 60
+        _time.sleep(0.001)
+
+    assert bw.run_loop(live, {**ARGS}, "Foo", 5, sleep=sleep, clock=lambda: now["t"], logroot=tmp_path / "logs") == 0
+    assert not live.prompts and live.rec()["state"] == "proven"
+
+
+def test_a_failed_mint_is_kept_and_retried(tmp_path):
+    now = {"t": 0.0}
+    live = Sim(tmp_path, done=settled("proven"))
+    add, tries, seen = live.roadmap_add, [], []
+
+    def roadmap_add(what, note):
+        tries.append(live.rec()["mint_error"])
+        if len(tries) < 3:
+            raise bw.WatchError("the roadmap is locked")
+        return add(what, note)
+
+    live.roadmap_add = roadmap_add
+    live.at_poll = lambda s: seen.append((s.rec() or {}).get("mint_error"))
+    bw.EVENTS_DB, bw.RULES_FILE = tmp_path / "none.sqlite", tmp_path / "no-rules.json"
+
+    def sleep(s):
+        now["t"] += 400
+        _time.sleep(0.001)
+
+    args = {**ARGS, "dwell_min": 10_000}
+    assert bw.run_loop(live, args, "Foo", 5, sleep=sleep, clock=lambda: now["t"], logroot=tmp_path / "logs") == 0
+    assert len(tries) == 3 and "the roadmap is locked" in seen and len(live.prompts) == 1
+    assert live.rec()["mint_error"] == "" and live.rec()["item"] == 5001
+
+
+def test_an_open_item_that_names_the_quest_is_taken_instead_of_a_new_one(tmp_path):
+    store, rec = seed(tmp_path, "pending", item=None, item_at=None)
+    live = FakeLive([DONE], roadmap="| 901 | open | quest 4242 loops |\n")
+    assert bw.ensure_item(live, store, rec, "Foo", lambda *a, **k: None)
+    assert (rec["item"], rec["item_at"]) == (901, "open") and not hasattr(live, "minted")
+
+
+def test_a_stop_and_ctrl_c_keep_the_owed_fixes(tmp_path):
+    live = Sim(tmp_path, claude=[])
+    seed(tmp_path, "pending")
+    seed(tmp_path, "pending", quest=9900, order=99, item=5002)
+    live.at_poll = lambda s: (_ for _ in ()).throw(KeyboardInterrupt()) if s.polls > 2 else None
+    live.life = "in-progress"
+    with pytest.raises(KeyboardInterrupt):
+        run_spin(live, tmp_path)
+    assert [r["state"] for r in live.records()] == ["pending", "pending"]
+    live.at_poll = lambda s: (_ for _ in ()).throw(bw.Stop("x"))
+    with pytest.raises(bw.Stop):
+        run_spin(live, tmp_path)
+    assert [r["state"] for r in live.records()] == ["pending", "pending"]
+
+
+def test_a_session_that_dies_leaves_the_fix_pending_and_is_bounded(tmp_path):
+    live = Sim(tmp_path, done=lambda s: s.polls > 60)
+    live.order = 100
+    calls = []
+
+    def claude(argv, prompt, logdir, tag, billing=None):
+        calls.append(tag)
+        raise bw.Stop("claude exited 1 with no result")
+
+    live.claude = claude
+    seed(tmp_path, "pending")
+    assert run_spin(live, tmp_path) == 0
+    assert len(calls) == bw.SESSION_TRIES and live.rec()["state"] == "pending"
+
+
+def test_landed_fixes_are_proven_one_at_a_time_in_guide_order(tmp_path):
+    live = Sim(tmp_path, claude=[], done=lambda s: all(r["state"] == "proven" for r in s.records()))
+    live.broken, live.order = False, 200
+    seed(tmp_path, "landed", quest=9900, order=99, item=5002)
+    seed(tmp_path, "landed")
+    live.at_poll = lambda s: s.rewarded.add(9900) if s.order == 99 else None      # quest 9900 ends on its step
+    assert run_spin(live, tmp_path) == 0
+    stages = [c for c in live.consoles if "guide stage" in c]
+    assert [c.split()[4] for c in stages][0::2] == ["60", "99"]
+    assert all(int(c.split()[4]) >= 200 for c in stages[1::2])
+
+
+def test_no_proof_starts_while_the_bot_is_dead_or_fighting(tmp_path):
+    live = Sim(tmp_path, claude=[], done=settled("proven"))
+    live.broken, live.order, live.alive = False, 100, 0
+    seed(tmp_path, "landed")
+
+    def at_poll(s):
+        if s.polls <= 5:
+            assert not any("guide stage" in c for c in s.consoles)
+        s.alive = int(s.polls >= 5)
+
+    live.at_poll = at_poll
+    assert run_spin(live, tmp_path) == 0
+    db = tmp_path / "e.sqlite"
+    make_events(db, n=1)
+    bw.EVENTS_DB = db
+    now_ms = int(_time.time() * 1000)
+    add_event(db, 5, now_ms, "Combat", "rotation", "engage", {})
+    assert bw.in_combat(5, now_ms) and not bw.in_combat(5, now_ms + 10 * 60_000)
+    add_event(db, 5, now_ms, "Combat", "rotation", "fight_end", {})
+    assert not bw.in_combat(5, now_ms)
+
+
+def add_event(db, guid, t, subsystem, feature, kind, payload):
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO event (t, guid, subsystem, feature, type, \"by\", payload) VALUES (?,?,?,?,?,'x',?)",
+                (t, guid, subsystem, feature, kind, _json.dumps(payload)))
+    con.commit()
+    con.close()
+
+
+def test_a_gm_credit_during_the_proof_proves_nothing(tmp_path):
+    db = tmp_path / "e.sqlite"
+    make_events(db, n=1)
+    live = Sim(tmp_path, claude=[], done=lambda s: settled("proven")(s))
+    live.broken, live.order = False, 100
+    seed(tmp_path, "landed")
+    credited = []
+
+    def at_poll(s):       # another session credits the quest during the first proof
+        rec = s.rec()
+        if rec["state"] == "proving" and not credited:
+            credited.append(1)
+            add_event(db, 5, int(_time.time() * 1000), "Guide", "quest", "staged", {"quest": QUEST, "verb": "reward"})
+            s.log.pop(QUEST, None)
+            s.rewarded.add(QUEST)
+            s.order = 67
+
+    live.at_poll = at_poll
+    args = {**ARGS}
+    bw.EVENTS_DB, bw.RULES_FILE = db, tmp_path / "no-rules.json"
+    assert bw.run_loop(live, args, "Foo", 5, sleep=lambda s: _time.sleep(0.001), clock=lambda: 0.0,
+                       logroot=tmp_path / "logs") == 0
+    rec = live.rec()
+    assert [p["result"] for p in rec["proofs"]] == ["void", "proven"] and rec["attempts"] == 2
+    assert "GM credit" in rec["proofs"][0]["note"]
+
+
+def test_a_repeatable_quest_is_proven_by_its_turn_in_event(tmp_path):
+    db = tmp_path / "e.sqlite"
+    make_events(db, n=1)
+    bw.EVENTS_DB = db
+    add_event(db, 5, 1000, "Guide", "quest", "turned_in", {"quest": QUEST})
+    since = bw.last_event(5)
+    assert bw.quest_events(5, QUEST, since, 0) == ([], False)       # a turn-in before the rewind
+    add_event(db, 5, 2000, "Guide", "quest", "turned_in", {"quest": QUEST})
+    assert bw.quest_events(5, QUEST, since, 0) == ([], True)
+
+
+def test_a_quest_the_bot_cannot_take_again_stays_unproven_and_says_why(tmp_path):
+    live = Sim(tmp_path, claude=[], done=lambda s: s.polls > 20)
+    live.broken, live.order = False, 100
+    live.addon = (5, 0, 0, 0)                 # maximum level 5; the bot is level 10
+    seed(tmp_path, "landed")
+    assert run_spin(live, tmp_path) == 0
+    rec = live.rec()
+    assert rec["state"] == "landed" and "above the quest's maximum level 5" in rec["blocked"] and rec["attempts"] == 0
+    assert not any("quest Foo" in c for c in live.consoles)          # the bot was not touched
+
+    live = Sim(tmp_path / "b", claude=[], done=lambda s: bool((s.rec() or {}).get("blocked")) and not s.rec()["cursor_due"])
+    live.broken, live.order, live.takes_quest = False, 100, False   # a refusal only the accept shows
+    seed(tmp_path / "b", "landed")
+    assert run_spin(live, tmp_path / "b") == 0
+    rec = live.rec()
+    assert rec["state"] == "landed" and "did not take the quest again" in rec["blocked"]
+
+
+@pytest.mark.parametrize("addon,rewarded,log,want", [
+    ((0, 0, 0, 0), {QUEST}, {}, None),
+    ((0, 77, 0, 0), {77}, {}, None),
+    ((0, 77, 0, 0), set(), {}, "prerequisite quest 77 is not rewarded"),
+    ((0, -77, 0, 0), {77}, {}, "only while quest 77 is in progress"),
+    ((0, -77, 0, 0), set(), {77: 3}, None),
+    ((0, 0, 0, 88), {88}, {}, "leads to quest 88"),
+])
+def test_accept_blocker(tmp_path, addon, rewarded, log, want):
+    live = Sim(tmp_path)
+    live.addon, live.rewarded, live.log = addon, rewarded, log
+    got = bw.accept_blocker(live, 5, QUEST, 10)
+    assert got is None if want is None else want in got
+
+
+def test_a_quest_with_no_accept_row_is_put_back_in_the_log(tmp_path):
+    live = Sim(tmp_path, claude=[], done=settled("proven"))
+    live.broken, live.order, live.accepts = False, 100, False
+    seed(tmp_path, "landed")
+    assert run_spin(live, tmp_path) == 0
+    sent = [c for c in live.consoles if "quest Foo" in c or "guide stage" in c]
+    assert sent[:3] == [".bots quest Foo remove 4242", ".bots quest Foo add 4242", f".bots guide stage Foo 63 {GUIDE}"]
+
+
+def test_a_stall_without_a_quest_is_proven_by_passing_its_step(tmp_path):
+    live = Sim(tmp_path, claude=[], done=lambda s: s.records()[0]["state"] == "proven")
+    live.order = 200
+    seed(tmp_path, "landed", quest=None, order=150)
+    assert run_spin(live, tmp_path) == 0
+    assert f".bots guide stage Foo 150 {GUIDE}" in live.consoles
+    assert not any("quest Foo" in c for c in live.consoles)
+
+
+def test_a_refused_stage_blocks_the_proof_and_returns_the_bot(tmp_path):
+    live = Sim(tmp_path, claude=[], done=lambda s: bool(s.rec()["blocked"]))
+    live.broken, live.order = False, 100
+    seed(tmp_path, "landed")
+    console = live.console
+    live.console = lambda ln: (live.consoles.append(ln) or "Bot 'Foo' not staged: no route") \
+        if "guide stage Foo 60" in ln else console(ln)
+    assert run_spin(live, tmp_path) == 0
+    rec = live.rec()
+    assert "no route" in rec["blocked"] and rec["attempts"] == 0 and not rec["cursor_due"]
+    assert live.consoles[-2].startswith(".bots guide stage Foo 10")
+
+
+def test_a_restart_during_a_proof_goes_on_with_it(tmp_path):
+    live = Sim(tmp_path, claude=[], done=settled("proven"))
+    live.broken = False
+    store, rec = seed(tmp_path, "proving", attempts=1)
+    store.update(rec, proof={"order": 60, "last_order": 66, "seen": False, "passed": 0, "event": 0, "t": 0},
+                 cursor={"guide": GUIDE, "step": 300, "step_order": 200}, cursor_due=True)
+    assert run_spin(live, tmp_path) == 0
+    assert live.rec()["attempts"] == 1
+    assert [c for c in live.consoles if "guide stage" in c] == [f".bots guide stage Foo 200 {GUIDE}"]
+
+
+def test_a_proof_does_not_end_at_the_target_level(tmp_path):
+    live = Sim(tmp_path, claude=[], done=lambda s: True)
+    live.broken, live.order = False, 100
+    seed(tmp_path, "landed")
+    assert run_spin(live, tmp_path) == 0
+    assert live.rec()["state"] == "proven"
+
+
+def test_detector_in_a_proof_keeps_the_furthest_step_of_the_guide():
+    d = bw.Detector(90, DWELL, proof=True)
+    d.poll(row(step=100, xp=1), 0)
+    assert d.poll(row(step=50, xp=2), DWELL).kind == "step-dwell"     # falling back is not a new guide
+    d = bw.Detector(90, DWELL, proof=True, travel_s=600)
+    d.poll(row(step=5, xp=1), 0)
+    assert d.poll(row(step=5, xp=2), DWELL) is None                    # still on its way to the quest
+    assert d.poll(row(step=5, xp=3), DWELL + 600).kind == "step-dwell"
+    d = bw.Detector(90, DWELL, proof=True)
+    a = bw.Row(True, 10, 1, 1, 1, 1, 100, "", "A", 5)
+    d.poll(a, 0)
+    assert d.poll(bw.Row(True, 10, 2, 1, 1, 1, 95, "", "B", 5), DWELL) is None and d.furthest == 95
+
+
+def test_one_process_owns_a_bot(tmp_path):
+    import subprocess
+    botdir = tmp_path / "logs" / "Foo"
+    with bw.bot_lock(botdir):
+        probe = ("import fcntl, sys\nf = open(sys.argv[1], 'a')\n"
+                 "try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)\nexcept BlockingIOError: sys.exit(7)")
+        assert subprocess.run([sys.executable, "-c", probe, str(botdir / "lock")]).returncode == 7
+        with pytest.raises(bw.WatchError, match="owned by another bot-watch"):
+            run(FakeLive([DONE]), tmp_path)
+    assert run(FakeLive([DONE]), tmp_path) == 0
+
+
+def test_the_store_is_written_atomically_and_a_bad_file_is_left_alone(tmp_path, monkeypatch):
+    store, rec = seed(tmp_path, "pending")
+    before = store.path.read_text()
+    monkeypatch.setattr(bw.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("full")))
+    with pytest.raises(OSError):
+        store.update(rec, state="landed")
+    assert store.path.read_text() == before
+    store.path.write_text("{")
+    with pytest.raises(bw.WatchError, match="unreadable fix store"):
+        run(FakeLive([DONE]), tmp_path)
+    assert store.path.read_text() == "{"
+
+
+def test_credits_of_steps():
+    steps = [{"console": ".bots quest Foo reward 1000"}, {"console": ".bots quest Foo complete 1001"},
+             {"console": ".bots quest Foo remove 1002"}, {"console": ".bots quest Foo add 1002"},
+             {"console": ".bots quest Foo objective 285322"}, {"sleep": 1},
+             {"db": "characters", "sql": "DELETE FROM character_queststatus_objectives WHERE guid=5"}]
+    assert [(c["quest"], c["verb"]) for c in bw.credits_of(steps, 7)] == [
+        (1000, "reward"), (1001, "complete"), (7, "objective"), (7, "sql")]
+
+
+def cli(args, tmp_path, monkeypatch, live=None):
+    from click.testing import CliRunner
+    monkeypatch.setattr(bw, "RUNTIME_ROOT", tmp_path)
+    if live:
+        monkeypatch.setattr(bw, "Live", lambda *a: live)
+    out = CliRunner().invoke(bw.cli, args)
+    assert out.exception is None, out.output
+    return out.output
+
+
+def test_report_counts_per_guide_and_is_clean_only_when_all_are_proven(tmp_path, monkeypatch):
+    botdir = tmp_path / "bot-watch" / "Foo"
+    botdir.mkdir(parents=True)
+    store = bw.FixStore(botdir / "fixes.json")
+    for guide, quest, state in (("A", 1000, "proven"), ("A", 1001, "dropped"), ("A", 1002, "fixing"), ("A", 1003, "failed"),
+                                ("B", 1004, "proven")):
+        store.stall(guide, 1, 1, quest, botdir / "x", state)
+    store.applied(store.records[0], [{"console": ".bots quest Foo reward 2000"}])
+    out = cli(["report", "Foo"], tmp_path, monkeypatch)
+    assert "A: not clean - proven 1, unproven 2, pending 1, failed 1" in out
+    assert "B: clean - proven 1, unproven 0, pending 0, failed 0" in out
+    assert "quest 2000 item - [no record]; GM reward" in out
+    assert cli(["report"], tmp_path, monkeypatch) == out
+
+
+def write_log(botdir, stamp, quest, order, diag=None, result=None):
+    d = botdir / stamp
+    d.mkdir(parents=True)
+    key = GUIDE.replace("\\", "\\\\")
+    (d / "packet.txt").write_text(f"verdict: x\n\nbot_stopped:\nguid\tquest_id\treason\n5\t{quest}\tr\n\n"
+                                  f"character_bot_route:\nguid\tguide_key\tstep\tstep_order\n5\t{key}\t4\t{order}\n\n")
+    if diag:
+        (d / "diagnosis.result.txt").write_text(diag)
+    if result:
+        (d / "claude-1.result.txt").write_text(result)
+    return d
+
+
+def test_import_builds_records_from_the_logs_and_is_idempotent(tmp_path, monkeypatch):
+    botdir = tmp_path / "bot-watch" / "Foo"
+    fix = dict(verdict="code_fix", item=None, cause="c", forward=[{"console": ".bots quest Foo reward 1001"}])
+    write_log(botdir, "20250101T000000Z", 1001, 10, diag_json(what="quest 1001", **fix))                      # no item
+    write_log(botdir, "20250101T010000Z", 1002, 20, diag_json(what="quest 1002", **fix),
+              result_json(status="queued", item=700))                                                       # landed
+    write_log(botdir, "20250101T020000Z", 1003, 30, diag_json(what="quest 1003", **fix))                      # by quest id
+    write_log(botdir, "20250101T030000Z", 1004, 40, diag_json(verdict="forward", what="quest 1004", forward=FWD))
+    write_log(botdir, "20250101T040000Z", 1005, 50, diag_json(verdict="restage_only", restage=[STEP_RESUME]))
+    partial = write_log(botdir, "20250101T050000Z", 1006, 60)                                                # still running
+    live = FakeLive([DONE], lifecycles=["delivered"])
+    live.items = [{"num": 701, "lifecycle": "in-progress", "text": "quest 1003 stalls"},
+                  {"num": 600, "lifecycle": "verified", "text": "quest 1003 earlier"}]
+    dry = cli(["import", "Foo", "--dry-run"], tmp_path, monkeypatch, live)
+    assert "5 record(s); dry run" in dry and not (botdir / "fixes.json").exists()
+    assert "written" in cli(["import", "Foo"], tmp_path, monkeypatch, live)
+    first = (botdir / "fixes.json").read_text()
+    recs = {r["quest"]: r for r in _json.loads(first)["records"]}
+    assert {q: (r["state"], r["item"]) for q, r in recs.items()} == {
+        1001: ("pending", None), 1002: ("landed", 700), 1003: ("pending", 701), 1004: ("dropped", None), 1006: ("dropped", None)}
+    assert recs[1001]["guide"] == GUIDE and recs[1001]["mint"] and recs[1001]["credits"][0]["verb"] == "reward"
+    assert "unchanged" in cli(["import", "Foo"], tmp_path, monkeypatch, live)
+    assert (botdir / "fixes.json").read_text() == first
+    # the running watcher completes its directory, and a run has moved another record on
+    (partial / "diagnosis.result.txt").write_text(diag_json(what="quest 1006", **fix))
+    store = bw.FixStore(botdir / "fixes.json")
+    store.update(store.find(GUIDE, 1002, 20), state="proven")
+    cli(["import", "Foo"], tmp_path, monkeypatch, live)
+    recs = {r["quest"]: r for r in _json.loads((botdir / "fixes.json").read_text())["records"]}
+    assert recs[1006]["state"] == "pending" and recs[1002]["state"] == "proven" and len(recs) == 5
+    assert len({r["id"] for r in recs.values()}) == 5
+    write_log(botdir, "20250102T000000Z", 1002, 20, diag_json(what="quest 1002", **fix))      # it stalls again later
+    live.lifecycles = ["open"]
+    cli(["import", "Foo"], tmp_path, monkeypatch, live)
+    recs = {r["quest"]: r for r in _json.loads((botdir / "fixes.json").read_text())["records"]}
+    assert recs[1002]["state"] == "pending" and len(recs[1002]["stalls"]) == 2
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))

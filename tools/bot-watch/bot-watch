@@ -11,12 +11,15 @@ restage-only rule, a roadmap item a session or the merge queue holds that names 
 holds goes to the diagnosis, which claims it for the fix); a read-only diagnosis session (Sonnet by default,
 on the API key through `claude-api` or on the plan as `usage pace` chooses); and, only for a code fix, one plan-billed `claude -p` session that carries the diagnosis to a
 queued fix. A stall the bot cannot pass now is forwarded: GM commands move the bot past the quest and it keeps
-questing. A code fix forwards first and runs its session in the background while the polls go on; after its
-landing the bot is rewound to the quest only when the diagnosis said it needs it, and resumed in any case. The
-poll, the detector, the triage, the forward, the landing wait and the restage are fixed code.
+questing. A code fix has a roadmap item before the forward and runs its session in the background while the polls go
+on. After its landing the bot is rewound to the quest: the fix is proven only when the bot turns the quest in with no
+GM credit. Each stall is a record in the bot's fix store, which the next `run` resumes. The poll, the detector, the
+triage, the forward, the landing wait, the restage and the proof are fixed code.
 """
 
+import contextlib
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -99,6 +102,12 @@ LIVE_RETRIES = 10           # a live restart (any session's landing) makes obser
 LIVE_RETRY_S = 30
 PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
 BOT_NAME_RE = re.compile(r"[A-Za-z]+")
+PROOF_CAP = 3               # proofs of one quest; after the last failed one the record stays failed
+SESSION_TRIES = 3           # fix sessions of one record that may die in one run; the record stays pending for the next
+PROOF_TRAVEL_S = 30 * 60    # added to the dwell limit of the first step after a rewind or a return, for the travel
+COMBAT_WINDOW_S = 120       # an `engage` event older than this with no `fight_end` is not read as a fight
+MAX_LEVEL = 90
+STEP_ORDER_END = 4294967294 # BOT_ROUTE_STEP_ORDER_END: at or above it the cursor names no guide step
 
 
 class WatchError(Exception):
@@ -122,7 +131,9 @@ def say(msg, fg=None):
 
 POLL_SQL = (
     "SELECT c.online,c.level,c.xp,ROUND(c.position_x),ROUND(c.position_y),c.map,IFNULL(r.step,''),"
-    "IFNULL(s.reason,'') FROM characters c LEFT JOIN character_bot_route r ON r.guid=c.guid "
+    "IFNULL(s.reason,'') AS reason,IFNULL(r.guide_key,'') AS guide,IFNULL(r.step_order,'') AS step_order,"
+    "IF(c.health>0 AND c.playerFlags&16=0,1,0) AS alive "
+    "FROM characters c LEFT JOIN character_bot_route r ON r.guid=c.guid "
     "LEFT JOIN bot_stopped s ON s.guid=c.guid WHERE c.guid={guid}"
 )
 
@@ -137,6 +148,14 @@ class Row:
     map: int
     step: int | None
     reason: str
+    guide: str = ""             # the guide key as the console takes it
+    order: int | None = None    # the Zygor step number (step_order); STEP_ORDER_END or more past the last step
+    alive: bool = True          # health above 0 and no ghost flag
+
+
+def unescape(key):
+    """A guide key from the mysql client's batch output, which doubles each backslash."""
+    return key.replace("\\\\", "\\")
 
 
 def parse_tsv(text):
@@ -153,14 +172,15 @@ def parse_poll(text):
     if len(lines) < 2:
         raise WatchError("the poll query returned no row")
     f = lines[1].split("\t")
-    if len(f) != 8:
-        raise WatchError(f"the poll row has {len(f)} columns, not 8: {lines[1]!r}")
+    if len(f) != 11:
+        raise WatchError(f"the poll row has {len(f)} columns, not 11: {lines[1]!r}")
 
     def num(s):
         return int(float(s)) if s not in ("", "NULL") else 0
 
     return Row(f[0] == "1", num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]),
-               int(f[6]) if f[6] not in ("", "NULL") else None, "" if f[7] == "NULL" else f[7])
+               int(f[6]) if f[6] not in ("", "NULL") else None, "" if f[7] == "NULL" else f[7],
+               unescape(f[8]), int(f[9]) if f[9] not in ("", "NULL") else None, f[10] == "1")
 
 
 def state_line(bot, row):
@@ -186,10 +206,16 @@ class Verdict:
 
 
 class Detector:
-    """The stuck rules over a sequence of poll rows; `now` is injected so tests need no clock."""
+    """The stuck rules over a sequence of poll rows; `now` is injected so tests need no clock.
 
-    def __init__(self, target_level, dwell_s):
+    A new detector starts after each rewind and return, so the cursor's jump is not a regression. `proof`: only another
+    guide key is a new guide, so a bot that keeps falling back in the guide still dwells. `travel_s` is added to the
+    dwell limit of the first step seen."""
+
+    def __init__(self, target_level, dwell_s, proof=False, travel_s=0):
         self.target, self.dwell_s = target_level, dwell_s
+        self.proof, self.travel_s = proof, travel_s
+        self.guide = ""
         self.offline = 0
         self.same = 0
         self.last_sig = None
@@ -210,8 +236,13 @@ class Detector:
         if self.same >= SAME_SIGNATURE_POLLS:
             return Verdict("no-progress", row.step)
         if row.step is not None:
-            # A drop of more than GUIDE_RESET_DROP steps is a new guide: furthest restarts from there.
-            if self.furthest is None or row.step > self.furthest or self.furthest - row.step > GUIDE_RESET_DROP:
+            # Another guide key, or a drop of more than GUIDE_RESET_DROP steps, is a new guide: furthest restarts there.
+            new_guide = bool(row.guide and self.guide and row.guide != self.guide)
+            self.guide = row.guide or self.guide
+            if self.furthest is None:
+                self.furthest, self.furthest_at = row.step, now + self.travel_s
+            elif (new_guide or row.step > self.furthest
+                  or (not self.proof and self.furthest - row.step > GUIDE_RESET_DROP)):
                 self.furthest, self.furthest_at = row.step, now
             elif now - self.furthest_at >= self.dwell_s:
                 return Verdict("step-dwell", row.step)
@@ -264,7 +295,7 @@ def _steps(obj, key):
 def parse_result(text):
     """The last BOT_WATCH_RESULT line -> a validated dict; anything else -> give_up with the reason.
 
-    `after_landing` is present only when the line carries one (without it the diagnosis's list applies)."""
+    `partial` (what the session left undone) is present only when the line carries one."""
     last = None
     for ln in (text or "").splitlines():
         if ln.startswith(RESULT_PREFIX):
@@ -282,14 +313,17 @@ def parse_result(text):
         if not isinstance(note, str):
             raise ValueError("note is not a string")
         out = {"status": status, "note": note}
+        partial = obj.get("partial")
+        if partial is not None and not isinstance(partial, str):
+            raise ValueError("partial is not a string")
+        if partial and partial.strip():
+            out["partial"] = partial.strip()
         if status in ("give_up", "forward"):
             fwd = _steps(obj, "forward")
             if fwd or status == "forward":
                 out["forward"] = fwd
             return out
         out["restage"] = _steps(obj, "restage")
-        if obj.get("after_landing") is not None:
-            out["after_landing"] = _steps(obj, "after_landing")
         if status == "queued":
             item = obj.get("item")
             if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
@@ -351,7 +385,6 @@ def parse_diagnosis(text):
         out.update(item=item, what=what)
         if verdict == "forward":
             return out
-        out["after_landing"] = _steps(obj, "after_landing")
         cause = obj.get("cause", "")
         if not isinstance(cause, str) or not cause.strip():
             raise ValueError("code_fix needs a cause")
@@ -446,6 +479,7 @@ class Live:
         self.billing = billing
         self._local = threading.local()   # a fix session runs in its own thread beside a diagnosis
         self.procs = set()                # running claude pids, killed on Ctrl-C
+        self.stopping = False             # Ctrl-C: a session thread starts no further claude
         self.last_cost = 0.0
 
     @property
@@ -458,6 +492,7 @@ class Live:
         self._local.cost = usd
 
     def kill_sessions(self):
+        self.stopping = True
         for pid in list(self.procs):
             kill_tree(pid)
 
@@ -500,6 +535,26 @@ class Live:
         except (ValueError, KeyError, TypeError) as e:
             raise WatchError(f"roadmap add: no item number in the output ({e})")
 
+    def items_naming(self, qids):
+        """Items of every lifecycle whose text matches one of the quest ids (read-only): [{num, lifecycle, text}]."""
+        rc, out, err = local[str(ROADMAP)]["--json", "search", r"\b(?:" + "|".join(map(str, qids)) + r")\b", "--part",
+                                           "all", "--fields", "id,lifecycle,qualifier,what"].run(retcode=None)
+        if rc not in (0, 1):
+            raise WatchError(f"roadmap search failed (rc {rc}): {(err or out).strip()[:300]}")
+        try:
+            rows = json.loads(out) if out.strip() else []
+            return [{"num": int(re.match(r"\d+", str(r["id"])).group()), "lifecycle": r["lifecycle"],
+                     "text": f"{r.get('qualifier') or ''} {r.get('what') or ''}"} for r in rows]
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise WatchError(f"roadmap search: unreadable output ({e})")
+
+    def roadmap_note(self, item, note, reopen=False):
+        """Append a note to the item; `reopen` also sets its lifecycle to open."""
+        argv = ["record", str(item), "--note", note] + (["--lifecycle", "open"] if reopen else [])
+        rc, out, err = local[str(ROADMAP)][argv].run(retcode=None)
+        if rc != 0:
+            raise WatchError(f"roadmap record {item} failed (rc {rc}): {(err or out).strip()[:300]}")
+
     def item_lifecycle(self, item):
         """The roadmap item's lifecycle (read-only)."""
         rc, out, err = local[str(ROADMAP)]["--json", "show", str(item)].run(retcode=None)
@@ -515,6 +570,8 @@ class Live:
         """Run claude with cwd = the repo root and the prompt on stdin (`--add-dir` takes every argument after it,
         so a positional prompt there is read as a directory), rendering its stream live; the raw stream and stderr
         go to logdir. Returns the final text of the `result` event; with none, claude's stderr tail."""
+        if self.stopping:
+            raise Stop("the watch is ending")
         billing = billing or self.billing
         out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
         renderer = StreamRenderer()
@@ -642,6 +699,7 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
    observable, the diagnosis's `staging` lines as a `## Staging` block and a time budget of {budget} minutes).
    {slice_model} It must NOT run in the background: headless `-p` ends when the main turn ends, so wait for the
    agent.
+   If the packet has an `earlier attempt:` line, read that attempt's item, branch and slice first and build on them.
 4. Review the diff as critical reviewer: `git -C <tree> diff bots...HEAD`, where the tree is
    $RUNTIME_ROOT/stacks/active/<slice>/tree; a clean `git status --short`; check the
    slice report's claims against the slice's raw logs.
@@ -649,24 +707,29 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
    migration id is not newer than live's newest applied
    (`tools/observe/observe live db --database world "SELECT name FROM updates ORDER BY name DESC LIMIT 1"`),
    renumber it with `wow-sql-migration next` and `git mv`, then amend.
-6. `roadmap run acceptance N pass --source "..."`, then `./stack.sh down <slice>`. Then, as a separate command
-   after the acceptance is recorded: `roadmap queue add N --sha <full sha> --kind slice --branch slice/<name>`.
+6. Compare the head with each part of the item's Done-when. The item is not queued as complete while a part is
+   undone: finish the part with another `wow_slice` run. When it cannot be finished here, do not queue; record on the
+   item which parts are done and which are not (`roadmap record N --note "..."`) and end with `forward` and the undone
+   part in `partial`.
+   With every part done: `roadmap run acceptance N pass --source "..."`, then `./stack.sh down <slice>`. Then, as a
+   separate command after the acceptance is recorded: `roadmap queue add N --sha <full sha> --kind slice --branch slice/<name>`.
    The approval guard lets `queue add` through once the item's last run is recorded as `acceptance: pass`; it
    asks for a user's approval only without one. If it refuses, record the acceptance and run `queue add` again:
    a review that found no defect is the approval in this headless session. Do not wait for the landing; the
    calling script does.
 7. End with exactly one final line, `BOT_WATCH_RESULT ` followed by a JSON object:
-   {{"status": "queued", "item": N, "restage": [STEP...], "after_landing": [STEP...], "note": "..."}}
+   {{"status": "queued", "item": N, "restage": [STEP...], "note": "..."}}
    {{"status": "restage_only", "restage": [STEP...], "note": "..."}}   (no code change needed: a state/data fix on
    live, or a fix that already landed)
-   {{"status": "forward", "forward": [STEP...], "note": "..."}}   (no fix can be made now: the steps move the bot
-   past the quest and the item stays open; an empty list when the bot was already moved)
+   {{"status": "forward", "forward": [STEP...], "partial": "...", "note": "..."}}   (no complete fix can be made now:
+   the steps move the bot past the quest and the item stays open; an empty list when the bot was already moved;
+   `partial` names what is undone when a part of the fix exists, else leave it out)
    {{"status": "give_up", "note": "..."}}
+   Before a result other than `queued`, set the item back to open (`roadmap record N --lifecycle open`).
    Each STEP is one of {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
    {{"wait_online": true}} (polls characters.online=1 for up to 3 min), {{"sleep": seconds}}.
    The script runs the steps in order, then sends `.bots resume {bot}` unless a step already did. An empty list
-   means a plain resume. Start from the diagnosis's `restage`, `forward` and `after_landing`; leave out
-   `after_landing` to keep the diagnosis's.
+   means a plain resume. Start from the diagnosis's `restage` and `forward`.
 
 ## Restage knowledge
 - `guide stage` needs the bot online with goal questing.
@@ -680,7 +743,7 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
 ## Forward knowledge (moving the bot past a stalled quest or guide step)
 - `.bots quest {bot} remove|complete|add|reward <questId>` needs the bot online. `remove` drops the quest (the
   rewarded flag too); `complete` fills its objectives so the bot turns it in; `reward` also turns it in, adding
-  the quest first when the bot lacks it; `add` gives it back for a rewind.
+  the quest first when the bot lacks it; `add` puts it in the log and clears its rewarded flag.
 - `.bots guide stage {bot} <step_order> [guide key]` puts the bot on a Zygor step (the key defaults to its
   current guide); it needs the bot online with goal questing and clears a stop itself.
 - For a stopped (offline) bot the order is `.bots goal {bot} none`, `.bots resume {bot}`, wait_online, the
@@ -706,7 +769,8 @@ The fix you queued for item {item} (bot {bot}, guid {guid}) failed to land. The 
 {failure}
 
 Diagnose the failure and correct the head (same constraints and steps 3-6 as before: slice review, rebase,
-migration check, acceptance, then `roadmap queue add {item} ...`); do not wait for the landing. End with exactly
+migration check, acceptance, then `roadmap queue add {item} ...`). Queue only a head that meets every part of the
+item's Done-when; else end with `forward` and name the undone part in `partial`. Do not wait for the landing. End with exactly
 one final `BOT_WATCH_RESULT ` line (queued with item {item}, restage_only, forward or give_up), same JSON format as
 before.
 Constraints: never create memory files; no edits to CLAUDE.md, AGENTS.md, skills, docs/*.md, configs/*.conf,
@@ -742,10 +806,11 @@ stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
      worth a fix session now. `forward` steps move the bot past the quest; the item covering the stall (`item`,
      or a new one from `what`) stays open.
    - `code_fix`: the bots branch or its SQL must change. Give `forward` steps too: the script runs them at once
-     and resumes the bot, and the fix session works in the background. `after_landing` steps rewind the bot to
-     the quest once the fix lands; give them only when the bot needs that quest (a prerequisite of a later
-     quest in its chain), else an empty list. With no `forward` steps the bot waits at the stall for the landing
-     and `restage` runs after it.
+     and resumes the bot, and the fix session works in the background. After the landing the script rewinds the
+     bot to the quest by itself, and the fix is proven when the bot turns it in with no GM credit. With no
+     `forward` steps the bot waits at the stall for the landing and `restage` runs after it.
+     An `earlier attempt:` line in the packet means a landed fix did not hold on the live bot: find what that fix
+     left undone, name it in `cause`, and do not repeat the same fix.
    - `give_up`: no cause found, or it needs the user. Give `forward` steps when you can: the script moves the
      bot on and keeps watching.
 
@@ -761,7 +826,7 @@ stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
 ## Forward knowledge (moving the bot past a stalled quest or guide step)
 - `.bots quest {bot} remove|complete|add|reward <questId>` needs the bot online. `remove` drops the quest (the
   rewarded flag too); `complete` fills its objectives so the bot turns it in; `reward` also turns it in, adding
-  the quest first when the bot lacks it; `add` gives it back for a rewind.
+  the quest first when the bot lacks it; `add` puts it in the log and clears its rewarded flag.
 - `.bots guide stage {bot} <step_order> [guide key]` puts the bot on a Zygor step (the key defaults to its
   current guide); it needs the bot online with goal questing and clears a stop itself.
 - For a stopped (offline) bot the order is `.bots goal {bot} none`, `.bots resume {bot}`, wait_online, the
@@ -771,13 +836,12 @@ stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
 ## Output
 End with exactly one final line, `BOT_WATCH_DIAGNOSIS ` followed by a JSON object:
 {{"verdict": "restage_only"|"forward"|"code_fix"|"give_up", "restage": [STEP...], "forward": [STEP...],
-  "after_landing": [STEP...], "item": N or null, "what": "...", "cause": "...", "code_paths": ["file:line", ...],
+  "item": N or null, "what": "...", "cause": "...", "code_paths": ["file:line", ...],
   "staging": ["stage-file or GM line", ...], "time_budget_min": N, "trace": true|false, "note": "..."}}
 - Each STEP is {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
   {{"wait_online": true}} or {{"sleep": seconds}}; the script runs a list in order, then resumes the bot.
 - `restage`: the state fix (restage_only), or the steps after the landing when there are no `forward` steps.
 - `forward`: the steps that move the bot past the stalled quest now (forward, code_fix, give_up).
-- `after_landing`: the rewind after the fix lands (code_fix); empty when the bot does not need the quest.
 - `item`: the existing open item that covers the stall, else null with `what` (one neutral sentence for a new
   item, naming the quest id); forward and code_fix need one of them.
 - `staging`: the lines the slice needs to reproduce the stall (stage-file lines or `.bots` GM lines).
@@ -795,11 +859,13 @@ def build_diagnosis_prompt(bot, guid, packet):
 
 FIX_MODE_FORWARDED = (
     "The script moved the bot past the stall with the diagnosis's `forward` steps; it keeps questing while you work. "
-    "After the landing and the live restart the script runs `after_landing` (the result line's when it carries one, "
-    "else the diagnosis's) and resumes the bot; `restage` is not run. A `forward` result needs no steps.")
+    "After the landing and the live restart the script rewinds the bot to the quest (its progress and rewarded flag "
+    "removed) and the fix counts as proven only when the bot turns the quest in with no GM credit; a second stall "
+    "returns the item to open. `restage` is not run. A `forward` result needs no steps.")
 FIX_MODE_WAITING = (
     "The bot waits at the stall. After the landing and the live restart the script runs the result's `restage` "
-    "steps and resumes the bot; a `forward` result's steps move it past the quest instead.")
+    "steps and resumes the bot, then rewinds it to the quest when the guide step is known: the fix counts as proven "
+    "only when the bot turns the quest in with no GM credit. A `forward` result's steps move it past the quest instead.")
 
 
 def build_prompt(bot, guid, packet, diagnosis=None, forwarded=False):
@@ -989,7 +1055,8 @@ def wait_item(live, item, sleep=time.sleep, log=say):
 # ---- restage --------------------------------------------------------------------------------
 
 def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
-    resumed = False
+    """Run the steps in order, then resume the bot unless a step did. Returns [(console line, reply)]."""
+    resumed, replies = False, []
     for step in steps:
         validate_step(step)
         if "db" in step:
@@ -997,7 +1064,8 @@ def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
             with_retries(lambda: live.db(step["sql"], step["db"]), sleep, log, "restage db")
         elif "console" in step:
             log(f"restage console: {step['console']}")
-            with_retries(lambda: live.console(step["console"]), sleep, log, "restage console")
+            replies.append((step["console"],
+                            with_retries(lambda: live.console(step["console"]), sleep, log, "restage console")))
             resumed = resumed or step["console"].split()[:3] == [".bots", "resume", bot]
         elif "wait_online" in step:
             log("restage wait_online")
@@ -1016,9 +1084,14 @@ def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
     if not resumed:
         with_retries(lambda: live.console(f".bots resume {bot}"), sleep, log, "resume")
         log(f"resumed {bot}")
+    return replies
 
 
 # ---- the run loop ---------------------------------------------------------------------------
+
+def in_queue(live, item):
+    return re.search(rf"\bitem {item} .*\b(queued|landing)\b", live.queue_status()) is not None
+
 
 def wait_landing(live, item, log=say):
     """roadmap queue wait, re-run while it timed out with the item still queued/landing. -> (landed, text)."""
@@ -1026,7 +1099,7 @@ def wait_landing(live, item, log=say):
         rc, text = live.queue_wait(item)
         if rc == 0:
             return True, text
-        if "timed out" in text and re.search(rf"\bitem {item} .*\b(queued|landing)\b", live.queue_status()):
+        if "timed out" in text and in_queue(live, item):
             log(f"item {item} still in the queue; waiting again")
             continue
         return False, text
@@ -1094,12 +1167,28 @@ def packet_cursor(packet):
     return quest, order
 
 
+def packet_place(packet):
+    """(guide key, step index) of the bot in the packet's rows; ("", None) when neither row names them."""
+    guide, step = "", None
+    for title in ("character_bot_route:", "bot_stopped:"):
+        for r in parse_tsv(_section(packet, title)):
+            guide = guide or unescape(r.get("guide_key", ""))
+            if step is None and r.get("step", "").isdigit():
+                step = int(r["step"])
+    return guide, step
+
+
+def wake_steps(bot):
+    """The bot online with goal none, whether it was stopped (offline) or questing."""
+    return [{"console": f".bots goal {bot} none"}, {"console": f".bots resume {bot}"}, {"wait_online": True}]
+
+
 def default_forward(bot, packet):
     """Remove the current quest and stage the next Zygor step; [] when the packet has no step_order."""
     quest, order = packet_cursor(packet)
-    if order is None:
+    if order is None or order >= STEP_ORDER_END:
         return []
-    steps = [{"console": f".bots goal {bot} none"}, {"console": f".bots resume {bot}"}, {"wait_online": True}]
+    steps = wake_steps(bot)
     if quest:
         steps.append({"console": f".bots quest {bot} remove {quest}"})
     return steps + [{"console": f".bots goal {bot} questing"}, {"console": f".bots guide stage {bot} {order + 1}"}]
@@ -1121,26 +1210,539 @@ def run_forward(live, bot, guid, steps, step, state, sleep=time.sleep, log=say):
         return False
 
 
-def mint_item(live, diag, bot, log=say):
-    """A forward verdict with no covering item: mint one from `what`, so the stall stays tracked."""
+# ---- the fix store: one durable record per stalled quest -----------------------------------------
+
+STARTABLE = ("pending", "fixing", "landing")   # a fix is owed; fixing and landing with no job here are a dead session's
+CATEGORY = {"proven": "proven", "failed": "failed", "pending": "pending", "fixing": "pending", "landing": "pending"}
+CREDIT_RE = re.compile(r"\.bots quest \S+ (reward|complete|remove|objective|add) (\d+)")
+
+
+def utc_stamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@contextlib.contextmanager
+def bot_lock(botdir):
+    """Exclusive ownership of the bot's directory; the kernel drops it when the process ends."""
+    botdir.mkdir(parents=True, exist_ok=True)
+    with (botdir / "lock").open("a+") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.seek(0)
+            raise WatchError(f"{botdir.name} is owned by another bot-watch process (pid {f.read().strip() or '?'})")
+        f.truncate(0)
+        f.write(str(os.getpid()))
+        f.flush()
+        yield
+
+
+class FixStore:
+    """The bot's stall records in `<bot>/fixes.json`, one per guide and quest (per guide step without a quest id).
+    Every change is written at once through a temporary file; `path` None keeps them in memory."""
+
+    def __init__(self, path=None, now=utc_stamp):
+        self.path, self.now = path, now
+        self.mutex = threading.RLock()     # a fix session's thread updates its record beside the main thread
+        self.records = []
+        if path and path.exists():
+            try:
+                self.records = json.loads(path.read_text())["records"]
+                if not isinstance(self.records, list) or not all(isinstance(r, dict) for r in self.records):
+                    raise ValueError("records is not a list of objects")
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                raise WatchError(f"{path}: unreadable fix store ({e}); it is left as it is")
+
+    def save(self):
+        if self.path is None:
+            return
+        with self.mutex:
+            tmp = self.path.with_suffix(".json.tmp")
+            with tmp.open("w") as f:
+                json.dump({"version": 1, "records": self.records}, f, indent=1)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+
+    def find(self, guide, quest, order, step=None):
+        for rec in self.records:
+            if rec["guide"] == guide and rec["quest"] == quest and (
+                    quest or (rec["step_order"], rec["step"]) == (order, step)):
+                return rec
+        return None
+
+    def update(self, rec, **fields):
+        with self.mutex:
+            rec.update(fields, updated_at=self.now())
+            rec.pop("imported", None)      # a record the run changed is no longer rebuilt by `import`
+            self.save()
+        return rec
+
+    def stall(self, guide, step, order, quest, logdir, state, **fields):
+        """The record of this stall, made or taken up again, in `state`; saved before anything acts on it."""
+        with self.mutex:
+            rec = self.find(guide, quest, order, step)
+            if rec is None:
+                rec = {"id": max((r["id"] for r in self.records), default=0) + 1, "guide": guide, "quest": quest,
+                       "item": None, "item_at": "", "what": "", "diag": None, "mint": False, "forward": [],
+                       "credits": [], "stalls": [], "attempts": 0, "proofs": [], "proof": None, "cursor": None,
+                       "cursor_due": False, "created_at": self.now()}
+                self.records.append(rec)
+            elif rec["state"] == "proven":
+                rec["attempts"] = 0
+            if state == "pending" and rec.get("state") in ("fixing", "landing"):   # its session is still at work
+                state = rec["state"]
+                fields["claimed"] = rec["claimed"]
+            rec["stalls"].append(logdir.name)
+            fields = {k: v for k, v in fields.items() if v is not None}
+            return self.update(rec, **{"step": step, "step_order": order, "logdir": str(logdir), "state": state,
+                                       "claimed": False, "note": "", "partial": "", "blocked": "", "mint_error": "",
+                                       **fields})
+
+    def applied(self, rec, steps):
+        """Record forward steps and the quests they credit or remove; called before they run, so a run that dies
+        halfway leaves the quest unproven."""
+        new = [{**c, "at": self.now()} for c in credits_of(steps, rec["quest"])]
+        self.update(rec, forward=steps, credits=rec["credits"] + new)
+
+
+def credits_of(steps, quest):
+    """The quests the steps credit or remove: [{quest, verb}]. A `remove` with a later `add` of the quest is a restart."""
+    out = []
+    for step in steps:
+        m = CREDIT_RE.match(step.get("console", ""))
+        if m and m[1] == "add":
+            out = [c for c in out if (c["quest"], c["verb"]) != (int(m[2]), "remove")]
+        elif m:       # the number after `objective` is the objective's id
+            out.append({"quest": quest if m[1] == "objective" else int(m[2]), "verb": m[1]})
+        elif "character_queststatus" in step.get("sql", ""):
+            out.append({"quest": quest, "verb": "sql"})
+    return out
+
+
+def stall_quest(packet, diag=None, steps=()):
+    """The stalled quest: the packet's, else the one the diagnosis names, else the first one the steps credit."""
+    quest = packet_cursor(packet)[0]
+    for text in ((diag or {}).get("what"), (diag or {}).get("cause"), (diag or {}).get("note")):
+        m = None if quest else re.search(r"\bquests?\s+#?(\d{3,6})\b", text or "", re.I)
+        quest = int(m[1]) if m else quest
+    return quest or next((c["quest"] for c in credits_of(steps, None) if c["quest"]), None)
+
+
+def record_name(rec):
+    return f"quest {rec['quest']}" if rec["quest"] else f"guide step {rec['step'] if rec['step'] is not None else '-'}"
+
+
+def earlier_attempts(rec):
+    """The packet lines that name what was already tried for the record."""
+    lines = [f"earlier attempt: item {p['item']} landed a fix; on the live bot, rewound to {record_name(rec)}, it did "
+             f"not hold: {p['note']}" for p in rec["proofs"] if p["result"] == "failed"]
+    if rec["claimed"]:
+        lines.append(f"earlier attempt: a fix session for item {rec['item']} ended without a landing"
+                     f"{' (' + rec['note'] + ')' if rec['note'] else ''}; check its slice, branch and roadmap record")
+    return lines
+
+
+def record_packet(rec):
+    path = Path(rec["logdir"]) / "packet.txt"
+    packet = path.read_text() if path.exists() else f"(no packet) {record_name(rec)} of {rec['guide']}\n"
+    lines = [ln for ln in earlier_attempts(rec) if ln not in packet]
+    return packet.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n" if lines else packet
+
+
+def record_diag(rec):
+    """The stored diagnosis with the record's item; a stall that was never diagnosed gets a slice that traces it."""
+    diag = rec["diag"] or {"verdict": "code_fix", "note": "", "restage": [], "forward": [], "what": rec["what"],
+                           "cause": f"not diagnosed: {rec['what'] or record_name(rec) + ' stalls the bot'}",
+                           "code_paths": [], "staging": [], "time_budget_min": 60, "trace": True}
+    return {**diag, "item": rec["item"]}
+
+
+def ensure_item(live, store, rec, bot, log=say):
+    """Give the record its roadmap item: the open one that names the quest, else a new one. False when the roadmap
+    fails: the record keeps the error and the caller tries again later."""
+    if rec["item"]:
+        return True
     try:
-        num = live.roadmap_add(diag["what"], f"proposed: bot-watch moved {bot} past this stall; the quest waits for "
-                                             f"a fix. {diag.get('note') or ''}".strip())
-        diag["item"] = num
-        log(f"minted item {num}: {diag['what'][:160]}")
+        hit = open_item_for(live, [str(rec["quest"])]) if rec["quest"] else None
+        if hit:
+            store.update(rec, item=hit[0], item_at=hit[2], mint_error="")
+            log(f"item {hit[0]} ({hit[2]}) names quest {rec['quest']}")
+            return True
+        what = rec["what"] or f"{record_name(rec)} of {rec['guide']} stalls the questing bot."
+        if rec["quest"] and not re.search(rf"\b{rec['quest']}\b", what):   # a later search finds the item by the id
+            what = f"{what.rstrip()} (quest {rec['quest']})"
+        note = ((rec["diag"] or {}).get("cause") or (rec["diag"] or {}).get("note") or "").strip()
+        num = live.roadmap_add(what, f"proposed: bot-watch moves {bot} past this stall; the quest waits for a fix. "
+                                     f"{note}".strip())
+        store.update(rec, item=num, item_at="open", mint_error="")
+        log(f"minted item {num}: {what[:160]}")
+        return True
     except WatchError as e:
-        log(f"could not mint an item for the stall ({e})", fg=RED)
+        store.update(rec, mint_error=str(e))
+        log(f"no roadmap item for {record_name(rec)} yet ({e}); trying again later", fg=RED)
+        return False
+
+
+# ---- the proof: rewind the bot to a fixed quest ---------------------------------------------------
+
+def sql_str(text):
+    return "'" + text.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def quest_state(live, guid, quest):
+    """(rewarded flag, log status or None) of the quest in the characters DB."""
+    rows = parse_tsv(live.db(
+        f"SELECT (SELECT COUNT(*) FROM character_queststatus_rewarded WHERE guid={guid} AND quest={quest} AND active=1) "
+        f"AS rewarded, IFNULL((SELECT status FROM character_queststatus WHERE guid={guid} AND quest={quest}),0) "
+        "AS status"))
+    if not rows or "rewarded" not in rows[0]:
+        raise WatchError(f"no quest state for quest {quest}")
+    return rows[0]["rewarded"] != "0", int(rows[0]["status"]) or None
+
+
+def quest_events(guid, quest, since_id, since_ms):
+    """(GM credit verbs, turned in by the bot) from bots-events.sqlite after an event id. The rewarded flag alone
+    misses a daily or repeatable quest, which the core never stores as rewarded."""
+    verbs, turned_in = [], False
+    try:
+        con = sqlite3.connect(f"file:{EVENTS_DB}?mode=ro", uri=True)
+        try:
+            rows = con.execute("SELECT type, payload FROM event WHERE guid=? AND t>=? AND id>? AND subsystem='Guide' AND "
+                               "feature='quest' AND type IN ('staged','turned_in')", (guid, since_ms, since_id)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return verbs, turned_in
+    for kind, payload in rows:
+        with contextlib.suppress(ValueError):
+            data = json.loads(payload)
+            if data.get("quest") == quest:
+                turned_in = turned_in or kind == "turned_in"
+                verbs += [data["verb"]] if kind == "staged" and data.get("verb") in ("reward", "complete") else []
+    return verbs, turned_in
+
+
+def last_event(guid):
+    try:
+        con = sqlite3.connect(f"file:{EVENTS_DB}?mode=ro", uri=True)
+        try:
+            return con.execute("SELECT IFNULL(MAX(id),0) FROM event").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return 0
+
+
+def in_combat(guid, now_ms):
+    """The bot's last fight event is a recent `engage`; the characters DB does not hold the combat state."""
+    try:
+        con = sqlite3.connect(f"file:{EVENTS_DB}?mode=ro", uri=True)
+        try:
+            row = con.execute("SELECT type FROM event WHERE guid=? AND t>=? AND subsystem='Combat' AND feature='rotation' "
+                              "AND type IN ('engage','fight_end') ORDER BY id DESC LIMIT 1",
+                              (guid, now_ms - COMBAT_WINDOW_S * 1000)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+    return row is not None and row[0] == "engage"
+
+
+def quest_steps(live, guide, quest):
+    """[(action, step_order)] of the quest's rows in the guide."""
+    rows = parse_tsv(live.db(f"SELECT action, step_order FROM bot_guide_step WHERE guide={sql_str(guide)} AND "
+                             f"quest_id={quest} ORDER BY step_order, id"))
+    return [(r["action"], int(r["step_order"])) for r in rows if r.get("step_order", "").isdigit()]
+
+
+def accept_blocker(live, guid, quest, level):
+    """Why the core would refuse the quest to this bot once its rewarded flag is gone, or None. Covers the refusals a
+    later level, chain step or reset causes; class, race and scripted conditions show only in the accept itself."""
+    rows = parse_tsv(live.db(
+        "SELECT IFNULL(a.MaxLevel,0) AS max_level, IFNULL(a.PrevQuestID,0) AS prev, IFNULL(a.ExclusiveGroup,0) AS grp, "
+        "IFNULL(a.BreadcrumbForQuestId,0) AS crumb FROM quest_template t LEFT JOIN quest_template_addon a ON a.ID=t.ID "
+        f"WHERE t.ID={quest}", "world"))
+    if not rows or "prev" not in rows[0]:
+        return f"quest {quest} is not in quest_template"
+    max_level, prev, grp, crumb = (int(rows[0][k]) for k in ("max_level", "prev", "grp", "crumb"))
+    if 0 < max_level < level:
+        return f"level {level} is above the quest's maximum level {max_level}"
+    others = []
+    if grp > 0:
+        others = [int(r["ID"]) for r in parse_tsv(live.db(
+            f"SELECT ID FROM quest_template_addon WHERE ExclusiveGroup={grp} AND ID<>{quest}", "world")) if "ID" in r]
+    ids = ",".join(map(str, [quest, abs(prev), abs(crumb), *others]))
+    where = f"WHERE guid={guid} AND quest IN ({ids})"
+    have = {(r["kind"], int(r["quest"])) for r in parse_tsv(live.db(
+        f"SELECT 'rewarded' AS kind, quest FROM character_queststatus_rewarded {where} AND active=1 UNION ALL "
+        f"SELECT IF(status=3,'incomplete','held'), quest FROM character_queststatus {where} UNION ALL "
+        f"SELECT 'period', quest FROM character_queststatus_daily {where} UNION ALL "
+        f"SELECT 'period', quest FROM character_queststatus_weekly {where} UNION ALL "
+        f"SELECT 'period', quest FROM character_queststatus_monthly {where}")) if "kind" in r}
+    if ("period", quest) in have:
+        return "the quest is already done for its day, week or month, and `remove` keeps that record"
+    if prev > 0 and ("rewarded", prev) not in have:
+        return f"its prerequisite quest {prev} is not rewarded"
+    if prev < 0 and ("incomplete", -prev) not in have:
+        return f"it can be taken only while quest {-prev} is in progress"
+    taken = {q for _, q in have}
+    if crumb and abs(crumb) in taken:
+        return f"it leads to quest {abs(crumb)}, which the bot already took"
+    if done := sorted(taken.intersection(others)):
+        return f"quest {done[0]} of the same exclusive group is already taken"
+    return None
+
+
+class Proofs:
+    """Proves landed fixes one at a time in guide order: rewind, watch the quest, return the bot to its cursor."""
+
+    def __init__(self, live, args, bot, guid, store, state, sleep=time.sleep, log=say, logroot=None):
+        self.live, self.args, self.bot, self.guid, self.store = live, args, bot, guid, store
+        self.state, self.sleep, self.log = state, sleep, log
+        self.logroot = logroot or RUNTIME_ROOT / "bot-watch"
+
+    def proving(self):
+        return next((r for r in self.store.records if r["state"] == "proving"), None)
+
+    def next_landed(self):
+        """The first landed record in guide order (guides in the order the bot reached them) that no blocker holds."""
+        first = {}
+        for r in sorted(self.store.records, key=lambda r: (r["created_at"], r["id"])):
+            first.setdefault(r["guide"], len(first))
+        landed = [r for r in self.store.records if r["state"] == "landed" and not r["blocked"]]
+        return min(landed, key=lambda r: (first[r["guide"]], r["step_order"] or 0, r["id"]), default=None)
+
+    def unblock(self):
+        for r in self.store.records:
+            if r["state"] == "landed" and r["blocked"]:
+                self.store.update(r, blocked="")
+
+    def ready(self, row, done):
+        """Not dead and not fighting. A bot at its target level has no stall handling: the rewind wakes it itself."""
+        return row.alive and (done or (row.online and not row.reason)) and not in_combat(self.guid, int(time.time() * 1000))
+
+    def _read(self, fn):
+        return with_retries(fn, self.sleep, self.log, "proof read")
+
+    def _block(self, rec, why):
+        self.store.update(rec, blocked=why)
+        self.log(f"no proof of {record_name(rec)} (item {rec['item']}): {why}; it stays unproven", fg=RED)
+
+    def _stage(self, steps):
+        """Run the steps; the refusal text of a quest or stage line that did not do its work, else None."""
+        for line, reply in run_restage(self.live, self.bot, self.guid, steps, self.sleep, self.log):
+            word = line.split()
+            if word[1:2] == ["guide"] and "staged at guide" not in reply:
+                return f"`{line}` was refused: {' '.join(reply.split())[:200] or 'no reply'}"
+            if word[1:2] == ["quest"] and not re.search(
+                    r"status 0\b" if word[3] == "remove" else r"status 6\b" if word[3] == "reward" else r"status [13]\b",
+                    reply):
+                return f"`{line}` did not take: {' '.join(reply.split())[:200] or 'no reply'}"
+        return None
+
+    def begin(self, rec, row):
+        """Rewind the bot to the record's quest. False when the proof cannot run; the record then says why."""
+        try:
+            return self._begin(rec, row)
+        except (Stop, WatchError) as e:
+            self._block(rec, f"the rewind failed: {e}")
+            if rec["cursor_due"]:
+                self.go_back(rec)
+            return False
+
+    def _begin(self, rec, row):
+        bot, quest = self.bot, rec["quest"]
+        if rec["attempts"] >= PROOF_CAP:
+            self.store.update(rec, state="failed", note=f"{PROOF_CAP} proofs used")
+            return False
+        if not rec["guide"] or rec["step_order"] is None or rec["step_order"] >= STEP_ORDER_END:
+            self._block(rec, "the stall has no guide step to rewind to")
+            return False
+        order = last = rec["step_order"]
+        accept = True
+        if quest:
+            steps = self._read(lambda: quest_steps(self.live, rec["guide"], quest))
+            accepts = [o for action, o in steps if action == "accept"]
+            accept = bool(accepts)
+            order = max((o for o in accepts if o <= order), default=accepts[0]) if accepts else order
+            last = max([last, *(o for _, o in steps)])
+            why = self._read(lambda: accept_blocker(self.live, self.guid, quest, row.level)) if accept else None
+            if why:
+                self._block(rec, why)
+                return False
+        was = self._read(lambda: quest_state(self.live, self.guid, quest)) if quest else (False, None)
+        cursor = rec["cursor"]
+        if not rec["cursor_due"]:      # a rewind that died halfway keeps the cursor of its first try
+            cursor = ({"guide": row.guide, "step": row.step, "step_order": row.order}
+                      if row.guide and row.order is not None and row.order < STEP_ORDER_END else None)
+        self.store.update(rec, cursor=cursor, cursor_due=True, had_quest=any(was) or bool(rec.get("had_quest")))
+        at = f"step_order {order} of {rec['guide']}"
+        self.log(f"proof {rec['attempts'] + 1} of {PROOF_CAP} for item {rec['item']}: rewinding {bot} to {record_name(rec)}, "
+                 f"{at}")
+        steps = wake_steps(bot)
+        if quest:
+            steps.append({"console": f".bots quest {bot} remove {quest}"})
+            if not accept:     # every step of a quest that is not in the log counts as done: put it back in the log
+                steps.append({"console": f".bots quest {bot} add {quest}"})
+        steps += [{"console": f".bots goal {bot} questing"}, {"console": f".bots guide stage {bot} {order} {rec['guide']}"}]
+        why = self._stage(steps) or self._still_rewarded(quest)
+        if why:
+            self._block(rec, why)
+            self.go_back(rec)
+            return False
+        self.store.update(rec, state="proving", attempts=rec["attempts"] + 1, note="", proof={
+            "order": order, "last_order": last, "seen": not accept, "passed": 0, "event": last_event(self.guid),
+            "t": int(time.time() * 1000) - 60_000, "at": self.store.now()})
+        return True
+
+    def _still_rewarded(self, quest):
+        """The characters DB is written behind the console reply: a stale rewarded flag would read as proven."""
+        for _ in range(5 if quest else 0):
+            self._read(lambda: self.live.console(f".bots save {self.bot}"))
+            if not self._read(lambda: quest_state(self.live, self.guid, quest))[0]:
+                return None
+            self.sleep(2)
+        return f"quest {quest} still reads as rewarded after its removal" if quest else None
+
+    def check(self, rec, row, verdict):
+        """One poll of a running proof: None while it runs, else ("proven"|"failed"|"void", why)."""
+        p, quest = rec["proof"], rec["quest"]
+        stalled = verdict is not None and verdict.kind != "done"
+        passed = bool(row.guide and row.guide != rec["guide"]) or (row.order is not None and row.order > p["last_order"])
+        where = f"at guide step {row.step if row.step is not None else '-'} (step_order {row.order})"
+        if not quest:
+            return ("proven", "") if passed else ("failed", f"{verdict.line()} {where}") if stalled else None
+        rewarded, status = self._read(lambda: quest_state(self.live, self.guid, quest))
+        verbs, turned_in = quest_events(self.guid, quest, p["event"], p["t"])
+        if rewarded or turned_in:
+            return ("void", f"a GM credit (`{verbs[0]}`) during the proof") if verbs else ("proven", "")
+        if status and not p["seen"]:
+            self.store.update(rec, proof={**p, "seen": True})
+        if stalled:
+            return "failed", f"{verdict.line()} {where}"
+        count = p["passed"] + 1 if passed else 0       # the guide can step back to an unfinished objective once
+        if count != p["passed"]:
+            self.store.update(rec, proof={**rec["proof"], "passed": count})
+        if count < 2:
+            return None
+        if rec["proof"]["seen"]:
+            return "failed", f"the guide moved past the quest without its turn-in {where}"
+        return "void", "the guide passed the accept step and the bot did not take the quest again"
+
+    def finish(self, rec, result, why, verdict, row):
+        """Record the outcome of a proof and bring the bot back to its cursor."""
+        proofs = rec["proofs"] + [{"at": self.store.now(), "result": result, "item": rec["item"], "note": why}]
+        if result == "proven":
+            self.store.update(rec, state="proven", proofs=proofs, note="", partial="")
+            self.log(f"PROVEN {record_name(rec)} (item {rec['item']}): {self.bot} finished it with no GM credit")
+            self.unblock()
+        elif result == "void":
+            capped = rec["attempts"] >= PROOF_CAP
+            retry = why.startswith("a GM credit")      # a refused accept is refused again
+            self.store.update(rec, state="failed" if capped else "landed", proofs=proofs, note=why,
+                              blocked="" if retry or capped else why)
+            self.log(f"the proof of {record_name(rec)} shows nothing: {why}", fg=RED)
+        else:
+            self._failed(rec, proofs, why, verdict, row)
+        self.go_back(rec)
+
+    def _failed(self, rec, proofs, why, verdict, row):
+        """A stall during the proof: note it on the item, reopen the item, diagnose again."""
+        k = rec["attempts"]
+        self.store.update(rec, state="failed", proofs=proofs, note=why)
+        self.log(f"proof {k} of {PROOF_CAP} FAILED for {record_name(rec)} (item {rec['item']}): {why}", fg=RED)
+        life = self._reopen(rec, f"live check {k} of {PROOF_CAP}: after the landing {self.bot} was rewound to "
+                                 f"{record_name(rec)} and did not finish it: {why}")
+        self.store.update(rec, item_at=life)
+        if k >= PROOF_CAP:
+            self.log(f"{record_name(rec)} failed {PROOF_CAP} proofs: no further fix starts here", fg=RED)
+            return
+        verdict = verdict if verdict is not None and verdict.kind != "done" else Verdict("quest-skipped", row.step)
+        try:
+            logdir = new_logdir(self.logroot, self.bot)
+            packet = build_packet(self.live, self.bot, self.guid, verdict, row)
+            packet = packet.rstrip("\n") + "\n\n" + "\n".join(earlier_attempts(rec)) + "\n"
+            (logdir / "packet.txt").write_text(packet)
+            self.store.update(rec, logdir=str(logdir), stalls=rec["stalls"] + [logdir.name])
+            diag = run_diagnosis(self.live, self.args, self.bot, self.guid, packet, logdir, self.log)
+        except (Stop, WatchError) as e:
+            self.log(f"no new diagnosis ({e}); the next fix session traces the cause", fg=RED)
+            old = record_diag(rec)
+            self.store.update(rec, state="pending", claimed=False,
+                              diag={**old, "trace": True, "cause": f"{old['cause']} (its fix did not hold: {why})"})
+            return
+        self.log(f"diagnosis: {diag['verdict']} - {(diag.get('cause') or diag.get('note') or '')[:200]}", fg=GREY)
+        if diag["verdict"] == "code_fix":
+            self.store.update(rec, state="pending", claimed=False, diag=diag, what=diag["what"] or rec["what"])
+        elif diag["verdict"] == "restage_only":        # the next proof tests the state fix
+            self.store.applied(rec, diag["restage"])
+            try:
+                run_restage(self.live, self.bot, self.guid, diag["restage"], self.sleep, self.log)
+            except (Stop, WatchError) as e:
+                self.log(f"the restage failed ({e})", fg=RED)
+            self.store.update(rec, state="landed")
+        else:
+            self.store.update(rec, note=f"{why}; diagnosis {diag['verdict']}: {diag['note'][:300]}")
+
+    def _reopen(self, rec, note):
+        """Append the note to the item and set a landed item back to open; returns the lifecycle it has afterwards."""
+        if not rec["item"]:
+            return ""
+        life = rec["item_at"]
+        try:
+            life = with_retries(lambda: self.live.item_lifecycle(rec["item"]), self.sleep, self.log, "roadmap show")
+            self.live.roadmap_note(rec["item"], note, reopen=life in LANDED_LIFECYCLES)
+            life = "open" if life in LANDED_LIFECYCLES else life
+        except WatchError as e:
+            self.log(f"item {rec['item']} keeps its lifecycle ({life or 'unknown'}): {e}", fg=RED)
+        return life
+
+    def return_due(self):
+        """A record whose return is still open; a landed one that no blocker holds is rewound again instead."""
+        return next((r for r in self.store.records if r["cursor_due"] and r["state"] != "proving"
+                     and (r["state"] != "landed" or r["blocked"])), None)
+
+    def go_back(self, rec):
+        """Stage the bot at the cursor it had before the rewind. A quest that is not proven gets back what the rewind
+        took: a GM reward when the bot had it, so its later chain stays open, else its removal from the log."""
+        steps, cursor, quest = wake_steps(self.bot), rec["cursor"], rec["quest"]
+        if quest and rec["state"] != "proven":
+            steps.append({"console": f".bots quest {self.bot} {'reward' if rec.get('had_quest') else 'remove'} {quest}"})
+        steps.append({"console": f".bots goal {self.bot} questing"})
+        if cursor:
+            steps.append({"console": f".bots guide stage {self.bot} {cursor['step_order']} {cursor['guide']}"})
+        new = [{**c, "at": self.store.now()} for c in credits_of(steps, quest)]
+        self.store.update(rec, credits=rec["credits"] + new)
+        self.log(f"returning {self.bot} to " + (f"step_order {cursor['step_order']} of {cursor['guide']}" if cursor else
+                                                "questing: it had no guide step to return to"))
+        try:
+            why = self._stage(steps)
+        except (Stop, WatchError) as e:
+            fails = self.state["return_failures"] = self.state.get("return_failures", 0) + 1
+            if fails >= 2:
+                raise Stop(f"returning {self.bot} to its cursor failed twice: {e}")
+            self.log(f"the return failed ({e}); trying again after the next poll", fg=RED)
+            return
+        self.state["return_failures"] = 0
+        if why:
+            self.log(f"the return is incomplete: {why}", fg=RED)
+        self.store.update(rec, cursor_due=False, cursor=None, had_quest=False,
+                          note="; ".join(filter(None, (rec["note"], why and f"the return was incomplete: {why}"))))
 
 
 # ---- fix sessions: in the background while the bot keeps questing ------------------------------
 
 @dataclass
 class FixRequest:
+    rec: dict
     diag: dict
     packet: str
     logdir: Path
     step: int | None
-    forwarded: bool      # the bot was moved past the stall; False: it waits for the landing
+    forwarded: bool               # the bot was moved past the stall; False: it waits for the landing
+    wait_item: int | None = None  # a head an ended session queued: wait for its landing, start no new session
 
 
 def fix_argv(args):
@@ -1154,28 +1756,41 @@ def fix_argv(args):
     return argv
 
 
-def fix_session(live, args, bot, guid, req, log=say):
+def next_tag(logdir):
+    """claude-N with the first N no earlier session of this log directory used."""
+    n = 1
+    while any((logdir / f"claude-{n}.{ext}").exists() for ext in ("stream.jsonl", "result.txt")):
+        n += 1
+    return f"claude-{n}"
+
+
+def fix_session(live, args, bot, guid, req, log=say, on_queued=lambda item: None):
     """The plan-billed fix session, its landing wait and one follow-up after a failed landing. Touches no bot.
     -> {"kind": "landed"|"result"|"failed", "res": parse_result dict, "note": ...}."""
     billing = args.get("fix_billing", "plan")
     argv = fix_argv(args)
-    log(f"asking claude to fix ({args['model']}, {billing}); slice model "
-        f"{'opus' if req.diag['trace'] else 'sonnet'}", fg=GREY)
-    res = claude_step(live, argv, build_prompt(bot, guid, req.packet, req.diag, req.forwarded), req.logdir,
-                      "claude-1", billing, log)
-    log(f"claude: {res['status']} - {res['note'][:200]}", fg=GREY)
+    if req.wait_item:
+        res = {"status": "queued", "item": req.wait_item, "restage": [], "note": "queued by an earlier session"}
+    else:
+        log(f"asking claude to fix ({args['model']}, {billing}); slice model "
+            f"{'opus' if req.diag['trace'] else 'sonnet'}", fg=GREY)
+        res = claude_step(live, argv, build_prompt(bot, guid, req.packet, req.diag, req.forwarded), req.logdir,
+                          next_tag(req.logdir), billing, log)
+        log(f"claude: {res['status']} - {res['note'][:200]}", fg=GREY)
     if res["status"] != "queued":
         return {"kind": "result", "res": res}
+    on_queued(res["item"])
     log(f"item {res['item']} queued; waiting for the landing")
     landed, text = wait_landing(live, res["item"], log)
     if not landed:
         item = res["item"]
         log(f"item {item} landing failed")
         res = claude_step(live, argv, FOLLOWUP_PROMPT.format(item=item, bot=bot, guid=guid, failure=text),
-                          req.logdir, "claude-2", billing, log)
+                          req.logdir, next_tag(req.logdir), billing, log)
         log(f"claude follow-up: {res['status']} - {res['note'][:200]}", fg=GREY)
         if res["status"] != "queued":
             return {"kind": "result", "res": res}
+        on_queued(res["item"])
         landed, text = wait_landing(live, res["item"], log)
         if not landed:
             return {"kind": "failed", "res": res,
@@ -1183,51 +1798,59 @@ def fix_session(live, args, bot, guid, req, log=say):
     return {"kind": "landed", "res": res}
 
 
-def finish_fix(live, bot, guid, req, outcome, state, sleep=time.sleep, log=say):
+def record_outcome(store, rec, outcome):
+    """The record's state after a fix session ended; the bot is not touched."""
+    kind, res = outcome["kind"], outcome.get("res") or {}
+    partial = res.get("partial", "")
+    if kind == "error":            # the session died: the fix is still owed
+        store.update(rec, state="pending", note=outcome["note"])
+    elif kind == "failed":
+        store.update(rec, state="dropped", note=outcome["note"], claimed=False)
+    elif kind == "landed" or res["status"] == "restage_only":
+        store.update(rec, state="landed", note=res["note"], partial=partial, item=res.get("item") or rec["item"],
+                     claimed=False)
+    else:
+        store.update(rec, state="dropped", note=res["note"], partial=partial, claimed=False)
+
+
+def finish_fix(live, bot, guid, req, outcome, state, store, sleep=time.sleep, log=say):
     """Act on an ended fix session in the main thread. Returns True when live restarted or the bot was moved.
 
-    A forwarded bot: a landing sleeps out the restart, runs `after_landing` (none: no rewind) and always resumes;
-    anything else leaves the bot where it is. A waiting bot: the old order (restage after the landing), and a
-    give_up or forward result moves it past the stall; with no forward step known the run stops."""
-    kind, res = outcome["kind"], outcome.get("res") or {}
+    A landing sleeps out the restart and resumes the bot (a waiting bot runs the result's restage steps first); the
+    proof follows from the record. Any other end leaves a forwarded bot where it is; a waiting one is moved past the
+    stall, and with no forward step known the run stops."""
+    kind, res, rec = outcome["kind"], outcome.get("res") or {}, req.rec
+    record_outcome(store, rec, outcome)
     if kind in ("error", "failed"):
         if req.forwarded:
-            log(f"the fix session for the stall at step {req.step} ended without a landing: {outcome['note']}; "
-                "the item stays open", fg=RED)
+            log(f"the fix session for {record_name(rec)} ended without a landing: {outcome['note']}; the record is "
+                f"{rec['state']}", fg=RED)
             return False
         raise Stop(outcome["note"])
+    status = res["status"]
     if kind == "landed":
         log(f"item {res['item']} landed; sleeping {RESTART_SLEEP_S}s for the live restart")
         sleep(RESTART_SLEEP_S)
-        if not req.forwarded:
-            run_restage(live, bot, guid, res["restage"], sleep, log)
-            return True
-        steps = res["after_landing"] if "after_landing" in res else req.diag.get("after_landing") or []
-        log(f"after the landing of item {res['item']}: " + (f"rewind with {len(steps)} step(s)" if steps else
-                                                             "no rewind") + f"; resuming {bot}")
+    elif req.forwarded:
+        log(f"fix session: {status} - {res['note'][:200]}; {bot} is already past the stall", fg=GREY)
+        return False
+    if kind == "landed" or status == "restage_only":
+        steps = [] if req.forwarded else res["restage"]
+        if credits_of(steps, rec["quest"]):
+            store.applied(rec, steps)
         try:
             run_restage(live, bot, guid, steps, sleep, log)
         except (Stop, WatchError) as e:
-            log(f"the steps after the landing failed ({e}); polling again", fg=RED)
-        return True
-    status = res["status"]
-    if req.forwarded:
-        if status == "restage_only" and res.get("after_landing"):
-            try:
-                run_restage(live, bot, guid, res["after_landing"], sleep, log)
-            except (Stop, WatchError) as e:
-                log(f"the fix session's after_landing steps failed ({e}); polling again", fg=RED)
-            return True
-        log(f"fix session: {status} - {res['note'][:200]}; {bot} is already past the stall", fg=GREY)
-        return False
-    if status == "restage_only":
-        run_restage(live, bot, guid, res["restage"], sleep, log)
+            if not req.forwarded:
+                raise
+            log(f"the resume after the landing failed ({e}); polling again", fg=RED)
         return True
     steps = res.get("forward") or default_forward(bot, req.packet)
     if not steps:
         raise Stop(f"claude {'gave up' if status == 'give_up' else 'said forward'}: {res['note']}; "
                    "no forward step is known")
     log(f"claude {status}: moving {bot} past the stall and watching on")
+    store.applied(rec, steps)
     run_forward(live, bot, guid, steps, req.step, state, sleep, log)
     return True
 
@@ -1255,32 +1878,122 @@ class FixJob:
 
 
 class FixPipeline:
-    """At most `--max-parallel-fixes` fix sessions run at once; a fix asked for while they are all busy waits in
-    `pending` and starts when one ends. Outcomes are acted on in the main thread by `collect`."""
+    """Starts the store's owed fixes, at most `--max-parallel-fixes` sessions at once, and acts on their outcomes in
+    the main thread (`collect`). A record whose item lands elsewhere goes to its proof with no session here."""
 
-    def __init__(self, live, args, bot, guid, state, sleep=time.sleep, log=say):
+    def __init__(self, live, args, bot, guid, state, sleep=time.sleep, log=say, store=None, clock=time.time):
         self.live, self.args, self.bot, self.guid, self.state = live, args, bot, guid, state
-        self.sleep, self.log = sleep, log
+        self.sleep, self.log, self.clock = sleep, log, clock
+        self.store = store or FixStore()
         self.limit = args.get("max_parallel_fixes") or 1
-        self.running, self.pending = [], []
+        self.running = []
+        self.deaths = {}          # record id -> fix sessions that died in this run
+        self.next_look = {}       # record id -> when to read its item (or mint one) again
+        self.next_start = {}      # record id -> when a held fix is tried again
+        self.held = {}            # record id -> the reason logged last
+
+    def _request(self, rec, forwarded=True, wait_item=None):
+        logdir = Path(rec["logdir"])
+        logdir.mkdir(parents=True, exist_ok=True)
+        return FixRequest(rec, record_diag(rec), record_packet(rec), logdir, rec["step"], forwarded, wait_item)
 
     def _session(self, req):
-        return fix_session(self.live, self.args, self.bot, self.guid, req, self.log)
+        def queued(item):
+            self.store.update(req.rec, state="landing", item=item, item_at="in-progress")
+        return fix_session(self.live, self.args, self.bot, self.guid, req, self.log, queued)
 
     def _finish(self, req, outcome):
-        return finish_fix(self.live, self.bot, self.guid, req, outcome, self.state, self.sleep, self.log)
+        if outcome["kind"] == "error":
+            self.deaths[req.rec["id"]] = self.deaths.get(req.rec["id"], 0) + 1
+        return finish_fix(self.live, self.bot, self.guid, req, outcome, self.state, self.store, self.sleep, self.log)
+
+    def _look_due(self, rec):
+        """True once per ITEM_POLL_S and record."""
+        now = self.clock()
+        if now < self.next_look.get(rec["id"], 0):
+            return False
+        self.next_look[rec["id"]] = now + ITEM_POLL_S
+        return True
+
+    def _hold(self, rec, why):
+        self.next_start[rec["id"]] = self.clock() + ITEM_POLL_S
+        if self.held.get(rec["id"]) != why:
+            self.held[rec["id"]] = why
+            self.log(f"the fix of {record_name(rec)} waits: {why}")
+
+    def _owed(self):
+        busy = {j.req.rec["id"] for j in self.running}
+        return [r for r in self.store.records if r["state"] in STARTABLE and r["id"] not in busy]
+
+    def _lifecycle(self, rec):
+        try:
+            life = self.live.item_lifecycle(rec["item"])
+        except WatchError as e:
+            self._hold(rec, str(e))
+            return None
+        if rec["item_at"] in LANDED_LIFECYCLES and life not in LANDED_LIFECYCLES:
+            self.store.update(rec, item_at=life)       # reopened: its next landing is a new one
+        return life
+
+    def _landed(self, rec, life):
+        """The item landed since the record was made (an item that was already landed then is a regression)."""
+        if life not in LANDED_LIFECYCLES or rec["item_at"] in LANDED_LIFECYCLES:
+            return False
+        self.store.update(rec, state="landed", note="", claimed=False)
+        self.log(f"item {rec['item']} is {life}: the fix of {record_name(rec)} goes to its proof")
+        return True
+
+    def _look_elsewhere(self):
+        """Mint missing items and take landings no job here waits for. True when one landed."""
+        landed, owed = False, self._owed()
+        for rec in self.store.records:
+            if not rec["item"]:
+                if rec["mint"] and rec["state"] in ("pending", "dropped", "failed") and self._look_due(rec):
+                    ensure_item(self.live, self.store, rec, self.bot, self.log)
+                continue
+            open_end = (rec["state"] == "dropped" or (rec["state"] == "failed" and rec["attempts"] < PROOF_CAP)
+                        or rec in owed)
+            if open_end and self._look_due(rec):
+                life = self._lifecycle(rec)
+                landed = (life is not None and self._landed(rec, life)) or landed
+        return landed
 
     def _start(self):
-        while self.pending and len(self.running) < self.limit:
-            req = self.pending.pop(0)
-            self.log(f"fix session starts in the background (logs {req.logdir})", fg=GREY)
+        for rec in self._owed():
+            if len(self.running) >= self.limit:
+                return
+            if not rec["item"] or self.deaths.get(rec["id"], 0) >= SESSION_TRIES:
+                continue
+            if self.clock() < self.next_start.get(rec["id"], 0) or rec["item"] in {j.req.rec["item"] for j in self.running}:
+                continue
+            if rec["state"] != "pending":         # a session of an ended run: its claim is this record's own
+                self.store.update(rec, claimed=True, note=rec["note"] or f"the watch ended while it was {rec['state']}",
+                                  state="pending")
+            life = self._lifecycle(rec)
+            if life is None:
+                continue
+            if self._landed(rec, life):
+                self.state["landed_elsewhere"] = True
+                continue
+            queued = life in OWNED_LIFECYCLES and in_queue(self.live, rec["item"])
+            if life in OWNED_LIFECYCLES and not (rec["claimed"] and (queued or life == "in-progress")):
+                self._hold(rec, f"item {rec['item']} is {life}, held by a session or the queue")
+                continue
+            if life not in OWNED_LIFECYCLES and life != "open" and life not in LANDED_LIFECYCLES:
+                self._hold(rec, f"item {rec['item']} is {life}")
+                continue
+            self.held.pop(rec["id"], None)
+            req = self._request(rec, wait_item=rec["item"] if queued else None)
+            self.store.update(rec, state="landing" if queued else "fixing", claimed=True)
+            self.log(f"the fix of {record_name(rec)} (item {rec['item']}) "
+                     + ("is in the queue: waiting for its landing" if queued else
+                        f"starts in the background (logs {req.logdir})"), fg=GREY)
             self.running.append(FixJob(req, self._session))
 
-    def submit(self, req):
-        self.pending.append(req)
+    def submit(self, rec):
         if len(self.running) >= self.limit:
-            self.log(f"{len(self.running)} fix session(s) in flight (--max-parallel-fixes {self.limit}); this fix "
-                     "starts when one ends")
+            self.log(f"{len(self.running)} fix session(s) in flight (--max-parallel-fixes {self.limit}); the fix of "
+                     f"{record_name(rec)} starts when one ends")
         self._start()
 
     def collect(self):
@@ -1289,28 +2002,41 @@ class FixPipeline:
         for job in [j for j in self.running if j.done()]:
             self.running.remove(job)
             moved = self._finish(job.req, job.join()) or moved
+        landed = self._look_elsewhere()
         self._start()
+        if self.state.pop("landed_elsewhere", False) or landed:
+            self.log(f"sleeping {RESTART_SLEEP_S}s for the live restart")
+            self.sleep(RESTART_SLEEP_S)
+            moved = True
         return moved
 
-    def run_blocking(self, req):
+    def run_blocking(self, rec):
         """The bot waits at the stall: wait for a free slot, then run the session in the foreground."""
         while len(self.running) >= self.limit:
             job = self.running.pop(0)
             self.log("waiting for the fix session in flight to end first")
             self._finish(job.req, job.join())
-        return self._finish(req, self._session(req))
+        req = self._request(rec, forwarded=False)
+        self.store.update(rec, state="fixing", claimed=True)
+        try:
+            outcome = self._session(req)
+        except (Stop, WatchError) as e:
+            self.store.update(rec, state="pending", note=str(e))
+            raise
+        return self._finish(req, outcome)
 
     def drain(self, reason):
-        """At the end of the run: drop the fixes not started and wait for the running sessions to end."""
-        if self.pending:
-            self.log(f"{reason}: {len(self.pending)} queued fix(es) not started; their items stay open")
-            self.pending.clear()
+        """At the end of the run: wait for the running sessions; the fixes not started stay pending in the store."""
+        waiting = self._owed()
+        if waiting:
+            self.log(f"{reason}: {len(waiting)} fix(es) not started stay pending; the next run starts them")
         for job in self.running:
             if not job.done():
                 self.log(f"{reason}: waiting for the fix session in flight to end (Ctrl-C kills it)")
             out = job.join()
-            self.log(f"fix session ended: {out['kind']} - {(out.get('note') or out.get('res', {}).get('note', ''))[:200]}",
-                     fg=GREY)
+            record_outcome(self.store, job.req.rec, out)
+            self.log(f"fix session ended: {out['kind']} - {(out.get('note') or out.get('res', {}).get('note', ''))[:200]}; "
+                     f"{record_name(job.req.rec)} is {job.req.rec['state']}", fg=GREY)
         self.running.clear()
 
 
@@ -1318,13 +2044,32 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
                  pipeline=None):
     """One stall: packet, triage, diagnosis, then a restage, a forward, or a forward plus a fix in the background.
 
+    Every quest the bot is moved past, and every code fix, is in the store before the bot moves.
     `state["covered"]` maps a signature to the owned item a triage found for it. Raises Stop to end the run."""
     state = state if state is not None else {}
     pipeline = pipeline or FixPipeline(live, args, bot, guid, state, sleep, log)
+    store = pipeline.store
     packet = build_packet(live, bot, guid, verdict, row)
     (logdir / "packet.txt").write_text(packet)
+    (guide, step), order = packet_place(packet), packet_cursor(packet)[1]
+    step = verdict.step if step is None else step
+
+    def forward(rec, steps):
+        store.applied(rec, steps)
+        run_forward(live, bot, guid, steps, verdict.step, state, sleep, log)
+
+    quest = packet_cursor(packet)[0]
+    own = store.find(guide, quest, order, step) or (None if quest else next(   # a dwell's packet names no quest
+        (r for r in store.records if r["guide"] == guide and order is not None and r["step_order"] == order), None))
+    if own and own["state"] in STARTABLE and default_forward(bot, packet):
+        log(f"triage: the fix of {record_name(own)} is already {own['state']} (item {own['item'] or '-'}); moving {bot} on")
+        store.update(own, stalls=own["stalls"] + [logdir.name])
+        forward(own, default_forward(bot, packet))
+        return
     t = triage(live, verdict, packet, load_rules() if rules is None else rules)
     packet = packet_with_triage(packet, t)
+    if own and earlier_attempts(own):
+        packet = packet.rstrip("\n") + "\n\n" + "\n".join(earlier_attempts(own)) + "\n"
     (logdir / "packet.txt").write_text(packet)
     log(triage_line(t, packet_quest_ids(packet)))
     if t["kind"] == "rule":
@@ -1335,64 +2080,131 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
         fwd = default_forward(bot, packet)
         if fwd:
             log(f"item {t['item']} is held by a session or the queue; moving {bot} past the stall")
-            run_forward(live, bot, guid, fwd, verdict.step, state, sleep, log)
+            forward(store.stall(guide, step, order, int(t["quest"]), logdir, "pending", item=t["item"],
+                                item_at=t["lifecycle"]), fwd)
             return
         state.setdefault("covered", {})[verdict.signature] = t["item"]
         run_restage(live, bot, guid, [], sleep, log)
         return
     diag = run_diagnosis(live, args, bot, guid, packet, logdir, log)
     log(f"diagnosis: {diag['verdict']} - {(diag.get('cause') or diag.get('note') or '')[:200]}", fg=GREY)
-    if diag["verdict"] == "restage_only":
-        run_restage(live, bot, guid, diag["restage"], sleep, log)
-        return
     if t.get("open_item") and not diag.get("item"):
         diag["item"] = t["open_item"]
-    fwd = diag.get("forward") or default_forward(bot, packet)
+    fwd = diag["restage"] if diag["verdict"] == "restage_only" else diag.get("forward") or default_forward(bot, packet)
+    quest = stall_quest(packet, diag, fwd)
+
+    def stall(new_state, mint):
+        item_at = None
+        if diag.get("item"):
+            item_at = "open"
+            if diag["item"] != t.get("open_item"):
+                with contextlib.suppress(WatchError):
+                    item_at = live.item_lifecycle(diag["item"])
+        rec = store.stall(guide, step, order, quest, logdir, new_state, diag=diag, what=diag.get("what") or None,
+                          item=diag.get("item"), item_at=item_at, mint=mint)
+        if mint:
+            ensure_item(live, store, rec, bot, log)
+        return rec
+
+    if diag["verdict"] == "restage_only":
+        if any(c["verb"] != "remove" for c in credits_of(fwd, quest)):    # a credit is a skip, not a state fix
+            store.applied(stall("dropped", False), fwd)
+        run_restage(live, bot, guid, fwd, sleep, log)
+        return
     if diag["verdict"] in ("give_up", "forward"):
+        rec = stall("dropped", diag["verdict"] == "forward")
+        store.update(rec, note=diag["note"])
         if not fwd:
             what = "gave up" if diag["verdict"] == "give_up" else "said forward"
             raise Stop(f"diagnosis {what}: {diag['note']}; no forward step is known")
-        if diag["verdict"] == "forward" and not diag.get("item"):
-            mint_item(live, diag, bot, log)
         log(f"diagnosis {diag['verdict']}: moving {bot} past the stall and watching on")
-        run_forward(live, bot, guid, fwd, verdict.step, state, sleep, log)
+        forward(rec, fwd)
         return
-    req = FixRequest(diag, packet, logdir, verdict.step, forwarded=bool(fwd))
+    rec = stall("pending", True)
     if fwd:
-        run_forward(live, bot, guid, fwd, verdict.step, state, sleep, log)
-        pipeline.submit(req)
+        forward(rec, fwd)
+        pipeline.submit(rec)
         return
     log(f"no forward step is known: {bot} waits at the stall for the fix")
-    pipeline.run_blocking(req)
+    pipeline.run_blocking(rec)
+
+
+def new_logdir(logroot, bot):
+    """A fresh `<UTC stamp>` directory; two stalls in one second get different ones."""
+    at = datetime.datetime.now(datetime.timezone.utc)
+    while True:
+        logdir = logroot / bot / at.strftime("%Y%m%dT%H%M%SZ")
+        try:
+            logdir.mkdir(parents=True)
+            return logdir
+        except FileExistsError:
+            at += datetime.timedelta(seconds=1)
 
 
 def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=None):
+    logroot = logroot or RUNTIME_ROOT / "bot-watch"
     state = {}
-    pipeline = FixPipeline(live, args, bot, guid, state, sleep, say)
-    try:
-        code = _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline)
-    except Stop:
-        pipeline.drain("the run stops")
-        raise
-    pipeline.drain(f"{bot} is done")
-    return code
+    with bot_lock(logroot / bot):
+        store = FixStore(logroot / bot / "fixes.json")
+        pipeline = FixPipeline(live, args, bot, guid, state, sleep, say, store, clock)
+        proofs = Proofs(live, args, bot, guid, store, state, sleep, say, logroot)
+        proofs.unblock()
+        owed = sum(r["state"] in STARTABLE for r in store.records)
+        landed = sum(r["state"] in ("landed", "proving") for r in store.records)
+        if owed or landed:
+            say(f"resuming {bot}'s records: {owed} fix(es) owed, {landed} to prove")
+        try:
+            code = _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline, proofs)
+        except Stop:
+            pipeline.drain("the run stops")
+            raise
+        pipeline.drain(f"{bot} is done")
+        return code
 
 
-def _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline):
+def _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline, proofs):
     fixes, strikes, last_fixed = 0, 0, None
-    det = Detector(args["to_level"], args["dwell_min"] * 60)
+
+    def detector(travel=False):
+        proof = proofs.proving() is not None       # a proof runs to its end past the target level
+        return Detector(MAX_LEVEL + 1 if proof else args["to_level"], args["dwell_min"] * 60, proof,
+                        PROOF_TRAVEL_S if travel else 0)
+
+    det = detector(travel=proofs.proving() is not None)
     while True:
         if pipeline.collect():     # a fix landed: live restarted and the bot was resumed
-            det = Detector(args["to_level"], args["dwell_min"] * 60)
+            det = detector(travel=proofs.proving() is not None)
             strikes, last_fixed = 0, None
             say("polling again")
         row = with_retries(lambda: poll_once(live, bot, guid), sleep, say, "poll")
         verdict = det.poll(row, clock())
         say(state_line(bot, row), RED if row.reason or (verdict is not None and verdict.kind != "done") else GREEN)
-        if verdict is None:
-            sleep(args["interval"])
+        proving = proofs.proving()
+        if proving:
+            result = proofs.check(proving, row, verdict)
+            if result is None:
+                sleep(args["interval"])
+                continue
+            fixes += result[0] == "failed"
+            proofs.finish(proving, *result, verdict, row)
+            det = detector(travel=True)
+            strikes, last_fixed = 0, None
             continue
-        if verdict.kind == "done":
+        if verdict is None or verdict.kind == "done":
+            due = proofs.return_due()
+            landed = proofs.next_landed()
+            if due:
+                proofs.go_back(due)
+                det = detector(travel=True)
+                continue
+            if landed and proofs.ready(row, done=verdict is not None):
+                proofs.begin(landed, row)
+                det = detector(travel=True)
+                strikes, last_fixed = 0, None
+                continue
+            if verdict is None or (landed and row.online):   # a dead or fighting bot: the proof waits for it
+                sleep(args["interval"])
+                continue
             say(f"DONE {bot} reached level {row.level}")
             return 0
         item = state.get("covered", {}).get(verdict.signature)
@@ -1406,7 +2218,7 @@ def _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline):
                     say(f"item {item} landed; sleeping {RESTART_SLEEP_S}s for the live restart")
                     sleep(RESTART_SLEEP_S)
                 run_restage(live, bot, guid, [], sleep, say)
-                det = Detector(args["to_level"], args["dwell_min"] * 60)
+                det = detector()
                 strikes, last_fixed = 0, None
                 say("polling again")
                 continue
@@ -1419,18 +2231,140 @@ def _run_loop(live, args, bot, guid, sleep, clock, logroot, state, pipeline):
             strikes = 0
         if args["max_fixes"] is not None and fixes >= args["max_fixes"]:
             raise Stop(f"--max-fixes {args['max_fixes']} reached; still {verdict.line()}")
-        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        logdir = (logroot or RUNTIME_ROOT / "bot-watch") / bot / stamp
-        logdir.mkdir(parents=True, exist_ok=True)
+        logdir = new_logdir(logroot, bot)
         say(f"{verdict.line()}; logs {logdir}", RED)
         handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep, state, pipeline=pipeline)
-        det = Detector(args["to_level"], args["dwell_min"] * 60)
+        det = detector()
         if verdict.signature in state.get("covered", {}):   # a resume while a session holds the item is not a fix
             say("resumed once; polling again")
             continue
         fixes += 1
         last_fixed = verdict.signature
         say(f"fix {fixes} applied; polling again")
+
+
+# ---- report and import --------------------------------------------------------------------------
+
+def category(rec):
+    return CATEGORY.get(rec["state"], "unproven")
+
+
+def report_rows(store):
+    """{guide: [(category, step_order, text)]}: each record, and each other quest a forward credited or removed."""
+    guides = {}
+    for rec in sorted(store.records, key=lambda r: (r["created_at"], r["id"])):
+        rows = guides.setdefault(rec["guide"] or "(no guide)", [])
+        gm = sorted({c["verb"] for c in rec["credits"] if c["quest"] == rec["quest"]})
+        notes = [f"GM {','.join(gm)}" if gm else "", f"proofs {rec['attempts']}/{PROOF_CAP}" if rec["attempts"] else "",
+                 f"no item yet: {rec['mint_error']}" if rec["mint_error"] else "", rec["blocked"],
+                 f"undone: {rec['partial']}" if rec["partial"] else "", rec["note"]]
+        rows.append((category(rec), rec["step_order"], f"{record_name(rec)} (step {rec['step']}, step_order "
+                     f"{rec['step_order']}) item {rec['item'] or '-'} [{rec['state']}]"
+                     + "".join(f"; {' '.join(n.split())[:200]}" for n in notes if n)))
+        for quest in dict.fromkeys(c["quest"] for c in rec["credits"] if c["quest"] and c["quest"] != rec["quest"]):
+            if not any(r["quest"] == quest for r in store.records):
+                verbs = sorted({c["verb"] for c in rec["credits"] if c["quest"] == quest})
+                text = f"quest {quest} item - [no record]; GM {','.join(verbs)} with the forward past {record_name(rec)}"
+                if not any(r[2].startswith(f"quest {quest} ") for g in guides.values() for r in g):
+                    rows.append(("unproven", rec["step_order"], text))
+    return guides
+
+
+def print_report(bot, store):
+    click.echo(bot)
+    if not store.records:
+        click.echo("  no records")
+    for guide, rows in report_rows(store).items():
+        count = {c: sum(r[0] == c for r in rows) for c in ("proven", "unproven", "pending", "failed")}
+        clean = count["proven"] == len(rows)
+        click.echo(f"  {guide}: {'clean' if clean else 'not clean'} - " + ", ".join(f"{c} {n}" for c, n in count.items()))
+        for cat, _, text in sorted(rows, key=lambda r: (list(count).index(r[0]), r[1] or 0)):
+            click.echo(f"    {cat:<8} {text}")
+
+
+STAMP_RE = re.compile(r"\d{8}T\d{6}Z")
+
+
+def last_result(logdir):
+    """The result line of the last fix session in a log directory, or None: a session may have died or still run."""
+    files = sorted(logdir.glob("claude-*.result.txt"), key=lambda p: int(p.name.split("-")[1].split(".")[0]))
+    res = parse_result(files[-1].read_text(errors="replace")) if files else None
+    return None if res and res["status"] == "give_up" and "result line" in res["note"] else res
+
+
+def read_logs(live, bot, botdir, skip=()):
+    """A store in memory built from the log directories, oldest first."""
+    stamp = {"now": ""}
+    store = FixStore(now=lambda: stamp["now"])
+    seen, qids = [], set()
+    for logdir in sorted(d for d in botdir.iterdir() if d.is_dir() and STAMP_RE.fullmatch(d.name) and d.name not in skip):
+        if not (logdir / "packet.txt").exists():
+            continue
+        packet = (logdir / "packet.txt").read_text(errors="replace")
+        path = logdir / "diagnosis.result.txt"
+        diag = parse_diagnosis(path.read_text(errors="replace")) if path.exists() else None
+        if diag and diag["verdict"] == "give_up" and "diagnosis line" in diag["note"]:
+            diag = None
+        restage = diag is not None and diag["verdict"] == "restage_only"
+        fwd = diag["restage"] if restage else (diag or {}).get("forward") or default_forward(bot, packet)
+        if restage and not any(c["verb"] != "remove" for c in credits_of(fwd, None)):
+            continue
+        quest = stall_quest(packet, diag, fwd)
+        seen.append((logdir, packet, diag, fwd, quest))
+        qids |= {quest} if quest else set()
+    items = live.items_naming(sorted(qids)) if qids else []
+    lives = {i["num"]: i["lifecycle"] for i in items}
+
+    def matching(quest):
+        """The item that names the quest: one still open or held, else the newest landed one."""
+        hits = [i for i in items if quest and re.search(rf"\b{quest}\b", i["text"])]
+        hits = ([i for i in hits if i["lifecycle"] in COVER_LIFECYCLES]
+                or [i for i in hits if i["lifecycle"] in LANDED_LIFECYCLES])
+        return max((i["num"] for i in hits), default=None)
+
+    for logdir, packet, diag, fwd, quest in seen:
+        stamp["now"] = datetime.datetime.strptime(logdir.name, "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
+        res = last_result(logdir)
+        item = (res or {}).get("item") or (diag or {}).get("item") or matching(quest)
+        if item and item not in lives:
+            lives[item] = live.item_lifecycle(item)
+        life = lives.get(item, "")
+        ended = res is not None and res["status"] in ("forward", "give_up")
+        fix = diag is not None and diag["verdict"] == "code_fix" and not ended
+        state = "landed" if life in LANDED_LIFECYCLES or (fix and res and res["status"] == "restage_only") else \
+            "pending" if fix or (diag is None and item) else "dropped"
+        note = (res or {}).get("note") or (diag or {}).get("note") or ("" if diag else "the log directory has no diagnosis")
+        guide, step = packet_place(packet)
+        rec = store.stall(guide, step, packet_cursor(packet)[1], quest, logdir, state, diag=diag,
+                          what=(diag or {}).get("what") or None, item=item, item_at=life if state != "landed" else "",
+                          mint=diag is not None and diag["verdict"] in ("code_fix", "forward"), note=note)
+        store.applied(rec, fwd)
+    for rec in store.records:
+        rec["imported"] = True
+    return store
+
+
+def merge_import(store, fresh):
+    """Put the records read from the logs into the bot's store. An imported record no run changed is replaced, since
+    its log directory may have been incomplete; a record a run changed keeps its state unless a newer stall is in
+    the logs."""
+    old = {(r["guide"], r["quest"], r["quest"] or (r["step_order"], r["step"])): r["id"] for r in store.records}
+    store.records = [r for r in store.records if not r.get("imported")]
+    for rec in fresh.records:
+        own = store.find(rec["guide"], rec["quest"], rec["step_order"], rec["step"])
+        if own is None:
+            key = (rec["guide"], rec["quest"], rec["quest"] or (rec["step_order"], rec["step"]))
+            used = {r["id"] for r in store.records} | set(old.values())
+            rec["id"] = old.get(key) or max(used, default=0) + 1
+            store.records.append(rec)
+            continue
+        fields = {"stalls": sorted(own["stalls"] + rec["stalls"]), "credits": own["credits"] + rec["credits"]}
+        if max(rec["stalls"]) > max(own["stalls"]):
+            fields.update({k: rec[k] for k in ("state", "step", "step_order", "logdir", "diag", "forward", "note", "mint",
+                                               "item_at")},
+                          item=rec["item"] or own["item"], attempts=0 if own["state"] == "proven" else own["attempts"])
+        own.update(fields)
+    store.records.sort(key=lambda r: r["id"])
 
 
 # ---- CLI ------------------------------------------------------------------------------------
@@ -1442,7 +2376,7 @@ def die(reason):
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 def cli():
-    """Keep one live questing bot unstuck: poll, detect a stall, hand it to one `claude -p` session, restage."""
+    """Keep one live questing bot unstuck, and prove each landed fix on it: forward past a stall, fix it, rewind."""
 
 
 @cli.command()
@@ -1501,7 +2435,9 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
     A forward verdict, a give_up and a code fix move the bot past the stalled quest and keep watching; a code fix
     runs its session in the background. Stops with exit 1 when the same stuck signature (kind, step, stop reason)
     returns right after a fix twice, --max-fixes is reached, forwarding fails twice on one step, or a give_up has
-    no forward step. A roadmap item that a session or the merge queue holds and that names the stall's quest
+    no forward step. Each stall is a record in the bot's fixes.json: a run starts the fixes an earlier run left, and
+    after a landing it rewinds the bot to the quest, one quest at a time. The fix is proven when the bot turns the
+    quest in with no GM credit; a stall there reopens the item. One process owns a bot. A roadmap item that a session or the merge queue holds and that names the stall's quest
     forwards the bot when its step is known, else resumes it once; when that stall returns, the run waits (no cap)
     for the item to leave its lifecycle. An open item nobody holds goes to the diagnosis, and the fix session
     claims it.
@@ -1539,6 +2475,50 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
     except KeyboardInterrupt:
         live.kill_sessions()      # a fix session in a daemon thread would outlive the script
         sys.exit(130)
+
+
+def bot_dir(bot):
+    if not BOT_NAME_RE.fullmatch(bot):
+        raise WatchError(f"bad bot name: {bot!r}")
+    return RUNTIME_ROOT / "bot-watch" / bot
+
+
+@cli.command()
+@click.argument("bot", required=False)
+def report(bot):
+    """Per bot and guide: the proven, unproven (GM-credited or removed), pending and failed quests.
+
+    A guide is clean only when none is unproven, pending or failed. Without BOT: every bot with a fix store."""
+    root = RUNTIME_ROOT / "bot-watch"
+    bots = [bot] if bot else sorted(p.parent.name for p in root.glob("*/fixes.json"))
+    if not bots:
+        click.echo("no fix store; `bot-watch import <bot>` builds one from the logs")
+    for name in bots:
+        print_report(name, FixStore(bot_dir(name) / "fixes.json"))
+
+
+@cli.command("import")
+@click.argument("bot")
+@click.option("--dry-run", is_flag=True, help="print the records and write nothing")
+def import_logs(bot, dry_run):
+    """Build BOT's records from its log directories, matching roadmap items by quest id (read-only on the roadmap).
+
+    Repeating it changes nothing unless the logs did. A log directory may be incomplete: it is read again by the next
+    import as long as no run has changed its record."""
+    botdir = bot_dir(bot)
+    if not botdir.is_dir():
+        raise WatchError(f"no log directory {botdir}")
+    with contextlib.nullcontext() if dry_run else bot_lock(botdir):
+        store = FixStore(botdir / "fixes.json")
+        before = json.dumps(store.records)
+        known = {s for r in store.records if not r.get("imported") for s in r["stalls"]}
+        merge_import(store, read_logs(Live(), bot, botdir, known))
+        changed = json.dumps(store.records) != before
+        if changed and not dry_run:
+            store.save()
+    print_report(bot, store)
+    click.echo(f"{len(store.records)} record(s); " + ("dry run, nothing written" if dry_run else
+                                                    "written" if changed else "unchanged"))
 
 
 def main():
