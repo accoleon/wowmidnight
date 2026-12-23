@@ -838,6 +838,8 @@ class Audit:
         row_npcs = [n for r in rows for n in r.npcs]
         owners = [own for own, _text in dead if own]
         found = self.gossip(quest, rows, e, [])
+        for f in found:
+            f.skip = self.mechanic_skip(quest, o, rows)
         gone = [("creature", n) for n in row_npcs if not w.reachable("creature", n)]
         for go, on_map in dict.fromkeys((r.go, r.map) for r in rows if r.go and r.go != e):
             # An object that stands only on other maps is not at the row's point.
@@ -889,14 +891,14 @@ class Audit:
                    and w.npcflag(o.object) & NPC_GOSSIP for o in w.objectives.get(quest, ()))
 
     def mechanic_skip(self, quest, o, rows):
-        """UncreditableObjectives + MechanicSkipObjectives: the controller credits the objective itself, at a row that
-        is not a kill or a click."""
+        """UncreditableObjectives + MechanicSkipObjectives: the controller credits the objective itself, at a guide row
+        that works on it."""
         w = self.w
         if o.type == MONSTER and w.credits.get(o.object):
             return False
         if any(w.spawned("creature", k) for k in [o.object, *w.killers.get(o.object, ())]):
             return False
-        return bool(rows) and all(r.action in ("objective", "talk", "use", "buy") for r in rows)
+        return any(r.action in ("objective", "talk", "use", "buy", "kill", "click") for r in rows)
 
     def no_tuning(self, quest, rows, hostile):
         w = self.w

@@ -152,7 +152,7 @@ def test_the_controllers_own_credit_is_marked(report):
     by = {(f["quest"], f["objective_index"]): f["mechanic_skip"] for f in report["findings"] if f["blocks"]}
     assert by[90494, 2] and by[91493, 3]            # an unspawned credit at a talk or an objective row
     assert not by[90494, 1]                         # the creature stands there: no skip
-    assert not by[86868, 1] and not by[86711, 1]    # a kill or a click row stops first
+    assert by[86868, 1] and by[86711, 1]            # a kill or a click row skips too
 
 
 def test_the_summary_ranks_and_filters(fx):
