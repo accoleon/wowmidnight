@@ -51,6 +51,9 @@ lands what improves the item and starts the next run, without waiting on the use
   run's trash and gathers with `tools/mplus-compare/mplus-compare all` (the `wow-mplus-compare` skill), whose
   ranked gaps pick the next run. A bot that beats its reference player is reviewed critically: it can hide
   missing mechanics, positioning or wrong damage numbers.
+- **Close measuring gaps in the tools.** When a comparison with the reference (Warcraft Logs, raider.io, video) is
+  missing, approximate, slow or needs a script of its own, extend the shared tool or the bot event log so the next
+  run has it; a run writes no reader of its own.
 - **A sub-goal passes** on its acceptance: record it on the item, produce the milestone output, start the next
   sub-goal the same way.
 - **Report at each landing** in text: what landed, the measured change against the reference, what runs next.
