@@ -1054,11 +1054,36 @@ def wait_item(live, item, sleep=time.sleep, log=say):
 
 # ---- restage --------------------------------------------------------------------------------
 
+def login_if_disabled(live, bot, guid, sleep, log):
+    """`.bots logout` disables the roster row and `.bots resume` does not enable it: log such a bot in."""
+    rows = parse_tsv(with_retries(lambda: live.db(f"SELECT enabled FROM character_bot_roster WHERE guid={guid}"),
+                                  sleep, log, "roster"))
+    if rows and rows[0].get("enabled") == "0":
+        log(f"{bot} is disabled in the roster; logging it in")
+        with_retries(lambda: live.console(f".bots login {bot}"), sleep, log, "login")
+
+
+def on_own_guide(live, bot, guid, steps, sleep, log):
+    """The steps with the bot's present guide named on each `guide stage` line that names none: a goal change
+    earlier in the plan selects a route anew."""
+    bare = re.compile(rf"\.bots guide stage {re.escape(bot)} \d+\s*")
+    if not any(bare.fullmatch(s.get("console", "")) for s in steps):
+        return steps
+    rows = parse_tsv(with_retries(lambda: live.db(f"SELECT guide_key FROM character_bot_route WHERE guid={guid}"),
+                                  sleep, log, "route"))
+    guide = unescape(rows[0].get("guide_key", "")) if rows else ""
+    if not guide or guide == "NULL":
+        return steps
+    return [{"console": f"{s['console'].strip()} {guide}"} if bare.fullmatch(s.get("console", "")) else s for s in steps]
+
+
 def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
-    """Run the steps in order, then resume the bot unless a step did. Returns [(console line, reply)]."""
+    """Run the steps in order, then resume the bot unless a step did, and log it in when it is disabled.
+    Returns [(console line, reply)]."""
     resumed, replies = False, []
     for step in steps:
         validate_step(step)
+    for step in on_own_guide(live, bot, guid, steps, sleep, log):
         if "db" in step:
             log(f"restage db {step['db']}: {step['sql'][:120]}")
             with_retries(lambda: live.db(step["sql"], step["db"]), sleep, log, "restage db")
@@ -1069,6 +1094,7 @@ def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
             resumed = resumed or step["console"].split()[:3] == [".bots", "resume", bot]
         elif "wait_online" in step:
             log("restage wait_online")
+            login_if_disabled(live, bot, guid, sleep, log)
             deadline = time.monotonic() + WAIT_ONLINE_S
             while True:
                 rows = parse_tsv(with_retries(lambda: live.db(f"SELECT online FROM characters WHERE guid={guid}"),
@@ -1084,6 +1110,7 @@ def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
     if not resumed:
         with_retries(lambda: live.console(f".bots resume {bot}"), sleep, log, "resume")
         log(f"resumed {bot}")
+    login_if_disabled(live, bot, guid, sleep, log)
     return replies
 
 
