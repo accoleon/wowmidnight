@@ -250,8 +250,8 @@ encounter 3207 | The Hoardmonger
   boss 241812 | The Hoardmonger
   soak 241812 1234740 radius 2 soakers 1 prefer_low 1234846 areatrigger | Rotten Mushroom: one member touches each mushroom before it bursts (Putrid Burst)
   tanks each_boss | the party tank holds The Hoardmonger
-  tank_at 241812 4253 -5249 from 100 to 90 | the Bone Pile is the nearest pile at 90 percent
-  tank_at 241812 4258 -5237 from 90 to 70 | the Meat Pile is the nearest unused pile at 70 percent, so the Mushroom Pile is the last
+  tank_at 241812 4251.5 -5245.5 from 100 to 90 | the Bone Pile is the nearest pile at 90 percent; in reach of the middle
+  tank_at 241812 4252.5 -5238 from 90 to 70 | the Meat Pile is the nearest unused pile at 70 percent, so the Mushroom Pile is the last; in reach of the middle
   raid_cooldown 1234681 from 0 to 10000 | Ravenous Bellow: a 3 s cast, the hit on the whole party and 10 s of bleed; the +24 reference answers the second one with Rallying Cry and Healing Tide Totem
   raid_cooldown 1235125 from 0 to 10000 | Hearty Bellow: the Meat Pile's bellow, the same hit and bleed; the +24 reference answers them with Spirit Link Totem and Healing Tide Totem
 end
