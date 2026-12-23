@@ -1,6 +1,6 @@
 -- City of Threads (map 2669): place Kx (216582), the third of the Fangs of the
 -- Queen, which the map's data never places.
---. User decision l2.
+-- User decision l2.
 -- THE DEFECT
 -- SELECT COUNT(*) FROM creature WHERE id = 216582; -- 0
 -- while the map's other bosses are placed and the map is live (864 spawns):

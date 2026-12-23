@@ -18,7 +18,7 @@
 -- (83721) are declared on this map's *trash* (Hollows Resident 219983,
 -- Ascended Aristocrat 220004, Reposing Knight 220037, Sureki Venomblade
 -- 220193, Sureki Silkbinder 220195, Herald of Ansurek 220196, Royal
--- Swarmguard 220197, Battle Scarab 220199,...) as well as on Orator
+-- Swarmguard 220197, Battle Scarab 220199, ...) as well as on Orator
 -- Krix'vizk - a trash-loot decision, not this file's.
 -- * Bosses/identity: the client's `DungeonEncounter` (MapID 2669) names The
 -- Coaglamation 2905, Orator Krix'vizk 2907, "Fangs of the Queen" 2908 (the

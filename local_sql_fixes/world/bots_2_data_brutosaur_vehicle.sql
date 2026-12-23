@@ -1,11 +1,11 @@
 -- World data: the Trader's Gilded Brutosaur mount carries its vendors.
---. Reported live: summoning the mount (spell 465235) mounts the
+-- Reported live: summoning the mount (spell 465235) mounts the
 -- player, but neither the auctioneer nor the mail courier retail seats on it ever appears.
 -- The client's own data names every id below (read with dev-tools/wowdb2, our own DB2 reader):
 -- wowdb2 find SpellEffect --where SpellID=465235
 -- -> Effect 6 (APPLY_AURA), EffectAura 78 (SPELL_AURA_MOUNTED), EffectMiscValue1 305,
 -- EffectMiscValue2 230
---... compare the two passenger mounts that already work in this dataset:
+-- compare the two passenger mounts that already work in this dataset:
 -- 61447 (mammoth, Horde) misc1 32640 -> creature_template 32640 has VehicleId 313
 -- 61425 (mammoth, Alliance) misc1 32633 -> creature_template 32633 has VehicleId 312
 -- so the mount aura's EffectMiscValue1 is the *creature entry the core creates as the mount's
@@ -34,7 +34,7 @@
 -- 3) a seated passenger must offer something to click
 -- AUCTIONEER
 -- MAILBOX
---...and they must actually run SmartAI, or their rows are inert: the worldserver said so at every boot -
+-- ...and they must actually run SmartAI, or their rows are inert: the worldserver said so at every boot -
 -- SmartAIMgr::LoadSmartAIFromDB: Creature entry (231085) is not using SmartAI, skipped loading.
 -- so the `SMART_ACTION_ENTER_VEHICLE` rows of section 6 never executed and the passengers never boarded.
 -- `SQL Fixe.sql`'s rows carry `AIName = 'SmartAI'` for exactly this reason (its other cosmetic fields,

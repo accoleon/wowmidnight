@@ -5,7 +5,6 @@
 -- `creature_questender` / `gameobject_questender` row exists for it in this
 -- world DB or in TDB 1210.26091, so the row sits on the character forever and
 -- is indistinguishable from "a COMPLETE quest the bot never turned in"
---.
 -- It is not the guide's data, and it is not an unmined ender: 55660 is
 -- Tournament Realm / MDI content, not obtainable on a normal realm, and the
 -- flag that hands it out is a *client* flag TrinityCore honours on every realm.

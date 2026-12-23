@@ -1,6 +1,6 @@
 -- Ruby Life Pools (map 2521): place Erkhart Stormvein (190485), the second half
 -- of the map's third encounter, which the map's data never places.
---. User decision l2:
+-- User decision l2:
 -- triage the twelve template-but-unspawned bosses and author spawns only for the
 -- maps whose other bosses *are* placed (the "partial maps"); record the maps that
 -- place no boss at all in the report instead.

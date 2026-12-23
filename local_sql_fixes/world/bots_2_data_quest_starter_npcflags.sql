@@ -1,7 +1,7 @@
 -- local_sql_fixes/world/2026_09_29_40_world_quest_starter_npcflags.sql
 -- A creature that *starts* a quest but does not carry `UNIT_NPC_FLAG_QUESTGIVER`
 -- cannot be talked to by the core's own gate: `Player::GetNPCIfCanInteractWith(...,
--- UNIT_NPC_FLAG_QUESTGIVER,...)` refuses, so the accept fails with the generic
+-- UNIT_NPC_FLAG_QUESTGIVER, ...)` refuses, so the accept fails with the generic
 -- "cannot interact with giver (distance, npc flag or state)" - and the bot's route
 -- loops on that step for ever (live: quest 25707 The Future of the Rockpool, 23
 -- occurrences over ten hours).

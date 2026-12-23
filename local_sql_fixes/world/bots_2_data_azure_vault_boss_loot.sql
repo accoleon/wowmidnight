@@ -4,7 +4,7 @@
 -- so check if the loot tables for the dungeon are populated.").
 -- THE DEFECT
 -- map-2515 creature entries 44
---... with a non-zero LootID (creature_template_difficulty) 0
+-- with a non-zero LootID (creature_template_difficulty) 0
 -- creature_loot_template rows reachable from those LootIDs 0
 -- --- world-wide for contrast ---
 -- creature_loot_template rows 311,211

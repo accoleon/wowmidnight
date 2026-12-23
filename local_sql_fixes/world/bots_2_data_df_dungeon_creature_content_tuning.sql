@@ -3,10 +3,10 @@
 -- damage multipliers are 1.0 - the creature hits a level-16 player with its level-70 damage).
 -- Mechanism (observed live with `.bots scaling Quiver Shank 196102` in map 2515, The Azure Vault,
 -- rev 880d1ba7317f):
--- Creature 'Conjured Lasher' (entry 196102,...): spawn level 70, content tuning 2156
--- 'Quiver' level 16... spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70,
+-- Creature 'Conjured Lasher' (entry 196102, ...): spawn level 70, content tuning 2156
+-- 'Quiver' level 16 ... spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70,
 -- hp x1.000, dmg x1.000, armor x1.000
--- 'Shank' level 15... level 70, 'Botwarrior' level 30... level 70
+-- 'Shank' level 15 ... level 70, 'Botwarrior' level 30 ... level 70
 -- `Creature::ApplyLevelScaling` (Creature.cpp:3122) takes the tuning from the creature's own
 -- `creature_template_difficulty` row for the map's difficulty before it ever looks at the map's
 -- `MapDifficulty`; `GetLevelForTarget` (Creature.cpp:3230) then clamps the *viewer's* level into

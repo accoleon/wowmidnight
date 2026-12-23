@@ -9,7 +9,7 @@
 -- accept The Horde's Hoard##25377 |goto Kelp'thar Forest/0 48.83,39.18
 -- |tip You will eventually automatically accept this quest after looting.
 -- [W] wowhead item=53053 / warcraft.wiki.gg/wiki/Tattered_Treasure_Map:
--- "It is looted from Clacksnap Pincer."... "The Tattered Treasure Map
+-- "It is looted from Clacksnap Pincer." ... "The Tattered Treasure Map
 -- drops from Clacksnap Pincers in Kelp'thar Forest."
 -- 39918 has 16 default-phase spawns on map 0 around (-4672, 3714) ([L]
 -- world.creature), i.e. the guide's own camp.

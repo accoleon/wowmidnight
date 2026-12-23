@@ -12,7 +12,7 @@
 -- * The per-NPC encounter-journal page, Normal difficulty:
 -- https://www.wowhead.com/npc=<entry>/normal-encounter-journal
 -- Wowhead server-renders the page's `drops` listview into the HTML
--- (`new Listview({template: 'item', id: 'drops',...})`), so every item
+-- (`new Listview({template: 'item', id: 'drops', ...})`), so every item
 -- carries its observed count and denominator *per difficulty*: mode 1 =
 -- Normal (the one used here), 2 = Heroic, 23 = Mythic, 8 = Mythic Keystone,
 -- 24 = Timewalking, 0 = all difficulties pooled, -2 = no observation.
@@ -54,7 +54,7 @@
 -- those decisions; `Storm Spirit` 220737 is the Azure Vault's).
 -- * The junk / currency / quest-starter rows every one of these pages also
 -- lists (quality 0 greys, `Timewarped Badge`, `Dragon Isles Supplies`,
--- `Story of a... Victory`), and the quality-2 pre-season pieces some pages
+-- `Story of a ... Victory`), and the quality-2 pre-season pieces some pages
 -- carry with a Mythic-only count. Gear only: quality 3, class 2 (weapon) or
 -- 4 (armor) - the set the Azure Vault file authored.
 -- * The items a page lists whose observed rate belongs to another boss of the

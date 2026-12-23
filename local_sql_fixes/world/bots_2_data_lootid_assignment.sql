@@ -8,7 +8,7 @@
 -- Field Type Null Key Default
 -- Entry int unsigned NO PRI NULL
 -- DifficultyID int NO PRI 0
---... (scaling / type-flag / gold columns)...
+-- (scaling / type-flag / gold columns) ...
 -- LootID int unsigned NO 0 <- the field this file sets
 -- PickPocketLootID int unsigned NO 0
 -- SkinLootID int unsigned NO 0

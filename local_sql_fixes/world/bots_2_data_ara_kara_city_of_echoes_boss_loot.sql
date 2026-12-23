@@ -19,7 +19,7 @@
 -- Ocean's Worth of Blood) are declared on this map's *trash* (Engorged
 -- Crawler 214840, Trilling Attendant 216293, Bloodstained Assistant 216333,
 -- Ravenous Crawler 216336, Hulking Bloodguard 216338, Sentry Stagshell
--- 216340, Jabbing Flyer 216341,...) and on *no* boss here - the trash-loot
+-- 216340, Jabbing Flyer 216341, ...) and on *no* boss here - the trash-loot
 -- decision, not this file.
 -- * Bosses/identity: the client's `DungeonEncounter` (MapID 2660) names
 -- Ki'katal the Harvester 2901, Anub'zekt 2906, Avanoxx 2926. Spawned:

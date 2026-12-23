@@ -1,5 +1,4 @@
 -- World data: the mammoth's and the yak's passengers ride their seats - the *Brutosaur's* recipe, completed.
---.
 -- Why the Brutosaur is the only correct vendor mount:
 -- `Vehicle::InstallAccessory` boards an accessory with `Unit::HandleSpellClick`, which casts the spell from the
 -- vehicle's `npc_spellclick_spells` row **and requires that spell to carry a `SPELL_AURA_CONTROL_VEHICLE`**

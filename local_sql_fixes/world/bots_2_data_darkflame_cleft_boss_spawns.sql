@@ -1,6 +1,6 @@
 -- Darkflame Cleft (map 2651): place Blazikon (208743) and The Darkness (210797),
 -- the map's second and fourth bosses, which the map's data never places.
---. User decision l2.
+-- User decision l2.
 -- THE DEFECT
 -- SELECT COUNT(*) FROM creature WHERE id IN (208743, 210797); -- 0
 -- while the map is live and its other two bosses are placed:
@@ -69,7 +69,7 @@
 -- i.e. lights ~7 y up two walls 25 y apart: a corridor, not an arena;
 -- * the guide's own step-mates on this map include a 59.1 y error
 -- (Ol' Waxbeard), so a 237 y displacement is a guide-keying problem
---, not evidence against the client's own markers.
+-- not evidence against the client's own markers.
 -- If a reviewer disagrees and prefers the guide's point, this row is the only
 -- place to change, and the measurement above is the reason it is written the
 -- other way.

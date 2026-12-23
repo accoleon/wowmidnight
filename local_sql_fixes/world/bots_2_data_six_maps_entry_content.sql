@@ -9,7 +9,7 @@
 -- only to the keys our DB does not already have. An entry our DB also spawns OUTSIDE the
 -- ported block is excluded entirely, so no existing spawn changes behaviour.
 -- Maps: 1642, 1643, 1220, 1116, 2222, 870. Entries placed by the port: 24983; excluded (also spawned outside the block): 717; kept: 24266.
--- Derivation (regenerate with `tdb-port entries plan --maps...`):
+-- Derivation (regenerate with `tdb-port entries plan --maps ...`):
 -- * `creature_loot_template`: 559909 rows for the kept entries -> 557506 inserted; dropped key_we_have=17, loot_group_over_100=1012, loot_item_missing=1095, loot_low_chance=277, loot_reference_missing=2.
 -- * `npc_vendor`: 28322 rows for the kept entries -> 27192 inserted; dropped key_we_have=1057, vendor_item_missing=43, vendor_maxcount_incrtime=30.
 -- * `creature_queststarter`: 8015 rows for the kept entries -> 5373 inserted; dropped duplicate_key=8, key_we_have=2408, quest_missing=226.

@@ -22,7 +22,7 @@
 -- not have ('unsupported difficulty N for map 2444'), while every one of our own map-2444
 -- spawns uses '0'.
 -- * `PhaseId` and `PhaseGroup` zeroed - their phase ids come from their own store and are absent
--- from ours ('creature... has `phaseid` N does not exist, set to 0').
+-- from ours ('creature ... has `phaseid` N does not exist, set to 0').
 -- * `wander_distance` zeroed where `MovementType` = 0 (the engine zeroes it anyway).
 -- Normalised to our core's own autofix (every one of these was a DBErrors line on the second
 -- acceptance run; each value below is what the engine itself writes when it loads the row):

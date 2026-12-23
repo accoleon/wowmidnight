@@ -1,6 +1,6 @@
 -- Ara-Kara, City of Echoes (map 2660): place Avanoxx (213179), the map's first
 -- boss, which the map's data never places.
---. User decision l2.
+-- User decision l2.
 -- THE DEFECT
 -- SELECT COUNT(*) FROM creature WHERE id = 213179; -- 0, map 2660 has no row
 -- while the map's other two bosses are placed:

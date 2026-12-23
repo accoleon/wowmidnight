@@ -1,9 +1,9 @@
 -- The quest's four objectives are QUEST_OBJECTIVE_MONSTER rows whose ObjectID is
 -- a *credit placeholder*, not a kill target [L]:
 -- world.quest_objectives:
--- 26209 type 0 -> 42414 "Clue #1 obtained"... 42417 "Clue #4 obtained"
+-- 26209 type 0 -> 42414 "Clue #1 obtained" ... 42417 "Clue #4 obtained"
 -- world.creature_template: 42414-42417 exist as "Furlbrow Murder Info 001-004"
--- world.creature: SELECT... WHERE id BETWEEN 42414 AND 42417 -> 0 rows
+-- world.creature: SELECT ... WHERE id BETWEEN 42414 AND 42417 -> 0 rows
 -- The clue is obtained by *talking* to the homeless NPCs around the Jansen Stead
 -- and paying the gossip option - which is exactly what the guide the bots compile
 -- their route from says to do [G]:
@@ -14,14 +14,14 @@
 -- Select _"Maybe a couple copper will loosen your tongue. Now tell me, did you see who killed the Furlbrows?"_ |gossip 38008
 -- Obtain Clue #1 |q 26209/1 |goto Westfall/0 59.0,18.2
 -- the same "clicknpc / Select / Obtain Clue #N" block repeats for Clue #2/3/4
--- (:1176-1191), and:1355 "The Homeless include Homeless Stormwind Citizens,
+-- (:1176-1191), and :1355 "The Homeless include Homeless Stormwind Citizens,
 -- West Plains Drifters, and Transients." The Wowhead page for the quest lists the
 -- four objectives the same way ("Clue #N obtained", npc 42414-42417).
 -- What is missing in this data -- all measured on the live DB [L]:
 -- * creature_template.npcflag = 0 for the four homeless entries. A client can
 -- therefore never open the gossip window at all: both
 -- WorldSession::HandleGossipHelloOpcode and HandleGossipSelectOptionOpcode go
--- through Player::GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_GOSSIP,...)
+-- through Player::GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_GOSSIP, ...)
 -- (NPCHandler.cpp:160/193), which returns nullptr without the flag.
 -- * no smart_scripts row credits anything on the option select, so paying the
 -- copper did nothing (the ledger's `objective_no_credit` rows for 26209).

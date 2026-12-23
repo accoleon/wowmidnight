@@ -34,7 +34,7 @@
 -- * no smart_scripts row credits anything when the cage is used, so using it - what the guide
 -- tells the player to do, and what a bot's `GameObject::Use` does - left the three objectives
 -- at 0. That is the ledger's `objective_no_credit` row for 26736 ("objective total 0 at the
--- give-up after 3 rewind(s); objective 266964... 266966", 4 rows / 93 hits, 06:56).
+-- give-up after 3 rewind(s); objective 266964 ... 266966", 4 rows / 93 hits, 06:56).
 -- The class this shape belongs to: 13 quests / 21 open rows / 390 hits carry
 -- at least one MONSTER objective whose creature entry has no spawn anywhere and no KillCredit
 -- mapping (the query is in AGENTS.md, "A spawn-less MONSTER objective credited by an object").

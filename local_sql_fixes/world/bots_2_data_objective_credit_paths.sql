@@ -34,8 +34,7 @@
 -- The slab carries a gossip menu (Data3 = 12172) but no script: AIName is '' and no
 -- smart_scripts row exists for it, so `GameObject::Use` on it - what the guide's step
 -- and a client's click both drive - credits nothing. Reproduced in slice objcredit2
---:
--- Bot 'Furybot' step 76 (objective) quest 28202:... [the same shape, see A2]
+-- Bot 'Furybot' step 76 (objective) quest 28202: ... [the same shape, see A2]
 -- Bot 'Levelbot' step 123 (accept) quest 27693: giver 46339 not in range
 -- (guide point (-6964, -3445) is 39 yd away)
 -- Deliberately *not* spawned: 46339 itself. It is the credit target, and the

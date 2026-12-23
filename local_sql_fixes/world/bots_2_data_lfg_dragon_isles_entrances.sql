@@ -6,8 +6,8 @@
 -- * `SELECT dungeonId, position_x, position_y, position_z, orientation, requiredItemLevel
 -- FROM lfg_dungeon_template` is the ONLY source of the LFG teleport target: the row's
 -- x/y/z/o become `LFGDungeonData::x/y/z/o`, and `LFGMgr::TeleportPlayer` (LFGMgr.cpp:1437-1461)
--- teleports to exactly those (`player->TeleportTo({.Location = WorldLocation(mapid, x, y, z,
--- orientation),.LfGDungeonsId = dungeon->id })`);
+-- teleports to exactly those (`player->TeleportTo({ .Location = WorldLocation(mapid, x, y, z,
+-- orientation), .LfGDungeonsId = dungeon->id })`);
 -- * this world DB has 37 `lfg_dungeon_template` rows and NONE for a Dragon Isles map;
 -- * the fallback for a coordinate-less dungeon is `sObjectMgr->GetMapEntranceTrigger(dungeon.map)`,
 -- which reads `areatrigger_teleport` (ObjectMgr.cpp:7295) - and this world DB has ZERO
@@ -15,7 +15,7 @@
 -- instance map (verified:
 -- SELECT COUNT(*) FROM areatrigger_teleport t JOIN world_safe_locs l ON l.ID=t.PortLocID
 -- WHERE l.MapID IN (2444,2451,2515,2516,2519,2520,2521,2522,2526,2527); -- 0
--- ), so the fallback logs "Failed to load dungeon... cant find areatrigger for map 2519" and
+-- ), so the fallback logs "Failed to load dungeon ... cant find areatrigger for map 2519" and
 -- `continue`s - which ALSO leaves the dungeon out of `CachedDungeonMapStore[group]`, the reason a
 -- random *category* join for the Dragon Isles is refused with LFG_JOIN_NO_SLOTS. Both go away
 -- with the rows below, because the `continue` is never reached.
