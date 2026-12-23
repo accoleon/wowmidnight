@@ -350,6 +350,7 @@ encounter 3209 | Nalorakk
   tanks each_boss | the party tank holds Nalorakk and soaks Forceful Slam
   cover 246409 from 246404 during 1297792 stand -1.5 tank -1.5 arc 35deg | Overwhelming Onslaught: stand on Zul'jarra, inside her Defensive Stance and in melee reach of Nalorakk
   raid_cooldown 1297792 from 0 to 4000 | Overwhelming Onslaught: three hits on the whole party, 1, 2 and 3 s after the 7 s cast completes; the +24 reference answers them with Spirit Link Totem and Healing Tide Totem
+  raid_cooldown 1242860 from 0 to 1000 | Echoing Maul: one heavy hit on each of the three marked members as the 4 s cast ends; the Onslaught 8 s after its start meets the party they leave behind
   tank_soak 246404 1297797 | Forceful Slam lands on Zul'jarra: the tank stands in it
   tank_at 246404 5006.5 -4835 from 100 to 78 | the party pulls Nalorakk to the north-east edge and leaves the first Echoes along the wall behind him
   tank_at 246404 4996.5 -4843 from 78 to 62 | a third of the way back to the middle, away from the Echoes that stand
