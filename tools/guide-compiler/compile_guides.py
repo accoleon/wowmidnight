@@ -549,10 +549,23 @@ def _rxp_ids(args):
     return out
 
 
-def rxp_step_first_goto(step):
-    """The first `.goto` of a step that names a UiMapID, or None."""
+def rxp_goto_applies(el, faction):
+    """False for a `.goto` whose `<<` tag never holds for the guide's faction (`.goto 84,... << Alliance` in a Horde
+    guide): the loader drops such a line. A tag that also names a class, race or level is left to the player."""
+    if not el["cond"] or faction not in FACTIONS:
+        return True
+    expr = rxp_cond_expr(el["cond"], Counter())
+    words = set(re.findall(r"[A-Za-z]\w*", expr)) - {"and", "or", "not", "true", "false"}
+    if not words or not {w.lower() for w in words} <= {"alliance", "horde"}:
+        return True
+    env = {w: w.lower() == faction.lower() for w in words}
+    return bool(eval(expr, {"__builtins__": {}, "true": True, "false": False}, env))   # only and / or / not over the two
+
+
+def rxp_step_first_goto(step, faction=None):
+    """The first `.goto` of a step that names a UiMapID and applies to the faction, or None."""
     for el in step["elements"]:
-        if el["cmd"] == "goto":
+        if el["cmd"] == "goto" and rxp_goto_applies(el, faction):
             g = rxp_parse_goto(el["args"], None)
             if g is not None:
                 return g
@@ -787,8 +800,12 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             lines.append("|only if " + rxp_cond_wrap(ex))
     # the step's gotos, in order; each action row takes the nearest goto before it, else the first
     gotos = []
+    faction = ctx.get("faction")
     for el in step["elements"]:
         if el["cmd"] == "goto":
+            if not rxp_goto_applies(el, faction):
+                rxp_cov("goto", "dropped: the line's faction tag excludes the guide's")
+                continue
             g = rxp_parse_goto(el["args"], ctx)
             if g is None:
                 rxp_cov("goto", "dropped: the zone is not a UiMapID")
@@ -798,6 +815,11 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
     first_goto = gotos[0] if gotos else fallback_goto
 
     completes = []
+    if any(el["cmd"] == "complete" for el in step["elements"]) and any(
+            el["cmd"] == "use" and set(_rxp_ids(el["args"])[:1]) & ctx.get("optional_items", set()) for el in step["elements"]):
+        rxp_cov("use", "dropped: a travel toy the guide shows only to a player who carries it")
+        step = dict(step, elements=[el for el in step["elements"] if not (
+            el["cmd"] == "use" and set(_rxp_ids(el["args"])[:1]) & ctx["optional_items"])])
     for el in step["elements"]:
         if el["cmd"] == "complete":
             ids = _rxp_ids(el["args"])
@@ -883,6 +905,8 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             continue
         low = cmd.lower()
         if cmd == "goto":
+            if not rxp_goto_applies(el, faction):
+                continue
             g = rxp_parse_goto(args, ctx)
             if g is not None:
                 cur = gotos[goto_i]
@@ -1279,7 +1303,12 @@ def rxp_compile_guide(guide, index):
         _GOTO_OVERRIDES = load_goto_overrides()
     expanded = [(rxp_correct_gotos(step, guide["key"], _GOTO_OVERRIDES), extra, origin)
                 for step, extra, origin in rxp_expand(guide, index, stats)]
-    ctx = {"stats": stats, "labels": {}, "scenario_gates": {}, "sticky_orders": set(), "conv": {}}
+    # the items a `#completewith` step shows only to a player who carries them (`.itemcount N,1`): travel toys
+    ctx = {"stats": stats, "optional_items": {
+               ids[0] for step, _e, _o in expanded if "completewith" in step["tags"] for el in step["elements"]
+               if (el["cmd"] or "").lower() == "itemcount" for ids in [_rxp_ids(el["args"])] if ids[1:] == [1]},
+           "labels": {}, "scenario_gates": {}, "sticky_orders": set(), "conv": {},
+           "faction": guide["faction"]}
     for at, (step, extra, _o) in enumerate(expanded):
         if "label" in step["tags"]:
             ctx["labels"][step["tags"]["label"][0].strip()] = at          # the viewer keeps the last step of a label
@@ -1301,7 +1330,7 @@ def rxp_compile_guide(guide, index):
                     if entry not in ctx["conv"].setdefault(ids[0], []):
                         ctx["conv"][ids[0]].append(entry)
     body, origins, metas = [], [], []
-    own = [rxp_step_first_goto(step) for step, _e, _o in expanded]
+    own = [rxp_step_first_goto(step, guide["faction"]) for step, _e, _o in expanded]
     for order, (step, extra, origin) in enumerate(expanded):
         ctx["order"] = order
         fallback = None
@@ -1355,15 +1384,30 @@ def rxp_drop_reminder_talks(records, metas):
     The addon shows such a step beside the steps after it and never waits on it: its `.complete` + `.target` names
     the npc the bot is on its way to. As a row it would hold the bot at a borrowed point away from that npc. The later
     row has to be a step's own (no `#completewith`) and shown whenever the reminder is: its `only` conditions are
-    among the reminder's. A step that also accepts or turns in a quest keeps its rows, which act in its order."""
-    reminder = {m["order"] for m in metas if m["completewith"] and not m["own_point"]}
+    among the reminder's. The reminder's accept and turn-in rows go the same way when a later step's own row takes or
+    turns in the same quest; a step that keeps one keeps its other rows too, which act in its order. A reminder's
+    quest-less talk is marked: without a creature of that name (`drop_unplaced_reminder_talks`) it has no place."""
+    borrowed = {m["order"] for m in metas if m["completewith"] and not m["own_point"]}
     beside = {m["order"] for m in metas if m["completewith"]}
-    reminder -= {r["order"] for r in records if r["action"] in ("accept", "turnin")}
 
     def shown_when(r):
         return {tuple(sorted((k, str(v)) for k, v in c.items())) for c in r.get("conditions") or () if c.get("role") == "only"}
 
     later = defaultdict(list)
+    later_quest = defaultdict(list)
+    for r in records:
+        if r["order"] not in beside and r["action"] in ("accept", "turnin") and r.get("quest_id"):
+            later_quest[(r["action"], r["quest_id"])].append((r["order"], shown_when(r)))
+    held = {id(r) for r in records
+            if r["order"] in borrowed and r["action"] in ("accept", "turnin")
+            and any(order > r["order"] and cond <= shown_when(r) for order, cond in later_quest[(r["action"], r.get("quest_id"))])}
+    if held:
+        RXP_GUIDE_STATS["reminder_quest_rows_dropped"] += len(held)
+        records[:] = [r for r in records if id(r) not in held]
+    reminder = borrowed - {r["order"] for r in records if r["action"] in ("accept", "turnin")}
+    for r in records:
+        if r["order"] in borrowed and r["action"] == "talk" and not r.get("quest_id"):
+            r["borrowed_point"] = True
     for r in records:
         if r["order"] not in beside and r.get("quest_id") and r.get("objective_index"):
             later[(r["quest_id"], r["objective_index"])].append((r["order"], shown_when(r)))
@@ -7918,6 +7962,15 @@ def talk_name_candidates(raw):
     return [" ".join(words[:n]).rstrip(".,!") for n in range(min(len(words), 6), 0, -1)]
 
 
+def drop_unplaced_reminder_talks(records):
+    """Remove the quest-less talk rows of a `#completewith` step with no `.goto` whose creature the world data does not
+    place: they name an optional npc beside the way, and the point they carry is the next step's. Returns the count."""
+    drop = {id(r) for r in records if r.get("borrowed_point") and r.get("npc_id") is None}
+    if drop:
+        records[:] = [r for r in records if id(r) not in drop]
+    return len(drop)
+
+
 def resolve_talk_npc_names(records, db_cmd):
     """Item 780: the `npc_id` of the talk rows their block could not bind, from the world data.
 
@@ -8957,6 +9010,7 @@ def apply_locations(args, records, uimap_index):
         else:
             print("id-less talk rows by world-data name:",
                   ", ".join(f"{k}={talk[k]}" for k in ("name", "name_quest", "name_spawn", "name_map", "name_ambiguous", "name_unknown")))
+            print("reminder talk rows with no placed npc dropped:", drop_unplaced_reminder_talks(records))
         ability = resolve_vehicle_ability_rows(records, VehicleAbilityData(args.db, args.dbc))
         print("vehicle ability rows:", ", ".join(f"{k}={n}" for k, n in sorted(ability.items())) or "none")
         use = resolve_use_targets(records, args.db, args.dbc)
