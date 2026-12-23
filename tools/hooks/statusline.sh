@@ -69,25 +69,27 @@ lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$now" \
     | lab($n + " ") + ratepct(.used_percentage|floor; $ra; $window; $guard)
       + (if $ra then " " + c(36) + "↻" + ($ra|left) + rs else "" end);
   [seg("seven_day"; "wk"; 604800; $gwk)] | join(c(2) + " · " + rs)' 2>/dev/null)
-# API credit and slice room (the plan's, then the API credit's for dispatched runs): the cycle start, credit and slice room from the cache `usage pace` writes (the
+# API credit and slice room as free/cap (the plan's, then the API credit's for dispatched runs): the cycle start, credit, room and caps from the cache `usage pace` writes (the
 # PreToolUse pace guard and statusline-refresh.sh run it), the spend summed from the ledger since that start
 pace="$STATE/usage-pace.json"
 api=""
 if [ -f "$pace" ]; then
-  IFS=$'\t' read -r p_start p_monthly p_room p_ledger p_aroom < <(jq -r \
-    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // "", (.api_slice_room // "-")] | @tsv' "$pace" 2>/dev/null)
+  IFS=$'\t' read -r p_start p_monthly p_room p_ledger p_aroom p_cap p_acap < <(jq -r \
+    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // "", (.api_slice_room // "-"), (.slice_cap // "-"), (.api_slice_cap // "-")] | @tsv' "$pace" 2>/dev/null)
   spent=0
   if [ -n "${p_ledger:-}" ] && [ -f "$p_ledger" ]; then
     spent=$(jq -nR --arg start "${p_start:-}" \
       '[inputs | fromjson? | select(type == "object" and (.ts // "") >= $start) | (.cost_usd // 0)] | add // 0' \
       "$p_ledger" 2>/dev/null || echo 0)
   fi
-  api=$(jq -nr --argjson nc "$nc" --argjson now "$now" --argjson sustain "$RATE_SUSTAINABLE" --argjson spent "${spent:-0}" --arg monthly "${p_monthly:-0}" --arg room "${p_room:--}" --arg aroom "${p_aroom:--}" "$JQDEF"'
+  api=$(jq -nr --argjson nc "$nc" --argjson now "$now" --argjson sustain "$RATE_SUSTAINABLE" --argjson spent "${spent:-0}" --arg monthly "${p_monthly:-0}" --arg room "${p_room:--}" --arg aroom "${p_aroom:--}" \
+    --arg cap "${p_cap:--}" --arg acap "${p_acap:--}" "$JQDEF"'
+    def of($cap): if $cap == "-" then "" else lab("/" + $cap) end;
     def money: (. * 100 | round) as $c | "\($c / 100 | floor)." + ($c % 100 | tostring | if length < 2 then "0" + . else . end);
     lab("api ") + "$" + ($spent | money) + lab("/$" + $monthly)
       + (if $room == "-" then "" else c(2) + " · " + rs + lab("room ")
-           + c(if ($room | tonumber) <= 0 then 31 else 32 end) + $room + rs end)
-      + (if $aroom == "-" then "" else lab(" api ") + c(if ($aroom | tonumber) <= 0 then 31 else 32 end) + $aroom + rs end)' 2>/dev/null)
+           + c(if ($room | tonumber) <= 0 then 31 else 32 end) + $room + rs + of($cap) end)
+      + (if $aroom == "-" then "" else lab(" api ") + c(if ($aroom | tonumber) <= 0 then 31 else 32 end) + $aroom + rs + of($acap) end)' 2>/dev/null)
 fi
 # a held limit reset (red when it is due) and a running usage promotion, from the same cache
 offer=""

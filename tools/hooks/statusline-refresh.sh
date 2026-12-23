@@ -71,7 +71,7 @@ vfy=$(tools/roadmap/roadmap ids --status verifying 2>/dev/null | cut -f1 | paste
 vfl=$(tools/roadmap/roadmap ids --status auto-verify-failed 2>/dev/null | cut -f1 | paste -sd, -)
 [ -n "$vfl" ] && disp="$disp | vfail:$vfl"
 
-# the plan/API pace cache the status line's `api $S/$M · room R` segment reads ($STATE/usage-pace.json)
+# the plan/API pace cache the status line's `api $S/$M · room R/C` segment reads ($STATE/usage-pace.json)
 timeout 5 tools/usage/usage pace --json >/dev/null 2>&1 || true
 # limit resets and promotions: detached (it reads the network when a source is due) and without this script's lock
 setsid timeout 900 tools/usage/usage offers refresh </dev/null >/dev/null 2>&1 9>&- &

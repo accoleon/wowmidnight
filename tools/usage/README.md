@@ -93,7 +93,7 @@ Config: `$RUNTIME_ROOT/usage/api-credit.json`, written with the defaults when mi
 `refill_day` 10, `tz` America/Los_Angeles, `base_slices` 3, `bands` `[[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]]`,
 `min_slices` 1, `max_slices` 8, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
 `api_session_model` opus, `dispatch_cap_usd`, `reset_use_at` 95, `reset_lead_h` 6; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
-`api $S/$M · room R` segment (the spend summed from the ledger since `cycle_start`).
+`api $S/$M · room R/C api R/C` segment (free slice runs of the cap, the plan's then the API credit's; the spend summed from the ledger since `cycle_start`).
 
 ## Offers
 

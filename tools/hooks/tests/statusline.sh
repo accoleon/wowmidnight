@@ -2,7 +2,7 @@
 # statusline.sh - the status line's rate-based weekly colouring (item 495) and its API credit segment: a
 # synthetic session JSON on stdin, a fresh cache file so the detached refresh never runs, no docker. Covers the
 # projected bands, the early-window guard (level colour, no marker), the missing-resets_at fallback, NO_COLOR,
-# the dropped 5-hour window, and the `api $S/$M · room R` segment read from the `usage pace` cache and the ledger.
+# the dropped 5-hour window, and the `api $S/$M · room R/C` segment read from the `usage pace` cache and the ledger.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL="$HERE/../statusline.sh"
@@ -76,25 +76,26 @@ contains "NO_COLOR still prints the percentage" "36%" "$OUT"
 contains "NO_COLOR still prints the reset time" "↻45m" "$OUT"
 absent "NO_COLOR emits no escapes" "${ESC}[" "$OUT"
 
-# ---- the API credit segment: the cached pace names the cycle start, credit, room and ledger; the spend is the
+# ---- the API credit segment: the cached pace names the cycle start, credit, room, caps and ledger; the spend is the
 # ledger's sum since the cycle start (an earlier row and a malformed line are skipped)
 LEDGER="$TMP/api-ledger.jsonl"
 printf '%s\n' '{"ts":"2026-11-20T10:00:00Z","tool":"research","cost_usd":1.5}' '{"ts":"2026-11-01T00:00:00Z","cost_usd":9}' \
   'not json' '{"ts":"2026-12-01T00:00:00Z","tool":"bot-watch","cost_usd":0.255}' >"$LEDGER"
-pace_cache() { # room -> the usage pace cache
-    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"ledger":"%s"}' "$1" "$LEDGER" \
+pace_cache() { # room cap api_room api_cap -> the usage pace cache
+    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"slice_cap":%s,"api_slice_room":%s,"api_slice_cap":%s,"ledger":"%s"}' \
+      "$1" "$2" "$3" "$4" "$LEDGER" \
       >"$WOW_STATE_DIR/usage-pace.json"
 }
-pace_cache 2
+pace_cache 2 4 1 3
 export NO_COLOR=1
 sl "$(json 20 "$((NOW + 300000))")"
-contains "api spend this cycle and the credit, with the room" "| api \$1.76/\$200 · room 2 |" "$OUT"
-pace_cache null
+contains "api spend this cycle and the credit, with the free slices of each cap" "| api \$1.76/\$200 · room 2/4 api 1/3 |" "$OUT"
+pace_cache null null null null
 sl "$(json 20 "$((NOW + 300000))")"
 contains "no cap: no room shown" "| api \$1.76/\$200 |" "$OUT"
-rm -f "$LEDGER"; pace_cache 0
+rm -f "$LEDGER"; pace_cache 0 4 null null
 sl "$(json 20 "$((NOW + 300000))")"
-contains "no ledger yet: \$0.00" "api \$0.00/\$200 · room 0" "$OUT"
+contains "no ledger yet: \$0.00" "api \$0.00/\$200 · room 0/4 |" "$OUT"
 unset NO_COLOR
 sl "$(json 20 "$((NOW + 300000))")"
 contains "no room is red" "${ESC}[31m0${ESC}[0m" "$OUT"
