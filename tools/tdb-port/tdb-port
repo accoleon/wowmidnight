@@ -803,6 +803,7 @@ DELTA_SCRATCH_DB = "tdbport_delta"
 
 TEMPLATE_STMT_RE = re.compile(r"^(?:INSERT INTO|DELETE FROM|UPDATE) `(\w+)`", re.M)
 CREATURE_BLOCK_RE = re.compile(r"DELETE FROM `creature` WHERE `guid` BETWEEN (\d+) AND (\d+);")
+CREATURE_INSERT_RE = re.compile(r"INSERT INTO `creature` \(`guid`[^)]*\) VALUES\n((?:\(.*\)[,;]\n?)+)")
 FILE_DELETE_RE = re.compile(r"^DELETE FROM `(\w+)` WHERE `guid` BETWEEN (\d+) AND (\d+);$")
 
 
@@ -816,8 +817,16 @@ def template_sql_tables(text: str) -> list[str]:
 
 
 def declared_creature_blocks(text: str) -> list[tuple[int, int]]:
-    """The `creature` guid blocks a migration file deletes+inserts (>= our custom space only)."""
-    return [(int(a), int(b)) for a, b in CREATURE_BLOCK_RE.findall(text) if int(b) >= CUSTOM_GUID_MIN]
+    """The `creature` guid blocks a SQL file deletes by range or inserts (>= our custom space only)."""
+    blocks = [(int(a), int(b)) for a, b in CREATURE_BLOCK_RE.findall(text) if int(b) >= CUSTOM_GUID_MIN]
+    guids = sorted({int(g) for rows in CREATURE_INSERT_RE.findall(text)
+                    for g in re.findall(r"^\((\d+),", rows, re.M) if int(g) >= CUSTOM_GUID_MIN})
+    for guid in guids:
+        if blocks and blocks[-1][1] == guid - 1:
+            blocks[-1] = (blocks[-1][0], guid)
+        elif not any(a <= guid <= b for a, b in blocks[-1:]):
+            blocks.append((guid, guid))
+    return blocks
 
 
 def pick_delta_base(live_max: int, blocks: list[tuple[int, int]]) -> int:

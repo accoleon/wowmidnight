@@ -1,0 +1,64 @@
+-- =====================================================================
+-- Roadmap item 140 - The Azure Vault (map 2515): the Crystal Fury /
+-- Crystal Thrasher trash after Leymor is static AND passive.
+-- Reported by the user 2026-09-27: "It seems like the trash mobs after
+-- `Leymor`, such as `Crystal Fury` and `Crystal Thrasher` are static,
+-- passive mobs, not even moving, and we killed them easily since they
+-- don'' movement data
+-- says exactly that - the 11 spawns of 187160/187139 and one of the two
+-- 196117 spawns are `MovementType` 0 / `wander_distance` 0 (stand at the
+-- post), and the other 196117 spawn (`9001890`) is a `MovementType 2` patrol
+-- with a 12-node `waypoint_path` (`720151200`: ~76 yd down the corridor and
+-- back with a ~6 s pause at each end) - a patrol the permanent stun below
+-- was also freezing, which is another way of saying the immobility was a
+-- defect and not a deliberate hold-position.
+-- The name maps to six entries; four are spawned on map 2515 and are two
+-- generations of the same two mobs (identical models and tuning):
+--   entry  spawns  faction  creature_addon.auras  measured behaviour
+--   187160    9      14     '375407'              inert (never moves, never fights)
+--   187139    2      14     '375407'              inert
+--   196116    6       0*    -                     inert (fixed by the peer file below)
+--   196117    2      16     -                     FIGHTS normally
+--   128038    0      35     -                     dead data (no spawns)
+--   199610    0       0*    -                     dead data (no spawns)
+--   * the core rewrites faction 0 to 35 (friendly): ObjectMgr::
+--     CheckCreatureTemplate, ObjectMgr.cpp:1022-1027.
+--   Models/tuning: creature_template_model 64607 (187160/196116/128038) and
+--   106012 @0.75 (187139/196117); HealthModifier 5.5 for the Fury and 8 for
+--   the Thrasher on every difficulty. So 187160==196116 and 187139==196117.
+-- THIS FILE covers defect 1 (the two `faction`-0 half, entry 196116, is
+-- fixed by the sibling file `2026_09_27_08_world_azure_vault_crystal_fury_
+-- faction.sql` in the same directory; both are part of item 140):
+-- DEFECT 1 - the 11 spawns of 187160/187139 carry a hidden, permanent stun
+--   as a per-spawn aura. `creature_addon.auras = '375407'`, spell "Ready
+--   Defense": its only SpellEffect row is Effect 6 (APPLY_AURA) /
+--   EffectAura 12 (SPELL_AURA_MOD_STUN), SpellMisc DurationIndex 21 =
+--   SpellDuration -1 (infinite), Attributes1 128 (IS_ABILITY); wowhead
+--   spell=375407/ready-defense shows "Effect: Apply Aura: Stun" and
+--   "Flags: Aura is hidden". (Client DB2s read with dev-tools/wowdb2.)
+--   Code path: AuraEffect::HandleAuraModStun (SpellAuraEffects.cpp:3146)
+--   -> Unit::SetControlled(apply, UNIT_STATE_STUNNED) -> Unit::SetStunned
+--   (Unit.cpp:11706), which clears the unit'' Stranglethorn
+--     activity). Control: a hostile Arcane Construct pack and the 196117
+--     Crystal Thrasher DO engage the same bot the same way (`Bot 'Furybot'
+--     rotation cast spell 6343 on 'Crystal Thrasher'`), so "no lines" means
+--     the mob never entered combat.
+--   * AFTER (only the 11 aura rows cleared - the peer''Furybot' rotation cast spell 6343 on 'Crystal Thrasher''Crystal Fury''s aggro radius.
+--   * Idempotency: re-applying the UPDATE changes 0 rows (ROW_COUNT() = 0)
+--     and `SELECT COUNT(*) FROM creature_addon WHERE auras LIKE '%375407%'`
+--     = 0.
+--   * Controls, same instrument: the untouched `Conjured Lasher` (196102 -
+--     its aura 177645 is template-level) still engages (`... on ''`, 35 lines), and an unrelated `Arcane Construct` (186740)
+--     is unaffected (29 lines). `Leymor` (186644) could NOT be exercised
+--     this way and that is by design, not a regression: `boss_leymor::
+--     JustAppeared` sets `SetImmuneToAll(true)` and casts Stasis until the
+--     `leymor_arcane_tender` group is depleted and
+--     `ACTION_FINISH_LEYMOR_INTRO` clears them (boss_leymor.cpp:99-116,
+--     instance_azure_vault.cpp:89-97), and `Creature::CanStartAttack`
+--     refuses an immune-to-PC creature against a player-controlled target -
+--     so a bot teleported on to Leymor stays out of combat. Its rows are
+--     untouched (one spawn, no `creature_addon` row) and item 134''s fight was not re-measured here.
+-- Idempotent: the UPDATE matches only spawns of map 2515 that still carry
+-- 375407 in their per-spawn aura list, so re-applying is a no-op.
+
+UPDATE `creature_addon` SET `auras`='' WHERE `guid` IN (9001790, 9001792, 9001799, 9001802, 9001807, 9001826, 9001832, 9001852, 9001854, 9001861, 9001875);
