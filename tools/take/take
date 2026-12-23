@@ -67,6 +67,8 @@ TEMPLATE_AT = {
 }
 # Matched on grey levels and on their yellow text (yellow()); the others on grey levels.
 TITLES = ("damage-done", "healing-done")
+# In combat the window writes the fight's time ("[00:08]") before its title and moves it right by this much.
+TITLE_TIMER_SHIFT = 44
 # The meters' number columns: the first row's top, the row pitch, and the rows looked at.
 METER_ROWS = {"damage-done": 405, "healing-done": 598}
 ROW_PITCH, ROW_COUNT = 18, 8
@@ -96,8 +98,8 @@ judged for the meters.
 frame-rate      packets / duration (ffprobe -count_packets); fails below 0.97 x --fps.
 meters-present  on every in-world still, the Damage Done and Healing Done title bars match their
                 templates (damage-done-title*.png, on grey levels and on yellowness) within 16 px of
-                the seeded position; a missing or covered window fails that still (an open group
-                finder over the meters included).
+                the seeded position, or of where the combat timer before the title moves it; a missing
+                or covered window fails that still (an open group finder over the meters included).
 meters-filling  a meter row holds a bar when its number column (right edge of the window) has 15-300
                 near-white text pixels. Fails when no in-world still ever shows a bar, or when the
                 text of both windows (its near-white pixel mask; 10% of it differing counts as a
@@ -235,7 +237,8 @@ def yellow(rgb):
 
 def score(planes, name):
     _, left, top, dx, dy = TEMPLATE_AT[name]
-    return max(ncc_best(planes[plane], tpl, left, top, dx, dy) for plane, tpl in template_planes(name))
+    lefts = (left, left + TITLE_TIMER_SHIFT) if name in TITLES else (left,)
+    return max(ncc_best(planes[plane], tpl, x, top, dx, dy) for x in lefts for plane, tpl in template_planes(name))
 
 
 def found(planes, name):
