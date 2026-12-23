@@ -52,6 +52,7 @@ REPEAT_S = 5         # a chain that begins again this soon after its last row is
 WAIT_S = 20          # a wait this long is listed
 PEAK_SHARE = .9                     # a gather is assembled when this share of its most creatures stand in the fight
 SHARES = (.25, .5, .75, .9)
+RISKY = .25
 PACE_S = tuple(range(300, 1801, 300))
 CREATURE_BANDS = {"0": (0, 0), "1": (1, 1), "2-3": (2, 3), "4-7": (4, 7), "8-11": (8, 11), "12+": (12, math.inf)}
 GIVE_UP_OVER = 1.04  # a dungeon without give_up_s gives a key up at its limit times this
@@ -602,7 +603,8 @@ def gathers_table(rows, side, place_at):
         since = d.t if d else g["begin"]
         out.append(dict(begin=g["begin"], stand=g["stand"], draw=g["stand"] - g["begin"], place=place_at(g["begin"]), pack=g["pack"], repeats=g["repeats"],
                         planned=d.creatures if d else None, chance=d.chance if d else None, limit=d.limit if d else None,
-                        forced=d.forced if d else None, reason=d.reason if d else None, deaths=sum(since <= t <= until for t, _ in rows.died)))
+                        forced=d.forced if d else None, reason=d.reason if d else None, pulls=[int(p) for p in d.pulls] if d else [], until=until,
+                        deaths=sum(since <= t <= until for t, _ in rows.died), wipes=sum(since <= t <= until + 15 for t in rows.wipes)))
     return out
 
 
@@ -657,6 +659,12 @@ def level_summary(keys):
             chance.append(dict(low=a, high=b, gathers=len(q), expected=sum(x["chance"] for x in q), with_death=sum(x["deaths"] > 0 for x in q),
                                deaths=sum(x["deaths"] for x in q)))
     out["chance"] = chance
+    out["reasons"] = []
+    for reason in sorted({x["reason"] for x in g if x["reason"]}):
+        q = [x for x in g if x["reason"] == reason]
+        out["reasons"].append(dict(reason=reason, gathers=len(q), planned=statistics.mean(x["planned"] for x in q), expected=sum(x["chance"] for x in q),
+                                   with_death=sum(x["deaths"] > 0 for x in q), deaths=sum(x["deaths"] for x in q), wipes=sum(x["wipes"] for x in q),
+                                   seconds=statistics.mean(x["until"] - x["begin"] for x in q)))
     out["struck"] = {f: statistics.mean(k["struck"][f] for k in keys) for f in ("share_4", "share_8", "share_12")}
     return out
 
@@ -726,7 +734,7 @@ def render(doc, dun):
         out += place_section(lv, sets, logs, main)
         out += phase_section(lv, sets, logs, main)
     out += death_section(sets[main]["keys"])
-    out += gather_section(levels, sets, logs)
+    out += gather_section(levels, sets, logs, main)
     out += combat_section(levels, sets, main)
     out += compare_section(doc["compare"], main)
     out += ["## Sources", ""]
@@ -829,7 +837,7 @@ def death_section(keys):
     return out
 
 
-def gather_section(levels, sets, logs):
+def gather_section(levels, sets, logs, main):
     out = ["## Gathers", ""]
     rows = []
     for lv in levels:
@@ -851,6 +859,17 @@ def gather_section(levels, sets, logs):
     if rows:
         out += ["The planner's death chance against the deaths of the gather:", ""]
         out += table(["key", "set", "chance", "gathers", "expected with a death", "with a death", "deaths"], rows)
+    rows = [[f"+{lv}", n, r["reason"], r["gathers"], num(r["planned"], 1), f"{r['expected']:.1f}", r["with_death"], r["deaths"], r["wipes"], num(r["seconds"])]
+            for lv in levels for n, s in sets.items() for r in s["levels"].get(str(lv), {}).get("reasons", [])]
+    if rows:
+        out += ["Gathers by the planner's reason for its choice (seconds: from the tank's first step to the end of the fight or the next gather):", ""]
+        out += table(["key", "set", "reason", "gathers", "mean creatures planned", "expected with a death", "with a death", "deaths", "wipes", "mean s"], rows)
+    rows = [[f"{k['key']} +{k['level']}", num(x["begin"]), x["place"], ", ".join(map(str, x["pulls"])), x["planned"], num(x["pack"]), x["reason"], f"{x['chance']:.2f}",
+             num(x["until"] - x["begin"]), x["deaths"], x["wipes"]]
+            for k in sets[main]["keys"] for x in k["gathers"] if x["chance"] is not None and (x["chance"] >= RISKY or x["deaths"])]
+    if rows:
+        out += [f"The gathers of {main} at a chance of {RISKY} and over, or with a death:", ""]
+        out += table(["key", "s", "place", "route pulls", "creatures planned", "pack at the stand", "reason", "chance", "seconds", "deaths", "wipes"], rows)
     return out
 
 
