@@ -111,6 +111,69 @@ class Pace(unittest.TestCase):
         self.assertEqual(co.held_resets(offers(reset(), marks={r["id"]: "used"}), self.NOW), [])
 
 
+class SliceCap(unittest.TestCase):
+    """0.5 percent per slice-hour at the normal rate, 0.25 under the 2x promotion."""
+    BURN = {"cost": 0.5}
+
+    def cap(self, wk, now, *rows, **kw):
+        return pace(wk, now, offers(*rows, burn=self.BURN), **kw)["slice_cap"]
+
+    def test_the_cap_is_what_uses_the_week_up(self):
+        half = START + us.WEEK_S / 2                                    # 84 h left
+        self.assertEqual(self.cap(50, half), 2)                         # 0.60 per hour / 0.5
+        self.assertEqual(self.cap(50, half, promo()), 3)                # / 0.25
+        self.assertEqual(self.cap(0, half, promo()), 5)
+        self.assertEqual(self.cap(100, half), CFG["min_slices"])
+        self.assertEqual(self.cap(10, END - 7200, promo()), CFG["max_slices"])
+
+    def test_a_held_and_then_used_reset(self):
+        now = la(2026, 12, 23, 11)                                      # 120 h left
+        self.assertEqual(self.cap(75, now, promo(), reset()), 5)        # 125 left: 1.04 per hour
+        self.assertEqual(self.cap(75, now, promo()), 1)                 # 25 left: 0.21 per hour
+        used = la(2026, 12, 24, 7)                                      # 100 h left
+        doc = offers(promo(), reset(used_ts=used), burn=self.BURN,
+                     resets_used=[{"ts": used, "before": 97.0, "after": 0.0, "offer": "x"}])
+        self.assertEqual(pace(0, used + 60, doc)["slice_cap"], 5)       # 1.0 per hour / 0.25, rounded up
+        d = pace(75, now, offers(promo(), reset(), burn=self.BURN))
+        self.assertEqual((d["plan_need_by"], d["plan_spend_by"]), (us.iso(END), us.iso(DEADLINE)))
+        late = la(2026, 12, 24, 17, 59)                                 # 6 h to the deadline, 40 left
+        self.assertEqual(self.cap(60, late, promo(), reset()), 8)
+
+    def test_a_promotion_ending_in_the_week_doubles_the_cost_after_it(self):
+        end = la(2027, 1, 4, 11)
+        self.assertEqual(self.cap(90, PROMO_END - 10 * 3600, promo(), end=end), 4)
+        self.assertEqual(self.cap(95, PROMO_END + 60, promo(), end=end), 1)
+
+    def test_no_measurement_falls_back_to_the_bands_and_a_stale_reading_has_no_cap(self):
+        now = START + us.WEEK_S / 2
+        self.assertEqual(pace(60, now, offers())["slice_cap"], us.slice_cap(1.2, CFG))
+        self.assertIsNone(self.cap(60, now, age=9999))
+
+    def test_measure_burn(self):
+        t0, e = START + 3600, int(END)
+        rows = [{"ts": t0 + i * 3600, "wk": w, "resets_at": e} for i, w in enumerate((10, 11, 12, 0, 1))]
+        runs = [(t0 - 9999, t0 + 4 * 3600)] * 4
+        doc = offers(promo(), readings=rows)
+        b = co.measure_burn(doc, runs, t0 + 4 * 3600)                   # the fall is skipped: 3 percent in 3 h of 4 runs
+        self.assertEqual((b["cost"], b["used"], b["slice_hours"]), (0.5, 3.0, 12.0))
+        self.assertAlmostEqual(co.burn_per_slice_h({**doc, "burn": b}, t0), 0.25)
+        self.assertAlmostEqual(co.burn_per_slice_h({**doc, "burn": b}, PROMO_END + 1), 0.5)
+        self.assertIsNone(co.measure_burn(doc, runs[:1], t0 + 4 * 3600))    # 3 slice-hours
+        self.assertIsNone(co.measure_burn(doc, runs, t0 + 48 * 3600))       # out of the window
+
+    def test_plan_slice_runs(self):
+        with tempfile.TemporaryDirectory() as t:
+            for cfg, agent in ((".claude-personal", "wow_slice"), (".claude-personal", "Explore"), (".claude-api", "wow_slice")):
+                d = Path(t, cfg, "projects", "p", agent, "subagents")
+                d.mkdir(parents=True)
+                (d / "agent-x.jsonl").write_text('{"type": "x"}\n{"timestamp": "2026-12-23T10:00:00Z"}\n')
+                (d / "agent-x.meta.json").write_text(json.dumps({"agentType": agent}))
+                os.utime(d / "agent-x.jsonl", (2e9, 2e9))
+            roots = [str(Path(t, c, "projects", "p")) for c in (".claude-personal", ".claude-api")]
+            self.assertEqual(us.plan_slice_runs(1e9, roots), [(us._ts("2026-12-23T10:00:00Z"), 2e9)])
+            self.assertEqual(us.plan_slice_runs(2.1e9, roots), [])
+
+
 class Readings(unittest.TestCase):
     def test_a_fall_inside_the_window_is_a_used_reset(self):
         doc = offers(reset())

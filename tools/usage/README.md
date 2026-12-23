@@ -62,7 +62,14 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
   `usage ledger session`, which appends the cost since the session's last row (tool `session`; the mark is
   `$STATE/ledger-marks/<session_id>`, so redraws add only the new spend). research, bot-watch and the drainer write
   their own rows; their `-p` sessions have no status line, so no spend is counted twice.
-- **slices:** `slice_cap = base_slices + ` the delta of the first `bands` entry whose pace the plan's pace is
+- **the plan's slice cap follows the measured use:** `slice_cap` is the number of runs that uses up the plan on time:
+  the percent left in the week's budget (a held reset included) per hour until `plan_spend_by`, or the current
+  allowance per hour until a held reset's deadline when that is more (`plan_need_per_h`, until `plan_need_by`), divided by the percent a slice
+  uses per hour (`burn_per_slice_h`), rounded up, from `min_slices` (1) to `max_slices` (8). The use per slice is
+  measured after every account reading over the last 24 hours: the weekly percent used over the hours of the plan's
+  `wow_slice` transcripts, main sessions' use included. It is kept at the normal rate, so a promotion's start or end
+  changes it at once. The bands below apply only before the first measurement (2 percent and 6 slice-hours).
+- **slices:** without a measurement `slice_cap = base_slices + ` the delta of the first `bands` entry whose pace the plan's pace is
   under (at or above the last: the last delta), never under `min_slices`; `api_slice_cap` is the same with
   `api_bands` (default: the same bands) applied to `api_pace` (always known). `live_slices` counts the `wow_slice`
   subagent transcripts written in the last 6 h that have not ended (`.meta.json` not finished, last transcript row not a user interruption such as TaskStop, and a write within 45 minutes) and whose parent Claude Code
@@ -84,7 +91,7 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
 
 Config: `$RUNTIME_ROOT/usage/api-credit.json`, written with the defaults when missing (`monthly_usd` 200,
 `refill_day` 10, `tz` America/Los_Angeles, `base_slices` 3, `bands` `[[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]]`,
-`min_slices` 1, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
+`min_slices` 1, `max_slices` 8, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
 `api_session_model` opus, `dispatch_cap_usd`, `reset_use_at` 95, `reset_lead_h` 6; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
 `api $S/$M · room R` segment (the spend summed from the ledger since `cycle_start`).
 
