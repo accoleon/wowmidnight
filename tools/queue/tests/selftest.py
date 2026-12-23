@@ -723,6 +723,38 @@ def daemon():
     s.done()
 
 
+def daemon_reload():
+    """The daemon's code changes during a landing: that batch lands, the daemon restarts before the next one, and the
+    head queued meanwhile lands."""
+    s = Scenario("reload")
+    s.env.pop("WOW_QUEUE_DIRECT")
+    code = s.t / "code"
+    code.write_text("v1")
+    s.env.update(FAKE_BUILD_SLEEP="2", WOW_QUEUE_CODE=str(code))
+
+    def log():
+        return "".join(p.read_text() for p in s.t.rglob("daemon.log"))
+
+    def wait(cond, what, secs=60):
+        end = time.time() + secs
+        while not cond():
+            expect(time.time() < end, f"timed out waiting for {what}; daemon log:\n{log()}")
+            time.sleep(0.2)
+
+    for n, f in ((1, "a"), (2, "b")):
+        s.item(n, {f"{f}.txt": f"{f}\n"})
+    expect(s.add(1).returncode == 0, "add 1")
+    wait(lambda: s.lines("build"), "batch 1 to start building")
+    code.write_text("v2")
+    expect(s.add(2).returncode == 0, "add 2")
+    wait(lambda: s.qstate(1) == "landed" and s.qstate(2) == "landed", "items 1 and 2 to land")
+    text = log()
+    expect(text.count("restarting on it") == 1 and text.count("listening") == 2, text)
+    expect(text.index("item 1: landed") < text.index("restarting on it") < text.index("item 2: replayed"), text)
+    wait(lambda: "queue empty - exiting" in log(), "the restarted daemon to exit after its grace")
+    s.done()
+
+
 def plan_shapes():
     """A step that writes "Expected" before its command still runs it; `queue add` refuses a plan whose step has
     no expected text of its own (a plan-level paragraph is no step's expectation)."""
@@ -960,7 +992,7 @@ def umbrella():
 
 
 SCENARIOS = [("umbrella", umbrella), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-after", tsan_after), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-after", tsan_after), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
