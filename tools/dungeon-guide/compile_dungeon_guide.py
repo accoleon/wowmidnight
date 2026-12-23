@@ -138,14 +138,16 @@ class GateUse:
 
 @dataclass
 class NamedRoute:
-    """A `named_route ID NAME tank SPECIALIZATION | comment` line: another Mythic Keystone route of the dungeon, followed by the
-    parties whose tank has that specialization (ChrSpecialization id). `route keystone/NAME`, `pull CHAIN of NAME` and
+    """A `named_route ID NAME tank SPECIALIZATION [seconds N] | comment` line: another Mythic Keystone route of the dungeon, followed
+    by the parties whose tank has that specialization (ChrSpecialization id). Of several routes for one specialization a party
+    follows the one with the fewest seconds (N: the projected time of the key on it) whose passages it can open. `route keystone/NAME`, `pull CHAIN of NAME` and
     `lust route NAME/PULL` lines belong to it; the lines without a name belong to the guide's own route (id 0)."""
     line: int
     id: int
     name: str
     tank_spec: int
     comment: str
+    seconds: int = 0
 
 
 @dataclass
@@ -671,17 +673,19 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         return prev
     if word == "named_route":
         head, comment = _split_label(rest)
-        m = re.fullmatch(r"(\d+)\s+([a-z][a-z0-9-]*)\s+tank\s+(\d+)", head)
+        m = re.fullmatch(r"(\d+)\s+([a-z][a-z0-9-]*)\s+tank\s+(\d+)(?:\s+seconds\s+(\d+))?", head)
         if not m or int(m.group(1)) == 0 or m.group(2) in ("default", "auto"):
-            raise _Bad("expected `named_route ID NAME tank SPECIALIZATION_ID | comment` (ID from 1; not default or auto)")
+            raise _Bad("expected `named_route ID NAME tank SPECIALIZATION_ID [seconds N] | comment` (ID from 1; not default or auto)")
         if len(m.group(2)) > ROUTE_NAME_MAX:
             raise _Bad(f"a route name is at most {ROUTE_NAME_MAX} characters")
         if int(m.group(3)) not in TANK_SPECS:
             raise _Bad(f"{m.group(3)} is not a tank specialization id ({', '.join(map(str, TANK_SPECS))})")
         for other in g.named_routes:
-            if other.id == int(m.group(1)) or other.name == m.group(2) or other.tank_spec == int(m.group(3)):
-                raise _Bad(f"its id, name or tank specialization is already given on line {other.line}")
-        g.named_routes.append(NamedRoute(lineno, int(m.group(1)), m.group(2), int(m.group(3)), comment))
+            if other.id == int(m.group(1)) or other.name == m.group(2):
+                raise _Bad(f"its id or name is already given on line {other.line}")
+            if other.tank_spec == int(m.group(3)) and not (other.seconds and m.group(4)):
+                raise _Bad(f"its tank specialization is already given on line {other.line}: each of the two lines needs `seconds N`")
+        g.named_routes.append(NamedRoute(lineno, int(m.group(1)), m.group(2), int(m.group(3)), comment, int(m.group(4) or 0)))
         return prev
     if word == "lust":
         head, comment = _split_label(rest)
@@ -1578,15 +1582,25 @@ NAMED_ROUTE_SQL = (
     "  `route` INT UNSIGNED NOT NULL COMMENT 'the id in the route column of the route, chain and lust tables; from 1',\n"
     "  `name` VARCHAR(32) NOT NULL,\n"
     "  `tank_spec` INT UNSIGNED NOT NULL COMMENT 'the parties with a tank of this specialization (ChrSpecialization) follow it',\n"
+    "  `seconds` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the projected time of the key on the route; the lowest of a specialization is followed',\n"
     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
     "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`),\n"
-    "  UNIQUE KEY `name` (`map_id`, `difficulty_id`, `name`),\n"
-    "  UNIQUE KEY `tank_spec` (`map_id`, `difficulty_id`, `tank_spec`)\n"
+    "  UNIQUE KEY `name` (`map_id`, `difficulty_id`, `name`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the named keystone routes of a dungeon (dungeon guide)';\n")
 
 
+def named_route_columns_sql():
+    """A table made before a specialization could have more than one route."""
+    return (_add_column_sql("bot_dungeon_route", "seconds", "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the projected time of the key on "
+                            "the route; the lowest of a specialization is followed'' AFTER `tank_spec`")
+            + "SET @c := (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+              "AND TABLE_NAME = 'bot_dungeon_route' AND INDEX_NAME = 'tank_spec');\n"
+              "SET @s := IF(@c > 0, 'ALTER TABLE `bot_dungeon_route` DROP INDEX `tank_spec`', 'DO 0');\n"
+              "PREPARE stmt FROM @s;\nEXECUTE stmt;\nDEALLOCATE PREPARE stmt;\n")
+
+
 def named_route_rows(guide):
-    return [f"({guide.map_id}, {ROUTE_DIFFICULTIES['keystone']}, {r.id}, {q(r.name)}, {r.tank_spec}, {q(r.comment[:255])})"
+    return [f"({guide.map_id}, {ROUTE_DIFFICULTIES['keystone']}, {r.id}, {q(r.name)}, {r.tank_spec}, {r.seconds}, {q(r.comment[:255])})"
             for r in guide.named_routes]
 
 
@@ -1624,7 +1638,7 @@ def route_sql(guides):
                            "''the lowest keystone level the carry holds at, 0 = every level''"),
            _add_column_sql("bot_dungeon_route_pull", "key_max", "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT "
                            "''the highest keystone level the carry holds at, 0 = no upper bound''"),
-           route_pull_route_sql(), NAMED_ROUTE_SQL,
+           route_pull_route_sql(), NAMED_ROUTE_SQL, named_route_columns_sql(),
            "DELETE FROM `bot_dungeon_route`;\nDELETE FROM `bot_dungeon_route_pull`;\n"]
     rows = []
     for g in guides:
@@ -1638,7 +1652,7 @@ def route_sql(guides):
                    "`boss_entry`, `into_boss`, `key_min`, `key_max`, `route`) VALUES\n" + ",\n".join(rows) + ";\n")
     named = [row for g in guides for row in named_route_rows(g)]
     if named:
-        out.append("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `comment`) VALUES\n"
+        out.append("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `seconds`, `comment`) VALUES\n"
                    + ",\n".join(named) + ";\n")
     return "".join(out)
 

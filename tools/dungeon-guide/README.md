@@ -37,7 +37,7 @@ with creature 244941 | comment     # an entry the party uses for the gate (gameo
 boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
 carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
-named_route ID NAME tank SPECIALIZATION | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
+named_route ID NAME tank SPECIALIZATION [seconds N] | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
 lust route [NAME/]7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
@@ -63,9 +63,11 @@ Table `bot_dungeon_kill_first`, loaded by `BotInstanceController::LoadKillFirst`
 
 `named_route` adds a Mythic Keystone route beside the guide's own. ID starts at 1; NAME is lower-case letters, digits and
 hyphens, at most 32 characters, not `default` or `auto`; SPECIALIZATION is a tank's ChrSpecialization id (66, 73, 104, 250,
-268, 581). The ID, name and specialization are each used once per guide, and the route has at least one `route keystone/NAME`
-line. Chain ids are unique across all routes. A party follows the route it was given, else the route of its tank's
-specialization, else the guide's own. Table `bot_dungeon_route`; the route pull, pull chain and lust tables hold the ID in
+268, 581). The ID and name are each used once per guide, and the route has at least one `route keystone/NAME` line. Chain ids
+are unique across all routes. Several routes for one specialization each carry `seconds N`, the projected time of the key on
+that route. A party follows the route it was given, else the one of its tank's specialization with the fewest seconds whose
+passages it can open, else the guide's own. A passage past creatures of none of the route's pulls is open to a party when it
+has a `walk`, or a member has the spell of one of its `conceal` means. Table `bot_dungeon_route`; the route pull, pull chain and lust tables hold the ID in
 their `route` column (0: the guide's own route). Both compiler outputs (guide steps and `--encounters`) carry its rows.
 
 A `lust` line names a `route keystone` pull the party lusts on (a pull number once per guide; the guide must hold that

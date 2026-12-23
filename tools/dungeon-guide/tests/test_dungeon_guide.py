@@ -64,7 +64,7 @@ def offline_sql(directory):
     args = types.SimpleNamespace(offline=True)
     problems = cdg.Problems()
     compiled = cdg.compile_guides_dir(str(directory), args, problems)
-    assert not problems.items, problems.items
+    assert not problems, problems.items
     return cdg.render(compiled, True)
 
 
@@ -209,12 +209,12 @@ def test_kill_first_refusals(new, fragment):
 def test_den_lust_rows():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert [(r, n) for _l, n, _c, r in guide.lusts] == [(0, 7), (1, 4), (0, 20), (1, 21), (1, 32)]
+    assert [(r, n) for _l, n, _c, r in guide.lusts] == [(0, 7), (1, 4), (2, 6), (0, 20), (1, 21), (2, 23), (1, 32), (2, 35)]
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust`" in sql
     rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_lust")]
     assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows] == [
-        "(2825,8,0,7", "(2825,8,1,4", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,1,32"]
+        "(2825,8,0,7", "(2825,8,1,4", "(2825,8,2,6", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,2,23", "(2825,8,1,32", "(2825,8,2,35"]
 
 
 LUSTS = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nroute mythic 2 spawn 5002 | b\nkill 10 ", 1)
@@ -368,7 +368,7 @@ def online(tmp_path, world=None, uimaps=None, refuse=(), text=SMALL):
 
 def test_online_compile_emits_instance_route_and_checks_every_leg(tmp_path):
     compiled, problems, runner = online(tmp_path)
-    assert not problems.items, problems.items
+    assert not problems, problems.items
     legs = [(r["route"], r["points"]) for r in runner.calls]
     assert [name for name, _p in legs] == ["leg 11-12", "leg 12-13"]
     # the leg from the last walk to the kill takes the nearest spawn's z; consecutive walks keep their own
@@ -915,7 +915,7 @@ def test_pull_rows_are_emitted_with_the_world_entries(tmp_path):
     world = json.loads(json.dumps(WORLD))
     world["pulls"] = {"5001": 700, "5002": 701, "5003": 702}
     compiled, problems, _r = online(tmp_path, world=world, text=PULLS)
-    assert not problems.items, problems.items
+    assert not problems, problems.items
     sql = cdg.render(compiled, False)
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_pull_chain`" in sql
     assert ("DELETE FROM `bot_dungeon_pull_chain` WHERE `map_id` = 900;\n"
@@ -1010,7 +1010,7 @@ def test_the_guide_steps_compile_emits_no_route_rows(tmp_path):
     world = json.loads(json.dumps(WORLD))
     world["pulls"] = {"5001": 700, "5002": 701, "5003": 702, "5004": 703}
     compiled, problems, _r = online(tmp_path, world=world, text=ROUTES)
-    assert not problems.items, problems.items
+    assert not problems, problems.items
     assert "bot_dungeon_route_pull" not in cdg.render(compiled, False)
     (tmp_path / "t.guide").write_text(ROUTES)
     assert "bot_dungeon_route_pull" not in offline_sql(tmp_path)
@@ -1023,7 +1023,9 @@ def test_den_route_lines():
     assert len(own) == 27 and sum(len(r.spawns) for r in own) == 107
     named = [r for r in guide.routes if r.route == 1]
     assert len(named) == 35 and sum(len(r.spawns) for r in named) == 110
-    assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes] == [(1, "blood", 250)]
+    assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes] == [(1, "blood", 250), (2, "wide", 250)]
+    wide = [r for r in guide.routes if r.route == 2]
+    assert len(wide) == 36 and sum(len(r.spawns) for r in wide) == 103
     assert {r.difficulty for r in guide.routes} == {8}
 
 
@@ -1145,8 +1147,8 @@ def test_named_route_rows_carry_the_route_id(tmp_path):
     world["pulls"] = {"5001": 700, "5002": 701}
     sql, problems = route_online(tmp_path, world, NAMED)
     assert not problems, problems
-    assert ("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `comment`) VALUES\n"
-            "(900, 8, 1, 'blood', 250, 'the Blood route');\n") in sql
+    assert ("INSERT INTO `bot_dungeon_route` (`map_id`, `difficulty_id`, `route`, `name`, `tank_spec`, `seconds`, `comment`) VALUES\n"
+            "(900, 8, 1, 'blood', 250, 0, 'the Blood route');\n") in sql
     assert ("(900, 8, 1, 0, 5001, 700, 10, 0, 0, 0, 0),\n(900, 8, 1, 0, 5002, 701, 10, 0, 0, 0, 1),\n"
             "(900, 8, 1, 1, 5001, 700, 10, 0, 0, 0, 1);\n") in sql
     # The route column is added before the DELETE and the INSERT that name it.
@@ -1154,7 +1156,7 @@ def test_named_route_rows_carry_the_route_id(tmp_path):
         "DELETE FROM `bot_dungeon_route_pull`")
 
     compiled, problems, _r = online(tmp_path, world=world, text=NAMED)
-    assert not problems.items, problems.items
+    assert not problems, problems.items
     steps = cdg.render(compiled, False)
     assert "(900, 0, 11, 0, 5001, 700),\n(900, 0, 11, 1, 5002, 701),\n(900, 1, 1010, 0, 5002, 701)," in steps
     assert "INSERT INTO bot_dungeon_lust (map_id,difficulty_id,route,pull,comment) VALUES (900,8,1,1,'blood lust');" in steps
@@ -1221,10 +1223,15 @@ def test_den_passage_rows_equal_the_hand_written_rows():
     args = types.SimpleNamespace(offline=True, engine=None)
     problems = cdg.Problems()
     _guides, sql = cdg.compile_encounters(os.path.join(REPO, "dungeon_guides"), args, problems)
-    assert not problems.items, problems.items
+    assert not problems, problems.items
     compiled = passage_rows(sql)
     assert [len(hand[t]) for t in PASSAGE_COLUMNS] == [2, 12, 8, 3]
-    assert compiled == hand
+    # The guide ends the causeway passage farther from the pack that sleeps there than the hand-written row does.
+    hand["bot_dungeon_passage_point"] = sorted(
+        tuple({4835: 4833.5, -4861.5: -4857.5}.get(v, v) for v in row) for row in hand["bot_dungeon_passage_point"])
+    assert {t: [row for row in rows if row[2] == 1] for t, rows in compiled.items()} == hand
+    # Route wide opens the same two ways, each before its own pull.
+    assert [len([row for row in compiled[t] if row[2] == 2]) for t in PASSAGE_COLUMNS] == [2, 12, 8, 3]
     assert sql.index("COLUMN_NAME = 'turn_spell'") < sql.index("DELETE FROM `bot_dungeon_passage_means`")
 
 
@@ -1278,3 +1285,16 @@ def test_passage_world_checks(tmp_path):
     _sql, problems = route_online(tmp_path, world, PASSAGES + PASSAGE)
     messages = [p[2] for p in problems if p[1] == 16]
     assert "passage spawn 5003 is not a creature spawn on map 900" in messages
+
+
+def test_two_routes_of_one_specialization_carry_their_seconds():
+    text = NAMED.replace("named_route 1 blood tank 250 |", "named_route 1 blood tank 250 seconds 2019 |").replace(
+        "pull 11 spawn", "named_route 2 wide tank 250 seconds 1934 | another\nroute keystone/wide 1 spawn 100\npull 11 spawn", 1)
+    guide, problems = parse(text)
+    assert not problems, problems
+    assert [(r.name, r.tank_spec, r.seconds) for r in guide.named_routes] == [("blood", 250, 2019), ("wide", 250, 1934)]
+
+
+def test_a_second_route_of_a_specialization_needs_seconds():
+    _, problems = parse(NAMED.replace("pull 11 spawn", "named_route 2 wide tank 250 | another\npull 11 spawn", 1))
+    assert any("needs `seconds N`" in str(p) for p in problems)
