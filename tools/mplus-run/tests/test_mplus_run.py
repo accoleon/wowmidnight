@@ -349,7 +349,7 @@ class FakeShell:
         self.calls, self.on_stage, self.stopped = [], on_stage, False
         self.answers = {"rev": (0, "rev ok: s1 runs abc123 (its tree HEAD)\n"), "check": (0, "world files=3 applied=3 pending=0 newest=x\n"),
                         "count": (1, "0\n"), "bots perf": (0, "BOTPERF world_tick bots=1 max_us=5430 core_pct=4\n"),
-                        "server info": (0, "Update time diff: 12ms.\n"), "down": (0, "")} | answers
+                        "server info": (0, "TrinityCore rev. abc123\nUpdate time diff: 12ms.\n"), "restart": (0, ""), "down": (0, "")} | answers
 
     def run(self, args, timeout=120):
         args = [str(a) for a in args]
@@ -423,13 +423,10 @@ def test_play_plays_and_saves_a_set(slice_root, capsys):
 
 
 def test_play_names_every_failed_check(slice_root):
-    conf = slice_root / "stacks/active/s1/configs/bots.d/bots.conf"
-    conf.write_text(conf.read_text().replace("GatherLearn = 0", "GatherLearn = 1"))
-    os.utime(conf, (time.time() + 100, time.time() + 100))
     shell = FakeShell(rev=(0, "rev ok: s1 runs abc+ (its tree HEAD, built from uncommitted changes)"), check=(0, "world pending=2 newest=x"), count=(0, "4\tFATAL\n0\tMissing name\n"))
     with pytest.raises(player.PlayError) as e:
         make_plan(slice_root, shell).run()
-    for word in ("uncommitted", "pending [2]", "4 FATAL, 0 Missing name lines of FATAL", "GatherLearn is 1", "written after the server started"):
+    for word in ("uncommitted", "pending [2]", "4 FATAL, 0 Missing name lines of FATAL"):
         assert word in str(e.value)
     assert not any("stage" in c for c in shell.calls) and not (slice_root / "out").exists()
 
@@ -438,6 +435,24 @@ def test_play_refuses_a_slice_that_played_a_set(slice_root):
     staged(slice_root, FakeClock(time.time()))()
     with pytest.raises(player.PlayError, match="2 keys were played on this slice"):
         make_plan(slice_root, FakeShell()).run()
+
+
+def test_play_sets_a_new_slice_up(slice_root):
+    conf = slice_root / "stacks/active/s1/configs/bots.d/bots.conf"
+    conf.write_text("# GatherLearn\n" + conf.read_text().replace("GatherLearn = 0", "GatherLearn = 1"))
+    shell = FakeShell()
+    plan = make_plan(slice_root, shell)
+    plan.ready_settings()
+    assert "Bot.Dungeon.GatherLearn = 0\n" in conf.read_text() and conf.read_text().startswith("# GatherLearn\n")
+    assert ["docker", "restart", "wow-s1-worldserver"] in shell.calls
+    # The restart here is a fake one: the file stays newer than the server, which the checks still name.
+    os.utime(conf, (time.time() + 100, time.time() + 100))
+    assert any("written after the server started" in b for b in plan.preflight())
+    # A slice that is set up is not restarted.
+    os.utime(conf, (time.time() - 100, time.time() - 100))
+    shell.calls.clear()
+    plan.ready_settings()
+    assert not shell.calls
 
 
 def test_play_waits_for_a_quiet_host_with_a_deadline(slice_root, monkeypatch):
