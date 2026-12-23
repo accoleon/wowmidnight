@@ -1024,11 +1024,13 @@ class Run:
         if t.content == "hunt":
             return self.begin_hunt()
         if t.content == "quest":
-            _, out = self.observe("console", f".bots goal {t.camera} questing", what="observe console")
             if t.route:
+                # sets the goal in the same call: a bot whose goal comes first picks a guide of its own before the second line
                 _, out = self.observe("console", f".bots guide stage {t.camera} {t.route_step} {t.route}", what="observe console")
                 if "staged at guide" not in out:
                     raise PhaseFailed(f"{t.camera} is not on step {t.route_step} of its guide", self.last_cmd, out)
+            else:
+                _, out = self.observe("console", f".bots goal {t.camera} questing", what="observe console")
             return "pass", out.strip().splitlines()[-1] if out.strip() else "goal questing"
         if t.content != "queue":
             return "skip", "content staged"
