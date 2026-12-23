@@ -3,6 +3,7 @@ no network, no model call.
 
 Run: tools/mplus-compare/tests/selftest.sh
 """
+from types import SimpleNamespace
 import gzip
 import importlib.machinery
 import importlib.util
@@ -188,6 +189,11 @@ def test_parties_and_windows(mc, env):
     assert o.parties(level=11) == []
     w = mc.Windows("run", 3, 29, None, None, None, None, 8).ours(P)
     assert (w.lo, w.hi) == (T0, T0 + 100_000)
+    # the reference's run window is its whole fight; with --pulls it ends at the first boss pull
+    ref = SimpleNamespace(record={"pulls": [{"fight_start_s": 240.0}, {"fight_start_s": 900.0}]}, start_ms=1000, end_ms=1_801_000)
+    assert mc.Windows("run", 3, 29, None, None, None, None, 8).ref(ref).hi == 1800
+    assert mc.Windows("run", 3, 29, 10, None, None, None, 8).ref(ref).hi == 240
+    assert mc.Windows("run", 3, 29, None, 125, None, None, 8).ref(ref).hi == 125
     g = mc.Windows("gather:1", 3, 29, None, None, None, None, 8).ours(P)
     assert (g.stand, g.lo, g.chain) == (T0 + 30_000, T0 + 27_000, 12)
     # gather 2 is chain 21 (begin order), which has no stand: no window, unless open-ended

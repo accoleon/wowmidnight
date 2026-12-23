@@ -809,9 +809,10 @@ class Windows:
                        self.ref_stand if self.ref_stand is not None else lo, f"fight {lo:g}-{hi:g} s")
         if self.kind == "run":
             end = self.ref_end
-            if end is None:
+            if end is None:   # --pulls ends ours before the first boss: so does the reference; else both sides are the whole key
                 bosses = [p.get("fight_start_s") for p in (ref.record.get("pulls") or []) if p.get("fight_start_s")]
-                end = min(bosses) if bosses else ((ref.end_ms - ref.start_ms) / 1000 if ref.end_ms else None)
+                whole = (ref.end_ms - ref.start_ms) / 1000 if ref.end_ms else None
+                end = min(bosses) if bosses and (self.pulls or whole is None) else whole
             if end is None:
                 raise Fail("--window run needs --ref-end (no boss pull or fight end known)")
             return Win(0.0, float(end), 0.0, 0.0, f"fight 0-{end:g} s")
@@ -2524,7 +2525,7 @@ def common(f):
         click.option("--before", type=float, default=3.0, show_default=True, help="stand windows: seconds before the stand"),
         click.option("--after", type=float, default=29.0, show_default=True, help="stand windows: seconds after the stand"),
         click.option("--pulls", type=int, help="run window: ours ends when a route pull past N begins"),
-        click.option("--ref-end", type=float, help="run window: the reference's end in fight seconds (default: the first boss pull)"),
+        click.option("--ref-end", type=float, help="run window: the reference's end in fight seconds (default: its end; with --pulls the first boss pull)"),
         click.option("--ref-begin", type=float, help="the reference gather's begin (fight s), replacing the detected one"),
         click.option("--ref-stand", type=float, help="the reference gather's stand (fight s), replacing the detected one"),
         click.option("--gather-min", type=int, default=8, show_default=True, help="creatures that make a gather (both sides)"),
