@@ -35,6 +35,16 @@ FEATURES = ("damage", "heal", "death", "wipe", "run", "pull", "rotation", "coold
             "navlink", "recovery", "prep", "travel", "way", "carry")
 
 
+# The tables of an archive whose hits and heals are typed columns: `event` is then a view over them. Each has run_id, t, guid.
+TYPED_EVENTS = ("damage_done", "heal_done", "damage_taken", "damage_white", "damage_pet_white", "heal_projection")
+
+
+def event_tables(con):
+    """The tables that hold the archive's events."""
+    typed = con.execute("select 1 from sqlite_master where type='table' and name='event_row'").fetchone()
+    return ("event_row", *TYPED_EVENTS) if typed else ("event",)
+
+
 class ArchiveError(Exception):
     pass
 
@@ -120,6 +130,8 @@ class Archive:
         self.label, self.source = label_of(path), path
         self.path = zstcache.materialize(path, runtime) if zstcache.is_zst(path) else path
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro{'' if live else '&immutable=1'}", uri=True)
+        self.tables = event_tables(self.con)
+        self.typed = len(self.tables) > 1
 
     @property
     def spec(self):
@@ -127,9 +139,15 @@ class Archive:
 
     def subsystems(self):
         out, last = [], ""
-        while row := self.con.execute("select subsystem from event where subsystem>? order by subsystem limit 1", (last,)).fetchone():
+        while row := self.con.execute(f"select subsystem from {self.tables[0]} where subsystem>? order by subsystem limit 1", (last,)).fetchone():
             out.append(last := row[0])
-        return out
+        return sorted({*out, "Combat"}) if self.typed else out
+
+    def last_ms(self, run, guids):
+        """The time of the last row of these players in a run, None without one."""
+        last = [self.con.execute(f"select t from {table} where guid=? and run_id=? order by t desc limit 1", (g, run)).fetchone()
+                for table in self.tables for g in guids]
+        return max((t for t, in filter(None, last)), default=None)
 
     def _kind(self, subsystem, feature, kind, run=None):
         """(t, guid, payload) of one kind of row, in the order written."""
@@ -146,6 +164,9 @@ class Archive:
         runs = [r for (r,) in self.con.execute("select run_id from run order by run_id") if self.run in (None, r)]
         out = []
         for run in runs:
+            if self.typed and (keys := self._keystone_runs(run, spec_names, challenge_mode)):
+                out += keys
+                continue
             found = {}
             for t, _, d in self._kind("Group", "run", "keystone", run):
                 if d.get("result") == "running" and challenge_mode in (None, d.get("challenge_mode")):
@@ -171,17 +192,39 @@ class Archive:
                     spec = self._spec(specs.get(g, []), g, t)
                     full = spec_names.get(spec, f"class {cls}")
                     key.members[g] = dict(name=name, race=race, cls=cls, spec_id=spec, spec=full, role=wcllib.spec_role(full))
-                suffix = common_suffix([m["name"] for m in key.members.values()])
-                key.label = suffix if len(key.members) > 1 and suffix else str(instance)
                 keys.append(key)
-            if len({k.label for k in keys}) < len(keys):
-                for k in keys:
-                    k.label = str(k.instance)
-            out += keys
+            out += self._labelled(keys)
         if len({k.run for k in out}) > 1:
             for k in out:
                 k.label = f"{k.run}:{k.label}"
         return sorted(out, key=lambda k: (k.level, k.label))
+
+    @staticmethod
+    def _labelled(keys):
+        """Each key named by what its members' names end in, or all by their instance when two would share a name."""
+        for key in keys:
+            suffix = common_suffix([m["name"] for m in key.members.values()])
+            key.label = suffix if len(key.members) > 1 and suffix else str(key.instance)
+        if len({k.label for k in keys}) < len(keys):
+            for key in keys:
+                key.label = str(key.instance)
+        return keys
+
+    def _keystone_runs(self, run, spec_names, challenge_mode):
+        """The run's keys from `keystone_run` and `keystone_member`."""
+        keys = []
+        sql = ("select id, party, instance_id, level, challenge_mode, started_ms, coalesce(route, 'default') from keystone_run "
+               "where run_id=? order by started_ms, id")
+        for row, group, instance, level, mode, start, route in self.con.execute(sql, (run,)).fetchall():
+            if challenge_mode not in (None, mode):
+                continue
+            key = Key(run, group, instance, level, mode, start, route)
+            members = "select guid, name, race, class, spec from keystone_member where keystone_run=? order by guid"
+            for g, name, race, cls, spec in self.con.execute(members, (row,)):
+                full = spec_names.get(spec, f"class {cls}")
+                key.members[g] = dict(name=name, race=race, cls=cls, spec_id=spec, spec=full, role=wcllib.spec_role(full))
+            keys.append(key)
+        return self._labelled(keys)
 
     def _spec(self, rows, guid, at):
         before = [s for t, s in rows if t <= at] or [s for _, s in rows[:1]]
@@ -190,16 +233,17 @@ class Archive:
         row = self.con.execute("select spec from encounter_player where guid=? and spec>0 limit 1", (guid,)).fetchone()
         return row[0] if row else None
 
-    def rows(self, key, until_s=None, features=None, kinds=None):
+    def rows(self, key, until_s=None, features=None, kinds=None, table="event"):
         """Every row of the party from the key's start: its members' rows, and the rows without a member that name its
-        instance. A row of a feature outside `features` comes without its payload."""
+        instance. A row of a feature outside `features` comes without its payload. `table`: `event`, or the JSON events of a
+        typed archive alone."""
         guids = ",".join(str(g) for g in key.members)
         hi = key.start_ms + int(until_s * 1000) if until_s else 1 << 62
         where, args = "", []
         if kinds:
             where = " and (" + " or ".join(["(feature=? and type=?)"] * len(kinds)) + ")"
             args = [x for k in kinds for x in k]
-        cols = "select t, id, guid, feature, type, payload, x, y from event where run_id=? and t between ? and ?"
+        cols = f"select t, id, guid, feature, type, payload, x, y from {table} where run_id=? and t between ? and ?"
         member = self.con.execute(f"{cols} and guid in ({guids}){where}", [key.run, key.start_ms, hi, *args])
         for t, i, g, f, y, p, px, py in member:
             yield (t - key.start_ms) / 1000, i, g, f, y, json.loads(p) if features is None or f in features else None, px, py
@@ -211,11 +255,9 @@ class Archive:
     def read(self, key, span_s=None):
         """One key up to the first of: its completion, `span_s`, one second after the run's end row, the party's last row."""
         kinds = (("run", "keystone_complete"), ("run", "end"))
-        ends = sorted(self.rows(key, kinds=kinds), key=lambda r: (r[0], r[1]))
+        ends = sorted(self.rows(key, kinds=kinds, table=self.tables[0]), key=lambda r: (r[0], r[1]))
         out = KeyRows(key)
-        guids = ",".join(str(g) for g in key.members)
-        last = self.con.execute(f"select max(t) from event where run_id=? and guid in ({guids})", (key.run,)).fetchone()[0]
-        out.last = (last - key.start_ms) / 1000
+        out.last = (self.last_ms(key.run, key.members) - key.start_ms) / 1000
         limits = [out.last] + ([span_s] if span_s else [])
         for t, _, _, _, kind, d, _, _ in ends:
             if span_s and t > span_s:
@@ -228,7 +270,7 @@ class Archive:
                 limits.append(t + 1)
         out.end = min(limits)
         tank, orders = key.role("tank"), {}
-        rows = sorted(self.rows(key, out.end, FEATURES), key=lambda r: (r[0], r[1]))
+        rows = sorted(self.rows(key, out.end, FEATURES, table=self.tables[0]), key=lambda r: (r[0], r[1]))
         for t, _, g, f, y, d, x, py in rows:
             if g is not None:
                 out.seconds.add(int(t))
@@ -238,9 +280,42 @@ class Archive:
                 self._take(out, orders, t, g, f, y, d)
         for a, cause in orders.values():
             out.holds.append((a, out.end, cause))
+        if self.typed:
+            self._read_typed(out)
         out.holds.sort()
         out.encounters = self._encounters(key, out.end)
         return out
+
+    def _read_typed(self, o):
+        """The hits and heals of a typed archive, and the tank's positions: its samples where the archive has them."""
+        key, tank = o.key, o.key.role("tank")
+        guids = ",".join(str(g) for g in key.members)
+        span = (key.run, key.start_ms, key.start_ms + int(o.end * 1000))
+        where = f"d.run_id=? and d.t between ? and ? and d.guid in ({guids}) order by d.t, d.id"
+        # A hit the target's shields ate whole (amount 0) is a row of a typed archive alone: left out, as older sets have none.
+        for t, g, spell, amount, flags, target, entry in self.con.execute(
+                "select d.t, d.guid, d.spell, d.amount, d.flags, u.guid, u.entry from damage_done d left join unit u on u.id=d.target "
+                f"where (d.amount>0 or d.absorbed=0) and {where}", span):
+            if entry and not flags & 4:
+                o.damage.append(Damage((t - key.start_ms) / 1000, g, spell, amount, bool(flags & 2), target, entry, bool(flags & 1)))
+        for t, g, source, entry, name, spell, hp, max_hp, lost, killed, original, absorbed in self.con.execute(
+                "select d.t, d.guid, u.guid, u.entry, u.name, d.spell, d.hp, d.max_hp, d.health_removed, d.killed, "
+                "d.original, d.absorbed from damage_taken d "
+                f"left join unit u on u.id=d.source where {where}", span):
+            o.taken.append(Taken((t - key.start_ms) / 1000, g, source or "", entry or 0, name or "", spell, hp, max_hp or 1, lost, bool(killed),
+                                 original or 0, absorbed or 0))
+        for t, g, target, effective, spell in self.con.execute(
+                f"select d.t, d.guid, u.guid, d.effective, d.spell from heal_done d left join unit u on u.id=d.target where {where}", span):
+            o.healed.append(((t - key.start_ms) / 1000, guid_low(target), effective, g, spell or 0))
+        places = list(o.positions)
+        for table in self.tables[1:]:
+            for t, g, x, y in self.con.execute(f"select d.t, d.guid, d.x/100.0, d.y/100.0 from {table} d where {where}", span):
+                o.seconds.add(int((t - key.start_ms) / 1000))
+                if g == tank and x is not None:
+                    places.append(((t - key.start_ms) / 1000, x, y))
+        samples = [((t - key.start_ms) / 1000, x, y) for t, x, y in self.con.execute(
+            "select t, x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? order by t", (tank, *span))]
+        o.positions = samples or sorted(places, key=lambda p: p[0])
 
     @staticmethod
     def _take(o, orders, t, g, f, y, d):
@@ -365,7 +440,8 @@ class Archive:
         return self.con.execute("select max(started_ms) from run").fetchone()[0] or 0
 
     def newest_ms(self):
-        return self.con.execute("select t from event order by id desc limit 1").fetchone()[0]
+        rows = [self.con.execute(f"select id, t from {table} order by id desc limit 1").fetchone() for table in self.tables]
+        return max(filter(None, rows))[1]
 
 
 def cut_copy(archive, keys, span_s, out):
@@ -379,9 +455,19 @@ def cut_copy(archive, keys, span_s, out):
     for k in keys:
         cut = k.start_ms + int(span_s * 1000)
         guids = ",".join(str(g) for g in k.members)
-        con.execute(f"delete from event where run_id=? and guid in ({guids}) and t>?", (k.run, cut))
-        con.execute("delete from event where run_id=? and guid is null and t>? and json_extract(payload,'$.instance_id')=?",
+        tables = event_tables(con)
+        has = {name for name, in con.execute("select name from sqlite_master where type='table'")}
+        for table in (*tables, *({"member_sample", "member_aura"} & has)):
+            con.execute(f"delete from {table} where run_id=? and guid in ({guids}) and t>?", (k.run, cut))
+        con.execute(f"delete from {tables[0]} where run_id=? and guid is null and t>? and json_extract(payload,'$.instance_id')=?",
                     (k.run, cut, k.instance))
+        if len(tables) > 1:
+            con.execute("delete from creature_sample where run_id=? and instance_id=? and t>?", (k.run, k.instance, cut))
+            con.execute("delete from creature_combat where run_id=? and instance_id=? and begin_ms>?", (k.run, k.instance, cut))
+            con.execute("update creature_combat set end_ms=?, end_by='cut' where run_id=? and instance_id=? and end_ms>?",
+                        (cut, k.run, k.instance, cut))
+            con.execute("update keystone_run set ended_ms=?, result='cut' where run_id=? and instance_id=? and ended_ms>?",
+                        (cut, k.run, k.instance, cut))
         con.execute("delete from encounter where run_id=? and instance_id=? and opened_ms>?", (k.run, k.instance, cut))
         con.execute("update encounter set ended_ms=?, result='cut' where run_id=? and instance_id=? and ended_ms>?",
                     (cut, k.run, k.instance, cut))

@@ -186,6 +186,107 @@ def test_cut_copy_ends_every_key_at_the_second(world):
 
 # ---- the tables
 
+def typed_copy(source, out):
+    """The same events as a server with typed hits writes them: `event_row`, tables for the hits, `event` a view over both,
+    and the keys as rows of their own."""
+    subprocess.run(["cp", str(source), str(out)], check=True)
+    con = sqlite3.connect(out)
+    base = "id integer primary key, run_id integer, t integer, guid integer, instance_id integer, x integer, y integer"
+    con.executescript(f"""
+        alter table event rename to event_row;
+        create table unit (id integer primary key, guid text, low integer, entry integer, name text);
+        create table damage_done ({base}, spell integer, target integer, amount integer, absorbed integer, flags integer);
+        create table damage_taken ({base}, source integer, spell integer, health_removed integer, hp integer, max_hp integer, killed integer,
+                                   original integer, absorbed integer);
+        create table heal_done ({base}, target integer, effective integer, spell integer);
+        create table damage_white ({base}); create table damage_pet_white ({base}); create table heal_projection ({base});
+        create table member_sample (run_id integer, t integer, guid integer, x integer, y integer);
+        create table member_aura (id integer primary key, run_id integer, t integer, guid integer);
+        create table creature_sample (run_id integer, t integer, instance_id integer);
+        create table creature_combat (run_id integer, instance_id integer, begin_ms integer, end_ms integer, end_by text);
+        create table keystone_run (id integer primary key, run_id integer, instance_id integer, level integer, challenge_mode integer,
+                                   party text, route text, started_ms integer, ended_ms integer, result text);
+        create table keystone_member (keystone_run integer, guid integer, name text, race integer, class integer, spec integer);
+        create view event as select id, run_id, t, guid, subsystem, feature, type, x, y, payload from event_row union all
+          select d.id, d.run_id, d.t, d.guid, 'Combat', 'damage', 'done', d.x/100.0, d.y/100.0,
+                 json_object('spell', d.spell, 'target_guid', u.guid, 'target_entry', u.entry, 'amount', d.amount)
+          from damage_done d join unit u on u.id=d.target;
+    """)
+    units = {}
+
+    def unit(guid, entry, name):
+        if guid not in units:
+            units[guid] = len(units) + 1
+            con.execute("insert into unit values (?,?,0,?,?)", (units[guid], guid, entry, name))
+        if name:
+            con.execute("update unit set name=? where id=?", (name, units[guid]))
+        return units[guid]
+    rows = con.execute("select id, run_id, t, guid, x, y, type, payload from event_row where feature='damage'").fetchall()
+    for i, run, t, g, x, y, kind, d in rows:
+        d, head = json.loads(d), (i, run, t, g, None, x, y)
+        if kind == "done":
+            con.execute("insert into damage_done values (?,?,?,?,?,?,?, ?,?,?,0,?)",
+                        (*head, d["spell"], unit(d["target_guid"], d["target_entry"], ""), d["amount"], int(d.get("killed", False))))
+        else:
+            con.execute("insert into damage_taken values (?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?)",
+                        (*head, unit(d["source_guid"], d["source_entry"], d["source"]), d.get("spell", 0), d["health_removed"], d["hp"], d["max_hp"],
+                         int(d.get("killed", False)), d.get("original"), d.get("absorbed")))
+    for i, run, t, g, x, y, d in con.execute("select id, run_id, t, guid, x, y, payload from event_row where feature='heal'").fetchall():
+        d = json.loads(d)
+        con.execute("insert into heal_done values (?,?,?,?,?,?,?, ?,?,?)", (i, run, t, g, None, x, y, unit(d["target_guid"], 0, "Zed"), d["effective"],
+                                                                                d.get("spell")))
+    con.execute("delete from event_row where feature in ('damage', 'heal')")
+    for n, (instance, tank, healer, level, end) in enumerate(((1, 11, 12, 10, 70), (2, 21, 22, 12, 120)), 1):
+        con.execute("insert into keystone_run values (?,1,?,?,9,?,null,?,?,'in_time')", (n, instance, level, f"G{instance}", T0, T0 + end * 1000))
+        for g, spec in ((tank, 250), (healer, 65)):
+            con.execute("insert into keystone_member select ?, guid, name, race, class, ? from bot where guid=?", (n, spec, g))
+    con.commit()
+    con.close()
+
+
+def test_a_typed_archive_reads_as_the_json_one(world):
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,12,'Combat','heal','done','',?)",
+                (T0 + 22000, json.dumps(dict(spell=1, target_guid="Player-1-0000000B", effective=7))))
+    con.commit()
+    con.close()
+    (world / "typed").mkdir()
+    typed_copy(world / "set.sqlite", world / "typed" / "set.sqlite")
+    old, new = arc.Archive(world / "set.sqlite"), arc.Archive(world / "typed" / "set.sqlite")
+    keys = [a.keys(mr.mpc.SPEC_NAMES) for a in (old, new)]
+    assert keys[0] == keys[1]
+    assert old.newest_ms() == new.newest_ms()
+    for k in keys[0]:
+        assert old.read(k, 90) == new.read(k, 90)
+        assert old.last_ms(k.run, k.members) == new.last_ms(k.run, k.members)
+    assert new.read(next(k for k in keys[0] if k.instance == 1), 90).healed == [(22.0, 11, 7, 12, 1)]
+    count = lambda a: {k: len(v) for k, v in a.scan(keys[0], "damage", "done").items()}
+    assert count(old) == count(new)
+
+
+def test_a_hit_absorbed_whole_and_the_samples(world):
+    typed_copy(world / "set.sqlite", world / "typed.sqlite")
+    con = sqlite3.connect(world / "typed.sqlite")
+    con.execute("insert into damage_done values (100000,1,?,11,1,0,0, 1,1,0,50,0)", (T0 + 20000,))
+    con.executemany("insert into member_sample values (1,?,11,?,0)", [(T0 + s * 500, s * 100) for s in range(20)])
+    con.commit()
+    con.close()
+    a = arc.Archive(world / "typed.sqlite")
+    rows = a.read(next(k for k in a.keys(mr.mpc.SPEC_NAMES) if k.instance == 1))
+    assert all(d.amount for d in rows.damage)
+    assert rows.positions == [(s / 2, float(s), 0.0) for s in range(20)]
+
+
+def test_cut_copy_of_a_typed_archive_cuts_every_table(world):
+    typed_copy(world / "set.sqlite", world / "typed.sqlite")
+    a = arc.Archive(world / "typed.sqlite")
+    arc.cut_copy(a, a.keys(mr.mpc.SPEC_NAMES), 60, world / "cut.sqlite")
+    con = sqlite3.connect(world / "cut.sqlite")
+    for table in arc.event_tables(con):
+        assert (con.execute(f"select max(t) from {table} where guid is not null").fetchone()[0] or 0) <= T0 + 60000
+    assert con.execute("select distinct result, ended_ms from keystone_run").fetchall() == [("cut", T0 + 60000)]
+
+
 def test_report_tables(world):
     doc = build(world)
     fast, slow = doc["sets"]["set"]["keys"]

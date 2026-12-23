@@ -1164,8 +1164,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
             specs = {}
             for name, (db, keys) in opened.items():
                 specs[name] = db.spec
-                if span_s and any((db.con.execute("select max(t) from event where run_id=? and guid=?", (k.run, g)).fetchone()[0] or 0)
-                                  > k.start_ms + span_s * 1000 for k in keys for g in k.members):
+                if span_s and any((db.last_ms(k.run, k.members) or 0) > k.start_ms + span_s * 1000 for k in keys):
                     cut_dir.mkdir(exist_ok=True)
                     path = cut_dir / f"{name}.sqlite"
                     arc.cut_copy(db, keys, span_s, path)
