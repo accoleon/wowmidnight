@@ -1208,10 +1208,64 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
     return lines, meta
 
 
+GOTO_OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goto-overrides.tsv")
+_GOTO_OVERRIDES = None
+RXP_GOTO_OVERRIDES_USED = Counter()      # index of a goto-overrides.tsv row -> `.goto` lines it rewrote
+
+
+def load_goto_overrides(path=GOTO_OVERRIDES_FILE):
+    """`[(guide_glob, target, (uimap, x, y), [new uimap, new x, new y])]` of the manual file."""
+    rows = []
+    with open(path, encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            cols = [c.strip() for c in line.rstrip("\n").split("\t")]
+            try:
+                if len(cols) != 9:
+                    raise ValueError
+                old = (int(cols[2]), float(cols[3]), float(cols[4]))
+                int(cols[5]), float(cols[6]), float(cols[7])
+            except ValueError:
+                raise SystemExit(f"{path}:{n}: want guide_glob<TAB>target<TAB>uimap<TAB>x<TAB>y<TAB>new_uimap<TAB>new_x"
+                                 "<TAB>new_y<TAB>reason") from None
+            rows.append((cols[0], cols[1], old, cols[5:8]))
+    return rows
+
+
+def rxp_correct_gotos(step, guide_key, overrides):
+    """The step with every `.goto` a goto-overrides.tsv row names moved to the row's point (a copy: an included
+    step is shared between guides), or the step itself."""
+    targets = {rxp_clean(a).lstrip("+").strip() for el in step["elements"] if el["cmd"] == "target" for a in el["args"]}
+    out = None
+    for i, (glob_, target, old, new) in enumerate(overrides):
+        if target not in targets or not fnmatch.fnmatchcase(guide_key, glob_):
+            continue
+        for at, el in enumerate(step["elements"]):
+            g = rxp_parse_goto(el["args"], None) if el["cmd"] == "goto" else None
+            if g is None or (g["ui"], float(g["x"]), float(g["y"])) != old:
+                continue
+            out = out or dict(step, elements=list(step["elements"]))
+            out["elements"][at] = dict(el, args=new + el["args"][3:])
+            RXP_GOTO_OVERRIDES_USED[i] += 1
+    return out or step
+
+
+def report_goto_overrides():
+    print(f"RestedXP points corrected by goto-overrides.tsv: {sum(RXP_GOTO_OVERRIDES_USED.values())}")
+    for i, (glob_, target, old, _new) in enumerate(_GOTO_OVERRIDES or ()):
+        if not RXP_GOTO_OVERRIDES_USED[i]:
+            print(f"STALE goto override (matched no step): {glob_}\t{target}\t{old}")
+
+
 def rxp_compile_guide(guide, index):
     """`(guide record dict, zygor text, origins, metas)` of one parsed RXP guide."""
     stats = RXP_GUIDE_STATS
-    expanded = rxp_expand(guide, index, stats)
+    global _GOTO_OVERRIDES
+    if _GOTO_OVERRIDES is None:
+        _GOTO_OVERRIDES = load_goto_overrides()
+    expanded = [(rxp_correct_gotos(step, guide["key"], _GOTO_OVERRIDES), extra, origin)
+                for step, extra, origin in rxp_expand(guide, index, stats)]
     ctx = {"stats": stats, "labels": {}, "scenario_gates": {}, "sticky_orders": set(), "conv": {}}
     for at, (step, extra, _o) in enumerate(expanded):
         if "label" in step["tags"]:
@@ -10053,6 +10107,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     apply_locations(args, records, uimap_index)
     report_step_path_overrides(records, uimap_index)
     report_confirm_overrides()
+    if RXP_NEXT_KEYS:
+        report_goto_overrides()
     report_arrive_radius(records)
     if getattr(args, "db_given", False):
         n = load_and_apply_respawn(args.db, records)

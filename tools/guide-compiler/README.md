@@ -238,6 +238,9 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   first, a step's `#include` after the step (a step that is only an include is not a step), `name@first-last`
   limits it to a label range, a `<<` on the include conditions every included row. A step the viewer hides for
   a new account at xp rate 1 (`#disabled`, `#xprate` outside 1, `#veteran`) is not compiled.
+* **Wrong points.** `goto-overrides.tsv` (hand-kept) moves a `.goto` that does not lead to its step's `.target`
+  creature, before a point-less `#completewith` step borrows it; the compile prints
+  `RestedXP points corrected by goto-overrides.tsv: N` and names an unused line as `STALE goto override`.
 * **`<<` tags** follow `applies()`: `/` separates alternatives, spaces AND the words of one, `!` negates, `(...)`
   groups, a number is a level floor, `DK` is the Death Knight, a word that is no class, race, faction or level
   never matches. A tag on the `step` line is an `only` condition on every row of the step; a tag on a `.accept`,

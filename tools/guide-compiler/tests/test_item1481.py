@@ -53,6 +53,25 @@ def compile_guide(text, extra=()):
 HEAD = "#retail\n#version 1\n#group Test Group\n#name a) First Guide (10-20)\n"
 
 
+# --- goto-overrides.tsv -------------------------------------------------------------------------------------------
+
+def test_a_goto_override_moves_the_point_and_the_completewith_step_that_borrows_it(monkeypatch):
+    monkeypatch.setattr(cg, "_GOTO_OVERRIDES", [("Test *\\a) First*", "Innkeeper X", (57, 10.5, 20.0), ["37", "43", "65"])])
+    text = HEAD + ("step\n#completewith next\n.turnin 7 >>Turn in A\n"
+                   "step\n.goto 57,10.50,20,5,0\n.goto 57,11,20\n.turnin 8 >>Turn in B\n.target +Innkeeper X\n"
+                   "step\n.goto 57,10.5,20\n.turnin 9 >>Turn in C\n.target Vendor Y\n")
+    recs, _b, _r = compile_guide(text)
+    at = {r["quest_id"]: (r["coords"]["map"], r["coords"]["x"]) for r in recs}
+    assert at == {7: (37, 43.0), 8: (57, 11.0), 9: (57, 10.5)}
+    monkeypatch.setattr(cg, "_GOTO_OVERRIDES", [("Other *", "Innkeeper X", (57, 10.5, 20.0), ["37", "43", "65"])])
+    recs, _b, _r = compile_guide(text)
+    assert all(r["coords"]["map"] == 57 for r in recs)
+
+
+def test_the_goto_override_file_parses():
+    assert cg.load_goto_overrides()
+
+
 # --- header, key, faction, band ---------------------------------------------------------------------------------
 
 def test_key_is_group_backslash_name():

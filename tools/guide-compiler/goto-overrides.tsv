@@ -1,0 +1,9 @@
+# Hand-checked corrections of a RestedXP `.goto` point that is not where the creature of its step stands.
+# Columns, tab-separated: guide_glob  target  uimap  x  y  new_uimap  new_x  new_y  reason
+#   guide_glob  fnmatch pattern over the guide key (backslashes literal)
+#   target      a creature name of the `.target` line of the step that carries the `.goto`
+#   uimap, x, y the addon's point, as the `.goto` writes it
+# A line rewrites every matching `.goto`, before a point-less `#completewith` step borrows it. A line that matches
+# no step of a compile that read the RestedXP guides is reported STALE so the file can shrink.
+# A line is added only when the new point is within 5 yd of the creature's spawn.
+RestedXP *\ac) Elwynn Forest 1*	Innkeeper Farley	57	56.74	53.52	37	43.77	65.80	the addon carries the point of Nyoma in Teldrassil; its other Innkeeper Farley steps carry the new point, 0.1 yd from the spawn
