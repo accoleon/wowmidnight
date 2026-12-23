@@ -1,0 +1,1113 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8"]
+# ///
+"""mplus-run - play a set of full Mythic+ keys on a slice and report it (tools/mplus-run/README.md).
+
+\b
+  mplus-run play SLICE --dungeon KEY --levels 20x4,24x4 --out DIR    check the slice, stage, play, save
+  mplus-run report ARCHIVE[:RUN] --dungeon KEY [--against NAME=ARCHIVE[:RUN]] --out DIR
+                                                                     every table of one set beside older sets and the logs
+  mplus-run changes ARCHIVE --feature F --type T [--where k=v]       did a change show: its rows per key, what followed them
+  mplus-run dungeons                                                 the dungeons with a data file, and what each lacks
+"""
+import bisect
+import importlib.machinery
+import importlib.util
+import json
+import math
+import multiprocessing
+import os
+import re
+import sqlite3
+import statistics
+import subprocess
+import sys
+import time
+import tomllib
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import click
+import psutil
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+sys.dont_write_bytecode = True
+import archive as arc  # noqa: E402
+
+TOOL = "mplus-run"
+DUNGEONS = Path(os.environ.get("MPLUS_RUN_DUNGEONS") or HERE / "dungeons")
+STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
+COMPARE = ROOT / "tools" / "mplus-compare" / "mplus-compare"
+GAP_S = 5            # a fight goes on through this many seconds without a blow
+LIFE_GAP_S = 20      # a creature leaves the fight when nothing passes between it and the party for longer
+RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
+WALK_YD_S = 2        # the tank walks above this speed
+FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
+REPEAT_S = 5         # a chain that begins again this soon after its last row is the same gather
+WAIT_S = 20          # a wait this long is listed
+GIVE_UP_OVER = 1.04  # a dungeon without give_up_s gives a key up at its limit times this
+CLASSES = ("fight", "draw", "walk", "wait", "recover")
+BANDS = (0, .05, .1, .15, .2, .25, .32, .4, 1.01)
+
+
+class Fail(Exception):
+    pass
+
+
+def load_compare():
+    """mplus-compare as a module: its Warcraft Logs fight reader and its specialization names."""
+    loader = importlib.machinery.SourceFileLoader("mplus_compare", str(COMPARE))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_compare", loader))
+    sys.modules["mplus_compare"] = mod
+    loader.exec_module(mod)
+    return mod
+
+
+mpc = load_compare()
+
+
+def median(xs):
+    return statistics.median(xs) if xs else None
+
+
+def num(x, d=0, sign=False):
+    return "-" if x is None else f"{x:{'+' if sign else ''}.{d}f}"
+
+
+def tidy(x):
+    """Floats to three decimals, so the same input writes the same bytes."""
+    if isinstance(x, float):
+        return round(x, 3)
+    if isinstance(x, dict):
+        return {str(k): tidy(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [tidy(v) for v in x]
+    return x
+
+
+def top(counter, n=None):
+    return sorted(counter.items(), key=lambda kv: (-kv[1], str(kv[0])))[:n]
+
+
+# ---------------------------------------------------------------- a dungeon's data file
+
+def db2(table):
+    data = os.environ.get("WOWDB2_DATA_DIR") or next(
+        (str(d) for d in (ROOT / "data" / "dbc" / "enUS", mpc.runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS")
+         if d.is_dir()), None)
+    if not data or not (Path(data) / f"{table}.db2").is_file():
+        return []
+    if str(ROOT / "dev-tools" / "wowdb2") not in sys.path:
+        sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    import wowdb2
+    return wowdb2.open_table(table, directory=data).records
+
+
+class Dungeon:
+    """A data file, with the key limit and the bosses' names from DB2 where the file leaves them out."""
+
+    def __init__(self, path):
+        self.key = path.stem
+        with open(path, "rb") as f:
+            d = tomllib.load(f)
+        self.data, self.name, self.map, self.mode = d, d["name"], d["map"], d["challenge_mode"]
+        self.limit_s = d.get("limit_s") or next((r.get("CriteriaCount1") for r in db2("MapChallengeMode") if r.get("ID") == self.mode), None)
+        self.give_up_s = d.get("give_up_s") or (round(self.limit_s * GIVE_UP_OVER) if self.limit_s else None)
+        self.reference = d.get("reference", self.key)
+        self.accept_ref, self.pacing_refs = d.get("accept_ref"), d.get("pacing_refs", [])
+        self.places, self.afar = d.get("place", []), set(d.get("strikes_from_afar", []))
+        self.bosses = [dict(b) for b in d.get("boss", [])]
+        if any("name" not in b for b in self.bosses) or not self.bosses:
+            names = {r.get("ID"): r.get("Name") for r in db2("DungeonEncounter") if r.get("MapID") == self.map}
+            self.bosses = self.bosses or [{"encounter": i} for i in sorted(names)]
+            for b in self.bosses:
+                b.setdefault("name", names.get(b["encounter"], f"encounter {b['encounter']}"))
+        self.creature = {b["encounter"]: b.get("creature") for b in self.bosses}
+
+    def path(self, field):
+        value = self.data.get(field)
+        return ROOT / value if value else None
+
+    def route(self, name):
+        """{spawn id: route pull} of a keystone route of the guide; `default` is the route without a name."""
+        guide = self.path("guide")
+        if not guide:
+            return {}
+        kind = "keystone" if name in ("", "default") else f"keystone/{name}"
+        out = {}
+        for m in re.finditer(rf"^route {re.escape(kind)} (\d+) spawn ([\d,]+)", guide.read_text(encoding="utf-8"), re.M):
+            out.update({int(s): int(m[1]) for s in m[2].split(",") if s})
+        return out
+
+    def records(self):
+        return sorted(p.stem for p in (STORE / self.reference).glob("*.json"))
+
+    def missing(self):
+        """What the file or the project lacks, each with what it is for."""
+        out = []
+        need = (("stage", "play has no party to stage"), ("guide", "places and deaths have no route pulls"),
+                ("accept_ref", "report leaves out mplus-compare"), ("pacing_refs", "report compares no seconds with a log"),
+                ("place", "report has no seconds per place"), ("give_up_s", f"the give-up time is the limit times {GIVE_UP_OVER}"))
+        for name, what in need:
+            if not self.data.get(name):
+                out.append(f"{name}: {what}")
+        for name in ("stage", "guide"):
+            if self.path(name) and not self.path(name).is_file():
+                out.append(f"{name}: no file {self.data[name]}")
+        if any(not b.get("creature") for b in self.bosses):
+            out.append("boss.creature of " + ", ".join(b["name"] for b in self.bosses if not b.get("creature"))
+                       + ": a boss fight has no first and last blow")
+        have = self.records()
+        if not have:
+            out.append(f"no stored reference run under {STORE.name}/{self.reference} (mplus-ref)")
+        for ref in dict.fromkeys([self.accept_ref, *self.pacing_refs]):
+            if ref and ref not in have:
+                out.append(f"reference run {ref} is not stored (mplus-ref)")
+        if not self.limit_s:
+            out.append("limit_s: DB2 MapChallengeMode has no limit for it")
+        return out
+
+
+def dungeon(key):
+    path = DUNGEONS / f"{key}.toml"
+    if not path.is_file():
+        raise Fail(f"no data file for {key!r}: {', '.join(sorted(p.stem for p in DUNGEONS.glob('*.toml')))}")
+    return Dungeon(path)
+
+
+# ---------------------------------------------------------------- one side of the comparison: a key of ours, or a log
+
+def spans(times, gap):
+    out = []
+    for t in sorted(times):
+        if out and t - out[-1][1] <= gap:
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return out
+
+
+class Side:
+    """What stood in the fight in every second. A creature is in the fight from its first blow taken to its death or its last
+    blow, in stretches when nothing passes between it and the party for over LIFE_GAP_S. A blow it deals counts from 5 s before
+    the party first strikes it; the blow of a creature that strikes from afar counts only after that. A second is a fight
+    second when a blow falls in it, gaps up to GAP_S closed."""
+
+    def __init__(self, dun, damage, taken, end):
+        self.n = int(end) + 1
+        self.entry, self.killed, times = {}, {}, defaultdict(list)
+        for x in damage:
+            times[x.target].append(x.t)
+            self.entry[x.target] = x.entry
+            if x.killed:
+                self.killed[x.target] = x.t
+        first, blows = {g: min(v) for g, v in times.items()}, [x.t for x in damage]
+        for x in taken:
+            if x.source in first and x.t <= self.killed.get(x.source, math.inf):
+                if x.t >= first[x.source] - (0 if self.entry[x.source] in dun.afar else 5):
+                    times[x.source].append(x.t)
+                    blows.append(x.t)
+        self.life = {g: spans([t for t in v if t <= self.killed.get(g, math.inf)], LIFE_GAP_S) for g, v in times.items()}
+        self.blows = spans(blows, GAP_S)
+        self.fight = [False] * self.n
+        for a, b in self.blows:
+            for i in range(int(a), min(self.n, int(b) + 1)):
+                self.fight[i] = True
+        self.alive = [set() for _ in range(self.n)]
+        for g, v in self.life.items():
+            for a, b in v:
+                for i in range(int(a), min(self.n, int(b) + 1)):
+                    self.alive[i].add(g)
+        boss = {c: e for e, c in dun.creature.items() if c}
+        hits = defaultdict(list)
+        for x in damage:
+            if x.entry in boss:
+                hits[boss[x.entry]].append(x.t)
+        self.boss = {e: (min(v), max(v)) for e, v in hits.items()}
+
+    def first_of(self, entries, after):
+        return min((v[0][0] for g, v in self.life.items() if self.entry[g] in entries and v[0][0] > after), default=None)
+
+    def span_at(self, t, over=3):
+        return next(((a, b) for a, b in self.blows if a <= t <= b + over), None)
+
+
+def place_bounds(places, side, killed, pulls=None, log=None, shift=0):
+    """[(name, from, to)]: a place runs from its first blow to the first blow of the next one. `pulls`: route pull -> second of
+    its first engagement (ours); `log`: the reference run id whose `log_fight_s` a place gives."""
+    starts, boss_end, last = [], 0, None
+    for p in places:
+        t = None
+        if p.get("boss"):
+            t = side.boss.get(p["boss"], (None, None))[0]
+            boss_end = last = side.boss[p["boss"]][1] if p["boss"] in killed and p["boss"] in side.boss else None
+        elif p.get("after"):
+            t = side.boss[p["after"]][1] if p["after"] in killed and p["after"] in side.boss else None
+        elif log and log in p.get("log_fight_s", {}):
+            t = p["log_fight_s"][log] + shift
+        elif pulls is not None and p.get("pulls"):
+            t = min((s for n, s in pulls.items() if n in p["pulls"]), default=None)
+        elif p.get("creatures"):
+            t = side.first_of(set(p["creatures"]), boss_end) if boss_end is not None else None
+        elif not starts:
+            t = 0
+        starts.append(t)
+    return [(p["name"], a, b) for p, a, b in zip(places, starts, starts[1:] + [last])]
+
+
+def place_rows(bounds, side, forces):
+    out = []
+    for name, a, b in bounds:
+        if a is None:
+            continue
+        done = b is not None and b >= a
+        if not done and any(s is not None and s > a for _, s, _ in bounds):
+            continue
+        r = range(int(a), min(side.n, int(b) if done else side.n))
+        alive = [len(side.alive[i]) for i in r]
+        out.append(dict(place=name, start=a, seconds=(b if done else side.n) - a, finished=done, out_of_combat=sum(not side.fight[i] for i in r),
+                        alive=sum(alive) / max(1, len(alive)), seconds_8=sum(x >= 8 for x in alive),
+                        forces=sum(n for t, n in forces if a <= t < (b if done else math.inf))))
+    return out
+
+
+def struck(damage, boss_spans):
+    """Creatures struck per 5 s window outside boss fights."""
+    w = defaultdict(set)
+    for x in damage:
+        if not any(a <= x.t <= b for a, b in boss_spans):
+            w[int(x.t // 5)].add(x.target)
+    v = [len(x) for x in w.values()]
+    share = lambda n: sum(x >= n for x in v) / max(1, len(v))
+    return dict(windows=len(v), median=median(v), share_4=share(4), share_8=share(8), share_12=share(12))
+
+
+def log_shift(record):
+    """Key seconds of a fight second 0. The stored clock is the clear time less the log's end, and the clear time holds the death
+    penalties: the penalty that puts the log's start within 12 s before the key's start is the one that was paid."""
+    clock, deaths = record["clock"]["fight_start_minus_run_start_s"], len(record.get("deaths") or [])
+    fits = [clock - p * deaths for p in (15, 5, 0) if -12 <= clock - p * deaths <= 0]
+    if not fits:
+        raise Fail(f"the stored clock of {record['run_id']} ({clock} s, {deaths} deaths) puts no log start before the key's start")
+    return fits[0]
+
+
+def read_log(dun, ref):
+    """The tables of one reference run."""
+    t0 = time.monotonic()
+    r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    players, owner, (actors, _) = r.players(), r.owner(), r.master()
+    shift = log_shift(r.record)
+    who = lambda e, side: f"{e[side + 'ID']}.{e.get(side + 'Instance', 0)}"
+    entry = lambda i: actors.get(i, {}).get("gameID", 0)
+    damage, taken = [], []
+    for e in mpc.ref_damage_events(r, 0, None):
+        src = e.get("sourceID")
+        if e["type"] == "damage" and (src in players or src in owner) and e.get("targetID") not in players and e.get("targetID") not in owner:
+            damage.append(arc.Damage(r.fs(e["timestamp"]) + shift, src, 0, 0, False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
+    for e in r.events("DamageTaken"):
+        src = e.get("sourceID")
+        if e["type"] == "damage" and e.get("targetID") in players and src not in players and entry(src):
+            taken.append(arc.Taken(r.fs(e["timestamp"]) + shift, e["targetID"], who(e, "source"), entry(src), "", 0, 0, 1, 0, False))
+    side = Side(dun, damage, taken, max(x.t for x in damage))
+    value, _ = mpc.ref_forces(r)
+    killed = {b["encounter"] for b in dun.bosses}
+    bounds = place_bounds(dun.places, side, killed, log=ref, shift=shift)
+    forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
+    gathers = mpc.ref_gathers(r, 4)
+    out = dict(run=ref, level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
+               shift=shift, bosses={str(e): dict(start=a, end=b) for e, (a, b) in side.boss.items()}, places=place_rows(bounds, side, forces),
+               struck=struck(damage, list(side.boss.values())), gathers=len(gathers), fight=sum(side.fight),
+               out_of_combat=side.n - sum(side.fight))
+    return tidy(out), time.monotonic() - t0
+
+
+# ---------------------------------------------------------------- one key of ours
+
+def second_classes(rows, side, dead):
+    """One of CLASSES per second. Fight; else recover: a member dead, or RECOVER_S after the last one stood up; else draw: the
+    tank's chain from its begin to its stand; else walk: the tank over WALK_YD_S; else wait."""
+    draws = [d for g in tank_chains(rows) for d in g["draws"]]
+    recover = [(a, b + RECOVER_S) for _, a, b in dead]
+    pos = {}
+    for t, x, y in rows.positions:
+        pos.setdefault(int(t), (x, y))
+    known, out = sorted(pos), []
+    for i in range(side.n):
+        if side.fight[i]:
+            out.append("fight")
+        elif any(a <= i <= b for a, b in recover):
+            out.append("recover")
+        elif any(a <= i < b for a, b in draws):
+            out.append("draw")
+        else:
+            k = bisect.bisect_right(known, i)
+            v = 0
+            if 0 < k < len(known) and known[k] - known[k - 1] <= 6:
+                v = math.dist(pos[known[k - 1]], pos[known[k]]) / (known[k] - known[k - 1])
+            out.append("walk" if v > WALK_YD_S else "wait")
+    return out
+
+
+def tank_chains(rows):
+    """The tank's gathers: one per chain begin, with the pack counted as the tank arrived. A chain that begins again within
+    REPEAT_S of its last row is the same gather begun once more, not a new one."""
+    tank, out, live = rows.key.role("tank"), [], {}
+    for c in rows.chains:
+        if c.guid != tank:
+            continue
+        g = live.get(c.chain)
+        if c.result == "begin":
+            if g and g["stand"] is None:
+                continue
+            if g and c.t - g["last"] <= REPEAT_S:
+                g["repeats"] += 1
+            else:
+                g = live[c.chain] = dict(chain=c.chain, begin=c.t, stand=None, pack=None, draws=[], repeats=0)
+                out.append(g)
+            g["open"] = c.t
+        elif g and c.result == "stand" and g["open"] is not None:
+            g["draws"].append((g["open"], c.t))
+            g["stand"], g["open"] = g["stand"] or c.t, None
+        elif g and c.result in ("gathered", "tank_health", "stand_bound", "collapse_bound") and g["pack"] is None:
+            g["pack"] = c.pack
+        if g:
+            g["last"] = c.t
+    return out
+
+
+def dead_spans(rows):
+    """[(guid, from, to)] of every death."""
+    return [(g, t, min((u for u, h in rows.revived if h == g and u > t), default=rows.end)) for t, g in rows.died]
+
+
+def dead_for(spans_, guid, t):
+    return next((t - a for g, a, b in spans_ if g == guid and a < t - .001 and b > t), None)
+
+
+def deaths_table(rows, side, dead, place_at, way, kit, bosses):
+    key, out = rows.key, []
+    tank, healer = key.role("tank"), key.role("healer")
+    names = {e.entry: e.name for e in rows.engaged} | {x.entry: x.name for x in rows.taken if x.name}
+    engaged = {e.creature: e for e in reversed(rows.engaged)}
+    stands = [g["stand"] for g in tank_chains(rows) if g["stand"] is not None]
+    for t, guid in rows.died:
+        m = key.members[guid]
+        own = [x for x in rows.taken if x.guid == guid and t - 8 <= x.t <= t + .3]
+        kill = next((x for x in reversed(own) if x.killed), own[-1] if own else None)
+        lost, hits = Counter(), Counter()
+        for x in own:
+            lost[x.name or "?", x.spell] += x.lost
+            hits[x.name or "?", x.spell] += 1
+        full = max((x.max_hp for x in own), default=1)
+        fight = side.span_at(t)
+        stand = max((s for s in stands if s <= t), default=None)
+        ready, pressed = [], []
+        spells = kit["own"].get(str(m["spec_id"]), {}) | kit["race"].get(str(m["race"]), {})
+        for spell, (name, cooldown) in spells.items():
+            used = max((a for a in rows.casts.get((guid, int(spell)), ()) if a <= t), default=None)
+            if used is None or t - used >= cooldown:
+                ready.append(name)
+            elif t - used <= 10:
+                pressed.append(name)
+        external = []
+        if guid != healer and healer and dead_for(dead, healer, t) is None:
+            for spell, (name, cooldown) in kit["party"].get(str(key.members[healer]["spec_id"]), {}).items():
+                used = max((a for a in rows.casts.get((healer, int(spell)), ()) if a <= t), default=None)
+                if used is None or t - used >= cooldown:
+                    external.append(name)
+        pull = None
+        if kill and kill.source in engaged and engaged[kill.source].spawn in way:
+            pull = way[engaged[kill.source].spawn]
+        chosen = next((d.pulls for d in reversed(rows.decisions) if d.t <= t), [])
+        whose = "boss" if kill and kill.entry in bosses else "no route pull" if pull is None else \
+            f"pull {pull}, " + ("in the gather" if pull in chosen else "outside the gather")
+        i = min(int(t), side.n - 1)
+        out.append(dict(
+            t=t, member=m["spec"], role=m["role"], place=place_at(t), first=not any(0 < t - u < FIRST_DEATH_S for u, _ in rows.died),
+            wipe=any(0 <= w - t < 40 for w in rows.wipes), since_fight=t - fight[0] if fight else None,
+            since_stand=t - stand if stand is not None and (not fight or stand >= fight[0] - 5) else None,
+            alive=len(side.alive[i]), creatures=dict(top(Counter(names.get(side.entry[g], str(side.entry[g])) for g in side.alive[i]))),
+            killer=kill.name if kill else None, killer_entry=kill.entry if kill else None, spell=kill.spell if kill else None, killer_pull=whose,
+            blow_pct=100 * kill.lost / kill.max_hp if kill else None,
+            lost=[dict(source=s, spell=x, hits=hits[s, x], pct=100 * v / full) for (s, x), v in top(lost, 4)],
+            healed_pct=100 * sum(h for u, g, h in rows.healed if g == guid and t - 8 <= u <= t) / full,
+            tank_dead_s=dead_for(dead, tank, t), healer_dead_s=dead_for(dead, healer, t),
+            ready=ready, pressed=pressed, external_ready=external))
+    return out
+
+
+def read_key(dun, spec, runtime, key, span_s, kit):
+    """The tables of one key: one read of its rows, everything counted from them."""
+    t0 = time.monotonic()
+    db = arc.Archive(spec, runtime)
+    rows = db.read(key, span_s)
+    t1 = time.monotonic()
+    side = Side(dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    way, killed = dun.route(key.route), {e.encounter for e in rows.encounters if e.result == "kill"}
+    first_pull = {}
+    for e in rows.engaged:
+        if e.spawn in way:
+            first_pull.setdefault(way[e.spawn], e.t)
+    route_places = [p | {"pulls": p["pulls"].get(key.route, [])} if "pulls" in p else p for p in dun.places]
+    bounds = place_bounds(route_places, side, killed, pulls=first_pull)
+    starts = sorted((a, i, n) for i, (n, a, _) in enumerate(bounds) if a is not None)
+    place_at = lambda t: next((n for a, _, n in reversed(starts) if a <= t), "start")
+    dead = dead_spans(rows)
+    classes = second_classes(rows, side, dead)
+    causes, by_place = Counter(), defaultdict(Counter)
+    seconds = sorted(rows.seconds)
+    for i, c in enumerate(classes):
+        if c == "wait":
+            k = bisect.bisect_right(seconds, i)
+            silent = 0 < k < len(seconds) and seconds[k] - seconds[k - 1] > 3
+            c = "server stall" if silent else next((w for a, b, w in rows.holds if a <= i + 1 and b >= i), "wait, no cause named")
+        by_place[place_at(i)][c] += 1
+        if c != "fight":
+            causes[c] += 1
+    waits, i = [], 0
+    while i < len(classes):
+        j = i
+        while j < len(classes) and classes[j] == classes[i]:
+            j += 1
+        if classes[i] == "wait" and j - i >= WAIT_S:
+            tank = Counter(f"{f}:{r}" for t, g, f, r, _ in rows.reasons if g == key.role("tank") and i <= t < j)
+            why = Counter(w for t, _, _, _, w in rows.reasons if w and i <= t < j)
+            waits.append(dict(start=i, seconds=j - i, place=place_at(i), rows=[k for k, _ in top(tank, 3)], reasons=[k for k, _ in top(why, 3)]))
+        i = j
+    deaths = deaths_table(rows, side, dead, place_at, way, kit, set(dun.creature.values()))
+    gathers = gathers_table(rows, side, place_at)
+    done = rows.complete
+    result = "finished" if done else "given up" if span_s and rows.end >= span_s - .5 else "run ended" if rows.run_end else "archive ends"
+    bosses = []
+    for b in dun.bosses:
+        tries = [e for e in rows.encounters if e.encounter == b["encounter"]]
+        kill = next((e for e in tries if e.result == "kill"), None)
+        left = [e.health_left for e in tries if e.health_left is not None]
+        bosses.append(dict(name=b["name"], pulls=len(tries), start=tries[0].start if tries else None, killed=kill.end if kill else None,
+                           seconds=kill.end - kill.start if kill else None, least_health_pct=None if kill or not left else min(left)))
+    boss_spans = [(e.start, e.end or rows.end) for e in rows.encounters]
+    pulls = [n for t, n in rows.route_pulls]
+    out = dict(
+        key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
+        time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
+        why_ended=rows.run_end["why"] if rows.run_end and not done else None,
+        deaths=len(rows.died), wipes=[dict(t=w, place=place_at(w), deaths=sum(0 <= w - t < 40 for t, _ in rows.died)) for w in rows.wipes],
+        forces=max((n for _, n, _, _ in rows.forces), default=0), forces_need=rows.forces_need, bosses=bosses,
+        bosses_killed=sum(b["killed"] is not None for b in bosses), place=place_at(rows.end), last_pull=pulls[-1] if pulls else None,
+        members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
+        places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
+        waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans))
+    return tidy(out), t1 - t0, time.monotonic() - t1
+
+
+def gathers_table(rows, side, place_at):
+    """One row per gather that reached its stand. The planner's chance is that of the gather's last decision before the stand; its
+    deaths are those from that decision to the end of the fight the stand is in (5 s more), or to the next decision."""
+    out, chains = [], [g for g in tank_chains(rows) if g["stand"] is not None]
+    for i, g in enumerate(chains):
+        d = next((d for d in reversed(rows.decisions) if d.chain == g["chain"] and d.t <= g["stand"]), None)
+        fight = side.span_at(g["stand"])
+        until = min((fight[1] if fight else g["stand"]) + 5, chains[i + 1]["begin"] if i + 1 < len(chains) else math.inf)
+        since = d.t if d else g["begin"]
+        out.append(dict(begin=g["begin"], stand=g["stand"], draw=g["stand"] - g["begin"], place=place_at(g["begin"]), pack=g["pack"], repeats=g["repeats"],
+                        planned=d.creatures if d else None, chance=d.chance if d else None, limit=d.limit if d else None,
+                        forced=d.forced if d else None, reason=d.reason if d else None, deaths=sum(since <= t <= until for t, _ in rows.died)))
+    return out
+
+
+# ---------------------------------------------------------------- the report
+
+def level_summary(keys):
+    fin = [k for k in keys if k["result"] == "finished"]
+    out = dict(
+        keys=len(keys), finished=len(fin), in_time=sum(k["in_time"] for k in keys), median_time=median([k["time"] for k in fin]),
+        deaths=sum(k["deaths"] for k in keys), wipes=sum(len(k["wipes"]) for k in keys), forces=median([k["forces"] for k in keys]),
+        bosses_killed=sum(k["bosses_killed"] for k in keys))
+    out["boss_seconds"] = {b["name"]: median([x["seconds"] for k in keys for x in k["bosses"] if x["name"] == b["name"] and x["seconds"]])
+                           for b in keys[0]["bosses"]}
+    out["classes"] = {c: statistics.mean(k["classes"][c] for k in keys) for c in CLASSES}
+    causes = Counter()
+    for k in keys:
+        causes.update(k["causes"])
+    out["causes"] = {c: n / len(keys) for c, n in top(causes)}
+    out["places"] = {}
+    for name in dict.fromkeys(p["place"] for k in keys for p in k["places"]):
+        ps = [p for k in keys for p in k["places"] if p["place"] == name and p["finished"]]
+        if ps:
+            out["places"][name] = dict(n=len(ps)) | {f: statistics.mean(p[f] for p in ps) for f in ("seconds", "out_of_combat", "alive", "seconds_8", "forces")}
+    g = [x for k in keys for x in k["gathers"]]
+    packs = [x["pack"] for x in g if x["pack"]]
+    out["gathers"] = dict(gathers=len(g), pack_median=median(packs), pack_8=sum(x >= 8 for x in packs), pack_max=max(packs, default=None),
+                          draw_median=median([x["draw"] for x in g]), forced=sum(bool(x["forced"]) for x in g))
+    chance = []
+    for a, b in zip(BANDS, BANDS[1:]):
+        q = [x for x in g if x["chance"] is not None and a <= x["chance"] < b]
+        if q:
+            chance.append(dict(low=a, high=b, gathers=len(q), expected=sum(x["chance"] for x in q), with_death=sum(x["deaths"] > 0 for x in q),
+                               deaths=sum(x["deaths"] for x in q)))
+    out["chance"] = chance
+    out["struck"] = {f: statistics.mean(k["struck"][f] for k in keys) for f in ("share_4", "share_8", "share_12")}
+    return out
+
+
+def nearest_log(logs, level):
+    return min(logs, key=lambda r: (abs(logs[r]["level"] - level), r)) if logs else None
+
+
+def losses(places, log):
+    """Places by the seconds over the log, largest first."""
+    there = {p["place"]: p for p in log["places"] if p["finished"]}
+    rows = [dict(place=n, n=p["n"], ours=p["seconds"], log=there[n]["seconds"], over=p["seconds"] - there[n]["seconds"],
+                 over_out_of_combat=p["out_of_combat"] - there[n]["out_of_combat"]) for n, p in places.items() if n in there]
+    return sorted(rows, key=lambda r: (-r["over"], r["place"]))
+
+
+def table(head, rows):
+    out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    return out + ["| " + " | ".join(str(c).replace("|", "/") for c in r) + " |" for r in rows] + [""]
+
+
+def mmss(t):
+    return "-" if t is None else f"{t:.0f}"
+
+
+def key_result(k):
+    if k["result"] == "finished":
+        return f"{k['time']:.0f} s, {'in time' if k['in_time'] else 'over time'}"
+    if k["result"] == "given up":
+        return f"not timed, given up at {k['end']:.0f} s"
+    return f"not timed, {k['result']} at {k['end']:.0f} s" + (f" ({k['why_ended']})" if k["why_ended"] else "")
+
+
+def render(doc, dun):
+    """report.md: the totals, the keys, where the time went, what killed, the planner, the pointers."""
+    sets, logs, main = doc["sets"], doc["logs"], doc["main"]
+    levels = sorted({int(lv) for s in sets.values() for lv in s["levels"]})
+    out = [f"# {dun.name}: {main}" + (f" against {', '.join(n for n in sets if n != main)}" if len(sets) > 1 else ""), ""]
+    span = f"every key is cut at {doc['span_s']:.0f} s" if doc["span_s"] else "every key is read to its end"
+    out += [f"Limit {num(doc['limit_s'])} s; {span}. A second counts as fight when a blow falls between the party and a creature it "
+            "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
+    out += ["## Totals", ""]
+    rows = []
+    for lv in levels:
+        for n, s in sets.items():
+            if t := s["levels"].get(str(lv)):
+                boss = " / ".join(num(x) for x in t["boss_seconds"].values())
+                rows.append([f"+{lv}", n, f"{t['finished']}/{t['keys']}", t["in_time"], num(t["median_time"]), t["deaths"], t["wipes"],
+                             t["bosses_killed"], num(t["forces"]), boss, " / ".join(num(t["classes"][c]) for c in CLASSES)])
+    names = " / ".join(b["name"] for b in dun.bosses)
+    out += table(["key", "set", "finished", "in time", "median s", "deaths", "wipes", "boss kills", "median forces", f"median s: {names}",
+                  "mean s: " + " / ".join(CLASSES)], rows)
+    out += [f"## Keys of {main}", ""]
+    rows = []
+    for k in sets[main]["keys"]:
+        boss = " / ".join(f"{b['killed']:.0f} ({b['seconds']:.0f})" if b["killed"] else "not reached" if not b["pulls"] else
+                          f"{num(b['least_health_pct'])} % left" if b["least_health_pct"] is not None else "in the fight at the end" for b in k["bosses"])
+        at = "" if k["result"] == "finished" else f"{k['place']}, pull {k['last_pull']}"
+        rows.append([k["key"], f"+{k['level']}", key_result(k), k["deaths"], ", ".join(f"{w['t']:.0f}" for w in k["wipes"]) or "-", boss,
+                     f"{k['forces']}/{k['forces_need']}", at])
+    out += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "where it stood"], rows)
+    if len(sets) > 1:
+        out += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else f"no, {k['forces']} forces") +
+                     f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") for k in s["keys"] if k["level"] == lv)]
+                     for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
+    for lv in levels:
+        out += place_section(lv, sets, logs, main)
+    out += death_section(sets[main]["keys"])
+    out += gather_section(levels, sets, logs)
+    out += combat_section(levels, sets, main)
+    out += compare_section(doc["compare"], main)
+    out += ["## Sources", ""]
+    out += [f"- {n}: `{s['archive']}` run {', '.join(map(str, s['runs']))}, build {s['build']}" for n, s in sets.items()]
+    out += [f"- log {r}: +{x['level']}, {x['time']:.0f} s, {x['deaths']} deaths; key second = fight second {x['shift']:+.1f}" for r, x in logs.items()]
+    out += [f"- {n}" for n in doc["notes"]]
+    return "\n".join(out) + "\n"
+
+
+def place_section(lv, sets, logs, main):
+    have = {n: s["levels"][str(lv)]["places"] for n, s in sets.items() if str(lv) in s["levels"]}
+    if not any(have.values()):
+        return []
+    out = [f"## Seconds per place, +{lv}", "", "Mean over the keys that finished the place (seconds out of combat; creatures alive; keys when not all).", ""]
+    cell = lambda p: "-" if not p else f"{p['seconds']:.0f} ({p['out_of_combat']:.0f}; {p['alive']:.1f}" + (f"; {p['n']} keys)" if p.get("short") else ")")
+    order = [p["place"] for r in logs.values() for p in r["places"]] or [n for p in have.values() for n in p]
+    rows = []
+    for name in dict.fromkeys(order + [n for p in have.values() for n in p]):
+        row = [name] + [cell(next((p for p in r["places"] if p["place"] == name and p["finished"]), None)) for r in logs.values()]
+        for n, p in have.items():
+            total = sets[n]["levels"][str(lv)]["keys"]
+            row.append(cell(p[name] | {"short": p[name]["n"] < total} if name in p else None))
+        rows.append(row)
+    out += table(["place"] + [f"log +{r['level']}" for r in logs.values()] + list(have), rows)
+    near = nearest_log(logs, lv)
+    if near and main in have:
+        big = [x for x in losses(have[main], logs[near]) if x["over"] > 0][:5]
+        out += [f"Largest losses of {main} against the +{logs[near]['level']} log: " +
+                "; ".join(f"{x['place']} {x['over']:+.0f} s ({x['over_out_of_combat']:+.0f} s of it out of combat)" for x in big) + ".", ""]
+    return out
+
+
+def death_section(keys):
+    rows = []
+    for k in keys:
+        for d in k["deaths_list"]:
+            started = "starts" if d["first"] else "follows"
+            lost = ", ".join(f"{x['source']} {x['spell'] or 'melee'} x{x['hits']} {x['pct']:.0f} %" for x in d["lost"][:2])
+            state = ", ".join(x for x in (f"tank dead {d['tank_dead_s']:.0f} s" if d["tank_dead_s"] else "",
+                                          f"healer dead {d['healer_dead_s']:.0f} s" if d["healer_dead_s"] else "") if x)
+            rows.append([f"{k['key']} +{k['level']}", mmss(d["t"]), d["member"], started + (", wipe" if d["wipe"] else ""), d["place"],
+                         d["alive"], f"{d['killer']} {d['spell'] or 'melee'}, {d['killer_pull']}", lost, state or "-",
+                         ", ".join(d["ready"] + [f"healer's {x}" for x in d["external_ready"]]) or "-"])
+    out = ["## Deaths", ""]
+    if not rows:
+        return out + ["None.", ""]
+    out += table(["key", "s", "member", "group of deaths", "place", "alive", "killing blow", "lost in 8 s (of maximum health)", "party", "ready, not pressed"], rows)
+    wipes = [[f"{k['key']} +{k['level']}", mmss(w["t"]), w["place"], w["deaths"],
+              next((f"{d['member']} at {d['t']:.0f} s to {d['killer']} {d['spell'] or 'melee'}" for d in k["deaths_list"]
+                    if 0 <= w["t"] - d["t"] < 40), "-")] for k in keys for w in k["wipes"]]
+    if wipes:
+        out += ["Wipes:", ""] + table(["key", "s", "place", "deaths in the 40 s before", "first of them"], wipes)
+    return out
+
+
+def gather_section(levels, sets, logs):
+    out = ["## Gathers", ""]
+    rows = []
+    for lv in levels:
+        for n, s in sets.items():
+            if t := s["levels"].get(str(lv)):
+                g, w = t["gathers"], t["struck"]
+                rows.append([f"+{lv}", n, g["gathers"], num(g["pack_median"], 1), g["pack_8"], num(g["pack_max"]), num(g["draw_median"], 1), g["forced"],
+                             f"{100 * w['share_4']:.0f} / {100 * w['share_8']:.0f} / {100 * w['share_12']:.0f}"])
+    for r in logs.values():
+        w = r["struck"]
+        rows.append([f"+{r['level']}", "log", f"{r['gathers']} (4 or more creatures)", "-", "-", "-", "-", "-",
+                     f"{100 * w['share_4']:.0f} / {100 * w['share_8']:.0f} / {100 * w['share_12']:.0f}"])
+    out += table(["key", "set", "gathers", "median pack", "packs of 8+", "largest", "median draw s", "forced", "% of 5 s windows with 4+ / 8+ / 12+ struck"], rows)
+    rows = []
+    for lv in levels:
+        for n, s in sets.items():
+            for c in s["levels"].get(str(lv), {}).get("chance", []):
+                rows.append([f"+{lv}", n, f"{c['low']:.2f}-{min(1, c['high']):.2f}", c["gathers"], f"{c['expected']:.1f}", c["with_death"], c["deaths"]])
+    if rows:
+        out += ["The planner's death chance against the deaths of the gather:", ""]
+        out += table(["key", "set", "chance", "gathers", "expected with a death", "with a death", "deaths"], rows)
+    return out
+
+
+def combat_section(levels, sets, main):
+    out = ["## Seconds out of combat", ""]
+    causes = sorted({c for s in sets.values() for t in s["levels"].values() for c in t["causes"]},
+                    key=lambda c: (-max(t["causes"].get(c, 0) for t in sets[main]["levels"].values()), c))
+    rows = [[f"+{lv}", n, num(sum(t["causes"].values()))] + [num(t["causes"].get(c), 0) for c in causes]
+            for lv in levels for n, s in sets.items() if (t := s["levels"].get(str(lv)))]
+    out += ["Mean per key.", ""] + table(["key", "set", "all"] + causes, rows)
+    waits = sorted(((k, w) for k in sets[main]["keys"] for w in k["waits"]), key=lambda x: (-x[1]["seconds"], x[0]["key"], x[1]["start"]))
+    if waits:
+        out += [f"Waits of {WAIT_S} s and more of {main} ({len(waits)}; the longest 10):", ""]
+        out += table(["key", "s", "seconds", "place", "the tank's rows", "reasons"],
+                     [[f"{k['key']} +{k['level']}", w["start"], w["seconds"], w["place"], ", ".join(w["rows"]), ", ".join(w["reasons"])] for k, w in waits[:10]])
+    return out
+
+
+def compare_section(compare, main):
+    out = ["## mplus-compare", ""]
+    if not compare:
+        return out + ["Not run: see the notes under Sources.", ""]
+    rows = [[f"+{lv}", n, a["pass"], a["fail"], a["not measured"]] for lv, sets in compare["accept"].items() for n, a in sets.items()]
+    out += table(["key", "set", "points passed", "failed", "not measured"], rows)
+    for lv, gaps in compare["gaps"].items():
+        out += [f"Largest gaps of {main} +{lv} (`compare-{lv}/report.md`; the failed points: `accept-{main}-{lv}.txt`): " +
+                "; ".join(f"{g['what']} {g['ratio']:.2f}" for g in gaps[:6]) + ".", ""]
+    return out
+
+
+# ---------------------------------------------------------------- mplus-compare, the pool, the clock
+
+class Clock:
+    def __init__(self):
+        self.start = self.at = time.monotonic()
+
+    def part(self, what, seconds=None):
+        now = time.monotonic()
+        print(f"{TOOL}: {what} {now - self.at if seconds is None else seconds:.1f} s", file=sys.stderr)
+        self.at = now
+
+
+def kill_tree(proc):
+    """A child and everything it started."""
+    try:
+        procs = psutil.Process(proc.pid).children(recursive=True)[::-1] + [psutil.Process(proc.pid)]
+    except psutil.NoSuchProcess:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.NoSuchProcess:
+            pass
+    proc.wait()
+
+
+def all_args(dun, path, level):
+    return ["--ref", dun.accept_ref, "--ours", path, "--level", str(level)]
+
+
+def start_accept(dun, sets, levels, out):
+    """[(set, level, process, output file)]: `mplus-compare accept` for every set and level."""
+    running = []
+    for name, path in sets.items():
+        for lv in levels[name]:
+            stem = out / f"accept-{name}-{lv}"
+            cmd = [str(COMPARE), "accept", *all_args(dun, path, lv), "--limit-sec", str(dun.limit_s), "--json", f"{stem}.json"]
+            with open(f"{stem}.txt", "w") as f:
+                running.append((name, lv, subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL), Path(f"{stem}.txt")))
+    return running
+
+
+def compare_analysis(args, name):
+    """One analysis of `mplus-compare all`: its section (a `not run` one when the cache does not cover it) and the parties read."""
+    kw = mpc.cli.commands["all"].make_context("all", list(args)).params
+    try:
+        ctx = mpc.build_ctx(kw, name)
+        if name == "tank-position" and not ctx.ref.positions():
+            return None, None
+        sec = mpc.ANALYSES[name](ctx)
+    except mpc.Fail as e:
+        sec = mpc.Section(name, f"{name}: not run")
+        sec.notes.append(str(e))
+        return sec, None
+    sec.sources += sorted(f"reference: {f}" for f in ctx.ref.fallbacks)
+    return sec, dict(ref=ctx.ref.label, ours=[o.label for o in ctx.ours], parties=[p.label for p in ctx.parties], level=ctx.level)
+
+
+def write_all(args, parts, where):
+    """The bundle `mplus-compare all --out` writes, and its ten largest gaps."""
+    sections, meta = [s for s, _ in parts if s], next((m for _, m in parts if m), None)
+    if not meta:
+        raise Fail("mplus-compare: no analysis ran: " + "; ".join(n for s in sections for n in s.notes))
+    meta = meta | {"command": " ".join(["mplus-compare all", *args])}
+    gaps = mpc.ranked_gaps(sections)
+    where.mkdir(exist_ok=True)
+    (where / "report.md").write_text(mpc.render_markdown(sections, meta))
+    (where / "report.json").write_text(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections], "gaps": gaps}, indent=1, default=str))
+    return [{f: g[f] for f in ("section", "what", "ref", "ours", "ratio")} for g in gaps[:10]]
+
+
+def finish_accept(running, out):
+    """{level: {set: its points}}. `accept` answers 1 for a failed point."""
+    doc = defaultdict(dict)
+    for name, lv, proc, log in running:
+        code = proc.wait()
+        if code not in (0, 1):
+            raise Fail(f"mplus-compare accept of {name} +{lv} exited {code}: {log.read_text().strip()[-400:]}")
+        doc[str(lv)][name] = json.loads((out / f"accept-{name}-{lv}.json").read_text())["count"]
+    return {lv: dict(v) for lv, v in sorted(doc.items())}
+
+
+def named(spec):
+    m = re.fullmatch(r"([\w.-]+)=(.+)", spec)
+    return (m[1], m[2]) if m else (arc.label_of(arc.split_spec(spec)[0]), spec)
+
+
+def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
+    """report.json as a dict, and the seconds of each part on stderr."""
+    clock, runtime = Clock(), mpc.runtime_root()
+    out.mkdir(parents=True, exist_ok=True)
+    cut_dir, notes, running, bundles, opened = out / "cut", [], [], {}, {}
+    for spec in (main, *against):
+        name, path = named(spec)
+        if name in opened:
+            raise Fail(f"two sets named {name}: give one a NAME=")
+        db = arc.Archive(path, runtime)
+        keys = db.keys(mpc.SPEC_NAMES, dun.mode)
+        if not keys:
+            raise Fail(f"{path} holds no keystone run of {dun.name} (challenge mode {dun.mode})")
+        opened[name] = (db, keys)
+    clock.part("found the keys")
+    kit = tomllib.loads((HERE / "defensives.toml").read_text())
+    kit = {part: kit.get(part, {}) for part in ("own", "party", "race")}
+    logs_wanted = [r for r in dun.pacing_refs if r in dun.records()]
+    notes += [f"log {r} is not stored, so nothing is compared with it" for r in dun.pacing_refs if r not in logs_wanted]
+    if not dun.pacing_refs:
+        notes.append("the data file names no pacing_refs: no seconds of a log")
+    try:
+        if compare and dun.accept_ref and dun.accept_ref in dun.records():
+            specs = {}
+            for name, (db, keys) in opened.items():
+                specs[name] = db.spec
+                if span_s and any((db.con.execute("select max(t) from event where run_id=? and guid=?", (k.run, g)).fetchone()[0] or 0)
+                                  > k.start_ms + span_s * 1000 for k in keys for g in k.members):
+                    cut_dir.mkdir(exist_ok=True)
+                    path = cut_dir / f"{name}.sqlite"
+                    arc.cut_copy(db, keys, span_s, path)
+                    specs[name] = f"{path}:{','.join(map(str, sorted({k.run for k in keys})))}"
+            clock.part("cut the copies for mplus-compare")
+            levels = {n: sorted({k.level for k in keys}) for n, (_, keys) in opened.items()}
+            running += start_accept(dun, specs, levels, out)
+            main_name = next(iter(opened))
+            bundles = {lv: all_args(dun, specs[main_name], lv) for lv in levels[main_name]}
+        elif compare:
+            notes.append("mplus-compare is left out: the data file names no stored accept_ref")
+        else:
+            notes.append("mplus-compare is left out: --no-compare")
+        fork = multiprocessing.get_context("fork")
+        with ProcessPoolExecutor(jobs or min(24, os.cpu_count() or 4), mp_context=fork) as pool:
+            log_jobs = {r: pool.submit(read_log, dun, r) for r in logs_wanted}
+            key_jobs = {n: [pool.submit(read_key, dun, db.spec, runtime, k, span_s, kit) for k in keys] for n, (db, keys) in opened.items()}
+            all_jobs = {lv: [pool.submit(compare_analysis, args, name) for name in mpc.ANALYSES] for lv, args in bundles.items()}
+            read = {n: [j.result() for j in js] for n, js in key_jobs.items()}
+            clock.part("read the keys and built their tables")
+            for n, js in read.items():
+                clock.part(f"  {n}: slowest key, rows", max(a for _, a, _ in js))
+                clock.part(f"  {n}: slowest key, tables", max(b for _, _, b in js))
+            logs = {}
+            for r, j in log_jobs.items():
+                logs[r], took = j.result()
+                clock.part(f"  log {r}", took)
+            if running:
+                clock.at = time.monotonic()
+                gaps = {str(lv): write_all(args, [j.result() for j in all_jobs[lv]], out / f"compare-{lv}") for lv, args in bundles.items()}
+                clock.part("waited for mplus-compare's analyses")
+        doc = dict(dungeon=dun.key, name=dun.name, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, notes=notes)
+        for name, (db, keys) in opened.items():
+            rows = [r for r, _, _ in read[name]]
+            by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
+            runs = sorted({k.run for k in keys})
+            doc["sets"][name] = dict(archive=str(db.source), runs=runs, build=db.build(runs[0]), levels=by, keys=rows)
+        clock.at = time.monotonic()
+        doc["compare"] = dict(accept=finish_accept(running, out), gaps=gaps) if running else None
+        if running:
+            clock.part("waited for mplus-compare accept")
+    finally:
+        for _, _, proc, _ in running:
+            if proc.poll() is None:
+                kill_tree(proc)
+        if cut_dir.is_dir():
+            for f in cut_dir.iterdir():
+                f.unlink()
+            cut_dir.rmdir()
+    doc = tidy(doc)
+    clock.part("whole report", time.monotonic() - clock.start)
+    return doc
+
+
+# ---------------------------------------------------------------- did a change show
+
+def condition(text):
+    """k=a|b, k!=a, k>n, k>=n, k<n, k<=n, k~part -> a test of a row's fields. `k=` holds for an empty or absent field."""
+    m = re.fullmatch(r"([\w.]+)(!=|>=|<=|=|>|<|~)(.*)", text, re.S)
+    if not m:
+        raise Fail(f"--where takes FIELD=VALUE (also != > >= < <= ~), not {text!r}")
+    field, op, want = m.groups()
+    if op in (">", ">=", "<", "<="):
+        try:
+            limit = float(want)
+        except ValueError:
+            raise Fail(f"--where {text}: {want!r} is no number") from None
+        test = {">": lambda x: x > limit, ">=": lambda x: x >= limit, "<": lambda x: x < limit, "<=": lambda x: x <= limit}[op]
+        return lambda d: isinstance(d.get(field), (int, float)) and test(d[field])
+    if op == "~":
+        return lambda d: want in shown(d.get(field))
+    values = set(want.split("|"))
+    return lambda d: (shown(d.get(field)) in values) == (op == "=")
+
+
+def shown(v):
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return f"{v:.3g}" if isinstance(v, float) and not v.is_integer() else str(int(v) if isinstance(v, float) else v)
+
+
+def then_spec(text):
+    m = re.fullmatch(r"(\w+)\.(\w+)((?::[^:]+)*)", text)
+    if not m:
+        raise Fail(f"--then takes FEATURE.TYPE[:FIELD=VALUE], not {text!r}")
+    return m[1], m[2], [condition(c) for c in m[3].split(":") if c]
+
+
+def change_rows(dun, spec, runtime, feature, kind, where, by, value, within, merge, then, level, span_s, needed):
+    """One archive's rows of a change, with what followed each."""
+    db = arc.Archive(spec, runtime)
+    keys = [k for k in db.keys(mpc.SPEC_NAMES, dun.mode if dun else None) if level in (None, k.level)]
+    if not keys:
+        raise Fail(f"{spec} holds no keystone run" + (f" of {dun.name}" if dun else "") + (f" at +{level}" if level else ""))
+    tests = [condition(w) for w in where]
+    found = db.scan(keys, feature, kind, span_s)
+    if needed and not any(found.values()):
+        kinds = db.kinds_of(feature)
+        raise Fail(f"no {feature}.{kind} row in the keys of {spec}; types of {feature}: " + (", ".join(f"{k} {n}" for k, n in kinds.items()) or "none"))
+    died, wiped = db.scan(keys, "death", "died", span_s), db.scan(keys, "wipe", "wipe", span_s)
+    after = [(t, c, db.scan(keys, f, k, span_s)) for t, (f, k, c) in ((t, then_spec(t)) for t in then)]
+    out = []
+    for key in keys:
+        last, rows = {}, []
+        for r in found[key.label]:
+            m = key.members.get(r.guid, {})
+            d = {"member": m.get("spec", ""), "role": m.get("role", ""), "key": key.label, "second": r.t} | r.d
+            if not all(t(d) for t in tests):
+                continue
+            group = tuple(shown(d.get(b)) for b in by)
+            same = (r.guid, group)
+            if merge and same in last and r.t - last[same]["until"] <= merge:
+                last[same]["until"], last[same]["rows"] = r.t, last[same]["rows"] + 1
+                continue
+            row = dict(key=key.label, level=key.level, t=r.t, until=r.t, rows=1, member=m.get("spec", ""), by=group, value=d.get(value) if value else None, d=r.d)
+            row["deaths"] = sum(r.t < x.t <= r.t + within for x in died[key.label])
+            row["wipe"] = any(r.t < x.t <= r.t + within and x.d.get("result") == "detected" for x in wiped[key.label])
+            row["blow"] = db.first_blow(key, r.guid, r.t) if r.guid in key.members else None
+            row["then"] = [any(r.t <= x.t <= r.t + within and all(c(x.d) for c in cs) for x in scan[key.label]) for _, cs, scan in after]
+            last[same] = row
+            rows.append(row)
+        out += rows
+    return [(k.label, k.level) for k in keys], out
+
+
+def change_text(name, keys, rows, by, value, within, then, examples):
+    out = [f"## {name}: {len(rows)} rows"]
+    for lv in sorted({lv for _, lv in keys}):
+        q = [r for r in rows if r["level"] == lv]
+        labels = [k for k, x in keys if x == lv]
+        n = Counter(r["key"] for r in q)
+        out.append(f"+{lv}: {len(q)} in {sum(k in n for k in labels)} of {len(labels)} keys | " + "  ".join(f"{k} {n[k]}" for k in labels))
+        groups = [("all", q)] if len(q) else []
+        if by:
+            c = Counter(r["by"] for r in q)
+            groups += [(", ".join(f"{b}={v}" for b, v in zip(by, g)), [r for r in q if r["by"] == g]) for g, _ in top(c, 25)]
+        for label, g in groups:
+            blows = [r["blow"] for r in g if r["blow"] is not None]
+            line = f"  {label}: {len(g)}"
+            if value:
+                v = [r["value"] for r in g if isinstance(r["value"], (int, float))]
+                line += f" | {value} median {num(median(v), 2)}, {num(min(v, default=None), 2)} to {num(max(v, default=None), 2)} ({len(v)})"
+            line += f" | within {within:g} s: a death after {sum(r['deaths'] > 0 for r in g)}, deaths {sum(r['deaths'] for r in g)}, a wipe after {sum(r['wipe'] for r in g)}"
+            line += f" | own first blow after median {num(median(blows), 1)} s ({len(blows)})"
+            for i, t in enumerate(then):
+                line += f" | {t} after {sum(r['then'][i] for r in g)}"
+            out.append(line)
+    if examples and rows:
+        out.append("examples:")
+        step = max(1, len(rows) // examples)
+        for r in rows[::step][:examples]:
+            fields = " ".join(f"{k}={shown(v)[:60]}" for k, v in r["d"].items() if k not in ("group", "instance_id") and v not in ("", None))
+            out.append(f"  {r['key']} +{r['level']} {r['t']:.1f} s {r['member']}" + (f" x{r['rows']} to {r['until']:.1f} s" if r["rows"] > 1 else "") + f" | {fields[:400]}")
+    return out
+
+
+# ---------------------------------------------------------------- the commands
+
+@click.group(help=__doc__, context_settings={"help_option_names": ["-h", "--help"], "max_content_width": 130})
+def cli():
+    pass
+
+
+def span_of(dun, span):
+    return float(dun.give_up_s) if span is None else span or None
+
+
+@cli.command()
+@click.argument("archive")
+@click.option("--dungeon", "dungeon_key", required=True, help="the dungeon's data file (mplus-run dungeons)")
+@click.option("--against", multiple=True, help="an older set, NAME=ARCHIVE[:RUN] or ARCHIVE[:RUN]; repeatable")
+@click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for report.md, report.json and mplus-compare's files")
+@click.option("--span", type=click.FloatRange(min=0), help="cut every key at this second (default: the dungeon's give-up time; 0: read whole keys)")
+@click.option("--compare/--no-compare", default=True, help="run mplus-compare accept and all (the longest part)")
+@click.option("--jobs", type=click.IntRange(min=1), help="processes (default: up to 24)")
+def report(archive, dungeon_key, against, out, span, compare, jobs):
+    """Every table for one set beside older sets and the reference logs, all counted over the same span."""
+    dun = dungeon(dungeon_key)
+    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs)
+    (out / "report.json").write_text(json.dumps(doc, indent=1) + "\n")
+    text = render(doc, dun)
+    (out / "report.md").write_text(text)
+    print(out / "report.md")
+    print("\n".join(text.split("## Keys")[0].splitlines()[4:]))
+
+
+@cli.command()
+@click.argument("archive")
+@click.option("--against", multiple=True, help="an older set, NAME=ARCHIVE[:RUN]; repeatable")
+@click.option("--feature", required=True, help="the row's feature, e.g. pull")
+@click.option("--type", "kind", required=True, help="the row's type, e.g. chain")
+@click.option("--where", multiple=True, help="FIELD=VALUE[|VALUE]; also != > >= < <= and ~ (contains); repeatable, all must hold")
+@click.option("--by", multiple=True, help="count per value of a field; repeatable. member, role and key are fields too")
+@click.option("--value", help="a number field: its median and range")
+@click.option("--within", type=click.FloatRange(min=0), default=30, show_default=True, help="what followed within this many seconds")
+@click.option("--then", multiple=True, help="FEATURE.TYPE[:FIELD=VALUE...]: did such a row of the party follow; repeatable")
+@click.option("--merge", type=click.FloatRange(min=0), default=0, help="rows of one member and one --by value this many seconds apart are one")
+@click.option("--examples", type=click.IntRange(min=0), default=5, show_default=True)
+@click.option("--level", type=int, help="only the keys of this level")
+@click.option("--span", type=click.FloatRange(min=0), help="read every key to this second (default: whole keys)")
+@click.option("--dungeon", "dungeon_key", help="only the keys of this dungeon")
+def changes(archive, against, feature, kind, where, by, value, within, then, merge, examples, level, span, dungeon_key):
+    """Did a change show: the rows of one feature and type per level and key, a field's values, and what followed them."""
+    dun = dungeon(dungeon_key) if dungeon_key else None
+    sets = [named(s) for s in (archive, *against)]
+    args = (mpc.runtime_root(), feature, kind, where, by, value, within, merge, then, level, span)
+    with ProcessPoolExecutor(min(8, len(sets)), mp_context=multiprocessing.get_context("fork")) as pool:
+        jobs = [pool.submit(change_rows, dun, spec, *args, i == 0) for i, (_, spec) in enumerate(sets)]
+        done = [j.result() for j in jobs]
+    print(f"{feature}.{kind}" + "".join(f" {w}" for w in where))
+    for (name, _), (keys, rows) in zip(sets, done):
+        print("\n".join(change_text(name, keys, rows, by, value, within, then, examples)))
+
+
+@cli.command()
+def dungeons():
+    """The dungeons with a data file, and what each still lacks."""
+    for path in sorted(DUNGEONS.glob("*.toml")):
+        d = Dungeon(path)
+        print(f"{d.key}: {d.name}, map {d.map}, challenge mode {d.mode}, limit {num(d.limit_s)} s, given up at {num(d.give_up_s)} s")
+        print("  bosses: " + (", ".join(f"{b['name']} {b['encounter']}" for b in d.bosses) or "none known"))
+        print(f"  places: {len(d.places)}; stored reference runs: {', '.join(d.records()) or 'none'}")
+        for m in d.missing():
+            print(f"  lacks {m}")
+    print("a new dungeon: tools/mplus-run/README.md, \"A dungeon's data file\"")
+
+
+@cli.command()
+@click.argument("slice_name", metavar="SLICE")
+@click.option("--dungeon", "dungeon_key", required=True, help="the dungeon's data file (mplus-run dungeons)")
+@click.option("--levels", help="keys per level: 20x4,24x4")
+@click.option("--stage", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="a stage file of one party (copied per key), or of a whole set (then without --levels)")
+@click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for the archive, the logs and the samples")
+@click.option("--load-max", type=float, default=40, show_default=True, help="the host's one-minute load the set starts below")
+@click.option("--tick-max", type=float, default=200, show_default=True, help="the slice's longest world tick (ms) the set starts below")
+@click.option("--wait", "wait_s", type=click.IntRange(min=0), default=1800, show_default=True, help="seconds to wait for the two")
+@click.option("--down", is_flag=True, help="take the slice's containers down after the set")
+@click.option("--dry-run", is_flag=True, help="print each step, run nothing")
+def play(slice_name, dungeon_key, levels, stage, out, load_max, tick_max, wait_s, down, dry_run):
+    """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs."""
+    import play as player
+    dun = dungeon(dungeon_key)
+    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES)
+    if dry_run:
+        plan.describe()
+    else:
+        plan.run()
+
+
+def main():
+    try:
+        cli.main(standalone_mode=False)
+    except click.exceptions.Exit as e:
+        sys.exit(e.exit_code)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(2)
+    except (click.exceptions.Abort, KeyboardInterrupt):
+        sys.exit(130)
+    except (Fail, mpc.Fail, arc.ArchiveError, sqlite3.Error, OSError) as e:
+        print(f"{TOOL}: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,86 @@
+# Den of Nalorakk. The fields: tools/mplus-run/README.md, "A dungeon's data file".
+name = "Den of Nalorakk"
+map = 2825
+challenge_mode = 586
+give_up_s = 2000
+reference = "den-of-nalorakk"
+accept_ref = "26968381"
+pacing_refs = ["22980036", "26968381"]
+guide = "dungeon_guides/den-of-nalorakk.guide"
+stage = "tools/mplus-run/dungeons/den-of-nalorakk.stage"
+# The Winter Squall's Harsh Winds strike the party before it fights her: she counts from the party's first blow on her.
+strikes_from_afar = [250478]
+
+[[boss]]
+encounter = 3207
+creature = 241812
+
+[[boss]]
+encounter = 3208
+creature = 244100
+
+[[boss]]
+encounter = 3209
+creature = 246404
+
+[[place]]
+name = "start"
+
+[[place]]
+name = "first gather"
+pulls = { blood = [1, 2, 3], wide = [1, 2, 3, 4, 5, 6] }
+creatures = [241813, 241816, 241809]
+
+[[place]]
+name = "second gather"
+pulls = { blood = [6, 7], wide = [8, 9] }
+log_fight_s = { 22980036 = 121.1, 26968381 = 125.1 }
+
+[[place]]
+name = "third gather"
+pulls = { blood = [8], wide = [10, 11] }
+log_fight_s = { 22980036 = 207.1, 26968381 = 203.1 }
+
+[[place]]
+name = "The Hoardmonger"
+boss = 3207
+
+[[place]]
+name = "walk to the valley"
+after = 3207
+
+[[place]]
+name = "valley"
+pulls = { blood = [10, 11, 12], wide = [12, 13, 14] }
+log_fight_s = { 22980036 = 474.1, 26968381 = 513.1 }
+
+[[place]]
+name = "snow field"
+pulls = { blood = [16, 17], wide = [18] }
+log_fight_s = { 22980036 = 576.1, 26968381 = 644.1 }
+
+[[place]]
+name = "ridge"
+pulls = { blood = [25, 26, 27], wide = [26, 27, 28] }
+log_fight_s = { 22980036 = 742.1, 26968381 = 834.1 }
+
+[[place]]
+name = "Sentinel of Winter"
+boss = 3208
+
+[[place]]
+name = "walk to the stairs"
+after = 3208
+
+[[place]]
+name = "stairs and causeway"
+pulls = { blood = [30, 31], wide = [31, 32, 33] }
+creatures = [245143, 245146, 245190]
+
+[[place]]
+name = "Loa Speaker Nanea"
+creatures = [244889]
+
+[[place]]
+name = "Nalorakk"
+boss = 3209

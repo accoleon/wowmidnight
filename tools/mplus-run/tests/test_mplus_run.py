@@ -1,0 +1,521 @@
+"""Offline tests of mplus-run: a generated archive of two keys, a data file of its own, a faked command layer for `play`."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import psutil
+import pytest
+from click.testing import CliRunner
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import archive as arc  # noqa: E402
+import play as player  # noqa: E402
+
+loader = importlib.machinery.SourceFileLoader("mplus_run", str(HERE.parent / "mplus-run"))
+mr = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_run", loader))
+sys.modules["mplus_run"] = mr
+loader.exec_module(mr)
+
+T0 = 1_700_000_000_000
+TRASH, BOSS, AFAR = 5001, 6001, 5002
+DUNGEON = f"""
+name = "Test Halls"
+map = 77
+challenge_mode = 9
+limit_s = 100
+give_up_s = 90
+guide = "{{guide}}"
+stage = "{{stage}}"
+strikes_from_afar = [{AFAR}]
+[[boss]]
+encounter = 31
+name = "The Boss"
+creature = {BOSS}
+[[place]]
+name = "start"
+[[place]]
+name = "hall"
+pulls = {{{{ default = [1] }}}}
+[[place]]
+name = "The Boss"
+boss = 31
+"""
+STAGE = "bot Tanka\n  keystone 9 10   # the key\nbot Heala\nparty Tanka,Heala\n  instance 77 mythic\n"
+
+
+class Db:
+    """A bot event archive with the columns the reader names."""
+
+    def __init__(self, path):
+        self.con = sqlite3.connect(path)
+        self.con.executescript("""
+            create table run (run_id integer primary key, started_ms integer, build text, label text);
+            create table bot (guid integer primary key, name text, race integer, class integer);
+            create table event (id integer primary key, run_id integer, t integer, guid integer, subsystem text, feature text, type text,
+                                by text, map integer, x real, y real, z real, level integer, payload text);
+            create index event_guid_t on event (guid, t);
+            create index event_kind on event (subsystem, feature, type);
+            create table encounter (id integer primary key, run_id integer, map integer, instance_id integer, difficulty integer,
+                                    encounter_id integer, name text, opened_ms integer, ended_ms integer, result text);
+            create table encounter_target (encounter integer, name text, max_health integer, health_end integer);
+            create table encounter_player (encounter integer, guid integer, spec integer);
+            insert into run values (1, 1, 'abc123', '');
+        """)
+
+    def add(self, s, guid, name, d, x=None, y=None, start=T0):
+        subsystem, feature, kind = name.split(".")
+        self.con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, x, y, payload) values (1,?,?,?,?,?,'',?,?,?)",
+                         (start + int(s * 1000), guid, subsystem, feature, kind, x, y, json.dumps(d)))
+
+    def party(self, instance, tank, healer, level, start=T0, names=("Zed", "Kedr")):
+        """A party whose names say nothing of its roles; the specializations do."""
+        self.con.execute("insert into bot values (?,?,3,6)", (tank, names[0] + f"x{instance}"))
+        self.con.execute("insert into bot values (?,?,3,2)", (healer, names[1] + f"x{instance}"))
+        who = dict(group=f"G{instance}", instance_id=instance)
+        for g, spec in ((tank, 250), (healer, 65)):
+            self.add(-20, g, "Combat.spec.spec_set", {"to": spec}, start=start)
+            self.add(-10, g, "Group.run.enter", who, start=start)
+        self.add(2, tank, "Group.run.keystone", who | dict(result="running", level=level, challenge_mode=9, elapsed_ms=2000), start=start)
+        return who
+
+    def close(self):
+        self.con.commit()
+        self.con.close()
+
+
+def creature(n, entry):
+    return f"Creature-0-1-77-0-{entry}-{n:010X}"
+
+
+def play_key(db, who, tank, healer, start=T0, slow=False):
+    """Trash 10-30 s with a gather, a healer's death at 25 s; the boss 50-70 s (slow: 50-120 s); complete at 70 s (120 s)."""
+    add = lambda *a, **k: db.add(*a, **k, start=start)
+    a, b, boss = creature(1, TRASH), creature(2, TRASH), creature(3, BOSS)
+    end = 120 if slow else 70
+    for s in range(0, end + 1):
+        add(s, tank, "Movement.pos.at", {}, x=float(5 * min(s, 40)), y=0.0)
+    add(5, tank, "Group.pull.capacity", who | dict(result="decide", chain=7, seq=1, chosen=2, beside=0, proj_death_chance=.3, max_death_chance=.2,
+                                                   forced=True, reason="forced", refused="", route_pulls="1.0"))
+    for s in (5, 13, 14):   # one gather begun three times
+        add(s, tank, "Group.pull.chain", who | dict(result="begin", chain=7, pack=2))
+        add(s + .5 if s > 5 else 12, tank, "Group.pull.chain", who | dict(result="stand", chain=7))
+        add(s + .6 if s > 5 else 12.5, tank, "Group.pull.chain", who | dict(result="gathered", chain=7, pack=2, alive=2))
+    for g, spawn in ((a, 501), (b, 502)):
+        add(10, tank, "Group.pull.engaged", who | dict(guid=g, spawn_id=spawn, entry=TRASH, name="Guard"))
+    for s in range(10, 31, 4):
+        for g in (a, b):
+            add(s, tank, "Combat.damage.done", dict(spell=1, target_guid=g, target_entry=TRASH, amount=10, killed=s == 30))
+    add(9, tank, "Combat.damage.taken", dict(source_guid=creature(9, AFAR), source_entry=AFAR, source="Archer", hp=9, max_hp=10, health_removed=1))
+    add(24, healer, "Combat.damage.taken", dict(source_guid=a, source_entry=TRASH, source="Guard", spell=8, hp=50, max_hp=100, health_removed=50))
+    add(25, healer, "Combat.damage.taken", dict(source_guid=a, source_entry=TRASH, source="Guard", spell=0, hp=0, max_hp=100, health_removed=50, killed=True))
+    add(25, healer, "Combat.death.died", {})
+    add(27, healer, "Combat.death.revived", {})
+    add(30, tank, "Group.run.keystone_forces", who | dict(forces=100, added=100, forces_need=100, entry=TRASH))
+    for s in range(50, end + 1, 4):
+        add(s, tank, "Combat.damage.done", dict(spell=1, target_guid=boss, target_entry=BOSS, amount=10, killed=False))
+    db.con.execute("insert into encounter (run_id, map, instance_id, difficulty, encounter_id, name, opened_ms, ended_ms, result) "
+                   "values (1,77,?,8,31,'The Boss',?,?,'kill')", (who["instance_id"], start + 50000, start + end * 1000))
+    add(end, tank, "Group.run.keystone_complete", who | dict(elapsed_ms=end * 1000 + 15000, limit_ms=100000, in_time=not slow))
+    add(end + 2, tank, "Group.run.end", who | dict(ended_by="finished"))
+    add(end + 50, tank, "Combat.damage.done", dict(spell=1, target_guid=creature(8, 1), target_entry=1, amount=1))   # questing after the key
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    dungeons = tmp_path / "dungeons"
+    dungeons.mkdir()
+    (tmp_path / "test.guide").write_text("route keystone 1 spawn 501,502 | x\nroute keystone/other 9 spawn 501 | x\n")
+    (tmp_path / "party.stage").write_text(STAGE)
+    (dungeons / "test-halls.toml").write_text(DUNGEON.format(guide=tmp_path / "test.guide", stage=tmp_path / "party.stage"))
+    (dungeons / "bare.toml").write_text('name = "Bare"\nmap = 78\nchallenge_mode = 10\nlimit_s = 50\n[[boss]]\nencounter = 1\nname = "B"\n')
+    monkeypatch.setattr(mr, "DUNGEONS", dungeons)
+    monkeypatch.setattr(mr, "STORE", tmp_path / "store")
+    db = Db(tmp_path / "set.sqlite")
+    play_key(db, db.party(1, 11, 12, 10), 11, 12)
+    play_key(db, db.party(2, 21, 22, 12), 21, 22, slow=True)
+    db.close()
+    return tmp_path
+
+
+def run(*args):
+    return CliRunner().invoke(mr.cli, [str(a) for a in args])
+
+
+def build(world, span=90.0, name="set.sqlite", against=()):
+    return mr.build_report(mr.dungeon("test-halls"), str(world / name), against, world / "out", span, compare=False, jobs=2)
+
+
+# ---- the reader
+
+def test_members_come_from_the_specialization_rows(world):
+    keys = arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)
+    assert [(k.label, k.level, k.start_ms) for k in keys] == [("x1", 10, T0), ("x2", 12, T0)]
+    assert keys[0].members[11]["role"] == "tank" and keys[0].members[11]["spec"] == "DeathKnight-Blood"
+    assert keys[0].role("healer") == 12
+    assert arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 999) == []
+
+
+def test_a_key_is_read_to_its_completion_or_the_span(world):
+    db = arc.Archive(world / "set.sqlite")
+    fast, slow = db.keys(mr.mpc.SPEC_NAMES)
+    assert db.read(fast).end == 70 and db.read(slow).end == 120
+    cut = db.read(slow, 90)
+    assert cut.end == 90 and cut.complete is None and cut.encounters[0].result == "open at the cut"
+    assert max(x.t for x in cut.damage) <= 90
+
+
+def test_cut_copy_ends_every_key_at_the_second(world):
+    src = arc.Archive(world / "set.sqlite")
+    before = (world / "set.sqlite").read_bytes()
+    arc.cut_copy(src, src.keys(mr.mpc.SPEC_NAMES), 90, world / "cut.sqlite")
+    con = sqlite3.connect(world / "cut.sqlite")
+    assert con.execute("select max(t) from event").fetchone()[0] <= T0 + 90000
+    assert con.execute("select result, ended_ms from encounter order by id").fetchall() == [("kill", T0 + 70000), ("cut", T0 + 90000)]
+    assert (world / "set.sqlite").read_bytes() == before
+
+
+# ---- the tables
+
+def test_report_tables(world):
+    doc = build(world)
+    fast, slow = doc["sets"]["set"]["keys"]
+    assert (fast["result"], fast["time"], fast["in_time"]) == ("finished", 85.0, True)
+    assert (slow["result"], slow["time"], slow["bosses_killed"], slow["place"]) == ("given up", None, 0, "The Boss")
+    assert [(p["place"], p["seconds"]) for p in fast["places"]] == [("start", 10.0), ("hall", 40.0), ("The Boss", 20.0)]
+    assert [p["finished"] for p in slow["places"]] == [True, True, False]
+    assert fast["places"][1]["forces"] == 100
+    d = fast["deaths_list"][0]
+    assert (d["t"], d["member"], d["place"], d["alive"], d["killer"], d["killer_pull"]) == \
+        (25.0, "Paladin-Holy", "hall", 2, "Guard", "pull 1, in the gather")
+    assert d["first"] and not d["wipe"] and d["lost"][0]["pct"] == 50.0 and "Divine Shield" in d["ready"]
+    assert fast["classes"]["fight"] == 42 and sum(fast["classes"].values()) == 71
+
+
+def test_a_blow_from_afar_alone_is_no_fight(world):
+    doc = build(world)
+    assert doc["sets"]["set"]["keys"][0]["places"][0]["out_of_combat"] == 10
+
+
+def test_a_chain_begun_again_at_once_is_one_gather(world):
+    g = build(world)["sets"]["set"]["keys"][0]["gathers"]
+    assert len(g) == 1 and g[0]["repeats"] == 2 and g[0]["pack"] == 2 and g[0]["deaths"] == 1 and g[0]["forced"]
+
+
+def test_the_whole_key_with_span_zero(world):
+    slow = build(world, None)["sets"]["set"]["keys"][1]
+    assert (slow["result"], slow["time"], slow["in_time"]) == ("finished", 135.0, False)
+
+
+def test_report_files_are_the_same_bytes_twice(world):
+    for out, seed in (("a", "1"), ("b", "2")):
+        env = os.environ | {"PYTHONHASHSEED": seed, "MPLUS_RUN_DUNGEONS": str(world / "dungeons"), "MPLUS_COMPARE_STORE": str(world / "store"),
+                            "RUNTIME_ROOT": str(world)}
+        r = subprocess.run([sys.executable, HERE.parent / "mplus-run", "report", world / "set.sqlite", "--against", f"old={world / 'set.sqlite'}",
+                            "--dungeon", "test-halls", "--out", world / out], env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert "whole report" in r.stderr
+    assert (world / "a/report.json").read_bytes() == (world / "b/report.json").read_bytes()
+    text = (world / "a/report.md").read_text()
+    assert "not timed, given up at 90 s" in text and "| +10 | old |" in text and "mplus-compare is left out" in text
+
+
+def test_report_refuses_two_sets_of_one_name_and_a_foreign_archive(world):
+    with pytest.raises(mr.Fail, match="two sets named set"):
+        build(world, against=(str(world / "set.sqlite"),))
+    with pytest.raises(mr.Fail, match="no keystone run of Bare"):
+        mr.build_report(mr.dungeon("bare"), str(world / "set.sqlite"), (), world / "out", 50, compare=False)
+
+
+def test_log_shift_takes_the_paid_penalty_out():
+    record = lambda clock, deaths: dict(run_id=1, clock=dict(fight_start_minus_run_start_s=clock), deaths=[{}] * deaths)
+    assert mr.log_shift(record(-7.1, 0)) == -7.1
+    assert mr.log_shift(record(38.4, 3)) == pytest.approx(-6.6)
+    with pytest.raises(mr.Fail):
+        mr.log_shift(record(60, 1))
+
+
+def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
+    ev = lambda t, target, source=1, **k: dict(timestamp=t * 1000, type="damage", sourceID=source, targetID=target, **k)
+
+    class Log:
+        record = dict(run_id="5", mythic_level=11, clear_time_ms=63000, deaths=[], clock=dict(fight_start_minus_run_start_s=-7.0), enemies=[])
+        fs = staticmethod(lambda ts: ts / 1000)
+        players = staticmethod(lambda: {1: {"spec": "DeathKnight-Blood", "role": "tank"}})
+        owner = staticmethod(dict)
+        master = staticmethod(lambda: ({7: dict(gameID=TRASH), 8: dict(gameID=BOSS)}, {}))
+        events = staticmethod(lambda kind, *_: [ev(18, 1, source=7)] if kind == "DamageTaken" else [])
+
+    monkeypatch.setattr(mr.mpc, "resolve_ref", lambda *_: Log())
+    monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: [ev(t, 7) for t in range(17, 38, 4)] + [ev(t, 8) for t in range(47, 71, 3)])
+    monkeypatch.setattr(mr.mpc, "ref_gathers", lambda *_: [1])
+    dun = mr.dungeon("test-halls")
+    dun.places[1]["log_fight_s"] = {"5": 17}
+    log, _ = mr.read_log(dun, "5")
+    assert [(p["place"], p["seconds"]) for p in log["places"]] == [("start", 10.0), ("hall", 30.0), ("The Boss", 21.0)]
+    assert log["struck"]["median"] == 1
+
+
+# ---- changes
+
+def test_changes_counts_groups_and_what_followed(world):
+    r = run("changes", world / "set.sqlite", "--feature", "pull", "--type", "chain", "--where", "result=begin", "--by", "role", "--value", "pack",
+            "--within", 20, "--then", "death.died")
+    assert r.exit_code == 0, r.output
+    assert "+10: 3 in 1 of 1 keys | x1 3" in r.output
+    assert "role=tank: 3 | pack median 2.00, 2.00 to 2.00 (3) | within 20 s: a death after 3, deaths 3, a wipe after 0" in r.output
+    assert "death.died after 3" in r.output
+
+
+def test_changes_merges_and_tests_fields(world):
+    r = run("changes", world / "set.sqlite", "--feature", "pull", "--type", "chain", "--where", "result=begin|stand", "--where", "chain>=7",
+            "--merge", 5, "--by", "result", "--level", 10, "--examples", 1)
+    assert "result=begin: 2" in r.output and "+12" not in r.output
+    assert run("changes", world / "set.sqlite", "--feature", "pull", "--type", "chain", "--where", "nonsense").exit_code != 0
+
+
+def test_changes_names_the_types_when_none_match_but_an_older_set_may_lack_them(world):
+    with pytest.raises(mr.Fail, match="types of pull: capacity 2"):
+        mr.change_rows(None, str(world / "set.sqlite"), world, "pull", "missing", (), (), None, 30, 0, (), None, None, True)
+    keys, rows = mr.change_rows(None, str(world / "set.sqlite"), world, "pull", "missing", (), (), None, 30, 0, (), None, None, False)
+    assert len(keys) == 2 and rows == []
+
+
+# ---- dungeons
+
+def test_dungeons_lists_what_a_data_file_lacks(world):
+    r = run("dungeons")
+    assert r.exit_code == 0, r.output
+    bare = r.output.split("bare: ")[1].split("test-halls: ")[0]
+    assert "given up at 52 s" in bare and "lacks stage" in bare and "lacks boss.creature of B" in bare
+    assert "lacks stage" not in r.output.split("test-halls: ")[1]
+
+
+def test_the_repository_data_files_load():
+    for path in sorted((HERE.parent / "dungeons").glob("*.toml")):
+        d = mr.Dungeon(path)
+        assert d.name and d.map and d.mode
+    den = mr.Dungeon(HERE.parent / "dungeons" / "den-of-nalorakk.toml")
+    for name in ("blood", "wide"):
+        pulls = set(den.route(name).values())
+        assert pulls and all(set(p["pulls"][name]) <= pulls for p in den.places if "pulls" in p)
+    assert player.stage_keys(den.path("stage").read_text(), den.mode) == [20]
+
+
+# ---- play
+
+class FakeClock:
+    def __init__(self, now):
+        self.now = now
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
+class FakeShell:
+    """Answers the commands of a healthy slice; `answers` replaces one by a word of its command line."""
+
+    def __init__(self, on_stage=lambda: None, **answers):
+        self.calls, self.on_stage, self.stopped = [], on_stage, False
+        self.answers = {"rev": (0, "rev ok: s1 runs abc123 (its tree HEAD)\n"), "check": (0, "world files=3 applied=3 pending=0 newest=x\n"),
+                        "count": (1, "0\n"), "bots perf": (0, "BOTPERF world_tick bots=1 max_us=5430 core_pct=4\n"),
+                        "server info": (0, "Update time diff: 12ms.\n"), "down": (0, "")} | answers
+
+    def run(self, args, timeout=120):
+        args = [str(a) for a in args]
+        self.calls.append(args)
+        if "stage" in args:
+            self.on_stage()
+            return self.answers.get("stage", (0, "8 lines, 8 ok, 0 failed\n"))
+        if "suffix" in args:
+            return 0, STAGE.replace("Tanka", "Tanka" + args[-1]).replace("Heala", "Heala" + args[-1])
+        return next(v for k, v in self.answers.items() if k in args)
+
+    def stop(self):
+        self.stopped = True
+
+
+@pytest.fixture
+def slice_root(world, monkeypatch):
+    d = world / "stacks/active/s1"
+    (d / "logs/worldserver").mkdir(parents=True)
+    (d / "configs/bots.d").mkdir(parents=True)
+    (d / ".env").write_text("STACK_NAME=s1\n")
+    (d / "logs/worldserver/Server.log").write_text("up\n")
+    (d / "configs/worldserver.conf").write_text("Log.Async.Enable = 1\n")
+    (d / "configs/bots.d/bots.conf").write_text("".join(f"{k} = {v}\n" for k, v in player.EXPECTED.items() if k.startswith("Bot.")))
+    db = Db(d / player.arc.LIVE_FILE)
+    db.con.execute("update run set started_ms=?", (int(time.time() * 1000) + 5000,))
+    db.close()
+    monkeypatch.setattr(player.os, "getloadavg", lambda: (3.0, 3.0, 3.0))
+    return world
+
+
+def make_plan(root, shell, levels="10x1,12x1", clock=None, **kw):
+    a = dict(stage=None, out=root / "out", load_max=40, tick_max=200, wait_s=30, down=False) | kw
+    clock = clock or FakeClock(time.time())
+    return player.Plan(root, "s1", mr.dungeon("test-halls"), levels, a["stage"], a["out"], a["load_max"], a["tick_max"], a["wait_s"], a["down"],
+                       mr.mpc.SPEC_NAMES, shell, clock)
+
+
+def staged(root, clock, fast_only=False):
+    def write():
+        start = int(clock.time() * 1000) + 1000
+        db = Db.__new__(Db)
+        db.con = sqlite3.connect(root / "stacks/active/s1" / player.arc.LIVE_FILE)
+        play_key(db, db.party(1, 11, 12, 10, start=start), 11, 12, start=start)
+        if not fast_only:
+            who = db.party(2, 21, 22, 12, start=start)
+            for s in range(0, 200, 5):
+                db.add(s, 21, "Movement.pos.at", {}, start=start)
+            db.add(20, 21, "Group.run.keystone_forces", who | dict(forces=40, added=40, forces_need=100, entry=1), start=start)
+        db.close()
+    return write
+
+
+def test_play_plays_and_saves_a_set(slice_root, capsys):
+    clock = FakeClock(time.time())
+    shell = FakeShell(staged(slice_root, clock))
+    make_plan(slice_root, shell, clock=clock, down=True).run()
+    out = slice_root / "out"
+    doc = json.loads((out / "set.json").read_text())
+    assert doc["ended_early"] is None and doc["levels"] == [10, 12]
+    assert {k: v["result"] for k, v in doc["keys"].items()} == {"x1": "finished", "x2": "not timed, given up"}
+    assert doc["keys"]["x2"]["forces"] == 40
+    assert subprocess.run(["md5sum", "--quiet", "-c", "MD5SUMS"], cwd=out).returncode == 0
+    names = {p.name for p in out.iterdir()}
+    assert {"bots-events.sqlite.zst", "Server.log.zst", "set.stage", "stage.log", "tick.txt", "perf.txt"} <= names
+    text = (out / "set.stage").read_text()
+    assert "Tankaaa" in text and "Tankaba" in text and player.stage_keys(text, 9) == [10, 12]
+    assert shell.stopped and ["./stack.sh", "down", "s1"] in shell.calls
+    db = arc.Archive(out / "bots-events.sqlite.zst", slice_root)
+    assert len(db.keys(mr.mpc.SPEC_NAMES, 9)) == 2
+
+
+def test_play_names_every_failed_check(slice_root):
+    conf = slice_root / "stacks/active/s1/configs/bots.d/bots.conf"
+    conf.write_text(conf.read_text().replace("GatherLearn = 0", "GatherLearn = 1"))
+    os.utime(conf, (time.time() + 100, time.time() + 100))
+    shell = FakeShell(rev=(0, "rev ok: s1 runs abc+ (its tree HEAD, built from uncommitted changes)"), check=(0, "world pending=2 newest=x"), count=(0, "4"))
+    with pytest.raises(player.PlayError) as e:
+        make_plan(slice_root, shell).run()
+    for word in ("uncommitted", "pending [2]", "4 lines of FATAL", "GatherLearn is 1", "written after the server started"):
+        assert word in str(e.value)
+    assert not any("stage" in c for c in shell.calls) and not (slice_root / "out").exists()
+
+
+def test_play_waits_for_a_quiet_host_with_a_deadline(slice_root, monkeypatch):
+    monkeypatch.setattr(player.os, "getloadavg", lambda: (90.0, 0, 0))
+    clock = FakeClock(time.time())
+    t0 = clock.now
+    with pytest.raises(player.PlayError, match="not quiet within 30 s: host load 90.0"):
+        make_plan(slice_root, FakeShell(), clock=clock).run()
+    assert 30 <= clock.now - t0 <= 40
+
+
+def test_play_saves_and_fails_when_a_key_never_starts(slice_root):
+    clock = FakeClock(time.time())
+    with pytest.raises(player.PlayError, match="the set is not whole"):
+        make_plan(slice_root, FakeShell(staged(slice_root, clock, fast_only=True)), clock=clock).run()
+    assert (slice_root / "out/bots-events.sqlite.zst").exists()
+
+
+def test_play_stops_on_a_failed_stage(slice_root):
+    shell = FakeShell(stage=(1, "7 ok, 1 failed"))
+    with pytest.raises(player.PlayError, match="staging failed"):
+        make_plan(slice_root, shell).run()
+    assert shell.stopped and (slice_root / "out/stage.log").read_text() == "7 ok, 1 failed"
+
+
+@pytest.mark.parametrize("name", ["live", "../active/s1", "", "-x"])
+def test_play_refuses_what_is_no_slice(world, name):
+    with pytest.raises(player.PlayError, match="is no slice"):
+        player.Plan(world, name, mr.dungeon("test-halls"), "10x1", None, world / "out", 1, 1, 1, False, {}, FakeShell())
+
+
+def test_play_refuses_a_directory_that_names_another_stack(slice_root):
+    (slice_root / "stacks/active/s1/.env").write_text("STACK_NAME=live\n")
+    shell = FakeShell()
+    with pytest.raises(player.PlayError, match="names the stack 'live'"):
+        make_plan(slice_root, shell).run()
+    assert shell.calls == []
+
+
+def test_play_dry_run_runs_nothing(slice_root, capsys):
+    shell = FakeShell()
+    make_plan(slice_root, shell).describe()
+    text = capsys.readouterr().out
+    assert shell.calls == [] and not (slice_root / "out").exists()
+    assert "stack.sh rev s1" in text and "suffix" in text and "reached 90 s" in text and "leave the containers up" in text
+
+
+def test_levels_and_stage_files(world):
+    assert player.parse_levels("20x4,24x4") == [(20, 4), (24, 4)]
+    for bad in ("20", "20x0", "20x2,20x1", "x"):
+        with pytest.raises(player.PlayError):
+            player.parse_levels(bad)
+    with pytest.raises(player.PlayError, match="challenge mode 9, not 10"):
+        player.stage_keys(STAGE, 10)
+    assert "keystone 9 17   # the key" in player.set_level(STAGE, 17)
+
+
+def test_an_interrupted_command_leaves_no_process(tmp_path):
+    shell = player.Shell(tmp_path)
+    got = []
+    t = threading.Thread(target=lambda: got.append(shell.run(["bash", "-c", "sleep 300 & sleep 300; wait"])))
+    t.start()
+    me = psutil.Process()
+    until = time.time() + 10
+    while len(me.children(recursive=True)) < 3 and time.time() < until:
+        time.sleep(.02)
+    kids = me.children(recursive=True)
+    assert len(kids) == 3
+    shell.stop()
+    t.join(10)
+    _, alive = psutil.wait_procs(kids, timeout=5)
+    assert not alive and got[0][0] != 0
+    assert shell.run(["true"]) == (130, "")
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_a_stopped_play_leaves_no_process(slice_root, sig):
+    """The real command layer against scripts that hang while staging."""
+    script = lambda name, text: ((slice_root / name).parent.mkdir(parents=True, exist_ok=True), (slice_root / name).write_text("#!/bin/bash\n" + text),
+                                 (slice_root / name).chmod(0o755))
+    script("stack.sh", 'case $1 in rev) echo "rev ok: s1 runs a (its tree HEAD)";; stage) touch staging; sleep 300 & sleep 300;; esac\n')
+    script("tools/sql-migration/wow-sql-migration", "echo world pending=0\n")
+    script("tools/observe/observe", 'case "$*" in *count*) echo 0;; *perf*) echo "BOTPERF world_tick max_us=10";; *) echo "Update time diff: 1"; esac\n')
+    script("tools/stage-library/stage-library", f"cat {slice_root / 'party.stage'}\n")
+    code = ("import sys, pathlib, importlib.util as u, importlib.machinery as m; sys.path.insert(0, sys.argv[1]); import play\n"
+            "load = m.SourceFileLoader('mplus_run', sys.argv[1] + '/mplus-run'); mr = u.module_from_spec(u.spec_from_loader('mplus_run', load))\n"
+            "load.exec_module(mr); root = pathlib.Path(sys.argv[2])\n"
+            "play.os.getloadavg = lambda: (1, 1, 1)\n"
+            "try: play.Plan(root, 's1', mr.dungeon('test-halls'), '10x1', None, root / 'out', 40, 200, 30, False, {}).run()\n"
+            "except KeyboardInterrupt: sys.exit(130)\n")
+    env = os.environ | {"MPLUS_RUN_DUNGEONS": str(slice_root / "dungeons")}
+    proc = subprocess.Popen([sys.executable, "-c", code, str(HERE.parent), str(slice_root)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    until = time.time() + 20
+    while not (slice_root / "staging").exists() and proc.poll() is None and time.time() < until:
+        time.sleep(.02)
+    kids = psutil.Process(proc.pid).children(recursive=True)
+    try:
+        assert len(kids) >= 2
+        proc.send_signal(sig)
+        text, _ = proc.communicate(timeout=20)
+        assert proc.returncode == 130 and "stopped: nothing is saved" in text, text
+        assert not psutil.wait_procs(kids, timeout=5)[1]
+    finally:
+        for p in (*kids, proc):
+            if p.is_running() if isinstance(p, psutil.Process) else p.poll() is None:
+                p.kill()

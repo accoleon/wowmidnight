@@ -1,0 +1,381 @@
+"""Play a set of full keys on a slice, for `mplus-run play`: check the slice, stage the parties, watch the keys, save.
+
+Everything outside this process goes through `Shell.run`, so a test replaces that one class. The archive is read through
+`archive.py`.
+"""
+import hashlib
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import psutil
+
+import archive as arc
+
+EXPECTED = {   # the settings of a measured set: nothing learned during it, performance rows on, no bots but the parties
+    "Bot.Dungeon.GatherLearn": "0", "Bot.Perf.Enable": "1", "Bot.AutoLogin.Min": "0", "Bot.AutoLogin.Max": "1", "Log.Async.Enable": "1"}
+BAD_LOG = "FATAL|Missing name"
+TICK_S, PERF_S, POLL_S = 5, 60, 10
+START_S = 420      # a staged party starts its key within this many seconds
+SILENT_S = 90      # a server that wrote no row for this long has stopped
+AFTER_S = 5        # the last rows reach the archive
+
+
+class PlayError(arc.ArchiveError):
+    pass
+
+
+class Shell:
+    """Runs one command at a time per thread; `stop` kills what still runs, with everything it started."""
+
+    def __init__(self, cwd):
+        self.cwd, self.running, self.lock, self.stopped = cwd, set(), threading.Lock(), False
+
+    def run(self, args, timeout=120):
+        """(exit code, both streams). 124: the time ran out, 130: stopped."""
+        with self.lock:
+            if self.stopped:
+                return 130, ""
+            proc = subprocess.Popen([str(a) for a in args], cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+            self.running.add(proc)
+        try:
+            text, _ = proc.communicate(timeout=timeout)
+            return proc.returncode, text.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            self.kill(proc)
+            return 124, f"no answer within {timeout} s"
+        finally:
+            if proc.poll() is None:
+                self.kill(proc)
+            with self.lock:
+                self.running.discard(proc)
+
+    @staticmethod
+    def kill(proc):
+        try:
+            procs = psutil.Process(proc.pid).children(recursive=True)[::-1] + [psutil.Process(proc.pid)]
+        except psutil.NoSuchProcess:
+            procs = []
+        for p in procs:
+            try:
+                p.kill()
+            except psutil.NoSuchProcess:
+                pass
+        proc.wait()
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            left = list(self.running)
+        for proc in left:
+            self.kill(proc)
+
+
+def parse_levels(text):
+    """20x4,24x4 -> [(20, 4), (24, 4)]"""
+    out = []
+    for part in text.split(","):
+        m = re.fullmatch(r"\+?(\d+)x(\d+)", part.strip())
+        if not m or not 2 <= int(m[1]) <= 99 or not 1 <= int(m[2]) <= 26:
+            raise PlayError(f"--levels takes LEVELxKEYS,... like 20x4,24x4, not {text!r}")
+        out.append((int(m[1]), int(m[2])))
+    if len({lv for lv, _ in out}) < len(out):
+        raise PlayError(f"--levels {text}: a level twice")
+    return out
+
+
+def stage_keys(text, mode):
+    """The key levels of a stage file, in its order; every keystone must be of the dungeon."""
+    levels = []
+    for m in re.finditer(r"^\s*keystone[ \t]+(\d+)[ \t]+(\d+)", text, re.M):
+        if int(m[1]) != mode:
+            raise PlayError(f"the stage file holds a keystone of challenge mode {m[1]}, not {mode}")
+        levels.append(int(m[2]))
+    return levels
+
+
+def set_level(text, level):
+    return re.sub(r"^(\s*keystone[ \t]+\d+[ \t]+)\d+", rf"\g<1>{level}", text, flags=re.M)
+
+
+def settings(paths):
+    """The `Key = value` lines of the configuration files, the later file over the earlier."""
+    out = {}
+    for path in paths:
+        for m in re.finditer(r"^[ \t]*([\w.]+)[ \t]*=[ \t]*(.*?)[ \t]*$", path.read_text(encoding="utf-8", errors="replace"), re.M):
+            out[m[1]] = m[2].strip('"')
+    return out
+
+
+class Plan:
+    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time):
+        self.root, self.name, self.dun, self.out = root, name, dun, out
+        self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
+        self.shell, self.clock = shell or Shell(root), clock
+        if name == "live" or not re.fullmatch(r"[A-Za-z0-9][\w-]*", name):
+            raise PlayError(f"{name!r} is no slice: a set runs on a slice of ./stack.sh list, never on the live stack")
+        self.dir = root / "stacks" / "active" / name
+        self.archive = self.dir / arc.LIVE_FILE
+        self.logs = self.archive.parent
+        path = stage or dun.path("stage")
+        if not path or not path.is_file():
+            raise PlayError(f"{dun.name} has no stage file: give --stage FILE")
+        self.party, self.text = path, path.read_text(encoding="utf-8")
+        found = stage_keys(self.text, dun.mode)
+        if not found:
+            raise PlayError(f"{path} holds no `keystone {dun.mode} LEVEL` line")
+        parties = len(re.findall(r"^party[ \t]", self.text, re.M))
+        if parties != len(found):
+            raise PlayError(f"{path} holds {parties} parties and {len(found)} keystones")
+        if not dun.give_up_s:
+            raise PlayError(f"{dun.name} has no key limit and no give_up_s")
+        self.whole = not levels
+        if levels:
+            if len(found) > 1:
+                raise PlayError(f"{path} holds {len(found)} parties: --levels copies a file of one party")
+            self.keys = [lv for lv, n in parse_levels(levels) for _ in range(n)]
+            self.suffixes = [f"{chr(97 + i)}{chr(97 + j)}" for i, (_, n) in enumerate(parse_levels(levels)) for j in range(n)]
+        elif len(found) == 1 and not stage:
+            raise PlayError("--levels names the keys to play, e.g. 20x4,24x4")
+        else:
+            self.keys, self.suffixes = found, []
+        self.observe = [root / "tools/observe/observe", name]
+        self.set_file = out / "set.stage"
+
+    # ---- the commands
+
+    def rev(self):
+        return ["./stack.sh", "rev", self.name]
+
+    def migrations(self):
+        return ["tools/sql-migration/wow-sql-migration", "check", "--tree", self.dir / "tree", "--stack", self.name]
+
+    def bad_log(self):
+        return [*self.observe, "logs", "--since-boot", "--match", "count", "--grep", BAD_LOG]
+
+    def console(self, line):
+        return [*self.observe, "console", line]
+
+    def suffixed(self, suffix):
+        return ["tools/stage-library/stage-library", "suffix", self.party, suffix]
+
+    def stage(self):
+        return ["./stack.sh", "stage", self.name, self.set_file]
+
+    def take_down(self):
+        return ["./stack.sh", "down", self.name]
+
+    # ---- the dry run
+
+    def describe(self):
+        show = lambda args: "  $ " + shlex.join(str(a) for a in args)
+        n = len(self.keys)
+        print(f"{n} keys of {self.dun.name} on slice {self.name}: " + ", ".join(f"+{lv}" for lv in self.keys))
+        print(f"1. check the slice: {self.dir}")
+        print("\n".join(show(c) for c in (self.rev(), self.migrations(), self.bad_log())))
+        print("  read configs/worldserver.conf and configs/bots.d/*.conf: " + ", ".join(f"{k} = {v}" for k, v in EXPECTED.items())
+              + "; no file newer than the server's start")
+        print(f"2. wait up to {self.wait_s} s for a host load under {self.load_max:g} and a longest world tick under {self.tick_max:g} ms")
+        print(show(self.console("bots perf")))
+        print(f"3. write {self.set_file}")
+        for suffix, lv in zip(self.suffixes, self.keys):
+            print(show(self.suffixed(suffix)) + f"   (+{lv})")
+        if self.whole:
+            print(f"  a copy of {self.party}")
+        print(f"4. sample while the keys run, to {self.out}/tick.txt every {TICK_S} s and perf.txt every {PERF_S} s")
+        print("\n".join(show(self.console(c)) for c in ("server info", "bots perf")))
+        print("5. stage the parties")
+        print(show(self.stage()))
+        print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {self.dun.give_up_s} s")
+        print(f"7. save bots-events.sqlite.zst, the server's logs, set.json and MD5SUMS to {self.out}")
+        print(f"8. take the containers down\n{show(self.take_down())}" if self.down else "8. leave the containers up (--down takes them down)")
+
+    # ---- the run
+
+    def say(self, text):
+        print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+    def must(self, args, timeout, what):
+        code, text = self.shell.run(args, timeout)
+        if code:
+            raise PlayError(f"{what} failed (exit {code}): {text.strip()[-600:]}")
+        return text
+
+    def require_slice(self):
+        env = self.dir / ".env"
+        if not env.is_file():
+            raise PlayError(f"no slice {self.name}: {env} is missing (./stack.sh list)")
+        named = re.search(r"^STACK_NAME=(.*)$", env.read_text(), re.M)
+        if not named or named[1].strip() != self.name:
+            raise PlayError(f"{env} names the stack {named[1] if named else 'nothing'!r}, not {self.name}")
+
+    def preflight(self):
+        """The failed checks, all of them."""
+        bad = []
+        code, text = self.shell.run(self.rev())
+        self.revision = text.strip().splitlines()[-1] if text.strip() else ""
+        if code:
+            bad.append(f"revision: {text.strip()[-400:]}")
+        elif "+ (" in self.revision:
+            bad.append(f"revision: built from uncommitted changes: {self.revision}")
+        code, text = self.shell.run(self.migrations(), 300)
+        pending = [int(n) for n in re.findall(r"\bpending=(\d+)", text)]
+        if code or not pending or any(pending):
+            bad.append(f"migrations: exit {code}, pending {pending or 'unknown'}: {text.strip()[-400:]}")
+        code, text = self.shell.run(self.bad_log())
+        count = text.strip().splitlines()[-1] if text.strip() else ""
+        if count != "0":
+            bad.append(f"log: {count or 'no answer'} lines of {BAD_LOG} since the start")
+        files = [self.dir / "configs/worldserver.conf", *sorted((self.dir / "configs/bots.d").glob("*.conf"))]
+        have = settings([f for f in files if f.is_file()])
+        for k, want in EXPECTED.items():
+            if have.get(k) != want:
+                bad.append(f"setting: {k} is {have.get(k, 'missing')}, a measured set has {want}")
+        if self.archive.is_file():
+            boot = arc.Archive(self.archive, live=True).boot_ms() / 1000
+            for f in files:
+                if f.is_file() and f.stat().st_mtime > boot:
+                    bad.append(f"setting: {f.name} was written after the server started: restart the slice")
+        else:
+            bad.append(f"archive: no {self.archive}")
+        return bad
+
+    def tick_ms(self):
+        code, text = self.shell.run(self.console("bots perf"))
+        m = re.search(r"BOTPERF world_tick .*?\bmax_us=(\d+)", text)
+        return int(m[1]) / 1000 if m and not code else None
+
+    def wait_quiet(self):
+        until = self.clock.time() + self.wait_s
+        while True:
+            load, tick = os.getloadavg()[0], self.tick_ms()
+            if load < self.load_max and tick is not None and tick < self.tick_max:
+                return self.say(f"host load {load:.1f}, longest world tick {tick:.0f} ms")
+            state = f"host load {load:.1f} (limit {self.load_max:g}), longest world tick {'unknown' if tick is None else f'{tick:.0f} ms'} (limit {self.tick_max:g})"
+            if self.clock.time() >= until:
+                raise PlayError(f"not quiet within {self.wait_s} s: {state}")
+            self.say(f"waiting: {state}")
+            self.clock.sleep(10)
+
+    def compose(self):
+        if self.whole:
+            return self.text
+        return "\n".join(set_level(self.must(self.suffixed(s), 60, "stage-library suffix"), lv) for s, lv in zip(self.suffixes, self.keys))
+
+    def sample(self, done):
+        """The tick and performance samples, until `done`."""
+        last = 0
+        while not done.is_set():
+            now = int(time.time())
+            code, text = self.shell.run(self.console("server info"), 60)
+            m = re.search(r"Update time diff:\s*(\d+)", text)
+            if m and not code:
+                with open(self.out / "tick.txt", "a") as f:
+                    f.write(f"{now} {m[1]} {os.getloadavg()[0]:.2f}\n")
+            if now - last >= PERF_S:
+                last, (code, text) = now, self.shell.run(self.console("bots perf"), 60)
+                with open(self.out / "perf.txt", "a") as f:
+                    f.writelines(f"{now} {line.strip()}\n" for line in text.splitlines() if "BOTPERF" in line)
+            done.wait(TICK_S)
+
+    def watch(self, since_ms):
+        """Follow the keys until each is over. {key label: its last state}, and why the watch ended early."""
+        begun, keys, state, told = self.clock.time(), [], {}, set()
+        while True:
+            db = arc.Archive(self.archive, live=True)
+            now = self.clock.time()
+            if len(keys) < len(self.keys):
+                keys = [k for k in db.keys(self.spec_names, self.dun.mode) if k.start_ms >= since_ms]
+            for k in keys:
+                p = db.progress(k)
+                p |= dict(level=k.level, running_s=now - k.start_ms / 1000)
+                p["result"] = "finished" if p["complete"] else "run ended" if p["ended"] else \
+                    "not timed, given up" if p["running_s"] >= self.dun.give_up_s else "running"
+                state[k.label] = p
+                if p["result"] != "running" and k.label not in told:
+                    told.add(k.label)
+                    self.say(f"{k.label} +{k.level}: {p['result']}" + (f" in {p['elapsed_s']:.0f} s" if p["complete"] else "") +
+                             f", forces {p['forces']}/{p['need']}, bosses {p['bosses']}")
+            silent = now - db.newest_ms() / 1000
+            db.con.close()
+            started = len(keys) == len(self.keys)
+            if started and all(p["result"] != "running" for p in state.values()):
+                return state, None
+            if silent > SILENT_S:
+                return state, f"the server wrote no row for {silent:.0f} s"
+            if not started and now - begun > START_S:
+                if not keys or all(p["result"] != "running" for p in state.values()):
+                    return state, f"{len(keys)} of {len(self.keys)} keys started within {START_S} s"
+            self.clock.sleep(POLL_S)
+
+    def save(self, doc, since):
+        arc.save(self.archive, self.out / "bots-events.sqlite.zst")
+        for path in sorted(self.logs.iterdir()):
+            if m := re.fullmatch(r"(?:Server|Bots|DBErrors)\.log(\..+)?", path.name):
+                if m[1] and path.stat().st_mtime < since:
+                    continue   # a rolled log of the time before the set
+                subprocess.run(["zstd", "-q", "-f", "-T0", str(path), "-o", str(self.out / f"{path.name}.zst")], check=True)
+        (self.out / "set.json").write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+        names = sorted(p.name for p in self.out.iterdir() if p.is_file() and p.name != "MD5SUMS")
+        lines = []
+        for n in names:
+            with open(self.out / n, "rb") as f:
+                lines.append(f"{hashlib.file_digest(f, 'md5').hexdigest()}  {n}\n")
+        (self.out / "MD5SUMS").write_text("".join(lines))
+
+    def run(self):
+        self.require_slice()
+        if (self.out / "bots-events.sqlite.zst").exists():
+            raise PlayError(f"{self.out} holds a set already")
+        # Both by hand: a process a script starts in the background ignores SIGINT unless it asks for it.
+        handlers = {sig: signal.signal(sig, self._interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
+        done, sampler = threading.Event(), None
+        try:
+            if bad := self.preflight():
+                raise PlayError("the slice is not ready:\n  " + "\n  ".join(bad))
+            self.say(self.revision)
+            self.wait_quiet()
+            self.out.mkdir(parents=True, exist_ok=True)
+            self.set_file.write_text(self.compose(), encoding="utf-8")
+            since = self.clock.time()
+            sampler = threading.Thread(target=self.sample, args=(done,), daemon=True)
+            sampler.start()
+            self.say(f"staging {len(self.keys)} parties")
+            code, text = self.shell.run(self.stage(), 1200)
+            (self.out / "stage.log").write_text(text)
+            if code:
+                raise PlayError(f"staging failed (exit {code}), see {self.out / 'stage.log'}: {text.strip()[-400:]}")
+            state, early = self.watch(int(since * 1000))
+            self.clock.sleep(AFTER_S)
+            done.set()
+            sampler.join()
+            self.say("saving the archive and the logs")
+            self.save(dict(slice=self.name, dungeon=self.dun.key, revision=self.revision, started=int(since), give_up_s=self.dun.give_up_s,
+                           levels=self.keys, keys=state, ended_early=early), since)
+            if self.down:
+                self.must(self.take_down(), 300, "taking the containers down")
+            self.say(f"saved to {self.out}")
+            print(f"next: tools/mplus-run/mplus-run report {self.out / 'bots-events.sqlite.zst'} --dungeon {self.dun.key} --out {self.out / 'report'}")
+            if early:
+                raise PlayError(f"the set is not whole: {early}")
+        except KeyboardInterrupt:
+            print("stopped: nothing is saved, and the staged parties play on in the slice until it goes down", flush=True)
+            raise
+        finally:
+            done.set()
+            self.shell.stop()
+            if sampler:
+                sampler.join()
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+
+    @staticmethod
+    def _interrupt(*_):
+        raise KeyboardInterrupt

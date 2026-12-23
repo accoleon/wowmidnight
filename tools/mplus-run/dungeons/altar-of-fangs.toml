@@ -1,0 +1,5 @@
+# Altar of Fangs. `mplus-run dungeons` lists the fields it still lacks.
+name = "Altar of Fangs"
+map = 2993
+challenge_mode = 588
+reference = "altar-of-fangs"

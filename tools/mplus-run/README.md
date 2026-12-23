@@ -1,0 +1,86 @@
+# mplus-run - play a set of full Mythic+ keys on a slice and report it
+
+One CLI for every Mythic+ dungeon with a data file: `play` runs a measured set on a slice, `report` puts it beside older
+sets and the reference logs, `changes` answers whether a change showed. No run writes a script of its own.
+
+```
+tools/mplus-run/mplus-run play SLICE --dungeon den-of-nalorakk --levels 20x4,24x4 --out DIR [--down] [--dry-run]
+tools/mplus-run/mplus-run report DIR/bots-events.sqlite.zst --dungeon den-of-nalorakk --against old=ARCHIVE:RUN --out DIR/report
+tools/mplus-run/mplus-run changes ARCHIVE --feature pull --type chain --where result=draw --by with --by spell
+tools/mplus-run/mplus-run dungeons
+```
+
+Exit codes: 0 done, 2 an unusable input, a failed check or a set that is not whole, 130 stopped.
+
+## play
+
+It runs from the checkout that holds `stacks/active/SLICE` and refuses the live stack.
+
+1. Checks, all named at once when they fail: the server runs the slice tree's committed revision, no migration is pending,
+   no `FATAL` or `Missing name` line since the start, the settings of a measured set (`EXPECTED` in `play.py`), no
+   configuration file newer than the server's start.
+2. Waits, with a deadline (`--wait`), for a host load under `--load-max` and a longest world tick under `--tick-max`.
+3. Writes `set.stage`: the dungeon's one-party stage file once per key, with a name suffix (`aa`, `ab`, ... per level) and
+   the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
+4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
+5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
+   the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
+6. Saves `bots-events.sqlite.zst`, the server's logs, `set.json` (the keys with their results) and `MD5SUMS`. `--down` then
+   takes the containers down.
+
+A stopped `play` (Ctrl-C, SIGTERM) kills every process it started and saves nothing; the staged parties play on in the slice.
+
+## report
+
+Every key of every set is cut at the same second, the give-up time (`--span S` sets another, `--span 0` reads whole keys).
+`report.md` holds the tables to read, `report.json` every row behind them; the same input writes the same bytes. The seconds
+of each part go to stderr.
+
+| table | what a row says |
+|---|---|
+| totals | per level and set: finished, in time, deaths, wipes, forces, boss fights, seconds by class |
+| keys | time or "not timed", deaths, wipes, boss kills, forces, where the party stood |
+| seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
+| deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
+| gathers | packs, draws, creatures struck; the planner's death chance against the deaths |
+| seconds out of combat | by cause, and the longest waits with the tank's rows and the reasons |
+| mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report |
+
+A second is one of: **fight** (a blow between the party and a creature it struck, gaps up to 5 s closed), **recover** (a member
+dead, or 60 s after the last one stood up), **draw** (the tank's chain from its begin to its stand), **walk** (the tank over
+2 yd/s), **wait**. A **place** runs from its first blow to the first blow of the next one; its mean takes the keys that
+finished it. The time of a key is the server's, with the death penalties in it; every other second is counted from the key's
+start without them.
+
+## changes
+
+Rows of one feature and type (`tools/telemetry/telemetry` lists them), per level and key. `--where` tests a field (`=` with
+`|` between values, `!=`, `>`, `>=`, `<`, `<=`, `~` contains); `--by` counts per value; `--value` gives a field's median and
+range; `--merge S` joins repeats. For every group: rows with a death or a wipe within `--within` seconds, the seconds to the
+member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such a row of the party followed. `member`, `role`,
+`key` and `second` are fields too.
+
+## A dungeon's data file
+
+`dungeons/KEY.toml`. `mplus-run dungeons` names what a file lacks and which table goes without it; `name`, `map` and
+`challenge_mode` are enough to list, play (with `--stage`) and report it.
+
+| field | meaning |
+|---|---|
+| `name`, `map`, `challenge_mode` | the dungeon; the key limit and the bosses' encounter ids and names come from DB2 |
+| `give_up_s` | seconds at which a key is given up (default: the limit plus 4 %) |
+| `limit_s` | the key limit, only where DB2 has none |
+| `reference`, `accept_ref`, `pacing_refs` | the `docs/reference/mplus` directory, the run `mplus-compare` judges by, the runs whose seconds stand beside ours |
+| `guide` | the dungeon guide with the `route keystone` lines (spawns of every route pull) |
+| `stage` | the one-party stage file |
+| `strikes_from_afar` | creatures whose blows land before the party fights them |
+| `[[boss]]` | `encounter` (DungeonEncounter id), `creature`; `name` only where DB2 has none |
+| `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it. The first place starts at 0 |
+
+`defensives.toml` holds the defensive spells and cooldowns a death's row checks, by specialization and race.
+
+## Files
+
+`archive.py` is the one module that knows the event archive's tables, rows and payload fields; `play.py` plays a set;
+`mplus-run` holds the tables and the commands. Tests: `tools/mplus-run/tests/selftest.sh` (generated archives, a faked command
+layer).

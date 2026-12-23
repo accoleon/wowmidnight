@@ -64,6 +64,7 @@ SH_ALL=(
     tools/quest-audit/tests/selftest.sh
     tools/mplus-ref/tests/selftest.sh
     tools/mplus-compare/tests/selftest.sh
+    tools/mplus-run/tests/selftest.sh
     tools/progress/tests/selftest.sh
     tools/research/tests/selftest.sh
     tools/dispatch/tests/selftest.sh
@@ -244,6 +245,7 @@ SH_FAST=(
     tools/quest-audit/tests/selftest.sh
     tools/mplus-ref/tests/selftest.sh
     tools/mplus-compare/tests/selftest.sh
+    tools/mplus-run/tests/selftest.sh
     tools/progress/tests/selftest.sh
     tools/research/tests/selftest.sh
     tools/dispatch/tests/selftest.sh
