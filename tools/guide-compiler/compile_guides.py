@@ -61,6 +61,8 @@ import world as tcworld  # noqa: E402
 # ---------------------------------------------------------------------------
 
 ZYP_QID_RE = re.compile(r"##\s*(\d+)")
+# `|  gossip 107110`: the addon trims a tag, so blanks between the bar and the tag's word are not part of it.
+ZYP_TAG_GAP_RE = re.compile(r"\|[ \t]+(?=[a-z])")
 ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
 # Item 1103: Zygor's `|count K` on a quest-objective goal line (Goal.lua `GOALTYPES.q` iscomplete: done at `num >= count`).
 ZYP_COUNT_RE = re.compile(r"\|count\s+(\d+)")
@@ -2906,6 +2908,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
     block_jumps, block_rows = {}, {}     # item 861: per step order, its `|next` jumps and its compiled rows
     inside = None        # item 1069: the instance map a map-only `|goto <instance>` line entered, until the leave line
     for line_i, raw in enumerate(body.splitlines()):
+        raw = ZYP_TAG_GAP_RE.sub("|", raw)
         s = raw.strip()
         if s == "step":
             order += 1
