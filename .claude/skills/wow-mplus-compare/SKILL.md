@@ -18,6 +18,8 @@ reference fight from the Warcraft Logs response cache only and ours from a bots-
 - **When reviewing a slice run's report**: re-measure its claim on the slice's archive against the same reference
   and window; a number the run's own reader computed is a claim until the tool agrees.
 
+A whole measured set is reported by `tools/mplus-run/mplus-run report`, which calls `accept` and the analyses here.
+
 ## Which subcommand
 
 | question | subcommand |
