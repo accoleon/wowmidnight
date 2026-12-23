@@ -40,6 +40,7 @@ of each part go to stderr.
 |---|---|
 | totals | per level and set: finished, in time, deaths, wipes, forces, boss fights, seconds by class |
 | keys | time or "not timed", deaths, wipes, boss kills, forces, where the party stood |
+| damage and healing per second of the clock | per place, gather and stack apart: seconds, creatures, damage, DPS and HPS of the party and DPS per spec beside the nearest log; DPS by the number of creatures in the fight |
 | seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
 | deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
 | gathers | packs, draws, creatures struck; the planner's death chance against the deaths |

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import psutil
@@ -265,6 +266,29 @@ def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
 
 
 # ---- changes
+
+def test_damage_per_second_of_the_clock_by_phase():
+    """Three creatures by second 10: the gather ends there, and the seconds nobody strikes count in the stack."""
+    D = mr.arc.Damage
+    damage = [D(0, 1, 0, 100, False, "a", 7, False), D(10, 1, 0, 100, False, "b", 7, False), D(10, 2, 0, 100, False, "c", 7, False),
+              D(20, 2, 0, 600, False, "a", 7, True)]
+    side = mr.Side(types.SimpleNamespace(afar=set(), creature={}), damage, [], 40)
+    spec = {1: "A", 2: "B"}.get
+    gather, stack = mr.phase_rows([("x", 0, 40), ("open", 41, None)], side, damage, [(12, 2, 50)], spec, set())
+    assert (gather["phase"], gather["seconds"], gather["damage"], gather["healing"], gather["peak"]) == ("gather", 10, 100, 0, 3)
+    assert (stack["phase"], stack["seconds"], stack["damage"], stack["healing"], stack["specs"]) == ("stack", 30, 800, 50, {"A": 100, "B": 700})
+    (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, None, spec, {"x"})
+    assert (boss["phase"], boss["damage"], boss["healing"]) == ("boss", 900, None)
+    bands = mr.band_rows(side, damage)
+    assert sum(b["seconds"] for b in bands.values()) == 41 and sum(b["damage"] for b in bands.values()) == 900
+
+
+def test_consumables_become_an_exact_bags_block():
+    text = "bot A X\n  gear\n    head=,id=1\n  .bots give A 10 1\n  .bots give A 11 5\n\nbot B X\n  .bots give B 12 2\n"
+    assert player.exact_bags(text) == ("bot A X\n  gear\n    head=,id=1\n  bags\n    0.0=,id=6948,count=1\n    0.1=,id=10,count=1\n    0.2=,id=11,count=5\n"
+                                     "\nbot B X\n  bags\n    0.0=,id=6948,count=1\n    0.1=,id=12,count=2\n")
+    assert player.exact_bags("  bags\n    0.0=,id=1\n  .bots give A 10 1\n") == "  bags\n    0.0=,id=1\n  .bots give A 10 1\n"
+
 
 def test_changes_counts_groups_and_what_followed(world):
     r = run("changes", world / "set.sqlite", "--feature", "pull", "--type", "chain", "--where", "result=begin", "--by", "role", "--value", "pack",
