@@ -1,0 +1,18 @@
+# gitleaks' default rules, minus the known false positives of the two repositories.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SQLite's own source"
+paths = ['''^dep/sqlite/''']
+
+[[allowlists]]
+description = "the video-recon suite's dummy API key"
+condition = "AND"
+paths = ['''^tools/tests/video-recon\.py$''']
+regexTarget = "line"
+regexes = ['''KEY = "sk-te''']
+
+[[allowlists]]
+description = "the default bnetserver key TrinityCore ships"
+paths = ['''(^|/)bnetserver\.key\.pem$''']
