@@ -306,7 +306,7 @@ kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
 tip EVERYONE During Fury of the War God the Echoes charge Zul'jarra one at a time; stand in each one's path so it strikes you and not her. An Echo charges at two Furies, then vanishes.
-tip HEALER Forceful Roar damages the whole party; damage peaks at Echoing Maul and Fury of the War God, so spend healing cooldowns there.
+tip HEALER Overwhelming Onslaught hits the whole party three times and follows Echoing Maul, which hits the three marked players hard, within seconds; heal the marked players up before it and spend healing cooldowns on the Onslaught.
 tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul; stand behind the shield Zul'jarra raises and use a defensive cooldown on the slam.
 
 # The Hoardmonger's encounter policy. Spoiled Supplies throws a Rotten Mushroom (spell 1234740, areatrigger 37715, 2 yd, 12 s)
@@ -351,10 +351,10 @@ encounter 3209 | Nalorakk
   cover 246409 from 246404 during 1297792 stand -1.5 tank -1.5 arc 35deg | Overwhelming Onslaught: stand on Zul'jarra, inside her Defensive Stance and in melee reach of Nalorakk
   raid_cooldown 1297792 from 0 to 4000 | Overwhelming Onslaught: three hits on the whole party, 1, 2 and 3 s after the 7 s cast completes; the +24 reference answers them with Spirit Link Totem and Healing Tide Totem
   tank_soak 246404 1297797 | Forceful Slam lands on Zul'jarra: the tank stands in it
-  tank_at 246404 5004.5 -4837.5 from 100 to 78 | the party pulls Nalorakk to the north-east edge and leaves the first Echoes along the wall behind him
-  tank_at 246404 4999.5 -4842.5 from 78 to 62 | a third of the way back to the middle, away from the Echoes that stand
-  tank_at 246404 4995 -4847 from 62 to 45 | beside the middle
-  tank_at 246404 4990 -4852 from 45 to 25 | the middle, the Echoes behind him
-  tank_at 246404 4985 -4857 from 25 to 0 | past the middle, away from the Echoes along the first wall
+  tank_at 246404 5006.5 -4835 from 100 to 78 | the party pulls Nalorakk to the north-east edge and leaves the first Echoes along the wall behind him
+  tank_at 246404 4996.5 -4843 from 78 to 62 | a third of the way back to the middle, away from the Echoes that stand
+  tank_at 246404 4991.5 -4849.5 from 62 to 45 | beside the middle
+  tank_at 246404 4985.5 -4854 from 45 to 25 | the middle, the Echoes behind him
+  tank_at 246404 4980.5 -4857 from 25 to 0 | past the middle, away from the Echoes along the first wall
   arena 4992 -4850 radius 45 | Nalorakk's floor: the tank holds the boss with this centre behind it while Zul'jarra's cover is due, so her leap, the slams and the party's slots stay on the floor
 end
