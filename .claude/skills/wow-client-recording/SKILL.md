@@ -39,9 +39,15 @@ take
 | `camera <Name> [view raid\|party\|close]` | the client's character; it matches the stage file's `camera` line, or the run adds that line to the block that lists the member; the view is a preset in `tools/client-ui/recording/views.txt` |
 | `content staged` | the camera's `party`/`raid` block places the group (`finder`, `instance`, `cleared`) |
 | `content queue <dungeonId> [tank\|healer\|damage]` | the camera is alone in a `party` of one and joins the finder through `.bots lfg join`; the slice's pool bots fill the group (`bots N`, default 8) |
+| `content hunt <questId> <zone>` | the camera takes a Prey hunt from the Hunt Table and plays it to the turn-in |
+| `content quest <questId> [route "<guide>" step <N>]` | the camera plays one quest; with a route it starts on that guide step |
 | `start in-world \| before-pull` | `before-pull` starts once the camera stands in the instance; staged content only |
 | `stop run-end [+S] \| kill <DungeonEncounter id> [+S] \| seconds <N>` | the end signal (`tools/telemetry/telemetry <slice> wait`), then the margin (default +5) |
+| `stop hunt-end\|turn-in [+S]` | ends when the hunt, or the quest of `content quest`, is turned in |
 | `name`, `evidence`, `bots`, `timeout` | the take's label, its evidence set, the pool size, the end-signal timeout (3600 s) |
+
+A new attempt at a hunt or quest uses a fresh character name: a restaged character keeps its quests, and a hunt is
+once a week per character.
 
 * A full finder run: a tank at the content's level alone in its `party` block with `camera`, and `content queue`.
 * A staged boss: the encounter's reference `.stage` (`tools/wcl-ref/wcl-ref show <encounter>`), a roster member as
