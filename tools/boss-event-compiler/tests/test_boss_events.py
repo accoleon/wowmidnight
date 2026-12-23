@@ -485,9 +485,10 @@ def test_real_tree_den_of_nalorakk_oracles():
     assert [k for k in r if k[0] == den and k[2] == 1242860] == []
     assert [k for k in r if k[0] == den and k[1] == 1] == []  # EVENT_ENERGY polls every 1 s
     assert r[("boss_the_hoardmonger", 2, 1234681)] == "self" and r[("boss_the_hoardmonger", 2, 1235125)] == "self"
-    assert r[("boss_the_hoardmonger", 3, 1234021)] == "victim" and r[("boss_the_hoardmonger", 3, 1235129)] == "victim"
-    assert ("boss_the_hoardmonger", 1, 1234233) not in ex.rows
-    assert ("boss_the_hoardmonger", 1, 1234233) in ex.polling
+    # Spoiled Supplies runs on the script's own cycle clock and the slam's event only starts the leap before the cast: the
+    # script declares both (GetUpcomingCasts), and an event row would predict the same cast a second time
+    declared = (1234233, 1234021, 1235129)
+    assert [k for k in (*ex.rows, *ex.polling) if k[0] == "boss_the_hoardmonger" and k[2] in declared] == []
 
 
 @pytest.mark.skipif(not os.path.isdir(REAL), reason="trinitycore sources not on this host")
