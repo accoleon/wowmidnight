@@ -49,9 +49,9 @@ Every placed spawn carries its source points, cluster spread in yards, floor/UiM
 ## Drafts and slice adoption
 
 `drafts` writes `creature.sql` (`@CGUID` placeholders, zero on purpose; a comment per row with its Wowhead points,
-pack and spread) and `skipped.sql` (no points, over `--max-error`, no z). A slice adopts it in its own tree: id
-from `wow-sql-migration next`, the guid range filled, orientation/wander/formations set from video or guide, each
-pack checked in game. The reviewed result is recorded in `docs/reference/<dungeon>-spawns.md` (sources, addon
+pack and spread) and `skipped.sql` (no points, over `--max-error`, no z). A slice adopts it in its own tree: the
+path from `wow-sql-migration subject <dungeon>_spawns`, the guid range filled, orientation/wander/formations set
+from video or guide, each pack checked in game. The reviewed result is recorded in `docs/reference/<dungeon>-spawns.md` (sources, addon
 version, fetch date of the cache, the validate table).
 
 ## Limits

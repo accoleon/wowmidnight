@@ -94,7 +94,7 @@ and `./stack.sh live` carry the same lines under the bot count. To stage a named
    `bots.conf` + `reload config` instead: those keys are read at each use, not cached at startup.
 
 RBAC permission ids are defined in `BotRbac.h` (appended at 1000+) and every one is linked to role
-**192** (`administrator`, level 3 `SEC_ADMINISTRATOR`) by a `sql/updates/auth/master/` migration the
+**192** (`administrator`, level 3 `SEC_ADMINISTRATOR`) by a `sql/updates/auth/bots/` file the
 auto-updater applies; GM level 3 only.
 
 ### Quest-defect triage ledger (`bot_problematic_quests`)

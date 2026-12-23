@@ -22,10 +22,7 @@
 #   restamp: stamps the later files until no conflict is left; a second run changes nothing
 #   subject files: name, safe to run twice, one file per row, an edit keeps the rows it wrote
 #   owner / subject
-#   next: max+1 across tree+local+applied, same date, independent per db
-#   next: a future date in the streams wins over --date
-#   next: NN 99 -> exit 3 ("_100_" sorts before "_99_")
-#   next: --slug fills the slug segment, otherwise the literal <slug>
+#   next: refused, naming owner and subject
 #   --json: exactly one JSON document, parseable, no human text on stdout
 #   several databases at once; the default database set
 #   missing ledger file -> exit 2 with a clear message; usage errors -> exit 2
@@ -210,47 +207,11 @@ check "8 rename-collision -> exit 0" 0 "$RC"
 contains "8 rename-collision is a warning" \
     "WARNING rename-collision 2026_01_01_01_world_b.sql -> 2026_01_01_00_world_a.sql" "$OUT"
 
-# --- 9. next: max+1 across tree+local+applied, independent per db -----------
-fixture
-sqlfile "$TREE/sql/updates/world/master/2026_01_01_02_world_a.sql" "SELECT 1;"
-sqlfile "$LOCAL/world/2026_01_01_05_world_b.sql" "SELECT 2;"
-sqlfile "$TREE/sql/updates/characters/master/2026_01_01_03_characters_x.sql" "SELECT 3;"
-sqlfile "$LOCAL/characters/2026_01_01_01_characters_y.sql" "SELECT 4;"
-printf '%s\t%s\tA\n' "2026_01_01_07_world_c.sql" "2222222222222222222222222222222222222222" > "$LEDGER"
-NEXT=(next --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --date 2026_01_01)
-run "${NEXT[@]}" --db world --stream tree --slug myfix
-check "9 next world -> exit 0" 0 "$RC"
-check "9 next world name" "2026_01_01_08_world_myfix.sql" "$(printf '%s\n' "$OUT" | sed -n 1p)"
-contains "9 next world target" "$TREE/sql/updates/world/master/2026_01_01_08_world_myfix.sql" "$OUT"
-# The offline ledger file is per database: characters gets its own, so the world
-# NN above must not leak into the characters answer.
-printf '%s\t%s\tA\n' "2026_01_01_01_characters_y.sql" \
-    "4444444444444444444444444444444444444444" > "$TMP/ledger-characters.tsv"
-run next --tree "$TREE" --local "$LOCAL" --ledger-file "$TMP/ledger-characters.tsv" \
-    --date 2026_01_01 --db characters --stream local --slug charfix
-check "9 next characters is independent" 0 "$RC"
-check "9 next characters name" "2026_01_01_04_characters_charfix.sql" "$(printf '%s\n' "$OUT" | sed -n 1p)"
-contains "9 next characters target" "$LOCAL/characters/2026_01_01_04_characters_charfix.sql" "$OUT"
-run "${NEXT[@]}" --db world
-contains "9 next without --slug prints the placeholder" "2026_01_01_08_world_<slug>.sql" "$OUT"
-absent "9 next without --stream prints no target" "target:" "$OUT"
-
-# --- 10. next: a future date in the streams wins over --date ----------------
-fixture
-sqlfile "$TREE/sql/updates/world/master/2027_05_05_01_world_future.sql" "SELECT 1;"
-printf '\n' > "$LEDGER"
-run next --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --date 2026_01_01
-check "10 future date -> exit 0" 0 "$RC"
-check "10 future date wins" "2027_05_05_02_world_<slug>.sql" "$(printf '%s\n' "$OUT" | sed -n 1p)"
-
-# --- 11. next: NN 99 -> exit 3, the two-digit width is load-bearing ---------
-fixture
-sqlfile "$TREE/sql/updates/world/master/2026_01_01_99_world_last.sql" "SELECT 1;"
-printf '\n' > "$LEDGER"
-run next --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --date 2026_01_01
-check "11 NN 99 -> exit 3" 3 "$RC"
-contains "11 explains _100_" "_100_" "$ERR"
-contains "11 explains the ordering" "_99_" "$ERR"
+# --- 9. next: no dated names; the refusal names the two verbs to use ---------
+run next --db world --stream tree --slug myfix
+check "9 next -> exit 2" 2 "$RC"
+contains "9 next names owner" "owner <table>" "$ERR"
+contains "9 next names subject" "subject <subject>" "$ERR"
 
 # --- 12. --json: exactly one document, no human text on stdout --------------
 fixture
@@ -262,17 +223,6 @@ check "12 json check -> exit 0" 0 "$RC"
 run_ok "12 json check parses" 'import json,sys;json.load(sys.stdin)'
 contains "12 json verdict" '"verdict": "ok"' "$OUT"
 absent "12 json stdout is not human text" "verdict: ok" "$OUT"
-
-run next --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --date 2026_01_01 --slug myfix --stream tree --json
-check "12 json next -> exit 0" 0 "$RC"
-run_ok "12 json next parses and carries the fields" \
-'import json,sys
-d = json.load(sys.stdin)
-assert d["name"] == "2026_01_01_01_world_myfix.sql", d
-assert d["date"] == "2026_01_01", d
-assert d["nn"] == 1, d
-assert d["stream"] == "tree", d
-assert d["target"].endswith("2026_01_01_01_world_myfix.sql"), d'
 
 sqlfile "$LOCAL/world/2026_01_01_00_world_base.sql" "SELECT 1;"
 run check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --json
@@ -298,9 +248,7 @@ contains "13 missing ledger is explained" "ledger file" "$ERR"
 # --- 14. usage errors -> exit 2 ---------------------------------------------
 run check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db ""
 check "14 empty --db -> exit 2" 2 "$RC"
-run next --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --date 2026-1-1
-check "14 bad --date -> exit 2" 2 "$RC"
-run next --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --stack "bad/name"
+run check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --stack "bad/name"
 check "14 bad --stack -> exit 2" 2 "$RC"
 
 # --- 15. ledger -------------------------------------------------------------

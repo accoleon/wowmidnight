@@ -4,7 +4,7 @@
 The source DB is a third-party "TDB RetailCore" dump (release asset `LoreWalkerTDB.rar` of
 coreretail6/TrinityCore, tag `RetailCoreTDP1207`) whose spawn layer is a machine-imported pack in a
 collision-free guid space (every imported `creature.guid` is >= 100000000).  The pilot
-(`local_sql_fixes/world/2026_10_03_03_...`) ported one zone and this tool is that pipeline,
+(`local_sql_fixes/world/bots_2_data_dragon_isles_spawn_pack.sql`) ported one zone and this tool is that pipeline,
 generalised.
 
 What a port is, and is not

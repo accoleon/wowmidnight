@@ -37,12 +37,13 @@ Read the whole diff and the code around each hunk, then answer for each change:
 
 ### The four landing classes
 
-1. **Migrations.** The updater orders files by basename and decides per file whether to apply: an id
-   that is not **free and newer** than the newest applied row is skipped *silently* (then the worldserver
-   crash-loops on the missing column); a basename in **two mounted streams** (`sql/updates/<db>/master/`
-   and `local_sql_fixes/<db>/`) aborts the whole update; an **edited already-applied file** re-applies at
-   boot, so an edit ships a new drop id in the same landing. Run the one implementation, do not
-   re-derive, against the slice's own worktree:
+1. **SQL files.** The updater applies a file whose name is not recorded, whatever its date, and runs an edited
+   file again **alone**. So a row two files write ends with the value of whichever ran last, a row an edit stops
+   writing stays in the database unless the file deletes it, and a basename in **two mounted streams**
+   (`sql/updates/<db>/**` and `local_sql_fixes/<db>/`) aborts the whole update. A new dated file, or a second file
+   for a row another file owns, is a finding: the change belongs in the owning subject file
+   (`wow-sql-migration owner <table> <column>=<value>`). Run the one implementation, do not re-derive, against the
+   slice's own worktree:
    `tools/sql-migration/wow-sql-migration check --tree stacks/active/<name>/tree --json` (exit 1 = findings).
 2. **Bot config keys.** A `Bot.*` key the code reads must have a line in `configs/bots.d/bots.conf`
    (`tools/bot-config/wow-bot-config where <Key>`); a key in the conf that nothing reads is also a
@@ -51,7 +52,7 @@ Read the whole diff and the code around each hunk, then answer for each change:
    minted: new work is cited by commit subject or sha. `framework/patch-map.tsv` is the frozen vocabulary;
    `framework/work.sh log` (or `git -C trinitycore log --oneline bots`) is the readable history.
 4. **Live-surface writes.** A slice owns `stacks/active/<name>/` and nothing else: a diff touching
-   `configs/*.conf`, the live `trinitycore/` tree, an applied migration, or root-repo `tools/**`,
+   `configs/*.conf`, the live `trinitycore/` tree, an upstream SQL file, or root-repo `tools/**`,
    `dev-tools/**`, `.claude/**`, `docs/**` is out of scope and must be refused, not reviewed. An evidence
    set the slice commits under its own tree's `docs/evidence/<set>/` is in scope (`docs/dev-stacks.md`).
 

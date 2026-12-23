@@ -89,7 +89,7 @@ tools/observe/observe live console "chromietime list"
 
 # --- data -----------------------------------------------------------------
 python3 tools/tests/rotation-dsl-tree.py            # the framework tree's DSL: engine vocabulary + migrations vs the source
-tools/sql-migration/wow-sql-migration check         # migration ids/names/drift vs the live ledger (next|ledger too)
+tools/sql-migration/wow-sql-migration check         # the fork's SQL files vs the live ledger (subject|owner|restamp|ledger too)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage
 

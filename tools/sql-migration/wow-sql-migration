@@ -23,7 +23,6 @@ upstream name, which starts with a digit.
   * ``owner``   - which files write a row;
   * ``check``   - whether the scanned streams are safe to boot (release guard);
   * ``restamp`` - make the files a check names run again;
-  * ``next``    - the next free dated name;
   * ``ledger``  - what the applied ``updates`` table currently says.
 
 See tools/sql-migration/README.md for the full contract.
@@ -36,7 +35,6 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date as _date
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
@@ -50,7 +48,7 @@ def _script_repo_root():
     """The repo root from this script's own path - never cwd.
 
     ``<root>/tools/sql-migration/wow-sql-migration`` -> ``<root>``. The stream roots below are
-    anchored here so ``next``/``check``/``ledger`` scan the same tree from any directory.
+    anchored here so the verbs scan the same tree from any directory.
     """
     return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
 
@@ -59,11 +57,8 @@ DEFAULT_TREE = os.path.join(_script_repo_root(), "trinitycore")
 DEFAULT_LOCAL = os.path.join(_script_repo_root(), "local_sql_fixes")
 DEFAULT_CONTAINER = "wowmidnight-db"
 DEFAULT_UPSTREAM_REF = "origin/master"
-DEFAULT_NEXT_DB = "world"
-DEFAULT_NEXT_STREAM = "tree"
+DEFAULT_DB = "world"
 
-NAME_RE = re.compile(r"^(\d{4})_(\d{2})_(\d{2})_(\d{2})_")
-DATE_RE = re.compile(r"^\d{4}_\d{2}_\d{2}$")
 STACK_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SQL_SUFFIX = ".sql"
 SUBJECT_DIR = "bots"
@@ -75,7 +70,6 @@ DEFAULT_BASE_REF = "bots"
 EXIT_OK = 0
 EXIT_BLOCKED = 1
 EXIT_USAGE = 2
-EXIT_ID_OVERFLOW = 3
 
 _json_mode = False
 
@@ -86,10 +80,6 @@ class UsageError(Exception):
 
 class LedgerError(Exception):
     """The applied-rows ledger could not be read -> exit 2."""
-
-
-class IdOverflow(Exception):
-    """The next NN would not fit two digits -> exit 3."""
 
 
 def say(text=""):
@@ -365,64 +355,6 @@ def select_dbs(args):
 # --------------------------------------------------------------------------- #
 # next
 # --------------------------------------------------------------------------- #
-
-def cmd_next(args):
-    db = args.db or DEFAULT_NEXT_DB
-    stream = args.stream or DEFAULT_NEXT_STREAM
-    if args.date is not None and not DATE_RE.match(args.date):
-        raise UsageError("--date must look like YYYY_MM_DD, got %r" % args.date)
-
-    streams = scan_streams(args, db)
-    names = set()
-    for st in STREAMS:
-        for path in streams[st]:
-            names.add(os.path.basename(path))
-    try:
-        rows = ledger_rows(args, db)
-    except LedgerError as exc:
-        raise UsageError(
-            "ledger unavailable for %s, so the applied names cannot be taken into "
-            "account: %s (pass --ledger-file to work offline)" % (db, exc))
-    for row in rows:
-        names.add(row["name"])
-
-    today = args.date or _date.today().strftime("%Y_%m_%d")
-    parsed = {}
-    for name in names:
-        match = NAME_RE.match(name)
-        if match:
-            parsed[name] = ("%s_%s_%s" % (match.group(1), match.group(2), match.group(3)),
-                            int(match.group(4)))
-
-    base_date = max([today] + [day for day, _ in parsed.values()])
-    numbers = [nn for day, nn in parsed.values() if day == base_date]
-    nn = (max(numbers) + 1) if numbers else 1
-
-    slug = args.slug if args.slug else "<slug>"
-    name = "%s_%02d_%s_%s.sql" % (base_date, nn, db, slug)
-
-    if nn > 99:
-        raise IdOverflow(
-            "the next id for %s on %s would be %s: only two digits fit the NN field "
-            "and \"_100_\" sorts before \"_99_\", so the updater would silently skip "
-            "it. Move the date forward (--date) instead of numbering past 99."
-            % (db, base_date, name))
-
-    if stream == "tree":
-        target = os.path.join(args.tree, "sql", "updates", db, "master", name)
-    else:
-        target = os.path.join(args.local, db, name)
-
-    if _json_mode:
-        json.dump({"name": name, "date": base_date, "nn": nn, "target": target,
-                   "stream": stream}, sys.stdout, indent=2)
-        sys.stdout.write("\n")
-    else:
-        say(name)
-        if args.stream:
-            say("target: %s" % target)
-    return EXIT_OK
-
 
 # --------------------------------------------------------------------------- #
 # check
@@ -1066,20 +998,9 @@ def build_parser():
         prog=PROG,
         description="The fork's SQL files: where they go, whether they are safe to boot, what is applied.",
         epilog="exit codes: 0 ok, 1 blocked (blockers; warnings with --strict), "
-               "2 usage or ledger unavailable, 3 next id would exceed two digits.")
+               "2 usage or ledger unavailable.")
     sub = parser.add_subparsers(dest="cmd", required=True,
-                               metavar="{subject,owner,check,restamp,next,ledger}")
-
-    p_next = sub.add_parser("next", help="the next free, newer migration id")
-    add_common_flags(p_next)
-    p_next.add_argument("--db", default=None,
-                        help="database (default: %s)" % DEFAULT_NEXT_DB)
-    p_next.add_argument("--stream", choices=["tree", "local"], default=None,
-                        help="stream the file will be created in (default: %s)"
-                             % DEFAULT_NEXT_STREAM)
-    p_next.add_argument("--date", default=None, metavar="YYYY_MM_DD",
-                        help="today's date, instead of the system date")
-    p_next.add_argument("--slug", default=None, metavar="S", help="slug segment")
+                               metavar="{subject,owner,check,restamp,ledger}")
 
     p_check = sub.add_parser("check", help="are the scanned streams safe to boot?")
     add_common_flags(p_check)
@@ -1101,14 +1022,14 @@ def build_parser():
     p_subject = sub.add_parser("subject", help="the path of a subject file")
     add_common_flags(p_subject)
     p_subject.add_argument("slug", help="the subject (or, with --schema, the table)")
-    p_subject.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_NEXT_DB)
+    p_subject.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_DB)
     p_subject.add_argument("--schema", action="store_true", help="a table definition, run before the data files")
 
     p_owner = sub.add_parser("owner", help="which files write a row")
     add_common_flags(p_owner)
     p_owner.add_argument("table")
     p_owner.add_argument("where", nargs="+", metavar="column=value")
-    p_owner.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_NEXT_DB)
+    p_owner.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_DB)
 
     p_ledger = sub.add_parser("ledger", help="what the updates table says")
     add_common_flags(p_ledger)
@@ -1119,6 +1040,11 @@ def build_parser():
 
 def main(argv=None):
     global _json_mode
+    words = sys.argv[1:] if argv is None else argv
+    if words[:1] == ["next"]:
+        err("the fork's SQL files carry no date: `owner <table> <column>=<value>` names the file to edit, "
+            "`subject <subject>` prints a new file's path")
+        return EXIT_USAGE
     args = build_parser().parse_args(argv)
     _json_mode = bool(args.json)
     if args.stack is not None:
@@ -1126,8 +1052,6 @@ def main(argv=None):
             err("error: --stack wants 'live' or a stack name, got %r" % args.stack)
             return EXIT_USAGE
     try:
-        if args.cmd == "next":
-            return cmd_next(args)
         if args.cmd == "check":
             return cmd_check(args)
         if args.cmd == "restamp":
@@ -1140,9 +1064,6 @@ def main(argv=None):
     except (UsageError, LedgerError) as exc:
         err("error: %s" % exc)
         return EXIT_USAGE
-    except IdOverflow as exc:
-        err("error: %s" % exc)
-        return EXIT_ID_OVERFLOW
 
 
 if __name__ == "__main__":

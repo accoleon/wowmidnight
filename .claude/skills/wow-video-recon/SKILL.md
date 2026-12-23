@@ -90,8 +90,8 @@ head, ChatType = DB2 SpeechType, ActorIdx per speaker), `creature_text.sql` (non
 `skipped.sql` (match confidence < 0.8 unless confirmed, or rejected). Triggers appear as `-- TRIGGER ...` comments
 (`UNCONFIRMED` until reviewed) - the tool never bakes in a guess.
 
-A slice adopts a draft in its **own tree**: allocate the file with `tools/sql-migration/wow-sql-migration next`, copy the
-SQL to `sql/updates/world/master/`, replace the `SET @CONV_BASE/@CID_*/@CGUID_*` placeholders (zero on purpose), wire the
+A slice adopts a draft in its **own tree**: get the file's path with
+`tools/sql-migration/wow-sql-migration subject <scene>`, copy the SQL there, replace the `SET @CONV_BASE/@CID_*/@CGUID_*` placeholders (zero on purpose), wire the
 trigger (SmartAI / gossip script / ConversationAI) from the confirmed comment, then run it in the slice.
 
 ## Limits

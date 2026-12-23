@@ -143,8 +143,8 @@ CREATE TABLE IF NOT EXISTS `bot_travel_edge` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
-The compiler emits the data as one generated `characters` migration (`DELETE FROM` both tables + `INSERT`s; a
-regenerate is a **new** migration id). Nodes are **not** stored: the engine
+The compiler emits the data as one generated `characters` file (`DELETE FROM` both tables + `INSERT`s; a
+regenerate edits it in place). Nodes are **not** stored: the engine
 clusters edge endpoints at load, together with its existing taxi/transport/portal/teleport nodes, and links nodes on
 one map by walking cost.
 
