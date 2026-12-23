@@ -115,6 +115,11 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(stale.failures[0]["time"], 10)
         self.assertEqual(stale.failures[0]["still"], "stale.png")
 
+    def test_open_world_judges_the_meters_once(self):
+        stills = [still("meters-filled", 10), still("meters-filled", 700), still("meters-filled", 1400)]
+        self.assertEqual({c.name: c.verdict for c in take.judge_stills(stills, mid_run=True)}["meters-filling"], "fail")
+        self.assertEqual({c.name: c.verdict for c in take.judge_stills(stills, mid_run=True, open_world=True)}["meters-filling"], "pass")
+
     def test_mid_run_skips_stale(self):
         checks = take.judge_stills([still("stale", 10), still("meters-filled", 300)], mid_run=True)
         self.assertEqual(verdicts(checks)["meters-stale"], "skip")
