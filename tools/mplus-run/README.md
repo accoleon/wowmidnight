@@ -45,6 +45,7 @@ of each part go to stderr.
 | deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
 | creatures' lives | per place and creature: killed, seconds in the fight, damage taken, others left as it died, beside the log |
 | damage taken | per place, the tank and the others apart: hits, mean hit and total of each creature's spells beside the log |
+| what keeps the party alive | per place: damage taken, absorbed and healed a second by healer, tank and others, the largest healing spells, beside the log |
 | gathers | packs, draws, creatures struck; the planner's death chance against the deaths; its reasons with what they cost, and each risky gather |
 | seconds out of combat | by cause, and the longest waits with the tank's rows and the reasons |
 | mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report |

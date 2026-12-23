@@ -54,6 +54,7 @@ PEAK_SHARE = .9                     # a gather is assembled when this share of i
 SHARES = (.25, .5, .75, .9)
 RISKY = .25
 TAKEN_ROWS = 6
+HEAL_ROWS = 10
 MELEE = 1            # Warcraft Logs' ability id of a swing
 PACE_S = tuple(range(300, 1801, 300))
 CREATURE_BANDS = {"0": (0, 0), "1": (1, 1), "2-3": (2, 3), "4-7": (4, 7), "8-11": (8, 11), "12+": (12, math.inf)}
@@ -366,6 +367,25 @@ def taken_rows(bounds, taken, role_of):
     return out
 
 
+def heal_rows(bounds, taken, healed, role_of):
+    """What keeps the party alive in each finished place: the damage before absorbs, the part absorbed, and the effective healing by who
+    heals (`healer`, `tank`, `others`) and spell. None for a log without healing."""
+    if healed is None:
+        return []
+    out, side_of = [], lambda g: {"healer": "healer", "tank": "tank"}.get(role_of(g), "others")
+    for name, a, b in bounds:
+        if a is None or b is None or b <= a:
+            continue
+        by = Counter()
+        for t, g, n, spell in healed:
+            if a <= t < b and n:
+                by[side_of(g), spell] += n
+        hits = [x for x in taken if a <= x.t < b and x.original > 0]
+        out.append(dict(place=name, seconds=b - a, taken=sum(x.original for x in hits), absorbed=sum(x.absorbed for x in hits),
+                        rows=[dict(by=k[0], spell=k[1], healed=n) for k, n in by.items()]))
+    return out
+
+
 def pace_rows(forces, need, bosses, end):
     """The share of the enemy forces and the bosses dead at every PACE_S of the clock. After `end`, the key's finish, both stand still."""
     return {str(at): dict(forces_pct=100 * sum(n for t, n in forces if t <= at) / need if need else None, bosses=sum(t <= at for t in bosses), over=at > end)
@@ -426,7 +446,7 @@ def read_log(dun, ref):
         src = e.get("sourceID")
         if e["type"] == "damage" and e.get("targetID") in players and src not in players and entry(src):
             taken.append(arc.Taken(r.fs(e["timestamp"]) + shift, e["targetID"], who(e, "source"), entry(src), actors[src].get("name", ""),
-                                   0 if e.get("abilityGameID") == MELEE else e.get("abilityGameID", 0), 0, 1, 0, False, e.get("amount", 0) + e.get("absorbed", 0)))
+                                   0 if e.get("abilityGameID") == MELEE else e.get("abilityGameID", 0), 0, 1, 0, False, e.get("amount", 0) + e.get("absorbed", 0), e.get("absorbed", 0)))
     side = Side(dun, damage, taken, max(x.t for x in damage))
     value, need = mpc.ref_forces(r)
     killed = {b["encounter"] for b in dun.bosses}
@@ -434,15 +454,15 @@ def read_log(dun, ref):
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
     gathers = mpc.ref_gathers(r, 4)
     try:
-        healed = sorted((r.fs(e["timestamp"]) + shift, owner.get(e.get("sourceID"), e.get("sourceID")), e.get("amount", 0))
+        healed = sorted((r.fs(e["timestamp"]) + shift, owner.get(e.get("sourceID"), e.get("sourceID")), e.get("amount", 0), e.get("abilityGameID", 0))
                         for e in r.events("Healing") if e["type"] == "heal" and e.get("targetID") in players)
     except mpc.Fail:
         healed = None
     damage.sort(key=lambda x: x.t)
     phases = phase_rows(bounds, side, damage, healed, lambda g: players[g]["spec"], {b["name"] for b in dun.bosses}, forces, need)
     out = dict(run=ref, forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
-               lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"]), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
-               spells={str(x.spell): abilities.get(x.spell, "") for x in taken}, bosses={str(e): dict(start=a, end=b) for e, (a, b) in side.boss.items()}, places=place_rows(bounds, side, forces),
+               heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"]), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
+               spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b) for e, (a, b) in side.boss.items()}, places=place_rows(bounds, side, forces),
                struck=struck(damage, list(side.boss.values())), gathers=len(gathers), fight=sum(side.fight),
                out_of_combat=side.n - sum(side.fight))
     return tidy(out), time.monotonic() - t0
@@ -557,7 +577,7 @@ def deaths_table(rows, side, dead, place_at, way, kit, bosses):
             killer=kill.name if kill else None, killer_entry=kill.entry if kill else None, spell=kill.spell if kill else None, killer_pull=whose,
             blow_pct=100 * kill.lost / kill.max_hp if kill else None,
             lost=[dict(source=s, spell=x, hits=hits[s, x], pct=100 * v / full) for (s, x), v in top(lost, 4)],
-            healed_pct=100 * sum(h for u, g, h, _ in rows.healed if g == guid and t - 8 <= u <= t) / full,
+            healed_pct=100 * sum(h for u, g, h, *_ in rows.healed if g == guid and t - 8 <= u <= t) / full,
             tank_dead_s=dead_for(dead, tank, t), healer_dead_s=dead_for(dead, healer, t),
             ready=ready, pressed=pressed, external_ready=external))
     return out
@@ -614,12 +634,12 @@ def read_key(dun, spec, runtime, key, span_s, kit):
                            seconds=kill.end - kill.start if kill else None, least_health_pct=None if kill or not left else min(left)))
     boss_spans = [(e.start, e.end or rows.end) for e in rows.encounters]
     pulls = [n for t, n in rows.route_pulls]
-    healed = [(t, g, n) for t, target, n, g in rows.healed if target in key.members]
+    healed = [(t, g, n, spell) for t, target, n, g, spell in rows.healed if target in key.members]
     phases = phase_rows(bounds, side, rows.damage, healed, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses},
                         [(t, n) for t, _, n, _ in rows.forces], rows.forces_need)
     out = dict(
         pace=pace_rows([(t, n) for t, _, n, _ in rows.forces], rows.forces_need, [b["killed"] for b in bosses if b["killed"]], rows.end),
-        lives=life_rows(bounds, side, rows.damage), taken=taken_rows(bounds, rows.taken, lambda g: key.members.get(g, {}).get("role")), names={str(x.entry): x.name for x in rows.taken if x.entry},
+        heals=heal_rows(bounds, rows.taken, healed, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, rows.damage), taken=taken_rows(bounds, rows.taken, lambda g: key.members.get(g, {}).get("role")), names={str(x.entry): x.name for x in rows.taken if x.entry},
         phases=phases, curve=curve_rows(bounds, rows.damage), bands=band_rows(side, rows.damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in rows.damage)), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
         time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
         why_ended=rows.run_end["why"] if rows.run_end and not done else None,
@@ -687,6 +707,13 @@ def level_summary(keys):
             by[x["to"], x["entry"], x["spell"]][0] += x["hits"]
             by[x["to"], x["entry"], x["spell"]][1] += x["damage"]
         out["taken"][place] = [dict(to=k[0], entry=k[1], spell=k[2], hits=h / len(ps), damage=n / len(ps)) for k, (h, n) in by.items()]
+    out["heals"] = {}
+    for place in dict.fromkeys(p["place"] for k in keys for p in k["heals"]):
+        ps, by = [p for k in keys for p in k["heals"] if p["place"] == place], Counter()
+        for x in (x for p in ps for x in p["rows"]):
+            by[x["by"], x["spell"]] += x["healed"] / len(ps)
+        out["heals"][place] = {f: statistics.mean(p[f] for p in ps) for f in ("seconds", "taken", "absorbed")} | dict(
+            rows=[dict(by=k[0], spell=k[1], healed=n) for k, n in by.items()])
     out["lives"] = {}
     for place in dict.fromkeys(p["place"] for k in keys for p in k["lives"]):
         ps, by = [p for k in keys for p in k["lives"] if p["place"] == place], defaultdict(Counter)
@@ -790,6 +817,7 @@ def render(doc, dun):
         out += phase_section(lv, sets, logs, main)
         out += life_section(lv, sets, logs, main)
         out += taken_section(lv, sets, logs, main)
+        out += heal_section(lv, sets, logs, main)
     out += death_section(sets[main]["keys"])
     out += gather_section(levels, sets, logs, main)
     out += combat_section(levels, sets, main)
@@ -913,6 +941,28 @@ def life_section(lv, sets, logs, main):
         rows += [["" if i else p["place"], names.get(str(e)) or e] + [cell(side.get(e)) for side in sides] for i, e in enumerate(order)]
     return [f"## Creatures' lives, +{lv}", "", "Per place and creature: killed / mean seconds in the fight / mean damage taken in millions / mean others still in the fight as it "
             "died. A set's cell is the mean of its keys that finished the place.", ""] + table(["place", "creature", f"log +{log['level']}"] + list(have), rows)
+
+
+def heal_section(lv, sets, logs, main):
+    """What keeps the party alive in each place, a second of the clock, beside the nearest log."""
+    mine, near = sets[main]["levels"].get(str(lv)), nearest_log(logs, lv)
+    if not mine or not near or not logs[near]["heals"]:
+        return []
+    log, rows = logs[near], []
+    for p in log["heals"]:
+        q = mine["heals"].get(p["place"])
+        if not q or p["taken"] < 5e6:
+            continue
+        rate = lambda n, x: n / x["seconds"] / 1e3
+        a, b = ({(x["by"], x["spell"]): x["healed"] for x in side["rows"]} for side in (p, q))
+        total = lambda side, by: sum(n for (who, _), n in side.items() if who == by)
+        order = sorted((k for k in set(a) | set(b) if k[1]), key=lambda k: (-max(rate(a.get(k, 0), p), rate(b.get(k, 0), q)), k))[:HEAL_ROWS]
+        lines = [("taken before absorbs", p["taken"], q["taken"]), ("absorbed", p["absorbed"], q["absorbed"])]
+        lines += [(f"healed by the {by}", total(a, by), total(b, by)) for by in ("healer", "tank", "others")]
+        lines += [(f"{by}: {log['spells'].get(str(s)) or ''} {s}", a.get((by, s), 0), b.get((by, s), 0)) for by, s in order]
+        rows += [["" if i else p["place"], what, num(rate(x, p)), num(rate(y, q)), "-" if not x else f"{rate(y, q) / rate(x, p):.2f}"] for i, (what, x, y) in enumerate(lines)]
+    return [f"## What keeps the party alive, +{lv}", "", "Thousands a second of the clock, effective healing. The spells are the largest of each place by either side; the mean of the "
+            "set's keys that finished the place.", ""] + table(["place", "", f"log +{log['level']}", main, "ratio"], rows)
 
 
 def death_section(keys):
