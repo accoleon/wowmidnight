@@ -1,0 +1,1607 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""quest-audit - find the quest objectives of the leveling guides that a questing bot cannot credit.
+
+Read-only and offline: `dump` writes the tables it needs as TSV through `tools/observe/observe <target> db`
+(SELECT only) plus a few client DB2 tables; `check` and `route` read those files. No model, no server.
+
+The credit rules are the controller's own (trinitycore/src/server/game/Bots: BotQuestMgrTravel.cpp
+MonsterObjectiveIsUndeliverable and the loot and credit indexes, BotQuestMgrActions.cpp DoKill and
+DescribeMissingDropSource, BotQuestMgr.cpp HoldByUnusableTalkTarget); the README lists each defect kind, its
+rule and how it can be wrong.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict, namedtuple
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import click
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+INCOMPLETE = "dump.incomplete"
+
+# ---- the tables -------------------------------------------------------------------------------------------
+# name -> SELECT. A file holds the query's header line and rows as `mysql --batch` prints them. An export of the
+# raw table (a LoreWalker one) has more columns and reads the same way.
+# The items a quest asks for or drops and the ones a guide row uses. The derived table keeps MySQL from running the
+# union once per outer row.
+_ITEMS = ("(SELECT wanted.item FROM (SELECT ObjectID AS item FROM world.quest_objectives WHERE Type = 1 "
+              "UNION SELECT item_id FROM characters.bot_guide_step WHERE item_id > 0 "
+              + "".join("UNION SELECT ItemDrop%d FROM world.quest_template WHERE ItemDrop%d > 0 " % (i, i)
+                        for i in range(1, 5)) + ") AS wanted)")
+_LOOT = ("SELECT Entry, ItemType, Item, Chance, GroupId, MinCount FROM world.{0} "
+         "WHERE ItemType = 1 OR Item IN " + _ITEMS)
+_EFFECTS = "Effect IN (16, 24, 28, 50, 61, 76, 90, 104, 134, 171, 179, 189) OR EffectTriggerSpell > 0"
+QUERIES = {
+    "bot_guide_step":
+        "SELECT id, source, guide, faction, step_order, action, quest_id, objective_index, npc_id, npc_ids, "
+        "gameobject_id, item_id, spell_id, map_id, gossip_option_id, gossip_option_text "
+        "FROM characters.bot_guide_step WHERE quest_id > 0 ORDER BY source, guide, step_order, id",
+    "bot_guide_map":
+        "SELECT id, race, `class`, min_level, max_level, faction, source, guide, kind, priority "
+        "FROM characters.bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC",
+    "bot_guide_next": "SELECT source, guide, next_guide FROM characters.bot_guide_next WHERE next_guide <> ''",
+    "bot_guide_class": "SELECT guide, `class` FROM characters.bot_guide_class",
+    "bot_guide_valid": "SELECT guide, cond_id FROM characters.bot_guide_valid",
+    "bot_guide_jump":
+        "SELECT DISTINCT s.guide, j.target_guide FROM characters.bot_guide_step_jump j "
+        "JOIN characters.bot_guide_step s ON s.id = j.step_id "
+        "WHERE j.target_guide IS NOT NULL AND j.target_guide <> '' AND j.target_guide <> s.guide",
+    "bot_guide_dead":
+        "SELECT DISTINCT s.guide, s.quest_id FROM characters.bot_guide_step_defect d "
+        "JOIN characters.bot_guide_step s ON s.id = d.ref_id WHERE d.owner = 'guide' AND d.kind IN "
+        "('quest_missing', 'no_starter', 'no_ender', 'starter_unspawned', 'ender_unspawned')",
+    "bot_guide_start":
+        "SELECT s.guide, MIN(s.map_id) AS map_id FROM characters.bot_guide_step s JOIN (SELECT guide, "
+        "MIN(step_order) AS first_order FROM characters.bot_guide_step WHERE map_id IS NOT NULL "
+        "AND world_x IS NOT NULL AND world_y IS NOT NULL AND loc_source IN ('zone','manual','inherited','npc','poi') "
+        "GROUP BY guide) f ON f.guide = s.guide AND f.first_order = s.step_order "
+        "WHERE s.map_id IS NOT NULL GROUP BY s.guide",
+    "bot_guide_kill_npc":
+        "SELECT DISTINCT guide, npc_id FROM characters.bot_guide_step "
+        "WHERE quest_id IS NULL AND npc_id IS NOT NULL AND action IN ('kill', 'collect', 'mob')",
+    "bot_guide_ding":
+        "SELECT guide, MAX(ding_level) AS ding_level FROM characters.bot_guide_step "
+        "WHERE ding_level IS NOT NULL GROUP BY guide",
+    "quest_template":
+        "SELECT ID, QuestType, ContentTuningID, Flags, AllowableRaces, StartItem, RewardSpell, LogTitle, "
+        "RewardItem1, RewardItem2, RewardItem3, RewardItem4, ItemDrop1, ItemDrop2, ItemDrop3, ItemDrop4, "
+        "RewardChoiceItemID1, RewardChoiceItemID2, RewardChoiceItemID3, RewardChoiceItemID4, RewardChoiceItemID5, "
+        "RewardChoiceItemID6 FROM world.quest_template",
+    "quest_template_addon":
+        "SELECT ID, AllowableClasses, SourceSpellID, PrevQuestID, NextQuestID, ExclusiveGroup, ScriptName "
+        "FROM world.quest_template_addon",
+    "quest_objectives":
+        "SELECT ID, QuestID, Type, `Order`, StorageIndex, ObjectID, Amount, Flags, Description "
+        "FROM world.quest_objectives",
+    "creature":
+        "SELECT id, COUNT(*) AS spawns, GROUP_CONCAT(DISTINCT map) AS maps, BIT_OR(COALESCE(npcflag, 0)) AS npcflag "
+        "FROM world.creature GROUP BY id",
+    "gameobject":
+        "SELECT id, COUNT(*) AS spawns, GROUP_CONCAT(DISTINCT map) AS maps FROM world.gameobject GROUP BY id",
+    "creature_template":
+        "SELECT entry, KillCredit1, KillCredit2, name, faction, npcflag, AIName, ScriptName "
+        "FROM world.creature_template",
+    "creature_template_difficulty":
+        "SELECT DISTINCT Entry, ContentTuningID, LootID FROM world.creature_template_difficulty",
+    "creature_template_gossip": "SELECT CreatureID, MenuID FROM world.creature_template_gossip",
+    "gossip_menu_option":
+        "SELECT MenuID, GossipOptionID, OptionText, ActionMenuID, SpellID FROM world.gossip_menu_option",
+    "creature_loot_template": _LOOT.format("creature_loot_template"),
+    "gameobject_loot_template": _LOOT.format("gameobject_loot_template"),
+    "reference_loot_template": _LOOT.format("reference_loot_template"),
+    "spell_loot_template": _LOOT.format("spell_loot_template"),
+    "other_loot":
+        " UNION ALL ".join("SELECT DISTINCT '%s' AS store, Item FROM world.%s_loot_template WHERE ItemType = 0 "
+                           "AND Item IN %s" % (t, t, _ITEMS)
+                           for t in ("item", "fishing", "skinning", "pickpocketing", "disenchant", "mail", "milling",
+                                     "prospecting")),
+    "gameobject_template":
+        "SELECT entry, type, name, AIName, ScriptName, Data0, Data1, Data3, Data10, Data26, Data30, Data33 "
+        "FROM world.gameobject_template",
+    "gameobject_questitem":
+        "SELECT GameObjectEntry, ItemId FROM world.gameobject_questitem WHERE ItemId IN " + _ITEMS,
+    "creature_questitem":
+        "SELECT DISTINCT CreatureEntry, ItemId FROM world.creature_questitem WHERE ItemId IN " + _ITEMS,
+    "npc_vendor":
+        "SELECT entry, item, ExtendedCost, type FROM world.npc_vendor WHERE item IN " + _ITEMS,
+    "npc_spellclick_spells": "SELECT npc_entry, spell_id FROM world.npc_spellclick_spells",
+    "smart_scripts":
+        "SELECT entryorguid, source_type, id, event_type, action_type, action_param1, action_param2 "
+        "FROM world.smart_scripts "
+        "WHERE action_type IN (2, 11, 12, 15, 26, 33, 36, 50, 56, 81, 82, 85, 86, 98, 107, 134, 152)",
+    "creature_summon_groups": "SELECT DISTINCT summonerId, summonerType, entry FROM world.creature_summon_groups",
+    "vehicle_template_accessory": "SELECT DISTINCT entry, accessory_entry FROM world.vehicle_template_accessory",
+    "vehicle_accessory": "SELECT DISTINCT accessory_entry FROM world.vehicle_accessory",
+    "event_scripts": "SELECT id, command, datalong FROM world.event_scripts WHERE command IN (7, 8, 10, 15, 17)",
+    "creature_template_spell": "SELECT DISTINCT CreatureID, Spell FROM world.creature_template_spell",
+    "spell_linked_spell": "SELECT spell_trigger, spell_effect FROM world.spell_linked_spell",
+    "spell_area": "SELECT DISTINCT spell FROM world.spell_area",
+    "areatrigger_involvedrelation": "SELECT id, quest FROM world.areatrigger_involvedrelation",
+    "areatrigger_template_actions":
+        "SELECT AreaTriggerId, ActionType, ActionParam FROM world.areatrigger_template_actions "
+        "WHERE ActionType IN (0, 1)",
+    "areatrigger_entity":
+        "SELECT p.AreaTriggerId, COUNT(a.SpawnId) AS spawns FROM world.areatrigger_create_properties p "
+        "LEFT JOIN world.areatrigger a ON a.AreaTriggerCreatePropertiesId = p.Id AND a.IsCustom = p.IsCustom "
+        "WHERE p.IsAreatriggerCustom = 0 GROUP BY p.AreaTriggerId",
+    "hotfix_spell_effect":
+        "SELECT ID, SpellID, Effect, EffectItemType, EffectTriggerSpell, EffectMiscValue1 "
+        "FROM hotfixes.spell_effect",
+    "serverside_spell_effect":
+        "SELECT SpellID, Effect, EffectItemType, EffectTriggerSpell, EffectMiscValue1 "
+        "FROM world.serverside_spell_effect WHERE " + _EFFECTS,
+}
+# DB2 table -> the file and columns `dump` writes from it.
+DB2_TABLES = {
+    "SpellEffect": ("spell_effect", ("ID", "SpellID", "Effect", "EffectItemType", "EffectTriggerSpell",
+                                     "EffectMiscValue1")),
+    "ItemEffect": ("item_effect", ("ID", "SpellID")),
+    "ItemXItemEffect": ("item_x_item_effect", ("ItemEffectID", "ItemID")),
+    "FactionTemplate": ("faction_template", ("ID", "Faction", "FactionGroup", "FriendGroup", "EnemyGroup")
+                        + tuple("Enemies%d" % i for i in range(1, 9)) + tuple("Friend%d" % i for i in range(1, 9))),
+    "Faction": ("faction", ("ID", "ReputationIndex")),
+    "ContentTuning": ("content_tuning", ("ID", "MinLevel", "MaxLevel", "MinLevelType", "MaxLevelType")),
+    "AreaTrigger": ("area_trigger", ("ID",)),
+}
+SPELL_EFFECTS = {16, 24, 28, 50, 61, 76, 90, 104, 134, 171, 179, 189}
+AURA_FORCE_REACTION = 139
+FACTION_FRIENDLY = 31           # the faction of template 35, friendly to every player; one odd spell forces it
+FILES = (*QUERIES, *(name for name, _cols in DB2_TABLES.values()), "force_reaction")
+
+# ---- the core's numbers -----------------------------------------------------------------------------------
+MONSTER, ITEM, GAMEOBJECT, TALKTO, AREATRIGGER, PROGRESS_BAR, AT_ENTER, AT_EXIT = 0, 1, 2, 3, 10, 15, 19, 20
+OBJ_OPTIONAL, OBJ_HIDDEN, OBJ_BAR_PART = 0x4, 0x8, 0x40
+NPC_GOSSIP, NPC_VENDOR, NPC_SPELLCLICK = 0x1, 0x80, 0x1000000
+QUEST_TRACKING_EVENT, QUEST_AUTO_COMPLETE, QUEST_TASK_TYPE = 0x400, 0x10000, 3
+GO_CHEST, GO_TRAP, GO_GOOBER, GO_RITUAL, GO_SPELLCASTER, GO_FISHINGHOLE, GO_GATHERING = 3, 6, 10, 18, 22, 25, 50
+ALLIANCE_RACES, HORDE_RACES = 6130900294268439629, 12261800583900083122
+MAX_LEVEL, PREV_MAX_LEVEL = 90, 80
+EXPANSION_LEVELS = {30, 35, 40, 45, 50, 60, 70, 80}
+CHROMIE_GUIDE = "Leveling Guides\\Starter Guides\\Chromie Time"
+DEAD_SHARE = 0.85
+# name -> race id, faction (1 = Alliance, 2 = Horde)
+RACES = {"human": (1, 1), "orc": (2, 2), "dwarf": (3, 1), "nightelf": (4, 1), "undead": (5, 2), "tauren": (6, 2),
+         "gnome": (7, 1), "troll": (8, 2), "goblin": (9, 2), "bloodelf": (10, 2), "draenei": (11, 1),
+         "worgen": (22, 1)}
+CLASSES = {"warrior": 1, "paladin": 2, "hunter": 3, "rogue": 4, "priest": 5, "deathknight": 6, "shaman": 7, "mage": 8,
+           "warlock": 9, "monk": 10, "druid": 11, "demonhunter": 12, "evoker": 13}
+
+KINDS = ("target_no_spawn", "kill_target_friendly", "kill_target_no_tuning", "item_no_source", "item_source_no_spawn",
+         "chest_no_loot", "credit_no_source", "gossip_no_flag", "gossip_no_menu", "gossip_option_missing",
+         "areatrigger_no_trigger", "progress_bar_no_source", "no_guide_row", "quest_missing",
+         "prerequisite_undelivered")
+
+
+class AuditError(Exception):
+    """A known failure: `quest-audit: <reason>` on stderr, exit 2."""
+
+
+# ---- TSV --------------------------------------------------------------------------------------------------
+_ESCAPE = re.compile(r"\\(.)")
+
+
+def unescape(v):
+    return _ESCAPE.sub(lambda m: {"t": "\t", "n": "\n", "0": "\0"}.get(m[1], m[1]), v) if "\\" in v else v
+
+
+def num(v):
+    try:
+        return int(v)
+    except ValueError:
+        try:
+            return int(float(v))
+        except ValueError:
+            return 0
+
+
+class Tables:
+    """The TSV files of one directory, `<table>.tsv` or `lw_<table>.tsv`."""
+
+    def __init__(self, directory, need_all):
+        self.dir = Path(directory)
+        if not self.dir.is_dir():
+            raise AuditError("no such directory: %s" % directory)
+        if (self.dir / INCOMPLETE).exists():
+            raise AuditError("%s holds an unfinished dump; run `dump` again" % directory)
+        if need_all:
+            missing = [n for n in FILES if not self.path(n)]
+            if missing:
+                raise AuditError("%s lacks %s; run `dump` again" % (directory, ", ".join(n + ".tsv" for n in missing)))
+
+    def path(self, name):
+        for p in (self.dir / (name + ".tsv"), self.dir / ("lw_" + name + ".tsv")):
+            if p.is_file():
+                return p
+        return None
+
+    def has(self, name):
+        return self.path(name) is not None
+
+    def rows(self, name, ints="", texts=""):
+        """Yields one tuple per row: the `ints` columns as int, then the `texts` columns. NULL and a column the
+        file does not have read as 0 / ''. An absent or empty file (mysql prints no header for no rows) is no row."""
+        path = self.path(name)
+        if path is None:
+            return
+        ints, texts = ints.split(), texts.split()
+        with open(path, encoding="utf-8", errors="replace", newline="\n") as fh:
+            header = {c.lower(): i for i, c in enumerate(fh.readline().rstrip("\n").split("\t"))}
+            ii = [header.get(c.lower(), -1) for c in ints]
+            ti = [header.get(c.lower(), -1) for c in texts]
+            width = len(header)
+            for n, line in enumerate(fh, 2):
+                cells = line.rstrip("\n").split("\t")
+                if len(cells) != width:
+                    raise AuditError("%s:%d has %d columns, the header has %d" % (path, n, len(cells), width))
+                yield (tuple(num(cells[i]) if i >= 0 else 0 for i in ii)
+                       + tuple("" if i < 0 or cells[i] == "NULL" else unescape(cells[i]) for i in ti))
+
+
+# ---- dump -------------------------------------------------------------------------------------------------
+def default_dbc():
+    return Path(os.environ.get("WOWDB2_DATA_DIR") or ROOT / "data" / "dbc" / "enUS")
+
+
+def write_db2(out, dbc):
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    import wowdb2
+    for table, (name, cols) in DB2_TABLES.items():
+        try:
+            records = wowdb2.open_table(table, str(dbc)).records
+        except (OSError, wowdb2.DB2Error, KeyError) as e:
+            raise AuditError("cannot read %s.db2 in %s: %s" % (table, dbc, e))
+        if table == "SpellEffect":
+            forced = sorted({r["EffectMiscValue1"] for r in records if r["EffectAura"] == AURA_FORCE_REACTION})
+            (out / "force_reaction.tsv").write_text("Faction\n" + "".join("%d\n" % f for f in forced))
+        with open(out / (name + ".tsv"), "w", encoding="utf-8") as fh:
+            fh.write("\t".join(cols) + "\n")
+            for r in records:
+                if table == "SpellEffect" and r["Effect"] not in SPELL_EFFECTS and r["EffectTriggerSpell"] <= 0:
+                    continue
+                fh.write("\t".join(str(r.id if c == "ID" else int(r[c])) for c in cols) + "\n")
+
+
+def write_dump(target, out, dbc):
+    out.mkdir(parents=True, exist_ok=True)
+    marker = out / INCOMPLETE
+    marker.write_text("")
+    for name, sql in QUERIES.items():
+        proc = local[str(OBSERVE)][target, "db", sql].popen(
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        data, err = proc.communicate()
+        if proc.returncode != 0:
+            tail = (data[-400:] + err[-400:]).decode("utf-8", "replace").strip().splitlines()
+            raise AuditError("%s: observe db failed (exit %d): %s" % (name, proc.returncode,
+                                                                    tail[-1] if tail else "no output"))
+        (out / (name + ".tsv")).write_bytes(data)
+    write_db2(out, dbc)
+    marker.unlink()
+
+
+# ---- the world --------------------------------------------------------------------------------------------
+Quest = namedtuple("Quest", "id type tuning flags races start_item reward_spell title rewards drops")
+Objective = namedtuple("Objective", "id type storage object amount flags text")
+Creature = namedtuple("Creature", "credits name faction npcflag ai script")
+Object = namedtuple("Object", "type name ai script data")
+Step = namedtuple("Step", "source guide faction order action quest index npc npcs go item spell map option text")
+
+
+def ref(kind, entry):
+    return {"kind": kind, "entry": entry}
+
+
+class World:
+    """The dumped tables as the lookups the rules ask."""
+
+    def __init__(self, t):
+        self.t = t
+        # creature / gameobject entry -> {map: True}; the spawn count is not a rule's input
+        self.spawn_maps = {"creature": defaultdict(set), "gameobject": defaultdict(set)}
+        self.spawn_flags = Counter()
+        for entry, flag, one, maps in t.rows("creature", "id npcflag", "map maps"):
+            self.spawn_maps["creature"][entry].update(num(m) for m in (maps or one).split(","))
+            self.spawn_flags[entry] |= flag
+        for entry, one, maps in t.rows("gameobject", "id", "map maps"):
+            self.spawn_maps["gameobject"][entry].update(num(m) for m in (maps or one).split(","))
+        self.creatures, self.killers = {}, defaultdict(list)
+        for e, k1, k2, fac, flag, name, ai, script in t.rows(
+                "creature_template", "entry KillCredit1 KillCredit2 faction npcflag", "name AIName ScriptName"):
+            self.creatures[e] = Creature((k1, k2), name, fac, flag, ai, script)
+            for k in {k1, k2} - {0}:
+                self.killers[k].append(e)
+        self.objects = {}
+        for e, typ, d0, d1, d3, d10, d26, d30, d33, name, ai, script in t.rows(
+                "gameobject_template", "entry type Data0 Data1 Data3 Data10 Data26 Data30 Data33", "name AIName ScriptName"):
+            self.objects[e] = Object(typ, name, ai, script, {0: d0, 1: d1, 3: d3, 10: d10, 26: d26, 30: d30, 33: d33})
+        self.tuning, self.loot_id_creatures = defaultdict(set), defaultdict(set)
+        for e, ct, loot in t.rows("creature_template_difficulty", "Entry ContentTuningID LootID"):
+            self.tuning[e].add(ct)
+            if loot:
+                self.loot_id_creatures[loot].add(e)
+        self.factions = {r[0]: r[1:] for r in t.rows("faction_template", " ".join(DB2_TABLES["FactionTemplate"][1]))}
+        # Factions whose reaction to a player is not the template's alone: a reputation, or an aura that forces it.
+        self.loose_factions = {f for f, rep in t.rows("faction", "ID ReputationIndex") if rep >= 0}
+        self.loose_factions |= {f for (f,) in t.rows("force_reaction", "Faction")} - {FACTION_FRIENDLY}
+        self._load_gossip()
+        self._load_loot()
+        self._load_scripts()
+
+    def _load_gossip(self):
+        self.menus, self.options = defaultdict(set), defaultdict(list)
+        for e, menu in self.t.rows("creature_template_gossip", "CreatureID MenuID"):
+            self.menus[e].add(menu)
+        self.option_spells = set()
+        for menu, opt, action, spell, text in self.t.rows(
+                "gossip_menu_option", "MenuID GossipOptionID ActionMenuID SpellID", "OptionText"):
+            self.options[menu].append((opt, norm_text(text), action))
+            if spell:
+                self.option_spells.add(spell)
+
+    def _load_loot(self):
+        """item -> loot ids per store, references followed at any depth (ResolveBotLootIds)."""
+        direct, via = {}, {}
+        for store in ("creature", "gameobject", "reference", "spell"):
+            direct[store], via[store] = defaultdict(set), defaultdict(set)
+            for e, typ, item, group, least, chance in self.t.rows(
+                    store + "_loot_template", "Entry ItemType Item GroupId MinCount", "Chance"):
+                if least < 1 or (not group and float(chance or 0) <= 0):   # a row LootStoreItem::IsValid drops
+                    continue
+                if typ == 0:
+                    direct[store][item].add(e)
+                elif typ == 1:
+                    via[store][item].add(e)
+        self._direct, self._via = direct, via
+        self.go_loot = defaultdict(set)
+        for e, o in self.objects.items():
+            for loot in object_loot_ids(o):
+                self.go_loot[loot].add(e)
+        self.go_questitem, self.creature_questitem = defaultdict(set), defaultdict(set)
+        for e, item in self.t.rows("gameobject_questitem", "GameObjectEntry ItemId"):
+            self.go_questitem[item].add(e)
+        for e, item in self.t.rows("creature_questitem", "CreatureEntry ItemId"):
+            self.creature_questitem[item].add(e)
+        self.vendors = defaultdict(list)
+        for e, item, cost, typ in self.t.rows("npc_vendor", "entry item ExtendedCost type"):
+            if typ == 1:
+                self.vendors[item].append((e, cost))
+        self.other_loot = defaultdict(set)
+        for item, store in self.t.rows("other_loot", "Item", "store"):
+            self.other_loot[item].add(store)
+
+    def loot_ids(self, store, item):
+        out = set(self._direct[store].get(item, ()))
+        work = list(self._direct["reference"].get(item, ()))
+        seen = set(work)
+        while work:
+            r = work.pop()
+            out |= self._via[store].get(r, set())
+            for parent in self._via["reference"].get(r, ()):
+                if parent not in seen:
+                    seen.add(parent)
+                    work.append(parent)
+        return out
+
+    def _load_scripts(self):
+        """Who casts, credits, summons and hands out what. An owner is ('creature' | 'gameobject', entry), or None
+        for a source that needs no spawn (a guid script, a timed action list, a quest, an item in the bags)."""
+        t = self.t
+        self.casters = defaultdict(list)       # spell -> [(owner, text)]
+        self.credits = defaultdict(list)       # creature entry -> [(owner, text)]: a kill credit
+        self.quest_events = defaultdict(list)  # quest -> [(owner, text)]
+        self.summons = defaultdict(list)       # (kind, entry) -> [(owner, text)]
+        self.gives = defaultdict(list)         # item -> [(owner, text)]
+        self.turns_hostile, self.adds_flag = set(), set()
+        for who, st, row, ev, act, p1, p2 in t.rows(
+                "smart_scripts", "entryorguid source_type id event_type action_type action_param1 action_param2"):
+            owner = ({0: "creature", 1: "gameobject"}[st], who) if st in (0, 1) and who > 0 else None
+            text = "smart_scripts (%d,%d,%d) action %d" % (who, st, row, act)
+            if act in (11, 85, 86, 134):
+                self.casters[p1].append((owner, text))
+            elif act == 33:
+                self.credits[p1].append((owner, text))
+            elif act in (15, 26, 152):
+                self.quest_events[p1].append((owner, text))
+            elif act in (12, 36):
+                self.summons["creature", p1].append((owner, text))
+            elif act == 50:
+                self.summons["gameobject", p1].append((owner, text))
+            elif act == 56:
+                self.gives[p1].append((owner, text))
+            elif act == 98 and st == 0 and who > 0:
+                self.menus[who].add(p1)
+            elif act == 2 and p1 and st == 0 and who > 0:
+                self.turns_hostile.add(who)
+            elif act in (81, 82) and p1 & NPC_GOSSIP and st == 0 and who > 0:
+                self.adds_flag.add(who)
+        for who, typ, entry in t.rows("creature_summon_groups", "summonerId summonerType entry"):
+            owner = {0: ("creature", who), 1: ("gameobject", who)}.get(typ)
+            self.summons["creature", entry].append((owner, "creature_summon_groups of %d" % who))
+        for vehicle, rider in t.rows("vehicle_template_accessory", "entry accessory_entry"):
+            self.summons["creature", rider].append((("creature", vehicle), "vehicle_template_accessory of %d" % vehicle))
+        for (rider,) in t.rows("vehicle_accessory", "accessory_entry"):
+            self.summons["creature", rider].append((None, "vehicle_accessory"))
+        for event, cmd, arg in t.rows("event_scripts", "id command datalong"):
+            text = "event_scripts %d command %d" % (event, cmd)
+            where = {7: self.quest_events[arg], 8: self.credits[arg], 10: self.summons["creature", arg],
+                     15: self.casters[arg], 17: self.gives[arg]}.get(cmd)
+            if where is not None:
+                where.append((None, text))
+        for npc, spell in t.rows("npc_spellclick_spells", "npc_entry spell_id"):
+            self.casters[spell].append((("creature", npc), "spell click on %d" % npc))
+        for npc, spell in t.rows("creature_template_spell", "CreatureID Spell"):
+            self.casters[spell].append((("creature", npc), "creature_template_spell of %d" % npc))
+        for e, o in self.objects.items():
+            for spell in object_spells(o):
+                self.casters[spell].append((("gameobject", e), "use of gameobject %d" % e))
+        for spell in self.option_spells:
+            self.casters[spell].append((None, "gossip_menu_option.SpellID"))
+        for trigger, typ, param in t.rows("areatrigger_template_actions", "AreaTriggerId ActionType ActionParam"):
+            if typ in (0, 1):
+                self.casters[param].append((None, "areatrigger_template_actions of %d" % trigger))
+        for (spell,) in t.rows("spell_area", "spell"):
+            self.casters[spell].append((None, "spell_area"))
+        self._load_quests()
+        self._load_spells()
+
+    def _load_quests(self):
+        t = self.t
+        self.quests, self.addon = {}, {}
+        self.reward_quest, self.start_items = {}, set()
+        for r in t.rows("quest_template", "ID QuestType ContentTuningID Flags AllowableRaces StartItem RewardSpell "
+                        "RewardItem1 RewardItem2 RewardItem3 RewardItem4 ItemDrop1 ItemDrop2 ItemDrop3 ItemDrop4 "
+                        "RewardChoiceItemID1 RewardChoiceItemID2 RewardChoiceItemID3 RewardChoiceItemID4 "
+                        "RewardChoiceItemID5 RewardChoiceItemID6", "LogTitle"):
+            q = Quest(*r[:7], r[-1], {i for i in r[7:11] + r[15:21] if i}, {i for i in r[11:15] if i})
+            self.quests[q.id] = q
+            self.start_items.add(q.start_item)
+            for item in q.rewards:
+                self.reward_quest.setdefault(item, q.id)
+            if q.reward_spell:
+                self.casters[q.reward_spell].append((None, "reward spell of quest %d" % q.id))
+        self.dependent_prev, self.groups = defaultdict(set), defaultdict(set)
+        for q, classes, spell, prev, nxt, group, script in t.rows(
+                "quest_template_addon", "ID AllowableClasses SourceSpellID PrevQuestID NextQuestID ExclusiveGroup",
+                "ScriptName"):
+            self.addon[q] = (classes, prev, group, script)
+            if spell:
+                self.casters[spell].append((None, "source spell of quest %d" % q))
+            if nxt:
+                self.dependent_prev[nxt].add(q)
+            if group < 0:
+                self.groups[group].add(q)
+        rows = defaultdict(list)
+        for oid, quest, typ, order, storage, obj, amount, flags, text in t.rows(
+                "quest_objectives", "ID QuestID Type Order StorageIndex ObjectID Amount Flags", "Description"):
+            rows[quest].append((order, storage, oid, Objective(oid, typ, storage, obj, amount, flags, text)))
+        # The core loads them `ORDER BY Order, StorageIndex`; the guide's index counts in that order.
+        self.objectives = {q: [r[3] for r in sorted(v, key=lambda r: r[:3])] for q, v in rows.items()}
+        self.quest_triggers = defaultdict(set)
+        for trigger, quest in t.rows("areatrigger_involvedrelation", "id quest"):
+            self.quest_triggers[quest].add(trigger)
+        self.at_entity = dict(t.rows("areatrigger_entity", "AreaTriggerId spawns"))
+        self.at_store = {r[0] for r in t.rows("area_trigger", "ID")}
+
+    def _load_spells(self):
+        t = self.t
+        self.parents = defaultdict(set)        # spell -> the spells that trigger it
+        self.credit_spells, self.complete_spells = defaultdict(set), defaultdict(set)
+        self.summon_spells, self.item_spells, self.at_spells = defaultdict(set), defaultdict(set), False
+        loot_spells = defaultdict(set)
+        rows = {}
+        for r in t.rows("spell_effect", "ID SpellID Effect EffectItemType EffectTriggerSpell EffectMiscValue1"):
+            rows[r[0]] = r[1:]
+        for r in t.rows("hotfix_spell_effect", "ID SpellID Effect EffectItemType EffectTriggerSpell EffectMiscValue1"):
+            rows[r[0]] = r[1:]
+        extra = t.rows("serverside_spell_effect", "SpellID Effect EffectItemType EffectTriggerSpell EffectMiscValue1")
+        for spell, effect, item, trigger, misc in [*rows.values(), *extra]:
+            if trigger > 0 and trigger != spell:
+                self.parents[trigger].add(spell)
+            if effect in (90, 134):
+                self.credit_spells[misc].add(spell)
+            elif effect == 16:
+                self.complete_spells[misc].add(spell)
+            elif effect == 28:
+                self.summon_spells["creature", misc].add(spell)
+            elif effect in (50, 76, 104, 171):
+                self.summon_spells["gameobject", misc].add(spell)
+            elif effect == 24 and item:
+                self.item_spells[item].add(spell)
+            elif effect == 189 and misc > 0:
+                loot_spells[misc].add(spell)
+        for a, b in t.rows("spell_linked_spell", "spell_trigger spell_effect"):
+            if a > 0 and b > 0:
+                self.parents[b].add(a)
+        for item, loots in self._direct["spell"].items():
+            for loot in loots:
+                self.item_spells[item] |= loot_spells.get(loot, set())
+        effect_spell = dict(t.rows("item_effect", "ID SpellID"))
+        self.item_uses = defaultdict(set)      # item -> its spells
+        for effect, item in t.rows("item_x_item_effect", "ItemEffectID ItemID"):
+            if effect_spell.get(effect):
+                self.item_uses[item].add(effect_spell[effect])
+
+    def carry(self, items, spells):
+        """A bot uses `items` (named by a guide or a quest) once it has them, and casts `spells` (a guide row)."""
+        for item in items:
+            for spell in self.item_uses.get(item, ()):
+                self.casters[spell].append((("item", item), "use of item %d" % item))
+        for spell in spells:
+            self.casters[spell].append((None, "the guide's cast row"))
+
+    # -- facts --
+    def spawned(self, kind, entry, on_map=None):
+        maps = self.spawn_maps[kind].get(entry)
+        return bool(maps) and (on_map is None or on_map in maps)
+
+    def name(self, kind, entry):
+        row = (self.creatures if kind == "creature" else self.objects).get(entry)
+        return "%s %d%s" % (kind, entry, " " + row.name if row and row.name else "" if row else " (no template)")
+
+    def script(self, kind, entry):
+        row = (self.creatures if kind == "creature" else self.objects).get(entry)
+        return row.script if row else ""
+
+    def reachable(self, kind, entry, depth=0):
+        """Spawned, or brought in by a summon whose own owner is there. An item: something available gives it."""
+        if kind == "item":
+            return self.obtainable(entry, depth)
+        if self.spawned(kind, entry):
+            return True
+        if depth >= 3:
+            return False
+        live, _dead, _hints = self.sources(self.summons.get((kind, entry), ()),
+                                           self.summon_spells.get((kind, entry), ()), depth + 1)
+        return bool(live)
+
+    def obtainable(self, item, depth=0):
+        """A quest hands the item out, or a creature, object, vendor, script or spell that is there gives it."""
+        if item in self.start_items or item in self.reward_quest:
+            return True
+        if depth >= 3:
+            return False
+        givers = [("creature", c) for loot in self.loot_ids("creature", item) for c in self.loot_id_creatures.get(loot, ())]
+        givers += [("gameobject", g) for loot in self.loot_ids("gameobject", item) for g in self.go_loot.get(loot, ())]
+        givers += [("creature", v) for v, _cost in self.vendors.get(item, ())]
+        return any(self.reachable(*g, depth + 1) for g in givers) or bool(
+            self.sources(self.gives.get(item, ()), self.item_spells.get(item, ()), depth + 1)[0])
+
+    def sources(self, direct, spells, depth=0):
+        """(live, dead, uncast): the sources whose owner is in the world, those whose owner has no spawn or summon,
+        and the spells with the effect that nothing casts, or only the use of an item no source gives."""
+        live, dead, uncast = [], [], []
+        for owner, text in direct:
+            (live if owner is None or self.reachable(*owner, depth) else dead).append((owner, text))
+        for spell in spells:
+            seen, work, cast = {spell}, [(spell, 0)], False
+            while work:
+                s, hop = work.pop()
+                for owner, text in self.casters.get(s, ()):
+                    if owner and owner[0] == "item" and not self.reachable(*owner, depth):
+                        continue
+                    cast = True
+                    text = "%s, spell %d" % (text, spell)
+                    (live if owner is None or self.reachable(*owner, depth) else dead).append((owner, text))
+                for parent in self.parents.get(s, ()) if hop < 3 else ():
+                    if parent not in seen:
+                        seen.add(parent)
+                        work.append((parent, hop + 1))
+            if not cast:
+                uncast.append(spell)
+        return live, dead, uncast
+
+    def friendly(self, entry, sides):
+        """How many of `sides` a creature's faction is friendly to: 'all', 'some' or '' (WorldObject::
+        GetFactionReactionTo with the player's template, human 1 / orc 2; hostile wins over friendly)."""
+        c = self.creatures.get(entry)
+        them = self.factions.get(c.faction) if c else None
+        if not them:
+            return ""
+        n = 0
+        for side in sides:
+            me = self.factions.get(1 if side == "A" else 2)
+            if me and not hostile_to(them, me) and (friendly_to(them, me) or friendly_to(me, them)):
+                n += 1
+        return "all" if n == len(sides) else "some" if n else ""
+
+    def loose(self, entries):
+        """Why a friendly creature may still be attackable: its reputation, a forcing aura, its own script."""
+        for e in entries:
+            c = self.creatures[e]
+            if self.factions[c.faction][0] in self.loose_factions:
+                return "a reputation or a force-reaction aura changes faction %d of creature %d" % (c.faction, e)
+            if e in self.turns_hostile:
+                return "a smart_scripts action 2 of creature %d changes its faction" % e
+        return ""
+
+    def npcflag(self, entry):
+        c = self.creatures.get(entry)
+        return (c.npcflag if c else 0) | self.spawn_flags.get(entry, 0)
+
+    def gossip_options(self, entry):
+        """Every option of the creature's menus and the submenus they open."""
+        work, seen, out = list(self.menus.get(entry, ())), set(), []
+        while work:
+            m = work.pop()
+            if m in seen:
+                continue
+            seen.add(m)
+            for opt in self.options.get(m, ()):
+                out.append(opt)
+                if opt[2]:
+                    work.append(opt[2])
+        return out
+
+
+def friendly_to(a, b):
+    """FactionTemplateEntry::IsFriendlyTo; a row is (Faction, FactionGroup, FriendGroup, EnemyGroup, Enemies1-8,
+    Friend1-8)."""
+    if b[0] and b[0] in a[4:12]:
+        return False
+    return bool((b[0] and b[0] in a[12:20]) or a[2] & b[1] or a[1] & b[2])
+
+
+def hostile_to(a, b):
+    """FactionTemplateEntry::IsHostileTo."""
+    if b[0] and b[0] in a[4:12]:
+        return True
+    return not (b[0] and b[0] in a[12:20]) and bool(a[3] & b[1])
+
+
+def norm_text(s):
+    s = re.sub(r"\|c[0-9a-fA-F]{8}|\|r", "", s)
+    return " ".join(s.replace("$B", " ").split()).lower()
+
+
+def object_loot_ids(o):
+    if o.type == GO_CHEST:
+        return {o.data[1], o.data[30], o.data[33]} - {0}
+    return {o.data[1]} - {0} if o.type in (GO_FISHINGHOLE, GO_GATHERING) else set()
+
+
+def object_spells(o):
+    slot = {GO_CHEST: 26, GO_TRAP: 3, GO_GOOBER: 10, GO_RITUAL: 1, GO_SPELLCASTER: 0}.get(o.type)
+    return [o.data[slot]] if slot is not None and o.data[slot] > 0 else []
+
+
+def object_scripted(o):
+    """GameObjectIsScripted: the controller leaves the credit of such an object to its script."""
+    return bool(o.ai == "SmartGameObjectAI" or o.script or (o.type in (GO_SPELLCASTER, GO_CHEST) and object_spells(o)))
+
+
+class ScriptIds:
+    """The numbers in trinitycore/src/server/scripts, with the first place each stands."""
+
+    def __init__(self, src):
+        self.where = {}
+        self.dir = Path(src) / "server" / "scripts" if src else None
+        self.searched = bool(self.dir and self.dir.is_dir())
+        if self.searched:
+            for path in sorted([*self.dir.rglob("*.cpp"), *self.dir.rglob("*.h")]):
+                for m in re.finditer(rb"(?<![\w.])\d{4,7}(?![\w.])", path.read_bytes()):
+                    self.where.setdefault(int(m[0]), (path, m.start()))
+
+    def find(self, ident):
+        """`file:line` of the number, or ''."""
+        hit = self.where.get(ident)
+        if not hit:
+            return ""
+        path, at = hit
+        return "%s:%d" % (path.relative_to(self.dir), path.read_bytes().count(b"\n", 0, at) + 1)
+
+
+# ---- the guides -------------------------------------------------------------------------------------------
+class Guides:
+    def __init__(self, t):
+        self.steps = defaultdict(list)         # (source, guide) -> [Step]
+        for r in t.rows("bot_guide_step", "step_order quest_id objective_index npc_id gameobject_id item_id spell_id "
+                        "gossip_option_id", "source guide faction action npc_ids map_id gossip_option_text"):
+            order, quest, index, npc, go, item, spell, option, source, guide, faction, action, ids, map_id, text = r
+            npcs = tuple(dict.fromkeys([n for n in [npc, *map(int, re.findall(r"\d+", ids))] if n]))
+            self.steps[source, guide].append(Step(source, guide, faction, order, action, quest, index, npc, npcs, go,
+                                                  item, spell, int(map_id) if map_id else None, option,
+                                                  norm_text(text)))
+        self.next = {}
+        for source, guide, nxt in t.rows("bot_guide_next", "", "source guide next_guide"):
+            self.next[guide] = nxt
+        self.jumps = set(t.rows("bot_guide_jump", "", "guide target_guide"))
+        before = defaultdict(set)
+        for a, b in [*self.next.items(), *self.jumps]:
+            before[b].add(a)
+        self._before = before
+        self.turnin_guides, self.accept_guides, self.objective_guides = (defaultdict(set) for _ in range(3))
+        for key, steps in self.steps.items():
+            for s in steps:
+                if s.action == "turnin":
+                    self.turnin_guides[s.source, s.quest].add(key[1])
+                elif s.action == "accept":
+                    self.accept_guides[s.source, s.quest].add(key[1])
+                elif s.index:
+                    self.objective_guides[s.source, s.quest, s.index].add(key[1])
+        self._pred = {}
+
+    def predecessors(self, guide):
+        """Every guide a chain of successors leads from to `guide`."""
+        if guide not in self._pred:
+            seen, work = {guide}, [guide]
+            while work:
+                for g in self._before.get(work.pop(), ()):
+                    if g not in seen:
+                        seen.add(g)
+                        work.append(g)
+            self._pred[guide] = seen - {guide}
+        return self._pred[guide]
+
+
+# ---- the rules --------------------------------------------------------------------------------------------
+@dataclass
+class Finding:
+    kind: str
+    level: str                       # certain | possible
+    evidence: str
+    targets: list = field(default_factory=list)     # [{'kind': creature|gameobject|item|..., 'entry': id}]
+    blocks: bool = True              # False: the objective can still be credited
+    skip: bool = False               # the controller's mechanic skip credits it itself
+    source: str = ""
+    guide: str = ""
+    quest: int = 0
+    title: str = ""
+    step: int = 0
+    objective: int = 0
+    index: int = 0
+    credit: int = 0
+    reference: str = ""
+
+
+class Audit:
+    def __init__(self, world, guides, scripts):
+        self.w, self.g, self.scripts = world, guides, scripts
+        self.unchecked = Counter()
+        self._cache = {}
+        items = {s.item for steps in guides.steps.values() for s in steps if s.item}
+        spells = {s.spell for steps in guides.steps.values() for s in steps if s.spell}
+        for q in world.quests.values():
+            items |= {q.start_item, *q.drops}
+        for objs in world.objectives.values():
+            items |= {o.object for o in objs if o.type == ITEM}
+        world.carry(items - {0}, spells)
+
+    # -- certain or possible --
+    def make(self, kind, evidence, targets=(), ids=(), objects=(), uncast=(), quest=0, doubt="", **kw):
+        """A finding; `possible` when a C++ script, an uncast spell or a caller's `doubt` may still be the source."""
+        reasons = [doubt] if doubt else []
+        if not self.scripts.searched:
+            reasons.append("the C++ scripts were not searched")
+        for ident in dict.fromkeys([*ids, *(e for _k, e in objects)]):
+            hit = self.scripts.find(ident) if ident else ""
+            if hit:
+                reasons.append("%d stands in %s" % (ident, hit))
+        for kind_, entry in dict.fromkeys(objects):
+            script = self.w.script(kind_, entry)
+            if script:
+                reasons.append("%s runs C++ script %s" % (self.w.name(kind_, entry), script))
+        if quest and self.w.addon.get(quest, (0, 0, 0, ""))[3]:
+            reasons.append("the quest runs C++ script %s" % self.w.addon[quest][3])
+        if uncast:
+            reasons.append("spell %s has the effect, but nothing available casts it"
+                           % ", ".join(map(str, sorted(uncast)[:4])))
+        text = evidence + ("; possible: " + "; ".join(reasons) if reasons else "")
+        return Finding(kind, "possible" if reasons else "certain", text,
+                       [ref(k, e) for k, e in dict.fromkeys(targets)], **kw)
+
+    # -- objectives --
+    def objective(self, quest, o, rows, sides):
+        """The findings of one objective, given the guide rows that work on it and the factions that walk them."""
+        key = (quest, o.id, tuple((r.action, r.npcs, r.go, r.item, r.map, r.option, r.text) for r in rows), sides)
+        if key not in self._cache:
+            rule = {MONSTER: self.monster, ITEM: self.item, GAMEOBJECT: self.gameobject, TALKTO: self.talkto,
+                    AREATRIGGER: self.areatrigger, AT_ENTER: self.at_entity, AT_EXIT: self.at_entity,
+                    PROGRESS_BAR: self.bar}.get(o.type)
+            self._cache[key] = rule(quest, o, rows, sides) if rule and (o.object > 0 or o.type in (
+                AREATRIGGER, PROGRESS_BAR)) else None
+        return self._cache[key]
+
+    def missing(self, targets):
+        return ", ".join(self.w.name(k, e) for k, e in list(dict.fromkeys(targets))[:8])
+
+    def monster(self, quest, o, rows, sides):
+        w, e = self.w, o.object
+        killers = [e, *(k for k in w.killers.get(e, ()) if k != e)]
+        live = [k for k in killers if w.reachable("creature", k)]
+        src, dead, uncast = w.sources(w.credits.get(e, ()), w.credit_spells.get(e, ()))
+        if src:
+            return self.gossip(quest, rows, e, src)
+        hostile = [k for k in live if not w.friendly(k, sides)]
+        if hostile:
+            return self.no_tuning(quest, rows, hostile)
+        if e in live and any(e in r.npcs for r in rows if r.action in ("kill", "mob", "talk", "buy")) \
+                or e in live and any(r.action in ("kill", "mob") and not r.npcs for r in rows):
+            return []       # the controller's interaction credit: KilledMonsterCredit of the objective's own creature
+        if not w.spawned("creature", e) and any(
+                r.go in w.objects and w.spawned("gameobject", r.go, r.map) and not object_scripted(w.objects[r.go])
+                for r in rows if r.action == "click"):
+            return []       # an unscripted object's click credits the quest's spawn-less objectives
+        if self.summoning_talk(quest, e):
+            return []
+        some = [k for k in live if w.friendly(k, sides) == "some"]
+        row_npcs = [n for r in rows for n in r.npcs]
+        owners = [own for own, _text in dead if own]
+        found = self.gossip(quest, rows, e, [])
+        for f in found:
+            f.skip = self.mechanic_skip(quest, o, rows)
+        gone = [("creature", n) for n in row_npcs if not w.reachable("creature", n)]
+        for go, on_map in dict.fromkeys((r.go, r.map) for r in rows if r.go and r.go != e):
+            # An object that stands only on other maps is not at the row's point.
+            if not w.spawned("gameobject", go, on_map) and (
+                    w.spawned("gameobject", go) or not w.reachable("gameobject", go)):
+                gone.append(("gameobject", go))
+        gone += [own for own in owners if own not in gone]
+        ctx = dict(ids=[e, *(n for n in row_npcs)], objects=[*(("creature", k) for k in killers + row_npcs),
+                                                             *(("gameobject", r.go) for r in rows if r.go)],
+                   uncast=uncast, quest=quest, skip=self.mechanic_skip(quest, o, rows))
+        if not live:
+            if not found or owners:
+                proxies = [("creature", k) for k in killers if k != e]
+                if proxies or gone:
+                    targets = list(dict.fromkeys(proxies + gone)) or [("creature", e)]
+                    found = found + [self.make("target_no_spawn", "credit %s: no spawn or summon of %s"
+                                               % (w.name("creature", e), self.missing(targets)), targets, **ctx)]
+                else:
+                    found = found + [self.make("credit_no_source", self.no_credit(e), [("creature", e)], **ctx)]
+            found = found + self.friendly_note(rows, killers, sides)
+            return found
+        proxies = [k for k in live if k != e]
+        ctx["doubt"] = "friendly to one faction only, and the guide's rows serve both" if some else w.loose(live)
+        if any(r.action in ("kill", "mob") for r in rows) and (proxies or some):
+            targets = [("creature", k) for k in proxies or some]
+            return found + [self.make("kill_target_friendly", "%s (faction %s) credits %d and is friendly" % (
+                self.missing(targets), "/".join(str(w.creatures[k].faction) for _c, k in targets[:8]), e),
+                targets, **ctx)]
+        if found:
+            return found
+        if any(r.action in ("use", "cast") for r in rows):
+            ctx["doubt"] = "the row uses an item or a spell on it"
+        elif not rows:
+            ctx["doubt"] = "no guide row works on it"
+        return [self.make("credit_no_source", self.no_credit(e) + "; %s is spawned and friendly"
+                          % self.missing([("creature", k) for k in live]), [("creature", e)], **ctx)]
+
+    def no_credit(self, e):
+        return ("credit %s: no kill credit creature, smart_scripts action 33, cast kill-credit spell, spell click or "
+                "event script gives it%s" % (self.w.name("creature", e),
+                                              "" if self.w.spawned("creature", e) else ", and it has no spawn"))
+
+    def summoning_talk(self, quest, e):
+        """SummoningTalkNpc: a talk objective of the same quest whose scripted gossip NPC brings the creature in."""
+        w = self.w
+        if w.spawned("creature", e) or not w.script("creature", e):
+            return False
+        return any(o.type == TALKTO and w.spawned("creature", o.object) and w.script("creature", o.object)
+                   and w.npcflag(o.object) & NPC_GOSSIP for o in w.objectives.get(quest, ()))
+
+    def mechanic_skip(self, quest, o, rows):
+        """UncreditableObjectives + MechanicSkipObjectives: the controller credits the objective itself, at a guide row
+        that works on it."""
+        w = self.w
+        if o.type == MONSTER and w.credits.get(o.object):
+            return False
+        if any(w.spawned("creature", k) for k in [o.object, *w.killers.get(o.object, ())]):
+            return False
+        return any(r.action in ("objective", "talk", "use", "buy", "kill", "click") for r in rows)
+
+    def no_tuning(self, quest, rows, hostile):
+        w = self.w
+        if not any(r.action in ("kill", "mob") for r in rows) or any(w.tuning.get(k, {0}) - {0} for k in hostile):
+            return []
+        return [self.make("kill_target_no_tuning", "%s has ContentTuningID 0 on every difficulty"
+                          % self.missing([("creature", k) for k in hostile]), [("creature", k) for k in hostile],
+                          doubt="the kill still credits; the creature does not scale to the bot", blocks=False)]
+
+    def friendly_note(self, rows, killers, sides):
+        """An unspawned kill target that is also friendly: the spawn alone does not make it a fight."""
+        w = self.w
+        targets = [("creature", k) for k in killers if w.friendly(k, sides) == "all"]
+        if not targets or not any(r.action in ("kill", "mob", "collect") for r in rows):
+            return []
+        return [self.make("kill_target_friendly", "%s is friendly (faction %s), also once spawned" % (
+            self.missing(targets), "/".join(str(w.creatures[k].faction) for _c, k in targets[:8])), targets,
+            doubt="the controller credits a friendly objective creature by interacting with it", blocks=False)]
+
+    def gossip(self, quest, rows, credit, src):
+        """A row that works through an NPC's gossip: its flag, its menu, the option the guide names. With a live
+        credit source only the NPC that owns it is asked."""
+        w, found = self.w, []
+        owners = {own for own, _t in src if own}
+        for r in rows:
+            named = bool(r.option or r.text)
+            if not r.npc or r.npc == credit or not (named or r.action == "talk") or r.action in ("use", "cast"):
+                continue
+            who = ("creature", r.npc)
+            if (src and who not in owners) or not w.reachable(*who) or not w.friendly(r.npc, ("A", "H")):
+                continue
+            flags = w.npcflag(r.npc)
+            if flags & NPC_SPELLCLICK or any(f.targets == [ref(*who)] for f in found):
+                continue
+            doubt = "%s also credits it" % src[0][1] if src else ""
+            ctx = dict(ids=[credit, r.npc], objects=[who], quest=quest)
+            want = " and the guide picks option %s%s" % (r.option or "", ' "%s"' % r.text if r.text else "") \
+                if named else ""
+            options = w.gossip_options(r.npc)
+            if not flags & NPC_GOSSIP:
+                found.append(self.make("gossip_no_flag", "%s has npcflag %d without the gossip flag%s (%d gossip options "
+                                       "in its menus)" % (w.name(*who), flags, want, len(options)), [who],
+                                       doubt="a smart_scripts action sets its gossip flag" if r.npc in w.adds_flag
+                                       else doubt, **ctx))
+            elif named and not options:
+                found.append(self.make("gossip_no_menu", "%s has no gossip menu with options%s"
+                                       % (w.name(*who), want), [who], doubt=doubt, **ctx))
+            elif named and not any((r.option and o == r.option) or (r.text and t == r.text) for o, t, _a in options):
+                if not doubt and not r.text and any(o <= 0 for o, _t, _a in options):
+                    doubt = "its menu holds placeholder option ids"
+                found.append(self.make("gossip_option_missing", "%s offers options %s%s" % (
+                    w.name(*who), ", ".join(str(o) for o, _t, _a in options[:6]), want), [who], doubt=doubt, **ctx))
+        return found
+
+    def item(self, quest, o, rows, sides):
+        w, item = self.w, o.object
+        q = w.quests.get(quest)
+        if q and q.start_item == item or item in w.reward_quest:
+            return []
+        src, dead, uncast = w.sources(w.gives.get(item, ()), w.item_spells.get(item, ()))
+        if src:
+            return []
+        droppers = sorted({c for loot in w.loot_ids("creature", item) for c in w.loot_id_creatures.get(loot, ())})
+        chests = sorted({g for loot in w.loot_ids("gameobject", item) for g in w.go_loot.get(loot, ())})
+        sellers = [(v, cost) for v, cost in w.vendors.get(item, ()) if w.npcflag(v) & NPC_VENDOR]
+        if any(w.reachable("gameobject", g) for g in chests) or any(
+                not cost and w.reachable("creature", v) for v, cost in sellers):
+            return []
+        live = [c for c in droppers if w.reachable("creature", c)]
+        if any(not w.friendly(c, sides) for c in live):
+            return []
+        ctx = dict(ids=[item], uncast=uncast, quest=quest)
+        name = "item %d" % item
+        if live:
+            targets = [("creature", c) for c in live]
+            some = any(w.friendly(c, sides) == "some" for c in live)
+            return [self.make("kill_target_friendly", "%s drops only from %s, friendly (faction %s)" % (
+                name, self.missing(targets), "/".join(str(w.creatures[c].faction) for c in live[:8])), targets,
+                objects=targets, doubt="friendly to one faction only, and the guide's rows serve both" if some
+                else w.loose(live), **ctx)]
+        costly = [v for v, cost in sellers if cost and w.reachable("creature", v)]
+        if costly:
+            return [self.make("item_no_source", "%s is sold by %s for another item or a currency only" % (
+                name, self.missing([("creature", v) for v in costly])), [("item", item)],
+                doubt="the controller buys for gold only", **ctx)]
+        owners = [own for own, _t in dead if own]
+        gone = [("creature", c) for c in droppers] + [("gameobject", g) for g in chests] \
+            + [("creature", v) for v, _c in sellers] + owners
+        if gone:
+            return [self.make("item_source_no_spawn", "%s: no spawn or summon of its source %s"
+                              % (name, self.missing(gone)), gone, objects=gone, **ctx),
+                    *self.friendly_note(rows, droppers, sides)]
+        listed = sorted(g for g in w.go_questitem.get(item, ()) if g in w.objects)
+        chest = [g for g in listed if w.objects[g].type == GO_CHEST]
+        other = sorted(w.other_loot.get(item, ()))
+        if other:
+            ctx["doubt"] = "it is in %s loot, which the controller does not hunt" % ", ".join(other)
+        if chest:
+            targets = [("gameobject", g) for g in chest]
+            bare = [g for g in chest if not w.spawned("gameobject", g)]
+            return [self.make("chest_no_loot", "%s is a quest item of chest %s with loot id 0 or no loot row%s" % (
+                name, self.missing(targets), "; no spawn of %s" % ", ".join(map(str, bare)) if bare else ""), targets,
+                objects=targets, **ctx)]
+        carriers = [("creature", c) for c in sorted(w.creature_questitem.get(item, ()))] \
+            + [("gameobject", g) for g in listed]
+        unflagged = [v for v, _c in w.vendors.get(item, ()) if not w.npcflag(v) & NPC_VENDOR]
+        named = [("creature", n) for r in rows for n in r.npcs]
+        ctx["ids"] = [item, *(e for _k, e in named)]
+        return [self.make("item_no_source", "%s: no loot, vendor, start-item, spell or script source%s%s%s" % (
+            name, "; the client lists it on %s" % self.missing(carriers) if carriers else "",
+            "; vendor %s lacks the vendor flag" % ", ".join(map(str, unflagged)) if unflagged else "",
+            "; the guide names %s" % self.missing(named) if named else ""), [("item", item), *carriers, *named],
+            objects=carriers + named, **ctx)]
+
+    def gameobject(self, quest, o, rows, sides):
+        w, who = self.w, ("gameobject", o.object)
+        if w.reachable(*who):
+            return []
+        _live, dead, uncast = w.sources(w.summons.get(who, ()), w.summon_spells.get(who, ()))
+        return [self.make("target_no_spawn", "no spawn or summon of %s" % w.name(*who),
+                          [who, *(own for own, _t in dead if own)], ids=[o.object], objects=[who], uncast=uncast,
+                          quest=quest)]
+
+    def talkto(self, quest, o, rows, sides):
+        w = self.w
+        targets = [("creature", c) for c in [o.object, *w.killers.get(o.object, ())]]
+        if any(w.reachable(*t) for t in targets):
+            return []
+        uncast = w.sources((), w.summon_spells.get(targets[0], ()))[2]
+        return [self.make("target_no_spawn", "talk target: no spawn or summon of %s" % self.missing(targets), targets,
+                          ids=[o.object], objects=targets, uncast=uncast, quest=quest,
+                          skip=self.mechanic_skip(quest, o, rows))]
+
+    def areatrigger(self, quest, o, rows, sides):
+        w = self.w
+        bound = w.quest_triggers.get(quest, set()) | ({o.object} if o.object > 0 else set())
+        if bound & w.at_store:
+            return []
+        live, dead, uncast = w.sources(w.quest_events.get(quest, ()), w.complete_spells.get(quest, ()))
+        if live:
+            return []
+        return [self.make("areatrigger_no_trigger", "quest %d has no areatrigger_involvedrelation row with a client "
+                          "trigger%s, and no script or spell completes the exploration" % (
+                              quest, " (rows name %s)" % ", ".join(map(str, sorted(bound))) if bound else ""),
+                          [("quest", quest), *(own for own, _t in dead if own)], ids=[quest], uncast=uncast,
+                          quest=quest)]
+
+    def at_entity(self, quest, o, rows, sides):
+        spawns = self.w.at_entity.get(o.object)
+        if spawns:
+            return []
+        return [self.make("areatrigger_no_trigger", "area trigger %d has %s" % (
+            o.object, "create properties but no areatrigger spawn" if spawns == 0 else
+            "no areatrigger_create_properties row and no spawn"), [("areatrigger", o.object)], ids=[o.object],
+            quest=quest, doubt="a spell may create it" if spawns == 0 else "")]
+
+    def bar(self, quest, o, rows, sides):
+        parts = [p for p in self.w.objectives.get(quest, ()) if p.flags & OBJ_BAR_PART]
+        if not parts:
+            return [self.make("progress_bar_no_source", "the progress bar has no contributing objective",
+                              [("quest", quest)], ids=[quest], quest=quest, doubt="a spell or script may fill it")]
+        results = [(p, self.objective(quest, p, rows, sides)) for p in parts]
+        blocked = [(p, [f for f in found if f.blocks]) for p, found in results if found]
+        blocked = [(p, found) for p, found in blocked if found]
+        if len(blocked) < len(parts):
+            return []
+        every = [f for _p, found in blocked for f in found]
+        weak = [p.id for p, found in blocked if all(f.level == "possible" for f in found)]
+        head = "every contributor lacks a source: " + "; ".join(
+            "objective %d (%s) %s" % (p.id, found[0].kind, found[0].evidence) for p, found in blocked[:4])
+        if len(blocked) > 4:
+            head += "; and %d more" % (len(blocked) - 4)
+        targets = list(dict.fromkeys((t["kind"], t["entry"]) for f in every for t in f.targets))
+        out = Finding("progress_bar_no_source", "possible" if weak else "certain", head, [ref(*t) for t in targets])
+        notes = [f for _p, found in results for f in found or () if not f.blocks]
+        return [out, *notes[:1]]
+
+    # -- quests --
+    def guide(self, key):
+        """The findings of one guide, each quest it accepts once."""
+        steps, out = self.g.steps[key], []
+        by_quest, first = defaultdict(list), {}
+        for pos, s in enumerate(steps):
+            by_quest[s.quest].append(s)
+            if s.action == "accept":
+                first.setdefault(s.quest, pos)
+        turnins, accepts = {}, dict(first)
+        for pos, s in enumerate(steps):
+            if s.action == "turnin":
+                turnins.setdefault(s.quest, pos)
+        for quest, pos in first.items():
+            rows = by_quest[quest]
+            sides = frozenset("AH" if any(r.faction not in ("Alliance", "Horde") for r in rows if r.action == "accept")
+                              else (r.faction[0] for r in rows if r.action == "accept"))
+            for f in self.quest(key, quest, rows, sides, pos, turnins, accepts):
+                out.append(f)
+        return out, len(first)
+
+    def quest(self, key, quest, rows, sides, pos, turnins, accepts):
+        w, (source, guide) = self.w, key
+        at = next(r.order for r in rows if r.action == "accept")
+        q = w.quests.get(quest)
+
+        def place(f, step=at, o=None, index=0):
+            return Finding(f.kind, f.level, f.evidence, f.targets, f.blocks, f.skip, source, guide, quest,
+                           q.title if q else "", step, o.id if o else 0, index, o.object if o else 0)
+
+        if not q:
+            yield place(self.make("quest_missing", "quest %d has no quest_template row" % quest, [("quest", quest)]))
+            return
+        for f in self.prerequisites(key, quest, sides, pos, turnins, accepts):
+            yield place(f)
+        work = [r for r in rows if r.action not in ("accept", "turnin")]
+        index = 0
+        for o in w.objectives.get(quest, ()):
+            visible = not o.flags & OBJ_HIDDEN
+            index += visible
+            if o.flags & (OBJ_OPTIONAL | OBJ_BAR_PART) or (o.storage < 0 and o.type != PROGRESS_BAR):
+                continue
+            n = index if visible else 0
+            own = [r for r in work if n and r.index == n] or [
+                r for r in work if not r.index and (not r.npcs and not r.item and not r.go or self.names(r, o))]
+            found = self.objective(quest, o, own, sides)
+            if found is None:
+                self.unchecked[o.type] += 1
+                found = []
+            for f in found:
+                yield place(f, own[0].order if own else at, o, n)
+            if n and not own:
+                f = self.no_row(source, guide, quest, q, o, n, turnins, accepts)
+                if f:
+                    yield place(f, at, o, n)
+
+    def names(self, row, o):
+        """Whether an unindexed row works on the objective's own creature, object or item."""
+        if o.type in (MONSTER, TALKTO):
+            return bool({o.object, *self.w.killers.get(o.object, ())} & set(row.npcs))
+        return o.object in ((row.item,) if o.type == ITEM else (row.go,))
+
+    def no_row(self, source, guide, quest, q, o, n, turnins, accepts):
+        if o.type == ITEM and q.start_item == o.object:
+            return None
+        elsewhere = self.g.objective_guides.get((source, quest, n), set()) - {guide}
+        here = quest in turnins
+        if elsewhere and not here:
+            return None
+        variant = next((v for v in accepts if v != quest and v in self.w.quests and self.w.quests[v].title == q.title
+                        and guide in self.g.objective_guides.get((source, v, n), ())), 0)
+        doubt = "its row stands under the variant quest %d" % variant if variant else \
+            "guide %s has a row for it" % min(elsewhere) if elsewhere else \
+            "this guide does not turn the quest in" if not here else ""
+        return self.make("no_guide_row", "no guide row works on objective %d%s" % (
+            n, ' "%s"' % o.text if o.text else ""), [("quest", quest)], doubt=doubt, blocks=False)
+
+    def prerequisites(self, key, quest, sides, pos, turnins, accepts):
+        w, (source, guide) = self.w, key
+        _classes, prev, _group, _script = w.addon.get(quest, (0, 0, 0, ""))
+        needs = []                                  # (quests of which one is enough, must be active only)
+        if prev:
+            needs.append(([abs(prev)], prev < 0))
+        others = w.dependent_prev.get(quest, set()) - {abs(prev)}
+        if others and prev <= 0:
+            needs.append((sorted(others), False))
+        for options, active in needs:
+            options = [p for p in options if p in w.quests]
+            if not options:
+                continue
+            verdicts = [self.delivered(source, guide, p, active, sides, pos, turnins, accepts) for p in options]
+            if any(v is None for v in verdicts):
+                continue
+            doubts = [v for v in verdicts if v]
+            how = "active" if active else "turned in"
+            yield self.make("prerequisite_undelivered", "needs quest %s %s, which no earlier row delivers" % (
+                " or ".join("%d %s" % (p, w.quests[p].title) for p in options[:6]), how),
+                [("quest", p) for p in options], doubt=doubts[0] if doubts else "")
+
+    def delivered(self, source, guide, p, active, sides, pos, turnins, accepts):
+        """None: delivered (or never asked of this bot). '' : not. Else the reason for doubt."""
+        w, q = self.w, self.w.quests[p]
+        if not race_sides(q.races) >= sides:
+            return None                             # the bot skips such a quest as another race's variant
+        here = accepts if active else turnins
+        if here.get(p, pos) < pos:
+            return None
+        guides = (self.g.accept_guides if active else self.g.turnin_guides).get((source, p), set())
+        if guides & self.g.predecessors(guide):
+            return None
+        if q.type == QUEST_TASK_TYPE or q.flags & (QUEST_TRACKING_EVENT | QUEST_AUTO_COMPLETE):
+            return "quest %d completes by itself" % p
+        if w.addon.get(p, (0,))[0]:
+            return "quest %d belongs to a class" % p
+        if guides - {guide}:
+            return "guide %s delivers it" % min(guides - {guide})
+        return "a later row of this guide delivers it" if guides else ""
+
+    def run(self, keys):
+        findings, quests = [], {}
+        for key in keys:
+            found, quests[key] = self.guide(key)
+            findings += found
+        return findings, quests
+
+
+def race_sides(mask):
+    mask &= (1 << 64) - 1
+    if mask in (0, (1 << 64) - 1) or mask & ~(ALLIANCE_RACES | HORDE_RACES):
+        return frozenset("AH")
+    return frozenset(s for s, m in (("A", ALLIANCE_RACES), ("H", HORDE_RACES)) if mask & m)
+
+
+# ---- the reference ----------------------------------------------------------------------------------------
+class Reference:
+    """What another core's exports of the same tables hold for a finding's targets."""
+
+    def __init__(self, directory):
+        self.t = Tables(directory, need_all=False)
+        self.w = World(self.t)
+
+    def mark(self, f):
+        """'fillable: <row>', 'not in the exports', 'unknown: <table> not exported' or 'not a data gap'."""
+        w = self.w
+        entries = {(t["kind"], t["entry"]) for t in f.targets}
+        creatures = [e for k, e in entries if k == "creature"]
+        objects = [e for k, e in entries if k == "gameobject"]
+        got, tables = [], []
+
+        def look(table, hits):
+            tables.append(table)
+            got.extend("%s %s" % (table, h) for h in hits)
+
+        if f.kind in ("target_no_spawn", "item_source_no_spawn", "progress_bar_no_source"):
+            if creatures:
+                look("creature", [e for e in creatures if w.spawned("creature", e)])
+            if objects:
+                look("gameobject", [e for e in objects if w.spawned("gameobject", e)])
+        if f.kind in ("item_no_source", "chest_no_loot", "progress_bar_no_source"):
+            item = f.credit if f.kind != "progress_bar_no_source" else 0
+            chests = {e for e in objects if e in w.objects}
+            look("gameobject_loot_template", sorted(loot for loot in w.loot_ids("gameobject", item)
+                                                    if w.go_loot.get(loot) or loot in chests or loot in objects))
+            if f.kind == "item_no_source":
+                look("creature_loot_template", sorted(w.loot_ids("creature", item)))
+                look("npc_vendor", [v for v, _cost in w.vendors.get(item, ())])
+        if f.kind == "credit_no_source" and f.credit:
+            look("creature_template", ["%d KillCredit" % k for k in w.killers.get(f.credit, ())])
+            look("smart_scripts", [text for _own, text in w.credits.get(f.credit, ())])
+        if f.kind == "kill_target_friendly":
+            look("creature_template", ["%d faction %d" % (e, w.creatures[e].faction) for e in creatures
+                                       if e in w.creatures and w.creatures[e].faction not in (0, 35)])
+        if f.kind == "kill_target_no_tuning":
+            look("creature_template_difficulty", [e for e in creatures if w.tuning.get(e, {0}) - {0}])
+        if f.kind == "gossip_no_flag":
+            look("creature_template", ["%d npcflag" % e for e in creatures if w.npcflag(e) & NPC_GOSSIP])
+        if f.kind in ("gossip_no_menu", "gossip_option_missing"):
+            look("gossip_menu_option", ["of creature %d" % e for e in creatures if w.gossip_options(e)])
+        if f.kind == "areatrigger_no_trigger":
+            look("areatrigger_involvedrelation", sorted(w.quest_triggers.get(f.quest, ())))
+        if f.kind == "quest_missing":
+            look("quest_template", [f.quest] if f.quest in w.quests else [])
+        if got:
+            return "fillable: " + ", ".join(got[:4])
+        absent = [t for t in tables if not self.t.has(t)]
+        return "unknown: %s not exported" % ", ".join(absent) if absent else "not in the exports" if tables \
+            else "not a data gap"
+
+
+# ---- the route --------------------------------------------------------------------------------------------
+Candidate = namedtuple("Candidate", "race cls lo hi faction source guide kind")
+
+
+def in_band(level, lo, hi):
+    if lo and level < lo:
+        return False
+    return not hi or (level < hi if hi != lo and hi in EXPANSION_LEVELS else level <= hi)
+
+
+class Route:
+    """BotGuideMgr's selection and successor order without a server (README: what it leaves out)."""
+
+    def __init__(self, tables, world, guides):
+        self.w, self.g = world, guides
+        self.classes = {g: c for c, g in tables.rows("bot_guide_class", "class", "guide")}
+        kinds = []
+        for race, cls, lo, hi, faction, source, guide, kind in tables.rows(
+                "bot_guide_map", "race class min_level max_level faction", "source guide kind"):
+            kinds.append(Candidate(race, self.classes.get(guide, cls), lo, hi, faction, source, guide,
+                                   kind or "zone"))
+        self.rows = kinds
+        self.start = {g: m for m, g in tables.rows("bot_guide_start", "map_id", "guide")}
+        self.ding = {g: n for n, g in tables.rows("bot_guide_ding", "ding_level", "guide")}
+        self.valid = {g for (g,) in tables.rows("bot_guide_valid", "", "guide")}
+        self.levels = {}
+        for ident, lo, hi, lo_type, hi_type in tables.rows(
+                "content_tuning", "ID MinLevel MaxLevel MinLevelType MaxLevelType"):
+            add = {1: 1, 2: MAX_LEVEL, 3: PREV_MAX_LEVEL}
+            lo, hi = (max(1, v + add.get(k, 0)) for v, k in ((lo, lo_type), (hi, hi_type)))
+            if hi >= lo:
+                self.levels[ident] = lo
+        dead = defaultdict(set)
+        for quest, guide in tables.rows("bot_guide_dead", "quest_id", "guide"):
+            dead[guide].add(quest)
+        self.content, self.dead = {}, set()
+        for (_source, guide), steps in guides.steps.items():
+            quests = {s.quest for s in steps}
+            lows = [self.levels[world.quests[q].tuning] for q in quests
+                    if q in world.quests and world.quests[q].tuning in self.levels]
+            if lows:
+                self.content[guide] = min(lows)
+            if len(dead.get(guide, ())) >= DEAD_SHARE * len(quests):
+                self.dead.add(guide)
+        for npc, guide in tables.rows("bot_guide_kill_npc", "npc_id", "guide"):
+            for ct in world.tuning.get(npc, ()):
+                if ct in self.levels:
+                    self.content[guide] = min(self.content.get(guide, MAX_LEVEL), self.levels[ct])
+        self.order_chains()
+
+    def order_chains(self):
+        """OrderGuideChains: inside one band the zone guides a chain links stand in chain order."""
+        rows, member, bands = self.rows, {}, defaultdict(set)
+        for i, c in enumerate(rows):
+            bands[c.guide].add((c.lo, c.hi))
+            if c.kind == "zone" and not c.race:
+                member.setdefault(c.guide, i)
+
+        def band(g):
+            return rows[member[g]].lo, rows[member[g]].hi
+
+        succ, pred, entry = defaultdict(list), defaultdict(list), set()
+        for a, b in sorted({*self.g.next.items(), *self.g.jumps}):
+            if a == b or b not in member:
+                continue
+            if a in member and band(a) == band(b):
+                succ[a].append(b)
+                pred[b].append(a)
+            elif band(b) not in bands.get(a, ()):
+                entry.add(b)
+        self.component, seen = {}, set()
+        for start in sorted(member):
+            if start in seen or (start not in succ and start not in pred):
+                continue
+            comp, stack = [], [start]
+            seen.add(start)
+            while stack:
+                g = stack.pop()
+                comp.append(g)
+                for n in [*succ.get(g, ()), *pred.get(g, ())]:
+                    if n not in seen:
+                        seen.add(n)
+                        stack.append(n)
+            comp.sort(key=member.get)
+            heads = [g for g in comp if g in entry] or [g for g in comp if g not in pred] \
+                or [max(comp, key=lambda g: len(set(pred[g])))]
+            depth, queue = {h: 0 for h in heads}, list(heads)
+            for g in queue:
+                for n in succ.get(g, ()):
+                    if n not in depth:
+                        depth[n] = depth[g] + 1
+                        queue.append(n)
+            last = max(depth.values()) + 1
+            slots = [member[g] for g in comp]
+            moved = [rows[member[g]] for g in sorted(comp, key=lambda g: (depth.get(g, last), member[g]))]
+            for i, c in zip(slots, moved):
+                rows[i] = c
+            for i, c in zip(slots, moved):
+                member[c.guide] = i
+            for g in comp:
+                self.component[g] = comp
+
+    def fits(self, c, race, cls, faction, level, source):
+        return (c.source == source and c.race in (0, race) and c.cls in (0, cls) and c.faction in (0, faction)
+                and in_band(level, c.lo, c.hi) and (source, c.guide) in self.g.steps)
+
+    def select(self, race, cls, faction, level, source, here, done):
+        open_ = [c for c in self.rows if self.fits(c, race, cls, faction, level, source) and c.kind == "zone"
+                 and c.guide not in done and self.content.get(c.guide, 0) <= level]
+        live = [c for c in open_ if c.guide not in self.dead] or open_
+
+        def on_map(c):
+            start = self.start.get(c.guide)
+            return here is None or start == here or (start is not None and any(
+                self.start.get(m) == here for m in self.component.get(c.guide, ())))
+
+        for test in (on_map, lambda c: c.guide not in self.start, lambda c: True):
+            for c in live:
+                if test(c):
+                    return c.guide
+        return None
+
+    def play(self, race, cls, faction, level, source, first, per_level, limit):
+        """[(guide, level in, level out, why)]. Levels are an estimate: `per_level` turn-ins make one level."""
+        out, done, here = [], [], None
+        bands = {}
+        for c in self.rows:
+            if c.source == source and c.race in (0, race):
+                bands.setdefault(c.guide, c)
+        guide, why = (first, "given") if first else (self.select(race, cls, faction, level, source, here, done),
+                                                     "selected")
+        while guide and level < MAX_LEVEL and len(out) < limit:
+            steps = self.g.steps[source, guide]
+            quests = {s.quest for s in steps if s.action == "turnin"
+                      and s.faction in ("Both", "", {1: "Alliance", 2: "Horde"}[faction])}
+            top = bands[guide].hi if guide in bands and bands[guide].hi else MAX_LEVEL
+            after = max(level, min(max(level + len(quests) // per_level, self.ding.get(guide, 0)), top, MAX_LEVEL))
+            out.append((guide, level, after, why))
+            done.append(guide)
+            level = after
+            maps = [s.map for s in steps if s.map is not None]
+            here = maps[-1] if maps else here
+            guide, why = self.follow(guide, race, cls, faction, level, source, here, done, bands)
+        return out
+
+    def follow(self, guide, race, cls, faction, level, source, here, done, bands):
+        """GetNextRoute: the successor when it fits the bot, else a fresh selection."""
+        nxt = self.g.next.get(guide)
+        other = self.select(race, cls, faction, level, source, here, done)
+        c = bands.get(nxt)
+        if nxt and nxt not in done and nxt != CHROMIE_GUIDE and (source, nxt) in self.g.steps \
+                and self.classes.get(nxt, c.cls if c else 0) in (0, cls) and (not c or in_band(level, c.lo, c.hi)) \
+                and self.content.get(nxt, 0) <= level and not (nxt in self.dead and other):
+            start = self.start.get(nxt)
+            if start is None or start == here or other is None or self.start.get(other) != here:
+                return nxt, "successor"
+        return other, "selected"
+
+
+# ---- output -----------------------------------------------------------------------------------------------
+def tally(findings):
+    """(objectives and quests with a certain finding, of those the ones the controller cannot skip, with only
+    possible findings). A finding that does not block (a missing row, a level) counts as possible."""
+    by = defaultdict(list)
+    for f in findings:
+        by[f.quest, f.objective or f.kind].append(f)
+    certain = [v for v in by.values() if any(f.level == "certain" and f.blocks for f in v)]
+    return len(certain), sum(1 for v in certain if not any(f.skip for f in v)), len(by) - len(certain)
+
+
+def print_findings(findings):
+    for f in findings:
+        where = "objective %d (%d, credit %d)" % (f.index, f.objective, f.credit) if f.objective else "quest"
+        click.echo("    step %-5d quest %d %s, %s: %s %s%s" % (
+            f.step, f.quest, f.title, where, f.level, f.kind, " [mechanic_skip]" if f.skip else ""))
+        click.echo("      %s" % f.evidence)
+        if f.reference:
+            click.echo("      reference: %s" % f.reference)
+
+
+def as_json(f):
+    return {"kind": f.kind, "level": f.level, "source": f.source, "guide": f.guide, "step_order": f.step,
+            "quest": f.quest, "title": f.title, "objective_index": f.index or None, "objective_id": f.objective or None,
+            "object_id": f.credit or None, "targets": f.targets, "blocks": f.blocks, "mechanic_skip": f.skip,
+            "evidence": f.evidence, **({"reference": f.reference} if f.reference else {})}
+
+
+class Session:
+    """One loaded directory, or a fresh dump of a target."""
+
+    def __init__(self, target, from_dir, tc_src, reference_dir, dbc):
+        if bool(target) == bool(from_dir):
+            raise AuditError("give one of --target or --from-dir")
+        self._tmp = None
+        if target:
+            self._tmp = tempfile.TemporaryDirectory(prefix="quest-audit-")
+            from_dir = self._tmp.name
+            write_dump(target, Path(from_dir), Path(dbc or default_dbc()))
+        self.tables = Tables(from_dir, need_all=True)
+        self.world = World(self.tables)
+        self.guides = Guides(self.tables)
+        self.audit = Audit(self.world, self.guides, ScriptIds(tc_src))
+        self.reference = Reference(reference_dir) if reference_dir else None
+
+    def run(self, keys, quest=0):
+        findings, quests = self.audit.run(keys)
+        findings = [f for f in findings if not quest or f.quest == quest]
+        for f in findings if self.reference else ():
+            f.reference = self.reference.mark(f)
+        return findings, quests
+
+
+def input_options(fn):
+    for opt in reversed((
+            click.option("--target", help="Read this stack through observe: live or a slice."),
+            click.option("--from-dir", type=click.Path(file_okay=False), help="Read a directory `dump` wrote."),
+            click.option("--reference-dir", type=click.Path(file_okay=False),
+                         help="LoreWalker exports (<table>.tsv or lw_<table>.tsv): mark what they can fill."),
+            click.option("--tc-src", type=click.Path(file_okay=False), default=str(ROOT / "trinitycore" / "src"),
+                         help="TrinityCore src/, searched for script credits."),
+            click.option("--dbc", type=click.Path(file_okay=False), help="Client DB2 directory (with --target)."),
+            click.option("--json", "as_json_", is_flag=True, help="JSON output."))):
+        fn = opt(fn)
+    return fn
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Find the quest objectives of the leveling guides that a questing bot cannot credit."""
+
+
+@cli.command()
+@click.argument("target")
+@click.argument("directory", type=click.Path(file_okay=False))
+@click.option("--dbc", type=click.Path(file_okay=False), help="Client DB2 directory (default: data/dbc/enUS).")
+def dump(target, directory, dbc):
+    """Write the tables of TARGET (live or a slice) to DIRECTORY as TSV; SELECT only."""
+    write_dump(target, Path(directory), Path(dbc or default_dbc()))
+    click.echo("%d tables -> %s" % (len(FILES), directory))
+
+
+@cli.command()
+@input_options
+@click.option("--guide", "pattern", help="Guides whose name matches this regular expression, with their findings.")
+@click.option("--source", type=click.Choice(["zygor", "rxp"]))
+@click.option("--quest", type=int, default=0, help="Only this quest, with its findings.")
+@click.option("--certain", is_flag=True, help="Drop the possible findings.")
+@click.option("--details", is_flag=True, help="Print every guide's findings.")
+def check(target, from_dir, reference_dir, tc_src, dbc, as_json_, pattern, source, quest, certain, details):
+    """Rank the guides by the quest objectives nothing in the world credits."""
+    try:
+        wanted = re.compile(pattern or "", re.I)
+    except re.error as e:
+        raise AuditError("bad --guide expression: %s" % e)
+    s = Session(target, from_dir, tc_src, reference_dir, dbc)
+    keys = [k for k in s.guides.steps if (not source or k[0] == source) and wanted.search(k[1])]
+    if not keys:
+        raise AuditError("no guide matches")
+    findings, quests = s.run(keys, quest)
+    if certain:
+        findings = [f for f in findings if f.level == "certain"]
+    by = defaultdict(list)
+    for f in findings:
+        by[f.source, f.guide].append(f)
+    ranked = sorted(by, key=lambda k: (tally(by[k])[1::-1], tally(by[k])[2]), reverse=True)
+    kinds = Counter((f.kind, f.level) for f in {(f.quest, f.objective, f.kind): f for f in findings}.values())
+    if as_json_:
+        click.echo(json.dumps({
+            "guides": [dict(zip(("source", "guide", "quests", "certain", "stops", "possible"),
+                                (*k, quests[k], *tally(by[k])))) for k in ranked],
+            "kinds": {k: {lv: kinds[k, lv] for lv in ("certain", "possible")} for k in KINDS},
+            "unchecked_objective_types": dict(s.audit.unchecked), "findings": [as_json(f) for f in findings]}))
+        return
+    click.echo("%d guides, %d with findings" % (len(keys), len(ranked)))
+    for k in KINDS:
+        if kinds[k, "certain"] or kinds[k, "possible"]:
+            click.echo("  %-26s %5d certain %5d possible" % (k, kinds[k, "certain"], kinds[k, "possible"]))
+    if s.audit.unchecked:
+        click.echo("  not checked, by objective type: " + ", ".join(
+            "%d x%d" % kv for kv in sorted(s.audit.unchecked.items())))
+    click.echo("stops certain possible quests  guide")
+    for k in ranked:
+        n, stops, maybe = tally(by[k])
+        click.echo("%5d %7d %8d %6d  %s %s" % (stops, n, maybe, quests[k], *k))
+        if pattern or quest or details:
+            print_findings(by[k])
+
+
+@cli.command()
+@input_options
+@click.option("--race", type=click.Choice(sorted(RACES)), required=True)
+@click.option("--source", type=click.Choice(["zygor", "rxp"]), required=True)
+@click.option("--class", "cls", type=click.Choice(sorted(CLASSES)), default="warrior", show_default=True)
+@click.option("--level", type=click.IntRange(1, MAX_LEVEL), default=1, show_default=True, help="Level at the start.")
+@click.option("--start-guide", help="Begin with this guide (its full key).")
+@click.option("--turnins-per-level", type=click.IntRange(1), default=12, show_default=True,
+              help="Turn-ins that make one level, for the level estimate.")
+@click.option("--limit", type=click.IntRange(1), default=60, show_default=True, help="Guides at most.")
+@click.option("--details", is_flag=True, help="Print each guide's findings.")
+def route(target, from_dir, reference_dir, tc_src, dbc, as_json_, race, source, cls, level, start_guide,
+          turnins_per_level, limit, details):
+    """List the guides a bot of this race plays, in order, with their defect counts."""
+    s = Session(target, from_dir, tc_src, reference_dir, dbc)
+    if start_guide and (source, start_guide) not in s.guides.steps:
+        raise AuditError("no %s guide %s" % (source, start_guide))
+    r = Route(s.tables, s.world, s.guides)
+    race_id, faction = RACES[race]
+    played = r.play(race_id, CLASSES[cls], faction, level, source, start_guide, turnins_per_level, limit)
+    if not played:
+        raise AuditError("no %s guide takes a level %d %s %s" % (source, level, race, cls))
+    findings, quests = s.run([(source, g) for g, *_ in played])
+    by = defaultdict(list)
+    for f in findings:
+        by[f.guide].append(f)
+    if as_json_:
+        click.echo(json.dumps({"route": [
+            {"guide": g, "level_in": a, "level_out": b, "via": why, "conditional": g in r.valid,
+             "quests": quests[source, g], **dict(zip(("certain", "stops", "possible"), tally(by[g])))}
+            for g, a, b, why in played], "findings": [as_json(f) for f in findings]}))
+        return
+    click.echo("%s %s, %s guides; levels are estimated (%d turn-ins a level)" % (race, cls, source, turnins_per_level))
+    click.echo("  #  level  stops certain possible quests  via        guide")
+    for i, (g, a, b, why) in enumerate(played, 1):
+        n, stops, maybe = tally(by[g])
+        click.echo("%3d  %2d-%-2d  %5d %7d %8d %6d  %-9s  %s%s" % (
+            i, a, b, stops, n, maybe, quests[source, g], why, g, "  (has a condition_valid)" if g in r.valid else ""))
+        if details:
+            print_findings(by[g])
+
+
+def main():
+    try:
+        cli(standalone_mode=True)
+    except AuditError as e:
+        click.echo("quest-audit: %s" % e, err=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

@@ -61,6 +61,7 @@ SH_ALL=(
     tools/guide-compiler/tests/selftest.sh
     tools/capacity/tests/selftest.sh
     tools/leveling/tests/selftest.sh
+    tools/quest-audit/tests/selftest.sh
     tools/mplus-ref/tests/selftest.sh
     tools/mplus-compare/tests/selftest.sh
     tools/progress/tests/selftest.sh
@@ -240,6 +241,7 @@ SH_FAST=(
     tools/guide-compiler/tests/selftest.sh
     tools/capacity/tests/selftest.sh
     tools/leveling/tests/selftest.sh
+    tools/quest-audit/tests/selftest.sh
     tools/mplus-ref/tests/selftest.sh
     tools/mplus-compare/tests/selftest.sh
     tools/progress/tests/selftest.sh
