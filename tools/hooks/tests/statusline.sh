@@ -98,6 +98,18 @@ contains "no ledger yet: \$0.00" "api \$0.00/\$200 · room 0" "$OUT"
 unset NO_COLOR
 sl "$(json 20 "$((NOW + 300000))")"
 contains "no room is red" "${ESC}[31m0${ESC}[0m" "$OUT"
+offer_cache() { # reset_due seconds_left
+    printf '{"reset_due":%s,"reset_expires":"%s","promo_multiplier":2,"promo_ends":"%s"}' "$1" \
+      "$(date -u -d "@$((NOW + $2))" +%FT%TZ)" "$(date -u -d "@$((NOW + 90000))" +%FT%TZ)" >"$WOW_STATE_DIR/usage-pace.json"
+}
+export NO_COLOR=1
+offer_cache false 93600; sl "$(json 20 "$((NOW + 300000))")"
+contains "a held reset and a promotion with the time left" "| free reset 1d2h · 2x 1d1h |" "$OUT"
+offer_cache true 3660; sl "$(json 20 "$((NOW + 300000))")"
+contains "a due reset" "| USE FREE RESET 1h1m · 2x" "$OUT"
+offer_cache true -5; sl "$(json 20 "$((NOW + 300000))")"
+absent "an expired reset is gone" "RESET" "$OUT"
+unset NO_COLOR
 rm -f "$WOW_STATE_DIR/usage-pace.json"
 sl "$(json 20 "$((NOW + 300000))")"
 absent "no pace cache: no api segment" "api " "$OUT"

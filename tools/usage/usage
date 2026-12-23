@@ -61,6 +61,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -85,6 +86,7 @@ SNAP_KEYS = ("ts", "h5", "wk", "h5_resets_at", "wk_resets_at", "usd", "session_i
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import claude_billing  # noqa: E402  (flag > $WOW_CLAUDE_BILLING > config > billing_choice)
+import claude_offers  # noqa: E402  (limit resets and usage promotions)
 import claude_sessions  # noqa: E402  (whether a run's parent Claude Code session is still running)
 import dispatch_registry  # noqa: E402  (the runs tools/dispatch/dispatch started)
 
@@ -832,6 +834,7 @@ def cmd_agents(args):
 # A pace is used / (budget * elapsed share of the cycle): 1.0 is even, below 1.0 is behind (room to spend).
 WEEK_S = 7 * 86400
 PACE_EARLY_S = 3600          # in a cycle's first hour the pace is undefined and read as 1.0
+ENDPOINT_FRESH_S = 900       # an account reading younger than this is used over the status line's
 PLAN_STALE_S = 3600          # an older plan reading leaves the plan pace unknown: no throttling from it
 API_MIN_LEFT_USD = 5.0       # billing_choice is never api with less credit left than this
 API_CONFIG_DIR = ".claude-api"       # the config dir of `claude-api` sessions (API key billing)
@@ -855,7 +858,8 @@ CREDIT_DEFAULTS = {
                  "pace (the one further behind when both), else the one further behind its pace. billing maps a "
                  "tool (research, bot-watch, queue-judge, sessions) to api, plan or auto. api_session_model is the --model "
                  "`usage session` gives a claude-api session that names none (its config dir's default model applies "
-                 "when empty). dispatch_cap_usd is the --max-budget-usd of a tools/dispatch/dispatch run, per model."),
+                 "when empty). dispatch_cap_usd is the --max-budget-usd of a tools/dispatch/dispatch run, per model. "
+                 "A held limit reset is due at reset_use_at percent of the week, or reset_lead_h hours before it expires."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
     "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
@@ -864,6 +868,7 @@ CREDIT_DEFAULTS = {
     "billing": {"research": "auto", "bot-watch": "auto", "queue-judge": "auto", "sessions": "plan"},
     "api_session_model": "opus",
     "dispatch_cap_usd": {"opus": 10, "sonnet": 5},
+    "reset_use_at": 95, "reset_lead_h": 6,
 }
 PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
 PROMPT_LINE = ("pace: plan weekly {wk:.0f}% used, {plan:.2f}× of even pace; API ${spent:.2f} of ${monthly:.0f} this "
@@ -881,6 +886,10 @@ def credit_path():
 
 def ledger_path():
     return os.path.join(runtime_root(), "usage", "api-ledger.jsonl")
+
+
+def offers_path():
+    return os.path.join(runtime_root(), "usage", "offers.json")
 
 
 def pace_cache_path():
@@ -1065,7 +1074,7 @@ def billing_choice(plan_pace, plan_resets_h, api_pace, api_left, refill_in_days,
         return "plan", (f"both spend down: plan pace {plan_pace:.2f} is further behind than the api's "
                         f"{api_pace:.2f}")
     if plan_down:
-        return "plan", f"the plan week resets in {plan_resets_h:.1f}h at pace {plan_pace:.2f}: spend it down"
+        return "plan", f"the plan allowance ends in {plan_resets_h:.1f}h at pace {plan_pace:.2f}: spend it down"
     if api_down:
         return "api", f"the credit refills in {refill_in_days:.1f}d at pace {api_pace:.2f}: spend it down"
     plan_cmp = plan_pace if plan_pace is not None else 1.0
@@ -1074,11 +1083,33 @@ def billing_choice(plan_pace, plan_resets_h, api_pace, api_left, refill_in_days,
     return "plan", f"plan pace {plan_cmp:.2f} is at or behind the api's {api_pace:.2f}"
 
 
-def pace_data(q, cfg, rows, live, now):
-    """The `pace --json` document from a quota reading (or None), the credit config, the ledger rows and the live
-    wow_slice count; pure."""
+def offer_time(ts, tz):
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(ts, ZoneInfo(tz)).strftime("%a %b %-d %H:%M %Z")
+
+
+def reset_notice(held, wk, cfg, now):
+    """-> (due, text) of the first held limit reset: due at `reset_use_at` percent, or `reset_lead_h` hours before it
+    expires. Using it is the user's click; the week's reset day stays."""
+    if not held:
+        return False, None
+    end = held[0]["end_ts"]
+    by = offer_time(end, cfg["tz"])
+    if end - now <= float(cfg["reset_lead_h"]) * 3600:
+        return True, f"free limit reset expires {by}: use it now in Claude > Settings > Usage"
+    if wk is not None and wk >= float(cfg["reset_use_at"]):
+        return True, f"weekly limit {wk:.0f}% used: use the free limit reset now in Claude > Settings > Usage (expires {by})"
+    return False, f"free limit reset held: use it at {float(cfg['reset_use_at']):.0f}% of the week, at the latest {by}"
+
+
+def pace_data(q, cfg, rows, live, now, offers=None):
+    """The `pace --json` document from a quota reading (or None), the credit config, the ledger rows, the live
+    wow_slice count and the offers document (tools/lib/claude_offers.py); pure."""
+    offers = offers or claude_offers.load(os.devnull)
     live = live if isinstance(live, dict) else {"plan": live, "api": 0}
-    plan = {"wk_used": None, "week_elapsed": None, "plan_pace": None, "reading_age_s": None, "plan_unknown": None}
+    plan = {"wk_used": None, "week_elapsed": None, "plan_pace": None, "reading_age_s": None, "plan_unknown": None,
+            "plan_spend_by": None}
+    spend_h = None
     if q is None:
         plan["plan_unknown"] = "no plan reading"
     else:
@@ -1090,17 +1121,30 @@ def pace_data(q, cfg, rows, live, now):
         elif resets_in <= 0:
             plan["plan_unknown"] = "the week reset after the reading"
         else:
-            plan["plan_pace"] = round(cycle_pace(q["wk"], 100.0, elapsed, WEEK_S), 4)
+            start = q["wk_resets_at"] - WEEK_S
+            o = claude_offers.outlook(offers, q["wk"], start, q["wk_resets_at"], now)
+            pace = cycle_pace(o["used"], o["budget"], elapsed, o["spend_by"] - start)
+            spend_by = o["spend_by"]
+            if o["reset_expiry"]:
+                # the allowance in use now is lost unless it is used up by the reset's deadline
+                pace = min(pace, cycle_pace(q["wk"], 100.0, now - o["since"], o["reset_expiry"] - o["since"]))
+                spend_by = min(spend_by, o["reset_expiry"])
+            plan["plan_pace"] = round(pace, 4)
+            plan["plan_spend_by"] = iso(spend_by)
+            spend_h = (spend_by - now) / 3600
     start, nxt = cycle_bounds(now, cfg)
     monthly = float(cfg["monthly_usd"])
     spent = round(sum(r["cost_usd"] for r in rows if start <= r["ts_s"] <= now), 6)
     api_pace = round(cycle_pace(spent, monthly, now - start, nxt - start), 4)
     api_left = round(monthly - spent, 6)
     plan_resets_h = None if q is None or q["wk_resets_at"] <= now else round((q["wk_resets_at"] - now) / 3600, 2)
-    choice, reason = billing_choice(plan["plan_pace"], plan_resets_h, api_pace, api_left, (nxt - now) / 86400, cfg)
+    choice, reason = billing_choice(plan["plan_pace"], spend_h, api_pace, api_left, (nxt - now) / 86400, cfg)
     cap = slice_cap(plan["plan_pace"], cfg)
     api_cap = slice_cap(api_pace, cfg, "api_bands")
     total = live["plan"] + live["api"]
+    held, promo = claude_offers.held_resets(offers, now), claude_offers.active_multiplier(offers, now)
+    fresh = q is not None and q["age_s"] <= PLAN_STALE_S and q["wk_resets_at"] > now
+    due, notice = reset_notice(held, q["wk"] if fresh else None, cfg, now)
     return {**plan, "api_spent": spent, "monthly_usd": monthly, "cycle_start": iso(start), "next_refill": iso(nxt),
             "cycle_elapsed": round((now - start) / (nxt - start), 4), "api_pace": api_pace, "api_left": api_left,
             "plan_resets_in_h": plan_resets_h, "billing_choice": choice, "billing_reason": reason,
@@ -1108,7 +1152,24 @@ def pace_data(q, cfg, rows, live, now):
             "live_slices_plan": live["plan"], "live_slices_api": live["api"],
             "slice_room": None if cap is None else cap - live["plan"], "api_slice_cap": api_cap,
             "api_slice_room": api_cap - live["api"], "dispatch_cap_usd": cfg.get("dispatch_cap_usd"),
+            "reset_due": due, "reset_notice": notice, "reset_expires": iso(held[0]["end_ts"]) if held else None,
+            "promo_multiplier": promo["multiplier"] if promo else None, "promo_ends": iso(promo["end_ts"]) if promo else None,
+            "offers_checked": offers.get("pages_at"), "offers_errors": offers["errors"],
             "ledger": ledger_path(), "generated_at": iso(now)}
+
+
+def pace_quota(q, offers, now):
+    """The reading the pace uses: the account's own (the usage endpoint) while it is fresh, else the status line's `q`.
+    An idle session redraws its old percent, so after a used reset the status line's file flips between the two."""
+    last = offers["readings"][-1] if offers["readings"] else None
+    if not last or now - last["ts"] > ENDPOINT_FRESH_S or last["resets_at"] <= now:
+        return q
+    return {**(q or {}), "wk": last["wk"], "wk_resets_at": last["resets_at"], "age_s": max(0, now - last["ts"])}
+
+
+def read_pace(now, cfg):
+    offers = claude_offers.load(offers_path())
+    return pace_data(pace_quota(read_quota(now), offers, now), cfg, ledger_rows(), live_slices_split(now), now, offers)
 
 
 def write_pace_cache(doc):
@@ -1171,11 +1232,13 @@ def cmd_prompt_line():
         cfg = load_credit()
         doc = cached_pace(now)
         if doc is None:
-            doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices_split(now), now)
+            doc = read_pace(now, cfg)
             write_pace_cache(doc)
         line = prompt_line(doc, cfg)
         if line:
             print(line)
+        if doc.get("reset_due") and session_billing() == "plan":
+            print(f"pace: {doc['reset_notice']} - tell the user")
     except Exception:   # noqa: BLE001 - a prompt hook never fails the prompt
         pass
     return EXIT_OK
@@ -1186,7 +1249,7 @@ def cmd_pace(args):
         return cmd_prompt_line()
     now = time.time()
     cfg = load_credit()
-    doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices_split(now), now)
+    doc = read_pace(now, cfg)
     write_pace_cache(doc)
     if args.json:
         print(json.dumps(doc))
@@ -1197,6 +1260,12 @@ def cmd_pace(args):
     else:
         plan = f"plan: pace unknown ({doc['plan_unknown']}); no throttling from it"
     print(plan)
+    if doc["reset_notice"]:
+        print(f"reset: {doc['reset_notice']}")
+    if doc["promo_multiplier"]:
+        print(f"promo: {doc['promo_multiplier']:g}x usage until {offer_time(_ts(doc['promo_ends']), cfg['tz'])}")
+    if doc["offers_errors"]:
+        print(f"offers: last refresh failed for {', '.join(doc['offers_errors'])} (`usage offers`)")
     print(f"api:  ${doc['api_spent']:.2f} of ${doc['monthly_usd']:.0f} spent, "
           f"{doc['cycle_elapsed'] * 100:.0f}% of the cycle elapsed, pace {doc['api_pace']:.2f} of even, "
           f"${doc['api_left']:.2f} left; refills {local_time(doc['next_refill'], cfg['tz'])}")
@@ -1204,6 +1273,70 @@ def cmd_pace(args):
     cap = "no cap" if doc["slice_cap"] is None else f"cap {doc['slice_cap']}, room {doc['slice_room']}"
     print(f"slices: {doc['live_slices']} live wow_slice runs, {cap} (plan sessions: {doc['live_slices_plan']} live); "
           f"api: cap {doc['api_slice_cap']}, room {doc['api_slice_room']} ({doc['live_slices_api']} live)")
+    return EXIT_OK
+
+
+def notify_reset(doc, cfg, now):
+    """One desktop notification when a held reset becomes due, and one more inside its last hours."""
+    held = claude_offers.held_resets(doc, now)
+    q = read_quota(now)
+    last = doc["readings"][-1] if doc["readings"] else None
+    wk = last["wk"] if last and last["resets_at"] > now else (q or {}).get("wk")
+    due, text = reset_notice(held, wk, cfg, now)
+    if not due:
+        return False
+    stage = "expiring" if held[0]["end_ts"] - now <= float(cfg["reset_lead_h"]) * 3600 else "full"
+    key = f"{held[0]['id']}:{stage}"
+    if key in doc["notified"]:
+        return False
+    try:
+        p = subprocess.run(["notify-send", "-u", "critical", "-a", "Claude usage", "Claude limit reset", text],
+                           capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if p.returncode == 0:
+        doc["notified"][key] = int(now)
+    return p.returncode == 0
+
+
+def cmd_offers(args):
+    path, cfg, now = offers_path(), load_credit(), time.time()
+    if args.action == "refresh":
+        home = os.path.join(os.path.expanduser("~"), PLAN_CONFIG_DIR)
+        doc = claude_offers.refresh(path, home, force=args.force)
+        if doc is None:
+            print("usage: another offers refresh is running", file=sys.stderr)
+            return EXIT_OK
+        if notify_reset(doc, cfg, now):
+            claude_offers.save(path, doc)
+    elif args.action in ("used", "held", "auto"):
+        if not args.id or not claude_offers.set_mark(path, args.id, None if args.action == "auto" else args.action):
+            print(f"usage: offers {args.action}: name a limit reset listed by `usage offers`", file=sys.stderr)
+            return EXIT_USAGE
+    doc = claude_offers.load(path)
+    if args.json:
+        print(json.dumps(doc))
+        return EXIT_OK
+    held = {o["id"] for o in claude_offers.held_resets(doc, now)}
+    for o in sorted(doc["offers"], key=lambda o: o["end_ts"]):
+        if o["end_ts"] <= now:
+            state = "ended"
+        elif not claude_offers.is_weekly(o):
+            state = "not paced (not the weekly limit of this plan)"
+        elif o["kind"] == "reset":
+            state = "held" if o["id"] in held else "used"
+        else:
+            state = f"{o['multiplier']:g}x"
+        print(f"{o['id']}  {state}  until {offer_time(o['end_ts'], cfg['tz'])}  {o['title']}  {o['url']}")
+    for r in doc["resets_used"]:
+        print(f"reset used {offer_time(r['ts'], cfg['tz'])}: week {r['before']:.0f}% -> {r['after']:.0f}%")
+    grants = doc.get("grants") or {}
+    if grants.get("eligible") or grants.get("grants"):
+        print(f"the usage endpoint lists reset grants: {json.dumps(grants)}")
+    checked = doc.get("pages_at")
+    print(f"offer pages checked: {offer_time(checked, cfg['tz']) if checked else 'never'}")
+    for name, err in doc["errors"].items():
+        print(f"{name} refresh failed: {err}")
     return EXIT_OK
 
 
@@ -1222,7 +1355,7 @@ def cmd_session(args):
     now = time.time()
     doc = None
     if not explicit and not claude_billing._norm(os.environ.get(claude_billing.BILLING_ENV)):
-        doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices_split(now), now)
+        doc = read_pace(now, cfg)
     choice = claude_billing.resolve("sessions", explicit, doc=doc)
     billing = choice.billing
     if billing == "api" and shutil.which("claude-api") is None:
@@ -1357,6 +1490,14 @@ def build_parser():
                    help="at most one context line for a prompt hook, only while the plan's pace is outside "
                         "[prompt_line_under, prompt_line_over]; reuses a fresh pace cache; always exits 0")
     s.set_defaults(fn=cmd_pace)
+    s = sub.add_parser("offers", help="Claude's limit resets and usage promotions, found by themselves")
+    s.add_argument("action", nargs="?", choices=("show", "refresh", "used", "held", "auto"), default="show",
+                   help="refresh: read the sources that are due; used/held ID: overrule the detected use of a reset; "
+                        "auto ID: follow the detection again")
+    s.add_argument("id", nargs="?")
+    s.add_argument("--force", action="store_true", help="refresh every source now")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_offers)
     s = sub.add_parser("session", help="exec Claude Code on the plan or the API key per the sessions billing")
     s.add_argument("--billing", choices=("auto", "api", "plan"), default="auto")
     s.add_argument("claude_args", nargs="*", help="passed to claude unchanged (main() splits them off first)")

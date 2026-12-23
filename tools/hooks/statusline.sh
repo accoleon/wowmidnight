@@ -89,6 +89,17 @@ if [ -f "$pace" ]; then
            + c(if ($room | tonumber) <= 0 then 31 else 32 end) + $room + rs end)
       + (if $aroom == "-" then "" else lab(" api ") + c(if ($aroom | tonumber) <= 0 then 31 else 32 end) + $aroom + rs end)' 2>/dev/null)
 fi
+# a held limit reset (red when it is due) and a running usage promotion, from the same cache
+offer=""
+if [ -f "$pace" ]; then
+  offer=$(jq -r --argjson nc "$nc" --argjson now "$now" --argjson sustain "$RATE_SUSTAINABLE" "$JQDEF"'
+    def until: (fromdateiso8601 - $now) as $d | select($d > 0)
+      | if $d >= 86400 then "\($d/86400|floor)d\(($d%86400)/3600|floor)h" else "\($d/3600|floor)h\(($d%3600)/60|floor)m" end;
+    [ (.reset_expires // empty | until) as $u | c(if .reset_due then 31 else 33 end)
+        + (if .reset_due then "USE FREE RESET " else "free reset " end) + $u + rs,
+      (.promo_multiplier // empty) as $m | (.promo_ends | until) as $u | c(32) + "\($m)x " + rs + c(36) + $u + rs
+    ] | join(c(2) + " · " + rs)' "$pace" 2>/dev/null)
+fi
 mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
 # quota history (roadmap 423): one line per reading, so `usage` can price any past interval (the main-work
 # fallback); trimmed by size to roughly the last week
@@ -149,5 +160,6 @@ fi
 if [ "$nc" = 0 ]; then sep=$'\033[2m | \033[0m'; else sep=" | "; fi
 out="$ctx"
 [ -n "$lim" ] && out="${out:+$out$sep}$lim"
+[ -n "$offer" ] && out="${out:+$out$sep}$offer"
 [ -n "$api" ] && out="${out:+$out$sep}$api"
 if [ -n "$out" ]; then printf '%s%s%s\n' "$out" "$sep" "$line"; else printf '%s\n' "$line"; fi
