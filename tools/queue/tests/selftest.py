@@ -493,7 +493,7 @@ def promote_refused():
     s.item(3, {"c.txt": "c\n"})
     for n in (2, 3):
         expect(s.add(n).returncode == 0, f"add {n}")
-    Path(s.t / "promote-refuse").write_text("migrations: characters: 1 migration id(s) not newer than the newest applied row")
+    Path(s.t / "promote-refuse").write_text("migrations: characters: a.sql would run after b.sql and overwrite its rows")
     out = s.drain()
     hold = s.t / "runtime/queue/HOLD"
     expect(not hold.exists(), "a pre-restart refusal wrote HOLD")
@@ -502,7 +502,7 @@ def promote_refused():
     expect(f"docker tag {IMG}:prev {IMG}:local" in s.lines("docker tag"), s.lines("docker tag"))
     for n in (2, 3):
         log = s.rm("queue", "log", str(n)).stdout
-        expect(s.qstate(n) == "failed" and "promotion guards refused" in log and "not newer than the newest applied row" in log, (n, log[-300:]))
+        expect(s.qstate(n) == "failed" and "promotion guards refused" in log and "would run after b.sql" in log, (n, log[-300:]))
         expect("HELD" not in log and s.lifecycle(n) == "in-progress", (n, log[-300:]))
     # the next batch is not refused
     (s.t / "promote-refuse").unlink()
@@ -548,7 +548,7 @@ def guards_before_build():
     for n in (1, 2):
         expect(s.add(n).returncode == 0, f"add {n}")
     pre = s.git("rev-parse", "bots")
-    Path(s.t / "checkfail").write_text("migrations: world: 1 migration id(s) not newer than the newest applied row (2026_10_18_00_world.sql)\n")
+    Path(s.t / "checkfail").write_text("migrations: world: 2026_10_18_00_world.sql would run after b.sql and overwrite its rows\n")
     s.drain()
     expect(s.qstate(1) == "failed" and s.qstate(2) == "failed", [s.qstate(n) for n in (1, 2)])
     expect(not s.lines("build ") and not s.lines("tsan after") and not s.lines("promote"), "built before the guards passed")
@@ -562,7 +562,7 @@ def guards_before_build():
     s.item(4, {"THREADS_d": "d\n"})
     for n in (3, 4):
         expect(s.add(n).returncode == 0, f"add {n}")
-    Path(s.t / "checkfail").write_text("migrations: world: 1 migration id(s) not newer than the newest applied row (2026_10_18_01_world.sql)\n")
+    Path(s.t / "checkfail").write_text("migrations: world: 2026_10_18_01_world.sql would run after b.sql and overwrite its rows\n")
     # the fake check stops failing once the offending head is out of the tree
     fake = s.t / "bin/check"
     fake.write_text('''#!/bin/bash

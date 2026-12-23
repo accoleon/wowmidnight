@@ -703,10 +703,8 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
 4. Review the diff as critical reviewer: `git -C <tree> diff bots...HEAD`, where the tree is
    $RUNTIME_ROOT/stacks/active/<slice>/tree; a clean `git status --short`; check the
    slice report's claims against the slice's raw logs.
-5. `git rebase bots` in the tree. Run `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If a
-   migration id is not newer than live's newest applied
-   (`tools/observe/observe live db --database world "SELECT name FROM updates ORDER BY name DESC LIMIT 1"`),
-   renumber it with `wow-sql-migration next` and `git mv`, then amend.
+5. `git rebase bots` in the tree. Run `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If it
+   blocks on an order conflict, run `tools/sql-migration/wow-sql-migration restamp --tree <tree> --stack live`, then amend.
 6. Compare the head with each part of the item's Done-when. The item is not queued as complete while a part is
    undone: finish the part with another `wow_slice` run. When it cannot be finished here, do not queue; record on the
    item which parts are done and which are not (`roadmap record N --note "..."`) and end with `forward` and the undone

@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
-"""wow-sql-migration - the one implementation of this repo's SQL migration id rules.
+"""wow-sql-migration - the one implementation of this repo's SQL file rules.
 
-The worldserver's DB updater (src/server/database/Updater/UpdateFetcher.cpp) scans,
-per database, every ``.sql`` under the mounted include dirs (the tree's
-``sql/updates/<db>/**`` and ``local_sql_fixes/<db>/**`` plus the archived
-``sql/old/*/<db>/**``) ordered by file *basename* and then:
+The worldserver's DB updater (src/server/database/Updater/UpdateFetcher.cpp) scans, per database,
+every ``.sql`` under the mounted include dirs (the tree's ``sql/updates/<db>/**`` and
+``local_sql_fixes/<db>/**`` plus the archived ``sql/old/*/<db>/**``) ordered by file *basename* and then:
 
-  * aborts the whole update - the server crash-loops - on a basename that occurs
-    twice anywhere in the scan (``Duplicate filename``);
-  * skips a file whose recorded sha1 hash matches, and *re-applies* one whose
-    content changed (editing an applied migration re-runs it);
-  * applies unseen files, which is why a new id must be free and newer than the
-    newest applied row (a non-newer name is skipped silently) and why the NN field
-    is two digits (``_100_`` sorts before ``_99_``).
+  * aborts the whole update - the server crash-loops - on a basename that occurs twice in the scan;
+  * applies a file whose name is not in the ``updates`` table, whatever its date;
+  * re-applies a file whose content changed, alone: the files after it do not run again;
+  * skips a file whose name and content hash are recorded.
 
-A pending *tree* file that is *upstream-authored* (present, at the same
-tree-relative path, in the tree's upstream ref) is not held to the newer-than
-rule: the updater applies it by basename, so a file the fork merely inherits may
-legitimately sort at or below the newest applied row. ``check`` reports those
-separately (``upstreamStale``) and blocks only on files this fork authored.
+So a file's name fixes its order only among the files of one boot. A file that runs on a database where
+a later-named file is applied already runs *after* it, and the row both write ends up different from a
+database built in name order. ``check`` finds those rows; ``restamp`` changes a comment in the later file
+so that the updater runs it again, after the other one.
 
-This tool answers the two questions that follow from that, without touching
-anything but the read-only ``updates`` table:
+The fork's own SQL lives in *subject files*, ``sql/updates/<db>/bots/bots_1_schema_<table>.sql`` and
+``bots_2_data_<subject>.sql``: no date, one file per subject, edited in place. ``bots_`` sorts after every
+upstream name, which starts with a digit.
 
-  * ``next``   - the next free, newer migration id and where to create it;
-  * ``check``  - whether the scanned streams are safe to boot (release guard);
-  * ``ledger`` - what the applied ``updates`` table currently says.
+  * ``subject`` - the path of a subject file, new or existing;
+  * ``owner``   - which files write a row;
+  * ``check``   - whether the scanned streams are safe to boot (release guard);
+  * ``restamp`` - make the files a check names run again;
+  * ``next``    - the next free dated name;
+  * ``ledger``  - what the applied ``updates`` table currently says.
 
 See tools/sql-migration/README.md for the full contract.
 """
@@ -38,6 +37,10 @@ import re
 import subprocess
 import sys
 from datetime import date as _date
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+import sqlrows  # noqa: E402
 
 PROG = "wow-sql-migration"
 
@@ -63,6 +66,11 @@ NAME_RE = re.compile(r"^(\d{4})_(\d{2})_(\d{2})_(\d{2})_")
 DATE_RE = re.compile(r"^\d{4}_\d{2}_\d{2}$")
 STACK_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SQL_SUFFIX = ".sql"
+SUBJECT_DIR = "bots"
+SUBJECT_RE = re.compile(r"^bots_(?:1_schema|2_data)_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$")
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
+STAMP = "-- Runs again after: "
+DEFAULT_BASE_REF = "bots"
 
 EXIT_OK = 0
 EXIT_BLOCKED = 1
@@ -186,16 +194,13 @@ def sha1_hex(path):
 def upstream_names(args, db):
     """Tree-relative paths of the tree's migrations that come from the upstream ref.
 
-    A pending file the fork inherited is not the "a new id must be newer than the
-    newest applied row" class: the updater applies it by basename regardless of
-    where it sorts. Only framework-authored pending files are held to that rule.
+    A pending upstream file that writes rows a fork file wrote overwrites the fork's values, so ``check``
+    has to tell the two apart.
 
     Sources, in order: an explicit ``--upstream-file`` (offline; one tree-relative
     path per line, ``#`` comments allowed), else ``git ls-tree`` of
     ``--upstream-ref`` in the ``--tree`` clone. A missing repo/ref yields the empty
-    set, which keeps the check strict (fail-closed) rather than silently exempting
-    anything. Identity is the tree-relative *path*, not the basename, so a local
-    file that merely shares a name is never exempted.
+    set. Identity is the tree-relative *path*, not the basename.
     """
     names = set()
     if args.upstream_file:
@@ -305,6 +310,32 @@ def ledger_rows(args, db):
     if args.ledger_file:
         return ledger_file_rows(args.ledger_file)
     return docker_rows(args, db)
+
+
+def table_schema(args, db):
+    """{table: {"columns", "key"}} of one database; empty offline (an INSERT is then keyed by its first column)."""
+    if args.ledger_file:
+        return {}
+    query = ("SELECT c.TABLE_NAME, c.COLUMN_NAME, k.COLUMN_NAME IS NOT NULL FROM information_schema.COLUMNS c "
+             "LEFT JOIN information_schema.KEY_COLUMN_USAGE k ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND "
+             "k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME AND k.CONSTRAINT_NAME = 'PRIMARY' "
+             "WHERE c.TABLE_SCHEMA = '%s' ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION" % db)
+    try:
+        proc = subprocess.run(["docker", "exec", container_name(args), "mysql", "-uroot", "-ptrinitycore",
+                               "-N", "-B", "-e", query],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except OSError as exc:
+        raise LedgerError("cannot run docker: %s" % exc)
+    if proc.returncode != 0:
+        raise LedgerError("the column list of %s could not be read (exit %d)" % (db, proc.returncode))
+    schema = {}
+    for line in proc.stdout.splitlines():
+        table, column, key = line.split("\t")
+        info = schema.setdefault(table.lower(), {"columns": [], "key": []})
+        info["columns"].append(column.lower())
+        if key == "1":
+            info["key"].append(column.lower())
+    return schema
 
 
 # --------------------------------------------------------------------------- #
@@ -436,115 +467,6 @@ def unguarded_guide_ddl(path, tables):
     return sorted(hits)
 
 
-_SQL_TOKEN_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*|/\*.*?\*/", re.S)
-_SQL_STMT_RE = re.compile(r"(?:'(?:[^'\\]|\\.|'')*'|[^;'])+", re.S)
-_STMT_HEAD_RE = re.compile(
-    r"^\s*(?:(DELETE)\s+FROM|(UPDATE)(?:\s+(?:LOW_PRIORITY|IGNORE))*|"
-    r"(INSERT)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*\s+INTO|(REPLACE)\s+INTO)"
-    r"\s+(?:`?\w+`?\.)?`?(\w+)`?", re.I)
-_WHERE_RE = re.compile(r"\bWHERE\b(.*)$", re.I | re.S)
-_BETWEEN_RE = re.compile(r"\bBETWEEN\s+(-?\d+)\s+AND\s+(-?\d+)", re.I)
-_IN_RE = re.compile(r"(?<!\bNOT)\s+IN\s*\(([^()]*)\)", re.I)
-_EQ_RE = re.compile(r"(?<![<>!=\w])(?:`?\w+`?\s*)=\s*(-?\d+)(?![\w.])")
-_INT_RE = re.compile(r"(?<![\w.`])-?\d+(?![\w.`])")
-_VALUES_RE = re.compile(r"\bVALUES?\b", re.I)
-_VTOKEN_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'|[()]|[^()']+", re.S)
-_FIRST_INT_RE = re.compile(r"\s*(-?\d+)\s*(?:,|$)")
-
-
-def sql_statements(text):
-    """The statements of a SQL file with ``--`` and ``/* */`` comments removed.
-
-    String literals stay intact, so a ``;`` or ``--`` inside one neither splits nor truncates.
-    """
-    text = _SQL_TOKEN_RE.sub(lambda m: m.group(0) if m.group(0)[0] == "'" else " ", text)
-    return [m.group(0).strip() for m in _SQL_STMT_RE.finditer(text) if m.group(0).strip()]
-
-
-def statement_head(stmt):
-    """(verb, lower-case table) of a DELETE / UPDATE / INSERT / REPLACE statement, else None."""
-    m = _STMT_HEAD_RE.match(stmt)
-    if not m:
-        return None
-    verb = next(v for v in m.group(1, 2, 3, 4) if v).upper()
-    return verb, m.group(5).lower()
-
-
-def where_keys(stmt):
-    """(points, ranges) of the integer keys a statement's WHERE clause names."""
-    m = _WHERE_RE.search(stmt)
-    if not m:
-        return [], []
-    clause = _SQL_TOKEN_RE.sub(" ", m.group(1))
-    ranges = [(int(a), int(b)) for a, b in _BETWEEN_RE.findall(clause)]
-    rest = _BETWEEN_RE.sub(" ", clause)
-    points = []
-    for group in _IN_RE.findall(rest):
-        points.extend(int(v) for v in _INT_RE.findall(group))
-    points.extend(int(v) for v in _EQ_RE.findall(rest))
-    return points, ranges
-
-
-def first_values(stmt):
-    """The first value of each VALUES tuple of an INSERT / REPLACE, when it is an integer."""
-    m = _VALUES_RE.search(stmt)
-    if not m:
-        return []
-    out = []
-    depth = 0
-    first = False
-    for tok in _VTOKEN_RE.finditer(stmt, m.end()):
-        t = tok.group(0)
-        if t == "(":
-            depth += 1
-            first = depth == 1
-        elif t == ")":
-            depth = max(depth - 1, 0)
-            first = False
-        elif first:
-            first = False
-            fm = _FIRST_INT_RE.match(t)
-            if fm:
-                out.append(int(fm.group(1)))
-    return out
-
-
-def deleted_keys(text):
-    """{table: [(lo, hi), ...]} key ranges the DELETE statements of a file remove."""
-    deleted = {}
-    for stmt in sql_statements(text):
-        head = statement_head(stmt)
-        if not head or head[0] != "DELETE":
-            continue
-        points, ranges = where_keys(stmt)
-        found = ranges + [(p, p) for p in points]
-        if found:
-            deleted.setdefault(head[1], []).extend(found)
-    return deleted
-
-
-def touched_tables(text, tables):
-    """The tables of ``tables`` that a later file's statements hit inside the deleted keys."""
-    low = text.lower()
-    if not any(t in low for t in tables):
-        return []
-    hit = set()
-    for stmt in sql_statements(text):
-        head = statement_head(stmt)
-        if not head or head[1] not in tables:
-            continue
-        verb, table = head
-        spans = tables[table]
-        if verb in ("INSERT", "REPLACE"):
-            points, ranges = first_values(stmt), []
-        else:
-            points, ranges = where_keys(stmt)
-        if (any(lo <= p <= hi for p in points for lo, hi in spans)
-                or any(a <= hi and lo <= b for a, b in ranges for lo, hi in spans)):
-            hit.add(table)
-    return sorted(hit)
-
-
 def read_text(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -553,26 +475,144 @@ def read_text(path):
         return ""
 
 
-def reapply_reverts(drift, by_name, applied_names):
-    """Entries {name, later, table}: a drifted file's range DELETE covers rows a later applied file set.
+class Files:
+    """The scanned files of one database: text and parsed writes, read once."""
 
-    The updater re-applies the changed file alone, so the later files that deleted, updated or
-    re-inserted rows inside the range are not re-run and their rows are lost. A later file that is
-    not applied yet runs after the re-apply and is not affected.
+    def __init__(self, by_name, schema):
+        self.by_name = by_name
+        self.schema = schema
+        self._text = {}
+        self._writes = {}
+
+    def text(self, name):
+        if name not in self._text:
+            self._text[name] = read_text(sorted(self.by_name[name])[0][1])
+        return self._text[name]
+
+    def writes(self, name):
+        if name not in self._writes:
+            self._writes[name] = sqlrows.file_writes(self.text(name), self.schema)
+        return self._writes[name]
+
+    def shared(self, first, second):
+        """The tables in which the two files write one row."""
+        low = self.text(second).lower()
+        mine = [w for w in self.writes(first) if w.table in low]
+        return sqlrows.shared_tables(mine, self.writes(second)) if mine else []
+
+
+def order_conflicts(files, running, applied_names, ours):
+    """Entries {name, later, table}: a file that runs at the next boot writes a row that a file which
+    should win, and does not run, wrote before.
+
+    Between two fork files or two upstream files the later name wins; a fork file always wins over an
+    upstream one.
     """
     entries = []
-    later_cache = {}
-    for d in drift:
-        name = d["name"]
-        tables = deleted_keys(read_text(sorted(by_name[name])[0][1]))
-        if not tables:
-            continue
-        for later_name in sorted(n for n in by_name if n > name and n in applied_names):
-            if later_name not in later_cache:
-                later_cache[later_name] = read_text(sorted(by_name[later_name])[0][1])
-            for table in touched_tables(later_cache[later_name], tables):
-                entries.append({"name": name, "later": later_name, "table": table})
+    settled = sorted(n for n in files.by_name if n in applied_names and n not in running)
+    for name in sorted(running):
+        for later in settled:
+            if (later in ours) == (name in ours):
+                if later < name:
+                    continue
+            elif name in ours:
+                continue
+            for table in files.shared(name, later):
+                entries.append({"name": name, "later": later, "table": table})
     return entries
+
+
+_SELF_RE = re.compile(r"(?:(?<=\bSET\b)|(?<=,))\s*(?:\w+\.)?`?(\w+)`?\s*=\s*\(?\s*(?:\w+\.)?`?\1`?\s*([-+*/^])", re.I)
+
+
+def not_rerunnable(text):
+    """Why running a file a second time fails or changes the result, else None."""
+    made = set()        # tables this run creates itself
+    cleared = set()     # tables this run deletes from
+    for toks in sqlrows.statements(text):
+        up = [t.upper() for t in toks[:6]]
+        names = [t.strip("`").lower() for t in toks]
+        if up[0] == "CREATE" and "TABLE" in up:
+            at = up.index("TABLE") + 1
+            guarded = up[at:at + 3] == ["IF", "NOT", "EXISTS"]
+            table = names[at + 3] if guarded else names[at]
+            if not guarded and "TEMPORARY" not in up and table not in made:
+                return "CREATE TABLE %s has neither IF NOT EXISTS nor a DROP before it" % table
+            made.add(table)
+        elif up[0] == "DROP" and "TABLE" in up:
+            at = up.index("TABLE") + 1
+            made.update(names[at + 2:] if up[at:at + 2] == ["IF", "EXISTS"] else names[at:])
+        elif up[0] == "ALTER" and up[1:2] == ["TABLE"]:
+            for pos, tok in enumerate(toks):
+                if tok.upper() in ("ADD", "DROP", "CHANGE", "RENAME"):
+                    return "ALTER TABLE %s ... %s is not guarded by information_schema" % (names[2], tok.upper())
+        elif up[0] in ("DELETE", "TRUNCATE"):
+            cleared.update(names[1:])
+        elif up[0] == "INSERT" and "IGNORE" not in up:
+            rest = toks[2:] if up[1] == "INTO" else toks[1:]
+            table = (rest[2] if rest[1:2] == ["."] else rest[0]).strip("`").lower()
+            tail = {t.upper() for t in toks[-400:]}
+            if table not in cleared and table not in made and "DUPLICATE" not in tail and "EXISTS" not in tail \
+                    and not ("SELECT" in tail and "NULL" in tail):
+                return "INSERT INTO %s has no DELETE, IGNORE or ON DUPLICATE KEY UPDATE" % table
+        elif up[0] == "UPDATE":
+            hit = _SELF_RE.search(" ".join(t for t in toks if t[0] not in "'\""))
+            if hit:
+                return "UPDATE %s sets %s from itself (%s)" % (names[1], hit.group(1), hit.group(2))
+    return None
+
+
+def base_text(args, path):
+    """A tree file's text on the ``--base-ref`` branch, or None when it is not there."""
+    rel = tree_relative(args.tree, path)
+    if not args.base_ref or rel is None:
+        return None
+    try:
+        proc = subprocess.run(["git", "-C", args.tree, "show", "%s:%s" % (args.base_ref, rel)],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+    return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else None
+
+
+def dropped_rows(old, new):
+    """The tables with a row the old writes set and no new write touches."""
+    by_table = {}
+    for w in new:
+        by_table.setdefault(w.table, []).append(w)
+    lost = set()
+    for w in old:
+        if w.table in lost:
+            continue
+        for box in w.boxes:
+            one = w._replace(boxes=[box])
+            if not any(sqlrows.overlaps(one, n) for n in by_table.get(w.table, ())):
+                lost.add(w.table)
+                break
+    return sorted(lost)
+
+
+def scan_db(args, db, rows):
+    """(Files, applied names, pending names, drifted names, fork-authored names) of one database."""
+    streams = scan_streams(args, db)
+    by_name = {}
+    for st in STREAMS:
+        for path in streams[st]:
+            by_name.setdefault(os.path.basename(path), []).append((st, path))
+    applied = {row["name"] for row in rows}
+    pending = {os.path.basename(p) for st in ("tree", "local") for p in streams[st]} - applied
+    drifted = set()
+    for row in rows:
+        if row["name"] in by_name:
+            stream, path = sorted(by_name[row["name"]])[0]
+            archived = row["state"].strip().upper() == "ARCHIVED" and stream == "archived"
+            if not archived and row["hash"] and row["hash"].lower() != sha1_hex(path):
+                drifted.add(row["name"])
+    upstream = upstream_names(args, db)
+    ours = {n for n, paths in by_name.items()
+            if not any(st == "archived" or (st == "tree" and tree_relative(args.tree, p) in upstream)
+                       for st, p in paths)}
+    return Files(by_name, table_schema(args, db)), applied, pending, drifted, ours
 
 
 def cmd_check(args):
@@ -597,14 +637,16 @@ def cmd_check(args):
             "applied": 0,
             "pending": [],
             "newestApplied": "",
-            "stale": [],
-            "upstreamStale": [],
             "duplicates": [],
             "drift": [],
             "archivedDrift": [],
             "orphans": [],
             "renameCollisions": [],
-            "reapplyReverts": [],
+            "orderConflicts": [],
+            "notRerunnable": [],
+            "badNames": [],
+            "sharedRows": [],
+            "droppedRows": [],
             "unguardedGuideDdl": [],
             "error": None,
         }
@@ -648,32 +690,6 @@ def cmd_check(args):
             - applied_names)
         report["pending"] = pending_names
 
-        upstream = upstream_names(args, db)
-        for name in pending_names:
-            if not (newest and name <= newest):
-                continue
-            # An inherited (upstream-authored) *tree* file is applied by basename
-            # regardless of where it sorts; only a framework-authored id below the
-            # applied stream is the silent-skip class. Keyed on the tree-relative
-            # path, so a local file that merely shares a name is not exempted.
-            inherited = any(
-                st == "tree" and tree_relative(args.tree, path) in upstream
-                for st, path in by_name[name])
-            (report["upstreamStale"] if inherited else report["stale"]).append(name)
-        if report["stale"]:
-            for name in report["stale"][:10]:
-                findings.append("BLOCKER stale %s (not newer than %s)" % (name, newest))
-            db_blockers.append(
-                "%s: %d migration id(s) not newer than the newest applied row (%s) - "
-                "skipped silently, and a column the new binary reads crash-loops the "
-                "worldserver; renumber above %s"
-                % (db, len(report["stale"]), _listed(report["stale"]), newest))
-        if report["upstreamStale"]:
-            say("note      : %s: %d upstream-authored file(s) sort at/below the newest "
-                "applied row (%s) - the updater applies them by basename, so they are "
-                "not the silent-skip class and are not blocked on"
-                % (db, len(report["upstreamStale"]), _listed(report["upstreamStale"])))
-
         for row in sorted(rows, key=lambda r: r["name"]):
             name = row["name"]
             if name not in by_name:
@@ -702,18 +718,69 @@ def cmd_check(args):
                 "file whose content changed at the next restart, so it must be idempotent"
                 % (db, len(report["drift"]),
                    _listed([e["name"] for e in report["drift"]])))
-        report["reapplyReverts"] = reapply_reverts(report["drift"], by_name, applied_names)
-        for entry in report["reapplyReverts"][:10]:
-            findings.append("BLOCKER reapply-reverts %s -> %s (%s)"
-                            % (entry["name"], entry["later"], entry["table"]))
-        for name in sorted({e["name"] for e in report["reapplyReverts"]}):
-            mine = [e for e in report["reapplyReverts"] if e["name"] == name]
+        try:
+            files, _, _, drifted, ours = scan_db(args, db, rows)
+        except LedgerError as exc:
+            ledger_failed = True
+            report["error"] = str(exc)
+            err("%s: %s" % (db, exc))
+            blockers.extend(db_blockers + ["%s: %s" % (db, exc)])
+            reports.append(report)
+            continue
+        running = set(pending_names) | drifted
+
+        report["orderConflicts"] = order_conflicts(files, running, applied_names, ours)
+        for entry in report["orderConflicts"][:10]:
+            findings.append("BLOCKER order %s -> %s (%s)" % (entry["name"], entry["later"], entry["table"]))
+        if report["orderConflicts"]:
+            entries = report["orderConflicts"]
             db_blockers.append(
-                "%s: re-applying %s alone undoes %s's rows in %s - the updater re-runs only the "
-                "changed file, not the later migrations; leave %s as applied and put the change "
-                "in a new migration (wow-sql-migration next)"
-                % (db, name, _listed(sorted({e["later"] for e in mine})),
-                   _listed(sorted({e["table"] for e in mine})), name))
+                "%s: %s would run after %s and overwrite its rows in %s - `wow-sql-migration restamp --db %s` "
+                "makes the file that has to win run again"
+                % (db, _listed(sorted({e["name"] for e in entries})), _listed(sorted({e["later"] for e in entries})),
+                   _listed(sorted({e["table"] for e in entries})), db))
+
+        subjects = sorted(n for n in files.by_name if n in ours and any(
+            os.path.basename(os.path.dirname(p)) == SUBJECT_DIR or n.startswith("bots_") for _, p in files.by_name[n]))
+        for name in subjects:
+            stream, path = sorted(files.by_name[name])[0]
+            if not SUBJECT_RE.match(name) or stream != "tree" or \
+                    os.path.basename(os.path.dirname(path)) != SUBJECT_DIR:
+                report["badNames"].append(name)
+                findings.append("BLOCKER name %s" % name)
+        if report["badNames"]:
+            db_blockers.append(
+                "%s: %s - a subject file is sql/updates/%s/%s/bots_1_schema_<table>.sql or bots_2_data_<subject>.sql"
+                % (db, _listed(report["badNames"]), db, SUBJECT_DIR))
+
+        for name in sorted(n for n in running if n in ours and (n in drifted or n in subjects)):
+            why = not_rerunnable(files.text(name))
+            if why:
+                report["notRerunnable"].append({"name": name, "why": why})
+                findings.append("BLOCKER not-rerunnable %s: %s" % (name, why))
+                db_blockers.append("%s: %s cannot run twice: %s" % (db, name, why))
+
+        for name in (n for n in subjects if n in running):
+            for other in subjects:
+                if other == name or (other in running and other < name):
+                    continue
+                for table in files.shared(name, other):
+                    report["sharedRows"].append({"name": name, "other": other, "table": table})
+                    findings.append("BLOCKER shared-rows %s <-> %s (%s)" % (name, other, table))
+            old = base_text(args, sorted(files.by_name[name])[0][1])
+            if old is not None and old != files.text(name):
+                for table in dropped_rows(sqlrows.file_writes(old, files.schema), files.writes(name)):
+                    report["droppedRows"].append({"name": name, "table": table})
+                    findings.append("BLOCKER dropped-rows %s (%s)" % (name, table))
+        if report["sharedRows"]:
+            db_blockers.append(
+                "%s: subject files %s write the same rows - put each row in one file"
+                % (db, _listed(sorted({"%s and %s" % (e["name"], e["other"]) for e in report["sharedRows"]}))))
+        if report["droppedRows"]:
+            db_blockers.append(
+                "%s: %s no longer touches rows it wrote before, so they stay in every database that has them - keep a "
+                "DELETE (or an UPDATE back to the upstream value) for them"
+                % (db, _listed(sorted({"%s (%s)" % (e["name"], e["table"]) for e in report["droppedRows"]}))))
         if report["archivedDrift"]:
             say("note      : %s: %d archived file(s) differ from the recorded hash "
                 "(ARCHIVED row + archived dir): the updater skips them "
@@ -803,6 +870,118 @@ def cmd_check(args):
 
 
 # --------------------------------------------------------------------------- #
+# restamp, subject, owner
+# --------------------------------------------------------------------------- #
+
+def stamped(text, after):
+    """``text`` with its stamp line naming ``after``; the line is the file's first."""
+    line = STAMP + after + "\n"
+    if text.startswith(STAMP):
+        return line + text.split("\n", 1)[1]
+    return line + text
+
+
+def cmd_restamp(args):
+    """Stamp every settled file that must win over a file about to run, until no order conflict is left."""
+    done = []
+    for db in select_dbs(args):
+        rows = ledger_rows(args, db)
+        files, applied, pending, drifted, ours = scan_db(args, db, rows)
+        running = pending | drifted
+        stamps = set()
+        while True:
+            entries = order_conflicts(files, running, applied, ours)
+            if not entries:
+                break
+            for entry in entries:
+                stamps.add(entry["later"])
+                running.add(entry["later"])
+        for name in sorted(stamps):
+            if name not in ours:
+                raise UsageError("%s: upstream's %s would have to run again; upstream SQL is never edited - "
+                                 "move the change to a subject file" % (db, name))
+            if any(e not in ours and e > name for e in running if files.shared(e, name)):
+                raise UsageError("%s: %s sorts before the upstream file it has to win over; move its rows to a "
+                                 "subject file" % (db, name))
+            why = not_rerunnable(files.text(name))
+            if why:
+                raise UsageError("%s: %s cannot run twice: %s" % (db, name, why))
+        for name in sorted(stamps):
+            path = sorted(files.by_name[name])[0][1]
+            before = max((n for n in running if n != name and (n < name or n not in ours)
+                          and files.shared(n, name)), key=lambda n: (n in ours, n))
+            # The content hash makes the stamp new each time the earlier file changes; files are stamped in
+            # name order, so a stamped earlier file is hashed with its own new stamp.
+            after = "%s %s" % (before, sha1_hex(sorted(files.by_name[before])[0][1])[:12])
+            with open(path, "r", encoding="utf-8", newline="", errors="surrogateescape") as handle:
+                text = handle.read()
+            if not args.dry_run:
+                with open(path, "w", encoding="utf-8", newline="", errors="surrogateescape") as handle:
+                    handle.write(stamped(text, after))
+            done.append({"db": db, "name": name, "after": before, "path": path})
+            say("%s %s: runs again after %s" % (db, name, before))
+    if _json_mode:
+        json.dump({"restamped": done}, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    elif not done:
+        say("nothing to restamp")
+    return EXIT_OK
+
+
+def cmd_subject(args):
+    if not SLUG_RE.match(args.slug):
+        raise UsageError("a subject is lower-case words joined by _, got %r" % args.slug)
+    name = "bots_%s_%s.sql" % ("1_schema" if args.schema else "2_data", args.slug)
+    path = os.path.join(args.tree, "sql", "updates", args.db, SUBJECT_DIR, name)
+    exists = os.path.exists(path)
+    if _json_mode:
+        json.dump({"name": name, "target": path, "exists": exists}, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        say(path)
+        say("exists: edit it in place" if exists else "new file")
+    return EXIT_OK
+
+
+def cmd_owner(args):
+    """The files that write ``table`` rows whose named columns hold the given values."""
+    want = {}
+    for pair in args.where:
+        column, eq, value = pair.partition("=")
+        if not eq:
+            raise UsageError("a row is named by column=value, got %r" % pair)
+        want[column.lower()] = ((int(value), int(value)),) if re.fullmatch(r"-?\d+", value) \
+            else frozenset([value.lower()])
+    try:
+        schema = table_schema(args, args.db)
+    except LedgerError as exc:
+        err("note: %s; an INSERT without a column list is not read" % exc)
+        schema = {}
+    probe = sqlrows.Write("DELETE", args.table.lower(), None, [want])
+    streams = scan_streams(args, args.db)
+    hits = []
+    for st in ("tree", "local"):
+        for path in streams[st]:
+            text = read_text(path)
+            if probe.table not in text.lower():
+                continue
+            verbs = sorted({w.verb for w in sqlrows.file_writes(text, schema, probe.table)
+                            if sqlrows.overlaps(probe, w)})
+            if verbs:
+                hits.append({"name": os.path.basename(path), "path": path, "verbs": verbs})
+    hits.sort(key=lambda h: h["name"])
+    if _json_mode:
+        json.dump({"files": hits}, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        for hit in hits:
+            say("%s (%s)" % (hit["path"], ", ".join(hit["verbs"])))
+        if not hits:
+            say("no file writes that row")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- #
 # ledger
 # --------------------------------------------------------------------------- #
 
@@ -860,8 +1039,8 @@ def add_common_flags(parser):
                         help="db container sugar: live -> wowmidnight-db, NAME -> wow-NAME-db")
     parser.add_argument("--json", action="store_true", help="one JSON document on stdout")
     parser.add_argument("--upstream-ref", default=DEFAULT_UPSTREAM_REF, metavar="REF",
-                        help="upstream branch whose tree defines inherited (non-framework) "
-                             "migrations, exempt from the stale rule (default: %s; empty disables)"
+                        help="upstream branch whose tree tells upstream's files from the fork's "
+                             "(default: %s; empty: every file is the fork's)"
                              % DEFAULT_UPSTREAM_REF)
     parser.add_argument("--upstream-file", default=None, metavar="PATH",
                         help="offline list of upstream-authored tree-relative paths, one per line; "
@@ -871,11 +1050,11 @@ def add_common_flags(parser):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog=PROG,
-        description="Next free migration id, stream safety check, and applied-row ledger.",
+        description="The fork's SQL files: where they go, whether they are safe to boot, what is applied.",
         epilog="exit codes: 0 ok, 1 blocked (blockers; warnings with --strict), "
                "2 usage or ledger unavailable, 3 next id would exceed two digits.")
     sub = parser.add_subparsers(dest="cmd", required=True,
-                               metavar="{next,check,ledger}")
+                               metavar="{subject,owner,check,restamp,next,ledger}")
 
     p_next = sub.add_parser("next", help="the next free, newer migration id")
     add_common_flags(p_next)
@@ -894,6 +1073,28 @@ def build_parser():
                          help="databases (default: those with a scanned stream dir)")
     p_check.add_argument("--strict", action="store_true",
                          help="warnings count as blockers (exit 1)")
+
+    p_check.add_argument("--base-ref", default=DEFAULT_BASE_REF, metavar="REF",
+                         help="branch an edited subject file is compared with (default: %s; empty disables)"
+                              % DEFAULT_BASE_REF)
+
+    p_restamp = sub.add_parser("restamp", help="make the files that must win run again")
+    add_common_flags(p_restamp)
+    p_restamp.add_argument("--db", default=None, metavar="D[,D...]",
+                           help="databases (default: those with a scanned stream dir)")
+    p_restamp.add_argument("--dry-run", action="store_true", help="print, write nothing")
+
+    p_subject = sub.add_parser("subject", help="the path of a subject file")
+    add_common_flags(p_subject)
+    p_subject.add_argument("slug", help="the subject (or, with --schema, the table)")
+    p_subject.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_NEXT_DB)
+    p_subject.add_argument("--schema", action="store_true", help="a table definition, run before the data files")
+
+    p_owner = sub.add_parser("owner", help="which files write a row")
+    add_common_flags(p_owner)
+    p_owner.add_argument("table")
+    p_owner.add_argument("where", nargs="+", metavar="column=value")
+    p_owner.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_NEXT_DB)
 
     p_ledger = sub.add_parser("ledger", help="what the updates table says")
     add_common_flags(p_ledger)
@@ -915,8 +1116,14 @@ def main(argv=None):
             return cmd_next(args)
         if args.cmd == "check":
             return cmd_check(args)
+        if args.cmd == "restamp":
+            return cmd_restamp(args)
+        if args.cmd == "subject":
+            return cmd_subject(args)
+        if args.cmd == "owner":
+            return cmd_owner(args)
         return cmd_ledger(args)
-    except UsageError as exc:
+    except (UsageError, LedgerError) as exc:
         err("error: %s" % exc)
         return EXIT_USAGE
     except IdOverflow as exc:

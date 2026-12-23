@@ -8,43 +8,47 @@ promote).
 
 Python 3, standard library only. Docker is used **read-only** (one `SELECT`).
 
-## Why these rules exist
+## How the updater decides
 
-The worldserver's DB updater (`trinitycore/src/server/database/Updater/UpdateFetcher.cpp`)
-scans, per database, every `.sql` under the mounted include dirs, **ordered by file
-basename**:
+The worldserver's DB updater (`trinitycore/src/server/database/Updater/UpdateFetcher.cpp`) scans, per
+database, every `.sql` under the mounted include dirs, recursively, **ordered by file basename**:
 
 | stream | path | state |
 |---|---|---|
-| tree | `<tree>/sql/updates/<db>/**` (usually `master/`) | RELEASED |
+| tree | `<tree>/sql/updates/<db>/**` (`master/` upstream's and dated files, `bots/` subject files) | RELEASED |
 | local | `local_sql_fixes/<db>/**` (mounts as `sql/custom/<db>`) | RELEASED |
 | archived | `<tree>/sql/old/*/<db>/**` | ARCHIVED |
 
-Consequences the tool enforces:
+* A basename that occurs twice aborts the whole update and the worldserver crash-loops.
+* A file whose name is not in the `updates` table is applied, **whatever its date**.
+* A file whose content hash changed is applied again, **alone**: the files after it do not run again.
+* A file whose name and hash are recorded is skipped.
 
-* **Duplicate basenames abort the whole update** (`Duplicate filename "…"`) because
-  the ordering is by name — the worldserver then crash-loops. A name must exist in
-  exactly one stream.
-* **A file whose recorded sha1 matches is skipped; a file whose content changed is
-  re-applied.** Editing an already-applied migration re-runs it, so an edit must
-  ship with a new id.
-* **A new *framework-authored* id must be free and newer than the newest applied
-  row.** A non-newer name is skipped *silently* and the server crash-loops on the
-  missing column (`AGENTS.md`, safety contract rule 2). This rule is about the ids
-  *this fork* authors. A file the fork **inherits** from upstream (present at the
-  same tree-relative path in the tree's `origin/master`) is applied by basename
-  regardless of where it sorts, so a rebase that lands upstream SQL dated before the
-  fork's applied stream is not a hazard: `check` reports those as `upstreamStale`
-  (a note) and never blocks on them.
-  An upstream file the fork merely carries is not renumbered (upstream has priority);
-  when a fork-authored migration collides with an upstream id, *ours* is re-homed.
-* **The NN field is two digits and load-bearing:** the updater orders by basename,
-  so `…_100_…` sorts *before* `…_99_…`. Numbering past 99 silently reorders
-  history, which is why `next` refuses at 99 (exit 3) instead of producing it.
+So names order only the files of one boot. A file that runs on a database where a later-named file is
+already applied runs *after* it; where both write one row, that database differs from one built in name
+order. Two files that share no row can run in any order. The same goes for a new upstream file that
+writes a row a fork file wrote: it wins, because the fork file does not run again.
+
+## Subject files
+
+The fork's SQL lives in `sql/updates/<db>/bots/`, one file per subject, **edited in place**:
+
+| name | holds |
+|---|---|
+| `bots_1_schema_<table>.sql` | a table definition, guarded by `IF NOT EXISTS` / `information_schema` |
+| `bots_2_data_<subject>.sql` | the rows of one quest, zone, creature, spell or feature |
+
+`bots_` sorts after every upstream name (they start with a digit) and the scan is recursive, so the files
+need no `updates_include` row and run after upstream's. `check` holds them to four rules: the name; safe to
+run twice; each row in one file; an edit keeps touching the rows it wrote before (a row the file stops
+writing stays in every database, so it needs a `DELETE`, or an `UPDATE` back to upstream's value).
 
 ## CLI
 
 ```
+wow-sql-migration subject <subject> [--db D] [--schema] [--json]
+wow-sql-migration owner  <table> <column=value>... [--db D] [--json]
+wow-sql-migration restamp [--db D[,D...]] [--dry-run] [--json]
 wow-sql-migration next   [--db D] [--stream tree|local] [--date YYYY_MM_DD] [--slug S] [--json]
 wow-sql-migration check  [--db D[,D...]] [--strict] [--json]
 wow-sql-migration ledger [--db D[,D...]] [--json]
@@ -60,7 +64,7 @@ Common flags:
 | `--ledger-file PATH` | – | offline ledger TSV; **no docker at all** |
 | `--stack live\|NAME` | – | container sugar: `live` → `wowmidnight-db`, `NAME` → `wow-<NAME>-db` |
 | `--json` | off | one JSON document on stdout; human text on stderr |
-| `--upstream-ref REF` | `origin/master` | branch whose tree defines inherited (upstream-authored) migrations, exempt from `stale`; empty disables the exemption |
+| `--upstream-ref REF` | `origin/master` | branch whose tree tells upstream's files from the fork's; empty: every file is the fork's |
 | `--upstream-file PATH` | – | offline list of upstream-authored **tree-relative paths** (one per line, `#` comments); overrides `--upstream-ref` |
 
 `--db-container` wins over `--stack` when both are given.
@@ -100,26 +104,17 @@ is zero-padded).
 Per database, over the whole scan set, recursively, only `*.sql`
 (case-sensitive, like the updater):
 
-* **blockers** — `duplicate`: a basename occurring ≥2 times anywhere (every path
-  is listed); `stale`: a **framework-authored** pending file (in tree+local, not
-  applied, and *not* present at the same tree-relative path in the upstream ref)
-  whose basename is `<=` the newest applied name (plain string compare — the
-  silent-skip class). An inherited (upstream-authored) pending **tree** file below
-  the applied stream is an `upstreamStale` note, never a blocker: the updater
-  applies it by basename. Identity is the tree-relative path, so a local file that
-  merely shares a name is not exempted.
-  `unguarded-guide-ddl` (characters only): a pending file that adds a column
-  (`ALTER TABLE … ADD [COLUMN]`) to a table in `stack.sh`'s `GUIDE_TABLES` without
-  reading `information_schema` anywhere in the file, or creates one without `IF NOT
-  EXISTS`. The slice guide import gives a slice live's guide tables and columns before the
-  slice's first boot, so that file then fails the boot (duplicate column / table exists).
-  `reapply-reverts`: a non-archived `drift` file whose `DELETE FROM <table> WHERE <col>
-  BETWEEN a AND b` / `IN (…)` / `= n` removes a key range that a later-sorted, applied
-  tree or local file also names (a `DELETE` or `UPDATE` WHERE literal or overlapping `BETWEEN`,
-  or the first value of an `INSERT`/`REPLACE` tuple, on the same table). The updater
-  re-applies the changed file alone, so the later file's rows are undone; leave the file as
-  applied and put the change in a new migration (`wow-sql-migration next`). A drifted file with
-  no range `DELETE`, a later file outside the range, and archived drift are not blocked.
+* **blockers** —
+  `duplicate`: a basename occurring twice anywhere (every path is listed).
+  `order`: a pending or changed file writes a row that a settled file wrote and should win: the later name of
+  two fork files, or the fork file over an upstream one. Remedy: `restamp`.
+  `not-rerunnable`: a changed file or a subject file that fails or changes the result when it runs again (an
+  `INSERT` with no `DELETE`/`IGNORE`/`ON DUPLICATE KEY UPDATE`, an unguarded `CREATE` or `ALTER`, `a = a + 1`).
+  `name`, `shared-rows`, `dropped-rows`: the subject-file rules above (`--base-ref`, default `bots`, is the
+  branch an edited subject file is compared with).
+  `unguarded-guide-ddl` (characters only): a pending file that adds a column to a table in `stack.sh`'s
+  `GUIDE_TABLES` without reading `information_schema`, or creates one without `IF NOT EXISTS`. The slice guide
+  import gives a slice live's guide tables before its first boot, so that file fails the boot.
 * **warnings** — `drift`: an applied row whose file is present but whose recorded
   hash differs from `sha1(file)` (the updater re-applies a changed file next boot);
   `orphan`: an applied row whose file is gone from every stream;
@@ -133,7 +128,7 @@ Default database set: the known databases (`world`, `characters`, `auth`,
 `hotfixes`) that have at least one scanned stream directory present.
 
 Human output: one `files= applied= pending= newest=` line per db, one line per
-finding (`BLOCKER duplicate|stale|unguarded-guide-ddl|reapply-reverts`, `WARNING drift|orphan|rename-collision`),
+finding (`BLOCKER duplicate|order|not-rerunnable|name|shared-rows|dropped-rows|unguarded-guide-ddl`, `WARNING drift|orphan|rename-collision`),
 then `verdict: ok|blocked`.
 
 `--json` schema (the guard reads this; it is frozen):
@@ -141,18 +136,31 @@ then `verdict: ok|blocked`.
 ```json
 {"verdict":"ok|blocked","tree":"…","local":"…",
  "dbs":[{"db":"world","files":118,"applied":116,"pending":["…"],
-         "newestApplied":"…","stale":["…"],
-         "upstreamStale":["…"],
+         "newestApplied":"…",
+         "orderConflicts":[{"name":"…","later":"…","table":"creature"}],
+         "notRerunnable":[{"name":"…","why":"…"}],"badNames":["…"],
+         "sharedRows":[{"name":"…","other":"…","table":"…"}],
+         "droppedRows":[{"name":"…","table":"…"}],
          "duplicates":[{"name":"…","paths":["tree/…","local/…"]}],
          "drift":[{"name":"…","recorded":"…","actual":"…","stream":"tree"}],
          "archivedDrift":[{"name":"…","recorded":"…","actual":"…","stream":"archived"}],
          "orphans":["…"],
          "renameCollisions":[{"name":"…","appliedName":"…"}],
-         "reapplyReverts":[{"name":"…","later":"…","table":"creature"}],
          "unguardedGuideDdl":[{"name":"…","tables":["bot_guide_step"]}],
          "error":null}],
  "blockers":["…"],"warnings":["…"]}
 ```
+
+Rows are read from the SQL text (`sqlrows.py`): literals, `SET @var` arithmetic, `BETWEEN`, `IN`, row lists and
+`OR`, with the primary keys from `information_schema`. A statement whose rows come from a subquery or a join
+names no row and never blocks, so order such statements by hand.
+
+### `restamp`
+
+Writes `-- Runs again after: <file> <hash>` as the first line of every settled fork file that must win over a file
+about to run, and repeats for the files that must win over those, so the next boot applies the chain in name
+order. It refuses a file that cannot run twice, and a dated file that sorts before the upstream file it has to
+beat (move its rows to a subject file). Run it after a core pull and whenever `check` names an order conflict.
 
 ### `ledger`
 
@@ -184,8 +192,7 @@ The live query is exactly
 * **Ledger unavailable → exit 2, even if blockers were also found.** A check that
   could not read the applied rows cannot be trusted; the per-db `error` field
   says why and the duplicate findings are still reported.
-* **`newestApplied` is `""` when nothing is applied**, and then nothing can be
-  `stale`.
+* **`newestApplied` is `""` when nothing is applied.**
 * **A drift with an empty recorded hash is reported too** (the updater would
   re-hash that row rather than re-apply it — rare, and worth seeing).
 * **Upstream archived files drift legitimately.** Files under `<tree>/sql/old/…`
@@ -207,10 +214,4 @@ The live query is exactly
 $ bash tools/sql-migration/tests/selftest.sh
 ```
 
-Offline (fixture directories and ledger files, no docker): 83 assertions covering
-clean, both stale classes, the upstream-authored stale exemption (alone and mixed
-with a still-blocking framework file), both duplicate classes, drift (and
-`--strict`), orphan, rename-collision, `next` (max+1 across streams and ledger,
-per-db independence, future dates, `--slug`, the 99 → exit 3 refusal), the JSON
-contract, several databases at once and the default database set, a missing ledger
-file, a missing `--upstream-file` and usage errors.
+Offline: fixture directories and ledger files, no docker. The header of the script lists the cases.

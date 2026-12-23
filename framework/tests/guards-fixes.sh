@@ -444,16 +444,16 @@ jok() {
 }
 
 echo "--- F1. a clean stub: the tool's payload is forwarded, nothing is refused ---"
-printf '%s' '{"verdict":"ok","blockers":[],"warnings":[],"dbs":[{"db":"world","files":1,"applied":1,"pending":[],"newestApplied":"a.sql","stale":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":null}]}' > "$FC/stub.json"
+printf '%s' '{"verdict":"ok","blockers":[],"warnings":[],"dbs":[{"db":"world","files":1,"applied":1,"pending":[],"newestApplied":"a.sql","orderConflicts":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":null}]}' > "$FC/stub.json"
 run fp --json
 jok "the tool's db row reaches the payload (sql.dbs[0].db = world)" "p.sql.dbs[0].db==='world'"
 jok "a clean migration verdict adds no 'migrations: ' blocker" "!p.blockers.some(b=>b.startsWith('migrations:'))"
 
-echo "--- F2. a stale id is refused, prefixed 'migrations: ' ---"
-printf '%s' '{"verdict":"blocked","blockers":["world: 1 migration id(s) not newer than the newest applied row (2026_01_01_a.sql)"],"warnings":[],"dbs":[]}' > "$FC/stub.json"
+echo "--- F2. an order conflict is refused, prefixed 'migrations: ' ---"
+printf '%s' '{"verdict":"blocked","blockers":["world: a.sql would run after b.sql and overwrite its rows"],"warnings":[],"dbs":[]}' > "$FC/stub.json"
 run fp --check --json
-check "the stale-migration refusal exits 1" "$RC" "1"
-jok "the tool's blocker lands in the payload, prefixed 'migrations: '" "p.blockers.some(b=>b.startsWith('migrations: ')&&b.includes('world: 1 migration id(s) not newer than the newest applied row'))"
+check "the order-conflict refusal exits 1" "$RC" "1"
+jok "the tool's blocker lands in the payload, prefixed 'migrations: '" "p.blockers.some(b=>b.startsWith('migrations: ')&&b.includes('world: a.sql would run after b.sql'))"
 
 echo "--- F3. a missing tool is a refusal that names the check ---"
 rm -f "$STUB"
@@ -476,7 +476,7 @@ jok "the refusal names the unparsable output" "p.blockers.some(b=>b.includes('un
 
 echo "--- F6. --diagnostics renders the delegated section ---"
 rm -f "$FC/stub-garbage"
-printf '%s' '{"verdict":"ok","blockers":[],"warnings":[],"dbs":[{"db":"world","files":1,"applied":1,"pending":[],"newestApplied":"a.sql","stale":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":null}]}' > "$FC/stub.json"
+printf '%s' '{"verdict":"ok","blockers":[],"warnings":[],"dbs":[{"db":"world","files":1,"applied":1,"pending":[],"newestApplied":"a.sql","orderConflicts":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":null}]}' > "$FC/stub.json"
 run fp --diagnostics
 has "the diagnostics name the ONE implementation" "$OUT" "=== migrations (the ONE implementation:"
 has "the diagnostics print the per-db pending line" "$OUT" "pending 0 (applied at boot)"
@@ -490,7 +490,7 @@ echo "--- F8. exit 2 WITH a document: the document's blockers still land ---"
 # The tool prints its full --json document even when it exits 2 (a per-db ledger read failed), so guards
 # parses stdout FIRST and only an unparseable stdout is a refusal. The stub prints the document (as an
 # object, i.e. the stub's own serialisation) and exits 2.
-printf '%s' '{"exit":2,"stdout":{"verdict":"blocked","blockers":["world: the applied-rows ledger could not be read (boom)"],"warnings":[],"dbs":[{"db":"world","files":0,"applied":0,"pending":[],"newestApplied":"","stale":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":"the applied-rows ledger could not be read (boom)"}]}}' > "$FC/stub.json"
+printf '%s' '{"exit":2,"stdout":{"verdict":"blocked","blockers":["world: the applied-rows ledger could not be read (boom)"],"warnings":[],"dbs":[{"db":"world","files":0,"applied":0,"pending":[],"newestApplied":"","orderConflicts":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":"the applied-rows ledger could not be read (boom)"}]}}' > "$FC/stub.json"
 run fp --check --json
 check "exit 2 with a document still exits 1 (the document is blocked)" "$RC" "1"
 jok "the document's own blocker is forwarded, prefixed 'migrations: '" "p.blockers.some(b=>b.startsWith('migrations: ')&&b.includes('world: the applied-rows ledger could not be read (boom)'))"

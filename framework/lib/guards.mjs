@@ -78,10 +78,9 @@
  *       * a dirty `trinitycore/` tree (the image would be built from something that is not a commit);
  *       * a cherry-pick stopped on the tree - the same state, and `git status` can be clean while it is;
  *       * the migration classes, delegated to `tools/sql-migration/wow-sql-migration check --json` (the
- *         ONE implementation of these rules, also what an agent or a slice runs standalone): an id NOT
- *         newer than the newest applied row in that database is skipped *silently*, and if the new binary
- *         prepares a statement using its column the worldserver crash-loops (`Could not prepare statements
- *         of the Character database` - how item 122's clashing `2026_09_27_01` id was found); a filename
+ *         ONE implementation of these rules, also what an agent or a slice runs standalone): a file that
+ *         would run after a later-named applied file and overwrite its rows (the updater applies any name
+ *         it has not seen, whatever its date, and re-applies a changed file alone); a filename
  *         that exists in two scanned streams aborts the whole update (`Duplicate filename`, 2026-09-29's
  *         patch 0219); an edited applied file is re-applied at boot; orphaned rows and rename collisions
  *         are reported. The tool scans `sql/updates/<db>/**`, `local_sql_fixes/<db>/**` (mounted as
@@ -99,7 +98,7 @@
  *     must not add to it) and the running slice stacks (which keep their own binaries and are not touched).
  *     Reports are CONCISE by default (one block per class); `--diagnostics` prints the full scan -
  *     every stray line, every missing key with its default and read site, every migration finding
- *     (stale ids, duplicate names, changed applied files, orphaned rows, archived-changed counts),
+ *     (order conflicts, duplicate names, changed applied files, orphaned rows, archived-changed counts),
  *     and the commands that produced them.
  *
  *   prune        [--idle-hours N] [--json]
@@ -1666,7 +1665,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
   };
 
   // ---- the migration classes (the ONE implementation is tools/sql-migration) ----
-  // Ids not newer than the newest applied row, duplicate filenames, changed applied files, orphaned rows
+  // Order conflicts, duplicate filenames, changed applied files, the subject-file rules, orphaned rows
   // and rename collisions are all decided by `tools/sql-migration/wow-sql-migration check --json` - the
   // same tool an agent or a slice runs standalone. Guards forwards its verdict; the rules are not
   // re-implemented here.
@@ -1689,13 +1688,12 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
     sql.dbs = (parsed.dbs ?? []).map((s) => ({
       ...s,
       pending: s.pending ?? [],
-      stale: s.stale ?? [],
+      orderConflicts: s.orderConflicts ?? [],
       duplicates: s.duplicates ?? [],
       drift: s.drift ?? [],
       archivedDrift: s.archivedDrift ?? [],
       orphans: s.orphans ?? [],
       renameCollisions: s.renameCollisions ?? [],
-      reapplyReverts: s.reapplyReverts ?? [],
     }));
   } catch (err) {
     const detail = (sqlRun.err || "").split("\n").filter(Boolean).pop();
@@ -2003,7 +2001,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
   const same = d.binaries.image === d.binaries.live;
   const liveStrays = d.strays.filter((s) => s.live);
   const sqlDbs = d.sql.dbs ?? [];
-  const sqlStale = sqlDbs.reduce((n, s) => n + s.stale.length, 0);
+  const sqlOrder = sqlDbs.reduce((n, s) => n + s.orderConflicts.length, 0);
   const sqlDup = sqlDbs.reduce((n, s) => n + s.duplicates.length, 0);
   const sqlDrift = sqlDbs.reduce((n, s) => n + s.drift.length, 0);
   const out = [];
@@ -2022,7 +2020,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     `framework: ${cfg.branch} @ ${d.framework.tip} (${d.framework.ahead} ahead, ${d.framework.behind} behind ${cfg.upstream}); bundle ${d.framework.bundle}${d.framework.bundleInSync ? " in sync" : " DRIFT"}; ${d.framework.applies ? "base current" : "PREFLIGHT FAILED"}`,
     `tree     : ${cfg.tree} @ ${d.tree.branch} ${d.tree.sha}${d.tree.cherryPick ? " - CHERRY-PICK IN PROGRESS" : d.tree.dirty.length ? ` - DIRTY (${d.tree.dirty.length} file(s))` : " (clean)"}`,
     `drift    : image ${imgRev ?? "?"} / live ${liveRev ?? "?"} - ${drift}`,
-    `hazards  : conf ${d.conf.missing.length} missing key(s)${d.conf.error ? " (scan failed)" : ""}, migrations ${d.sql.error ? `scan FAILED (${d.sql.error})` : `${sqlStale} stale id(s), ${sqlDup} duplicate name(s), ${sqlDrift} changed applied file(s)`}, sql mount ${d.sqlMounts.some((l) => l.includes(`./${cfg.tree}/sql:/home/circleci/project/sql`)) ? "ok" : "MISSING"}, ${liveStrays.length} live-surface stray(s)`,
+    `hazards  : conf ${d.conf.missing.length} missing key(s)${d.conf.error ? " (scan failed)" : ""}, migrations ${d.sql.error ? `scan FAILED (${d.sql.error})` : `${sqlOrder} order conflict(s), ${sqlDup} duplicate name(s), ${sqlDrift} changed applied file(s)`}, sql mount ${d.sqlMounts.some((l) => l.includes(`./${cfg.tree}/sql:/home/circleci/project/sql`)) ? "ok" : "MISSING"}, ${liveStrays.length} live-surface stray(s)`,
     `roadmap  : ${d.roadmap.applicable ? (d.roadmap.error ? `scan FAILED (${d.roadmap.error})` : `${d.roadmap.records ?? "?"} record(s), ${d.roadmap.findings.length} finding(s), ${d.roadmap.warnings.length} warning(s)`) : "not present in this tree (not gated)"}`,
     `live     : ${d.ports.length ? d.ports.join(" | ") : "NONE published"}; ${d.bots} bot(s) online; RestartCount ${d.restarts.map((r) => `${r.name} ${r.count}`).join(", ")}`,
     `stacks   : ${d.stackError ? `${cfg.stackSh} list failed: ${d.stackError}` : d.stackRows.filter((r) => r.state === "running").length ? `${d.stackRows.filter((r) => r.state === "running").map((r) => r.slice).join(", ")} running (promote does not touch them)` : "none running"}`,
@@ -2111,11 +2109,11 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
       }
       out.push(
         `  ${s.db.padEnd(11)} ${s.files} file(s), newest applied ${s.newestApplied || "(none)"}`,
-        `  ${"".padEnd(11)} pending ${s.pending.length} (applied at boot), stale ${s.stale.length}${s.stale.length ? "  <- FLAG" : ""}, duplicate names ${s.duplicates.length}, changed applied ${s.drift.length}, orphans ${s.orphans.length}, archived-changed ${s.archivedDrift.length}`,
+        `  ${"".padEnd(11)} pending ${s.pending.length} (applied at boot), order conflicts ${s.orderConflicts.length}${s.orderConflicts.length ? "  <- FLAG" : ""}, duplicate names ${s.duplicates.length}, changed applied ${s.drift.length}, orphans ${s.orphans.length}, archived-changed ${s.archivedDrift.length}`,
       );
-      for (const f of s.stale.slice(0, 10))
+      for (const e of s.orderConflicts.slice(0, 10))
         out.push(
-          `  ${"".padEnd(11)} FLAG ${f} <= ${s.newestApplied} - silently skipped; if the new binary reads a column it adds, the worldserver crash-loops (renumber it above ${s.newestApplied})`,
+          `  ${"".padEnd(11)} FLAG ${e.name} would run after ${e.later} and overwrite its rows in ${e.table} (wow-sql-migration restamp)`,
         );
       for (const dup of s.duplicates.slice(0, 10))
         out.push(`  ${"".padEnd(11)} DUP  ${dup.name} (${dup.paths.join(", ")})`);

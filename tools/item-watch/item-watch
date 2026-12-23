@@ -177,9 +177,8 @@ wow-patch-review skill.
    `git status --short`, the report's claims against the slice's raw logs. A failed run is debugged here before
    another Agent call.
 5. If solved and the report says `acceptance: pass`: `git rebase bots` in the tree. Run
-   `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If a migration id is not newer than
-   live's newest applied (`tools/observe/observe live db --database world "SELECT name FROM updates ORDER BY name
-   DESC LIMIT 1"`), renumber it with `wow-sql-migration next` and `git mv`, then amend. Record
+   `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If it blocks
+   on an order conflict, run `tools/sql-migration/wow-sql-migration restamp --tree <tree> --stack live`, then amend. Record
    `roadmap run acceptance {item} pass --source "..."`, `./stack.sh down <slice>`, then as a separate command
    `roadmap queue add {item} --sha <full sha> --kind slice --branch slice/<name>`. The approval guard lets
    `queue add` through once the item's last run is recorded as `acceptance: pass`; if it refuses, record the
