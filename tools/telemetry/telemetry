@@ -29,7 +29,7 @@ deaths, targets); --ref compares it with the stored retail kill (FILE, `code#fig
 the report also prints damage by target per phase and every enemy unit's first damage, death and lifetime (--ref: beside the reference, with ratios);
 --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
-`telemetry TARGET wait run-end|hunt-end|kill ID|pull ID [--timeout S] [--since ISO|boot]` blocks until the signal row is logged (a recording take's start or end).
+`telemetry TARGET wait run-end|hunt-end|turn-in ID|kill ID|pull ID [--timeout S] [--since ISO|boot]` blocks until the signal row is logged (a recording take's start or end).
 `telemetry TARGET encounter A,B[,C] --compare` puts pulls of one encounter side by side (ID or SLICE:ID each): per spec
 and ability the casts and amount per cast, and damage taken by ability.
 
@@ -3823,6 +3823,10 @@ def wait_match(db, signal, enc, since):
         p = json.loads(r[0]["payload"])
         return {"t_ms": r[0]["t"], "signal": signal, "run_id": r[0]["run_id"], "ended_by": p.get("result"),
                 **{k: p[k] for k in ("quest", "ms", "deaths") if k in p}}
+    if signal == "turn-in":
+        r = rows("SELECT t, run_id FROM event WHERE subsystem = 'Guide' AND feature = 'quest' AND type = 'turned_in' "
+                 "AND t >= ? AND json_extract(payload, '$.quest') = ? ORDER BY t LIMIT 1", (since, enc))
+        return {"t_ms": r[0]["t"], "signal": signal, "run_id": r[0]["run_id"], "ended_by": "done", "quest": enc} if r else None
     best = None
     if signal == "kill":
         cands = rows("SELECT ended_ms AS t, id, run_id, encounter_id, name, result FROM encounter "
@@ -3860,6 +3864,7 @@ def wait_line(row):
 SIGNAL is one of
   run-end        Group.run.end with ended_by finished or finder_complete
   hunt-end       Prey.hunt.end, a bot's Prey hunt over: ended_by done, or why it was given up
+  turn-in ID     Guide.quest.turned_in: a bot turned in the quest ID
   kill ID        the DungeonEncounter ID's encounter row with result kill (its ended_ms)
   pull ID        the start of the DungeonEncounter ID's pull (its encounter row's opened_ms; the row is
                  written when the pull closes, so an open pull shows only in a build whose Encounter.pull.stats
@@ -3867,7 +3872,7 @@ SIGNAL is one of
 
 Returns on the first matching row at or after --since (default now, so an older row never matches), polling
 about once a second. Exit 0 found, 1 timeout, 2 usage error or unknown slice.""")
-@click.argument("signal", type=click.Choice(["run-end", "hunt-end", "kill", "pull"]))
+@click.argument("signal", type=click.Choice(["run-end", "hunt-end", "turn-in", "kill", "pull"]))
 @click.argument("encounter_id", required=False, type=int)
 @click.option("--timeout", "timeout_s", type=float, default=1800.0, show_default=True, help="Seconds to wait.")
 @click.option("--since", help="ISO time (no offset = UTC) or `boot` (the newest worldserver run's start). Default: now.")
@@ -3877,7 +3882,8 @@ def wait_cmd(signal, encounter_id, timeout_s, since, poll, as_json):
     if signal in ("run-end", "hunt-end") and encounter_id is not None:
         raise click.UsageError(f"{signal} takes no encounter id")
     if signal not in ("run-end", "hunt-end") and encounter_id is None:
-        raise click.UsageError(f"{signal} needs a DungeonEncounter id (telemetry TARGET encounters)")
+        raise click.UsageError(f"{signal} needs a quest id" if signal == "turn-in" else
+                               f"{signal} needs a DungeonEncounter id (telemetry TARGET encounters)")
     ctx = click.get_current_context()
     db = Db(ctx.obj["target"], True)
     since_ms = wait_since(db, since)
