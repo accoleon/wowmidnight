@@ -528,7 +528,9 @@ class WDC5File(object):
 
     def _sparse_value(self, record_index, record, field, array_index, ftype, signed):
         entry = self.field_entries[field]
-        offsets = self.sparse_offsets_cache.setdefault(record_index, self.calculate_sparse_offsets(record_index))
+        offsets = self.sparse_offsets_cache.get(record_index)
+        if offsets is None:
+            offsets = self.sparse_offsets_cache[record_index] = self.calculate_sparse_offsets(record_index)
         offset = offsets[field][array_index]
         if ftype in _STRINGS:
             if offset >= len(record):

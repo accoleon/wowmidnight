@@ -559,6 +559,21 @@ def rxp_step_first_goto(step):
     return None
 
 
+_DBC_TABLES = {}         # (table, directory) -> the open wowdb2 table
+
+
+def dbc_table(name, directory):
+    """The client DB2 `name` under `directory`, opened once per run (several passes read the same large tables).
+    Raises what `wowdb2.open_table` raises, and ImportError without the reader."""
+    if (name, directory) not in _DBC_TABLES:
+        reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+        if reader not in sys.path:
+            sys.path.insert(0, reader)
+        import wowdb2
+        _DBC_TABLES[(name, directory)] = wowdb2.open_table(name, directory=directory)
+    return _DBC_TABLES[(name, directory)]
+
+
 _RXP_EQUIPPABLE = None
 
 
@@ -570,11 +585,8 @@ def rxp_equippable_items():
         _RXP_EQUIPPABLE = frozenset()
         reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
         if WORLD_DBC and os.path.isdir(reader) and os.path.isdir(WORLD_DBC):
-            if reader not in sys.path:
-                sys.path.insert(0, reader)
             try:
-                import wowdb2
-                sparse = wowdb2.open_table("ItemSparse", directory=WORLD_DBC)
+                sparse = dbc_table("ItemSparse", WORLD_DBC)
                 _RXP_EQUIPPABLE = frozenset(r.id for r in sparse.records if int(r["InventoryType"] or 0) != 0)
             except (ImportError, OSError, KeyError):
                 pass
@@ -2003,11 +2015,8 @@ def load_spell_ride_effects(dbc_dir):
     reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
     if not os.path.isdir(reader) or not os.path.isdir(dbc_dir or ""):
         return None
-    if reader not in sys.path:
-        sys.path.insert(0, reader)
     try:
-        import wowdb2
-        table = wowdb2.open_table("SpellEffect", directory=dbc_dir)
+        table = dbc_table("SpellEffect", dbc_dir)
     except (ImportError, OSError, KeyError):
         return None
     out = defaultdict(list)
@@ -2087,12 +2096,9 @@ def load_collect_item_fix(db_cmd, dbc_dir):
     reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
     if not os.path.isdir(reader) or not os.path.isdir(dbc_dir or ""):
         return None
-    if reader not in sys.path:
-        sys.path.insert(0, reader)
     try:
-        import wowdb2
-        sparse = wowdb2.open_table("ItemSparse", directory=dbc_dir)
-        item = wowdb2.open_table("Item", directory=dbc_dir)
+        sparse = dbc_table("ItemSparse", dbc_dir)
+        item = dbc_table("Item", dbc_dir)
     except (ImportError, OSError, KeyError):
         return None
     names = {r.id: r["Display"] for r in sparse.records}
@@ -2349,30 +2355,42 @@ def resolve_click_by_name(go_index, name, objectives):
 GUIDE_NPC_SPAWN_MATCH_RADIUS = 60.0
 
 
-def load_creature_names(db_cmd, names):
-    """`case-folded name -> sorted entries` from `world.creature_template`, or None.
+_TABLE_READS = {}        # (db command, what) -> the rows one whole-table read gave, indexed; a failed read is not kept
 
-    Only the names the dungeon rows actually need are queried (this is a
-    name-equality lookup, not a scan of the ~150k template rows), and the answer
-    is cached across guides by the caller.
+
+def table_read(db_cmd, what, load):
+    """`load()`'s answer for `what`, read once per run and database; None (not kept) when the read failed."""
+    key = (db_cmd, what)
+    if key not in _TABLE_READS:
+        got = load()
+        if got is None:
+            return None
+        _TABLE_READS[key] = got
+    return _TABLE_READS[key]
+
+
+def load_creature_names(db_cmd, names):
+    """`{case-folded name: entries}` of the `names` that `world.creature_template` carries, or None.
+
+    `LOWER(name)` has no index, so a query per set of names scans the table every time: the first call reads
+    every name and the later ones are lookups. The comparison with TRIM leaves out a name with leading blanks,
+    which `LOWER(name) = '<name>'` does not match either.
     """
     if not names:
         return {}
-    listing = ",".join(sql_literal(n, mode="quote") for n in sorted(names))
-    sql = f"SELECT entry, LOWER(name) FROM creature_template WHERE LOWER(name) IN ({listing});"
-    try:
-        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0:
-        return None
-    by_name = defaultdict(set)
-    for line in out.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) != 2 or not parts[0].strip().isdigit():
-            continue
-        by_name[parts[1].strip()].add(int(parts[0]))
-    return by_name
+
+    def load():
+        rows = _db_rows(db_cmd, "SELECT entry, LOWER(name) FROM creature_template "
+                                "WHERE LOWER(name) = TRIM(LOWER(name));", 2)
+        if rows is None:
+            return None
+        by_name = defaultdict(set)
+        for entry, name in rows:
+            if entry.strip().isdigit():
+                by_name[name.strip()].add(int(entry))
+        return by_name
+    by_name = table_read(db_cmd, "creature names", load)
+    return None if by_name is None else {n: set(by_name[n]) for n in names if n in by_name}
 
 
 _WORLDS = {}
@@ -2383,7 +2401,7 @@ def tc_world(db_cmd):
     """tc-probe's World for `db_cmd`, loaded once per run; None when the world DB cannot be read."""
     if db_cmd not in _WORLDS:
         try:
-            db2 = tcworld.load_db2(WORLD_DBC) if WORLD_DBC else None
+            db2 = tcworld.load_db2(WORLD_DBC, dbc_table) if WORLD_DBC else None
             _WORLDS[db_cmd] = tcworld.World.load(tcworld.Db(db_cmd), db2)
         except (tcworld.DbError, OSError, ValueError) as exc:
             print(f"world DB unreadable through --db: {exc}", file=sys.stderr)
@@ -2441,29 +2459,20 @@ def load_encounter_flags(db_cmd, entries):
     display model, ~50 yd above the arena) next to 186737
     (`boss_telash_greywing`, `LootID` 186737).
 
-    One query, joined on the entry, for the entries the rows' names resolve to
-    only; the answer is cached across guides by the caller like the spawns.
+    One query for every template, joined on the entry; each call takes its entries from it.
     """
     if not entries:
         return {}
-    listing = ",".join(str(e) for e in sorted(entries))
-    sql = ("SELECT t.entry, t.ScriptName, COALESCE(MAX(d.LootID), 0) "
-           "FROM creature_template t "
-           "LEFT JOIN creature_template_difficulty d ON d.entry = t.entry "
-           f"WHERE t.entry IN ({listing}) GROUP BY t.entry, t.ScriptName;")
-    try:
-        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0:
-        return None
-    flags = {}
-    for line in out.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) != 3 or not parts[0].strip().isdigit():
-            continue
-        flags[int(parts[0])] = (parts[1].strip(), parts[2].strip() not in ("", "0"))
-    return flags
+
+    def load():
+        rows = _db_rows(db_cmd, "SELECT t.entry, t.ScriptName, COALESCE(MAX(d.LootID), 0) "
+                                "FROM creature_template t "
+                                "LEFT JOIN creature_template_difficulty d ON d.entry = t.entry "
+                                "GROUP BY t.entry, t.ScriptName;", 3)
+        return None if rows is None else {int(e): (script.strip(), loot.strip() not in ("", "0"))
+                                          for e, script, loot in rows if e.strip().isdigit()}
+    flags = table_read(db_cmd, "encounter markers", load)
+    return None if flags is None else {e: flags[e] for e in entries if e in flags}
 
 
 def resolve_dungeon_npc_ids(recs, instance_map, db_cmd, stats, cache):
@@ -5668,14 +5677,18 @@ def resolve_credit_caster_kill_ids(records, data):
         return 0
     objectives = data.quest_objectives(sorted({r["quest_id"] for r in rows}))
     names = data.creatures({r["npc_id"] for r in rows} | {n for r in rows for n in talks[key(r)]})
+    credit = defaultdict(set)        # kill credit creature -> the spells that give it
+    for sp, effs in data.spell_table().items():
+        for e in effs:
+            if e[0] in CREDIT_EFFECTS:
+                credit[e[2]].add(sp)
     done, cache = 0, {}
     for r in rows:
         shown = [o for o in objectives.get(r["quest_id"], ()) if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
         if r["objective_index"] > len(shown) or shown[r["objective_index"] - 1][0] != QUEST_OBJECTIVE_MONSTER:
             continue
         oid = shown[r["objective_index"] - 1][1]
-        spells = {sp for sp, effs in data.spell_table().items()
-                  if any(e[0] in CREDIT_EFFECTS and e[2] == oid for e in effs)}
+        spells = credit.get(oid, set())
         own = ((names.get(r["npc_id"]) or {}).get("name") or "").casefold()
         for npc in talks[key(r)]:
             info = names.get(npc) or {}
@@ -8242,6 +8255,7 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
         spawns = world_points(db_cmd, "gameobject", sorted({e for r in pending for e in r["_click_pending"]["cands"]}))
     failed = spawns is None
     spawns = spawns or {}
+    step_rows = click_step_rows(records, pending)
     drop = []
     for r in pending:
         pend = r.pop("_click_pending")
@@ -8271,7 +8285,7 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
                 if r.get("coords") is None:
                     r["coords"] = bind["coords"]
             else:
-                bind_click_row(r, bind, records)
+                drop += bind_click_row(r, bind, step_rows)
                 counts["bound"] += 1
             if r.get("coords") is not None:
                 locate_records([r], uimap_index, librover, overrides)
@@ -8287,9 +8301,20 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
     return None if failed else counts
 
 
-def bind_click_row(r, bind, records):
+def click_step_rows(records, clicks):
+    """`{(guide, step order): its rows}` of the steps the click rows `clicks` belong to."""
+    steps = {(r.get("guide"), r.get("order")): [] for r in clicks}
+    for r in records:
+        rows = steps.get((r.get("guide"), r.get("order")))
+        if rows is not None:
+            rows.append(r)
+    return steps
+
+
+def bind_click_row(r, bind, step_rows):
     """Bind a resolved id-less click row to its block's `|q` pairs, as a click with a known object binds at
-    parse time, and drop the block's rows that binding covers (`_pend_dropq`, `_pend_droptext`)."""
+    parse time. Returns the block's rows that binding covers (`_pend_dropq`, `_pend_droptext`), for the caller to
+    drop; `step_rows` is `click_step_rows`' index."""
     r["quest_id"], r["objective_index"] = bind["pairs"][0]
     r["bound"] = True
     r["conditions"] = bind["conditions"]
@@ -8299,12 +8324,9 @@ def bind_click_row(r, bind, records):
     if r.get("coords") is None:
         r["coords"] = bind["coords"]
     r["respawn_target"] = _respawn_target(r)
-    gone = {id(x) for x in records
-            if x is not r and x.get("guide") == r.get("guide") and x.get("order") == r.get("order")
-            and (x.get("_pend_dropq") or (x.get("_pend_droptext") and not _respawn_target(x)
-                                          and not x.get("item_id") and not x.get("spell_id")))}
-    if gone:
-        records[:] = [x for x in records if id(x) not in gone]
+    return [x for x in step_rows[(r.get("guide"), r.get("order"))]
+            if x is not r and (x.get("_pend_dropq") or (x.get("_pend_droptext") and not _respawn_target(x)
+                                                        and not x.get("item_id") and not x.get("spell_id")))]
 
 
 def clear_pending_drops(records):
@@ -8381,6 +8403,7 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
         return None
     flags, by_name = facts
     selectable = lambda e: not (flags.get(e, 0) & GO_FLAG_NOT_SELECTABLE)
+    step_rows = click_step_rows(records, marked)
     drop = []
     for r in marked:
         pend = r.pop("_click_name")
@@ -8421,7 +8444,7 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
             if not r.get("in_vehicle") and clicknpc_boards_vehicle(best[1], vehicle_npcs):
                 r["in_vehicle"] = 1
             if pend.get("bind"):
-                bind_click_row(r, pend["bind"], records)
+                drop += bind_click_row(r, pend["bind"], step_rows)
                 locate_records([r], uimap_index, librover, overrides)
                 counts["bound"] += 1
             counts["spellclick_creature"] += 1
@@ -8582,9 +8605,14 @@ def resolve_vehicle_ability_rows(records, data):
     counts = Counter()
     pending = [(i, r) for i, r in enumerate(records) if r.get("ability_name") and r.get("action") == "use"
                and not r.get("item_id") and r.get("spell_id") is None]
+    guide_rows = {_guide_copy(r): [] for _i, r in pending}       # the rows of each guide copy, with their index
+    for i, r in enumerate(records) if pending else ():
+        rows = guide_rows.get(_guide_copy(r))
+        if rows is not None:
+            rows.append((i, r))
     for i, r in pending:
         try:
-            _bind_vehicle_ability(i, r, records, data, counts)
+            _bind_vehicle_ability(i, r, guide_rows[_guide_copy(r)], data, counts)
             _bind_ability_npc(r, data, counts)
         except DataGap as exc:
             r["ability_unresolved"] = r.get("ability_unresolved") or "no_data"
@@ -8593,17 +8621,21 @@ def resolve_vehicle_ability_rows(records, data):
     return counts
 
 
-def _bind_vehicle_ability(i, r, records, data, counts):
-    key = lambda x: (x.get("source"), x.get("guide"), x.get("faction"))
+def _guide_copy(r):
+    return r.get("source"), r.get("guide"), r.get("faction")
+
+
+def _bind_vehicle_ability(i, r, guide_rows, data, counts):
+    """`i` is the index of `r` in the records; `guide_rows` are the `(index, row)` pairs of its guide copy."""
     # The ride is the nearest preceding row that boards something: an `|invehicle` row, or a `clicknpc` line (the
     # Alliance Death Knight guide steals the Acherus Deathcharger with `clicknpc` and a `|confirm` line, no `|invehicle`).
     is_clicknpc = lambda x: str(x.get("raw", "")).lower().startswith("clicknpc")
-    ride = next((x for x in reversed(records[:i]) if key(x) == key(r) and (x.get("in_vehicle") or is_clicknpc(x))), None)
+    ride = next((x for at, x in reversed(guide_rows) if at < i and (x.get("in_vehicle") or is_clicknpc(x))), None)
     if ride is None:
         r["ability_unresolved"] = "no_vehicle_step"
         counts["no_vehicle_step"] += 1
         return
-    clicknpc_rows = [x for x in records if key(x) == key(ride) and x["order"] == ride["order"] and is_clicknpc(x)]
+    clicknpc_rows = [x for _at, x in guide_rows if x["order"] == ride["order"] and is_clicknpc(x)]
     clicked = {int(e) for x in clicknpc_rows for e in re.findall(r"##(\d+)", x["raw"])}
     spells = data.spell_ids(r["ability_name"])
     if not spells:
@@ -9483,7 +9515,6 @@ class EventData:
         self.db_cmd, self.dbc_dir = db_cmd, dbc_dir
         self.cpp = CppIndex(tc_src)
         self._smart, self._tmpl, self._conv = {}, {}, {}
-        self._db2 = {}
         self.failed = False
 
     def q(self, sql, width):
@@ -9494,13 +9525,7 @@ class EventData:
         return rows
 
     def table(self, name):
-        if name not in self._db2:
-            reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
-            if reader not in sys.path:
-                sys.path.insert(0, reader)
-            import wowdb2
-            self._db2[name] = wowdb2.open_table(name, directory=self.dbc_dir)
-        return self._db2[name]
+        return dbc_table(name, self.dbc_dir)
 
     # world DB
     def objectives(self, quests):
@@ -9513,17 +9538,21 @@ class EventData:
         return {q: [(t, o) for _ord, t, o in sorted(v)] for q, v in out.items()}
 
     def creatures(self, ids):
+        if not ids:
+            return {}
+        if "_creatures" not in self._tmpl:
+            rows = self.q("SELECT entry, unit_flags, VehicleId, KillCredit1, KillCredit2, ScriptName, name "
+                          "FROM creature_template", 7)
+            self._tmpl["_creatures"] = {int(r[0]): r for r in rows}
+            self._tmpl["_spawned_ids"] = {int(r[0]) for r in self.q("SELECT DISTINCT id FROM creature", 1)}
         out = {}
-        for chunk in _chunks(ids):
-            joined = ",".join(map(str, chunk))
-            for e, fl, veh, k1, k2, sn, nm in self.q(
-                    "SELECT entry, unit_flags, VehicleId, KillCredit1, KillCredit2, ScriptName, name "
-                    "FROM creature_template WHERE entry IN (%s)" % joined, 7):
-                out[int(e)] = {"flags": int(fl), "vehicle": int(veh), "kc": {int(k1), int(k2)} - {0}, "name": nm,
-                               "script": sn if sn not in ("", "NULL") else "", "spawned": False}
-            for (e,) in self.q("SELECT DISTINCT id FROM creature WHERE id IN (%s)" % joined, 1):
-                if int(e) in out:
-                    out[int(e)]["spawned"] = True
+        for entry in sorted(set(ids)):
+            row = self._tmpl["_creatures"].get(entry)
+            if row:
+                _e, fl, veh, k1, k2, sn, nm = row
+                out[entry] = {"flags": int(fl), "vehicle": int(veh), "kc": {int(k1), int(k2)} - {0}, "name": nm,
+                              "script": sn if sn not in ("", "NULL") else "",
+                              "spawned": entry in self._tmpl["_spawned_ids"]}
         return out
 
     def quest_objectives(self, quests):
@@ -9537,26 +9566,36 @@ class EventData:
 
     def smart_fetch(self, entry, source_type):
         """`[(action_type, p1..p6)]` of the smart_scripts rows of `entry` (for `smart_cast_spells`)."""
-        return [tuple(int(v) if v not in ("NULL", "") else 0 for v in r) for r in self.q(
-            "SELECT action_type, action_param1, action_param2, action_param3, action_param4, action_param5, "
-            "action_param6 FROM smart_scripts WHERE entryorguid = %d AND source_type = %d" % (entry, source_type), 7)]
+        return [tuple(int(v) if v not in ("NULL", "") else 0 for v in r[3:]) for r in self.smart_rows(entry, source_type)]
+
+    def smart_rows(self, entry, source_type):
+        """The smart_scripts rows of `entry` by (id, link): `[id, event_type, event_param1, action_type,
+        action_param1..6]` as text. One read of the table serves every entry."""
+        if "_smart_rows" not in self._tmpl:
+            by_owner = defaultdict(list)
+            for owner, kind, *row in self.q(
+                    "SELECT entryorguid, source_type, id, event_type, event_param1, action_type, action_param1, "
+                    "action_param2, action_param3, action_param4, action_param5, action_param6 FROM smart_scripts "
+                    "ORDER BY entryorguid, source_type, id, link", 12):
+                by_owner[(int(owner), int(kind))].append(row)
+            self._tmpl["_smart_rows"] = by_owner
+        return self._tmpl["_smart_rows"].get((entry, source_type), [])
 
     def creature_script(self, entry):
         info = self.creatures([entry]).get(entry)
         return info["script"] if info else None
 
     def go_script(self, entry):
-        rows = self.q("SELECT ScriptName FROM gameobject_template WHERE entry = %d" % entry, 1)
-        return rows[0][0] if rows and rows[0][0] not in ("", "NULL") else ""
+        if "_go_scripts" not in self._tmpl:
+            self._tmpl["_go_scripts"] = {int(e): name for e, name in self.q(
+                "SELECT entry, ScriptName FROM gameobject_template WHERE ScriptName <> ''", 2)}
+        return self._tmpl["_go_scripts"].get(entry, "")
 
     def smart(self, entry, source_type):
         key = (entry, source_type)
         if key not in self._smart:
-            self._smart[key] = [
-                tuple(int(v) if v not in ("NULL", "") else 0 for v in r)
-                for r in self.q("SELECT id, event_type, event_param1, action_type, action_param1, action_param2 "
-                                "FROM smart_scripts WHERE entryorguid = %d AND source_type = %d ORDER BY id"
-                                % (entry, source_type), 6)]
+            self._smart[key] = [tuple(int(v) if v not in ("NULL", "") else 0 for v in r[:6])
+                                for r in self.smart_rows(entry, source_type)]
         return self._smart[key]
 
     def at_script_name(self, at_id):
@@ -9630,12 +9669,18 @@ class EventData:
 
     def credit_spells(self, quest, objective):
         """Spells whose effect is the credit for `objective` (KILL_CREDIT 90/134 with its ObjectID) or the quest (16)."""
-        out = set()
-        for spell, effs in self.spell_table().items():
-            for eff, _aura, misc, _trig in effs:
-                if (eff in (90, 134) and objective and misc == objective) or (eff == 16 and misc == quest):
-                    out.add(spell)
-        return out
+        if "_credit" not in self._tmpl:
+            kill, complete = defaultdict(list), defaultdict(list)
+            for at, (spell, effs) in enumerate(self.spell_table().items()):
+                for eff, _aura, misc, _trig in effs:
+                    if eff in CREDIT_EFFECTS:
+                        kill[misc].append((at, spell))
+                    elif eff == 16:
+                        complete[misc].append((at, spell))
+            self._tmpl["_credit"] = kill, complete
+        kill, complete = self._tmpl["_credit"]
+        # the set is filled in the spell table's order: its iteration order decides which script match is found first
+        return {spell for _at, spell in sorted((kill.get(objective, []) if objective else []) + complete.get(quest, []))}
 
     def conversation_ms(self, conv_id, until_line=None):
         """The conversation's length: the whole ConversationLine chain, or (until_line) up to the end of that line
@@ -9773,6 +9818,7 @@ def event_candidates(records, data):
         npcs |= {i for r in rows if r["action"] in ("kill", "mob") for i in r.get("npc_ids") or ()}
     oids = {o for ol in objs.values() for t, o in ol if t in (0, 3)}
     creat = data.creatures(npcs | oids) if npcs or oids else {}
+    map_ats, map_spawned_ats = {}, {}       # map -> its scripted areatriggers (client DB2 / world spawns)
     out = []
     for key, rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2], kv[0][3] or 0)):
         guide, order, quest, n = key
@@ -9793,10 +9839,14 @@ def event_candidates(records, data):
                 pt = _step_point({"step": every, "rows": rows})
                 if pt is None:
                     continue
-                db2_at = typ in (0, 3) and any(at["ID"] in data.scripted_ats() and at_contains(at, pt[1], pt[2])
-                                               for at in data.areatriggers(pt[0]))
-                if not db2_at and not any(at_spawn_contains(sp, pt[1], pt[2]) for sp in data.spawned_ats(pt[0])):
-                    continue
+                if typ in (0, 3) and pt[0] not in map_ats:
+                    scripted = data.scripted_ats()
+                    map_ats[pt[0]] = [at for at in data.areatriggers(pt[0]) if at["ID"] in scripted]
+                if not (typ in (0, 3) and any(at_contains(at, pt[1], pt[2]) for at in map_ats[pt[0]])):
+                    if pt[0] not in map_spawned_ats:
+                        map_spawned_ats[pt[0]] = data.spawned_ats(pt[0])
+                    if not any(at_spawn_contains(sp, pt[1], pt[2]) for sp in map_spawned_ats[pt[0]]):
+                        continue
                 at_only = True
             if at_only:
                 ok = False          # no target at all: the scripted areatrigger is the event

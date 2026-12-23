@@ -290,45 +290,50 @@ def _ender_exemption(flags, qtype):
 SUMMON_EFFECTS = {28: "creature", 50: "gameobject", 76: "gameobject", 104: "gameobject", 171: "gameobject"}
 
 
-def _db2_table(name, dbc_dir):
-    """A wowdb2 table, or None when the module or the file cannot be read."""
+def _open_table(name, dbc_dir):
     import os
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "dev-tools", "wowdb2"))
+    import wowdb2
+    return wowdb2.open_table(name, str(dbc_dir))
+
+
+def _db2_table(name, dbc_dir, open_table=None):
+    """A wowdb2 table, or None when the module or the file cannot be read."""
     try:
-        import wowdb2
-        return wowdb2.open_table(name, str(dbc_dir))
+        return (open_table or _open_table)(name, dbc_dir)
     except (ImportError, OSError, ValueError, KeyError):
         return None
 
 
-def _db2_rows(name, dbc_dir):
-    table = _db2_table(name, dbc_dir)
+def _db2_rows(name, dbc_dir, open_table=None):
+    table = _db2_table(name, dbc_dir, open_table)
     return table.records if table is not None else ()
 
 
-def load_group_phases(dbc_dir):
+def load_group_phases(dbc_dir, open_table=None):
     """DB2 PhaseXPhaseGroup -> {PhaseGroupID: {PhaseID}}; {} when unreadable."""
     out = defaultdict(set)
-    for r in _db2_rows("PhaseXPhaseGroup", dbc_dir):
+    for r in _db2_rows("PhaseXPhaseGroup", dbc_dir, open_table):
         out[int(r["PhaseGroupID"])].add(int(r["PhaseID"]))
     return dict(out)
 
 
-def load_db2(dbc_dir):
+def load_db2(dbc_dir, open_table=None):
     """The Db2Facts from `dbc_dir` through dev-tools/wowdb2: PhaseXPhaseGroup, ItemSparse.StartQuestID,
     SpellEffect summons (SUMMON_EFFECTS), and the garrison tables that place an entry at runtime: GarrFollower
     Horde/AllianceCreatureID (the follower NPCs), GarrBuilding Horde/AllianceGameObjectID (game/Garrison/
     Garrison.cpp:706) and GarrPlot Horde/AllianceConstructObjID (Garrison.cpp:704). An unreadable table adds
-    nothing."""
-    item_started = frozenset(int(r["StartQuestID"]) for r in _db2_rows("ItemSparse", dbc_dir) if r["StartQuestID"])
+    nothing. `open_table(name, dbc_dir)` opens a table (default: wowdb2); a caller that reads the same tables passes
+    its own to share them."""
+    item_started = frozenset(int(r["StartQuestID"]) for r in _db2_rows("ItemSparse", dbc_dir, open_table) if r["StartQuestID"])
     summoned = []
-    for r in _db2_rows("SpellEffect", dbc_dir):
+    for r in _db2_rows("SpellEffect", dbc_dir, open_table):
         kind = SUMMON_EFFECTS.get(int(r["Effect"]))
         if kind and r["EffectMiscValue1"]:
             summoned.append((kind, int(r["EffectMiscValue1"]), f"SpellEffect {int(r['Effect'])} summon"))
     for table, kind, cols in (("GarrFollower", "creature", ("HordeCreatureID", "AllianceCreatureID")),
                               ("GarrBuilding", "gameobject", ("HordeGameObjectID", "AllianceGameObjectID")),
                               ("GarrPlot", "gameobject", ("HordeConstructObjID", "AllianceConstructObjID"))):
-        summoned += [(kind, int(r[c]), table) for r in _db2_rows(table, dbc_dir) for c in cols if r[c]]
-    return Db2Facts(load_group_phases(dbc_dir), item_started, tuple(summoned))
+        summoned += [(kind, int(r[c]), table) for r in _db2_rows(table, dbc_dir, open_table) for c in cols if r[c]]
+    return Db2Facts(load_group_phases(dbc_dir, open_table), item_started, tuple(summoned))

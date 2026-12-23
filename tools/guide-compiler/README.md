@@ -34,6 +34,12 @@ sources it compiled: the Zygor starter rows with a Zygor compile, every `source 
 `compile_guides.py --help` is the option reference (`--kind`, `--source`, `--dbc`, `--coverage`,
 `--sql`, `--allow-unresolved`, `--check-report`, `--scripted-events-report`, ...).
 
+**Speed.** A compile is one process. Each mysql call starts a client through `--db`, and a lookup by name scans
+the whole table, so a pass that asks per row or per guide reads the table once and indexes it (`table_read`,
+`EventData.smart_rows`, `EventData.creatures`), and a client DB2 is opened once (`dbc_table`). These reads live for
+one run; nothing is cached on disk. A new pass follows the same rule, and looks rows up in an index rather than
+scanning all records per row.
+
 Outputs:
 
 * `routes.jsonl` — one normalized record per step.
