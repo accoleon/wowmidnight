@@ -2339,5 +2339,6 @@ def test_wait_usage_errors_exit_2(tmp_path):
     db = wait_db(tmp_path)
     run(db, "wait", "kill", rc=2)
     run(db, "wait", "run-end", "5", rc=2)
+    run(db, "wait", "hunt-end", "5", rc=2)
     run(db, "wait", "run-end", "--since", "yesterday-ish", rc=2)
     run("no-such-slice-xyz", "wait", "run-end", rc=2)

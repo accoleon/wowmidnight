@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
@@ -55,6 +56,16 @@ take
   content staged
   start before-pull
   stop kill 3421 +5
+"""
+
+HUNT = """\
+bot Huntone Human Female Mage Frost 90
+party Huntone
+  camera Huntone
+take
+  camera Huntone view close
+  content hunt 91116 1
+  stop hunt-end +14
 """
 
 
@@ -133,6 +144,16 @@ class ParseTest(unittest.TestCase):
 
     def test_before_pull_needs_staged(self):
         self.assertTrue(any("before-pull needs content staged" in p for p in problems(QUEUE.replace("  stop", "  start before-pull\n  stop"))))
+
+    def test_hunt_take(self):
+        t = parse(HUNT)
+        self.assertEqual((t.content, t.quest, t.zone, t.stop, t.margin, t.pool), ("hunt", 91116, 1, "hunt-end", 14.0, 2))
+        two = HUNT.replace("party Huntone\n", "bot Hunttwo Human Female Mage Frost 90\nparty Huntone,Hunttwo\n")
+        for text, word in ((HUNT.replace("91116 1", "91116 6"), "zone 1-5"), (two, "one character's"),
+                           (HUNT.replace("  stop", "  start before-pull\n  stop"), "before-pull needs content staged"),
+                           (HUNT.replace("  camera Huntone\ntake", "  camera Huntone\n  finder 12\ntake"), "places the group itself"),
+                           (RAID.replace("stop kill 3421 +5", "stop hunt-end"), "hunt-end needs content hunt")):
+            self.assertTrue(any(word in p for p in problems(text)), word)
 
     def test_stop_forms(self):
         self.assertEqual(parse(RAID.replace("stop kill 3421 +5", "stop kill 3421 +12.5")).margin, 12.5)
@@ -305,6 +326,35 @@ class RunTest(unittest.TestCase):
         tw = next(a for k, a in order if k == "telemetry wait")
         self.assertEqual(tw[3:5], ["kill", "3421"])
         self.assertEqual(st["phases"]["copy"]["status"], "skip")
+
+    def hunt_shell(self, accepted=1, result="done", offer="Hunt 91116 in zone 1 is offered.\n"):
+        waits = []
+
+        def wait(argv):
+            if "self-bot" in argv[argv.index("--grep") + 1]:
+                return 0, "INFO Stage camera 'Huntone': self-bot on\n"
+            waits.append(argv)
+            return (0, "INFO Prey hunt: Huntone accepted quest 91116 \n") if len(waits) == accepted else (1, "timeout\n")
+
+        shell = FakeShell(self.root, {"observe wait": wait, "observe console": (0, offer)})
+        shell.overrides["telemetry wait"] = lambda argv: (0, json.dumps({"t_ms": int((shell.t + 100) * 1000), "ended_by": result}) + "\n")
+        return shell
+
+    def test_hunt_take_begins_after_the_record_start(self):
+        shell = self.hunt_shell(accepted=2)
+        self.assertEqual(self.run_take(shell, HUNT), 0)
+        order = [k for k, _, _ in shell.calls]
+        self.assertLess(order.index("client record start"), order.index("observe console"))
+        lines = [a[-1] for k, a, _ in shell.calls if k == "observe console"]
+        self.assertEqual(lines, [".prey offer 91116 1", ".bots goal Huntone prey"] * 2)
+        self.assertEqual(next(a for k, a, _ in shell.calls if k == "telemetry wait")[3], "hunt-end")
+
+    def test_hunt_not_offered_not_taken_or_given_up_fails(self):
+        for shell, phase in ((self.hunt_shell(offer="The map does not show it.\n"), "queue"), (self.hunt_shell(accepted=9), "queue"),
+                             (self.hunt_shell(result="gave_up"), "wait")):
+            self.assertEqual(self.run_take(shell, HUNT), 1)
+            self.assertEqual(self.state()["phases"][phase]["status"], "fail")
+            shutil.rmtree(self.root / "stacks/active/s1")
 
     def test_existing_slice_is_restaged_after_the_client_closes(self):
         d = self.root / "stacks/active/s1"
