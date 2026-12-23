@@ -9,7 +9,8 @@
 `drain serve` (item 736): the CLI connects to its abstract unix socket, starting it detached when none is listening. The
 daemon runs the gate (`roadmap queue add --direct`: branch, tip, and a slice head's integration guards)
 and inserts the row - one writer - so a refusal comes back to the CLI synchronously. It then lands batches until no
-row is `queued` and exits after WOW_QUEUE_GRACE (120 s) with nothing queued, so the next `add` runs current code.
+row is `queued` and exits after WOW_QUEUE_GRACE (120 s) with nothing queued. When its own code changed on disk it
+restarts itself before the next batch, so a busy queue runs current code too.
 Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `framework/work integrate|promote` and
 `isolate remove` take) for that batch only, and:
 
@@ -54,6 +55,7 @@ Every external command is an env-overridable argv (WOW_QUEUE_*_CMD, WOW_ROADMAP_
 so `drain selftest` runs the whole flow against a temp repo and a temp master with fakes: no docker, no model.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -993,6 +995,24 @@ def run(dry_run):
         sys.exit(d.run())
 
 
+def code_files():
+    """The files whose code the daemon holds in memory; every other tool is a process of its own, read when it runs."""
+    if os.environ.get("WOW_QUEUE_CODE"):
+        return [Path(p) for p in os.environ["WOW_QUEUE_CODE"].split(":")]
+    return [Path(__file__).resolve(), *(Path(m.__file__).resolve() for m in (claude_billing, landing_lock, vplan_steps))]
+
+
+def code_digest():
+    h = hashlib.sha256()
+    for f in code_files():
+        h.update(f.read_bytes() if f.is_file() else b"-")
+    return h.hexdigest()
+
+
+class Reload(Exception):
+    """The daemon's code changed: restart before the next batch."""
+
+
 class Daemon:
     """The one queue daemon (item 736): socket ops on handler threads, batches on the main thread."""
 
@@ -1003,6 +1023,7 @@ class Daemon:
         self.inflight = 0
         self.mutex = threading.Lock()
         self.phase, self.batch = "idle", None
+        self.code = code_digest()
         self.roadmap = argv_of("WOW_ROADMAP_CMD", [str(ROOT / "tools/roadmap/roadmap")])
 
     def say(self, msg):
@@ -1036,9 +1057,22 @@ class Daemon:
         self.wake.set()
         return {"ok": True, "row": row}
 
+    def check_code(self):
+        """Raise Reload when the code on disk changed and starts; called under the landing lock, so no merge is half
+        written. Code that does not start is reported once and the running code goes on."""
+        now = code_digest()
+        if now == self.code:
+            return
+        rc, out = sh([str(Path(__file__).resolve()), "--help"], timeout=120)
+        if rc == 0:
+            raise Reload
+        self.say(f"the changed queue code does not start (rc {rc}); going on with the loaded code: {out.strip()[-300:]}")
+        self.code = now
+
     def land(self):
         d = Drain()
         with landing_lock.hold(f"queue daemon {os.getpid()}"):
+            self.check_code()
             self.phase, self.batch = "landing", d.batch
             try:
                 d.run()
@@ -1078,20 +1112,30 @@ class Daemon:
             return 0
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.say(f"listening (grace {self.grace:g}s)")
+        def close():
+            srv.shutdown()   # stop accepting; a client now refused starts the next daemon
+            srv.server_close()
+            time.sleep(0.2)   # a request accepted just before shutdown finishes on its thread
+            while self.inflight:
+                time.sleep(0.1)
+
         try:
             while True:
                 self.wake.clear()
                 self.drain_until_empty()
                 if self.wake.wait(self.grace) or self.inflight:
                     continue
-                srv.shutdown()   # stop accepting; a client now refused starts the next daemon
-                srv.server_close()
-                time.sleep(0.2)   # a request accepted just before shutdown finishes on its thread
-                while self.inflight:
-                    time.sleep(0.1)
+                close()
                 self.drain_until_empty()
                 self.say("queue empty - exiting")
                 return 0
+        except Reload:
+            if srv.fileno() != -1:
+                close()
+            self.say("the queue code changed - restarting on it")
+            sys.stdout.flush()
+            me = str(Path(__file__).resolve())
+            os.execv(me, [me, "serve", "--grace", f"{self.grace:g}"])
         except Exception as exc:   # exit rather than spin; the next `queue add` starts a fresh daemon
             self.say(f"stopping on {exc!r}")
             return 1
