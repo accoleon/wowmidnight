@@ -65,7 +65,7 @@ class KeyRows:
     forces_need: int = 0
     damage: list = field(default_factory=list)      # Damage on creatures, reflected damage left out
     taken: list = field(default_factory=list)       # Taken
-    healed: list = field(default_factory=list)      # (t, target guid, effective)
+    healed: list = field(default_factory=list)      # (t, target guid, effective, healer guid)
     died: list = field(default_factory=list)        # (t, guid)
     revived: list = field(default_factory=list)     # (t, guid)
     wipes: list = field(default_factory=list)       # seconds
@@ -252,7 +252,7 @@ class Archive:
             o.taken.append(Taken(t, g, d.get("source_guid") or "", d.get("source_entry") or 0, d.get("source") or "", d.get("spell") or 0,
                                  d.get("hp") or 0, d.get("max_hp") or 1, d.get("health_removed") or 0, bool(d.get("killed"))))
         elif f == "heal" and y == "done":
-            o.healed.append((t, guid_low(d.get("target_guid")), d.get("effective") or 0))
+            o.healed.append((t, guid_low(d.get("target_guid")), d.get("effective") or 0, g))
         elif f == "death" and y in ("died", "revived"):
             (o.died if y == "died" else o.revived).append((t, g))
         elif f == "wipe" and result == "detected":

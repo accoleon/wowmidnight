@@ -50,6 +50,8 @@ WALK_YD_S = 2        # the tank walks above this speed
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
 REPEAT_S = 5         # a chain that begins again this soon after its last row is the same gather
 WAIT_S = 20          # a wait this long is listed
+PEAK_SHARE = .9                     # a gather is assembled when this share of its most creatures stand in the fight
+CREATURE_BANDS = {"0": (0, 0), "1": (1, 1), "2-3": (2, 3), "4-7": (4, 7), "8-11": (8, 11), "12+": (12, math.inf)}
 GIVE_UP_OVER = 1.04  # a dungeon without give_up_s gives a key up at its limit times this
 CLASSES = ("fight", "draw", "walk", "wait", "recover")
 BANDS = (0, .05, .1, .15, .2, .25, .32, .4, 1.01)
@@ -276,6 +278,45 @@ def place_rows(bounds, side, forces):
     return out
 
 
+def phase_rows(bounds, side, damage, healed, spec_of, bosses):
+    """Damage and healing per second of the clock, one row per phase of a finished place: `gather` from the place's first blow to the
+    second PEAK_SHARE of its most creatures stand in the fight at once, `stack` from there to the next place. A boss is one phase.
+    `healed`: (t, healer, effective), or None when a log holds no healing. The same rule reads ours and the log."""
+    out = []
+    dt, ht = [x.t for x in damage], [x[0] for x in healed or []]
+    for name, a, b in bounds:
+        if a is None or b is None or b <= a:
+            continue
+        alive = [len(side.alive[i]) for i in range(int(a), min(side.n, int(b)))]
+        peak = max(alive, default=0)
+        cut = b if name in bosses or not peak else a + next(i for i, n in enumerate(alive) if n >= PEAK_SHARE * peak)
+        for phase, lo, hi in (("boss", a, b),) if name in bosses else (("gather", a, cut), ("stack", cut, b)):
+            if hi <= lo:
+                continue
+            by = Counter()
+            for x in damage[bisect.bisect_left(dt, lo):bisect.bisect_left(dt, hi)]:
+                by[spec_of(x.guid)] += x.amount
+            heal = None if healed is None else sum(x[2] for x in healed[bisect.bisect_left(ht, lo):bisect.bisect_left(ht, hi)])
+            out.append(dict(place=name, phase=phase, seconds=hi - lo, damage=sum(by.values()), healing=heal, peak=peak, specs=dict(by)))
+    return out
+
+
+def band_rows(side, damage):
+    """Seconds outside boss fights and the damage in them, by the creatures that stand in the fight."""
+    per, bosses = Counter(), [(int(a), int(b)) for a, b in side.boss.values()]
+    for x in damage:
+        per[int(x.t)] += x.amount
+    out = {n: dict(seconds=0, damage=0) for n in CREATURE_BANDS}
+    for i in range(side.n):
+        if any(a <= i <= b for a, b in bosses):
+            continue
+        n = len(side.alive[i])
+        row = out[next(k for k, (lo, hi) in CREATURE_BANDS.items() if lo <= n <= hi)]
+        row["seconds"] += 1
+        row["damage"] += per[i]
+    return out
+
+
 def struck(damage, boss_spans):
     """Creatures struck per 5 s window outside boss fights."""
     w = defaultdict(set)
@@ -309,7 +350,7 @@ def read_log(dun, ref):
     for e in mpc.ref_damage_events(r, 0, None):
         src = e.get("sourceID")
         if e["type"] == "damage" and (src in players or src in owner) and e.get("targetID") not in players and e.get("targetID") not in owner:
-            damage.append(arc.Damage(r.fs(e["timestamp"]) + shift, src, 0, 0, False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
+            damage.append(arc.Damage(r.fs(e["timestamp"]) + shift, owner.get(src, src), 0, e.get("amount", 0) + e.get("absorbed", 0), False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
     for e in r.events("DamageTaken"):
         src = e.get("sourceID")
         if e["type"] == "damage" and e.get("targetID") in players and src not in players and entry(src):
@@ -320,7 +361,14 @@ def read_log(dun, ref):
     bounds = place_bounds(dun.places, side, killed, log=ref, shift=shift)
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
     gathers = mpc.ref_gathers(r, 4)
-    out = dict(run=ref, level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
+    try:
+        healed = sorted((r.fs(e["timestamp"]) + shift, owner.get(e.get("sourceID"), e.get("sourceID")), e.get("amount", 0))
+                        for e in r.events("Healing") if e["type"] == "heal" and e.get("targetID") in players)
+    except mpc.Fail:
+        healed = None
+    damage.sort(key=lambda x: x.t)
+    phases = phase_rows(bounds, side, damage, healed, lambda g: players[g]["spec"], {b["name"] for b in dun.bosses})
+    out = dict(run=ref, phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
                shift=shift, bosses={str(e): dict(start=a, end=b) for e, (a, b) in side.boss.items()}, places=place_rows(bounds, side, forces),
                struck=struck(damage, list(side.boss.values())), gathers=len(gathers), fight=sum(side.fight),
                out_of_combat=side.n - sum(side.fight))
@@ -436,7 +484,7 @@ def deaths_table(rows, side, dead, place_at, way, kit, bosses):
             killer=kill.name if kill else None, killer_entry=kill.entry if kill else None, spell=kill.spell if kill else None, killer_pull=whose,
             blow_pct=100 * kill.lost / kill.max_hp if kill else None,
             lost=[dict(source=s, spell=x, hits=hits[s, x], pct=100 * v / full) for (s, x), v in top(lost, 4)],
-            healed_pct=100 * sum(h for u, g, h in rows.healed if g == guid and t - 8 <= u <= t) / full,
+            healed_pct=100 * sum(h for u, g, h, _ in rows.healed if g == guid and t - 8 <= u <= t) / full,
             tank_dead_s=dead_for(dead, tank, t), healer_dead_s=dead_for(dead, healer, t),
             ready=ready, pressed=pressed, external_ready=external))
     return out
@@ -493,8 +541,10 @@ def read_key(dun, spec, runtime, key, span_s, kit):
                            seconds=kill.end - kill.start if kill else None, least_health_pct=None if kill or not left else min(left)))
     boss_spans = [(e.start, e.end or rows.end) for e in rows.encounters]
     pulls = [n for t, n in rows.route_pulls]
+    healed = [(t, g, n) for t, target, n, g in rows.healed if target in key.members]
+    phases = phase_rows(bounds, side, rows.damage, healed, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses})
     out = dict(
-        key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
+        phases=phases, bands=band_rows(side, rows.damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in rows.damage)), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
         time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
         why_ended=rows.run_end["why"] if rows.run_end and not done else None,
         deaths=len(rows.died), wipes=[dict(t=w, place=place_at(w), deaths=sum(0 <= w - t < 40 for t, _ in rows.died)) for w in rows.wipes],
@@ -541,6 +591,14 @@ def level_summary(keys):
         ps = [p for k in keys for p in k["places"] if p["place"] == name and p["finished"]]
         if ps:
             out["places"][name] = dict(n=len(ps)) | {f: statistics.mean(p[f] for p in ps) for f in ("seconds", "out_of_combat", "alive", "seconds_8", "forces")}
+    out["phases"] = []
+    for place, phase in dict.fromkeys((p["place"], p["phase"]) for k in keys for p in k["phases"]):
+        ps = [p for k in keys for p in k["phases"] if (p["place"], p["phase"]) == (place, phase)]
+        specs = sum((Counter(p["specs"]) for p in ps), Counter())
+        out["phases"].append(dict(place=place, phase=phase, n=len(ps), specs={c: v / len(ps) for c, v in specs.items()})
+                             | {f: statistics.mean(p[f] for p in ps) for f in ("seconds", "damage", "healing", "peak")})
+    out["clock"] = {f: statistics.mean(k["clock"][f] for k in keys) for f in ("seconds", "damage")}
+    out["bands"] = {b: {f: statistics.mean(k["bands"][b][f] for k in keys) for f in ("seconds", "damage")} for b in CREATURE_BANDS}
     g = [x for k in keys for x in k["gathers"]]
     packs = [x["pack"] for x in g if x["pack"]]
     out["gathers"] = dict(gathers=len(g), pack_median=median(packs), pack_8=sum(x >= 8 for x in packs), pack_max=max(packs, default=None),
@@ -619,6 +677,7 @@ def render(doc, dun):
                      for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
     for lv in levels:
         out += place_section(lv, sets, logs, main)
+        out += phase_section(lv, sets, logs, main)
     out += death_section(sets[main]["keys"])
     out += gather_section(levels, sets, logs)
     out += combat_section(levels, sets, main)
@@ -650,6 +709,39 @@ def place_section(lv, sets, logs, main):
         big = [x for x in losses(have[main], logs[near]) if x["over"] > 0][:5]
         out += [f"Largest losses of {main} against the +{logs[near]['level']} log: " +
                 "; ".join(f"{x['place']} {x['over']:+.0f} s ({x['over_out_of_combat']:+.0f} s of it out of combat)" for x in big) + ".", ""]
+    return out
+
+
+def phase_section(lv, sets, logs, main):
+    """Damage and healing per second of the clock against the nearest log, phase by phase."""
+    have = {n: s["levels"][str(lv)] for n, s in sets.items() if str(lv) in s["levels"]}
+    near = nearest_log(logs, lv)
+    if main not in have or not near or not have[main]["phases"]:
+        return []
+    log, at = logs[near], lambda rows, p: next((x for x in rows if (x["place"], x["phase"]) == (p["place"], p["phase"])), None)
+    dps = lambda x, f="damage": None if not x or x[f] is None else x[f] / x["seconds"] / 1e6
+    cell = lambda x: "-" if not x else f"{x['seconds']:.0f} / {x['peak']:.0f} / {x['damage'] / 1e6:.0f} / {dps(x):.2f} / {num(dps(x, 'healing'), 2)}"
+    ratio = lambda a, b: "-" if not a or not b else f"{a / b:.2f}"
+    order = [p for p in log["phases"]]
+    out = [f"## Damage and healing per second of the clock, +{lv}", "",
+           "Every second counts, out of combat too. `gather`: from the place's first blow until 90 % of its most creatures stand in the fight; `stack`: from there "
+           "to the next place. Each cell: seconds / most creatures / damage in millions / DPS in millions / effective HPS in millions, a mean of the keys that finished the place.", ""]
+    whole = lambda c: f"{c['damage'] / c['seconds'] / 1e6:.2f}"
+    out += [f"The whole key, DPS in millions: log {whole(log['clock'])}; " + "; ".join(f"{n} {whole(t['clock'])}" for n, t in have.items()) + ".", ""]
+    rows = [[p["place"], p["phase"], cell(p)] + [cell(at(t["phases"], p)) for t in have.values()] + [ratio(dps(at(have[main]["phases"], p)), dps(p))] for p in order]
+    out += table(["place", "phase", f"log +{log['level']}"] + list(have) + [f"DPS {main} / log"], rows)
+    specs = sorted({c for p in order for c in p["specs"]})
+    rows = []
+    for p in order:
+        x = at(have[main]["phases"], p)
+        if x:
+            rows.append([p["place"], p["phase"]] + [f"{num(p['specs'].get(c, 0) / p['seconds'] / 1e3)} / {num(x['specs'].get(c, 0) / x['seconds'] / 1e3)} "
+                        f"({ratio(x['specs'].get(c, 0) / x['seconds'], p['specs'].get(c, 0) / p['seconds'])})" for c in specs])
+    out += [f"DPS per spec in thousands, log / {main} (ratio):", ""] + table(["place", "phase"] + specs, rows)
+    share = lambda b, k: 100 * b[k]["seconds"] / max(1, sum(x["seconds"] for x in b.values()))
+    band = lambda b, k: f"{share(b, k):.0f} % / {b[k]['damage'] / b[k]['seconds'] / 1e6:.2f}" if b[k]["seconds"] else "-"
+    out += ["Seconds outside boss fights by creatures in the fight: share of the seconds / DPS in millions:", ""]
+    out += table(["creatures", f"log +{log['level']}"] + list(have), [[k, band(log["bands"], k)] + [band(t["bands"], k) for t in have.values()] for k in CREATURE_BANDS])
     return out
 
 
