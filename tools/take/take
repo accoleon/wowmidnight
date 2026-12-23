@@ -417,9 +417,11 @@ margin, then its indented lines. The take block is blanked before the file is st
                                  recording runs, the table offers that Prey hunt (zone 1 Eversong Woods,
                                  2 Zul'Aman, 3 Harandar, 4 Voidstorm, 5 the Coiled Isle) and the camera
                                  gets the goal `prey`
+  content quest <questId>        the camera, alone in a party of one, has the quest and its guide `route` from the
+                                 stage file with `goal none`; once the recording runs it gets the goal `questing`
   start in-world | before-pull   record from the world entry (default), or once the camera stands in
                                  an instance (staged content only)
-  stop run-end [+S] | hunt-end [+S] | kill <DungeonEncounter id> [+S] | seconds <N>
+  stop run-end [+S] | hunt-end [+S] | turn-in [+S] | kill <DungeonEncounter id> [+S] | seconds <N>
                                  the end signal (telemetry wait) plus S seconds (default +5), or N
                                  seconds of video (required)
   name <label>                   the take's label (default: the file's stem)
@@ -570,8 +572,11 @@ def parse_take_lines(take, entries, problems):
                 take.role = args[2] if len(args) == 3 else ""
             elif len(args) == 3 and args[0] == "hunt" and args[1].isdigit() and int(args[1]) > 0 and args[2] in ("1", "2", "3", "4", "5"):
                 take.content, take.quest, take.zone = "hunt", int(args[1]), int(args[2])
+            elif len(args) == 2 and args[0] == "quest" and args[1].isdigit() and int(args[1]) > 0:
+                take.content, take.quest = "quest", int(args[1])
             else:
-                bad("usage: content staged | content queue <dungeonId> [tank|healer|damage] | content hunt <questId> <zone 1-5>")
+                bad("usage: content staged | content queue <dungeonId> [tank|healer|damage] | content hunt <questId> <zone 1-5> | "
+                    "content quest <questId>")
         elif key == "start":
             if args not in (["in-world"], ["before-pull"]):
                 bad("usage: start in-world | before-pull")
@@ -585,7 +590,7 @@ def parse_take_lines(take, entries, problems):
                 except ValueError:
                     margin = -1.0
                 args = args[:-1]
-            if args in (["run-end"], ["hunt-end"]):
+            if args in (["run-end"], ["hunt-end"], ["turn-in"]):
                 take.stop = args[0]
             elif len(args) == 2 and args[0] == "kill" and args[1].isdigit() and int(args[1]) > 0:
                 take.stop, take.stop_id = "kill", int(args[1])
@@ -593,7 +598,7 @@ def parse_take_lines(take, entries, problems):
                     and float(args[1]) > 0:
                 take.stop, take.seconds = "seconds", float(args[1])
             else:
-                bad("usage: stop run-end [+S] | stop hunt-end [+S] | stop kill <DungeonEncounter id> [+S] | stop seconds <N>")
+                bad("usage: stop run-end [+S] | stop hunt-end [+S] | stop turn-in [+S] | stop kill <DungeonEncounter id> [+S] | stop seconds <N>")
                 continue
             if margin is not None:
                 if margin < 0:
@@ -659,10 +664,12 @@ def parse_take(path, text=None):
     for key, missing in (("camera", not take.camera), ("content", not take.content), ("stop", not take.stop)):
         if missing:
             problems.append(f"the take block needs a `{key}` line")
-    if take.content in ("queue", "hunt") and take.start == "before-pull":
+    if take.content in ("queue", "hunt", "quest") and take.start == "before-pull":
         problems.append(f"start before-pull needs content staged: a {take.content} take records before it begins")
     if take.stop == "hunt-end" and take.content != "hunt":
         problems.append("stop hunt-end needs content hunt")
+    if take.stop == "turn-in" and take.content != "quest":
+        problems.append("stop turn-in needs content quest")
     if take.camera:
         stage = place_camera(take, stage, problems)
     take.stage_text = "\n".join(stage) + "\n"
@@ -694,14 +701,14 @@ def place_camera(take, stage, problems):
     placed = "finder" in group[3] or "instance" in group[3]
     if take.content == "staged" and not placed:
         problems.append(f"content staged: the {group[0]} block of camera {take.camera} has no `finder` or `instance` line")
-    if take.content in ("queue", "hunt") and placed:
+    if take.content in ("queue", "hunt", "quest") and placed:
         problems.append(f"content {take.content}: the {group[0]} block of camera {take.camera} places the group itself "
                         f"(`finder`/`instance`); a {take.content} take's camera block has none")
     if take.content == "queue" and len(group[1]) != 1:
         problems.append(f"content queue: the finder fills the party around the camera, so its party lists the camera "
                         f"alone, not {len(group[1])} bots")
-    if take.content == "hunt" and len(group[1]) != 1:
-        problems.append(f"content hunt: a hunt is one character's, so the party lists the camera alone, not {len(group[1])} bots")
+    if take.content in ("hunt", "quest") and len(group[1]) != 1:
+        problems.append(f"content {take.content}: a {take.content} is one character's, so the party lists the camera alone, not {len(group[1])} bots")
     return stage
 
 
@@ -765,7 +772,7 @@ def iso_utc(ts):
 
 
 def content_ids(take):
-    return {"queue": f" {take.dungeon}", "hunt": f" {take.quest} {take.zone}"}.get(take.content, "")
+    return {"queue": f" {take.dungeon}", "hunt": f" {take.quest} {take.zone}", "quest": f" {take.quest}"}.get(take.content, "")
 
 
 class Run:
@@ -1008,6 +1015,9 @@ class Run:
         t = self.take
         if t.content == "hunt":
             return self.begin_hunt()
+        if t.content == "quest":
+            _, out = self.observe("console", f".bots goal {t.camera} questing", what="observe console")
+            return "pass", out.strip().splitlines()[-1] if out.strip() else "goal questing"
         if t.content != "queue":
             return "skip", "content staged"
         line = f".bots lfg join {t.camera} {t.dungeon}" + (f" {t.role}" if t.role else "")
@@ -1026,7 +1036,7 @@ class Run:
             self.data["signal_t"] = None
             self.data["cut_at"] = t.seconds
             return "pass", f"{t.seconds:g} s of video"
-        argv = [ROOT / "tools/telemetry/telemetry", self.slice, "wait", t.stop] + ([t.stop_id] if t.stop == "kill" else [])
+        argv = [ROOT / "tools/telemetry/telemetry", self.slice, "wait", t.stop] + {"kill": [t.stop_id], "turn-in": [t.quest]}.get(t.stop, [])
         argv += ["--since", iso_utc(t0), "--timeout", f"{t.timeout:g}", "--json"]
         rc, out = self.cmd(argv, ok=(0, 1), what="telemetry wait")
         if rc == 1:
@@ -1090,7 +1100,7 @@ class Run:
     def phase_check(self):
         final = self.data["final"]
         self.data["final_info"] = self.probe(final)
-        kind = ["--open-world"] if self.take.content == "hunt" else []
+        kind = ["--open-world"] if self.take.content in ("hunt", "quest") else []
         rc, out = self.cmd([TOOL, "check", final, "--fps", self.take.fps, *kind], ok=(0, 1), what="take check")
         self.data["verdict"] = "pass" if rc == 0 else "refused"
         self.data["check"] = out
@@ -1184,8 +1194,9 @@ Phases, each with its post-condition (state: stacks/active/<slice>/take/state.js
    5 self-bot     Bots.log `Stage camera '<camera>': self-bot on`
    6 record       (before-pull: the camera in an instance first) record start --codec --fps
    7 queue        content queue: `.bots lfg join <camera> <id> [role]` answers `LFG join ok`; content hunt:
-                  `.prey offer`, `.bots goal <camera> prey`, and the camera accepts the hunt
-   8 wait         telemetry wait run-end|hunt-end|kill <id> since the record start, then the margin
+                  `.prey offer`, `.bots goal <camera> prey`, and the camera accepts the hunt; content quest:
+                  `.bots goal <camera> questing`
+   8 wait         telemetry wait run-end|hunt-end|turn-in <id>|kill <id> since the record start, then the margin
    9 stop         record stop --name <label>; the mp4 exists
   10 copy         to $RUNTIME_ROOT/evidence/<set>/ (an `evidence` line)
   11 trim         a -c copy cut at signal + margin when the video runs longer

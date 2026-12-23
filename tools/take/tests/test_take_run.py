@@ -350,6 +350,14 @@ class RunTest(unittest.TestCase):
         self.assertEqual(next(a for k, a, _ in shell.calls if k == "telemetry wait")[3], "hunt-end")
         self.assertIn("--open-world", next(a for k, a, _ in shell.calls if k == "take"))
 
+    def test_quest_take(self):
+        text = HUNT.replace("content hunt 91116 1", "content quest 96503").replace("hunt-end", "turn-in")
+        shell = self.hunt_shell()
+        self.assertEqual(self.run_take(shell, text), 0)
+        self.assertEqual([a[-1] for k, a, _ in shell.calls if k == "observe console"], [".bots goal Huntone questing"])
+        self.assertEqual(next(a for k, a, _ in shell.calls if k == "telemetry wait")[3:5], ["turn-in", "96503"])
+        self.assertTrue(any("turn-in needs content quest" in p for p in problems(HUNT.replace("hunt-end", "turn-in"))))
+
     def test_hunt_not_offered_not_taken_or_given_up_fails(self):
         for shell, phase in ((self.hunt_shell(offer="The map does not show it.\n"), "queue"), (self.hunt_shell(accepted=9), "queue"),
                              (self.hunt_shell(result="gave_up"), "wait")):
