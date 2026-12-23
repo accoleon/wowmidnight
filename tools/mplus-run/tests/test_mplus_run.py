@@ -578,3 +578,11 @@ def test_a_creatures_life_counts_what_is_left_as_it_dies():
     side = mr.Side(types.SimpleNamespace(afar=(), creature={}), damage, [], 10)
     x, = mr.life_rows([("x", 0, 10), ("open", 10, None)], side, damage)
     assert x["rows"] == [dict(entry=5, killed=1, seconds=3, damage=15, left=1)]
+
+
+def test_what_keeps_the_party_alive():
+    hit = arc.Taken(1, 1, "c", 9, "", 0, 0, 1, 0, False, 10, 4)
+    x, = mr.heal_rows([("x", 0, 10)], [hit], [(2, 1, 5, 45470), (3, 3, 7, 1), (4, 2, 1, 2), (12, 3, 9, 1)], {1: "tank", 2: "damage", 3: "healer"}.get)
+    assert (x["taken"], x["absorbed"]) == (10, 4)
+    assert {(r["by"], r["spell"]): r["healed"] for r in x["rows"]} == {("tank", 45470): 5, ("healer", 1): 7, ("others", 2): 1}
+    assert mr.heal_rows([("x", 0, 10)], [hit], None, dict().get) == []
