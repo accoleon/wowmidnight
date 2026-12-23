@@ -39,6 +39,10 @@ MAX_PAGES = 6                # articles read by the model per refresh
 PAGE_CHARS = 30000
 RESET_DROP_MIN = 5.0         # a used reset: the weekly percent falls by this much and to under half
 READINGS_KEEP = 400
+BURN_WINDOW_S = 24 * 3600
+BURN_GAP_S = 2 * 3600        # readings further apart are not joined
+BURN_MIN_USED = 2.0          # weekly percent, and
+BURN_MIN_SLICE_S = 6 * 3600  # slice time a measurement needs
 EXTRACT_MODEL = "sonnet"
 EXTRACT_BUDGET_USD = "0.50"
 SCOPES = ("all", "weekly", "five_hour", "model")
@@ -175,6 +179,34 @@ def add_reading(doc, wk, resets_at, now):
     if held:
         held[0]["used_ts"] = int(now)
     return True
+
+
+# --- the measured use per slice ----------------------------------------------------------------------------------
+
+def measure_burn(doc, runs, now):
+    """The plan's use per slice-hour over the last BURN_WINDOW_S of readings: -> dict(cost, slice_hours, used, at), or
+    None with too little to measure. `runs`: the (start, end) of the plan's slice runs. `cost` is in weekly percent at the
+    normal rate: a percent used under a promotion counts `multiplier` times. Everything else that ran is in it."""
+    used = cost = slice_s = 0.0
+    rows = [r for r in doc["readings"] if r["ts"] >= now - BURN_WINDOW_S]
+    for a, b in zip(rows, rows[1:]):
+        if abs(a["resets_at"] - b["resets_at"]) > 60 or b["wk"] < a["wk"] or b["ts"] - a["ts"] > BURN_GAP_S:
+            continue
+        promo = active_multiplier(doc, a["ts"])
+        used += b["wk"] - a["wk"]
+        cost += (b["wk"] - a["wk"]) * (promo["multiplier"] if promo else 1)
+        slice_s += sum(max(0, min(b["ts"], end) - max(a["ts"], start)) for start, end in runs)
+    if used < BURN_MIN_USED or slice_s < BURN_MIN_SLICE_S:
+        return None
+    return {"cost": round(cost / (slice_s / 3600), 5), "slice_hours": round(slice_s / 3600, 1), "used": round(used, 1),
+            "at": int(now)}
+
+
+def burn_per_slice_h(doc, now):
+    """The weekly percent one slice uses per hour at the rate in force now, or None when never measured."""
+    cost = (doc.get("burn") or {}).get("cost")
+    promo = active_multiplier(doc, now)
+    return cost / (promo["multiplier"] if promo else 1) if cost else None
 
 
 # --- sources ------------------------------------------------------------------------------------------------------
@@ -349,8 +381,8 @@ def refresh_pages(doc, config_dir, now):
         raise OSError(f"{len(todo) - MAX_PAGES} articles left for the next refresh")
 
 
-def refresh(path, config_dir, force=False, now=None):
-    """Refresh each source that is due. -> the document, or None when another refresh holds the lock. A failing
+def refresh(path, config_dir, force=False, now=None, after=None):
+    """Refresh each source that is due, then run `after(doc)` under the same lock. -> the document, or None when another refresh holds the lock. A failing
     source keeps its last facts, records its error and is tried again after RETRY_S."""
     now = time.time() if now is None else now
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -374,6 +406,8 @@ def refresh(path, config_dir, force=False, now=None):
             save(path, doc)
         doc["offers"] = [o for o in doc["offers"] if o["end_ts"] > now - 30 * 86400]
         doc["resets_used"] = [r for r in doc["resets_used"] if r["ts"] > now - 30 * 86400]
+        if after:
+            after(doc)
         save(path, doc)
         return doc
 

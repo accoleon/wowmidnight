@@ -57,6 +57,7 @@ Exit: 0 ok, 2 usage/no mark, 3 quota data unavailable.
 import argparse
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -859,9 +860,10 @@ CREDIT_DEFAULTS = {
                  "tool (research, bot-watch, queue-judge, sessions) to api, plan or auto. api_session_model is the --model "
                  "`usage session` gives a claude-api session that names none (its config dir's default model applies "
                  "when empty). dispatch_cap_usd is the --max-budget-usd of a tools/dispatch/dispatch run, per model. "
-                 "A held limit reset is due at reset_use_at percent of the week, or reset_lead_h hours before it expires."),
+                 "With a measured use per slice the plan's slice_cap is what uses up the allowance on time, between "
+                 "min_slices and max_slices; base_slices and bands apply without one. A held limit reset is due at reset_use_at percent of the week, or reset_lead_h hours before it expires."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
-    "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
+    "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "max_slices": 8, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
     "api_bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]],
     "api_pace_ceiling": 1.1, "plan_spend_down_h": 24, "api_spend_down_days": 3,
@@ -992,6 +994,44 @@ def slice_cap(pace, cfg, key="bands"):
     return max(int(cfg["min_slices"]), int(cfg["base_slices"]) + int(delta))
 
 
+def measured_slice_cap(o, wk, burn, cfg, now):
+    """-> (cap, needed percent per hour, until when): the runs that use up the week's budget by `spend_by`, and the allowance in use
+    now by a held reset's deadline (the higher need decides). Rounded up: runs start and end with gaps between them."""
+    need, by = (o["budget"] - o["used"]) / max(1.0, (o["spend_by"] - now) / 3600), o["spend_by"]
+    if o["reset_expiry"]:
+        need, by = max((need, by), ((100.0 - wk) / max(1.0, (o["reset_expiry"] - now) / 3600), o["reset_expiry"]))
+    need = max(0.0, need)
+    return max(int(cfg["min_slices"]), min(int(cfg["max_slices"]), math.ceil(need / burn))), need, by
+
+
+def plan_slice_runs(since, roots=None):
+    """The (start, end) of the plan's wow_slice runs written since `since`, from their transcripts."""
+    runs = []
+    for root in slice_roots() if roots is None else roots:
+        for p in glob.glob(os.path.join(root, "*", "subagents", "agent-*.jsonl")):
+            try:
+                end = os.path.getmtime(p)
+                if end < since or claude_sessions.config_dir_of(p).name == API_CONFIG_DIR:
+                    continue
+                with open(p[:-len(".jsonl")] + ".meta.json") as f:
+                    if json.load(f).get("agentType") != SLICE_AGENT:
+                        continue
+                with open(p) as f:
+                    start = next((t for t in (row_ts(line) for _, line in zip(range(20), f)) if t), None)
+            except (OSError, ValueError, AttributeError):
+                continue
+            if start:
+                runs.append((start, end))
+    return runs
+
+
+def row_ts(line):
+    try:
+        return _ts(json.loads(line)["timestamp"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def slice_roots():
     """The Claude Code project dirs whose subagent transcripts count as this repo's runs (the dirs
     tools/progress/progress scans: ~/.claude-personal and ~/.claude-api); WOW_TRANSCRIPT_ROOTS overrides."""
@@ -1108,8 +1148,9 @@ def pace_data(q, cfg, rows, live, now, offers=None):
     offers = offers or claude_offers.load(os.devnull)
     live = live if isinstance(live, dict) else {"plan": live, "api": 0}
     plan = {"wk_used": None, "week_elapsed": None, "plan_pace": None, "reading_age_s": None, "plan_unknown": None,
-            "plan_spend_by": None}
-    spend_h = None
+            "plan_spend_by": None, "plan_need_per_h": None, "plan_need_by": None,
+            "burn_per_slice_h": None}
+    spend_h = cap = None
     if q is None:
         plan["plan_unknown"] = "no plan reading"
     else:
@@ -1130,6 +1171,10 @@ def pace_data(q, cfg, rows, live, now, offers=None):
                 pace = min(pace, cycle_pace(q["wk"], 100.0, now - o["since"], o["reset_expiry"] - o["since"]))
                 spend_by = min(spend_by, o["reset_expiry"])
             plan["plan_pace"] = round(pace, 4)
+            burn = claude_offers.burn_per_slice_h(offers, now)
+            if burn:
+                cap, need, need_by = measured_slice_cap(o, q["wk"], burn, cfg, now)
+                plan.update(plan_need_per_h=round(need, 3), plan_need_by=iso(need_by), burn_per_slice_h=round(burn, 3))
             plan["plan_spend_by"] = iso(spend_by)
             spend_h = (spend_by - now) / 3600
     start, nxt = cycle_bounds(now, cfg)
@@ -1139,7 +1184,7 @@ def pace_data(q, cfg, rows, live, now, offers=None):
     api_left = round(monthly - spent, 6)
     plan_resets_h = None if q is None or q["wk_resets_at"] <= now else round((q["wk_resets_at"] - now) / 3600, 2)
     choice, reason = billing_choice(plan["plan_pace"], spend_h, api_pace, api_left, (nxt - now) / 86400, cfg)
-    cap = slice_cap(plan["plan_pace"], cfg)
+    cap = slice_cap(plan["plan_pace"], cfg) if cap is None else cap
     api_cap = slice_cap(api_pace, cfg, "api_bands")
     total = live["plan"] + live["api"]
     held, promo = claude_offers.held_resets(offers, now), claude_offers.active_multiplier(offers, now)
@@ -1273,6 +1318,9 @@ def cmd_pace(args):
     cap = "no cap" if doc["slice_cap"] is None else f"cap {doc['slice_cap']}, room {doc['slice_room']}"
     print(f"slices: {doc['live_slices']} live wow_slice runs, {cap} (plan sessions: {doc['live_slices_plan']} live); "
           f"api: cap {doc['api_slice_cap']}, room {doc['api_slice_room']} ({doc['live_slices_api']} live)")
+    if doc["burn_per_slice_h"]:
+        print(f"cap basis: {doc['plan_need_per_h']:.2f}% per hour uses the plan up by "
+              f"{offer_time(_ts(doc['plan_need_by']), cfg['tz'])}; a slice uses {doc['burn_per_slice_h']:.2f}% per hour (measured)")
     return EXIT_OK
 
 
@@ -1299,11 +1347,21 @@ def notify_reset(doc, cfg, now):
     return p.returncode == 0
 
 
+def update_burn(doc, now):
+    """Measure again after a new reading; too little to measure keeps the last value."""
+    if (doc.get("burn_at") or 0) >= (doc.get("usage_at") or 0):
+        return
+    doc["burn_at"] = doc["usage_at"]
+    burn = claude_offers.measure_burn(doc, plan_slice_runs(now - claude_offers.BURN_WINDOW_S), now)
+    if burn:
+        doc["burn"] = burn
+
+
 def cmd_offers(args):
     path, cfg, now = offers_path(), load_credit(), time.time()
     if args.action == "refresh":
         home = os.path.join(os.path.expanduser("~"), PLAN_CONFIG_DIR)
-        doc = claude_offers.refresh(path, home, force=args.force)
+        doc = claude_offers.refresh(path, home, force=args.force, after=lambda d: update_burn(d, now))
         if doc is None:
             print("usage: another offers refresh is running", file=sys.stderr)
             return EXIT_OK
