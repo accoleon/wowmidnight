@@ -193,6 +193,9 @@ The other verbs in the loop:
 - `./framework/work.sh log [args...]` — `git log --oneline` of the framework commits.
 - `./framework/work.sh finish` — back to `master`, branch kept.
 - `./framework/work.sh hygiene` — the read-only slice-branch hygiene line (`tools/status/status` prints it).
+- `tools/framework/framework squash <slice> --into <slice> --message "…"` — one reviewed slice branch as one commit on another slice's
+  branch, with a `Squashed-Slice` trailer; the source branch moves to `refs/archive/<date>/`. `framework prune prune` (after each
+  landing and at session start) archives squashed, merged and 24 h idle branches the same way and deletes an archive after 30 days.
 
 ### Iterating
 

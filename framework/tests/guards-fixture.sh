@@ -434,6 +434,40 @@ case "$report" in
 esac
 git -C trinitycore worktree remove --force "$FIX/wt-i103"
 
+echo "--- 14. prune archives a squashed, merged or idle un-landed branch ---"
+(cd trinitycore && git checkout -q bots \
+  && for b in i201 i202 i203 i204 i205; do
+       git checkout -q -b "slice/$b" bots && printf '%s\n' "$b" > "docs/own-$b.txt" && git add -A
+       d="$(date -Is)"; [ "$b" = i203 ] || [ "$b" = i204 ] && d="$(date -Is -d '30 hours ago')"
+       GIT_COMMITTER_DATE="$d" git commit -qm "own work of $b" && git checkout -q bots
+     done
+  # i206 squashes i201 and is built on i202; i205 is young and nobody took it; i204 is queued
+  git checkout -q -b slice/i206 slice/i202 && printf 'i201\n' > docs/own-i201.txt && git add -A
+  git commit -qm "Squash of a run" --trailer "Squashed-Slice: slice/i201 $(git rev-parse slice/i201)" && git checkout -q bots
+  git update-ref refs/archive/2020-01-01/slice/old-aaaa bots && git update-ref "refs/archive/$(date -u +%F)/slice/new-bbbb" bots)
+cat > "$FIX/roadmap-double" <<'RM'
+#!/usr/bin/env bash
+case "$1" in
+  ids) printf '201\topen\tP1\n' ;;
+  queue) [ -z "${QUEUE_BROKEN:-}" ] || exit 1; printf '[{"branch":"slice/i204","state":"queued"}]\n' ;;
+  *) exit 2 ;;
+esac
+RM
+# shellcheck disable=SC2016  # the single-quoted text is JavaScript
+verdict() { "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const b=p.branches.find(x=>x.name===process.argv[2])||{};process.stdout.write(`${b.verdict}: ${b.why}`)' "$FIX/out.json" "slice/$1"; }
+WOW_ROADMAP_CMD="$FIX/roadmap-double" g prune --root "$ROOT" --json > "$FIX/out.json"
+check "a squashed branch is archived at once" "$(verdict i201)" "archive: squashed into another branch"
+check "a branch merged into another slice is archived at once" "$(verdict i202)" "archive: merged into slice/i206"
+check "an idle branch is archived" "$(verdict i203)" "archive: un-landed, idle 24 h"
+check "a queued branch is kept" "$(verdict i204)" "keep: pending work: own work of i204"
+check "a young branch nobody took is kept" "$(verdict i205)" "keep: pending work: own work of i205"
+check "only the old archive expires" "$(gz expired)" '["refs/archive/2020-01-01/slice/old-aaaa"]'
+(cd trinitycore && git checkout -q slice/i201 && printf 'more\n' >> docs/own-i201.txt && git commit -qam "work after the squash" && git checkout -q bots)
+WOW_ROADMAP_CMD="$FIX/roadmap-double" g prune --root "$ROOT" --json > "$FIX/out.json"
+check "a branch that moved after its squash is kept" "$(verdict i201)" "keep: pending work: own work of i201 | work after the squash"
+QUEUE_BROKEN=1 WOW_ROADMAP_CMD="$FIX/roadmap-double" g prune --root "$ROOT" --json > "$FIX/out.json"
+check "an unreadable queue archives nothing" "$(gz archivable)" '[]'
+
 echo
 echo "=== $pass passed, $fail failed (fixture $FIX) ==="
 [ "$fail" = 0 ] || exit 1

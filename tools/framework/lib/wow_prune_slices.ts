@@ -15,13 +15,17 @@
  * below is this tool's, run immediately after the snapshot it deletes by.
  *
  *   op=report (default)  classify every `slice/*` and `hold/*` branch + list the stale stacks
- *   op=prune             `git branch -D` the branches that passed the test
+ *   op=prune             `git branch -D` the branches that passed the test, move the squashed, merged or idle ones to
+ *                        `refs/archive/<date>/slice/<name>-<sha>`, delete the archived refs past their keep time
+ *   idle_hours=N         how old an un-landed branch's tip is before it is archived (default 24)
  *   branches=[a,b]       scope either op to the named branches only (item 451): a named branch that
  *                        did not pass is reported and never deleted, and no other branch is touched
  *
  * A `hold/*` branch, or an un-landed `slice/*` one, is also deleted ("released") when the item its name
  * carries is `verified` or `closed` in the roadmap; an unreadable or unresolvable item keeps it. No archive
- * is written: the released branch is deleted outright.
+ * is written for those: the released branch is deleted outright.
+ *
+ * An archived branch comes back with `git -C trinitycore branch slice/<name> refs/archive/<date>/slice/<name>-<sha>`.
  *
  * It never touches `bots` or `master` and never removes a stack (an exited stack's containers and datadir
  * are `./stack.sh rm <name>`'s job - this only *reports* them), and defaults to a report: nothing is
@@ -35,6 +39,8 @@
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 import { runGuards as guardsRun } from "./guards.ts";
+// @ts-ignore - plain ESM; the one spelling of the archive ref
+import { archiveRef } from "../../../framework/lib/guards.mjs";
 
 /// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
 export const OPS = ["report", "prune"] as const;
@@ -47,7 +53,7 @@ type PruneBranch = {
   pending: number;
   subjects: string[];
   missing: number;
-  verdict: "prune" | "keep";
+  verdict: "prune" | "archive" | "keep";
   why: string;
 };
 
@@ -58,6 +64,8 @@ type GuardPayload = {
   warnings?: string[];
   branches?: PruneBranch[];
   prunable?: string[];
+  archivable?: string[];
+  expired?: string[];
   kept?: string[];
   stale?: string[];
   stackError?: string | null;
@@ -91,6 +99,7 @@ const factory: CustomToolFactory = (pi) => {
         .array(pi.zod.string())
         .optional()
         .describe("only these branches (`slice/x` or `x`); a named branch that did not pass is reported, not deleted"),
+      idle_hours: pi.zod.number().min(0).optional().describe("archive un-landed branches whose tip is this old (default 24)"),
     }),
 
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
@@ -98,7 +107,7 @@ const factory: CustomToolFactory = (pi) => {
 
       onUpdate?.({ content: [{ type: "text", text: `framework prune ${op}` }], details: { phase: "scan" } });
 
-      const g = await guardsRun<GuardPayload>(pi, ["prune"], signal);
+      const g = await guardsRun<GuardPayload>(pi, ["prune", ...(params.idle_hours === undefined ? [] : ["--idle-hours", String(params.idle_hours)])], signal);
       if (!g.payload) {
         return {
           content: [{ type: "text", text: `framework prune: ${g.error}` }],
@@ -114,13 +123,15 @@ const factory: CustomToolFactory = (pi) => {
         ? new Set(params.branches.map((b: string) => (b.startsWith("slice/") || b.startsWith("hold/") ? b : `slice/${b}`)))
         : null;
       const prunable = (p.prunable ?? []).filter((b) => !want || want.has(b));
+      const archivable = (p.archivable ?? []).filter((b) => !want || want.has(b));
+      const expired = want ? [] : (p.expired ?? []);
       const kept = p.kept ?? [];
       if (want) {
-        const all = new Set([...(p.prunable ?? []), ...kept]);
+        const all = new Set([...(p.prunable ?? []), ...(p.archivable ?? []), ...kept.map((k) => k.split(": ")[0])]);
         lines.push("", `scoped to: ${[...want].join(", ")}`);
         for (const b of want) {
           if (!all.has(b)) lines.push(`  not found: ${b}`);
-          else if (!prunable.includes(b)) lines.push(`  not prunable (kept): ${b}`);
+          else if (!prunable.includes(b) && !archivable.includes(b)) lines.push(`  not prunable (kept): ${b}`);
         }
       }
       const deleted: string[] = [];
@@ -137,6 +148,27 @@ const factory: CustomToolFactory = (pi) => {
         lines.push("", `run \`op=prune\` to delete ${prunable.length} branch(es)`);
       }
 
+      const archived: string[] = [];
+      if (op === "prune") {
+        for (const name of archivable) {
+          const sha = await git(["rev-parse", "--verify", `refs/heads/${name}`], signal);
+          const ref = archiveRef(name, sha.out);
+          const saved = sha.code === 0 ? await git(["update-ref", ref, sha.out], signal) : sha;
+          // `update-ref -d` with the archived sha: a branch that moved since is refused, not lost.
+          const r = saved.code === 0 ? await git(["update-ref", "-d", `refs/heads/${name}`, sha.out], signal) : saved;
+          if (r.code === 0) archived.push(ref);
+          else lines.push(`  FAILED to archive ${name}: ${r.err || r.code}`);
+        }
+        for (const ref of expired) {
+          const r = await git(["update-ref", "-d", ref], signal);
+          if (r.code !== 0) lines.push(`  FAILED to delete ${ref}: ${r.err || r.code}`);
+        }
+        if (archived.length) lines.push("", `archived ${archived.length} branch(es); restore: git -C trinitycore branch <name> <ref>`);
+        if (expired.length) lines.push(`deleted ${expired.length} archived ref(s) past their keep time`);
+      } else if (archivable.length) {
+        lines.push("", `run \`op=prune\` to archive ${archivable.length} branch(es)`);
+      }
+
       return {
         content: [{ type: "text", text: lines.join("\n") }],
         details: {
@@ -146,6 +178,9 @@ const factory: CustomToolFactory = (pi) => {
           kept,
           stale: p.stale ?? [],
           deleted,
+          archivable,
+          archived,
+          expired,
           warnings: p.warnings ?? [],
           branches: p.branches ?? [],
           stackSuspect: p.stackSuspect ?? false,

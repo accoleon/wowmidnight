@@ -1953,16 +1953,17 @@ item_rows() {
 # the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
 # the stack and the marker with it.
 is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
-# held_landed <stack-dir> - the held stack's work has landed, so the hold has nothing left to protect. Three
+# held_landed <stack-dir> - the held stack's work has landed, so the hold has nothing left to protect. Four
 # proofs, tried in order; the one that applied is left in HELD_LANDED_WHY:
 #   1. the branch is an ancestor of the promoted revision;
 #   2. the merge queue's latest row for the branch is `landed` and the branch has no commit left outside `bots`
 #      (by patch-id). A commit in `bots` alone proves nothing: the queue replays a batch onto `bots` before the
 #      promote and resets it when the live watch fails;
-#   3. the hold reason names `item N`, the roadmap lists N as verified (the only end state: a delivered,
-#      verifying or auto-verify-failed item can still go back to rework), and every commit of the branch is in
+#   3. the hold reason names `item N`, the roadmap lists N in any lifecycle but auto-verify-failed (its rework
+#      starts from the stack), and every commit of the branch is in
 #      the promoted revision (`bots` when that ref is absent) by patch-id, with at least one commit of its own.
 #      This covers an item that landed through another branch; a branch with no commit of its own stays held.
+#   4. a commit of the promoted revision names the branch's tip in a `Squashed-Slice` trailer (`framework squash`).
 # An unreadable queue or roadmap proves nothing.
 HELD_LANDED_WHY=""
 held_landed() {
@@ -1975,6 +1976,11 @@ held_landed() {
         HELD_LANDED_WHY="its branch is in the promoted revision"
         return 0
     fi
+    if git -C "$1/tree" log --format=%h -1 --fixed-strings \
+            --grep="Squashed-Slice: $br $(git -C "$1/tree" rev-parse "$br")" "$PROMOTED_REF" 2>/dev/null | grep -q .; then
+        HELD_LANDED_WHY="its tip was squashed into the promoted revision"
+        return 0
+    fi
     queue_rows >/dev/null   # fills the cache in this shell: a pipeline or $(...) would fill a subshell's copy
     state="$(printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || state=""
     if [ "$state" = landed ] && ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'; then
@@ -1985,7 +1991,7 @@ held_landed() {
     [ -n "$item" ] || return 1
     item_rows >/dev/null    # fills the cache in this shell, as queue_rows does
     lc="$(printf '%s' "$ITEM_ROWS" | python3 "$ROOT/tools/stack/parse.py" item-lifecycle --item "$item" 2>/dev/null)" || return 1
-    [ "$lc" = verified ] || return 1
+    case "$lc" in ''|auto-verify-failed) return 1 ;; esac
     up=bots
     git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null && up="$PROMOTED_REF"
     cherry="$(git -C "$1/tree" cherry "$up" "$br" 2>/dev/null)" || return 1
@@ -2037,6 +2043,30 @@ run_alive() {
 }
 hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 
+remove_as_root() { # remove_as_root <directory directly under stacks/active/>
+    local d; d="$(cd "$1" && pwd -P)" || return 1
+    [ "$(dirname "$d")" = "$(cd "$ACTIVE" && pwd -P)" ] || return 1
+    docker run --rm --network none --user 0 --entrypoint find -v "$d:/leftover" mysql:8.4 \
+        /leftover -mindepth 1 -delete >/dev/null 2>&1 || true
+    rmdir "$d" 2>/dev/null || true
+}
+# reap_build_leftovers <hours> - a directory that holds nothing but `build` is what a removed stack leaves
+# when a container writes into its build directory afterwards.
+reap_build_leftovers() {
+    local d n mounts
+    mounts="$(docker ps -q | xargs -r docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' 2>/dev/null)" || return 0
+    shopt -s nullglob; local dirs=("$ACTIVE"/*/); shopt -u nullglob
+    for d in "${dirs[@]}"; do
+        d="${d%/}"; n="$(basename "$d")"
+        [ "$(ls -A "$d")" = build ] || continue
+        [ -z "$(find "$d" -newermt "-$1 hours" -print -quit 2>/dev/null)" ] || continue
+        ! grep -qE "/stacks/active/$n(/|\$)" <<<"$mounts" || continue
+        rm -rf "$d" 2>/dev/null || true
+        [ ! -d "$d" ] || remove_as_root "$d"
+        if [ -d "$d" ]; then info "'$n' is a build leftover that could not be removed: $d"; else info "removed build leftover '$n'"; fi
+    done
+}
+
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
 # and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
@@ -2056,6 +2086,7 @@ reap_stale_stacks() {
         info "stale sweep skipped: a landing is in progress ($(landing_holder_text)) - a stack's branch is not judged landed until it ends"
         return 0
     fi
+    reap_build_leftovers "$stale_h"
     QUEUE_ROWS_READ=0; ITEM_ROWS_READ=0
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
     local d n created cs age_h reaped=0 kept=0 held=0 online started ss landed
@@ -2260,6 +2291,8 @@ cmd_rm() {
     # one as root), so the whole stack is this user's. If it still survives, fail: reporting a stack
     # removed while its directory survives is how a leftover becomes invisible.
     rm -rf "$dir" 2>/dev/null || true
+    # A build or test run in a container leaves root-owned files; a container of the db image removes them.
+    [ ! -d "$dir" ] || remove_as_root "$dir"
     if [ -d "$dir" ]; then
         printf "error: %s survived the teardown - remove it with:\n    sudo rm -rf '%s'\n" \
             "$dir" "$dir" >&2

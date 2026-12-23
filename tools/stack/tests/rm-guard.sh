@@ -210,13 +210,17 @@ printf 'x\n' > "$t3/extra"; git -C "$t3" add extra; git -C "$t3" -c user.email=t
 sweep_other
 [ -d "$TMP/repo/stacks/active/q3" ] || fail "sweep reaped a held stack with an un-landed extra commit: $out"
 rm -rf "$TMP/repo/stacks/active/q3"
-for lc in in-progress delivered verifying auto-verify-failed; do
+for lc in open in-progress delivered; do
     printf '77\t%s\tP1\n' "$lc" > "$LIFE"
     held_item q4 landed "item 77: held for review"
     sweep_other
-    [ -d "$TMP/repo/stacks/active/q4" ] || fail "sweep reaped a held stack whose item is $lc: $out"
-    rm -rf "$TMP/repo/stacks/active/q4"
+    [ -d "$TMP/repo/stacks/active/q4" ] && fail "sweep kept a held stack with promoted commits whose item is $lc: $out"
 done
+printf '77\tauto-verify-failed\tP1\n' > "$LIFE"
+held_item q4 landed "item 77: held for review"
+sweep_other
+[ -d "$TMP/repo/stacks/active/q4" ] || fail "sweep reaped a held stack whose item failed its verification: $out"
+rm -rf "$TMP/repo/stacks/active/q4"
 printf '77\tverified\tP1\n' > "$LIFE"
 held_item q5 landed "held for review"
 sweep_other
@@ -235,7 +239,34 @@ printf '%s\nitem 77: diagnostic\n' "$(date -Is)" > "$TMP/repo/stacks/active/q7/.
 sweep_other
 [ -d "$TMP/repo/stacks/active/q7" ] || fail "sweep reaped a held branch with no commit of its own: $out"
 rm -rf "$TMP/repo/stacks/active/q7"
-ok "held-stack sweep: an item verified through another branch reaps; extra commit, in-progress/delivered/verifying/auto-verify-failed, no item, unreadable roadmap, empty branch keep"
+ok "held-stack sweep: an item landed through another branch reaps, open or finished; extra commit, auto-verify-failed, no item, unreadable roadmap, empty branch keep"
+
+# 5g. a held stack whose tip a promoted commit names in a Squashed-Slice trailer is reaped; one that moved on is kept
+echo '[]' > "$ROWS"
+for n in s1 s2; do
+    mkheld "$n" unlanded
+    ts="$TMP/repo/stacks/active/$n/tree"
+    git -C "$ts" checkout -q bots
+    git -C "$ts" -c user.email=t@t -c user.name=t commit -q --allow-empty -m squash -m "Squashed-Slice: slice/$n $(git -C "$ts" rev-parse "slice/$n")"
+    git -C "$ts" update-ref refs/promoted/bots bots
+    git -C "$ts" checkout -q "slice/$n"
+    [ "$n" = s1 ] || git -C "$ts" -c user.email=t@t -c user.name=t commit -q --allow-empty -m later
+done
+sweep_other
+[ -d "$TMP/repo/stacks/active/s1" ] && fail "sweep kept a held stack whose tip was squashed into the promoted revision: $out"
+[ -d "$TMP/repo/stacks/active/s2" ] || fail "sweep reaped a held stack with work after its squash: $out"
+rm -rf "$TMP/repo/stacks/active/s2"
+ok "held-stack sweep: a squashed and promoted tip reaps, later work keeps"
+
+# 5h. a directory with nothing but an old `build` is removed; a young one, and one with other files, stay
+for n in b1 b2 b3; do mkdir -p "$TMP/repo/stacks/active/$n/build/x"; done
+touch "$TMP/repo/stacks/active/b3/notes"
+find "$TMP/repo/stacks/active/b1" "$TMP/repo/stacks/active/b3" -exec touch -d '5 hours ago' {} +
+sweep_other
+[ -d "$TMP/repo/stacks/active/b1" ] && fail "sweep kept an old build leftover: $out"
+{ [ -d "$TMP/repo/stacks/active/b2" ] && [ -d "$TMP/repo/stacks/active/b3" ]; } || fail "sweep removed a young or non-build directory: $out"
+rm -rf "$TMP/repo/stacks/active/b2" "$TMP/repo/stacks/active/b3"
+ok "stale sweep removes an old build leftover only"
 
 # 5e. `rm` keeps an in-bots branch while the landing lock is held; --drop-branch still drops; a free lock deletes
 mkslicetree() { # mkslicetree <name> - a worktree of the real TrinityCore repo on slice/<name>, its commit cherry-picked into bots

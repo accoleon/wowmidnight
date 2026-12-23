@@ -43,6 +43,11 @@ if [ -n "$keeping" ]; then
   info+=("stack-keeping: ${keeping//$'\n'/ | }")
 fi
 
+# Prune the slice branches: delete the landed ones, archive the squashed, merged and idle ones. A landing may
+# still reset `bots`, so this runs only when the landing lock is free (the queue prunes after each landing).
+pruned=$(timeout -s KILL 170 python3 tools/lib/landing_lock.py exec --what "session-sweep prune" --no-wait -- \
+  tools/framework/framework prune prune 2>&1 | grep -E '^ *(deleted|archived|FAILED)' || true)
+[ -z "$pruned" ] || info+=("slice-prune: ${pruned//$'\n'/ | }")
 hygiene=$(timeout -s KILL 120 ./framework/work.sh hygiene 2>&1 || true)
 signal=$(printf '%s' "$hygiene" | bun tools/hooks/hygiene-signal.ts 2>/dev/null || true)
 if [ -n "$signal" ]; then

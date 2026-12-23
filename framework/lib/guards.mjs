@@ -102,7 +102,7 @@
  *     (stale ids, duplicate names, changed applied files, orphaned rows, archived-changed counts),
  *     and the commands that produced them.
  *
- *   prune        [--json]
+ *   prune        [--idle-hours N] [--json]
  *     Which `slice/*` branches are delivered and may be deleted, which are in flight, and which
  *     registered stacks are down. A branch is PRUNABLE when it is not checked out in a worktree, no
  *     stack the registry calls running owns it, and every commit `git cherry -v bots <branch>` marks
@@ -178,6 +178,11 @@ const DEFAULTS = {
   // `evidence-xfreeinput/`, `verify-evidence/`, a dozen `*.txt`/`*.md` at the root) - `annotateTreeAdds`
   // refuses the next one and `topLevelStrays` reports the committed ones.
   treeExtraTop: ["docs"],
+  // An un-landed `slice/*` branch nobody owns whose tip is older than this leaves `slice/*` for
+  // `refs/archive/<date>/slice/<name>`; the archived ref is deleted after `archiveKeepDays`.
+  archiveIdleHours: 24,
+  archiveKeepDays: 30,
+  archivePrefix: "refs/archive/",
   maxSubjects: 12,
   maxPruneListed: 12,
   maxMissingKeys: 40,
@@ -1130,7 +1135,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   // output said so - this is the surfacing half of that fix, the `hold/*` prefix is the other half.
   if (ready.length || staleUnlanded.length)
     out.push(
-      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land them before the session ends (a stale base needs its rebase first; to decline the work, \`framework hold <slice> --item N\` moves the branch to ${cfg.holdPrefix}*, and \`prune\` releases it once item N is verified or closed; \`prune\` otherwise KEEPS a branch that carries un-landed work)`,
+      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land them before the session ends (a stale base needs its rebase first; to decline the work, \`framework hold <slice> --item N\` moves the branch to ${cfg.holdPrefix}*, and \`prune\` releases it once item N is verified or closed; \`prune\` otherwise moves a branch squashed or merged into another one, or idle for ${cfg.archiveIdleHours} h to ${cfg.archivePrefix}<date>/, deleted after ${cfg.archiveKeepDays} days)`,
     );
   // The other stale class, which `prune` DOES clear: its verdict is `missing.length ? keep : prune` and
   // `missing` filters `git cherry`'s `+` subjects - for a stale branch those are its own commits only,
@@ -1280,6 +1285,54 @@ export function roadmapLifecycles(runner) {
   return { map, error: null };
 }
 
+/**
+ * The branches the merge queue still has to land (`queued`/`landing` rows of `roadmap queue status --json`) as
+ * `{ names, error }`. An unreadable queue is an error, so a caller fails closed.
+ */
+export function queuedBranches(runner) {
+  const cfg = runner.cfg;
+  const override = process.env.WOW_ROADMAP_CMD;
+  const args = ["queue", "status", "--json"];
+  const r = override ? runner.run(override, args) : runner.run(cfg.python, [cfg.roadmap, ...args]);
+  if (r.code !== 0) return { names: new Set(), error: `roadmap queue status failed (${r.err || r.code})` };
+  try {
+    return { names: new Set(JSON.parse(r.out).map((row) => row.branch)), error: null };
+  } catch {
+    return { names: new Set(), error: "roadmap queue status printed no JSON" };
+  }
+}
+
+/// The commit trailer `framework squash` writes: `Squashed-Slice: slice/<name> <sha of its tip>`.
+export const SQUASH_TRAILER = "Squashed-Slice";
+
+/** Where a retired branch goes. The sha keeps apart two branches of one name archived on one day. */
+export function archiveRef(name, sha, now = new Date()) {
+  return `${DEFAULTS.archivePrefix}${now.toISOString().slice(0, 10)}/${name}-${sha.slice(0, 12)}`;
+}
+
+/** `Map<branch, Set<tip sha>>` of every squash recorded on `bots` or a `slice/*` branch. */
+export function squashedTips(runner) {
+  const cfg = runner.cfg;
+  const r = runner.gitc(["log", `--grep=^${SQUASH_TRAILER}: `, `--format=%(trailers:key=${SQUASH_TRAILER},valueonly)`,
+    cfg.branch, `--branches=${cfg.slicePrefix}*`, "--not", cfg.upstream]);
+  const tips = new Map();
+  for (const l of lines(r.out)) {
+    const [name, sha] = l.trim().split(/\s+/);
+    if (sha) tips.set(name, (tips.get(name) ?? new Set()).add(sha));
+  }
+  return tips;
+}
+
+/** The archived refs older than `archiveKeepDays`, by the date in `refs/archive/<YYYY-MM-DD>/...`. */
+export function expiredArchives(runner, now = Date.now()) {
+  const cfg = runner.cfg;
+  const refs = lines(runner.gitc(["for-each-ref", "--format=%(refname)", cfg.archivePrefix]).out);
+  return refs.filter((ref) => {
+    const day = Date.parse(ref.slice(cfg.archivePrefix.length).split("/")[0]);
+    return Number.isFinite(day) && now - day > cfg.archiveKeepDays * 86400_000;
+  });
+}
+
 /** `{ item, lifecycle, finished, why }` for one branch: `why` is set when the owner cannot be read. */
 export function branchOwner(name, roadmap, cfg = DEFAULTS) {
   const item = itemOfBranch(name, cfg);
@@ -1303,9 +1356,11 @@ export function branchOwner(name, roadmap, cfg = DEFAULTS) {
  * Classify every `slice/*` branch with the workflow's own prunability test (the one `wow_prune_slices`
  * documents): a branch is PRUNABLE when it is not checked out in a worktree, no stack the registry calls
  * running owns it, and every commit `git cherry -v bots <branch>` marks `+` has its subject in `bots`'s
- * own log. Read-only - the delete stays in the tool, which re-runs this immediately before it acts.
+ * own log. An un-landed `slice/*` branch with no worktree and no stack that the merge queue does not name gets
+ * the verdict `archive` when its tip was squashed (a `Squashed-Slice` trailer) or merged into another branch, or is
+ * `idleHours` old: a squash has a new subject, so neither patch-id nor subject proves such a branch landed. Read-only - the delete stays in the tool, which re-runs this immediately before it acts.
  */
-export async function pruneSnapshot(runner) {
+export async function pruneSnapshot(runner, { idleHours = runner.cfg.archiveIdleHours } = {}) {
   const cfg = runner.cfg;
   // The subjects `bots` carries: the integration rewrites a slice commit's sha (and can amend it), so
   // the subject is the stable thing to test a kept branch against.
@@ -1345,6 +1400,19 @@ export async function pruneSnapshot(runner) {
     cherryRows(runner, cfg.branch, sliceNames).map(cherriesFrom).map((c, i) => [sliceNames[i], c]),
   );
   const roadmap = roadmapLifecycles(runner);
+  const queue = queuedBranches(runner);
+  const tips = new Map(
+    lines(runner.gitc(["for-each-ref", "--format=%(refname:short) %(committerdate:unix) %(objectname)", "refs/heads/slice/"]).out)
+      .map((l) => l.split(" "))
+      .map(([ref, unix, sha]) => [ref, { unix: Number(unix), sha }]),
+  );
+  const squashed = squashedTips(runner);
+  // Merged into another slice branch: its tip is a strict ancestor of that branch's tip.
+  const mergedInto = (name, sha) =>
+    lines(runner.gitc(["for-each-ref", "--format=%(refname:short) %(objectname)", `--contains=${sha}`, "refs/heads/slice/"]).out)
+      .map((l) => l.split(" "))
+      .find(([other, otherSha]) => other !== name && otherSha !== sha)?.[0];
+  const idleBefore = Date.now() / 1000 - idleHours * 3600;
 
   const branches = [];
   for (const name of names) {
@@ -1360,12 +1428,23 @@ export async function pruneSnapshot(runner) {
 
     let why = "";
     let release = false;
+    let archive = false;
     if (worktree) why = "checked out in a worktree (a slice in flight)";
     else if (running) why = `stack ${row.slice} is running`;
     else if (registryUnknown) why = `${registryUnknown} - failing closed`;
     else if (owner.finished && (isHold || missing.length)) release = true;
     else if (isHold) why = owner.why ? `held, owner unknown: ${owner.why}` : `held for item ${owner.item} (${owner.lifecycle})`;
-    else if (missing.length) why = `pending work: ${missing.slice(0, 2).join(" | ")}`;
+    else if (missing.length) {
+      why = `pending work: ${missing.slice(0, 2).join(" | ")}`;
+      const tip = tips.get(name);
+      if (tip && !row && !queue.error && !queue.names.has(name)) {
+        const into = mergedInto(name, tip.sha);
+        if (squashed.get(name)?.has(tip.sha)) why = "squashed into another branch";
+        else if (into) why = `merged into ${into}`;
+        else if (tip.unix <= idleBefore) why = `un-landed, idle ${idleHours} h`;
+        archive = !why.startsWith("pending work");
+      }
+    }
 
     branches.push({
       name,
@@ -1378,26 +1457,27 @@ export async function pruneSnapshot(runner) {
       item: owner.item,
       lifecycle: owner.lifecycle,
       release,
-      verdict: why ? "keep" : "prune",
+      verdict: archive ? "archive" : why ? "keep" : "prune",
       why,
     });
   }
 
   const prunable = branches.filter((b) => b.verdict === "prune");
+  const archivable = branches.filter((b) => b.verdict === "archive");
   const kept = branches.filter((b) => b.verdict === "keep");
   // Stacks nobody owns: reported, never removed here (an exited container still holds its datadir).
   const stale = stackRows.filter((r) => r.state !== "running").map((r) => `${r.slice} (${r.state})`);
 
   return {
     error: null,
-    snapshot: { branches, prunable, kept, stale, stackRows, stackError, stackSuspect, registryUnknown },
+    snapshot: { branches, prunable, archivable, expired: expiredArchives(runner), idleHours, queueError: queue.error, kept, stale, stackRows, stackError, stackSuspect, registryUnknown },
   };
 }
 
 export function renderPrune(d, cfg = DEFAULTS) {
   const released = d.prunable.filter((b) => b.release);
   const out = [
-    `${d.branches.length} slice/hold branch(es): ${d.prunable.length} prunable (${released.length} released with a finished item), ${d.kept.length} kept`,
+    `${d.branches.length} slice/hold branch(es): ${d.prunable.length} prunable (${released.length} released with a finished item), ${d.archivable.length} to archive, ${d.kept.length} kept; ${d.expired.length} archived ref(s) past ${cfg.archiveKeepDays} days`,
   ];
   for (const b of d.prunable.slice(0, cfg.maxPruneListed))
     out.push(
@@ -1407,6 +1487,8 @@ export function renderPrune(d, cfg = DEFAULTS) {
     );
   if (d.prunable.length > cfg.maxPruneListed)
     out.push(`  ... and ${d.prunable.length - cfg.maxPruneListed} more`);
+  for (const b of d.archivable) out.push(`  archive ${b.name}: ${b.why}`);
+  if (d.queueError) out.push(`  nothing is archived: ${d.queueError}`);
   for (const b of d.kept) out.push(`  keep   ${b.name}: ${b.why}`);
   out.push(
     "",
@@ -2101,7 +2183,7 @@ const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|prune|prom
 
   check        [--ref REF] [--of bundle|branch] [--rebase] [--json] [--diagnostics]
   integration  [--check|--targets] [--branches a,b] [--json] [--diagnostics]
-  prune        [--json]
+  prune        [--idle-hours N] [--json]
   promotion    [--check] [--json] [--diagnostics]
 
   --root DIR   run against DIR instead of the cwd (fixture tests, worktrees)
@@ -2110,7 +2192,7 @@ const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|prune|prom
 Exit codes: 0 ok, 1 blocked, 2 usage, 3 environment.`;
 
 function parseArgs(argv) {
-  const opts = { watchSec: DEFAULT_WATCH_SEC, readyTimeoutSec: 240, op: null, target: null, since: "", json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
+  const opts = { watchSec: DEFAULT_WATCH_SEC, readyTimeoutSec: 240, op: null, target: null, since: "", json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [], idleHours: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "check" || a === "integration" || a === "prune" || a === "promotion" || a === "promotion-watch" || a === "health") opts.op = a;
@@ -2126,6 +2208,10 @@ function parseArgs(argv) {
     else if (a === "--ready-timeout") opts.readyTimeoutSec = Number(argv[++i]);
     else if (a === "--target") opts.target = argv[++i] ?? null;
     else if (a === "--since") opts.since = argv[++i] ?? "";
+    else if (a === "--idle-hours") {
+      opts.idleHours = Number(argv[++i]);
+      if (!(opts.idleHours >= 0)) return { error: "--idle-hours needs a number of hours" };
+    }
     else if (a === "--root") opts.root = argv[++i] ?? null;
     else if (a === "--branches") opts.branches = (argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--help" || a === "-h") return { help: true };
@@ -2304,7 +2390,7 @@ async function main(argv) {
   }
 
   if (opts.op === "prune") {
-    const gathered = await pruneSnapshot(runner);
+    const gathered = await pruneSnapshot(runner, opts.idleHours === null ? {} : { idleHours: opts.idleHours });
     if (gathered.error) {
       process.stderr.write(`guards: ${gathered.error}\n`);
       return 3;
@@ -2323,6 +2409,8 @@ async function main(argv) {
         warnings,
         branches: d.branches,
         prunable: d.prunable.map((b) => b.name),
+        archivable: d.archivable.map((b) => b.name),
+        expired: d.expired,
         released: d.prunable.filter((b) => b.release).map((b) => `${b.name}: item ${b.item} ${b.lifecycle}`),
         kept: d.kept.map((b) => `${b.name}: ${b.why}`),
         stale: d.stale,
