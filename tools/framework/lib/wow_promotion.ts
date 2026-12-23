@@ -13,8 +13,8 @@
  *   * **the missing-live-conf-key scan** - the live conf keys are the union of `configs/worldserver.conf` and
  *     `configs/bots.d/bots.conf` (the framework's `Bot.*` keys), both bind-mounted into the live
  *     worldserver, and `ConfigMgr::GetValueDefault` WARNs *per read* of an unset key;
- *   * **the migration classes** - ids not newer than the newest applied row (skipped silently, the
- *     missing column then crash-loops the worldserver), duplicate filenames (the updater aborts), an
+ *   * **the migration classes** - a file that would run after a later-named applied file and overwrite
+ *     its rows, the subject-file rules, duplicate filenames (the updater aborts), an
  *     edited already-applied file (re-applied at boot) and orphaned applied rows. All of them are
  *     delegated to `tools/sql-migration/wow-sql-migration check --json`, the ONE implementation, which
  *     this gate runs and forwards;
@@ -104,8 +104,8 @@ const factory: CustomToolFactory = (pi) => {
       "live-surface (`configs/*.conf`, `docker-compose.yml`, `trinitycore/`, " +
       "`local_sql_fixes/{world,characters}/` - these block) and other (warned), the `sql/` mount, the " +
       "`Missing name …` scan (every config key the code reads that the conf does not set, with its default, " +
-      "its read site and the lines to add - never edited silently) and the migration classes (ids not newer " +
-      "than the newest applied row are skipped silently and can crash-loop the worldserver, duplicate " +
+      "its read site and the lines to add - never edited silently) and the migration classes (a file " +
+      "that would run after a later-named applied file and overwrite its rows, the subject-file rules, duplicate " +
       "filenames abort the updater, an edited applied file is re-applied at boot, orphaned applied rows) - " +
       "delegated to `tools/sql-migration/wow-sql-migration check --json`, the ONE implementation, which this " +
       "gate runs and forwards. `promote` " +

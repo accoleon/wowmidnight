@@ -7,10 +7,8 @@
 # offline stand-in for `SELECT name, hash, state FROM updates`.
 #
 #   clean                                 -> exit 0, verdict ok
-#   stale, older date                     -> exit 1 (silent-skip crash class)
-#   stale, same date but lower NN         -> exit 1
-#   stale but upstream-authored           -> exit 0, note, not blocked (--upstream-file)
-#   mixed: upstream stale exempt, framework stale still blocks
+#   an older-named pending file         -> exit 0: the updater applies any name it has not seen
+#   ... that writes a later applied file's row -> exit 1 (order); a fork file never loses to upstream's
 #   missing --upstream-file               -> exit 2
 #   duplicate basename tree<->local       -> exit 1, both paths named
 #   duplicate basename tree<->archived    -> exit 1
@@ -19,10 +17,11 @@
 #   rename-collision (pending hash == applied hash) -> WARNING, exit 0
 #   unguarded guide DDL (ADD COLUMN / CREATE TABLE on a stack.sh GUIDE_TABLES table) -> exit 1;
 #     the information_schema- and IF NOT EXISTS-guarded forms, ADD KEY, and an applied file -> exit 0
-#   reapply-reverts: a drifted file's range/list DELETE + a later applied tree or local file that
-#     UPDATEs, DELETEs or INSERTs (first tuple value) a key inside it -> exit 1, both names, json entry;
-#     a later file outside the range, a non-first INSERT value, an earlier file, a pending later file,
-#     no drift, archived drift, a drifted file with no range DELETE -> exit 0
+#   order: a changed file that writes a later applied file's row -> exit 1; another row, another column
+#     of an UPDATE, another key of a composite key, an earlier file, a file that itself runs -> exit 0
+#   restamp: stamps the later files until no conflict is left; a second run changes nothing
+#   subject files: name, safe to run twice, one file per row, an edit keeps the rows it wrote
+#   owner / subject
 #   next: max+1 across tree+local+applied, same date, independent per db
 #   next: a future date in the streams wins over --date
 #   next: NN 99 -> exit 3 ("_100_" sorts before "_99_")
@@ -86,63 +85,50 @@ check "1 clean -> exit 0" 0 "$RC"
 contains "1 clean summary" "files=1 applied=1 pending=0" "$OUT"
 contains "1 clean verdict" "verdict: ok" "$OUT"
 
-# --- 2. stale, older date ---------------------------------------------------
-fixture
-sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
-sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_old.sql" "SELECT 2;"
-printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
-    "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
+# --- 2. an older name is applied like any other -------------------------------
+W="$TREE/sql/updates/world/master"
+B="$TREE/sql/updates/world/bots"
+ledger() { # files... -> each recorded as applied with its current hash
+    : > "$LEDGER"
+    for f in "$@"; do printf '%s\t%s\tRELEASED\n' "${f##*/}" "$(sha1 "$f")" >> "$LEDGER"; done
+}
+changed() { # file -> its ledger hash no longer matches
+    sed -i "s/^${1##*/}\t[0-9a-f]*/${1##*/}\t0000000000000000000000000000000000000000/" "$LEDGER"
+}
+two_files() { # earlier-content later-content
+    fixture
+    sqlfile "$W/2025_12_31_00_world_old.sql" "$1"
+    sqlfile "$W/2026_01_01_00_world_base.sql" "$2"
+}
+two_files "UPDATE creature SET id = 2 WHERE guid = 5;" "UPDATE creature SET id = 1 WHERE guid = 6;"
+ledger "$W/2026_01_01_00_world_base.sql"
 run "${CHK[@]}" --db world
-check "2 stale older date -> exit 1" 1 "$RC"
-contains "2 stale reported" "BLOCKER stale 2025_12_31_00_world_old.sql" "$OUT"
-contains "2 stale verdict" "verdict: blocked" "$OUT"
+check "2 older name, other rows -> exit 0" 0 "$RC"
 
-# --- 3. stale, same date but a lower NN -------------------------------------
-fixture
-sqlfile "$TREE/sql/updates/world/master/2026_01_01_05_world_hi.sql" "SELECT 1;"
-sqlfile "$LOCAL/world/2026_01_01_04_world_low.sql" "SELECT 2;"
-printf '%s\t%s\tA\n' "2026_01_01_05_world_hi.sql" \
-    "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_05_world_hi.sql")" > "$LEDGER"
+# --- 3. ... unless it writes a row a later applied file wrote ----------------
+two_files "UPDATE creature SET id = 2 WHERE guid = 5;" "UPDATE creature SET id = 1 WHERE guid IN (4, 5);"
+ledger "$W/2026_01_01_00_world_base.sql"
 run "${CHK[@]}" --db world
-check "3 stale lower NN -> exit 1" 1 "$RC"
-contains "3 stale reported" "BLOCKER stale 2026_01_01_04_world_low.sql" "$OUT"
+check "3 older name, same row -> exit 1" 1 "$RC"
+contains "3 order conflict named" "BLOCKER order 2025_12_31_00_world_old.sql -> 2026_01_01_00_world_base.sql (creature)" "$OUT"
+contains "3 names the remedy" "wow-sql-migration restamp --db world" "$("$TOOL" "${CHK[@]}" --db world --json 2>/dev/null)"
 
-# --- 3b. stale but upstream-authored -> exempt (applied by basename) --------
-fixture
-sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
-sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_up.sql" "SELECT 2;"
-printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
-    "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
-printf '# inherited files (tree-relative paths)\nsql/updates/world/master/2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
+# --- 3b. upstream's new file overwrites a fork file's row, whatever the names --
+two_files "DELETE FROM creature WHERE guid = 5;" "UPDATE creature SET id = 1 WHERE guid = 5;"
+printf '# upstream\nsql/updates/world/master/2026_01_01_00_world_base.sql\n' > "$TMP/upstream.txt"
+ledger "$W/2025_12_31_00_world_old.sql"
 run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
-check "3b upstream stale -> exit 0" 0 "$RC"
-absent "3b upstream stale is not a blocker" "BLOCKER stale" "$OUT"
-contains "3b upstream stale is a note" "upstream-authored file(s) sort at/below" "$OUT"
-contains "3b upstream stale verdict ok" "verdict: ok" "$OUT"
-run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt" --json
-check "3b upstream stale json -> exit 0" 0 "$RC"
-run_ok "3b json carries upstreamStale and an empty stale" \
-'import json,sys
-d = json.load(sys.stdin)
-db = d["dbs"][0]
-assert db["stale"] == [], db
-assert db["upstreamStale"] == ["2025_12_31_00_world_up.sql"], db
-assert d["verdict"] == "ok", d'
+check "3b pending upstream file over a fork row -> exit 1" 1 "$RC"
+contains "3b named" "BLOCKER order 2026_01_01_00_world_base.sql -> 2025_12_31_00_world_old.sql" "$OUT"
+run restamp --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --upstream-file "$TMP/upstream.txt"
+check "3b a dated fork file that sorts before upstream's cannot win -> exit 2" 2 "$RC"
+contains "3b says so" "move its rows to a subject file" "$ERR"
 
-# --- 3c. upstream stale exempt, framework tree + local stale still block ----
-fixture
-sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
-sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_up.sql" "SELECT 2;"
-sqlfile "$TREE/sql/updates/world/master/2025_12_30_00_world_treeours.sql" "SELECT 3;"
-sqlfile "$LOCAL/world/2025_12_29_00_world_localours.sql" "SELECT 4;"
-printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
-    "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
-printf 'sql/updates/world/master/2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
+# --- 3c. a fork file over an upstream row is what a fix is ---------------------
+two_files "UPDATE creature SET id = 2 WHERE guid = 5;" "UPDATE creature SET id = 1 WHERE guid = 5;"
+ledger "$W/2026_01_01_00_world_base.sql"
 run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
-check "3c framework stale still blocks -> exit 1" 1 "$RC"
-contains "3c blocks the framework tree file" "BLOCKER stale 2025_12_30_00_world_treeours.sql" "$OUT"
-contains "3c blocks the framework local file" "BLOCKER stale 2025_12_29_00_world_localours.sql" "$OUT"
-absent "3c exempts the upstream file" "BLOCKER stale 2025_12_31_00_world_up.sql" "$OUT"
+check "3c pending fork file over an upstream row -> exit 0" 0 "$RC"
 
 # --- 3d. a missing --upstream-file is a usage error (exit 2) ----------------
 fixture
@@ -373,84 +359,119 @@ run "${CHK[@]}" --db characters
 check "17 an applied unguarded file -> exit 0" 0 "$RC"
 }
 
-# --- 18. reapply-reverts: a drifted range DELETE undoes the later applied files' rows ----
-W="$TREE/sql/updates/world/master"
-RR_PACK="2026_10_03_03_world_pack.sql"
-rr_fixture() { # later-file-content [stream] -> a drifted pack and one applied later file
-    fixture
-    sqlfile "$W/$RR_PACK" "-- pack
-DELETE FROM \`creature\` WHERE \`guid\` BETWEEN 100 AND 200; /* c */
-DELETE FROM creature_addon WHERE guid IN (300, 301);
-INSERT INTO creature (guid, id) VALUES (100, 1), (101, 2);"
-    local dir="$W"
-    [ "${2:-tree}" = local ] && dir="$LOCAL/world"
-    sqlfile "$dir/2026_10_18_05_world_later.sql" "$1"
-    printf '%s\t%s\tA\n%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" \
-        "2026_10_18_05_world_later.sql" "$(sha1 "$dir/2026_10_18_05_world_later.sql")" > "$LEDGER"
+# --- 18. order: a changed file runs alone and overwrites a later file's rows ----
+order() { # name want-rc earlier later
+    two_files "$3" "$4"
+    ledger "$W/2025_12_31_00_world_old.sql" "$W/2026_01_01_00_world_base.sql"
+    changed "$W/2025_12_31_00_world_old.sql"
+    run "${CHK[@]}" --db world
+    check "18 $1 -> exit $2" "$2" "$RC"
 }
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
-run "${CHK[@]}" --db world
-check "18 later tree UPDATE in range -> exit 1" 1 "$RC"
-contains "18 names both files" "BLOCKER reapply-reverts $RR_PACK -> 2026_10_18_05_world_later.sql" "$OUT"
-run "${CHK[@]}" --db world --json
-run_ok "18 json carries the entry and a blocker string" \
-'import json,sys
-d = json.load(sys.stdin)
-db = d["dbs"][0]
-assert db["reapplyReverts"] == [{"name": "2026_10_03_03_world_pack.sql", "later": "2026_10_18_05_world_later.sql", "table": "creature"}], db
-assert any("re-applying 2026_10_03_03_world_pack.sql alone undoes 2026_10_18_05_world_later.sql" in b and "wow-sql-migration next" in b for b in d["blockers"]), d["blockers"]
-assert db["drift"], db'
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;' local
-run "${CHK[@]}" --db world
-check "18 later local UPDATE in range -> exit 1" 1 "$RC"
-rr_fixture 'DELETE FROM creature_addon WHERE guid IN (5, 301);'
-run "${CHK[@]}" --db world
-check "18 later DELETE hitting a list member -> exit 1" 1 "$RC"
-rr_fixture 'DELETE FROM creature WHERE guid BETWEEN 150 AND 400;'
-run "${CHK[@]}" --db world
-check "18 later overlapping BETWEEN -> exit 1" 1 "$RC"
-rr_fixture "INSERT IGNORE INTO \`creature\` (guid, id) VALUES (1, 5), (199, 6);"
-run "${CHK[@]}" --db world
-check "18 later INSERT first value in range -> exit 1" 1 "$RC"
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 250;'
-run "${CHK[@]}" --db world
-check "18 later UPDATE outside the range -> exit 0" 0 "$RC"
-contains "18 outside range is still a drift warning" "WARNING drift $RR_PACK" "$OUT"
-rr_fixture "INSERT INTO creature (guid, id, note) VALUES (1, 150, 'x;150'), (2, 160, 150);"
-run "${CHK[@]}" --db world
-check "18 later INSERT with only a non-first value in range -> exit 0" 0 "$RC"
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
-mv "$W/2026_10_18_05_world_later.sql" "$W/2026_10_01_00_world_earlier.sql"
-printf '%s\t%s\tA\n%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" \
-    "2026_10_01_00_world_earlier.sql" "$(sha1 "$W/2026_10_01_00_world_earlier.sql")" > "$LEDGER"
-run "${CHK[@]}" --db world
-check "18 an earlier-sorted file touching the range -> exit 0" 0 "$RC"
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
-printf '%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" > "$LEDGER"
-run "${CHK[@]}" --db world
-check "18 a pending later file -> exit 0" 0 "$RC"
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
-printf '%s\t%s\tA\n%s\t%s\tA\n' "$RR_PACK" "$(sha1 "$W/$RR_PACK")" \
-    "2026_10_18_05_world_later.sql" "$(sha1 "$W/2026_10_18_05_world_later.sql")" > "$LEDGER"
-run "${CHK[@]}" --db world
-check "18 not drifted -> exit 0" 0 "$RC"
-absent "18 not drifted has no finding" "reapply-reverts" "$OUT"
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
-sqlfile "$W/$RR_PACK" 'DELETE FROM creature; INSERT INTO creature (guid) VALUES (150);'
-run "${CHK[@]}" --db world
-check "18 a drifted file with no range DELETE -> exit 0" 0 "$RC"
-rr_fixture 'UPDATE creature SET id = 1 WHERE guid = 150;'
-mv "$W/$RR_PACK" "$TREE/sql/old/3.3.5a/world/$RR_PACK"
-printf '%s\t%s\tARCHIVED\n%s\t%s\tA\n' "$RR_PACK" "0000000000000000000000000000000000000000" \
-    "2026_10_18_05_world_later.sql" "$(sha1 "$W/2026_10_18_05_world_later.sql")" > "$LEDGER"
-run "${CHK[@]}" --db world
-check "18 archived drift -> exit 0" 0 "$RC"
-absent "18 archived drift has no reapply-reverts" "reapply-reverts" "$OUT"
+PACK="DELETE FROM \`creature\` WHERE \`guid\` BETWEEN 100 AND 200; /* c; */
+INSERT INTO creature (guid, id) VALUES (100, 1), (101, 2);"
+order "later UPDATE in the deleted range" 1 "$PACK" 'UPDATE creature SET id = 1 WHERE guid = 150;'
+order "later INSERT in the range" 1 "$PACK" 'DELETE FROM creature WHERE guid=199; INSERT INTO creature (id, guid) VALUES (7, 199);'
+order "variables are read" 1 "$PACK" 'SET @G := 140; DELETE FROM creature WHERE guid BETWEEN @G+0 AND @G+3;'
+order "outside the range" 0 "$PACK" 'UPDATE creature SET id = 1 WHERE guid = 201;'
+order "another table" 0 "$PACK" 'UPDATE gameobject SET id = 1 WHERE guid = 150;'
+order "a comment is not a write" 0 "$PACK" "-- UPDATE creature SET id = 1 WHERE guid = 150;
+SELECT 1;"
+order "UPDATEs of different columns" 0 'UPDATE t SET a = 1 WHERE id = 5;' 'UPDATE t SET b = 1 WHERE id = 5;'
+order "UPDATEs of one column" 1 'UPDATE t SET a = 1 WHERE id = 5;' 'UPDATE t SET a = 2, b = 1 WHERE id = 5;'
+order "composite key, another part differs" 0 'DELETE FROM conditions WHERE SourceType = 13 AND SourceEntry = 5;' 'DELETE FROM conditions WHERE SourceType = 13 AND SourceEntry = 6;'
+order "row lists" 1 "DELETE FROM s WHERE (a, b) IN ((1, 'x'), (2, 'y'));" "DELETE FROM s WHERE a = 2 AND b = 'Y';"
+order "row lists, no common row" 0 "DELETE FROM s WHERE (a, b) IN ((1, 'x'), (2, 'y'));" "DELETE FROM s WHERE a = 2 AND b = 'x';"
+order "OR branches" 1 'DELETE FROM s WHERE a = 1 OR (a = 2 AND b = 3);' 'DELETE FROM s WHERE a = 2 AND b = 3;'
 
-if [ "$FAILED" != 0 ]; then
-    echo
-    echo "FAILURES above"
-    exit 1
-fi
-echo
-echo "all wow-sql-migration cases pass"
+two_files 'UPDATE t SET a = 2 WHERE id = 5;' 'UPDATE t SET a = 1 WHERE id = 5;'
+ledger "$W/2025_12_31_00_world_old.sql" "$W/2026_01_01_00_world_base.sql"
+changed "$W/2026_01_01_00_world_base.sql"
+run "${CHK[@]}" --db world
+check "18 the later file changed -> exit 0" 0 "$RC"
+
+# --- 19. restamp ------------------------------------------------------------
+RS=(restamp --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world)
+order "restamp fixture" 1 'UPDATE t SET a = 2 WHERE id = 5;' 'UPDATE t SET a = 1 WHERE id = 5;'
+# the chain: base must win over old, and next over base
+sqlfile "$W/2026_01_02_00_world_next.sql" 'UPDATE t SET a = 1 WHERE id = 6; UPDATE t SET a = 3 WHERE id = 5;'
+printf '%s\t%s\tRELEASED\n' 2026_01_02_00_world_next.sql "$(sha1 "$W/2026_01_02_00_world_next.sql")" >> "$LEDGER"
+run "${RS[@]}" --dry-run
+check "19 dry run -> exit 0" 0 "$RC"
+absent "19 dry run writes nothing" "Runs again" "$(cat "$W"/*.sql)"
+run "${RS[@]}"
+check "19 restamp -> exit 0" 0 "$RC"
+contains "19 stamps the later file" "-- Runs again after: 2025_12_31_00_world_old.sql" "$(head -1 "$W/2026_01_01_00_world_base.sql")"
+contains "19 stamps the one after it" "-- Runs again after: 2026_01_01_00_world_base.sql" "$(head -1 "$W/2026_01_02_00_world_next.sql")"
+run "${CHK[@]}" --db world
+check "19 then check is ok" 0 "$RC"
+run "${RS[@]}"
+contains "19 a second run changes nothing" "nothing to restamp" "$OUT"
+ledger "$W"/*.sql
+sqlfile "$W/2025_12_31_00_world_old.sql" 'UPDATE t SET a = 9 WHERE id = 5;'
+run "${RS[@]}"
+run "${CHK[@]}" --db world
+check "19 a second edit of the same file is stamped anew" 0 "$RC"
+order "restamp of an unsafe file" 1 'DELETE FROM t WHERE id = 5;' 'INSERT INTO t (id) VALUES (5);'
+run "${RS[@]}"
+check "19 a file that cannot run twice -> exit 2" 2 "$RC"
+
+# --- 20. subject files ------------------------------------------------------
+fixture
+OK="DELETE FROM t WHERE id IN (1, 2); INSERT INTO t (id, a) VALUES (1, 1), (2, 1);"
+sqlfile "$B/bots_2_data_one.sql" "$OK"
+sqlfile "$B/bots_1_schema_t.sql" 'CREATE TABLE IF NOT EXISTS t (id INT);'
+printf '\n' > "$LEDGER"
+run "${CHK[@]}" --db world
+check "20 good subject files -> exit 0" 0 "$RC"
+sqlfile "$B/bots_2_data_two.sql" "UPDATE t SET a = 5 WHERE id = 2;"
+run "${CHK[@]}" --db world
+check "20 two files write one row -> exit 1" 1 "$RC"
+contains "20 names both" "BLOCKER shared-rows bots_2_data_one.sql <-> bots_2_data_two.sql (t)" "$OUT"
+rm "$B/bots_2_data_two.sql"
+sqlfile "$B/bots_world_x.sql" "$OK"
+run "${CHK[@]}" --db world
+contains "20 a bad name" "BLOCKER name bots_world_x.sql" "$OUT"
+rm "$B/bots_world_x.sql"
+unsafe() { # label sql
+    fixture; sqlfile "$B/bots_2_data_one.sql" "$2"
+    run "${CHK[@]}" --db world
+    contains "20 not safe to run twice: $1" "BLOCKER not-rerunnable bots_2_data_one.sql" "$OUT"
+}
+unsafe "bare INSERT" 'INSERT INTO t (id) VALUES (1);'
+unsafe "bare CREATE" 'CREATE TABLE t (id INT);'
+unsafe "bare ALTER" 'ALTER TABLE t ADD COLUMN x INT;'
+unsafe "self-reference" 'UPDATE t SET a = a + 1 WHERE id = 1;'
+fixture
+sqlfile "$B/bots_2_data_one.sql" "UPDATE t SET a = a | 4, b = 'b = b + 1' WHERE id = 1;
+INSERT IGNORE INTO t (id) VALUES (1);
+INSERT INTO u (id) VALUES (1) ON DUPLICATE KEY UPDATE id = 1;
+INSERT INTO v (id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM v WHERE id = 1);"
+run "${CHK[@]}" --db world
+check "20 safe forms -> exit 0" 0 "$RC"
+fixture
+sqlfile "$B/bots_2_data_one.sql" "$OK"
+git -C "$TREE" init -q -b bots 2>/dev/null
+git -C "$TREE" add -A
+git -C "$TREE" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm base
+sqlfile "$B/bots_2_data_one.sql" "DELETE FROM t WHERE id = 1; INSERT INTO t (id, a) VALUES (1, 1);"
+run "${CHK[@]}" --db world
+contains "20 an edit that forgets a row" "BLOCKER dropped-rows bots_2_data_one.sql (t)" "$OUT"
+sqlfile "$B/bots_2_data_one.sql" "DELETE FROM t WHERE id IN (1, 2); INSERT INTO t (id, a) VALUES (1, 1);"
+run "${CHK[@]}" --db world
+check "20 an edit that deletes it -> exit 0" 0 "$RC"
+
+# --- 21. subject, owner -----------------------------------------------------
+run subject one --tree "$TREE" --db world
+contains "21 subject path" "$B/bots_2_data_one.sql" "$OUT"
+contains "21 subject exists" "edit it in place" "$OUT"
+run subject t --schema --tree "$TREE" --db characters
+contains "21 schema path" "sql/updates/characters/bots/bots_1_schema_t.sql" "$OUT"
+run subject "Bad-Slug" --tree "$TREE"
+check "21 bad subject -> exit 2" 2 "$RC"
+run owner t id=2 --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER"
+contains "21 owner" "bots_2_data_one.sql (DELETE)" "$OUT"
+run owner t id=3 --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER"
+contains "21 no owner" "no file writes that row" "$OUT"
+
+[ "$FAILED" = 0 ] || exit 1
+echo "sql-migration selftest: all passed"

@@ -650,56 +650,35 @@ restart_container() {
 }
 
 # --- migration preflight ----------------------------------------------------
-# A branch migration can be lost in two ways, and both crash-loop the server when
-# the new binary prepares a statement that needs the column it adds (roadmap item
-# 123, found 2026-09-27: the worldserver restarted 13 times on
-# "Unknown column 'proof' in 'field list'"):
-#
-#   1. the container cannot see the *tree's* sql/ - it falls back to the copy
-#      baked into the image, so the updater reports "database is up-to-date" and
-#      silently skips every migration the image predates;
-#   2. the file's id is not newer than the newest applied row, so the updater
-#      treats it as archived and skips it (e.g. a second file reusing a day's
-#      number: ..._01_a.sql and ..._01_b.sql).
-#
-# Refuse to deploy on either. A blocked deploy costs seconds; a crash loop costs
-# a fleet.
+# The container must read this loop's own tree's sql/. Otherwise its updater reads the copy baked into
+# the image (or another tree's), reports "database is up-to-date" and never applies the branch's
+# migrations, and the new binary crash-loops on the first statement that needs a column they add.
+# Which files the updater then applies, and in what order, is `tools/sql-migration/wow-sql-migration check`.
 #
 # Called from both deploy paths: deploy() (C++) and deploy_sql() (--sql, and a
 # cycle whose only changed files are sql/) - the --sql path restarts the
 # worldserver too, so a lost migration crashes it exactly the same way.
 
-# The preflight's inputs, as one hash: the tree's `sql/updates` content (a new or renamed file, a
-# reused id) and the worldserver container's identity, start time and mount sources (the *applied*
-# set can only change when the container restarts - the updater runs at startup - and the mount
-# sources are fixed at create time). `%T@` so a rewritten file counts even at the same size.
+# The preflight's input, as one hash: the worldserver container's identity, start time and mount sources
+# (mount sources are fixed at create time).
 preflight_fingerprint() {
-    local ws="$1"
-    { find "$SRC/sql/updates" -type f -printf '%p %s %T@\n' 2>/dev/null | LC_ALL=C sort
-      docker inspect -f '{{.Id}} {{.State.StartedAt}} {{range .Mounts}}{{.Destination}}={{.Source}} {{end}}' "$ws" 2>/dev/null
-    } | sha256sum | cut -d' ' -f1
+    docker inspect -f '{{.Id}} {{.State.StartedAt}} {{range .Mounts}}{{.Destination}}={{.Source}} {{end}}' "$1" 2>/dev/null \
+        | sha256sum | cut -d' ' -f1
 }
 
 migration_preflight() {
-    local ws dbc db newest newest_id f id dups bad=0 applied
+    local ws bad=0
     ws="$(target_container worldserver)"
     container_exists "$ws" || return 0
-    dbc="${DB_CONTAINER:-wowmidnight-db}"
-    [ -n "${STACK:-}" ] && dbc="wow-$STACK-db"
-    container_exists "$dbc" || return 0
 
-    # Memoized against those inputs: when nothing has changed since the last *successful* preflight in
-    # this tree, the same report would be produced again, and producing it costs two `docker inspect`
-    # plus up to four mysql client startups on every deploying cycle (2026-10-01 audit). A refusal
-    # never writes the stamp, so a failure is re-derived on the next cycle; a new file, a restart, a
-    # recreated container or an edited migration all change the hash and re-open the gate.
+    # Memoized: a refusal never writes the stamp, so a failure is derived again on the next cycle.
     local stamp="$DEPLOY_DIR/.migration-preflight" now
     now="$(preflight_fingerprint "$ws")"
     if [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null || true)" = "$now" ]; then
         return 0
     fi
 
-    # (1) does the container read *this loop's own tree's* sql/? A mount at the right
+    # Does the container read *this loop's own tree's* sql/? A mount at the right
     #     *destination* is not enough - until 2026-10-01 a slice stack mounted the live
     #     tree's sql/ there, so this check passed while every migration the slice authored
     #     was invisible (docs/traps.md). Compare the mount's *source* instead.
@@ -718,44 +697,7 @@ migration_preflight() {
         bad=1
     fi
 
-    for db in auth characters world hotfixes; do
-        [ -d "$SRC/sql/updates/$db/master" ] || continue
-
-        # ONE query per database, not one per file. The old shape asked "is this file already
-        # applied?" with its own `docker exec mysql` per file - measured 95 files (world 51,
-        # characters 24, auth 18, hotfixes 2), i.e. 95 container+client startups (~26-29 ms each,
-        # ~2.8 s) on every deploying cycle, and it paid for them even when nothing changed.
-        #
-        # Equivalence: the ordering is still the DATABASE's (`ORDER BY name DESC`, same collation),
-        # so `head -1` is exactly the old `ORDER BY name DESC LIMIT 1` - re-sorting in bash was
-        # rejected because a locale collation can order `_` differently from utf8mb4_unicode_ci.
-        # The membership test becomes an exact, case-sensitive string match (`grep -Fqx`), which is
-        # what `WHERE name = '<f>'` was. A failed query now skips the database explicitly via
-        # `|| continue` instead of silently answering "not applied" and raising a false refusal.
-        applied="$(dbq "$dbc" "$db" -N \
-                   -e 'SELECT name FROM updates ORDER BY name DESC' 2>/dev/null)" || continue
-        [ -n "$applied" ] || continue
-        newest="${applied%%$'\n'*}"  # no `| head -1`: it SIGPIPEs printf under pipefail (rc 141)
-        newest_id="${newest:0:13}"
-
-        for f in "$SRC/sql/updates/$db/master/"*; do
-            [ -e "$f" ] || continue
-            f="${f##*/}"
-            id="${f:0:13}"
-            grep -Fqx "$f" <<<"$applied" && continue  # here-string: `printf | grep -q` SIGPIPEs under pipefail
-            # Not applied is normal (the updater applies it at startup) *unless*
-            # the updater will treat it as archived and never look at it.
-            if [ ! "$id" \> "$newest_id" ]; then
-                printf 'error: sql/updates/%s/master/%s is unapplied and its id (%s) is not newer than the newest applied row (%s), so the updater will skip it. Give it a free, newer id.\n' "$db" "$f" "$id" "$newest" >&2
-                bad=1
-            fi
-        done
-
-        dups="$(find "$SRC/sql/updates/$db/master/" -mindepth 1 -maxdepth 1 -name '[!.]*' -printf '%f\n' | sed -E 's/^([0-9]{4}_[0-9]{2}_[0-9]{2}_[0-9]{2})_.*/\1/' | sort | uniq -d | tr '\n' ' ')"
-        [ -n "$dups" ] && printf 'warning: sql/updates/%s/master/ reuses the id(s): %s\n' "$db" "$dups" >&2
-    done
-
-    [ "$bad" = 0 ] || die "the migration preflight failed (roadmap item 123) - fix the sql/updates id or the sql/ mount, then re-run"
+    [ "$bad" = 0 ] || die "the migration preflight failed (roadmap item 123) - fix the sql/ mount, then re-run"
 
     # Record the inputs the passing verdict was derived from, so the next cycle can skip re-deriving
     # it (see the memoization above). Only a *passing* run writes it.
