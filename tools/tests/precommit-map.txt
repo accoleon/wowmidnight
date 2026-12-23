@@ -44,6 +44,7 @@ tools/research/* | tools/research/tests/selftest.sh ; @cross
 tools/dispatch/* | tools/dispatch/tests/selftest.sh ; @cross
 tools/capacity/* | tools/capacity/tests/selftest.sh ; @cross
 tools/leveling/* | tools/leveling/tests/selftest.sh ; @cross
+tools/quest-audit/* | tools/quest-audit/tests/selftest.sh ; @cross
 tools/youtube-upload/* | tools/youtube-upload/tests/selftest.sh ; @cross
 tools/take/* | tools/take/tests/selftest.sh ; @cross
 tools/video-recon/* | python3 tools/tests/video-recon.py ; @cross

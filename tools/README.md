@@ -23,6 +23,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `observe/` | `tools/observe/observe <live|SLICE> snapshot` | read-only stack view: `snapshot` (readiness/binary/bots/migrations, absent evidence is `missing:<why>`), boot-scoped `logs --since-boot` / byte-cursor `--cursor FILE`, plus `console`/`exec`/`db`/`ready` |
 | `progress/` | `tools/progress/progress` | what the live Claude Code Agent runs are doing (item, elapsed vs budget, idle, last tool calls, slice container); no model call |
 | `queue/` | `tools/queue/drain status` | the local merge queue's drainer: `run` lands every queued head under the landing lock, `serve` is the daemon |
+| `quest-audit/` | `tools/quest-audit/quest-audit check --from-dir DIR` | offline check of the leveling guides for quest objectives a bot cannot credit (missing spawns, loot, credits, gossip, triggers, prerequisites); `dump` exports the tables, `route` lists the guides one race plays |
 | `quest-prereqs/` | `tools/quest-prereqs/quest-prereqs live --help` | classify bot-ledger quest prerequisite heads and emit breadcrumb SQL |
 | `research/` | `tools/research/research "QUESTION"` | one web/code research question as a headless Claude Code job billed to the API credits; findings in `$RUNTIME_ROOT/research/<stamp>-<slug>/findings.md` (`list`, `show`) |
 | `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: `list`, `search`, `show`, `add`, `done`, `record`, `check`, `dispatch`, `vocab` (the closed enums as data) |
