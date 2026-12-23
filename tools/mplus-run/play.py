@@ -105,18 +105,6 @@ def set_level(text, level):
     return re.sub(r"^(\s*keystone[ \t]+\d+[ \t]+)\d+", rf"\g<1>{level}", text, flags=re.M)
 
 
-def exact_bags(text):
-    """The stage text with each bot's `.bots give NAME ITEM COUNT` lines as one `bags` block: the bot carries exactly these items
-    and its hearthstone, so a slice whose bots already played a set is staged the same way as a new one."""
-    def block(m):
-        items = [("6948", "1")] + re.findall(r"\.bots give \S+ (\d+) (\d+)", m[0])
-        pad = m[1]
-        return f"{pad}bags\n" + "".join(f"{pad}  0.{i}=,id={item},count={n}\n" for i, (item, n) in enumerate(items))
-    if re.search(r"^[ \t]+bags[ \t]*$", text, re.M):
-        return text
-    return re.sub(r"^([ \t]+)\.bots give (\S+) \d+ \d+[ \t]*\n(?:\1\.bots give \2 \d+ \d+[ \t]*\n)*", block, text, flags=re.M)
-
-
 def settings(paths):
     """The `Key = value` lines of the configuration files, the later file over the earlier."""
     out = {}
@@ -251,7 +239,11 @@ class Plan:
             if have.get(k) != want:
                 bad.append(f"setting: {k} is {have.get(k, 'missing')}, a measured set has {want}")
         if self.archive.is_file():
-            boot = arc.Archive(self.archive, live=True).boot_ms() / 1000
+            db = arc.Archive(self.archive, live=True)
+            boot = db.boot_ms() / 1000
+            if played := db.keys(self.spec_names, self.dun.mode):
+                bad.append(f"bots: {len(played)} keys were played on this slice, and what they left on the bots changes a second set: recreate it "
+                           f"(./stack.sh rm {self.name} --keep-branch, then ./stack.sh new)")
             for f in files:
                 if f.is_file() and f.stat().st_mtime > boot:
                     bad.append(f"setting: {f.name} was written after the server started: restart the slice")
@@ -279,7 +271,7 @@ class Plan:
     def compose(self):
         if self.whole:
             return self.text
-        return "\n".join(exact_bags(set_level(self.must(self.suffixed(s), 60, "stage-library suffix"), lv)) for s, lv in zip(self.suffixes, self.keys))
+        return "\n".join(set_level(self.must(self.suffixed(s), 60, "stage-library suffix"), lv) for s, lv in zip(self.suffixes, self.keys))
 
     def sample(self, done):
         """The tick and performance samples, until `done`."""
