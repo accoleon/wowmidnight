@@ -30,6 +30,10 @@ all with a certain finding, `possible` those with only possible findings, `quest
   `possible`. Without the script directory every finding is `possible`.
 - **[mechanic_skip]**: the controller credits this objective itself (`UncreditableObjectives`), so the bot passes; the
   content is still missing.
+- **`--player`** (`check`, `route`): what stops a player at a game client. The controller's own credits are no source:
+  `stops` counts the `[mechanic_skip]` objectives too, and two more credits become findings, marked with their name:
+  `[interacting]` (a kill credit for talking to the objective's friendly creature) and `[spawnless_objective]` (a click on
+  an unscripted object credits an objective whose creature is spawned nowhere). In `--json`, `bot_credit` names it.
 - Optional and hidden-optional objectives are not judged. Objective types the audit has no rule for (currency,
   reputation, criteria trees, pet battles, labels) are counted in the `not checked` line.
 

@@ -155,6 +155,17 @@ def test_the_controllers_own_credit_is_marked(report):
     assert by[86868, 1] and by[86711, 1]            # a kill or a click row skips too
 
 
+def test_the_player_view_takes_no_credit_from_the_controller(fx):
+    seen = json.loads(run("check", *fx.args, "--json", "--player"))
+    credit = {(f["quest"], f["objective_index"]): f["bot_credit"] for f in seen["findings"] if f["blocks"]}
+    assert credit[1003, 4] == "interacting"
+    assert credit[1006, 1] == "spawnless_objective"
+    assert credit[90494, 2] == "mechanic_skip"
+    assert credit[2003, 1] is None
+    assert not {q for q, _i in credit} & {1001, 1002, 1004, 1005}
+    assert all(g["stops"] == g["certain"] for g in seen["guides"])
+
+
 def test_the_summary_ranks_and_filters(fx):
     out = run("check", *fx.args)
     lines = [ln.split() for ln in out.splitlines() if " zygor " in ln]

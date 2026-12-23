@@ -753,6 +753,7 @@ class Finding:
     targets: list = field(default_factory=list)     # [{'kind': creature|gameobject|item|..., 'entry': id}]
     blocks: bool = True              # False: the objective can still be credited
     skip: bool = False               # the controller's mechanic skip credits it itself
+    bot: str = ""                    # the controller credits it another way: interacting | spawnless_objective
     source: str = ""
     guide: str = ""
     quest: int = 0
@@ -765,8 +766,8 @@ class Finding:
 
 
 class Audit:
-    def __init__(self, world, guides, scripts):
-        self.w, self.g, self.scripts = world, guides, scripts
+    def __init__(self, world, guides, scripts, player=False):
+        self.w, self.g, self.scripts, self.player = world, guides, scripts, player
         self.unchecked = Counter()
         self._cache = {}
         items = {s.item for steps in guides.steps.values() for s in steps if s.item}
@@ -816,6 +817,34 @@ class Audit:
         return ", ".join(self.w.name(k, e) for k, e in list(dict.fromkeys(targets))[:8])
 
     def monster(self, quest, o, rows, sides):
+        """The controller's own credits count as a source for a bot; for a player they are findings that name them."""
+        bot = self.controller_credit(quest, o, rows, sides)
+        if bot and not self.player:
+            return []
+        found = self.world_credit(quest, o, rows, sides)
+        for f in found if bot else ():
+            f.bot = bot
+        return found
+
+    def controller_credit(self, quest, o, rows, sides):
+        """interacting: KilledMonsterCredit of the objective's own friendly creature. spawnless_objective: a click on an
+        unscripted object credits the quest's spawn-less objectives. Empty when the world credits the objective."""
+        w, e = self.w, o.object
+        killers = [e, *w.killers.get(e, ())]
+        if w.sources(w.credits.get(e, ()), w.credit_spells.get(e, ()))[0] \
+                or any(w.reachable("creature", k) and not w.friendly(k, sides) for k in killers):
+            return ""
+        if w.reachable("creature", e) and any(
+                e in r.npcs if r.action in ("talk", "buy") else r.action in ("kill", "mob") and (e in r.npcs or not r.npcs)
+                for r in rows):
+            return "interacting"
+        if not w.spawned("creature", e) and any(
+                r.go in w.objects and w.spawned("gameobject", r.go, r.map) and not object_scripted(w.objects[r.go])
+                for r in rows if r.action == "click"):
+            return "spawnless_objective"
+        return ""
+
+    def world_credit(self, quest, o, rows, sides):
         w, e = self.w, o.object
         killers = [e, *(k for k in w.killers.get(e, ()) if k != e)]
         live = [k for k in killers if w.reachable("creature", k)]
@@ -825,13 +854,6 @@ class Audit:
         hostile = [k for k in live if not w.friendly(k, sides)]
         if hostile:
             return self.no_tuning(quest, rows, hostile)
-        if e in live and any(e in r.npcs for r in rows if r.action in ("kill", "mob", "talk", "buy")) \
-                or e in live and any(r.action in ("kill", "mob") and not r.npcs for r in rows):
-            return []       # the controller's interaction credit: KilledMonsterCredit of the objective's own creature
-        if not w.spawned("creature", e) and any(
-                r.go in w.objects and w.spawned("gameobject", r.go, r.map) and not object_scripted(w.objects[r.go])
-                for r in rows if r.action == "click"):
-            return []       # an unscripted object's click credits the quest's spawn-less objectives
         if self.summoning_talk(quest, e):
             return []
         some = [k for k in live if w.friendly(k, sides) == "some"]
@@ -1103,7 +1125,7 @@ class Audit:
         q = w.quests.get(quest)
 
         def place(f, step=at, o=None, index=0):
-            return Finding(f.kind, f.level, f.evidence, f.targets, f.blocks, f.skip, source, guide, quest,
+            return Finding(f.kind, f.level, f.evidence, f.targets, f.blocks, f.skip, f.bot, source, guide, quest,
                            q.title if q else "", step, o.id if o else 0, index, o.object if o else 0)
 
         if not q:
@@ -1425,21 +1447,22 @@ class Route:
 
 
 # ---- output -----------------------------------------------------------------------------------------------
-def tally(findings):
-    """(objectives and quests with a certain finding, of those the ones the controller cannot skip, with only
+def tally(findings, player=False):
+    """(objectives and quests with a certain finding, of those the ones that stop a bot or a player, with only
     possible findings). A finding that does not block (a missing row, a level) counts as possible."""
     by = defaultdict(list)
     for f in findings:
         by[f.quest, f.objective or f.kind].append(f)
     certain = [v for v in by.values() if any(f.level == "certain" and f.blocks for f in v)]
-    return len(certain), sum(1 for v in certain if not any(f.skip for f in v)), len(by) - len(certain)
+    return len(certain), sum(1 for v in certain if player or not any(f.skip for f in v)), len(by) - len(certain)
 
 
 def print_findings(findings):
     for f in findings:
         where = "objective %d (%d, credit %d)" % (f.index, f.objective, f.credit) if f.objective else "quest"
         click.echo("    step %-5d quest %d %s, %s: %s %s%s" % (
-            f.step, f.quest, f.title, where, f.level, f.kind, " [mechanic_skip]" if f.skip else ""))
+            f.step, f.quest, f.title, where, f.level, f.kind,
+            " [%s]" % (f.bot or "mechanic_skip") if f.bot or f.skip else ""))
         click.echo("      %s" % f.evidence)
         if f.reference:
             click.echo("      reference: %s" % f.reference)
@@ -1449,13 +1472,14 @@ def as_json(f):
     return {"kind": f.kind, "level": f.level, "source": f.source, "guide": f.guide, "step_order": f.step,
             "quest": f.quest, "title": f.title, "objective_index": f.index or None, "objective_id": f.objective or None,
             "object_id": f.credit or None, "targets": f.targets, "blocks": f.blocks, "mechanic_skip": f.skip,
+            "bot_credit": f.bot or ("mechanic_skip" if f.skip else None),
             "evidence": f.evidence, **({"reference": f.reference} if f.reference else {})}
 
 
 class Session:
     """One loaded directory, or a fresh dump of a target."""
 
-    def __init__(self, target, from_dir, tc_src, reference_dir, dbc):
+    def __init__(self, target, from_dir, tc_src, reference_dir, dbc, player=False):
         if bool(target) == bool(from_dir):
             raise AuditError("give one of --target or --from-dir")
         self._tmp = None
@@ -1466,7 +1490,7 @@ class Session:
         self.tables = Tables(from_dir, need_all=True)
         self.world = World(self.tables)
         self.guides = Guides(self.tables)
-        self.audit = Audit(self.world, self.guides, ScriptIds(tc_src))
+        self.audit = Audit(self.world, self.guides, ScriptIds(tc_src), player)
         self.reference = Reference(reference_dir) if reference_dir else None
 
     def run(self, keys, quest=0):
@@ -1486,6 +1510,8 @@ def input_options(fn):
             click.option("--tc-src", type=click.Path(file_okay=False), default=str(ROOT / "trinitycore" / "src"),
                          help="TrinityCore src/, searched for script credits."),
             click.option("--dbc", type=click.Path(file_okay=False), help="Client DB2 directory (with --target)."),
+            click.option("--player", is_flag=True, help="What stops a player at a client: the bot controller's own credits "
+                         "(mechanic_skip, interacting, spawnless_objective) are no source."),
             click.option("--json", "as_json_", is_flag=True, help="JSON output."))):
         fn = opt(fn)
     return fn
@@ -1513,13 +1539,13 @@ def dump(target, directory, dbc):
 @click.option("--quest", type=int, default=0, help="Only this quest, with its findings.")
 @click.option("--certain", is_flag=True, help="Drop the possible findings.")
 @click.option("--details", is_flag=True, help="Print every guide's findings.")
-def check(target, from_dir, reference_dir, tc_src, dbc, as_json_, pattern, source, quest, certain, details):
+def check(target, from_dir, reference_dir, tc_src, dbc, player, as_json_, pattern, source, quest, certain, details):
     """Rank the guides by the quest objectives nothing in the world credits."""
     try:
         wanted = re.compile(pattern or "", re.I)
     except re.error as e:
         raise AuditError("bad --guide expression: %s" % e)
-    s = Session(target, from_dir, tc_src, reference_dir, dbc)
+    s = Session(target, from_dir, tc_src, reference_dir, dbc, player)
     keys = [k for k in s.guides.steps if (not source or k[0] == source) and wanted.search(k[1])]
     if not keys:
         raise AuditError("no guide matches")
@@ -1529,12 +1555,12 @@ def check(target, from_dir, reference_dir, tc_src, dbc, as_json_, pattern, sourc
     by = defaultdict(list)
     for f in findings:
         by[f.source, f.guide].append(f)
-    ranked = sorted(by, key=lambda k: (tally(by[k])[1::-1], tally(by[k])[2]), reverse=True)
+    ranked = sorted(by, key=lambda k: (tally(by[k], player)[1::-1], tally(by[k], player)[2]), reverse=True)
     kinds = Counter((f.kind, f.level) for f in {(f.quest, f.objective, f.kind): f for f in findings}.values())
     if as_json_:
         click.echo(json.dumps({
             "guides": [dict(zip(("source", "guide", "quests", "certain", "stops", "possible"),
-                                (*k, quests[k], *tally(by[k])))) for k in ranked],
+                                (*k, quests[k], *tally(by[k], player)))) for k in ranked],
             "kinds": {k: {lv: kinds[k, lv] for lv in ("certain", "possible")} for k in KINDS},
             "unchecked_objective_types": dict(s.audit.unchecked), "findings": [as_json(f) for f in findings]}))
         return
@@ -1547,7 +1573,7 @@ def check(target, from_dir, reference_dir, tc_src, dbc, as_json_, pattern, sourc
             "%d x%d" % kv for kv in sorted(s.audit.unchecked.items())))
     click.echo("stops certain possible quests  guide")
     for k in ranked:
-        n, stops, maybe = tally(by[k])
+        n, stops, maybe = tally(by[k], player)
         click.echo("%5d %7d %8d %6d  %s %s" % (stops, n, maybe, quests[k], *k))
         if pattern or quest or details:
             print_findings(by[k])
@@ -1564,10 +1590,10 @@ def check(target, from_dir, reference_dir, tc_src, dbc, as_json_, pattern, sourc
               help="Turn-ins that make one level, for the level estimate.")
 @click.option("--limit", type=click.IntRange(1), default=60, show_default=True, help="Guides at most.")
 @click.option("--details", is_flag=True, help="Print each guide's findings.")
-def route(target, from_dir, reference_dir, tc_src, dbc, as_json_, race, source, cls, level, start_guide,
+def route(target, from_dir, reference_dir, tc_src, dbc, player, as_json_, race, source, cls, level, start_guide,
           turnins_per_level, limit, details):
     """List the guides a bot of this race plays, in order, with their defect counts."""
-    s = Session(target, from_dir, tc_src, reference_dir, dbc)
+    s = Session(target, from_dir, tc_src, reference_dir, dbc, player)
     if start_guide and (source, start_guide) not in s.guides.steps:
         raise AuditError("no %s guide %s" % (source, start_guide))
     r = Route(s.tables, s.world, s.guides)
@@ -1582,13 +1608,13 @@ def route(target, from_dir, reference_dir, tc_src, dbc, as_json_, race, source, 
     if as_json_:
         click.echo(json.dumps({"route": [
             {"guide": g, "level_in": a, "level_out": b, "via": why, "conditional": g in r.valid,
-             "quests": quests[source, g], **dict(zip(("certain", "stops", "possible"), tally(by[g])))}
+             "quests": quests[source, g], **dict(zip(("certain", "stops", "possible"), tally(by[g], player)))}
             for g, a, b, why in played], "findings": [as_json(f) for f in findings]}))
         return
     click.echo("%s %s, %s guides; levels are estimated (%d turn-ins a level)" % (race, cls, source, turnins_per_level))
     click.echo("  #  level  stops certain possible quests  via        guide")
     for i, (g, a, b, why) in enumerate(played, 1):
-        n, stops, maybe = tally(by[g])
+        n, stops, maybe = tally(by[g], player)
         click.echo("%3d  %2d-%-2d  %5d %7d %8d %6d  %-9s  %s%s" % (
             i, a, b, stops, n, maybe, quests[source, g], why, g, "  (has a condition_valid)" if g in r.valid else ""))
         if details:
