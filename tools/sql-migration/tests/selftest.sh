@@ -372,6 +372,8 @@ INSERT INTO creature (guid, id) VALUES (100, 1), (101, 2);"
 order "later UPDATE in the deleted range" 1 "$PACK" 'UPDATE creature SET id = 1 WHERE guid = 150;'
 order "later INSERT in the range" 1 "$PACK" 'DELETE FROM creature WHERE guid=199; INSERT INTO creature (id, guid) VALUES (7, 199);'
 order "variables are read" 1 "$PACK" 'SET @G := 140; DELETE FROM creature WHERE guid BETWEEN @G+0 AND @G+3;'
+order "a DELETE without WHERE is every row" 1 'DELETE FROM creature;' 'UPDATE creature SET id = 1 WHERE guid = 1;'
+order "an UPDATE by a column that is not the key" 1 'DELETE FROM creature WHERE guid = 9; INSERT INTO creature (guid, id) VALUES (9, 77);' 'UPDATE creature SET x = 1 WHERE id = 77;'
 order "outside the range" 0 "$PACK" 'UPDATE creature SET id = 1 WHERE guid = 201;'
 order "another table" 0 "$PACK" 'UPDATE gameobject SET id = 1 WHERE guid = 150;'
 order "a comment is not a write" 0 "$PACK" "-- UPDATE creature SET id = 1 WHERE guid = 150;

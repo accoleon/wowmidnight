@@ -494,6 +494,16 @@ class Files:
             self._writes[name] = sqlrows.file_writes(self.text(name), self.schema)
         return self._writes[name]
 
+    def index(self, names, against):
+        """The rows ``names`` write in the tables ``against`` write."""
+        tables = {w.table for name in against for w in self.writes(name)}
+        index = sqlrows.RowIndex()
+        for name in names:
+            low = self.text(name).lower()
+            if any(table in low for table in tables):
+                index.add(name, [w for w in self.writes(name) if w.table in tables])
+        return index
+
     def shared(self, first, second):
         """The tables in which the two files write one row."""
         low = self.text(second).lower()
@@ -508,17 +518,17 @@ def order_conflicts(files, running, applied_names, ours):
     Between two fork files or two upstream files the later name wins; a fork file always wins over an
     upstream one.
     """
+    def wins(later, name):
+        return later > name if (later in ours) == (name in ours) else later in ours
+
+    settled = [n for n in files.by_name if n in applied_names and n not in running
+               and any(wins(n, name) for name in running)]
     entries = []
-    settled = sorted(n for n in files.by_name if n in applied_names and n not in running)
+    index = files.index(settled, running)
     for name in sorted(running):
-        for later in settled:
-            if (later in ours) == (name in ours):
-                if later < name:
-                    continue
-            elif name in ours:
-                continue
-            for table in files.shared(name, later):
-                entries.append({"name": name, "later": later, "table": table})
+        for later, tables in sorted(index.sharing(files.writes(name)).items()):
+            if wins(later, name):
+                entries.extend({"name": name, "later": later, "table": table} for table in sorted(tables))
     return entries
 
 
@@ -577,19 +587,10 @@ def base_text(args, path):
 
 def dropped_rows(old, new):
     """The tables with a row the old writes set and no new write touches."""
-    by_table = {}
-    for w in new:
-        by_table.setdefault(w.table, []).append(w)
-    lost = set()
-    for w in old:
-        if w.table in lost:
-            continue
-        for box in w.boxes:
-            one = w._replace(boxes=[box])
-            if not any(sqlrows.overlaps(one, n) for n in by_table.get(w.table, ())):
-                lost.add(w.table)
-                break
-    return sorted(lost)
+    index = sqlrows.RowIndex()
+    index.add(None, new)
+    return sorted({w.table for w in old
+                   if any(not index.sharing([w._replace(boxes=[box])]) for box in w.boxes)})
 
 
 def scan_db(args, db, rows):
@@ -734,18 +735,22 @@ def cmd_check(args):
             findings.append("BLOCKER order %s -> %s (%s)" % (entry["name"], entry["later"], entry["table"]))
         if report["orderConflicts"]:
             entries = report["orderConflicts"]
+            subject = sorted({e["later"] for e in entries if SUBJECT_RE.match(e["later"])})
             db_blockers.append(
-                "%s: %s would run after %s and overwrite its rows in %s - `wow-sql-migration restamp --db %s` "
-                "makes the file that has to win run again"
+                "%s: %s would run after %s and overwrite its rows in %s - %s"
                 % (db, _listed(sorted({e["name"] for e in entries})), _listed(sorted({e["later"] for e in entries})),
-                   _listed(sorted({e["table"] for e in entries})), db))
+                   _listed(sorted({e["table"] for e in entries})),
+                   "when the new values are the right ones, write them in %s and drop them here; when the old ones are, "
+                   "`wow-sql-migration restamp --db %s` runs that file again" % (_listed(subject), db) if subject else
+                   "`wow-sql-migration restamp --db %s` runs the later-named file again, so that its values win; when the "
+                   "new values are the right ones, give the new file a later name instead" % db))
 
         subjects = sorted(n for n in files.by_name if n in ours and any(
             os.path.basename(os.path.dirname(p)) == SUBJECT_DIR or n.startswith("bots_") for _, p in files.by_name[n]))
         for name in subjects:
             stream, path = sorted(files.by_name[name])[0]
-            if not SUBJECT_RE.match(name) or stream != "tree" or \
-                    os.path.basename(os.path.dirname(path)) != SUBJECT_DIR:
+            if not SUBJECT_RE.match(name) or (
+                    stream == "tree" and os.path.basename(os.path.dirname(path)) != SUBJECT_DIR):
                 report["badNames"].append(name)
                 findings.append("BLOCKER name %s" % name)
         if report["badNames"]:
@@ -760,11 +765,20 @@ def cmd_check(args):
                 findings.append("BLOCKER not-rerunnable %s: %s" % (name, why))
                 db_blockers.append("%s: %s cannot run twice: %s" % (db, name, why))
 
-        for name in (n for n in subjects if n in running):
-            for other in subjects:
+        dated = sorted(n for n in pending_names if n in ours and n not in subjects)
+        if dated and subjects:
+            findings.extend("WARNING dated %s" % name for name in dated[:10])
+            db_warnings.append(
+                "%s: %s - the fork's SQL is one undated file per subject (`wow-sql-migration subject <subject> --db %s`); "
+                "`git mv` keeps an applied file applied" % (db, _listed(dated), db))
+
+        moving = [n for n in subjects if n in running]
+        index = files.index(subjects, moving) if moving else None
+        for name in moving:
+            for other, tables in sorted(index.sharing(files.writes(name)).items()):
                 if other == name or (other in running and other < name):
                     continue
-                for table in files.shared(name, other):
+                for table in sorted(tables):
                     report["sharedRows"].append({"name": name, "other": other, "table": table})
                     findings.append("BLOCKER shared-rows %s <-> %s (%s)" % (name, other, table))
             old = base_text(args, sorted(files.by_name[name])[0][1])
