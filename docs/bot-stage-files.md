@@ -169,8 +169,9 @@ the bots it would stage.
 
 Per bot, in this order: create (or reuse a roster bot of the same race and class) as a `staged` bot -> login
 -> level -> spec -> talents (waits until applied) -> gear -> bags, money, reputations, currencies, skills,
-spells -> quests -> route -> Chromie Time -> position (waits until the teleport ends) -> goal -> escape
-lines. A lane holds its bot at goal None from the create or reuse until the lane's last line has run; a lane
+spells -> quests -> Chromie Time -> position (waits until the teleport ends) -> goal and route -> escape
+lines. A bot's `goal` and `route` lines run as one action, the goal first, with no bot update between them, so
+the bot selects no guide of its own before its route is staged. A lane holds its bot at goal None from the create or reuse until the lane's last line has run; a lane
 without a `goal` line then gets back the goal the bot had before the hold. A goal other than questing
 releases a unit the bot possesses for a quest's pet actions. Bots run concurrently; a line that needs an online bot waits until it is in world and able to take
 it (login, teleport, combat, stun, a cast that locks equipping), at most `Bot.Stage.WaitTimeout`. A
