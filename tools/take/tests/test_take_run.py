@@ -356,6 +356,13 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.run_take(shell, text), 0)
         self.assertEqual([a[-1] for k, a, _ in shell.calls if k == "observe console"], [".bots goal Huntone questing"])
         self.assertEqual(next(a for k, a, _ in shell.calls if k == "telemetry wait")[3:5], ["turn-in", "96503"])
+        routed = text.replace("content quest 96503", 'content quest 96503 route "A\\b (80-90)\\It\'s: 2" step 12')
+        for reply, rc in (("Bot 'Huntone' staged at guide 'x' step_order 12 (index 3)\n", 0), ("Bot 'Huntone' not staged: no such guide\n", 1)):
+            shell = self.hunt_shell()
+            shell.overrides["observe console"] = (0, reply)
+            self.assertEqual(self.run_take(shell, routed), rc)
+            self.assertIn(".bots guide stage Huntone 12 A\\b (80-90)\\It's: 2", [a[-1] for k, a, _ in shell.calls if k == "observe console"])
+        self.assertTrue(problems(text.replace("content quest 96503", 'content quest 96503 route "A" step')))
         self.assertTrue(any("turn-in needs content quest" in p for p in problems(HUNT.replace("hunt-end", "turn-in"))))
 
     def test_hunt_not_offered_not_taken_or_given_up_fails(self):
