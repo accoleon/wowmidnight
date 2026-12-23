@@ -274,7 +274,11 @@ def test_damage_per_second_of_the_clock_by_phase():
               D(20, 2, 0, 600, False, "a", 7, True)]
     side = mr.Side(types.SimpleNamespace(afar=set(), creature={}), damage, [], 40)
     spec = {1: "A", 2: "B"}.get
-    gather, stack = mr.phase_rows([("x", 0, 40), ("open", 41, None)], side, damage, [(12, 2, 50)], spec, set())
+    gather, stack = mr.phase_rows([("x", 0, 40), ("open", 41, None)], side, damage, [(12, 2, 50)], spec, set(), [(5, 10), (20, 30)], 200)
+    assert (gather["struck"], gather["killed"], gather["forces_pct"], gather["forces_total_pct"]) == (1, 0, 5, 5)
+    assert (stack["struck"], stack["killed"], stack["forces_pct"], stack["forces_total_pct"]) == (3, 1, 15, 20)
+    pace = mr.pace_rows([(5, 10), (400, 30)], 200, [350], 500)
+    assert pace["300"] == dict(forces_pct=5, bosses=0, over=False) and pace["600"] == dict(forces_pct=20, bosses=1, over=True)
     assert (gather["phase"], gather["seconds"], gather["damage"], gather["healing"], gather["peak"]) == ("gather", 10, 100, 0, 3)
     assert (stack["phase"], stack["seconds"], stack["damage"], stack["healing"], stack["specs"]) == ("stack", 30, 800, 50, {"A": 100, "B": 700})
     (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, None, spec, {"x"})
