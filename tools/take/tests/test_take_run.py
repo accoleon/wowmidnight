@@ -216,8 +216,6 @@ class FakeShell:
         if k == "client enter-world":
             return 0, "  in world: Taketank is online\n"
         if k == "observe wait":
-            if "--db" in argv:
-                return 0, "held\n"
             grep = argv[argv.index("--grep") + 1]
             if "self-bot" in grep:
                 return 0, "held: 1 match\nINFO Stage camera 'Taketank': self-bot on\n"
@@ -350,6 +348,7 @@ class RunTest(unittest.TestCase):
         lines = [a[-1] for k, a, _ in shell.calls if k == "observe console"]
         self.assertEqual(lines, [".prey offer 91116 1", ".bots goal Huntone prey"] * 2)
         self.assertEqual(next(a for k, a, _ in shell.calls if k == "telemetry wait")[3], "hunt-end")
+        self.assertIn("--open-world", next(a for k, a, _ in shell.calls if k == "take"))
 
     def test_hunt_not_offered_not_taken_or_given_up_fails(self):
         for shell, phase in ((self.hunt_shell(offer="The map does not show it.\n"), "queue"), (self.hunt_shell(accepted=9), "queue"),
@@ -367,8 +366,16 @@ class RunTest(unittest.TestCase):
         order = [k for k, _, _ in shell.calls]
         self.assertNotIn("stack new", order)
         self.assertLess(order.index("client close"), order.index("stack stage"))
-        gone = next(i for i, (k, argv, _) in enumerate(shell.calls) if k == "observe wait" and "--db" in argv)
-        self.assertTrue(order.index("client close") < gone < order.index("stack stage"))
+
+    def test_restage_waits_until_the_closed_clients_session_is_gone(self):
+        d = self.root / "stacks/active/s1"
+        d.mkdir(parents=True)
+        for text, stages, rc in ((take.CLIENT_STILL_IN, 3, 0), ("L7 fail 1 unknown class", 1, 1)):
+            (d / ".env").write_text("CLIENT_ACCOUNT_ID=1\nCLIENT_RESOLUTION=1920x1080\nCLIENT_MAXFPS=60\n")
+            answers = [(1, text), (1, text), (0, "done")]
+            shell = FakeShell(self.root, {"stack stage": lambda argv: answers.pop(0)})
+            self.assertEqual(self.run_take(shell), rc)
+            self.assertEqual([k for k, _, _ in shell.calls].count("stack stage"), stages)
 
     def test_existing_slice_of_another_resolution_refused(self):
         d = self.root / "stacks/active/s1"

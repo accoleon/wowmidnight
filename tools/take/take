@@ -109,6 +109,8 @@ meters-stale    the first in-world still where both windows are present must sho
                 starts before combat, so bars there are an earlier session's. --mid-run (a take cut
                 after the first pull) skips it. Names are not read: the machine's tesseract has no
                 English data and misreads the meter and raid-frame fonts.
+                --open-world (a hunt or a quest, with minutes between two fights and quest windows over the
+                meters): meters-present needs both windows on one still, meters-filling a bar on one.
 whats-new       the What's New dialog's title banner (whats-new-title.png) is found near the screen's
                 top centre on any still.
 edit-mode       on any still, at least 3 of 5 seeded frames (raid frames, both meters, player frame,
@@ -294,14 +296,14 @@ def changed(a, b):
     return union > 0 and (a ^ b).sum() / union >= CHANGE_MIN
 
 
-def judge_stills(stills, mid_run=False, frozen_after=600.0):
+def judge_stills(stills, mid_run=False, frozen_after=600.0, open_world=False):
     present = Check("meters-present")
     filling = Check("meters-filling")
     stale = Check("meters-stale")
     whats_new = Check("whats-new")
     edit = Check("edit-mode")
     world = [s for s in stills if s.in_world]
-    for s in world:
+    for s in world if not (open_world and any(s.meters for s in world)) else ():
         missing = [n for n, ok in (("Damage Done", s.damage), ("Healing Done", s.healing)) if not ok]
         if missing:
             present.fail(s, f"no {' and no '.join(missing)} window at its seeded position")
@@ -329,7 +331,7 @@ def judge_stills(stills, mid_run=False, frozen_after=600.0):
         filling.detail = (f"bars on {len(barred)} stills, changed {moves} times, "
                           f"longest unchanged {longest[0]:.0f} s")
         span, start, end = longest
-        if len(barred) > 1 and (moves == 0 or span >= frozen_after):
+        if not open_world and len(barred) > 1 and (moves == 0 or span >= frozen_after):
             filling.fail(end, f"meter text unchanged from {start.time:.0f} s to {end.time:.0f} s (frozen)")
     first = next((s for s in world if s.meters), None)
     if mid_run:
@@ -721,6 +723,10 @@ def validate(take, shell):
 PHASES = ("stack", "seed", "launch", "enter-world", "self-bot", "record", "queue", "wait", "stop", "copy", "trim", "check")
 
 
+CLIENT_STILL_IN = "the client is logged in on the camera's game account"
+CLIENT_GONE_TRIES = 13
+
+
 class PhaseFailed(Exception):
     def __init__(self, detail, cmd=None, output=""):
         self.detail, self.cmd, self.output = detail, cmd, output
@@ -903,9 +909,14 @@ class Run:
                                       f"{t.resolution} {t.fps} fps (a new slice: take run --slice <new name>)")
                 # A client logged in on the camera's game account fails the stage's camera line.
                 self.client("close", "--wait", "60", what="client.sh close")
-                self.observe("wait", "--db", f"SELECT COUNT(*)=0 FROM characters WHERE account={env['CLIENT_ACCOUNT_ID']} AND online=1",
-                             "--timeout", "120", what="observe wait: the client's character has left the world")
-                self.stack("stage", self.slice, stage, "--timeout", "1200", what="stack.sh stage")
+                # The server keeps the closed client's session for a minute, and the stage's camera line refuses until it is gone.
+                for left in reversed(range(CLIENT_GONE_TRIES)):
+                    rc, out = self.stack("stage", self.slice, stage, "--timeout", "1200", what="stack.sh stage", ok=(0, 1) if left else (0,))
+                    if rc == 0:
+                        break
+                    if CLIENT_STILL_IN not in out:
+                        raise PhaseFailed(f"stack.sh stage exited {rc}", self.last_cmd, out)
+                    self.shell.sleep(10)
                 how = "staged on the existing slice"
             else:
                 self.stack("new", self.slice, "--bots", t.pool, "--with-client", "--stage", stage,
@@ -1079,7 +1090,8 @@ class Run:
     def phase_check(self):
         final = self.data["final"]
         self.data["final_info"] = self.probe(final)
-        rc, out = self.cmd([TOOL, "check", final, "--fps", self.take.fps], ok=(0, 1), what="take check")
+        kind = ["--open-world"] if self.take.content == "hunt" else []
+        rc, out = self.cmd([TOOL, "check", final, "--fps", self.take.fps, *kind], ok=(0, 1), what="take check")
         self.data["verdict"] = "pass" if rc == 0 else "refused"
         self.data["check"] = out
         self.save()
@@ -1116,10 +1128,11 @@ def cli():
               help="where the stills go (default: <video dir>/<name>-stills/)")
 @click.option("--at", "at", help="comma list of still times in seconds, instead of the default spacing")
 @click.option("--mid-run", is_flag=True, help="the take starts after the first pull: skip meters-stale")
+@click.option("--open-world", is_flag=True, help="a take with long times out of combat: the meters are judged once, not on every still")
 @click.option("--frozen-after", type=click.FloatRange(min=1), default=600.0, show_default=True,
               help="seconds the meter text may stay unchanged across stills that show bars")
 @click.option("--json", "as_json", is_flag=True, help="print the verdicts as JSON")
-def check(video, fps, stills_dir, at, mid_run, frozen_after, as_json):
+def check(video, fps, stills_dir, at, mid_run, open_world, frozen_after, as_json):
     times = parse_times(at) if at else None
     info = probe(video)
     times = [t for t in (times or default_times(info["duration"])) if t < info["duration"]]
@@ -1127,7 +1140,7 @@ def check(video, fps, stills_dir, at, mid_run, frozen_after, as_json):
         raise TakeError(f"{video}: no still time inside its {info['duration']:.1f} s")
     out_dir = stills_dir or video.with_name(f"{video.stem}-stills")
     stills = take_stills(video, times, out_dir)
-    checks = [judge_rate(info, fps)] + judge_stills(stills, mid_run, frozen_after)
+    checks = [judge_rate(info, fps)] + judge_stills(stills, mid_run, frozen_after, open_world)
     sys.exit(report(video, checks, as_json))
 
 
