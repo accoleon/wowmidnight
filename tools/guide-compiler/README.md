@@ -932,6 +932,7 @@ Zygor's `|q Q/N |count K` (Goal.lua `GOALTYPES.q`: done when the objective's pro
 `countremains(Q,N) <= Amount-K` (`apply_objective_counts`, with `--db`): a bound row's `== 0` of the pair that
 carries the count, or an alternative of a non-bound row's own `|complete`. Amount is the Nth objective of the quest's
 `quest_objectives` rows in `Order, StorageIndex` order, HIDDEN ones skipped (the runtime's `GetGuideQuestObjective`);
+a PROGRESS_BAR objective counts as 100, since its K is a percent of the bar;
 K >= Amount stays `== 0`, a pair with no objective row keeps its old condition. The compile summary's `|count` line
 counts the three outcomes.
 

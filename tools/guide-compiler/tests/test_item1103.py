@@ -55,11 +55,24 @@ def test_the_lights_arsenal_block_is_done_at_each_count():
 
 
 def test_amounts_reader_skips_hidden_objectives(monkeypatch):
-    rows = [["9", "5", "8"], ["9", "7", "0"], ["9", "3", "64"]]
+    rows = [["9", "5", "8", "0"], ["9", "7", "0", "0"], ["9", "3", "64", "2"]]
     monkeypatch.setattr(cg, "_db_rows", lambda db, sql, width: rows)
     assert cg.load_objective_amounts("db", [9]) == {9: [7, 3]}
     monkeypatch.setattr(cg, "_db_rows", lambda db, sql, width: None)
     assert cg.load_objective_amounts("db", [9]) is None
+
+
+def test_a_progress_bar_count_is_a_percent_of_the_bar(monkeypatch):
+    rows = [["9", "4", "0", "0"], ["9", "1", "28", "0"], ["9", "1", "0", "15"], ["9", "7", "92", "2"]]
+    monkeypatch.setattr(cg, "_db_rows", lambda db, sql, width: rows)
+    amounts = cg.load_objective_amounts("db", [9])
+    assert amounts == {9: [4, 100]}
+    body = "".join("step\nclick Clue %d##%d\nFind the Clue |q 9/2 |goto Elwynn Forest/0 40,41 |count %d hidden\n"
+                   % (k, 1000 + k, k) for k in (15, 90, 100))
+    recs, stats = compiled(body, amounts)
+    assert [complete(r) for r in recs if r.get("bound")] == [
+        [(0, "objective_remaining", 9, 2, left, "<=" if left else "==")] for left in (85, 10, 0)]
+    assert (stats["count_rows"], stats["count_full_rows"]) == (2, 1)
 
 
 def test_non_bound_count_row_gets_a_count_complete():

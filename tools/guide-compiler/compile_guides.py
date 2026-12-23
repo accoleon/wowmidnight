@@ -5486,6 +5486,7 @@ def report_step_path_overrides(records, uimap_index=None):
 KILL_CREDIT_RADIUS = 300.0               # yd from the row's point a crediting creature's spawn must lie within
 QUEST_OBJECTIVE_MONSTER = 0              # quest_objectives.Type
 QUEST_OBJECTIVE_PROGRESS_BAR = 15
+PROGRESS_BAR_FULL = 100                  # a bar objective's progress is a percent
 QUEST_OBJECTIVE_FLAG_HIDDEN = 0x08
 QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR = 0x40
 # Unresolved reasons coverage.txt only counts: no spawned creature credits the row at all.
@@ -7785,20 +7786,21 @@ def load_objective_amounts(db_cmd, quests):
 
     The core loads `quest_objectives` `ORDER BY Order, StorageIndex` (ObjectMgr's quest objectives query) and the
     runtime's 1-based index skips the objectives whose Flags carry HIDDEN, so the list holds only the others.
+    A PROGRESS_BAR objective counts as PROGRESS_BAR_FULL: its progress is the bar's percent, its Amount is 1.
     """
     out = defaultdict(list)
     for chunk in _chunks(quests):
-        rows = _db_rows(db_cmd, "SELECT QuestID, Amount, Flags FROM quest_objectives WHERE QuestID IN (%s) "
-                                "ORDER BY QuestID, `Order`, StorageIndex;" % ",".join(str(q) for q in chunk), 3)
+        rows = _db_rows(db_cmd, "SELECT QuestID, Amount, Flags, Type FROM quest_objectives WHERE QuestID IN (%s) "
+                                "ORDER BY QuestID, `Order`, StorageIndex;" % ",".join(str(q) for q in chunk), 4)
         if rows is None:
             return None
-        for a, b, c in rows:
+        for a, b, c, d in rows:
             try:
-                q, amount, flags = int(a), int(b), int(c)
+                q, amount, flags, typ = int(a), int(b), int(c), int(d)
             except ValueError:
                 continue
             if not flags & QUEST_OBJECTIVE_FLAG_HIDDEN:
-                out[q].append(amount)
+                out[q].append(PROGRESS_BAR_FULL if typ == QUEST_OBJECTIVE_PROGRESS_BAR else amount)
     return dict(out)
 
 
