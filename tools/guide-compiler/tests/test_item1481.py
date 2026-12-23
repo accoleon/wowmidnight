@@ -353,6 +353,27 @@ def test_a_pointless_completewith_step_takes_the_next_steps_point():
     assert got == [(0, 2.0), (1, 2.0), (2, 2.0), (3, None)]
 
 
+def test_a_goto_of_the_other_faction_is_dropped():
+    text = "<< Horde\n" + HEAD + ("step\n.goto 85,2,2 << Horde\n.goto 84,1,1 << Alliance\n.accept 5 >>Accept A\n"
+                                  "step\n.goto 84,3,3 << Mage\n.turnin 5 >>Turn in A\n")
+    recs, _body, _rec = compile_guide(text)
+    assert [(r["action"], r["coords"]["map"]) for r in recs] == [("accept", 85), ("turnin", 84)]
+
+
+def test_a_reminder_of_a_turn_in_a_later_step_does_gives_no_row():
+    text = HEAD + ("step\n#completewith next\n.turnin 5 >>Turn in A\nstep\n.goto 84,2,2\n.accept 6 >>Accept B\n"
+                   "step\n.goto 84,3,3\n.turnin 5 >>Turn in A\n")
+    recs, _body, _rec = compile_guide(text)
+    assert [(r["action"], r["quest_id"]) for r in recs] == [("accept", 6), ("turnin", 5)]
+
+
+def test_a_travel_toy_shown_only_to_who_carries_it_gives_no_use_row():
+    text = HEAD + ("step\n#completewith next\n.itemcount 900,1\n.use 900 >>Use the toy\n.complete 5,1\n"
+                   "step\n.goto 84,2,2\n.use 900\n.complete 5,1\n")
+    recs, _body, _rec = compile_guide(text)
+    assert not [r for r in recs if r["action"] == "use"]
+
+
 def test_completewith_next_covers_the_next_step():
     text = HEAD + "step\n#completewith next\n.goto 84,1,1\n.complete 5,1\n.mob Whelp\nstep\n.goto 84,2,2\n.accept 6 >>Accept A\n"
     recs, _b, _r = compile_guide(text)
