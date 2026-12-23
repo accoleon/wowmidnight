@@ -132,8 +132,8 @@ def build_argv(model, max_budget_usd):
             "--max-budget-usd", str(max_budget_usd), "--permission-mode", "dontAsk",
             "--allowedTools", ALLOWED_TOOLS]
     dirs = [runs_dir(), ROOT / "third-party-cores",
-            runtime_root() / "client-70961" / "_retail_" / "Interface" / "AddOns"]
-    dirs = [str(d) for d in dirs if d.is_dir()]
+            runtime_root() / "client" / "_retail_" / "Interface" / "AddOns"]
+    dirs = [str(d.resolve()) for d in dirs if d.is_dir()]     # the permission check resolves symlinks
     if dirs:
         argv += ["--add-dir", *dirs]      # takes every following argument: last, the prompt goes on stdin
     return argv

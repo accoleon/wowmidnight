@@ -745,6 +745,28 @@ def test_diagnosis_argv_caps_before_add_dir_and_is_read_only(tmp_path, monkeypat
     assert "Edit" not in tools and "Write" not in tools
 
 
+def test_diagnosis_add_dirs_are_the_real_directories_behind_links(tmp_path, monkeypatch):
+    real = tmp_path / "client-2"
+    logs = tmp_path / "runtime-logs"
+    for d in (real / "Leveling", logs):
+        d.mkdir(parents=True)
+    (tmp_path / "client").symlink_to(real)
+    (tmp_path / "logs").symlink_to(logs)
+    monkeypatch.setattr(bw, "ZYGOR_DIR", tmp_path / "client" / "Leveling")
+    monkeypatch.setattr(bw, "LINKED_READ_DIRS", (tmp_path / "logs", tmp_path / "missing"))
+    argv = bw.diagnosis_argv({})
+    assert argv[argv.index("--add-dir") + 1:] == [str(real / "Leveling"), str(logs)]
+
+
+def test_the_zygor_dir_follows_the_client_link():
+    assert bw.ZYGOR_DIR.relative_to(bw.RUNTIME_ROOT).parts[0] == "client"
+
+
+def test_sqlite3_is_allowed_only_in_safe_readonly_mode():
+    rules = [t for t in bw.DIAGNOSIS_TOOLS.split(",") if "sqlite3" in t]
+    assert rules and all(t.startswith("Bash(sqlite3 -safe -readonly ") for t in rules)
+
+
 def test_diagnosis_cost_goes_into_the_spend_file(tmp_path):
     import json
     live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])

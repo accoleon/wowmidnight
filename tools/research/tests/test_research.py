@@ -50,7 +50,7 @@ def env(tmp_path, monkeypatch):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     runtime = tmp_path / "runtime"
-    (runtime / "client-70961/_retail_/Interface/AddOns").mkdir(parents=True)
+    (runtime / "client/_retail_/Interface/AddOns").mkdir(parents=True)
     monkeypatch.setenv("RUNTIME_ROOT", str(runtime))
     monkeypatch.setenv("FAKE_DUMP", str(tmp_path / "dump.json"))
     monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")

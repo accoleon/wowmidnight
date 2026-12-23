@@ -48,9 +48,12 @@ RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or _runtime_root_default(ROOT
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 ROADMAP = ROOT / "tools" / "roadmap" / "roadmap"
 EVENTS_DB = ROOT / "logs" / "worldserver" / "bots-events.sqlite"
-ZYGOR_DIR = (RUNTIME_ROOT / "client-70961" / "_retail_" / "Interface" / "AddOns" / "ZygorGuidesViewer"
+ZYGOR_DIR = (RUNTIME_ROOT / "client" / "_retail_" / "Interface" / "AddOns" / "ZygorGuidesViewer"
              / "Guides-Retail" / "Leveling")
 STACKS_ACTIVE = RUNTIME_ROOT / "stacks" / "active"
+# Directories the checkout reaches through a symlink: the permission check resolves the link, so a Bash read of
+# them is denied unless the real directory is an --add-dir.
+LINKED_READ_DIRS = (ROOT / "logs" / "worldserver", ROOT / "third-party-cores")
 
 OFFLINE_POLLS = 3
 SAME_SIGNATURE_POLLS = 5
@@ -70,12 +73,16 @@ DIAGNOSIS_MODEL = "sonnet"
 RULES_FILE = Path(__file__).resolve().parent / "restage-rules.json"
 SPEND_FILE = RUNTIME_ROOT / "bot-watch" / "spend.json"
 # The diagnosis session's tools: reads and the project's read-only CLIs (`--allowedTools` takes `Bash(prefix:*)`).
+# sqlite3 runs only with -safe, which turns off `.shell` and every other dot-command that writes or runs a program.
 DIAGNOSIS_TOOLS = ",".join([
     "Read", "Grep", "Glob",
     "Bash(tools/roadmap/roadmap search:*)", "Bash(tools/roadmap/roadmap show:*)",
     "Bash(tools/traps/traps search:*)", "Bash(tools/traps/traps show:*)",
     "Bash(tools/observe/observe live db:*)", "Bash(tools/observe/observe live logs:*)",
-    "Bash(tools/telemetry/telemetry live:*)",
+    "Bash(tools/telemetry/telemetry live:*)", "Bash(tools/telemetry/telemetry live@*)",
+    "Bash(tools/telemetry/telemetry --help:*)",
+    "Bash(sqlite3 -safe -readonly logs/worldserver/*)", f"Bash(sqlite3 -safe -readonly {ROOT}/logs/worldserver/*)",
+    *(f"Bash(git -C {tree} {verb}:*)" for tree in ("trinitycore", ROOT / "trinitycore") for verb in ("log", "show")),
 ])
 WAIT_ONLINE_S = 180
 RESTART_SLEEP_S = 60
@@ -718,7 +725,14 @@ stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
    (guide, step_order = the Zygor step number, action, quest_id, objective_index, npc_id, gameobject_id, spell_id,
    complete_cond), the world DB, the Zygor guides in {zygor} and the bots branch's code. Tools: Read, Grep, Glob,
    `tools/roadmap/roadmap search|show`, `tools/traps/traps search|show`, `tools/observe/observe live db|logs`,
-   `tools/telemetry/telemetry live`; anything else is denied.
+   `tools/telemetry/telemetry live`, `sqlite3 -safe -readonly logs/worldserver/bots-events.sqlite "<sql>"` (both
+   flags, in this order), `git -C trinitycore log|show`; `grep`, `ls`, `cat`, `head`, `tail`, `cut`, `sort` on the
+   checkout and the Zygor guides. Anything else is denied.
+   The permission check reads the command text: write each command out in full from the repo root, joined with `;`
+   or `|`. A shell function, a variable (`O=tools/...; $O live db`), a `for` loop, `$(...)`, `awk`, `find` or
+   `python3` denies the whole call. `observe live db "<sql>"` reads the characters DB; the world DB is
+   `observe live db --database world "<sql>"`. For several queries put several
+   statements in one `observe live db` call, or make several Bash calls in one message. Search the bots branch's code with Grep, not `git grep`.
 2. Run `tools/roadmap/roadmap search` for the quest ids and the cause: an open or in-progress item that covers the
    stall is `item`; a delivered one is a regression and goes in `what`.
 3. Decide the verdict. The bot keeps leveling while a quest waits for its fix: move it past the quest rather
@@ -1034,9 +1048,8 @@ def diagnosis_argv(args):
             "--output-format", "stream-json", "--verbose",
             "--max-budget-usd", str(args.get("diagnosis_budget_usd") or DEFAULT_DIAGNOSIS_BUDGET_USD),
             "--allowedTools", DIAGNOSIS_TOOLS]     # before --add-dir, which takes every argument after it
-    if ZYGOR_DIR.is_dir():
-        argv += ["--add-dir", str(ZYGOR_DIR)]
-    return argv
+    dirs = [str(d.resolve()) for d in (ZYGOR_DIR, *LINKED_READ_DIRS) if d.is_dir()]
+    return argv + (["--add-dir", *dirs] if dirs else [])
 
 
 def run_diagnosis(live, args, bot, guid, packet, logdir, log=say):

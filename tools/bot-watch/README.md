@@ -58,7 +58,10 @@ the bot's last 60 `bots-events.sqlite` rows. Each triage outcome is one log line
        fix session claims it.
 2. **Diagnosis.** A new stall gets a read-only session (`--diagnosis-model`, `--permission-mode
    dontAsk`, `--max-budget-usd`) whose tools are Read, Grep, Glob, `tools/roadmap/roadmap search|show`,
-   `tools/traps/traps search|show`, `tools/observe/observe live db|logs` and `tools/telemetry/telemetry live`.
+   `tools/traps/traps search|show`, `tools/observe/observe live db|logs`, `tools/telemetry/telemetry live`,
+   `sqlite3 -safe -readonly` on `logs/worldserver/` and `git -C trinitycore log|show`, with the Zygor guides,
+   `logs/worldserver` and `third-party-cores` as `--add-dir`. A shell function, variable or loop is denied: the
+   permission check matches the literal command text, and the prompt says so.
    `--diagnosis-billing auto` (the default) asks `tools/usage/usage pace` per diagnosis and takes its
    billing (`WOW_CLAUDE_BILLING`, then the config's `billing.bot-watch`, then `billing_choice`: the API key through
    `claude-api` or the plan, by `tools/usage/README.md`'s rule); `api` or `plan` pin it.
