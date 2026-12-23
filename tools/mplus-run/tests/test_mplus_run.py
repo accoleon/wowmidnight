@@ -563,3 +563,18 @@ def test_a_stopped_play_leaves_no_process(slice_root, sig):
         for p in (*kids, proc):
             if p.is_running() if isinstance(p, psutil.Process) else p.poll() is None:
                 p.kill()
+
+
+def test_damage_taken_by_place():
+    hit = lambda t, guid, spell, n: arc.Taken(t, guid, "c", 9, "", spell, 0, 1, 0, False, n)
+    x, = mr.taken_rows([("x", 0, 10), ("open", 10, None)], [hit(1, 1, 0, 5), hit(2, 1, 0, 0), hit(3, 2, 7, 4), hit(4, 2, 7, 6), hit(11, 1, 0, 9)],
+                       {1: "tank", 2: "damage"}.get)
+    assert x["place"] == "x" and x["rows"] == [dict(to="tank", entry=9, spell=0, hits=1, damage=5), dict(to="others", entry=9, spell=7, hits=2, damage=10)]
+
+
+def test_a_creatures_life_counts_what_is_left_as_it_dies():
+    blow = lambda t, target, n, killed=False: arc.Damage(t, 1, 0, n, False, target, {"a": 5, "b": 6}[target], killed)
+    damage = [blow(1, "a", 10), blow(2, "b", 3), blow(4, "a", 5, True), blow(6, "b", 4)]
+    side = mr.Side(types.SimpleNamespace(afar=(), creature={}), damage, [], 10)
+    x, = mr.life_rows([("x", 0, 10), ("open", 10, None)], side, damage)
+    assert x["rows"] == [dict(entry=5, killed=1, seconds=3, damage=15, left=1)]

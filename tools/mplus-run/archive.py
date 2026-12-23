@@ -19,10 +19,11 @@ import wcl as wcllib  # noqa: E402
 import zstcache  # noqa: E402
 
 KEYSTONE_DIFFICULTY = 8
+AVOIDED = ("miss", "dodge", "parry", "immune", "evade", "deflect")
 LIVE_FILE = "logs/worldserver/bots-events.sqlite"   # under a stack's directory
 
 Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
-Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed")
+Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original", defaults=(0,))   # original: before absorbs, 0 when avoided
 Engaged = namedtuple("Engaged", "t creature spawn entry name")
 Chain = namedtuple("Chain", "t guid result chain pack alive")
 Decision = namedtuple("Decision", "t chain seq creatures chance limit forced reason refused pulls")
@@ -250,7 +251,8 @@ class Archive:
                                        d["target_entry"], bool(d.get("killed"))))
         elif f == "damage" and y == "taken":
             o.taken.append(Taken(t, g, d.get("source_guid") or "", d.get("source_entry") or 0, d.get("source") or "", d.get("spell") or 0,
-                                 d.get("hp") or 0, d.get("max_hp") or 1, d.get("health_removed") or 0, bool(d.get("killed"))))
+                                 d.get("hp") or 0, d.get("max_hp") or 1, d.get("health_removed") or 0, bool(d.get("killed")),
+                                 0 if d.get("outcome") in AVOIDED else d.get("original") or 0))
         elif f == "heal" and y == "done":
             o.healed.append((t, guid_low(d.get("target_guid")), d.get("effective") or 0, g))
         elif f == "death" and y in ("died", "revived"):
