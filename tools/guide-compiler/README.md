@@ -264,6 +264,7 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   | `.chromietime N` | a `talk` row on Chromie (creature 167032) with her "Select a timeline" gossip option 51901 (the row the Zygor Chromie Time guide's dispatch step has), placed before the step's other action rows and gated by a `chromie_policy` condition (`arg1` N, the UIChromieTimeExpansionInfo id): the runtime runs it only when `Bot.ChromieTime.Expansion` resolves to N |
   | `.goto UiMapID,x,y[,radius]` | the point of the step's rows: an action row takes the nearest `.goto` before it, else the first; the radius is `arrive_radius`; a step with no action line is one `objective` walk row per `.goto` |
   | `#completewith L` | the step is `sticky`; the steps after it up to label L (`next` = the following step) list its order in `sticky_orders` when it has a kill row |
+  | `.complete` + `.target` in a `#completewith` step with no `.goto`, accept or turn-in | no row when a later step without `#completewith`, shown under no further condition, has the same objective: the addon shows the step as a reminder and never waits on it |
   | `.mob <name>` in a `#completewith` step with no `.complete` | no row: a kill on the way to label L's step, which no objective ends (the step keeps its `.goto` walk) |
   | `.use ITEM` of gear or a bag (ItemSparse `InventoryType` set), no `.complete` in the step | no row: it equips the item, which the bot's gear logic does |
 
@@ -274,8 +275,11 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
 * **World pass** (`--db`, `resolve_rxp_rows`). RestedXP names creatures and gives no entry. A `kill` row takes the
   creature entries that credit its objective and carry the name (a creature whose `KillCredit` is the objective
   counts), else the objective's own creature, else the name's only entry, else the same-named entries with a spawn
-  within 300 yd of the row's point (`npc_ids` when several). A `talk` row takes its objective's creature or, when
-  the name is all there is, the Zygor name pass (`resolve_talk_npc_names`). Every other pass (the unspawned kill
+  within 300 yd of the row's point (`npc_ids` when several). A `talk` row whose objective
+  is a kill objective is a `kill` row; it stays a `talk` row when no creature that credits the objective spawns (a
+  credit-only entry such as `Kill Credit: Council RP` 193016) and a gossip creature of the row's name spawns at its
+  point, and takes that creature.
+  A `talk` row takes its talk-to objective's creature, else the Zygor name pass (`resolve_talk_npc_names`) binds it. Every other pass (the unspawned kill
   ids, the location fallback, respawn, scripted events, tc-probe) runs on RestedXP rows as on Zygor ones.
 * **Scenarios, zones, achievements, spells, quest ids** (each outcome is counted in `coverage.txt`):
 

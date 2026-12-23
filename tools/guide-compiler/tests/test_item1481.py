@@ -389,23 +389,66 @@ def test_a_step_without_a_point_inherits_its_steps_location():
     assert all(r.get("world_x") is not None for r in recs)
 
 
+# --- `#completewith` reminders ------------------------------------------------------------------------------------
+
+REMINDER = "step\n#completewith next\n%s.complete 7,2\n.target Jeb\n"
+JEB = "step%s\n.goto 84,38,45\n.complete 7,2\n.target Jeb\n"
+
+
+def orders(text):
+    return [(r["order"], r["action"]) for r in compile_guide(HEAD + text)[0]]
+
+
+def test_a_reminder_talk_with_no_point_is_dropped_when_a_later_step_has_the_objective():
+    assert orders(REMINDER % "" + JEB % "") == [(1, "talk")]
+
+
+def test_a_reminder_talk_stays_with_its_own_point_or_an_accept_or_no_later_row():
+    assert (0, "talk") in orders(REMINDER % ".goto 84,80,27\n" + JEB % "")
+    assert (0, "talk") in orders(REMINDER % ".accept 9 >>Accept N\n" + JEB % "")
+    assert (0, "talk") in orders(REMINDER % "" + "step\n.goto 84,38,45\n.complete 7,1\n.target Jeb\n")
+
+
+def test_a_reminder_talk_stays_when_the_later_step_is_shown_to_fewer_characters():
+    assert (0, "talk") in orders(REMINDER % "" + JEB % " << Horde")
+
+
+# --- the addon folder ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("folder", ["RXPReloaded Retail", "RXPReloaded  Retail"])
+def test_the_addon_folder_is_found_with_one_or_two_spaces(tmp_path, folder):
+    d = tmp_path / "Interface" / "AddOns" / folder / "Retail"
+    d.mkdir(parents=True)
+    (d / "Retail.lua").write_text("RXPGuides.RegisterGuide([[\n" + HEAD + "step\n.goto 84,1,1\n.accept 2 >>Accept B\n]])\n")
+    guides, _index = cg.rxp_all_guides(str(tmp_path))
+    assert [g["key"] for g in guides] == ["Test Group\\a) First Guide (10-20)"]
+
+
+def test_a_client_without_the_addon_folder_has_no_guides(tmp_path):
+    assert cg.rxp_all_guides(str(tmp_path))[0] == []
+
+
 # --- the world pass -----------------------------------------------------------------------------------------------
 
-def run_world_pass(recs, objectives, names, links=()):
-    """`resolve_rxp_rows` over a fake world: `objectives` quest -> [(Type, ObjectID, Flags)], `names` lower name -> {entries}."""
+def run_world_pass(recs, objectives, names, links=(), spawns=None, gossip=()):
+    """`resolve_rxp_rows` over a fake world: `objectives` quest -> [(Type, ObjectID, Flags)], `names` lower name -> {entries},
+    `spawns` entry -> [(map, x, y)], `gossip` the entries with the gossip flag."""
     def fake_rows(_cmd, sql, _width):
         if "FROM quest_objectives" in sql:
             return [[str(q), str(t), str(o), str(f)] for q, objs in objectives.items() for t, o, f in objs]
         if "KillCredit1" in sql:
             return [[str(e), str(a), str(b)] for e, a, b in links]
+        if "npcflag & 1" in sql:
+            return [[str(e)] for e in gossip]
         return []
-    real_rows, real_names = cg._db_rows, cg.load_creature_names
+    real_rows, real_names, real_points = cg._db_rows, cg.load_creature_names, cg.world_points
     cg._db_rows = fake_rows
+    cg.world_points = lambda _cmd, _kind, entries: {e: spawns[e] for e in entries if e in (spawns or {})}
     cg.load_creature_names = lambda _cmd, wanted: {n: set(names[n]) for n in wanted if n in names}
     try:
         return cg.resolve_rxp_rows(recs, "fake")
     finally:
-        cg._db_rows, cg.load_creature_names = real_rows, real_names
+        cg._db_rows, cg.load_creature_names, cg.world_points = real_rows, real_names, real_points
 
 
 def test_kill_row_takes_the_objectives_creature_that_the_name_carries():
@@ -425,6 +468,50 @@ def test_kill_row_with_no_name_match_takes_the_objective_creature():
     recs, _b, _r = compile_guide(HEAD + "step\n.goto 641,45,77\n.complete 38225,1\n.mob Magula\n")
     run_world_pass(recs, {38225: [(0, 90001, 0)]}, {})
     assert (recs[0]["npc_id"], recs[0]["rxp_id"]) == (90001, "objective")
+
+
+TALK_STEP = HEAD + "step\n.goto 641,45,77\n.complete 38225,1\n.target Magula\n.skipgossipid 5\n"
+
+
+def test_talk_row_of_a_spawned_objective_creature_is_a_kill():
+    recs, _b, _r = compile_guide(TALK_STEP)
+    counts = run_world_pass(recs, {38225: [(0, 90001, 0)]}, {"magula": {90001}}, spawns={90001: [(1, 0, 0)]})
+    assert (recs[0]["action"], recs[0]["npc_id"], counts["talk_is_kill"]) == ("kill", 90001, 1)
+
+
+def test_talk_row_of_a_credit_only_objective_stays_a_talk():
+    recs, _b, _r = compile_guide(TALK_STEP)
+    counts = run_world_pass(recs, {38225: [(0, 90001, 0)]}, {"magula": {90002}}, spawns={90002: [(1, 0, 0)]}, gossip={90002})
+    assert (recs[0]["action"], recs[0]["npc_id"], recs[0]["gossip_option_id"]) == ("talk", 90002, 5)
+    assert counts["talk_credit_only"] == 1 and counts["talk_is_kill"] == 0
+
+
+def test_talk_row_is_a_kill_when_a_spawned_creature_credits_the_objective():
+    recs, _b, _r = compile_guide(TALK_STEP)
+    run_world_pass(recs, {38225: [(0, 90001, 0)]}, {"magula": {90002}}, links=[(90003, 90001, 0)],
+                   spawns={90002: [(1, 0, 0)], 90003: [(1, 0, 0)]}, gossip={90002})
+    assert recs[0]["action"] == "kill"
+
+
+def test_talk_row_is_a_kill_when_the_named_creature_has_no_gossip():
+    recs, _b, _r = compile_guide(TALK_STEP)
+    run_world_pass(recs, {38225: [(0, 90001, 0)]}, {"magula": {90002}}, spawns={90002: [(1, 0, 0)]})
+    assert recs[0]["action"] == "kill"
+
+
+def test_talk_row_takes_the_gossip_creature_nearest_its_point():
+    recs, _b, _r = compile_guide(TALK_STEP)
+    recs[0].update(map_id=1, world_x=0.0, world_y=0.0)
+    run_world_pass(recs, {38225: [(0, 90001, 0)]}, {"magula": {90002, 90003, 90004}}, gossip={90003, 90004},
+                   spawns={90002: [(1, 0, 0)], 90003: [(1, 90, 0)], 90004: [(1, 20, 0)]})
+    assert (recs[0]["action"], recs[0]["npc_id"]) == ("talk", 90004)
+
+
+def test_talk_row_is_a_kill_when_the_named_creature_spawns_away_from_its_point():
+    recs, _b, _r = compile_guide(TALK_STEP)
+    recs[0].update(map_id=1, world_x=0.0, world_y=0.0)
+    run_world_pass(recs, {38225: [(0, 90001, 0)]}, {"magula": {90002}}, spawns={90002: [(1, 5000, 0)]}, gossip={90002})
+    assert recs[0]["action"] == "kill"
 
 
 def test_the_objective_index_counts_shown_objectives_only():
