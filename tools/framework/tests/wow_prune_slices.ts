@@ -87,4 +87,20 @@ function ok(name: string, cond: boolean) {
   ok("a guards failure is isError, never a silent pass", res.isError === true && res.content[0].text.includes("bun: command not found"));
 }
 
+{
+  const payload = { ...PAYLOAD, prunable: [], archivable: ["slice/d"], expired: ["refs/archive/2020-01-01/slice/x-1"] };
+  const { calls, pi } = stubGuards({ code: 0, stdout: JSON.stringify(payload) });
+  await build(pi).execute("t", { op: "prune" });
+  const refs = calls.filter((c) => c.cmd === "git" && c.args.includes("update-ref")).map((c) => c.args.slice(3).join(" "));
+  ok("an archivable branch is saved before its ref goes, and an expired archive is deleted",
+    refs.length === 3 && refs[0].startsWith("refs/archive/") && refs[1].startsWith("-d refs/heads/slice/d") && refs[2] === "-d refs/archive/2020-01-01/slice/x-1");
+}
+
+{
+  const payload = { ...PAYLOAD, prunable: [], archivable: ["slice/d"] };
+  const { calls, pi } = stubGuards({ code: 0, stdout: JSON.stringify(payload) }, 1);
+  await build(pi).execute("t", { op: "prune" });
+  ok("a branch that could not be saved is not deleted", calls.every((c) => !c.args.includes("-d")));
+}
+
 process.exit(failed);

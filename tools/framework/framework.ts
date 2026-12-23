@@ -31,6 +31,7 @@ import pruneConcern, { OPS as PRUNE_OPS } from "./lib/wow_prune_slices.ts";
 import { boundedOut } from "../lib/bounded-out.ts";
 import { land, parseLandArgs } from "./lib/land.ts";
 import { hold, parseHoldArgs } from "./lib/hold.ts";
+import { parseSquashArgs, squash } from "./lib/squash.ts";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 
@@ -64,6 +65,7 @@ function transit(args: string[]): number {
 function usage(code: number): never {
   const text = (code ? console.error : console.log);
   text([...Object.entries(CONCERNS).map(([k, c]) => `  tools/framework/framework ${k} ${c.ops.join("|")}`),
+    `  tools/framework/framework squash <slice> --into <slice> --message "..." [--base REV] [--rename old=new]...`,
     `  tools/framework/framework hold <slice> --item N [--reason "..."]`,
     `  tools/framework/framework land <worktree-name> --item N --evidence "..." [--what ...] [--lifecycle ...]`].join("\n"));
   process.exit(code);
@@ -73,6 +75,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "-h" || argv[0] === "--help") usage(0);
   if (argv[0] === "land") return landMain(argv.slice(1));
   if (argv[0] === "hold") return holdMain(argv.slice(1));
+  if (argv[0] === "squash") return squashMain(argv.slice(1));
   const [concern, verb, ...rest] = argv;
   const c = CONCERNS[concern ?? ""];
   if (!c || !verb || !c.ops.includes(verb)) usage(2);
@@ -85,6 +88,10 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--since") params.since = rest[++i];
     else if (a === "--stat") params.stat = true;
     else if (a === "--branches") params.branches = String(rest[++i]).split(",").filter(Boolean);
+    else if (a === "--idle-hours") {
+      params.idle_hours = Number(rest[++i]);
+      if (!((params.idle_hours as number) >= 0)) usage(2);
+    }
     else if (a === "--item") items = String(rest[++i] ?? "");
     else usage(2);
   }
@@ -121,6 +128,18 @@ function holdMain(argv: string[]): number {
     usage(2);
   }
   const res = hold(opts, ROOT);
+  (res.code ? console.error : console.log)(res.line);
+  return res.code;
+}
+
+/** `squash`: one reviewed slice branch as one commit on another slice's branch; the source is archived. */
+function squashMain(argv: string[]): number {
+  const opts = parseSquashArgs(argv);
+  if (typeof opts === "string") {
+    console.error(`framework squash: ${opts}`);
+    usage(2);
+  }
+  const res = squash(opts, ROOT);
   (res.code ? console.error : console.log)(res.line);
   return res.code;
 }
