@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -82,15 +83,15 @@ if [ "$1" = pace ]; then
 fi
 exit 0
 ''',
-    # tools/tsan/tsan: `needs` = the diff adds a THREADS* file; `gate` fails while the bots tree holds RACE.
+    # tools/tsan/tsan: `needs` = the diff adds a THREADS* file; `after` is recorded (the drain does not wait for it).
     "tsan": '''#!/bin/bash
 if [ "$1" = needs ]; then
     git -C "$SRC" diff --name-only "$3..$5" | grep -q '^THREADS' && { echo "tsan: needs the gate: THREADS"; exit 0; }
     echo "tsan: no shared state"; exit 1
 fi
-echo "tsan gate $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
-[ -e "$SRC/RACE" ] && { echo "tsan: race in the bot framework: RACE"; exit 1; }
-exit 0
+echo "lock-of-tsan ${WOW_LANDING_LOCK_HELD-unset}" >> "$CALLS"
+echo "tsan $*" >> "$CALLS"
+exit 1
 ''',
     # tools/tidy/tidy: `needs` = the diff adds a .cpp file; `gate` fails when the diff adds a NULLDEREF* file.
     "tidy": '''#!/bin/bash
@@ -550,7 +551,7 @@ def guards_before_build():
     Path(s.t / "checkfail").write_text("migrations: world: 1 migration id(s) not newer than the newest applied row (2026_10_18_00_world.sql)\n")
     s.drain()
     expect(s.qstate(1) == "failed" and s.qstate(2) == "failed", [s.qstate(n) for n in (1, 2)])
-    expect(not s.lines("build ") and not s.lines("tsan gate") and not s.lines("promote"), "built before the guards passed")
+    expect(not s.lines("build ") and not s.lines("tsan after") and not s.lines("promote"), "built before the guards passed")
     expect(len(s.lines("check ")) == 2 or s.qstate(2) == "failed", s.lines("check "))
     log = s.rm("queue", "log", "2").stdout
     expect("promotion guards refused" in log, log[-300:])
@@ -579,37 +580,42 @@ fi
     s.done()
 
 
-def tsan_batch():
+def tsan_after():
+    """The ThreadSanitizer run starts after a landing that changes shared state, never blocks or fails it, and is
+    not started for a batch that did not land."""
     s = Scenario("tsan")
+
+    def runs(n):
+        for _ in range(50):   # the run is detached
+            if len(s.lines("tsan after")) >= n:
+                break
+            time.sleep(0.1)
+        return s.lines("tsan after")
+
     s.item(1, {"a.txt": "a\n"})
     s.item(2, {"THREADS_b": "b\n"})
     s.item(3, {"c.txt": "c\n"})
     for n in (1, 2, 3):
         expect(s.add(n).returncode == 0, f"add {n}")
+    pre = s.git("rev-parse", "bots")
     s.drain()
     expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, [s.qstate(n) for n in (1, 2, 3)])
-    expect(len(s.lines("tsan gate")) == 1, f"one gate run for the batch: {s.lines('tsan gate')}")
+    expect(runs(1) == [f"tsan after --base {pre} --tip {s.git('rev-parse', 'bots')} --items 1,2,3"], s.lines("tsan"))
+    expect(s.lines("lock-of-tsan") == ["lock-of-tsan unset"], f"the run must not claim the batch's landing lock: {s.lines('lock-of-tsan')}")
     envs = s.lines("env-of-integrate")
     expect(envs and all(e == "env-of-integrate WOW_PRUNE=0" for e in envs), f"integrate must carry WOW_PRUNE=0: {envs}")
     expect(len(s.lines("prune")) == 1, f"one prune for the batch: {s.lines('prune')}")
-    # a batch that changes no shared state runs no gate
+    # no shared state changed: no run
     s.item(4, {"d.txt": "d\n"})
     expect(s.add(4).returncode == 0, "add 4")
     s.drain()
-    expect(s.qstate(4) == "landed" and len(s.lines("tsan gate")) == 1, ("no gate", s.lines("tsan gate")))
-    # a failing batch is replayed head by head: the racing head fails, the others land
-    s.item(5, {"THREADS_e": "e\n", "RACE": "x\n"})
-    s.item(6, {"THREADS_f": "f\n"})
-    s.item(7, {"g.txt": "g\n"})
-    for n in (5, 6, 7):
-        expect(s.add(n).returncode == 0, f"add {n}")
+    # shared state changed, the live watch fails: no run
+    s.item(5, {"THREADS_e": "e\n"})
+    expect(s.add(5).returncode == 0, "add 5")
+    (s.t / "watchfail").touch()
     s.drain()
-    expect([s.qstate(n) for n in (5, 6, 7)] == ["failed", "landed", "landed"], [s.qstate(n) for n in (5, 6, 7)])
-    expect(len(s.lines("tsan gate")) == 4, f"batch + head 5 + head 6: {s.lines('tsan gate')}")
-    files = s.bots_files()
-    expect({"THREADS_f", "g.txt"} <= files and "RACE" not in files, files)
-    expect("race in the bot framework" in s.rm("queue", "log", "5").stdout, "gate output not in the head log")
-    expect(s.lifecycle(5) == "in-progress", s.lifecycle(5))
+    time.sleep(0.5)
+    expect(s.qstate(4) == "landed" and s.qstate(5) == "failed" and len(runs(1)) == 1, s.lines("tsan"))
     s.done()
 
 
@@ -631,6 +637,7 @@ def tidy_batch():
     s.drain()
     expect([s.qstate(n) for n in (3, 4)] == ["landed"] * 2, [s.qstate(n) for n in (3, 4)])
     expect(len(s.lines("tidy gate")) == 1, f"one gate run for the batch: {s.lines('tidy gate')}")
+    expect(len(s.lines("build ")) == 2, f"a passed gate costs no second build: {s.lines('build ')}")
     # one head adds a finding: the batch fails, the replay fails that head alone and the rest land
     s.item(5, {"e.cpp": "e\n"})
     s.item(6, {"f.cpp": "f\n", "NULLDEREF": "x\n"})
@@ -640,6 +647,9 @@ def tidy_batch():
     s.drain()
     expect([s.qstate(n) for n in (5, 6, 7)] == ["landed", "failed", "landed"], [s.qstate(n) for n in (5, 6, 7)])
     expect(len(s.lines("tidy gate")) == 1 + 1 + 3, f"batch + one per head: {s.lines('tidy gate')}")
+    promoted = s.lines("promote")[-1].split()[1]
+    expect(s.lines("build ")[-1].split()[2] == promoted == s.git("rev-parse", "bots"),
+           f"the promoted image is not the surviving heads': {s.lines('build ')} {promoted}")
     files = s.bots_files()
     expect({"e.cpp", "g.cpp"} <= files and "NULLDEREF" not in files and "f.cpp" not in files, files)
     log = s.rm("queue", "log", "6").stdout
@@ -652,7 +662,10 @@ def tidy_batch():
     for n in (8, 9):
         expect(s.add(n).returncode == 0, f"add {n}")
     before = len(s.lines("tidy gate"))
+    bots, promotes = s.git("rev-parse", "bots"), len(s.lines("promote"))
     s.drain()
+    expect(s.git("rev-parse", "bots") == bots and len(s.lines("promote")) == promotes, "a refused batch moved bots or promoted")
+    expect(s.lines("docker tag")[-1] == f"docker tag {IMG}:prev {IMG}:local", f"the refused image stays :local: {s.lines('docker tag')}")
     expect([s.qstate(n) for n in (8, 9)] == ["failed", "failed"], [s.qstate(n) for n in (8, 9)])
     expect(len(s.lines("tidy gate")) == before + 1, f"no replay after exit 2: {s.lines('tidy gate')}")
     expect("could not be made" in s.rm("queue", "log", "8").stdout, "reason not in the log")
@@ -947,21 +960,43 @@ def umbrella():
 
 
 SCENARIOS = [("umbrella", umbrella), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-after", tsan_after), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
+JOBS = 6   # scenarios at once; each has its own temp repositories, roadmap and socket
+
+
+def run_one(name):
+    """One scenario in this process -> its exit code."""
+    try:
+        dict(SCENARIOS)[name]()
+        print(f"ok {name}", flush=True)
+        return 0
+    except Exception as exc:   # noqa: BLE001 - report every scenario
+        print(f"FAIL {name}: {exc}", flush=True)
+        return 1
+
+
 def main():
-    ok = 0
-    for name, fn in SCENARIOS:
-        try:
-            fn()
-            print(f"ok {name}", flush=True)
-            ok += 1
-        except Exception as exc:   # noqa: BLE001 - report every scenario
-            print(f"FAIL {name}: {exc}", flush=True)
-    print(f"selftest: {ok}/{len(SCENARIOS)} ok")
-    return 0 if ok == len(SCENARIOS) else 1
+    """`selftest.py [scenario]...`: one named scenario runs here, several (default all) each in a process of its own."""
+    names = sys.argv[1:] or [n for n, _ in SCENARIOS]
+    unknown = [n for n in names if n not in dict(SCENARIOS)]
+    if unknown:
+        print(f"unknown scenario(s): {', '.join(unknown)}")
+        return 2
+    if len(names) == 1:
+        return run_one(names[0])
+
+    def child(name):
+        p = subprocess.run([sys.executable, __file__, name], capture_output=True, text=True)
+        print((p.stdout + p.stderr).rstrip(), flush=True)
+        return p.returncode == 0
+
+    with ThreadPoolExecutor(JOBS) as pool:
+        ok = sum(pool.map(child, names))
+    print(f"selftest: {ok}/{len(names)} ok")
+    return 0 if ok == len(names) else 1
 
 
 if __name__ == "__main__":

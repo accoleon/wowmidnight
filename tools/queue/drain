@@ -26,13 +26,12 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      companion's worktree;
   2c. right after the heads integrate, `work promote --check` (the promotion guards; it reads each companion conf
      branch's configs/ files through WOW_GUARDS_EXTRA_CONF and its boss-event compiler through WOW_GUARDS_EXTRA_COMPILER, as main has not merged them yet) runs on the batch tip, before the
-     clang-tidy and ThreadSanitizer gates and the build: a blocker that names a migration file a head added fails that head only (the
+     clang-tidy gate and the build: a blocker that names a migration file a head added fails that head only (the
      rest is replayed and checked again), any other blocker fails the whole batch; either way bots goes back, nothing is
      built, restarted or held;
-  2d. then the clang-tidy gate (`tools/tidy/tidy`): when the batch changes C++ under src/, the translation units it
-     touches are analyzed at `pre` and at the tip, and a finding only the tip has fails; with several heads a
-     failure replays them one at a time and fails only the head(s) that add a finding; then the ThreadSanitizer gate
-     (`tools/tsan/tsan`, the same way, when the batch changes shared state);
+  2d. then the clang-tidy gate (`tools/tidy/tidy`) beside the build of step 3: when the batch changes C++ under src/, the
+     translation units it touches are analyzed, and a finding only the tip has fails; with several heads a failure
+     replays them one at a time, fails only the head(s) that add a finding and builds the rest again;
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
@@ -45,6 +44,9 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      the passed watch (or the hold) moves `refs/promoted/bots`, the last promoted revision, to the batch's tip; a
      rollback leaves it alone, and after the heads land the drain runs the slice-branch prune once (best effort; it passes WOW_PRUNE=0 so
      `work integrate` never prunes);
+  4b. a landed batch that changed shared state (`tools/tsan/tsan needs`) starts `tsan after` detached: the ThreadSanitizer
+     gate on the newest landed tip, one run at a time, outside the landing lock; a race opens a roadmap item. Its output
+     is `$RUNTIME_ROOT/queue/tsan.log`;
   5. per landed head whose vplan is `auto`: run the plan's commands, judge mechanically (exact substring / exit code)
      else with ONE headless `claude -p` (billed by `usage pace`, deferred on a plan running over its weekly pace), then `roadmap verify N --auto|--fail`.
 
@@ -63,6 +65,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import click
@@ -156,7 +159,7 @@ class Drain:
         # The promotion guards alone (read-only, no lock): run on the integrated batch before the gate and the build.
         self.check_cmd = argv_of("WOW_QUEUE_CHECK_CMD", self.work + ["promote", "--check"])
         self.build_cmd = argv_of("WOW_QUEUE_BUILD_CMD", [str(ROOT / "build-trinitycore.sh")])
-        # The batch's ThreadSanitizer gate (tools/tsan/tsan); none for a SRC that is not the tree it builds.
+        # The ThreadSanitizer run after a landing (tools/tsan/tsan); none for a SRC that is not the tree it builds.
         real = self.src.resolve() == (ROOT / "trinitycore").resolve()
         self.tsan = argv_of("WOW_QUEUE_TSAN_CMD", [str(ROOT / "tools/tsan/tsan")] if real else [])
         # The batch's clang-tidy gate (tools/tidy/tidy), likewise none for a fixture SRC.
@@ -449,7 +452,7 @@ class Drain:
         return found
 
     def check_batch(self, heads, pre):
-        """The promotion guards on the integrated batch, before the ThreadSanitizer gate and the build (a refusal
+        """The promotion guards on the integrated batch, before the clang-tidy gate and the build (a refusal
         found at the promote costs both, then a rollback). A blocker that names files a head added fails that head
         only, and the rest is replayed and checked again; any other blocker (the tree, the roadmap, the wowdb2
         tables, the live stack) belongs to the batch, so every head fails with the report. -> the heads that pass."""
@@ -537,8 +540,6 @@ class Drain:
             self.note_added(h, before)
             integrated.append(h)
         integrated = self.check_batch(integrated, pre)
-        integrated = self.tidy_batch(integrated, pre)
-        integrated = self.tsan_batch(integrated, pre)
         if not integrated:
             if self.dirty_bots:
                 self.publish()
@@ -549,7 +550,11 @@ class Drain:
             self.restore_bots(pre)
             self.publish()
             return []
-        ok, out = self.build()
+        integrated, ok, out = self.gate_and_build(integrated, pre)
+        if not integrated:
+            self.tag("prev", "local")   # the build tagged the refused tip
+            self.publish()
+            return []
         good, last_ok = integrated, True
         if not ok:
             self.say("batch build failed - bisecting")
@@ -606,6 +611,7 @@ class Drain:
             self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"queue batch {self.batch}, bots {post[:12]}")
             conf = f" + conf {h['conf_branch']}" if h.get("conf_branch") else ""
             self.land_head(h, f"promoted, bots {post[:12]}{conf}")
+        self.tsan_after(good, pre, post)
         return good
 
     def merge_confs(self, heads):
@@ -629,30 +635,52 @@ class Drain:
 
     # ---- the clang-tidy gate, once per batch
     def tidy_needed(self, base, tip):
-        """-> True when base..tip changes C++ under src/ (`tidy needs`); False without a gate to run."""
+        """-> True when base..tip changes C++ under src/ (`tidy needs`), or that could not be told (the gate then
+        says why); False without a gate to run."""
         if not self.tidy:
             return False
         rc, out = sh(self.tidy + ["needs", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT))
         self.say(out.strip().splitlines()[0] if out.strip() else f"tidy needs: rc {rc}")
-        return rc == 0
+        return rc != 1
 
     def tidy_gate(self, base, tip):
         """-> None on a pass, else the gate's output (exit 2, a run that could not be made, fails the head too:
         nothing is analyzed, so nothing may land unchecked)."""
-        rc, out = sh(self.tidy + ["gate", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT))
+        rc, out = sh(self.tidy + ["gate", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT),
+                     env=dict(os.environ, WOW_TIDY_POOL="queue"))
         return None if rc == 0 else f"tidy gate rc {rc}\n{out}"
 
-    def tidy_batch(self, heads, pre):
-        """One gate run on pre..tip when the batch changes C++. On a failure the heads are replayed again one at a
-        time from `pre`, the gate running on each head's own diff: a head that adds a finding fails and bots goes
-        back to before it; the replay goes on with the rest. -> the heads that passed."""
+    def gate_and_build(self, heads, pre):
+        """The clang-tidy gate on pre..tip (when the batch changes C++) beside the image build; both read committed
+        revisions, and bots does not move until both are done. A failed gate leaves the heads that pass it, built
+        again. -> (heads that passed the gate, build ok, build output)."""
         tip = self.tip(self.branch)
-        if not heads or not self.tidy_needed(pre, tip):
-            return heads
-        self.say(f"tidy: gate on the batch {pre[:12]}..{tip[:12]}")
-        why = self.tidy_gate(pre, tip)
+        needed = self.tidy_needed(pre, tip)
+        if needed:
+            self.say(f"tidy: gate on the batch {pre[:12]}..{tip[:12]}, beside the build")
+        t0 = time.time()
+
+        def timed(fn, *args):
+            return fn(*args), round(time.time() - t0)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            gate = pool.submit(timed, self.tidy_gate, pre, tip) if needed else None
+            (ok, out), secs = timed(self.build)
+            why, gate_secs = gate.result() if gate else (None, 0)
+        self.say(f"build {'ok' if ok else 'failed'} in {secs} s"
+                 + (f"; clang-tidy {'ok' if why is None else 'failed'} in {gate_secs} s" if needed else ""))
         if why is None:
-            return heads
+            return heads, ok, out
+        good = self.tidy_failed(heads, pre, why)
+        if not good:
+            return [], False, ""
+        ok, out = self.build()
+        return good, ok, out
+
+    def tidy_failed(self, heads, pre, why):
+        """The batch failed the gate with the output `why`: the heads are replayed again one at a time from `pre`,
+        the gate running on each head's own diff: a head that adds a finding fails and bots goes back to before it;
+        the replay goes on with the rest. -> the heads that passed."""
         if why.startswith("tidy gate rc 2"):   # the analysis could not be made: replaying heads would not change that
             self.restore_bots(pre)
             for h in heads:
@@ -681,51 +709,27 @@ class Drain:
             good.append(h)
         return good
 
-    # ---- the ThreadSanitizer gate, once per batch
-    def tsan_needed(self, base, tip):
-        """-> True when base..tip changes shared state (`tsan needs`); False without a gate to run."""
+    # ---- the ThreadSanitizer run after a landing
+    def tsan_after(self, heads, pre, post):
+        """Start `tsan after` detached when the landed batch changes shared state (`tsan needs`). Best effort: the
+        batch is live, so nothing here fails it."""
         if not self.tsan:
-            return False
-        rc, out = sh(self.tsan + ["needs", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT))
+            return
+        rc, out = sh(self.tsan + ["needs", "--base", pre, "--tip", post, "--repo", str(self.src)], cwd=str(ROOT))
         self.say(out.strip().splitlines()[0] if out.strip() else f"tsan needs: rc {rc}")
-        return rc == 0
-
-    def tsan_gate(self):
-        """-> None on a pass, else the gate's output."""
-        rc, out = sh(self.tsan + ["gate", "--rev", self.tip(self.branch)], cwd=str(ROOT))
-        return None if rc == 0 else f"tsan gate rc {rc}\n{out}"
-
-    def tsan_batch(self, heads, pre):
-        """One gate run on the batch tip when the batch changes shared state. On a failure the heads are replayed
-        again one at a time from `pre`, the gate running after each head that needs it: the first failing head
-        fails, bots goes back to before it, and the replay goes on with the rest. -> the heads that passed."""
-        if not heads or not self.tsan_needed(pre, self.tip(self.branch)):
-            return heads
-        self.say(f"tsan: gate on the batch tip {self.tip(self.branch)[:12]}")
-        why = self.tsan_gate()
-        if why is None:
-            return heads
-        if len(heads) == 1:
-            self.restore_bots(pre)
-            self.fail_head(heads[0], "ThreadSanitizer race in the bot framework", why)
-            return []
-        self.say("tsan: the batch failed - replaying it head by head")
-        self.restore_bots(pre)
-        good = []
-        for h in heads:
-            before = self.tip(self.branch)
-            replay = self.integrate_one(h, tsan=False)
-            if replay:
-                self.fail_head(h, "replay conflict", replay)
-                continue
-            if self.tsan_needed(before, self.tip(self.branch)):
-                why = self.tsan_gate()
-                if why:
-                    self.restore_bots(before)
-                    self.fail_head(h, "ThreadSanitizer race in the bot framework", why)
-                    continue
-            good.append(h)
-        return good
+        if rc == 1:
+            return
+        log = runtime() / "queue" / "tsan.log"
+        env = {k: v for k, v in os.environ.items() if k != landing_lock.HELD_ENV}   # it outlives this batch's lock
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "a") as f:
+                subprocess.Popen(self.tsan + ["after", "--base", pre, "--tip", post,
+                                              "--items", ",".join(str(h["num"]) for h in heads)],
+                                 cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
+            self.say(f"tsan: run on {post[:12]} started after the landing ({log})")
+        except OSError as exc:
+            self.say(f"tsan: the run after the landing did not start: {exc}")
 
     def settle_split(self, heads, pre):
         """The batch build already failed: split in half (the whole batch is not rebuilt again)."""

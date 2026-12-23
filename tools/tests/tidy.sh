@@ -4,7 +4,9 @@
 # compile_commands.json listing the worktree's .cpp files, its clang-tidy reports a finding on every source
 # line marked `DEREF` (a null dereference) or `MOVED` (use after move) in the TU and the headers it includes,
 # and exits 124 for a TU marked `TIMEOUT`. A new finding fails; an existing one passes, also when its line
-# moved; a header change analyzes the including TUs; a suppression needs a reason. No docker, no clang.
+# moved; the base is analyzed only for a finding no landed revision's result has; a changed header no changed
+# .cpp includes is analyzed through one .cpp that does; a pool has its own lock; the containers of dead runs are
+# removed. A suppression needs a reason. No docker, no clang.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -30,6 +32,9 @@ state = Path(os.environ["FAKE_STATE"])
 a = sys.argv[1:]
 with open(state / "calls.log", "a") as f:
     f.write(" ".join(a) + "\n")
+if a[0] == "ps":
+    print((state / "ps").read_text() if (state / "ps").exists() else "")
+    sys.exit(0)
 if a[0] in ("image", "rm", "build"):
     sys.exit(0)
 def mounts(name):
@@ -174,17 +179,72 @@ if [ "$rc" = 1 ] && grep -q "Brace.cpp:9:.*(in AddSC_brace)" <<<"$out" && grep -
     && grep -q "Brace.cpp:14:.*(in <file scope>)" <<<"$out"; then ok "a finding on a closing brace names the function it closes"; else bad "closing brace: rc $rc $out"; fi
 git -C "$R" checkout -q "$P3"
 
-# a header change analyzes the TUs that include it, each at both revisions
+# a finding only an un-landed branch has is not a known one: the same change on another branch still fails
+git -C "$R" checkout -q -b twin "$P2"
+printf '// docs 2\n' >"$R/README"
+commit "docs on the twin"
+T1=$(gitc rev-parse HEAD)
+gitc cherry-pick "$P3" >/dev/null
+out=$(gate "$T1" HEAD); rc=$?
+if [ "$rc" = 1 ] && grep -q "NEW src/server/game/Bots/Foo.cpp:16:" <<<"$out"; then ok "a finding of a branch that is no ancestor of the base is still new"; else bad "un-landed finding: rc $rc $out"; fi
+
+# findings an ancestor's result already has need no run at the base
+git -C "$R" checkout -q -b known "$P2"
+printf '// docs 3\n' >"$R/README"
+commit "docs before the change"
+K1=$(gitc rev-parse HEAD)
+sed -i 's|^    int y = 3;|    int y = 4;|' "$R/src/server/game/Bots/Foo.cpp"
+commit "touch Other again"
+n=$(grep -c "run -d" "$TMP/state/calls.log")
+out=$(gate "$K1" HEAD); rc=$?
+n2=$(grep -c "run -d" "$TMP/state/calls.log")
+if [ "$rc" = 0 ] && [ $((n2 - n)) = 1 ] && grep -q "0 checked at the base: 0 new, 1 existing" <<<"$out"; then ok "a finding the nearest ancestor's result has is existing without a run at the base"; else bad "known: rc $rc, $((n2 - n)) containers: $out"; fi
+
+# a changed header no changed .cpp includes: one including TU, its own .cpp first
+git -C "$R" checkout -q "$P3"
 cat >>"$R/src/server/game/Bots/Foo.h" <<'H'
 // MOVED
 H
 commit "header change"
 P4=$(gitc rev-parse HEAD)
 out=$(gate "$P3" "$P4"); rc=$?
-if [ "$rc" = 1 ] && grep -q "included by 3 other .cpp" <<<"$out" && grep -q "NEW src/server/game/Bots/Foo.h:3: bugprone-use-after-move" <<<"$out"; then ok "a changed header: the including TUs are analyzed and its new finding fails (counted once)"; else bad "header: rc $rc $out"; fi
-if grep -q "Z.cpp" <<<"$out"; then bad "an unrelated TU was analyzed"; else ok "a TU that does not include the header is left out"; fi
-out=$(PATH="$TMP/bin:$PATH" "$T/tools/tidy/tidy" gate --base "$P3" --tip "$P4" --repo "$R" --max-tus 2 2>&1)
-if grep -q "capped: 2 of 3 including" <<<"$out"; then ok "the cap on including TUs is reported"; else bad "cap: $out"; fi
+if [ "$rc" = 1 ] && grep -q "1 changed header(s): 1 including .cpp" <<<"$out" && grep -q "NEW src/server/game/Bots/Foo.h:3: bugprone-use-after-move" <<<"$out"; then ok "a changed header: one including TU is analyzed and the header's new finding fails"; else bad "header: rc $rc $out"; fi
+if grep -q "existing src/server/game/Bots/Foo.cpp" <<<"$out"; then ok "the including TU of a header is its own .cpp"; else bad "header's own .cpp: $out"; fi
+printf 'void Baz::Run()\n{\n    Foo g;\n}\n' | sed '1i #include "Foo.h"' >"$R/src/server/game/Bots/Baz.cpp"
+printf '// MOVED\n' >>"$R/src/server/game/Bots/Foo.h"
+commit "header change with an including .cpp"
+out=$(gate "$P4" HEAD); rc=$?
+if [ "$rc" = 1 ] && grep -q "1 changed header(s): 0 including" <<<"$out" && grep -q "NEW src/server/game/Bots/Foo.h:4:" <<<"$out"; then ok "a changed .cpp that includes the header covers it"; else bad "covered header: rc $rc $out"; fi
+git -C "$R" checkout -q "$P3"
+printf '#pragma once\n' >"$R/src/server/game/Unrelated.h"
+printf '// touched\n' >>"$R/src/server/game/Bots/Foo.h"
+commit "two headers"
+out=$(tidy gate --base "$P3" --tip HEAD --max-tus 1)
+if grep -q "capped: 1 of 2 including" <<<"$out"; then ok "the cap on including TUs is reported"; else bad "cap: $out"; fi
+
+# a pool has its own lock: a held default lock does not block it, and it does block the default pool
+exec 9>"$TMP/tidydir/lock"
+flock 9
+sed -i 's|^    int y = 3;|    int y = 5;|' "$R/src/server/game/Bots/Foo.cpp"
+commit "touch for the pool"
+out=$(WOW_TIDY_POOL=queue timeout 20 "$T/tools/tidy/tidy" gate --base HEAD~1 --tip HEAD --repo "$R" 2>&1 9>&-); rc=$?
+if [ "$rc" = 0 ] && [ -d "$TMP/tidydir/pool-queue/wt/tidy-b" ]; then ok "a pool runs beside a held default lock, in its own directories"; else bad "pool: rc $rc $out"; fi
+timeout 2 "$T/tools/tidy/tidy" gate --base HEAD~1 --tip HEAD --repo "$R" >/dev/null 2>&1 9>&-; rc=$?
+if [ "$rc" = 124 ]; then ok "the default pool waits for its lock"; else bad "default lock: rc $rc"; fi
+exec 9>&-
+
+# containers: a dead run's are removed, a live run's and any other name kept; the last 8 hyperthreads are left free
+sleep 0 & DEAD=$!
+wait "$DEAD"
+printf 'tidy-a-%s\ntidy-queue-b-%s\ntidy-a-%s\ntidy-other\n' "$DEAD" "$DEAD" "$$" >"$TMP/state/ps"
+: >"$TMP/state/calls.log"
+sed -i 's|^    int y = 5;|    int y = 6;|' "$R/src/server/game/Bots/Foo.cpp"
+commit "touch for the reap"
+WOW_TIDY_CPUSET=0-3 gate HEAD~1 HEAD >/dev/null
+if grep -qx "rm -f tidy-a-$DEAD" "$TMP/state/calls.log" && grep -qx "rm -f tidy-queue-b-$DEAD" "$TMP/state/calls.log" \
+    && ! grep -qE "rm -f tidy-(a-$$|other)\$" "$TMP/state/calls.log"; then ok "only the containers of dead runs are removed"; else bad "reap: $(grep 'rm -f' "$TMP/state/calls.log")"; fi
+if grep -q "run -d .*--cpuset-cpus 0-3" "$TMP/state/calls.log"; then ok "the container is pinned"; else bad "cpuset: $(grep 'run -d' "$TMP/state/calls.log")"; fi
+rm -f "$TMP/state/ps"
 
 # a TU past its timeout is reported, not a finding
 git -C "$R" checkout -q "$P3"
