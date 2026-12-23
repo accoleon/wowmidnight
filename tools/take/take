@@ -417,8 +417,10 @@ margin, then its indented lines. The take block is blanked before the file is st
                                  recording runs, the table offers that Prey hunt (zone 1 Eversong Woods,
                                  2 Zul'Aman, 3 Harandar, 4 Voidstorm, 5 the Coiled Isle) and the camera
                                  gets the goal `prey`
-  content quest <questId>        the camera, alone in a party of one, has the quest and its guide `route` from the
-                                 stage file with `goal none`; once the recording runs it gets the goal `questing`
+  content quest <questId> [route "<guide>" step <N>]
+                                 the camera, alone in a party of one, has the quest from the stage file with
+                                 `goal none`; once the recording runs it gets the goal `questing` and is put on
+                                 that guide step (a goal change drops the stage file's own `route`)
   start in-world | before-pull   record from the world entry (default), or once the camera stands in
                                  an instance (staged content only)
   stop run-end [+S] | hunt-end [+S] | turn-in [+S] | kill <DungeonEncounter id> [+S] | seconds <N>
@@ -461,6 +463,8 @@ class Take:
     dungeon: int = 0
     quest: int = 0
     zone: int = 0
+    route: str = ""
+    route_step: int = 0
     role: str = ""
     start: str = "in-world"
     stop: str = ""
@@ -533,6 +537,9 @@ def stage_groups(lines):
     return groups
 
 
+QUEST_CONTENT_RE = re.compile(r'content\s+quest\s+([1-9]\d*)(?:\s+route\s+"([^"]+)"\s+step\s+([1-9]\d*))?', re.I)
+
+
 def parse_take_lines(take, entries, problems):
     seen = set()
     for no, line in entries:
@@ -572,11 +579,12 @@ def parse_take_lines(take, entries, problems):
                 take.role = args[2] if len(args) == 3 else ""
             elif len(args) == 3 and args[0] == "hunt" and args[1].isdigit() and int(args[1]) > 0 and args[2] in ("1", "2", "3", "4", "5"):
                 take.content, take.quest, take.zone = "hunt", int(args[1]), int(args[2])
-            elif len(args) == 2 and args[0] == "quest" and args[1].isdigit() and int(args[1]) > 0:
-                take.content, take.quest = "quest", int(args[1])
+            elif args and args[0] == "quest" and (m := QUEST_CONTENT_RE.fullmatch(line.strip())):
+                take.content, take.quest = "quest", int(m[1])
+                take.route, take.route_step = m[2] or "", int(m[3] or 0)
             else:
                 bad("usage: content staged | content queue <dungeonId> [tank|healer|damage] | content hunt <questId> <zone 1-5> | "
-                    "content quest <questId>")
+                    "content quest <questId> [route \"<guide>\" step <N>]")
         elif key == "start":
             if args not in (["in-world"], ["before-pull"]):
                 bad("usage: start in-world | before-pull")
@@ -1017,6 +1025,10 @@ class Run:
             return self.begin_hunt()
         if t.content == "quest":
             _, out = self.observe("console", f".bots goal {t.camera} questing", what="observe console")
+            if t.route:
+                _, out = self.observe("console", f".bots guide stage {t.camera} {t.route_step} {t.route}", what="observe console")
+                if "staged at guide" not in out:
+                    raise PhaseFailed(f"{t.camera} is not on step {t.route_step} of its guide", self.last_cmd, out)
             return "pass", out.strip().splitlines()[-1] if out.strip() else "goal questing"
         if t.content != "queue":
             return "skip", "content staged"
