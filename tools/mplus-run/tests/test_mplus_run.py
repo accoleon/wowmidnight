@@ -407,10 +407,10 @@ def test_play_names_every_failed_check(slice_root):
     conf = slice_root / "stacks/active/s1/configs/bots.d/bots.conf"
     conf.write_text(conf.read_text().replace("GatherLearn = 0", "GatherLearn = 1"))
     os.utime(conf, (time.time() + 100, time.time() + 100))
-    shell = FakeShell(rev=(0, "rev ok: s1 runs abc+ (its tree HEAD, built from uncommitted changes)"), check=(0, "world pending=2 newest=x"), count=(0, "4"))
+    shell = FakeShell(rev=(0, "rev ok: s1 runs abc+ (its tree HEAD, built from uncommitted changes)"), check=(0, "world pending=2 newest=x"), count=(0, "4\tFATAL\n0\tMissing name\n"))
     with pytest.raises(player.PlayError) as e:
         make_plan(slice_root, shell).run()
-    for word in ("uncommitted", "pending [2]", "4 lines of FATAL", "GatherLearn is 1", "written after the server started"):
+    for word in ("uncommitted", "pending [2]", "4 FATAL, 0 Missing name lines of FATAL", "GatherLearn is 1", "written after the server started"):
         assert word in str(e.value)
     assert not any("stage" in c for c in shell.calls) and not (slice_root / "out").exists()
 
@@ -495,7 +495,7 @@ def test_a_stopped_play_leaves_no_process(slice_root, sig):
                                  (slice_root / name).chmod(0o755))
     script("stack.sh", 'case $1 in rev) echo "rev ok: s1 runs a (its tree HEAD)";; stage) touch staging; sleep 300 & sleep 300;; esac\n')
     script("tools/sql-migration/wow-sql-migration", "echo world pending=0\n")
-    script("tools/observe/observe", 'case "$*" in *count*) echo 0;; *perf*) echo "BOTPERF world_tick max_us=10";; *) echo "Update time diff: 1"; esac\n')
+    script("tools/observe/observe", '''case "$*" in *count*) printf '0\\tFATAL\\n0\\tMissing name\\n';; *perf*) echo "BOTPERF world_tick max_us=10";; *) echo "Update time diff: 1"; esac\n''')
     script("tools/stage-library/stage-library", f"cat {slice_root / 'party.stage'}\n")
     code = ("import sys, pathlib, importlib.util as u, importlib.machinery as m; sys.path.insert(0, sys.argv[1]); import play\n"
             "load = m.SourceFileLoader('mplus_run', sys.argv[1] + '/mplus-run'); mr = u.module_from_spec(u.spec_from_loader('mplus_run', load))\n"

@@ -230,9 +230,9 @@ class Plan:
         if code or not pending or any(pending):
             bad.append(f"migrations: exit {code}, pending {pending or 'unknown'}: {text.strip()[-400:]}")
         code, text = self.shell.run(self.bad_log())
-        count = text.strip().splitlines()[-1] if text.strip() else ""
-        if count != "0":
-            bad.append(f"log: {count or 'no answer'} lines of {BAD_LOG} since the start")
+        counts = re.findall(r"^(\d+)(?:\t(.*))?$", text, re.M)   # one line per word of the pattern
+        if code > 1 or not counts or any(int(n) for n, _ in counts):   # 1: no line found
+            bad.append(f"log: {', '.join(' '.join(c) for c in counts) or 'no answer'} lines of {BAD_LOG} since the start")
         files = [self.dir / "configs/worldserver.conf", *sorted((self.dir / "configs/bots.d").glob("*.conf"))]
         have = settings([f for f in files if f.is_file()])
         for k, want in EXPECTED.items():
