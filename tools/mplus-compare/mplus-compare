@@ -2105,6 +2105,22 @@ def ref_forces(ref):
     return {n: total[n] / count[n] for n in total}, ref.record.get("total_enemy_forces") or 0
 
 
+# Two spells of one place in a boss's cycle: The Hoardmonger's Earthshatter Slam is Bonespike Slam once he has eaten at the Bone Pile.
+SAME_SLOT = {1234021: 1235129}
+# A player's damage redirect that the log and our archive write with the boss as its source: Blessing of Sacrifice.
+REDIRECTS = {6940}
+
+
+def slot_name(spells, spell_id):
+    return spells.name(SAME_SLOT.get(spell_id, spell_id))
+
+
+def cast_gaps(t):
+    """The gaps of an ability's casts, each as half the time over two gaps: one with two places in the cycle (25 s, 40 s, 25 s ...)
+    has two gaps, and their median is one or the other by the number of casts."""
+    return [(b - a) / 2 for a, b in zip(t, t[2:])] or [b - a for a, b in zip(t, t[1:])]
+
+
 def ref_boss_data(ref, spells, pull, trash):
     """One reference boss pull, times in seconds from its start: casts {name: [t]} of cast bars begun, instant {name} of casts
     with no cast bar, damage {name: {spec: [(t, amount + absorbed)]}} on the players. Trash creatures' casts and hits are out."""
@@ -2112,24 +2128,28 @@ def ref_boss_data(ref, spells, pull, trash):
     actors, _ = ref.master()
     pl = ref.players()
     casts, instant, damage = defaultdict(list), set(), defaultdict(lambda: defaultdict(list))
+    casters = defaultdict(set)
     for e in ref.events("Casts", "Enemies", lo, hi):
         src = e.get("sourceID")
         if src in pl or actors.get(src, {}).get("gameID") in trash:
             continue
-        name = spells.name(e["abilityGameID"])
+        name = slot_name(spells, e["abilityGameID"])
         if e["type"] == "begincast":
             casts[name].append(ref.fs(e["timestamp"]) - lo)
+            casters[name].add(actors.get(src, {}).get("gameID"))
         elif e["type"] == "cast":
             instant.add(name)
     for e in ref.events("DamageTaken", "Friendlies", lo, hi):
         tgt, src = e.get("targetID"), e.get("sourceID")
         if e["type"] != "damage" or tgt not in pl or src in pl or actors.get(src, {}).get("gameID") in trash:
             continue
+        if e["abilityGameID"] in REDIRECTS:
+            continue
         amount = e.get("amount", 0) + e.get("absorbed", 0)
         if amount:
             name = "Melee" if e["abilityGameID"] == 1 else spells.name(e["abilityGameID"])
             damage[name][pl[tgt]["spec"]].append((ref.fs(e["timestamp"]) - lo, amount))
-    return {"name": pull["boss"], "id": pull["wow_encounter_id"], "duration": hi - lo, "casts": dict(casts),
+    return {"casters": dict(casters), "level": ref.record["mythic_level"], "name": pull["boss"], "id": pull["wow_encounter_id"], "duration": hi - lo, "casts": dict(casts),
             "instant": instant - set(casts), "damage": {k: dict(v) for k, v in damage.items()}}
 
 
@@ -2161,19 +2181,23 @@ def cast_points(boss, name, pulls):
     f_ref, f_ours = ref_t[0] if ref_t else None, med(first)
     f_r = None if f_ours is None or f_ref is None else max(f_ours, 1.0) / max(f_ref, 1.0)
     out.update(ref_first=f_ref, ours_first=f_ours, first_ratio=f_r, first=band(f_r) if ref_t else None)
-    gaps = [b - a for a, b in zip(ref_t, ref_t[1:])]
+    gaps = cast_gaps(ref_t)
     if not gaps:
         out.update(ref_interval=None, ours_interval=None, interval_ratio=None, interval=None)
         return out
     ours_gaps = []
     for L, t in got:
-        ours_gaps += [b - a for a, b in zip(t, t[1:])]
+        ours_gaps += cast_gaps(sorted(t))
         if len(t) < 2 and L >= ref_t[1] * BAND[1]:
             ours_gaps.append(math.inf)
     i_ref, i_ours = med(gaps), med(ours_gaps)
     i_r = ratio(i_ours, i_ref)
     out.update(ref_interval=i_ref, ours_interval=i_ours, interval_ratio=i_r, interval=band(i_r))
     return out
+
+
+# One keystone level's step of enemy damage (levels 10 and up): a pull of another level than the reference's is expected at its own level's size.
+LEVEL_STEP = 1.1
 
 
 def damage_points(boss, name, pulls, specs):
@@ -2188,7 +2212,7 @@ def damage_points(boss, name, pulls, specs):
                 continue
             length += p["length"]
             ours += sum(p["damage"].get(name, {}).get(spec, ())) / members
-            exp += expected(ref_ev, p["length"], boss["duration"], lambda e: e[1])
+            exp += expected(ref_ev, p["length"], boss["duration"], lambda e: e[1]) * LEVEL_STEP ** (p["level"] - boss["level"])
         if not (ref_ev or ours):
             continue
         if ours and not exp:
@@ -2207,18 +2231,22 @@ def party_bosses(P, bosses, map_id, end, trash, spells, begins):
                   "order by opened_ms", P.run, P.instance, map_id, P.start, end)
     out = defaultdict(list)
     wanted = {b["id"] for b in bosses}
+    casters = {b["id"]: b["casters"] for b in bosses}
     for enc, lo, hi, result in rows:
         if enc not in wanted:
             continue
         casts, damage = defaultdict(list), defaultdict(lambda: defaultdict(list))
         for t, d in begins:
             if lo <= t <= hi and d.get("instance_id") == P.instance and d.get("caster_entry") not in trash:
-                casts[spells.name(d["spell"])].append((t - lo) / 1000)
+                # a cast bar the log writes for one creature only (an Echo's own Echoing Maul has none there)
+                name = slot_name(spells, d["spell"])
+                if d.get("caster_entry") in casters[enc].get(name, {d.get("caster_entry")}):
+                    casts[name].append((t - lo) / 1000)
         for t, g, d in P.db.rows(list(P.members), "damage", "taken", lo, hi, P.run):
             src, amount = d.get("source_entry"), d.get("original") or 0
-            if src and src not in trash and amount:
+            if src and src not in trash and amount and d.get("spell") not in REDIRECTS:
                 damage[spells.name(d.get("spell") or 0)][P.members[g]["spec"]].append(amount)
-        out[enc].append({"party": P.label, "length": (hi - lo) / 1000, "ended": hi, "result": result, "casts": casts, "damage": damage,
+        out[enc].append({"party": P.label, "level": P.level, "length": (hi - lo) / 1000, "ended": hi, "result": result, "casts": casts, "damage": damage,
                          "specs": Counter(m["spec"] for m in P.members.values())})
     return out
 
