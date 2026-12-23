@@ -6,7 +6,10 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 | command | does |
 |---|---|
 | `usage now [--json]` | weekly percent (and the 5h one on a plan that has it; else `h5` is null), resets, reading age (warns on stderr >120 s) |
-| `usage pace [--json]` | the pacing governor (below): plan and API paces, `billing_choice`, `billing_reason`, `slice_cap`, `live_slices`, `slice_room`, `api_slice_cap`, `api_slice_room` |
+| `usage pace [--json]` | the pacing governor (below): plan and API paces, `billing_choice`, `billing_reason`, `slice_cap`, `live_slices`, `slice_room`, `api_slice_cap`, `api_slice_room`, `reset_due`, `reset_notice`, `promo_multiplier`, `promo_ends` |
+| `usage offers [show] [--json]` | the limit resets and usage promotions found, each reset's use, the last check and any failing source |
+| `usage offers refresh [--force]` | read the sources that are due (the status line's refresh runs it detached) and notify when a held reset is due |
+| `usage offers used\|held\|auto ID` | overrule the detected use of a limit reset; `auto` follows the detection again |
 | `usage ledger add --tool T --cost USD [--model M] [--note N]` | append one API-billed run to `$RUNTIME_ROOT/usage/api-ledger.jsonl` (`{ts, tool, cost_usd, model, note}`) |
 | `usage ledger session --session S --cost USD [--model M]` | append the API-billed session's cost since its last row (tool `session`); the status line calls it |
 | `usage session [--billing auto\|api\|plan] [ARGS...]` | exec Claude Code on the plan or the API key per the `sessions` billing (below) |
@@ -30,6 +33,12 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
 - **plan:** `plan_pace = wk_used / (100 * week_elapsed)`, `week_elapsed = 1 - resets_in / 604800`; 1.0 in the
   week's first hour. A reading older than an hour (or one from before the week reset) leaves it unknown
   (`plan_pace` null, `plan_unknown` says why): no throttling from it, so no slice cap.
+- **offers in the plan pace** (`## Offers`): a held limit reset that expires inside the week adds 100 to the week's
+  budget, and the current 100 has its own even line that ends at the reset's deadline; the pace is the lower of the two.
+  A reset used this week adds the percent used before it to both sides. While a usage promotion runs and ends before
+  the week does, the week's even line ends with the promotion (a percent buys more until then). The server already
+  counts promoted usage at its lower rate, so the percent itself is not scaled. `plan_spend_by` is the date the even
+  line runs to; `billing_choice` spends the plan down toward it.
 - **api:** `api_pace = api_spent / (monthly_usd * cycle_elapsed)` over the ledger rows since the last refill (00:00
   `tz` on `refill_day`); 1.0 in the cycle's first hour. `api_left`, `cycle_start`, `next_refill`.
 - **billing_choice** (with `billing_reason`, the rule that decided), first match:
@@ -76,8 +85,35 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
 Config: `$RUNTIME_ROOT/usage/api-credit.json`, written with the defaults when missing (`monthly_usd` 200,
 `refill_day` 10, `tz` America/Los_Angeles, `base_slices` 3, `bands` `[[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]]`,
 `min_slices` 1, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
-`api_session_model` opus, `dispatch_cap_usd`; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
+`api_session_model` opus, `dispatch_cap_usd`, `reset_use_at` 95, `reset_lead_h` 6; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
 `api $S/$M · room R` segment (the spend summed from the ledger since `cycle_start`).
+
+## Offers
+
+`tools/lib/claude_offers.py` keeps `$RUNTIME_ROOT/usage/offers.json` with no hand edits. Each source has its own due
+time; a failing one keeps its last facts, shows in `usage pace` and `usage offers`, and is tried again after 30 minutes.
+
+- **the usage endpoint** (`GET https://api.anthropic.com/api/oauth/usage`, every 10 minutes, with the plan login's token;
+  an expired token is left for Claude Code to renew): the weekly percent. While it is under 15 minutes old
+  the pace uses it over the status line's reading, which an idle session redraws with an old percent. A fall of 5 points or more to under half,
+  inside one weekly window, is a used limit reset. A reset that Anthropic gives to everyone looks the same: `usage offers
+  held ID` corrects it. The endpoint's reset grants (`cedar_ember`) are stored and shown but not paced on: the server
+  answers `surface` (not offered to this client). The endpoint is undocumented.
+- **Claude Code's promo notice** (`.claude.json` of the plan's config dir): its link leads to the terms article.
+- **the help center** (every 6 hours): the sitemap (`ETag`) names the offer articles by their address and when each
+  changed. A new or changed article is read once by a tool-less `claude -p` on the plan (`--safe-mode`, `$0.50` cap) that
+  returns kind, dates, multiplier, scope and whether this plan gets it. An offer is kept only with a dated end, a sane
+  length and a quote that is in the article. `WOW_OFFERS_CLAUDE` replaces the command in tests.
+
+A published reset counts as held until it is used or expires: no source tells whether this account still has it. Only
+offers on the whole weekly limit are paced on; a reset for some models or the five-hour limit is listed.
+
+**A reset is used by hand** in Claude > Settings > Usage: Anthropic documents no other way, and it cannot be undone. It is
+due at `reset_use_at` (95) percent of the week or `reset_lead_h` (6) hours before it expires; then the status line shows
+`USE FREE RESET`, the prompt hook tells the session, and `notify-send` fires once per reason. The reset leaves the
+weekly reset day where it is.
+
+Test: `tools/usage/tests/test_offers.py`.
 
 ## Run rows
 

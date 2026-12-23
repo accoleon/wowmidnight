@@ -303,6 +303,8 @@ check "RUNTIME_ROOT names the shared master" "$TMP/rt/roadmap/items.sqlite" \
 
 # pace and the API ledger: the edge cases live in test_pace.py (unittest, its own temp dirs)
 run python3 "$HERE/test_pace.py"; exit_is "pace/ledger unit tests" 0 "$RC"
+run python3 "$HERE/test_offers.py"; exit_is "offers unit tests" 0 "$RC"
+[ "$RC" = 0 ] || printf '%s\n' "$OUT" >&2
 run python3 "$HERE/test_billing.py"; exit_is "billing policy unit tests" 0 "$RC"
 [ "$RC" = 0 ] || printf '%s\n' "$OUT" >&2
 
