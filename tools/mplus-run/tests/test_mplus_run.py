@@ -279,6 +279,8 @@ def test_damage_per_second_of_the_clock_by_phase():
     assert (stack["phase"], stack["seconds"], stack["damage"], stack["healing"], stack["specs"]) == ("stack", 30, 800, 50, {"A": 100, "B": 700})
     (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, None, spec, {"x"})
     assert (boss["phase"], boss["damage"], boss["healing"]) == ("boss", 900, None)
+    (c,) = mr.curve_rows([("x", 0, 40), ("open", 41, None)], [d._replace(amount=d.amount * 10000) for d in damage])
+    assert c["at"] == {"0.25": 10, "0.5": 20, "0.75": 20, "0.9": 20} and (c["last_blow"], c["seconds"]) == (20, 40)
     bands = mr.band_rows(side, damage)
     assert sum(b["seconds"] for b in bands.values()) == 41 and sum(b["damage"] for b in bands.values()) == 900
 
