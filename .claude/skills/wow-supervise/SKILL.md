@@ -30,9 +30,10 @@ lands what improves the item and starts the next run, without waiting on the use
    open; the loop closes it with `roadmap done N` when the goal is met.
 
 ## The loop
-- **Keep the slice cap full**: while `usage pace` shows room for this session's billing (`slice_room` on the plan,
-  `api_slice_room` in a `claude-api` session), start the next run; a run's report wakes the
-  session. A gap a run surfaces gets its own run at once; a known gap with no run in flight is a stalled loop.
+- **Keep changes moving, not servers.** For each gap, trace the cause in the C++, the SQL, DB2 and the stored logs
+  and archives, and name the change before starting a run. Start a run when there is a change to write or confirm
+  and `usage pace` shows room for this session's billing (`slice_room` on the plan, `api_slice_room` in a
+  `claude-api` session); unused room is not a reason to start one. A run's report wakes the session.
 - A run the hook redirects to the API (`dispatch-redirect`) runs from the given Bash command with
   `run_in_background`; the loop waits for its exit notification and reviews it like an Agent run.
 - **Runs are slices of the item** (`i<N>` plus letters). A new item only for a separate concern (a tool,
@@ -41,7 +42,8 @@ lands what improves the item and starts the next run, without waiting on the use
   retail. A fix that makes a mechanic more correct lands even when the measured result gets worse (a harder
   boss, a slower kill); the gap it exposes is fixed in the bot framework, rotations, talents and guides,
   never by weakening the mechanic.
-- **Measure every pull against the reference**: the encounter report (`tools/telemetry/telemetry ... --ref`) per
+- **Measure every pull against the reference**: Read the archives already recorded first; a new pull is made only
+  to confirm a change. The encounter report (`tools/telemetry/telemetry ... --ref`) per
   spec and role - damage, healing, damage taken, casts per minute, cooldowns, deaths, kill time; a Mythic+
   run's trash and gathers with `tools/mplus-compare/mplus-compare all` (the `wow-mplus-compare` skill), whose
   ranked gaps pick the next run. A bot that beats its reference player is reviewed critically: it can hide
@@ -54,7 +56,7 @@ lands what improves the item and starts the next run, without waiting on the use
   budget has room for the rest of the week.
 
 ## Leveling-bot variant
-Check the bot with `tools/observe/observe live` every few minutes. For each stall, find the cause, start its
-fix run, and move the bot past the quest by GM command (`.bots quest`, `.bots guide stage`) while the fix runs;
-rewind after the landing only when a later quest needs it. A long unattended watch runs from a terminal as
+Read the bot's stalls from its recorded events (`tools/telemetry/telemetry`, `tools/leveling/leveling`) when a fix
+lands or a run reports, not on a timer. For each stall, find the cause in the code and the data, start its fix run,
+and move the bot past the quest by GM command (`.bots quest`, `.bots guide stage`) while the fix runs; rewind after the landing only when a later quest needs it. A long unattended watch runs from a terminal as
 `tools/bot-watch/bot-watch run <bot>`.

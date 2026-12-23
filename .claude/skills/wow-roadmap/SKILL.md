@@ -58,6 +58,11 @@ failed-landing lines.
      report with its URL, license and coverage, and put adding it to the user. An approved one goes into the
      `CORES` list in `tools/framework/lib/wow_update_third_party_cores.ts` and is fetched with `framework cores
      pull`, never a hand clone.
+   **Analysis before a server.** Trace the cause in the C++, the SQL and DB rows, DB2 and the stored logs and
+   archives, and name the change (file:line, rows) before any Agent call. A run writes that change and confirms
+   it; a run whose task is to see what happens is not dispatched. When the cause needs a reading no stored data
+   holds, the prompt names the hypothesis and the log line that settles it, and the run changes the code on the
+   answer.
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
    it; **the staged state** - a stage file for the bots (the `wow-bot-staging` skill: race, class, spec,
    level, talents, gear, quests, position, group) plus any other GM commands (`.go`, `.wth`) that put the bot
@@ -71,7 +76,7 @@ failed-landing lines.
    `tools/dungeon-scout`).
 2. **Run**: one `wow_slice` Agent call, `run_in_background: true` (the session is notified when it ends),
    description `item N: <one line>`, model opus when the run must find a cause, design a mechanism, or reconstruct retail behavior from videos, guides, logs or images; sonnet when the change and its check are already specified (re-runs, verification, re-records). The prompt holds the
-   cause or code path (file:line), the observable, a `## Staging` fenced block naming the stage file and every other GM line the
+   cause (file:line), the change to make or the hypothesis to settle, the observable, a `## Staging` fenced block naming the stage file and every other GM line the
    run may stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
 3. **Review** (this session, with the scope's context). The session is the run's **critical reviewer**: it
    decides from the code whether the change makes sense and fixes the item's problem. The report is the run's
@@ -94,8 +99,11 @@ failed-landing lines.
    kill. A Mythic+ run's claim is re-measured with `tools/mplus-compare/mplus-compare` on the slice's archive
    against the same reference and window (the `wow-mplus-compare` skill).
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
-   wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
-   and committed on the slice branch in this session, and the new tip is reviewed.
+   wrong or unproven, by `path:line` or by the staging step that missed it.
+   A change whose effect the diff and the data prove (SQL rows, a guide or rotation edit, a C++ branch whose
+   inputs are known) is solved on a green build and a worldserver boot that applies its SQL, with no staged run,
+   and is queued as a pass. A change to timing, movement, combat outcome or a client's view needs its staged check.
+   A defect with a clear fix is fixed and committed on the slice branch in this session, and the new tip is reviewed.
    A run that goes another round (a report with a `## Next` section, or a not-solved review) is continued by a
    new `wow_slice` run on the same slice, never by a message to the finished run: its prompt is
    `roadmap handoff N --slice <slice>` plus the review's findings.

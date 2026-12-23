@@ -104,8 +104,8 @@ periodic save, `.save`/`saveall`).
   hold the stack and end with the report and its `## Next` section. A long read (a video's frames, a source
   sweep, a log window) goes into a committed notes file under `docs/evidence/<set>/`; the report names the file
   instead of repeating it.
-- **Every tool call codes, stages or observes.** A wait is one `tools/observe/observe <slice> wait` or `wth`
-  call with one named condition, never a bare `sleep`, a poll loop or a never-matching `--grep`; while a build
+- **Every tool call reads code or data, changes it, builds it, or runs the task's check.** A wait is one
+  `tools/observe/observe <slice> wait` or `wth` call with one named condition, never a bare `sleep`, a poll loop or a never-matching `--grep`; while a build
   or a bot's route runs, read the code and logs it will hit.
 - **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
   rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
@@ -129,7 +129,8 @@ clock. Read the code path the task names, fix it, then run the task's check to s
 
 1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, deploy, restart);
    `--sql` when only `sql/` changed (a restart), `--force` when it reports nothing to build.
-2. Observe, never guess (no `--help` needed for these):
+2. Confirm the built change with these (no `--help` needed); a cause is found in the code and the data, not by
+   watching the server:
    - `tools/observe/observe <slice> logs --grep RE [--match tail|head|count] [--lines N≤5000]` scans the
      **whole** `Server.log` - do not hand-roll a grep. `count` gives one count per top-level alternative.
      `--what client|db|bnetserver` reads that container's stdout.
@@ -142,7 +143,7 @@ clock. Read the code path the task names, fix it, then run the task's check to s
      - a DB fact after `saveall` or a command: `--db "SELECT <truthy when done>"`
      - a console answer (a teleport landed, `bots list`, `bots dungeon status`): `--console 'bots position X'
        --grep 'RE'`
-     - time passing (a bot left to run): `--for SECS`
+     - a fixed measured window the task's check names: `--for SECS`
      - a client `.wth` answer: `observe <slice> wth get|eval|do <char> ...` sends it and prints the reply JSON
        (0 ok=1, 1 ok=0, 2 refused, 124 no reply)
 
