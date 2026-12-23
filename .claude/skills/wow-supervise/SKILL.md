@@ -38,6 +38,9 @@ lands what improves the item and starts the next run, without waiting on the use
   `run_in_background`; the loop waits for its exit notification and reviews it like an Agent run.
 - **Runs are slices of the item** (`i<N>` plus letters). A new item only for a separate concern (a tool,
   another system), after `roadmap search` finds none open.
+- **Combine reviewed runs with `tools/framework/framework squash <slice> --into <landing slice> --message "..."`**,
+  never a hand-made squash or cherry-pick: it records the source in a `Squashed-Slice` trailer and archives its
+  branch. Reap the run's stack first (`./stack.sh rm <slice> --keep-branch`).
 - **Land without asking** every reviewed change that is solved for its own task and moves the item toward
   retail. A fix that makes a mechanic more correct lands even when the measured result gets worse (a harder
   boss, a slower kill); the gap it exposes is fixed in the bot framework, rotations, talents and guides,

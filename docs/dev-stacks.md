@@ -240,7 +240,8 @@ A **stale** branch is one cut before a rebase of `bots` onto upstream: `git cher
 some of its commits `+` and some `-`, so a replay of `git rev-list bots..<branch>` would re-apply the whole
 old lineage.
 `prune` reclaims the ones whose own commits are already in `bots` by subject; the ones it *keeps* are work
-whose only copy is that branch, which is why the `attention:` line names them.  Fix one **from a
+whose only copy is that branch, which is why the `attention:` line names them. `prune` moves a branch that was squashed or merged into another
+branch, or is idle for 24 h, to `refs/archive/<date>/`, and deletes the archive after 30 days.  Fix one **from a
 throwaway worktree** (never in `trinitycore/`, which is the live surface): `git rebase --onto bots <parent of the
 branch's own first commit> <branch>`, or cherry-pick the `+` commits onto a branch off `bots`.
 
