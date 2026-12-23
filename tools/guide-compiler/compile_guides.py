@@ -1254,6 +1254,7 @@ def rxp_compile_guide(guide, index):
             body.append(ln)
             origins.append(origin)
         meta["order"] = order
+        meta["own_point"] = own[order] is not None
         metas.append(meta)
     subgroup = guide["subgroup"]
     lo, hi = parse_level_band(subgroup)
@@ -1282,9 +1283,36 @@ def rxp_compile_guide(guide, index):
     return rec, "\n".join(body), origins, metas
 
 
+def rxp_drop_reminder_talks(records, metas):
+    """Remove the talk rows of a `#completewith` step that has no `.goto` when a later step holds the objective.
+
+    The addon shows such a step beside the steps after it and never waits on it: its `.complete` + `.target` names
+    the npc the bot is on its way to. As a row it would hold the bot at a borrowed point away from that npc. The later
+    row has to be a step's own (no `#completewith`) and shown whenever the reminder is: its `only` conditions are
+    among the reminder's. A step that also accepts or turns in a quest keeps its rows, which act in its order."""
+    reminder = {m["order"] for m in metas if m["completewith"] and not m["own_point"]}
+    beside = {m["order"] for m in metas if m["completewith"]}
+    reminder -= {r["order"] for r in records if r["action"] in ("accept", "turnin")}
+
+    def shown_when(r):
+        return {tuple(sorted((k, str(v)) for k, v in c.items())) for c in r.get("conditions") or () if c.get("role") == "only"}
+
+    later = defaultdict(list)
+    for r in records:
+        if r["order"] not in beside and r.get("quest_id") and r.get("objective_index"):
+            later[(r["quest_id"], r["objective_index"])].append((r["order"], shown_when(r)))
+    drop = {id(r) for r in records
+            if r["order"] in reminder and r["action"] == "talk" and r.get("quest_id") and r.get("objective_index")
+            and any(order > r["order"] and cond <= shown_when(r) for order, cond in later[(r["quest_id"], r["objective_index"])])}
+    if drop:
+        RXP_GUIDE_STATS["reminder_talks_dropped"] += len(drop)
+        records[:] = [r for r in records if id(r) not in drop]
+
+
 def rxp_finish_guide(records, metas):
     """What the records of one lowered guide need after `parse_zygor_steps`: its sticky windows, and the mark on
     a `.complete` that nothing bound (the world pass types it from the quest's objective)."""
+    rxp_drop_reminder_talks(records, metas)
     rxp_apply_sticky(records, metas)
     for r in records:
         if r["action"] == "objective" and r["raw"].startswith("Complete |q"):

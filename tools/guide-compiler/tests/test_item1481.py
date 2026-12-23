@@ -370,6 +370,30 @@ def test_a_step_without_a_point_inherits_its_steps_location():
     assert all(r.get("world_x") is not None for r in recs)
 
 
+# --- `#completewith` reminders ------------------------------------------------------------------------------------
+
+REMINDER = "step\n#completewith next\n%s.complete 7,2\n.target Jeb\n"
+JEB = "step%s\n.goto 84,38,45\n.complete 7,2\n.target Jeb\n"
+
+
+def orders(text):
+    return [(r["order"], r["action"]) for r in compile_guide(HEAD + text)[0]]
+
+
+def test_a_reminder_talk_with_no_point_is_dropped_when_a_later_step_has_the_objective():
+    assert orders(REMINDER % "" + JEB % "") == [(1, "talk")]
+
+
+def test_a_reminder_talk_stays_with_its_own_point_or_an_accept_or_no_later_row():
+    assert (0, "talk") in orders(REMINDER % ".goto 84,80,27\n" + JEB % "")
+    assert (0, "talk") in orders(REMINDER % ".accept 9 >>Accept N\n" + JEB % "")
+    assert (0, "talk") in orders(REMINDER % "" + "step\n.goto 84,38,45\n.complete 7,1\n.target Jeb\n")
+
+
+def test_a_reminder_talk_stays_when_the_later_step_is_shown_to_fewer_characters():
+    assert (0, "talk") in orders(REMINDER % "" + JEB % " << Horde")
+
+
 # --- the addon folder ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("folder", ["RXPReloaded Retail", "RXPReloaded  Retail"])
