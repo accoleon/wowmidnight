@@ -1,0 +1,340 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9"]
+# ///
+"""Scan the commits GitHub does not have for secrets, then push `main` and `bots`."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+GITLEAKS_CONFIG = HERE / "gitleaks.toml"
+SSH = "ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes"
+GITLEAKS_FOUND = 3
+MIN_VALUE = 8
+SECRET_NAME = re.compile(r"key|token|secret|pass|auth(?!or)|cred", re.I)
+# Named like credentials or stored beside them, but identifiers, addresses or settings.
+NOT_SECRET = re.compile(r"PROJECT|USER|URI|URL|TYPE|PATH|EXPIR|SOCK|DATE|PRIVACY|TITLE", re.I)
+# The stack's documented defaults, which the repository names on purpose.
+PUBLIC_DEFAULTS = {"trinity", "trinitycore"}
+
+
+class ToolError(Exception):
+    """A known failure: printed as `publish: <reason>`, exit 2."""
+
+
+@dataclass
+class Target:
+    name: str
+    repo: Path
+    remote: str  # a remote name or URL
+    public_ref: str | None  # history that is public already, never scanned
+    replaceable: bool  # the branch is rebased, so a push may replace its published history
+
+
+TARGETS = [
+    Target("main", ROOT, "origin", None, False),
+    Target("bots", ROOT / "trinitycore", "git@github.com:accoleon/TrinityCore.git", "origin/master", True),
+]
+
+
+@dataclass
+class Plan:
+    target: Target
+    tip: str
+    published: str | None
+    revs: list[str]
+    count: int
+    diverged: bool
+
+
+def git(repo: Path, *args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
+    env = {"GIT_SSH_COMMAND": SSH, **os.environ}
+    p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace", env=env)
+    if p.returncode not in ok:
+        raise ToolError(f"git {args[0]} in {repo.name} failed: {p.stderr.strip()}")
+    return p
+
+
+def is_ancestor(repo: Path, a: str, b: str) -> bool:
+    return git(repo, "merge-base", "--is-ancestor", a, b, ok=(0, 1)).returncode == 0
+
+
+def make_plan(t: Target, full: bool) -> Plan:
+    ref = f"refs/heads/{t.name}"
+    tip = git(t.repo, "rev-parse", "--verify", ref).stdout.strip()
+    listed = git(t.repo, "ls-remote", t.remote, ref).stdout.split()
+    published = listed[0] if listed else None
+    if published and git(t.repo, "cat-file", "-e", published + "^{commit}", ok=(0, 1, 128)).returncode:
+        git(t.repo, "fetch", "--quiet", t.remote, ref)
+    known = [r for r in (None if full else published, t.public_ref) if r]
+    revs = [tip, *(["--not", *known] if known else [])]
+    count = int(git(t.repo, "rev-list", "--count", *revs).stdout)
+    diverged = bool(published) and not is_ancestor(t.repo, published, tip)
+    return Plan(t, tip, published, revs, count, diverged)
+
+
+# --- the credentials on this machine ---------------------------------------------------------------
+
+
+def load_credentials(home: Path) -> tuple[dict[str, str], list[str]]:
+    """Return {value: name} of the local credentials, and the names of those not searched for."""
+    values: dict[str, str] = {}
+    skipped: list[str] = []
+
+    def add(name: str, value: str) -> None:
+        value = value.strip().strip("\"'")
+        if not value or value in PUBLIC_DEFAULTS:
+            return
+        if len(value) < MIN_VALUE:
+            skipped.append(f"{name} (shorter than {MIN_VALUE} characters)")
+        else:
+            values.setdefault(value, name)
+
+    def walk(node, name: str) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(v, str):
+                    if SECRET_NAME.search(k) and not NOT_SECRET.search(k):
+                        add(f"{name}:{k}", v)
+                else:
+                    walk(v, name)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, name)
+
+    def read(path: Path) -> str:
+        try:
+            return path.read_text(errors="replace")
+        except OSError as e:
+            skipped.append(f"~/{path.relative_to(home)} ({e.strerror})")
+            return ""
+
+    config = home / ".config"
+    for path in [*sorted(config.glob("*.env")), config / "wowmidnight/ra-credentials", home / ".npmrc"]:
+        if path.is_file():
+            for line in read(path).splitlines():
+                key, eq, value = line.strip().removeprefix("export ").partition("=")
+                if eq and not key.startswith(("#", ";")) and (path.name != ".npmrc" or SECRET_NAME.search(key)):
+                    if not NOT_SECRET.search(key):
+                        add(f"{path.name}:{key.strip()}", value)
+    for path in sorted(config.glob("*/api-key")):
+        add(f"~/{path.relative_to(home)}", read(path))
+    documents = [
+        *sorted(home.glob(".claude*/.credentials.json")),
+        home / ".claude.json",
+        home / ".docker/config.json",
+        home / ".pulumi/credentials.json",
+        config / "gcloud/application_default_credentials.json",
+    ]
+    for path in documents:
+        if path.is_file() and (text := read(path)):
+            name = f"~/{path.relative_to(home)}"
+            try:
+                doc = json.loads(text)
+            except ValueError:
+                skipped.append(f"{name} (not JSON)")
+                continue
+            # The rest of .claude.json is client state whose keys only look like credentials.
+            walk(doc.get("mcpServers", {}) if path.name == ".claude.json" else doc, name)
+    for path in sorted((home / ".ssh").glob("*")):
+        if path.is_file() and "PRIVATE KEY-----" in (text := read(path)):
+            body = [s for s in (line.strip() for line in text.splitlines()) if len(s) >= 40 and "-----" not in s]
+            if body:
+                add(f"~/.ssh/{path.name}", body[len(body) // 2])
+    for key, value in os.environ.items():
+        if SECRET_NAME.search(key) and not NOT_SECRET.search(key) and not value.startswith("/"):
+            add(f"${key}", value)
+    if shutil.which("gh"):
+        add("gh auth token", subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout)
+    return values, skipped
+
+
+# --- the two scans ---------------------------------------------------------------------------------
+
+
+def adds_text(plan: Plan) -> bool:
+    out = git(plan.target.repo, "log", "--no-merges", "--format=", "--numstat", *plan.revs).stdout
+    return any(line.split("\t")[0] not in ("", "0", "-") for line in out.splitlines())
+
+
+def scan_patterns(plan: Plan) -> list[str]:
+    with tempfile.TemporaryDirectory(prefix="publish-") as tmp:
+        report = Path(tmp) / "report.json"
+        cmd = ["gitleaks", "git", str(plan.target.repo), "--log-opts=" + " ".join(plan.revs), "--redact=100"]
+        cmd += ["--config", str(GITLEAKS_CONFIG), "--report-format=json", "--report-path", str(report)]
+        cmd += ["--no-banner", "--no-color", f"--exit-code={GITLEAKS_FOUND}"]
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        if p.returncode not in (0, GITLEAKS_FOUND):
+            raise ToolError(f"gitleaks failed on {plan.target.name}: {p.stderr.strip()[-600:]}")
+        scanned = re.search(r"(\d+) commits scanned", p.stderr)
+        # gitleaks exits 0 when its git log printed nothing, so an unread range looks clean.
+        if not scanned or (scanned[1] == "0" and adds_text(plan)):
+            raise ToolError(f"gitleaks read no commits of {plan.target.name}, expected {plan.count}")
+        found = json.loads(report.read_text() or "[]") or []
+    if p.returncode and not found:
+        raise ToolError(f"gitleaks reported a finding on {plan.target.name} but listed none")
+    return [f"{f['RuleID']}  {f['Commit'][:11]}  {f['File']}:{f['StartLine']}" for f in found]
+
+
+def scan_values(plan: Plan, values: dict[str, str]) -> list[str]:
+    """Search messages, merges, binaries and text for each value; it is never printed or put in an argv."""
+    log = ["git", "-C", str(plan.target.repo), "log", "-p", "-c", "--text", "--no-textconv", "--no-ext-diff"]
+    log += ["--format=%x01%H%n%an %ae%n%B", *plan.revs]
+    with tempfile.TemporaryFile() as patterns:
+        patterns.write("\n".join(values).encode() + b"\n")
+        patterns.seek(0)
+        source = subprocess.Popen(log, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        fd = patterns.fileno()
+        grep = ["grep", "-a", "-o", "-F", "-f", f"/dev/fd/{fd}"]
+        env = {**os.environ, "LC_ALL": "C"}
+        p = subprocess.run(grep, stdin=source.stdout, capture_output=True, pass_fds=[fd], env=env)
+        source.stdout.close()
+        err = source.stderr.read().decode(errors="replace")
+        if source.wait() or p.returncode > 1:
+            raise ToolError(f"the credential search of {plan.target.name} failed: {err}{p.stderr.decode()}")
+    if p.returncode == 1:
+        return []
+    return locate(log, {v.encode(): n for v, n in values.items()})
+
+
+def locate(log: list[str], values: dict[bytes, str]) -> list[str]:
+    where: Counter[tuple[str, str, str]] = Counter()
+    commit = path = ""
+    with subprocess.Popen(log, stdout=subprocess.PIPE) as source:
+        for line in source.stdout:
+            if line.startswith(b"\x01"):
+                commit, path = line[1:12].decode(), "(commit message)"
+            elif line.startswith(b"diff --"):
+                path = line.split()[-1].decode(errors="replace").removeprefix("b/")
+            for value, name in values.items():
+                if value in line:
+                    where[name, commit, path] += 1
+    return [f"{name}  {commit}  {path}" for name, commit, path in where]
+
+
+def check(names: tuple[str, ...], full: bool) -> list[Plan]:
+    """Scan the targets; return their plans, or raise SystemExit(1) on a finding."""
+    if not shutil.which("gitleaks"):
+        raise ToolError("gitleaks is not installed (sudo pacman -S gitleaks)")
+    values, skipped = load_credentials(Path.home())
+    if not values:
+        raise ToolError("found no local credentials to search for")
+    with ThreadPoolExecutor() as pool:
+        plans = list(pool.map(lambda t: make_plan(t, full), [t for t in TARGETS if not names or t.name in names]))
+        todo = [p for p in plans if p.count]
+        patterns = [pool.submit(scan_patterns, p) for p in todo]
+        exact = [pool.submit(scan_values, p, values) for p in todo]
+        results = {p.target.name: a.result() + b.result() for p, a, b in zip(todo, patterns, exact)}
+    for name in skipped:
+        click.echo(f"note  not searched for: {name}")
+    for p in plans:
+        found = results.get(p.target.name, [])
+        verdict = f"{len(found)} finding(s)" if found else "clean" if p.count else "nothing new to scan"
+        click.echo(f"{p.target.name}  {p.tip[:11]}  {p.count} commit(s)  {verdict}")
+        for line in found:
+            click.echo(f"  {line}")
+    if any(results.values()):
+        click.echo("Nothing was pushed. Remove the secret from the commits and revoke it; a false positive goes")
+        click.echo("in tools/publish/gitleaks.toml.")
+        raise SystemExit(1)
+    click.echo(f"searched for {len(values)} local credential values")
+    return plans
+
+
+# --- the push --------------------------------------------------------------------------------------
+
+
+def titles(plan: Plan, tip: str, other: str) -> list[str]:
+    known = [r for r in (other, plan.target.public_ref) if r]
+    return git(plan.target.repo, "log", "--format=%s", tip, "--not", *known).stdout.splitlines()
+
+
+def confirm_replace(plan: Plan, replace_bots: bool) -> None:
+    old = titles(plan, plan.published, plan.tip)
+    missing = sorted(set(old) - set(titles(plan, plan.tip, plan.published)))
+    name = plan.target.name
+    click.echo(f"{name} was rebased: the push replaces {len(old)} published commit(s) ({plan.published[:11]}).")
+    click.echo(f"Published commits with no commit of the same title in the local branch: {len(missing)}")
+    for title in missing:
+        click.echo(f"  {title}")
+    if replace_bots:
+        return
+    if not sys.stdin.isatty():
+        raise ToolError(f"{name} was not pushed: run in a terminal to confirm, or pass --replace-bots")
+    if not click.confirm(f"Replace the published {name}?", default=False):
+        raise ToolError(f"{name} was not pushed")
+
+
+def push_one(plan: Plan, replace_bots: bool) -> None:
+    t, ref = plan.target, f"refs/heads/{plan.target.name}"
+    if plan.published == plan.tip:
+        click.echo(f"{t.name}  already up to date")
+        return
+    if plan.published and is_ancestor(t.repo, plan.tip, plan.published):
+        raise ToolError(f"{t.name} is behind the published branch {plan.published[:11]}")
+    args = ["push", "--quiet"]
+    if plan.diverged:
+        if not t.replaceable:
+            raise ToolError(f"{t.name} has diverged from the published branch {plan.published[:11]}; merge it first")
+        confirm_replace(plan, replace_bots)
+        args.append(f"--force-with-lease={ref}:{plan.published}")
+    git(t.repo, *args, t.remote, f"{plan.tip}:{ref}")
+    now = git(t.repo, "ls-remote", t.remote, ref).stdout.split()
+    if not now or now[0] != plan.tip:
+        raise ToolError(f"{t.name}: the remote does not show {plan.tip[:11]} after the push")
+    click.echo(f"{t.name}  pushed {plan.tip[:11]}")
+
+
+ONLY = click.option(
+    "--only", "names", multiple=True, type=click.Choice([t.name for t in TARGETS]), help="One branch (repeatable)."
+)
+
+
+@click.group(help=__doc__)
+def cli() -> None:
+    pass
+
+
+@cli.command("check")
+@ONLY
+@click.option("--all", "full", is_flag=True, help="Scan the published history too.")
+def check_cmd(names: tuple[str, ...], full: bool) -> None:
+    """Scan the unpublished commits; exit 1 on a finding. Pushes nothing."""
+    check(names, full)
+
+
+@cli.command("push")
+@ONLY
+@click.option("--replace-bots", is_flag=True, help="Replace a rebased, published `bots` without asking.")
+def push_cmd(names: tuple[str, ...], replace_bots: bool) -> None:
+    """Scan, then push exactly the scanned commits."""
+    failures = []
+    for plan in check(names, False):
+        try:
+            push_one(plan, replace_bots)
+        except ToolError as e:
+            failures.append(str(e))
+    if failures:
+        raise ToolError("; ".join(failures))
+
+
+if __name__ == "__main__":
+    try:
+        cli()
+    except ToolError as e:
+        click.echo(f"publish: {e}", err=True)
+        sys.exit(2)
