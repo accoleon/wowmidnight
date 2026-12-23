@@ -93,7 +93,7 @@ carry_kill 241812 241809 241814 | the order for a dealer that does not reach the
 # Elemental Shaman. Followed by every party with a Blood tank. Each creature's first hit is paired to the nearest spawn of
 # its entry; the pulls are its packs in the order of the first hits. It has no Spirit of Hunger in its first gather and
 # leaves the first pack of the Heart of Rage.
-named_route 1 blood tank 250 | raider.io run 26968381, Warcraft Logs nMqTCFLx9XH31vG6#14
+named_route 1 blood tank 250 seconds 2019 | raider.io run 26968381, Warcraft Logs nMqTCFLx9XH31vG6#14
 pull 1010 of blood spawn 11000473,11000485,11000520,11000500,11000542,11000543,12197020,11000514,11000533,11000564,11000562,11000592,11000566,11000558,11000553 | route blood pulls 1-5: one gather, 4 creatures by 28 s, 15 by 44 s
 stand chain 1010 tank | the tank walks south through the packs and stands at (4318, -5167) from 42 to 113 s, the party 4 s behind
 pull 1060 of blood spawn 11000619,11000618,11000611,11000608,11000613,11000625,11000622,11000620,11000594 | route blood pulls 6 and 7
@@ -110,6 +110,29 @@ route keystone/blood 8 spawn 11000505,11000535,11000529,11000525,11000530 into 2
 route keystone/blood 9 spawn 11000551,11000567,11000557 into 241812 keys 4 | reference first hit 321-328 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1; joins the boss fight 75 s in
 # The reference's three Heroisms: at 45 s on the first gather, at 685 s and at 1366 s.
 lust route blood/4 | first gather, at its stand: the reference Heroism at 45 s
+# The third keystone route, for the same parties, from a +21 Mythic+ reference of the same five specializations and the packs the +24 references
+# share. The Avatar of Determination 12195065 and the Spirit of Hunger 11000504 are pulls: their patrols cross the gathers and join the
+# fights. They and two single creatures of the first room, 11000528 and 11000508, take the place of route blood's pulls 8, 16 and 24: of the choices that
+# reach the need with both, the one with the lowest projected time at the recorded damage a second. Pulls stand in walking order;
+# `seconds` is the projected time of a +20 key; this route's projection (1955) lies within its error of route blood's, so it stands behind blood's until keys on both are compared. The six offerings stand at its own packs or free.
+named_route 2 wide tank 250 seconds 2020 | raider.io run 22980036
+pull 2010 of wide spawn 11000473,11000485,11000528,11000508,11000520,11000500,11000504,11000542,11000543,12197020,11000514,11000533,11000566,11000558,11000553 | route wide pulls 1-7
+stand chain 2010 tank | the tank stands by its last pack
+pull 2080 of wide spawn 11000619,11000618,11000611,11000608,11000613,11000625,11000622,11000620,11000594 | route wide pulls 8-9
+stand chain 2080 tank | the tank stands by the Spirit of Hunger
+# route wide before kill 241812 (The Hoardmonger): 173 forces
+route keystone/wide 1 spawn 11000473,11000485 | reference first hit 67 s, 10 forces: Thornclaw Gatherer x2
+route keystone/wide 2 spawn 11000528 | reference first hit 70 s, 7 forces: Earthwhisper Tender x1
+route keystone/wide 3 spawn 11000508 | reference first hit 71 s; its patrol passes the pull before, 5 forces: Thornclaw Gatherer x1
+route keystone/wide 4 spawn 11000520,11000500 | reference first hit 74 s, 12 forces: Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/wide 5 spawn 11000504 | reference first hit 81 s; its patrol crosses the first gather, 25 forces: Spirit of Hunger x1
+route keystone/wide 6 spawn 11000542,11000543,12197020,11000514,11000533 | reference first hit 79 s, 22 forces: Curious Yearling x2, Keen-Eyed Striker x2, Territorial Matriarch x1
+route keystone/wide 7 spawn 11000566,11000558,11000553 | not in the reference; its barrel of apples is the sixth offering, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+route keystone/wide 8 spawn 11000619,11000618,11000611,11000608,11000613 | reference first hit 171 s, 8 forces: Curious Yearling x4, Territorial Matriarch x1
+route keystone/wide 9 spawn 11000625,11000622,11000620,11000594 | reference first hit 177 s, 42 forces: Earthwhisper Tender x1, Spirit of Hunger x1, Thornclaw Gatherer x2
+route keystone/wide 10 spawn 11000551,11000567,11000557 into 241812 keys 4 | reference first hit 246 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/wide 11 spawn 11000564,11000562,11000592 into 241812 keys 20 | reference first hit 251 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+lust route wide/6 | first gather, at its stand
 kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
 tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
 tip EVERYONE Spoiled Supplies grows Rotten Mushrooms around the room. Step on them to destroy them before they burst as Putrid Burst, which can wipe the party.
@@ -182,6 +205,33 @@ route keystone/blood 27 spawn 12195085,12195086,12195084 | reference first hit 8
 route keystone/blood 28 spawn 12195087 | reference first hit 848 s, 50 forces: The Winter Squall x1
 route keystone/blood 29 spawn 12195083,12195081,12195079,12195082,12195080 into 244100 keys 20 | reference first hit 950-952 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 1058 s, the boss is pulled at 985 s
 lust route blood/21 | the reference Heroism at 685 s
+pull 2120 of wide spawn 12195089,12195090,12195014,12195003,12195006,12195005,12195004,12195007,12195015,12195016,12195017,12195028,12195027,12195020,12195019,12195021 | route wide pulls 12-17
+stand chain 2120 tank | the reference stands at (4237, -5475)
+pull 2170 of wide spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195042,12195043,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195065,12195060,12195059,12195061,12195092,12195091,12195070,12195069 | route wide pulls 18-25
+stand chain 2170 tank | the snow field as one gather
+pull 2250 of wide spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route wide pulls 26-29
+stand chain 2250 tank | the ridge as one gather: the reference stands at (4514, -5305)
+# route wide before kill 244100 (Sentinel of Winter): 384 forces
+route keystone/wide 12 spawn 12195089,12195090 | reference first hit 512 s, 10 forces: Thornclaw Gatherer x2
+route keystone/wide 13 spawn 12195014 | reference first hit 515 s, 5 forces: Thornclaw Gatherer x1
+route keystone/wide 14 spawn 12195003,12195006,12195005,12195004,12195007 | not in the reference; beside the way, 8 forces: Curious Yearling x4, Territorial Matriarch x1
+route keystone/wide 15 spawn 12195015,12195016,12195017 | reference first hit 518 s, 19 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/wide 16 spawn 12195028,12195027 | reference first hit 528 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
+route keystone/wide 17 spawn 12195020,12195019,12195021 | reference first hit 534 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+route keystone/wide 18 spawn 12195031,12195032,12195033,12195035,12195034 | reference first hit 615 s, 18 forces: Curious Yearling x2, Frostfang x2, Territorial Matriarch x1
+route keystone/wide 19 spawn 12195041,12195042,12195043 | reference first hit 620 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/wide 20 spawn 12195049,12195047,12195048 | reference first hit 627 s, 15 forces: Frostfang x3
+route keystone/wide 21 spawn 12195051,12195050 | reference first hit 633 s, 10 forces: Frostfang x2
+route keystone/wide 22 spawn 12195052,12195057,12195058,12195056 | reference first hit 640 s, 32 forces: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1
+route keystone/wide 23 spawn 12195065 | reference first hit 667 s; its patrol crosses the snow field, 28 forces: Avatar of Determination x1
+route keystone/wide 24 spawn 12195060,12195059,12195061,12195092,12195091 | reference first hit 668 s, 33 forces: Frigid Mauler x2, Frostfang x3
+route keystone/wide 25 spawn 12195070,12195069 | patrols the way to the ridge; the reference passes it under Shroud of Concealment, 14 forces: Glacial Revenant x2
+route keystone/wide 26 spawn 12195071,12195072 | reference first hit 781 s, 18 forces: Frigid Mauler x2
+route keystone/wide 27 spawn 12195078,12195077 | reference first hit 788 s, 10 forces: Frostfang x2
+route keystone/wide 28 spawn 12195085,12195086,12195084 | reference first hit 789 s, 42 forces: Avatar of Determination x1, Glacial Revenant x1, Terra Rumbler x1
+route keystone/wide 29 spawn 12195087 | reference first hit 794 s, 50 forces: The Winter Squall x1
+route keystone/wide 30 spawn 12195083,12195081,12195079,12195082,12195080 into 244100 keys 20 | reference first hit 865 s, 33 forces: Frigid Mauler x2, Frostfang x3
+lust route wide/23 | the snow field: the reference's second Heroism
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall lands where each player stands when the 3 second cast begins, and leaves a wandering tornado there. Stack up before the cast, then walk out of the spot together.
 tip EVERYONE Shattering Frostspike lands 15 yards to the left and the right of the boss and leaves a Fractured Shivercore at each point. A dead Shivercore leaves a Snowdrift, and a Rimeshatter circle within 10 yards of it.
@@ -198,7 +248,7 @@ walk 4527.7 -4905.7 13.67 2513 | Cave Door
 walk 4574.7 -4898.7 -7.28 2513 | Heart of Rage entry
 walk 4621.5 -4894.0 -22.0 2513 | stairs foot
 walk 4721.0 -4885.3 -26.5 2513 | totemcaller, warbringer and beasttamer pack
-walk 4825.2 -4868.4 -55.09 2513 | totemcallers, mystics and beasttamers
+walk 4833.5 -4857.5 -54.3 2513 | past the causeway pack, out of its notice
 walk 4910.2 -4863.9 -50.41 2513 | grizzled warbringers and mystic
 walk 4954.7 -4853.3 -23.92 2513 | Vine Door
 walk 4986.0 -4845.5 -23.33 2513 | Loa Speaker Nanea
@@ -235,12 +285,28 @@ lust route blood/32 | the reference Heroism at 1366 s
 # Rogue turns that pack to the south-west with Distract (1725); the way leads down the middle of the stairs, whose north
 # corner has no navmesh, along the causeway's north edge and jumps the gap in its navmesh.
 passage keystone/blood 1 before 30 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
-passage keystone/blood 2 before 32 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4835 -4861.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/blood 2 before 32 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+pull 2300 of wide spawn 11000483,11000645,11000642,11000643,11000644 | route wide pulls 31-32
+stand chain 2300 tank | both packs stand on the only way
+pull 2320 of wide spawn 12197004,12197007,11000470,12197006,12197005,11000482,11000486,11000481 | route wide pulls 33-34
+stand chain 2320 tank | both packs as one gather: the reference stands at (4870, -4858)
+# route wide before kill 246404 (Nalorakk): 195 forces; route total 752 of 729
+route keystone/wide 31 spawn 11000483 | the reference leads it away and drops it with Shadowmeld, 25 forces: Grizzled Warbringer x1
+route keystone/wide 32 spawn 11000645,11000642,11000643,11000644 | the reference passes it with pack 35 under one Shroud of Concealment, at 10 yd a second, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
+route keystone/wide 33 spawn 12197004,12197007,11000470,12197006,12197005 | reference first hit 1144 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
+route keystone/wide 34 spawn 11000482,11000486,11000481 | reference first hit 1150 s, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
+route keystone/wide 35 spawn 12190001 | reference first hit 1220 s, 35 forces: Loa Speaker Nanea x1
+route keystone/wide 36 spawn 11000460,12197003,12197001,12197000,12197002 into 246404 keys 20 | reference first hit 1331 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1
+lust route wide/35 | the third Heroism on Loa Speaker Nanea
+
+# The causeway passage ends 19.5 yd from both pack 35, which stays asleep for Nalorakk, and the next pull.
+passage keystone/wide 1 before 31 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
+passage keystone/wide 2 before 33 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
 tip EVERYONE During Fury of the War God the Echoes charge Zul'jarra one at a time; stand in each one's path so it strikes you and not her. An Echo charges at two Furies, then vanishes.
-tip HEALER Forceful Roar damages the whole party; damage peaks at Echoing Maul and Fury of the War God, so spend healing cooldowns there.
+tip HEALER Overwhelming Onslaught hits the whole party three times and follows Echoing Maul, which hits the three marked players hard, within seconds; heal the marked players up before it and spend healing cooldowns on the Onslaught.
 tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul; stand behind the shield Zul'jarra raises and use a defensive cooldown on the slam.
 
 # The Hoardmonger's encounter policy. Spoiled Supplies throws a Rotten Mushroom (spell 1234740, areatrigger 37715, 2 yd, 12 s)
@@ -285,10 +351,10 @@ encounter 3209 | Nalorakk
   cover 246409 from 246404 during 1297792 stand -1.5 tank -1.5 arc 35deg | Overwhelming Onslaught: stand on Zul'jarra, inside her Defensive Stance and in melee reach of Nalorakk
   raid_cooldown 1297792 from 0 to 4000 | Overwhelming Onslaught: three hits on the whole party, 1, 2 and 3 s after the 7 s cast completes; the +24 reference answers them with Spirit Link Totem and Healing Tide Totem
   tank_soak 246404 1297797 | Forceful Slam lands on Zul'jarra: the tank stands in it
-  tank_at 246404 5004.5 -4837.5 from 100 to 78 | the party pulls Nalorakk to the north-east edge and leaves the first Echoes along the wall behind him
-  tank_at 246404 4999.5 -4842.5 from 78 to 62 | a third of the way back to the middle, away from the Echoes that stand
-  tank_at 246404 4995 -4847 from 62 to 45 | beside the middle
-  tank_at 246404 4990 -4852 from 45 to 25 | the middle, the Echoes behind him
-  tank_at 246404 4985 -4857 from 25 to 0 | past the middle, away from the Echoes along the first wall
+  tank_at 246404 5006.5 -4835 from 100 to 78 | the party pulls Nalorakk to the north-east edge and leaves the first Echoes along the wall behind him
+  tank_at 246404 4996.5 -4843 from 78 to 62 | a third of the way back to the middle, away from the Echoes that stand
+  tank_at 246404 4991.5 -4849.5 from 62 to 45 | beside the middle
+  tank_at 246404 4985.5 -4854 from 45 to 25 | the middle, the Echoes behind him
+  tank_at 246404 4980.5 -4857 from 25 to 0 | past the middle, away from the Echoes along the first wall
   arena 4992 -4850 radius 45 | Nalorakk's floor: the tank holds the boss with this centre behind it while Zul'jarra's cover is due, so her leap, the slams and the party's slots stay on the floor
 end
