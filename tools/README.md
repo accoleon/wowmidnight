@@ -33,7 +33,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `spawn-recon/` | `tools/spawn-recon/spawn-recon sources DenOfNalorakk --map 2825 --target live` | creature behavior (abilities, trigger, timing, target) from Warcraft Logs casts, LittleWigs/DBM, Mythic Dungeon Tools and DB2 into a reviewed spec and SmartAI drafts (read-only) |
 | `spec-recon/` | `tools/spec-recon/spec-recon guide <file-or-url> --tree Totemic` | a class spec's rotation lists (priority lines and notes per hero tree, build and tab) from an Icy Veins, Wowhead or Method guide page, saved or loaded (read-only) |
 | `spawn-scout/` | `tools/spawn-scout/spawn-scout --help` | guide quests whose ender or starter has no spawn anywhere, with candidate spawn SQL from wowhead coords (read-only) |
-| `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
+| `sql-migration/` | `tools/sql-migration/wow-sql-migration owner\|subject\|check` | the fork's SQL file rules: which file owns a row, a new file's path, safe to boot |
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
 | `status/` | `tools/status/status` | one labelled status/drift snapshot: compose ps, `work.sh status`/`check`, the live `--version`, `stack.sh list`/`live`, `dev-loop --status`; `--quick` drops the slow probes, `--probe NAME[,NAME]` runs only the named ones |
 | `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
@@ -62,7 +62,7 @@ Every tool here is a CLI, and the CLIs are the tooling surface (`CLAUDE.md`).
 evidence - `roadmap`/`traps`/`sql-migration check` print findings to stdout and exit 1.
 
 **exit codes.** `0` success; `1` failure, or findings from a `check` (a legitimate answer, not a
-tool failure); `2` usage or an unreadable input; `3` `wow-sql-migration next` id overflow; `124` a
+tool failure); `2` usage or an unreadable input; `124` a
 GNU `timeout` cap (also `137`, the `timeout -k` SIGKILL grace) - `observe exec` and a `status`
 probe report it. Exceptions: `status` always exits `0` (a snapshot is an answer, and its per-probe
 lines carry the failures), and `stack.sh`/`client.sh` exit `1` on a usage error rather than `2`.

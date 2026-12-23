@@ -30,10 +30,11 @@ Edit/Write outside `stacks/active/` and `$RUNTIME_ROOT/evidence/<set>/`; these a
 - **A `Bot.*` key the code reads goes in the slice's `configs/bots.d/bots.conf`** with its value and comment
   block (a missing key floods `Missing name` on every read), and its `Key = value` goes in the report's
   **Changes** - the live conf is the main session's. A key the code does not read must not be there.
-- **SQL**: allocate the id with `tools/sql-migration/wow-sql-migration next --tree stacks/active/<slice>/tree
-  --stack <slice> --db <db> --stream tree --slug <slug>` and run `... check --tree stacks/active/<slice>/tree
-  --stack <slice>` before committing (a non-newer id is skipped silently, a duplicated name aborts the update;
-  both crash-loop the server). The file goes in `tree/sql/updates/<db>/master/`, which the worldserver mounts,
+- **SQL**: edit the file that owns the row, in place: `tools/sql-migration/wow-sql-migration owner <table>
+  <column>=<value> --db <db> --tree stacks/active/<slice>/tree` names it; for a new subject `... subject <subject>
+  --db <db> --tree stacks/active/<slice>/tree` prints the path (`tree/sql/updates/<db>/bots/`). No new dated file.
+  Keep a DELETE for a row the file stops writing, and run `... check --tree stacks/active/<slice>/tree --stack
+  <slice>` before committing (a duplicated name crash-loops the server). The worldserver mounts the slice's `tree/sql`,
   so the next `./dev-loop.sh --stack <slice>` boot applies it through the real updater. Never hand-apply:
   read the `updates` row back.
 - **Evidence paths are tree-relative** (the worktree root IS the tree): a set goes in `docs/evidence/<set>/`
@@ -183,7 +184,7 @@ clock. Read the code path the task names, fix it, then run the task's check to s
    - **A boss-script edit regenerates its SQL before the run ends**: the `bot_boss_event_cast` SQL records each
      script's file:line; `./dev-loop.sh --stack` prints the regenerate command when it is stale, and the run
      commits the result. A `.guide` change is compiled with `tools/dungeon-guide/compile_dungeon_guide.py
-     [--encounters] --write --out <slice tree>/sql/updates/characters/master/<name>.sql`.
+     [--encounters] --write --out <the file that owns the guide's rows>`.
    - Prefer live evidence (log lines, console output, screenshots) over DB rows, and ask `logs` for exactly
      the marker and line count you need rather than dumping a stream.
 3. Commit inside the worktree - the curated evidence; raw windows go to the evidence archive (above):

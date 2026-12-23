@@ -1,0 +1,41 @@
+-- ---------------------------------------------------------------------------
+-- local_sql_fixes/world/2026_09_27_07_world_blasted_lands_present_phase.sql
+-- Applied by the worldserver auto-updater at boot (filename + hash tracked);
+-- every statement is idempotent, so re-applying the file is safe.
+-- ROADMAP ITEM 132: Blasted Lands is unreachable content - for every character
+-- standing in it, not only for a bot.
+-- THE DEFECT. `world.phase_area` maps area 4 (Blasted Lands) to four phases:
+--   2801  "6.0 Invasion - Blasted Lands (A) Phase"                 (`phase_name`)
+--   3146  "6.0 Invasion - Blasted Lands (H) Phase"
+--   3971  "Cosmetic - Vindicator Maraad at Shattered Beachhead"
+--   3972  "Cosmetic - Vindicator Maraad at Dreadmaul in Blasted Lands"
+-- `ObjectMgr::LoadPhaseAreas` (src/server/game/Globals/ObjectMgr.cpp:10378)
+-- turns those rows into the area'' own spawn point reported
+--   PROBE phases giver 42298: bot personal no phases [2801 3971] |
+--     target phases [<none>] | botCanSeeTarget no
+-- and the same for 16841.
+-- `PhaseShift::CanSee` (src/server/game/Phasing/PhaseShift.cpp:108) returns
+-- true only for "both sides unphased" or a *non-empty* intersection of the two
+-- phase sets. The zone''s
+-- guides are written against (5393 Quartermaster Lungertz, 9540 Enohar
+-- Thunderbrew, 5385 Watcher Mahar Ba, 16841 Watch Commander Relthorn Netherwane,
+-- 42298 Kasim Sharim, 42299 Watcher Grimeo - and every generic spawn checked:
+-- 41158 Nethergarde Defender, 5525 Caravan Packhorse, 8022 Thadius Grimshade).
+-- An unphased spawn is invisible to a phased viewer, so the zone is empty:
+--   * `Bot 'Levelbot' step 45 (accept) quest 25714: giver 5393 not in range
+--     (guide point (-11038, -3445) is 0 yd away)` - the bot stands on the
+--     giver''Levelbot''s mobs
+--     (`grep -cE "Okril''s
+--     `prereq_missing` cascade (25714 -> 25716 -> 26157 -> 26158 -> 26159 ->
+--     26160, plus the 25710/25715 heads).
+-- WHY IT IS THE PHASE-AREA ROWS AND NOT THE SPAWNS. The zone''s own (unphased)
+-- spawns become visible again. This is idempotent: a re-application deletes
+-- nothing (the rows are already gone).
+-- NOT TOUCHED, DELIBERATELY: the cosmetic Vindicator Maraad spawns the two
+-- cosmetic rows existed for (they are cosmetic-only content, and the Maraad
+-- spawn survives the deletion - it simply stops being force-visible to a
+-- viewer who is not in its phase). The other 656 `phase_area` rows are left
+-- alone: each needs its own check that the phased area's spawns are phased
+-- too, and this file is the proof for area 4 only.
+
+DELETE FROM `phase_area` WHERE `AreaId`=4 AND `PhaseId` IN (2801, 3146, 3971, 3972);

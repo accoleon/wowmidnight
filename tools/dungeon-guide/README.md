@@ -9,12 +9,13 @@ and prints the skipped guide in its summary.
 ```sh
 tools/dungeon-guide/compile_dungeon_guide.py                       # report only, writes nothing
 tools/dungeon-guide/compile_dungeon_guide.py --check --out F.sql   # diff against the written file
-tools/dungeon-guide/compile_dungeon_guide.py --write --out <slice tree>/sql/updates/characters/master/<name>.sql
+tools/dungeon-guide/compile_dungeon_guide.py --write --out <slice tree>/sql/updates/characters/<file>
 tools/dungeon-guide/compile_dungeon_guide.py --offline             # grammar only: no world DB, DB2 or mmaps (tests)
-tools/dungeon-guide/compile_dungeon_guide.py --encounters --write --out <slice tree>/sql/updates/characters/master/<name>.sql
+tools/dungeon-guide/compile_dungeon_guide.py --encounters --write --out <slice tree>/sql/updates/characters/<file>
 ```
 
-`<name>` comes from `tools/sql-migration/wow-sql-migration next --db characters`. `--db` is the world DB's mysql
+`<file>` is the file that owns the guide's rows (`tools/sql-migration/wow-sql-migration owner --db characters`), or
+the path `wow-sql-migration subject <subject> --db characters` prints for a new one. `--db` is the world DB's mysql
 command prefix (default: tc-probe's), `--dbc` the client DB2 directory and `--mmaps` the navmesh directory (both
 default to `data/`, found through git from a worktree). `--offline` never writes: its SQL has no
 `bot_instance_route` rows.

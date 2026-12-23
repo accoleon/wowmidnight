@@ -33,11 +33,13 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 1. **Source identity.** The release authority is the clone's **committed, clean `refs/heads/bots`**; a
    release build never uses a dirty tree. Image == live (`docker exec wowmidnight-worldserver
    /usr/local/bin/worldserver --version`) == branch tip, or the drift is fixed before anything is measured.
-2. **Migrations.** Allocate an id with `tools/sql-migration/wow-sql-migration next` and run its `check`
-   before committing. The project's own SQL (`local_sql_fixes/` and the `bots` branch's
-   `sql/updates/<db>/master/` files) is edited in place and stays idempotent: the updater re-applies a file
-   whose hash changed at the next restart, or a renamed file under a new date. Upstream TrinityCore's SQL is
-   never edited.
+2. **SQL files.** The fork's SQL is one undated file per subject,
+   `sql/updates/<db>/bots/bots_2_data_<subject>.sql` on the `bots` branch (`bots_1_schema_<table>.sql` for a
+   table definition; `local_sql_fixes/<db>/` for SQL no branch carries), edited in place. Find the file that
+   owns a row with `tools/sql-migration/wow-sql-migration owner <table> <column>=<value>`, get a new file's
+   path with `subject <subject>`, and run `check` before committing. Each row is written by one file, every
+   file is safe to run again, and an edit keeps a DELETE for a row it stops writing. Upstream TrinityCore's
+   SQL is never edited; after a core pull `restamp` makes the fork's files run again over it.
 3. **No live writes from tooling work.** Docs/tools/refactor work never runs `docker compose` against the
    live compose file, writes a live DB, or runs `work.sh integrate|promote` as a side effect.
    `configs/*.conf`, `docker-compose.yml`, `local_sql_fixes/` and a dirty `trinitycore/` are

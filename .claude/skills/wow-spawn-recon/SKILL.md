@@ -58,7 +58,7 @@ video-recon's spec: `confirmed` / `edited` per ability; re-running `spec` keeps 
 
 `drafts` writes SmartAI rows (UPDATE_IC timers from the reviewed min/max, HEALTH_PCT, AGGRO, targets mapped to
 SmartAI target types) with a comment citing n and sources; unreviewed or low-n abilities go to `skipped.sql`. A
-slice adopts them in its own tree like any migration, and checks them in a pull against the spec. A creature whose
+slice adopts them in its own tree, in the creature's subject file, and checks them in a pull against the spec. A creature whose
 logic needs state (phases, linked casts, energy) is a C++ script; the spec is its reference. The reviewed spec is
 committed as `docs/reference/<dungeon>-behavior.md` +
 `<dungeon>-behavior-spec.json` (a video-recon scene spec is `<scene>-spec.json`).

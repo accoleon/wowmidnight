@@ -1,0 +1,84 @@
+-- ---------------------------------------------------------------------------
+-- local_sql_fixes/world/2026_09_26_11_world_quest_item_objective_credit.sql
+-- Applied by the worldserver auto-updater at boot (filename + hash tracked);
+-- every statement is idempotent, so re-applying the file is safe.
+-- Roadmap item 62, the world-data half. Three quests hand the player a quest
+-- item (quest_template.StartItem + quest_template_addon.ProvidedItemCount 1,
+-- so `Player::GiveQuestSourceItem` puts it in the bags at accept) whose on-use
+-- is supposed to credit a MONSTER objective - and nothing in this world DB can
+-- credit that objective. The family''s Fire Extinguisher, on-use
+--   80199 -> triggered 80208, objective 42940 (12 spawns, the objective entry
+--   IS the spawned trigger) + smart_scripts 42940 `SPELLHIT 80208 ->
+--   CALL_KILLEDMONSTER 42940` (live: "used quest item 58362 (spell 80199 ->
+--   80208) on 'Northshire Vineyards Fire Trigger' (entry 42940)" -> 26391
+--   status 1, objective data 8).
+--   [L] = measured on the live world DB 2026-09-26; [C] = client data through
+--   dev-tools/wowdb2; [S] = measured on the slice stack running the `bots`
+--   series tip 09e0c4adb5 (`slice/killcredit`, 2026-09-27).
+-- 26674 "Mistmantle''s only effect is SpellID 82029 (TriggerType 0), and 82029''s own idiom, not an invention. 13 of the 13
+--     items whose on-use spell is a SEND_EVENT have an `event_scripts` row for
+--     that event id, and every one of those rows carries `command 8`
+--     (SCRIPT_COMMAND_KILL_CREDIT, ObjectMgr.h: `target/source = Player,
+--     datalong = creature entry`):
+--       item effect -> spell -> event -> credit
+--       5914 -> 39094 -> 14394 -> 22395 | 6903 -> 45942 -> 16929 -> 25742
+--       6909 -> 46017 -> 17084 -> 25794 | 7208 -> 46547 -> 17364 -> 26105 ...
+--     (15363/16929/17084 pair the credit with `command 10`
+--     TEMP_SUMMON_CREATURE of the same entry - retail''s
+--     253786), so a KILL_CREDIT for it cannot leak into another quest.
+-- [L] Before: live stack 2026-09-26, bot on 26674 at the route''Stalvan Mistmantle''s
+--     item-use path - BotQuestMgr::TryUseQuestItemOnObjective - aims at the
+--     objective''s own use without placing a creature
+-- in the world, which is the smallest wiring that makes the objective
+-- creditable. What remains after it is a *bot-side* gap (footer), not data.
+-- 26720 "A Curse We Cannot Lift" - 60206 Harris''Lurking Worgen Kill Credit''s own step is
+--     `kill Lurking Worgen##43814` ("|tip Just get it to low health") - the
+--     bot route carries it at step 160 (bot_guide_step 20578).
+-- [L] The family convention that this TDB follows for exactly this shape
+--     (measured in the same zone, same guide, same table):
+--       quest 26778 "Ghoul slain" (44032 Raven Hill Ghoul Kill Credit x20)
+--         <- named by creature_template 3,210,570,604,948
+--       quest 26779 "Skullsplitter Troll" (43024 x16)
+--         <- named by 669,670,672,781,782,783,784,1059,42858
+--       43754 "Splinter Fist Ogre Proxy Kill Credit" <- 212,889,891,...
+--     i.e. the real, spawned creature names the placeholder in KillCredit1 and
+--     `Player::KilledMonster` credits it on the killing blow
+--     (`KilledMonsterCredit(cInfo->Entry)` then one per `cInfo->KillCredit[i]`).
+--     43860 has no namer at all - the row below is the one TDB lost.
+-- [L] 43814 also carries `unit_flags` 768 = UNIT_FLAG_IMMUNE_TO_PC (0x100) |
+--     IMMUNE_TO_NPC (0x200). With IMMUNE_TO_PC set, `WorldObject::
+--     IsValidAttackTarget` refuses a player attacker (Unit.h: `IsImmuneToPC()
+--     { return HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC); }`), so:
+--       [S] before (same park, bot Botwarrior at route step 160, IMMUNE flags
+--           unchanged): "step 160/227 (kill) quest 0 npc 43814: no coordinate"
+--           then, every tick, "interacting with 'Lurking Worgen' (entry 43814)
+--           for quest 26720" - BotQuestMgr::DoKill''s compiled leg is a *kill* leg and its tip is "get it to low
+--     health", which a PC-immune creature cannot be: the flag pair is the
+--     other half of the missing content, so one bit is cleared (IMMUNE_TO_NPC
+--     is kept - it only stops *NPC* attackers, and a player/pet is
+--     PLAYER_CONTROLLED).
+-- [S] after (same park, 2026-09-27): the bot attacks 43814, kills it, and
+--     `Player::KilledMonster` credits 43860 through KillCredit1 ->
+--     objective 266347 = 1, 26720 COMPLETE.
+-- Not wired here: the ampule's own path. [C] 60206's on-use is 82058, whose
+-- only effect is `Effect 3` (DUMMY) - it does nothing server-side, so the
+-- faithful hook would be an SAI row on the spawned creature it is used on
+-- (`43814: event 8 SPELLHIT 82058 -> action 33 CALL_KILLEDMONSTER 43860,
+-- target 7 action invoker`, the 42940 recipe). It is left out because no
+-- consumer in this project can exercise it: the bot''s ObjectID (43860, unspawned) as a creature and never casts
+-- the ampule at 43814, and the credit the *bot* needs - killing the worgen -
+-- is what the rows above deliver.
+-- 26777 "The Cries of the Dead" - 60225 Holy Censer, objective 266610
+-- (MONSTER 43930 'Forlorn Spirit Kill Credit' x5, "Forlorn Spirit soothed")
+-- [L] 43930: same placeholder shape - 0 spawns, no namer in KillCredit1/2,
+--     no SAI. Its real creature is 43923 Forlorn Spirit: 18 spawns, faction 7,
+--     SmartAI (combat spell 81193), i.e. the creature the bot'' KillCredit1 - 43930 is simply missing its namer.
+-- [S] before: same 0105 diagnostic the roadmap records, verbatim on the slice
+--     stack at the censer leg (port of the roadmap''s own flow is not wired and cannot be: 82194 is
+
+UPDATE `creature_template` SET `KillCredit1`=43860, `unit_flags`=512 WHERE `entry`=43814;
+UPDATE `creature_template` SET `KillCredit1`=43930 WHERE `entry`=43923;
+
+DELETE FROM `event_scripts` WHERE `id`=25759;
+INSERT INTO `event_scripts` (`id`, `delay`, `command`, `datalong`, `datalong2`, `dataint`) VALUES
+(25759, 0, 8, 315, 0, 0);

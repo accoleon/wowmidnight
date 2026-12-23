@@ -1,6 +1,6 @@
 # wow-sql-migration
 
-The one implementation of this repo's SQL migration rules: the next free id, a
+The one implementation of this repo's SQL migration rules: where a change goes, a
 safety check over the mounted update streams, and a readable view of the applied
 ledger. Used at authoring time (slices/agents); `check --json` is the
 machine-readable form intended for the release path (`framework/lib/guards.mjs`,
@@ -39,7 +39,8 @@ The fork's SQL lives in `sql/updates/<db>/bots/`, one file per subject, **edited
 | `bots_2_data_<subject>.sql` | the rows of one quest, zone, creature, spell or feature |
 
 `bots_` sorts after every upstream name (they start with a digit) and the scan is recursive, so the files
-need no `updates_include` row and run after upstream's. `check` holds them to four rules: the name; safe to
+need no `updates_include` row and run after upstream's. A subject file no branch carries lives in
+`local_sql_fixes/<db>/`. A dated fork file under `master/` is edited in place the same way; `check` warns about a new one. `check` holds them to four rules: the name; safe to
 run twice; each row in one file; an edit keeps touching the rows it wrote before (a row the file stops
 writing stays in every database, so it needs a `DELETE`, or an `UPDATE` back to upstream's value).
 
@@ -49,7 +50,6 @@ writing stays in every database, so it needs a `DELETE`, or an `UPDATE` back to 
 wow-sql-migration subject <subject> [--db D] [--schema] [--json]
 wow-sql-migration owner  <table> <column=value>... [--db D] [--json]
 wow-sql-migration restamp [--db D[,D...]] [--dry-run] [--json]
-wow-sql-migration next   [--db D] [--stream tree|local] [--date YYYY_MM_DD] [--slug S] [--json]
 wow-sql-migration check  [--db D[,D...]] [--strict] [--json]
 wow-sql-migration ledger [--db D[,D...]] [--json]
 ```
@@ -70,34 +70,7 @@ Common flags:
 `--db-container` wins over `--stack` when both are given.
 
 Exit codes: **0** ok · **1** blocked (blockers, or warnings with `--strict`) ·
-**2** usage error or ledger unavailable · **3** `next` only: the next NN would
-exceed two digits.
-
-### `next`
-
-Gathers the names from all three streams *and* the applied ledger for that db,
-then:
-
-```
-base_date = max(system today or --date, newest date among those names)
-NN        = 1 + max NN among the names carrying base_date   (1 if none)
-name      = <base_date>_<NN:02>_<db>_<slug>.sql
-```
-
-The backend date wins over `--date`, so an existing future-dated migration is
-never stepped on. Defaults: `--db world`, `--stream tree`. Without `--slug` the
-literal `<slug>` placeholder is printed, so the output doubles as a template.
-With `--stream` the create path is printed too:
-`<tree>/sql/updates/<db>/master/<name>` or `<local>/<db>/<name>`.
-
-```console
-$ wow-sql-migration next --db world --stream tree --slug lfg_ready_fix
-2026_09_30_08_world_lfg_ready_fix.sql
-target: trinitycore/sql/updates/world/master/2026_09_30_08_world_lfg_ready_fix.sql
-```
-
-`--json`: `{"name","date","nn","target","stream"}` (`nn` is an integer; the name
-is zero-padded).
+**2** usage error or ledger unavailable.
 
 ### `check`
 

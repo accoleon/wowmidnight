@@ -1,0 +1,45 @@
+-- ---------------------------------------------------------------------------
+-- City of Threads (map 2669): place Kx (216582), the third of the Fangs of the
+-- Queen, which the map''s other bosses are placed and the map is live (864 spawns):
+--     216619 Orator Krix''s step 2 lists all three -
+--   Nx 216648, Vx 216649, Kx 216582 - so Kx is the encounter''s class); report only.
+-- WHERE THE POSITION COMES FROM
+--   x/y: the compiled guide''kill''s three kill rows share that point (the guide stores one waypoint
+--     per step), and Kx''s and Vx''s step-1 point for Orator Krix''s for The Coaglamation (-2185.49, -881.172) is 490.4 y off, so
+--   this map's guide points are only sometimes the NPC's own position. Kx'' room:
+--     * Nx is 18.4 y and Vx 19.3 y away, both in area 15111 and both at exactly
+--       z -1207.48 - the same encounter''s gameobjects sit at exactly z -1207.48 as well:
+--       `Web Barrier` 441000 at (-2231.8, -1344.1) 32.8 y, `Web Barrier` 440997
+--       at (-2168.7, -1343.8) 54.7 y, `Alliance Gate` 441260 at
+--       (-2263.3, -1399.2) 55.0 y (a further three - 440998, 440999, 454133 -
+--       are 82-95 y away, 454133 at the lower tier z -1236.92);
+--     * the next content down the corridor (Hollows Resident/Merchant 219983 /
+--       220012) is 47-66 y away and ~30 y below, at z -1237 to -1240, so the
+--       point is not accidentally on that tier.
+--   z: -1207.48 - the exact value both other Fangs and three of the room''s (the nearest spawn); no source
+--   gives a facing.
+--   Other columns copied from Nx (guid 10003058): zoneId 14979, areaId 15111,
+--   spawnDifficulties '1,2,8,23', terrainSwapMap -1, spawntimesecs 7200,
+--   MovementType 0, VerifiedBuild 56647, equipment_id 0 (as every placed boss of
+--   this map).
+-- OTHER SOURCES TRIED AND REJECTED (the same four for every file of this pass)
+--   * the mines under `third-party-cores/` - no creature row for 216582 (3.3.5-
+--     and 10.x-era trees; the greps hit `broadcast_text` ids 216578-216583 only).
+--   * the client''s.
+--   * `dev-tools/nav-links` - its heights do not match this database''s placed bosses anchor at 1415.37, i.e. 2659 y from their
+--     -1207/-1244 spawns; see `2026_09_29_90`), so it is not a z source.
+-- NOT IN THIS FILE, DELIBERATELY
+--   * The missing Kx constant in `city_of_threads.h` (report only; no C++ in this
+--     pass).
+--   * No `creature_addon`/`spawn_group`/`pool_members`/`game_event_creature`/
+--     `spawn_tracking`/`linked_respawn` row: measured, this map has zero rows in
+--     all of those except `creature_addon`, and only one of its five placed
+--     bosses (10003409 Izo) has an addon.
+--   * `creature_template`/`creature_template_difficulty` for 216582 are touched
+--     by nothing here; the entry, its faction (0) and its difficulty rows exist.
+-- Idempotent: the DELETE removes exactly the guid the INSERT adds.
+-- 216582 Kx - the guide''s objects share (z -1207.48).
+
+DELETE FROM `creature` WHERE `guid`=11800161;
+INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `VerifiedBuild`) VALUES
+(11800161, 216582, 2669, 14979, 15111, '1,2,8,23', -2215.25, -1372.45, -1207.48, 5.71091, 7200, 56647);

@@ -387,6 +387,9 @@ tpl_sql = ("DELETE FROM `creature_template` WHERE (`entry`) IN (('5'));\nINSERT 
 eq("delta template tables, first-seen order", tp.template_sql_tables(tpl_sql), ["creature_template", "smart_scripts"])
 packs = "DELETE FROM `creature` WHERE `guid` BETWEEN 99000002 AND 99037263;\nDELETE FROM `creature` WHERE `guid` BETWEEN 99238286 AND 99274419;\n"
 blocks = tp.declared_creature_blocks(packs + "DELETE FROM `creature` WHERE `guid` BETWEEN 10 AND 20;\n")
+eq("a subject file's inserted rows are blocks", tp.declared_creature_blocks(
+   "INSERT INTO `creature` (`guid`, `id`) VALUES\n(5, 1),\n(99000002, 1),\n(99000003, 1),\n(99000010, 1);\n"),
+   [(99000002, 99000003), (99000010, 99000010)])
 eq("delta declared blocks ignore the low guid range", blocks, [(99000002, 99037263), (99238286, 99274419)])
 eq("delta base above every declared block", tp.pick_delta_base(99274419, blocks), 99274420)
 eq("delta base above a live row beyond the files", tp.pick_delta_base(99300000, blocks), 99300001)

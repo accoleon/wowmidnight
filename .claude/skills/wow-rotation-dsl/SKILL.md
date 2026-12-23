@@ -65,9 +65,9 @@ tools/rotation-dsl/dslview.py --tree <tree> native/70 --rules # per rule: action
 ```
 
 Commit the `.dsl` edit and the regenerated file together; the merge queue refuses a head whose generated file differs
-from the source (`--verify-migrations` names each stale row) or that adds another migration writing
+from the source (`--verify-migrations` names each stale row) or that adds another file writing
 `bot_rotation_strategies` or `bot_target_strategies`. Watch the worldserver's `Bot rotation manager loaded …` line at boot.
-The worldserver loads rows, not files: a tuning edit is live only after the migration is applied and the server
+The worldserver loads rows, not files: a tuning edit is live only after the file is applied and the server
 restarts.
 
 ### Recipes
