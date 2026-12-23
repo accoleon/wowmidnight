@@ -902,7 +902,9 @@ class Run:
                     raise PhaseFailed(f"slice {self.slice} was made at {have[0]} {have[1]} fps; the take wants "
                                       f"{t.resolution} {t.fps} fps (a new slice: take run --slice <new name>)")
                 # A client logged in on the camera's game account fails the stage's camera line.
-                self.client("close", what="client.sh close")
+                self.client("close", "--wait", "60", what="client.sh close")
+                self.observe("wait", "--db", f"SELECT COUNT(*)=0 FROM characters WHERE account={env['CLIENT_ACCOUNT_ID']} AND online=1",
+                             "--timeout", "120", what="observe wait: the client's character has left the world")
                 self.stack("stage", self.slice, stage, "--timeout", "1200", what="stack.sh stage")
                 how = "staged on the existing slice"
             else:
@@ -988,7 +990,8 @@ class Run:
                                    "--cursor", cursor, "--timeout", "30", ok=(0, 1, 3), what="observe wait")
             if rc == 0:
                 return "pass", f"{t.camera} accepted quest {t.quest} in zone {t.zone}"
-        raise PhaseFailed(f"{t.camera} did not take quest {t.quest} from the Hunt Table", self.last_cmd, out)
+        raise PhaseFailed(f"{t.camera} did not take quest {t.quest} from the Hunt Table (a hunt is taken once a week: a character that "
+                          "has done it is refused)", self.last_cmd, out)
 
     def phase_queue(self):
         t = self.take

@@ -216,6 +216,8 @@ class FakeShell:
         if k == "client enter-world":
             return 0, "  in world: Taketank is online\n"
         if k == "observe wait":
+            if "--db" in argv:
+                return 0, "held\n"
             grep = argv[argv.index("--grep") + 1]
             if "self-bot" in grep:
                 return 0, "held: 1 match\nINFO Stage camera 'Taketank': self-bot on\n"
@@ -365,6 +367,8 @@ class RunTest(unittest.TestCase):
         order = [k for k, _, _ in shell.calls]
         self.assertNotIn("stack new", order)
         self.assertLess(order.index("client close"), order.index("stack stage"))
+        gone = next(i for i, (k, argv, _) in enumerate(shell.calls) if k == "observe wait" and "--db" in argv)
+        self.assertTrue(order.index("client close") < gone < order.index("stack stage"))
 
     def test_existing_slice_of_another_resolution_refused(self):
         d = self.root / "stacks/active/s1"
