@@ -164,6 +164,16 @@ out=$(gate "$P2" "$P3"); rc=$?
 if [ "$rc" = 0 ]; then ok "a substring of file|check|function|message suppresses"; else bad "substring: rc $rc $out"; fi
 : >"$T/tools/tidy/suppressions.txt"
 
+# a finding on a closing brace belongs to the function the brace closes, also after an inner block
+git -C "$R" checkout -q "$P3"
+printf 'void Before()\n{\n}\n\nvoid AddSC_brace()\n{\n    if (true)\n    {\n    } // DEREF\n} // DEREF\n\nstruct Late\n{\n}; // DEREF\n' >"$R/src/server/game/Brace.cpp"
+commit "closing braces"
+PB=$(gitc rev-parse HEAD)
+out=$(gate "$P3" "$PB"); rc=$?
+if [ "$rc" = 1 ] && grep -q "Brace.cpp:9:.*(in AddSC_brace)" <<<"$out" && grep -q "Brace.cpp:10:.*(in AddSC_brace)" <<<"$out" \
+    && grep -q "Brace.cpp:14:.*(in <file scope>)" <<<"$out"; then ok "a finding on a closing brace names the function it closes"; else bad "closing brace: rc $rc $out"; fi
+git -C "$R" checkout -q "$P3"
+
 # a header change analyzes the TUs that include it, each at both revisions
 cat >>"$R/src/server/game/Bots/Foo.h" <<'H'
 // MOVED

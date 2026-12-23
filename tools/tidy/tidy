@@ -168,13 +168,15 @@ def enclosing_function(lines, lineno):
     if i < 0:
         return "<file scope>"
     indent = len(lines[i]) - len(lines[i].lstrip())
+    closing = lines[i].lstrip().startswith("}")   # its own block opens at the same indent
     for j in range(i - 1, -1, -1):
         raw = lines[j]
         if raw.strip() != "{" and not raw.rstrip().endswith("{"):
             continue
         ind = len(raw) - len(raw.lstrip())
-        if ind >= indent and j != i:
+        if ind > indent or (ind == indent and not closing):
             continue
+        closing = False
         hdr = j - 1 if raw.strip() == "{" else j
         while hdr >= 0 and (not lines[hdr].strip() or lines[hdr].lstrip().startswith(("//", ":", ",")) or
                             lines[hdr].strip() in ("const", "override", "noexcept")):
