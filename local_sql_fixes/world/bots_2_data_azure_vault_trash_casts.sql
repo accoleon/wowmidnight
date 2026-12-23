@@ -1,72 +1,70 @@
--- ---------------------------------------------------------------------------
 -- The Azure Vault (map 2515): the trash casts the abilities the guide names.
--- Roadmap item 145, closing the "the post-Leymor trash never casts" half of the
--- item-142 audit.
+-- closing the "the post-Leymor trash never casts" half of the
+-- audit.
 -- WHY THIS FILE EXISTS, AND WHY IT IS NOT `creature_template_spell`
--- ----------------------------------------------------------------
--- Item 142''s 44 entries. That inference is wrong in *both* directions,
+-- 's audit blamed the silence on `creature_template_spell` having no row
+-- for any of the map's 44 entries. That inference is wrong in *both* directions,
 -- and the code says so:
---   * Nothing in this core casts from `creature_template_spell` on its own. The
---     table is loaded into `CreatureTemplate::spells` (ObjectMgr.cpp:567-600) and
---     copied to `Creature::m_spells` (Creature.cpp:571-572). Its only readers are
---       - `CombatAI`/`CasterAI`/`TurretAI` rotations (CombatAI.cpp:55,198-230;
---         `AISpellInfo` is derived from the *spell* data, UnitAI.cpp:182-230, so
---         no extra table is needed),
---       - the charm/possess and vehicle action bars (CharmInfo.cpp:93-105,
---         Player.cpp:22602-22615),
---       - `PassiveAI`/`TemporarySummon` trigger openers (PassiveAI.cpp:113-123,
---         TemporarySummon.cpp:207),
---       - `ScriptedCreature::SelectSpell` and `Creature::HasSpell`.
---     It is never sent to the client. So the audit's "it is the client's spell
---     list (nameplate/cast bar)" is not what this tree does with it either.
---   * A creature with an empty `AIName` never reaches any of those readers:
---     `CreatureAISelector::SelectAI` finds no script, falls to `SelectFactory`,
---     and the permit check picks `AggressorAI` (CreatureAISelector.cpp:52-83) -
---     whose whole `UpdateAI` is `UpdateVictim()` (CombatAI.cpp:39-47). Adding
---     `creature_template_spell` rows to these 44 entries would therefore change
---     nothing at all; and `AIName='CasterAI'` with no rows would also cast
---     nothing. The missing piece is the *caster*: `AIName` plus the rows that say
---     what to cast and when.
--- This world DB''SmartAI''s reference is the wowhead strategy guide
+-- * Nothing in this core casts from `creature_template_spell` on its own. The
+-- table is loaded into `CreatureTemplate::spells` (ObjectMgr.cpp:567-600) and
+-- copied to `Creature::m_spells` (Creature.cpp:571-572). Its only readers are
+-- - `CombatAI`/`CasterAI`/`TurretAI` rotations (CombatAI.cpp:55,198-230;
+-- `AISpellInfo` is derived from the *spell* data, UnitAI.cpp:182-230, so
+-- no extra table is needed),
+-- - the charm/possess and vehicle action bars (CharmInfo.cpp:93-105,
+-- Player.cpp:22602-22615),
+-- - `PassiveAI`/`TemporarySummon` trigger openers (PassiveAI.cpp:113-123,
+-- TemporarySummon.cpp:207),
+-- - `ScriptedCreature::SelectSpell` and `Creature::HasSpell`.
+-- It is never sent to the client. So the audit's "it is the client's spell
+-- list (nameplate/cast bar)" is not what this tree does with it either.
+-- * A creature with an empty `AIName` never reaches any of those readers:
+-- `CreatureAISelector::SelectAI` finds no script, falls to `SelectFactory`,
+-- and the permit check picks `AggressorAI` (CreatureAISelector.cpp:52-83) -
+-- whose whole `UpdateAI` is `UpdateVictim()` (CombatAI.cpp:39-47). Adding
+-- `creature_template_spell` rows to these 44 entries would therefore change
+-- nothing at all; and `AIName='CasterAI'` with no rows would also cast
+-- nothing. The missing piece is the *caster*: `AIName` plus the rows that say
+-- what to cast and when.
+-- This world DB's own convention for that is SmartAI: 12016 of its creatures run
+-- `SmartAI` and 5721 of the 9586 `creature_template_spell` rows belong to SmartAI
+-- creatures whose abilities are cast by `smart_scripts` rows (`CombatAI`/
+-- `CasterAI`/`TurretAI` are used by 3 entries in the whole DB). So the entries
+-- below get `AIName = 'SmartAI'` and explicit cast rows - no `creature_template_spell`
+-- rows, which for a SmartAI creature would be inert metadata.
+-- WHERE THE ABILITIES COME FROM (all measured, none invented)
+-- The user's reference is the wowhead strategy guide
 -- <https://www.wowhead.com/guide/dungeons/azure-vault-strategy>. Its trash
--- sections name each mob''s own `SpellName.db2` (dev-tools/wowdb2) and has exactly the guide''s [[SPELL 387067 Arcane Bash]] frontal"
---     -> SpellName 387067 = "Arcane Bash"
+-- sections name each mob's abilities and *link them to client spell IDs*; those
+-- links are the only source used here. Every ID below was re-checked against the
+-- client's own `SpellName.db2` (dev-tools/wowdb2) and has exactly the guide's
+-- name, e.g.
+-- guide "[[NPC 186740 Arcane Construct]]'s [[SPELL 387067 Arcane Bash]] frontal"
+-- -> SpellName 387067 = "Arcane Bash"
 -- What is NOT in the client data, and is therefore authored here:
---   * the *cadence*. Almost none of these spells carries a cooldown row
---     (`SpellCooldowns` gives Arcane Bash 3 s category recovery; the rest have
---     none), because in retail the rotation lives in encounter scripts that are
---     not in this repo. Each row''s payload is
---     `SPELL_EFFECT_DUMMY` + `SPELL_EFFECT_JUMP_CHARGE` (the leap works, the
---     stomp damage needs a spell script for the dummy), 370225 Shriek''s bleed circle.
--- Every statement is idempotent, in the shape the item-46 file
--- (`2026_09_26_02_world_quest_26209.sql`) and item 141''s check, re-confirmed by the item-140 slice).
--- 1) The casting entries run SmartAI. Without this the rows below are skipped:
---    SmartAIMgr only assembles a script for a creature whose AIName is 'SmartAI'.
--- 2) The casts. event_type 0 = SMART_EVENT_UPDATE_IC (InitialMin, InitialMax,
---    RepeatMin, RepeatMax; the event is skipped outside combat, SmartScript.cpp:3785),
---    action 11 = SMART_ACTION_CAST. SmartScript delays a cast while the creature
---    is already casting instead of dropping it (SmartScript.cpp:3795-3806), and
---    melee is driven by the core for every creature (Creature.cpp:873), so a
---    SmartAI mob both swings and casts.
---    target_type: 2 = SMART_TARGET_VICTIM (the tank), 1 = SMART_TARGET_SELF (an
---    AoE/self-aura the spell centres on its caster), 5 = SMART_TARGET_HOSTILE_RANDOM
---    (params maxDist, playerOnly, powerType; SmartScript.cpp:2820-2831) for the
---    guide''s Arcane Bash frontal ability."
--- 186741 Arcane Elemental - "will cast Arcane Bolt on tank, and a must-interrupt Waking Bane crowd control ability."
--- 187139 Crystal Thrasher - [SAME NAME] twin of 196117
--- 196117 Crystal Thrasher - "will cast Splintering Shards, which puts a circle around a target"
--- 187154 Unstable Curator - "Apart from Heavy Tome casts on your tank, the Unstable Curator will spawn Forbidden Knowledge ground swirls"
--- 187155 Rune Seal Keeper - "Icy Bindings is a groupwide root with a DoT component, cast by the Rune Seal Keeper ... Condensed Frost, a low-damage ability exclusively targeting your tank"
--- 187159 / 188100 Shrieking Whelp - "Stop the Shrieking Whelp''Shrieking Whelp - In combat - Cast Shriek (self-centred; its SCRIPT_EFFECT pull is not in this core, see header)''Shrieking Whelp - In combat - Cast Shriek (same as 187159)''Crystal Fury - In combat - Cast Piercing Shards at the tank (45 deg cone, window authored)''Crystal Fury - In combat - Cast Piercing Shards [SAME NAME as 187160]''Drakonid Breaker - In combat - Charging Shoulder Slam at a random player on the threat list (maxDist 100, playerOnly)''Drakonid Breaker - In combat - Cast Bestial Roar (group AoE centred on the caster; window authored)''Nullmagic Hornswog - In combat - Leap-charge the tank with Null Stomp (its dummy payload is not in this core, see header)''Astral Attendant - In combat - Cast Unstable Power (self force-cast that drops the blue ground swirls; window authored)''s Ice Cutter ... If you do have Purge effect, use it for Brilliant Scales."
--- 191739 Scalebane Lieutenant - "mini-boss has a tank frontal in the form of Spellfrost Breath. This mob also uses Ice Cutter, which is identical to the Vault Guard''Scalebane Lieutenant - In combat - Cast Spellfrost Breath (tank frontal; window authored)''Scalebane Lieutenant - In combat - Cast Ice Cutter, the Vault Guard''s ability (window authored)''Scalebane Lieutenant - In combat - Cast Brilliant Scales (same purge target as the Vault Guard)''Conjured Lasher - In combat - Cast Mystic Vapors (group-wide DoT centred on the caster; window authored)''s
--- Leymor stasis ritual, which is that first generation''Arcane Tender - In combat - Cast Erratic Growth (375596, the channel 191164 casts; 22 s as in npc_arcane_tender)''Arcane Tender - In combat - Cast Wild Eruption (12 s as in npc_arcane_tender; its spell script spell_wild_eruption runs)');
--- Deliberately absent, with the reason (so the next reader does not re-add it):
---   * `creature_template_spell` rows for any of these entries. SmartAI does not
---     read `m_spells`; the table is consumed by `CombatAI`/`CasterAI`/`TurretAI`
---     and by charm/vehicle action bars (see header). They would be inert.
---   * 187242 Tarasek Looter - the guide gives it no ability; it stays
---     `AggressorAI` melee-only, and is the negative control for this fix.
---   * the bosses 186644/186737/186738/186739 and the inert props of the map.
+-- * the *cadence*. Almost none of these spells carries a cooldown row
+-- (`SpellCooldowns` gives Arcane Bash 3 s category recovery; the rest have
+-- none), because in retail the rotation lives in encounter scripts that are
+-- not in this repo. Each row's comment says what its window is and where it
+-- came from; the two Arcane Tender rows copy the numbers of the *existing*
+-- `npc_arcane_tender` script (boss_leymor.cpp:226-227,244-251) instead.
+-- * the same-mob inferences, marked [SAME NAME] below: 196116/187139 are the
+-- identically named twins of 187160/196117 (same model, same tuning - item
+-- 140), so they get the same ability; 196115 is the second-generation Arcane
+-- Tender whose kit is mirrored from the scripted 191164.
+-- What is deliberately NOT here:
+-- * `187242 Tarasek Looter` is the negative control: the guide (and the wowhead
+-- NPC page) gives it no ability, so it keeps `AggressorAI` and stays a melee
+-- mob. Nothing in this file touches it.
+-- * `191164 Arcane Tender` already has the C++ `npc_arcane_tender` binding;
+-- `CreatureAISelector::SelectAI` prefers a script over `AIName`, so a
+-- SmartAI binding here would be dead config.
+-- * three abilities are only *partly* portable from the client data, and the
+-- rows say so rather than pretending: 386526 Null Stomp's payload is
+-- `SPELL_EFFECT_DUMMY` + `SPELL_EFFECT_JUMP_CHARGE` (the leap works, the
+-- stomp damage needs a spell script for the dummy), 370225 Shriek's first
+-- effect is `SPELL_EFFECT_SCRIPT_EFFECT` (same), and 371005 Splintering
+-- Shards is only the direct-damage part of the guide's bleed circle.
 
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (186740, 186741, 187139, 187154, 187155, 187159, 187160, 187240, 188100, 189555, 190510, 191739, 196117);
 UPDATE `creature_template` SET `faction`=14, `AIName`='SmartAI' WHERE `entry`=196116;

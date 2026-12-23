@@ -4,6 +4,12 @@
 -- PROVISIONAL-FROM-FORK (evry/master-track/archaeology cb60da9643): the 5-9 fragments per find
 -- yield is a reference-backed policy, not a 12.0.7 retail sample.
 -- Ported from evry/master-track/archaeology cb60da9643.
+-- Dwarf
+-- Fossil
+-- Night Elf
+-- Nerubian
+-- Tol'vir
+-- Troll
 
 DELETE FROM `archaeology_research_branch` WHERE `researchBranchId` IN (1, 3, 4, 5, 7, 8);
 INSERT INTO `archaeology_research_branch` (`researchBranchId`, `findGameObjectId`) VALUES

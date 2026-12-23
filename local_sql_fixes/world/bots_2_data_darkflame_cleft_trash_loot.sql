@@ -1,50 +1,26 @@
--- ---------------------------------------------------------------------------
 -- local_sql_fixes/world/2026_10_04_08_world_darkflame_cleft_trash_loot.sql
 -- Applied by the worldserver auto-updater at boot (filename + hash tracked);
 -- every statement is idempotent, so re-applying the file is safe.
--- ROADMAP ITEM 154 (decision r14, 2026-09-29: "the trash of the sampled maps
--- after the boss pass"; user decisions 2026-10-04 in the session digest: all
--- wowhead-observed drops plus the client quest items, one pass; per-mob rows).
--- This is Darkflame Cleft (map 2651), one of the 11 sampled maps whose non-boss
--- creatures carried no loot at all (measured 2026-09-27: every spawned entry
--- had LootID = 0 and no creature_loot_template row).
--- THE SOURCE OF EVERY NUMBER IN THIS FILE
---   * The per-NPC wowhead page https://www.wowhead.com/npc=<entry> , whose
---     server-rendered "drops" listview carries an observed count and
---     denominator per difficulty (mode 1 = Normal, the one used here). Each
---     row Comment quotes the raw count/outof, so a reviewer can re-derive it:
---       Chance = count / outof * 100, rounded to 2 decimals.
---     Calibration: 2026_09_27_14_world_azure_vault_boss_loot.sql row 193633
---     reads wowhead Normal 1108/5249 as 21.11. Every id here was read from
---     the live page listview JSON on 2026-10-04; none is invented.
---   * The quest-item rows (QuestRequired = 1, Chance = 100) are the client own
---     declaration (world.creature_questitem, imported from Creature.db2), the
---     same idiom item 120 file uses - no wowhead rate is used for them.
---   * The per-mob denominator means each observed item is that mob own drop,
---     not a dungeon-wide pool: e.g. Arcane Construct 186740 and Crystal Fury
---     187160 carry different lists AND different denominators.
---   * An observation below 0.005% rounds to Chance = 0.00 and is dropped (it
---     could never drop); such rows are absent from this file.
 -- ROW SHAPE (the Azure Vault / 2026_09_29_80 idiom)
---   ItemType 0 = item, LootMode 1 = every mode, GroupId 0 = each row rolls on
---   its own kill (so a kill can yield nothing), MinCount/MaxCount 1.
---   QuestRequired 0 = gear/junk, 1 = gated to a player who needs the item.
+-- ItemType 0 = item, LootMode 1 = every mode, GroupId 0 = each row rolls on
+-- its own kill (so a kill can yield nothing), MinCount/MaxCount 1.
+-- QuestRequired 0 = gear/junk, 1 = gated to a player who needs the item.
 -- THIS FILE (map 2651 Darkflame Cleft)
---   25 trash mobs carry 26 quest-item and 539 observed rows.
---   No source at all (no wowhead observation, no client quest item) - nothing
---   authored for: 130683, 194269, 208446, 210797, 212238, 212239, 213574, 213839, 218475, 219200, 225308.
+-- 25 trash mobs carry 26 quest-item and 539 observed rows.
+-- No source at all (no wowhead observation, no client quest item) - nothing
+-- authored for: 130683, 194269, 208446, 210797, 212238, 212239, 213574, 213839, 218475, 219200, 225308.
 -- DELIBERATELY NOT IN THIS FILE
---   * Bosses - their loot is in 2026_09_29_70..78 (quest items) and 80..88 (gear);
---     the Azure Vault in 2026_09_27_14.
---   * Trigger/object entries (creature_template.type = 10) - not killable trash.
---   * Entries shared with another map of this pass are authored once, in the
---     lowest-numbered map file whose spawn set contains them.
+-- * Bosses - their loot is in 2026_09_29_70..78 (quest items) and 80..88 (gear);
+-- the Azure Vault in 2026_09_27_14.
+-- * Trigger/object entries (creature_template.type = 10) - not killable trash.
+-- * Entries shared with another map of this pass are authored once, in the
+-- lowest-numbered map file whose spawn set contains them.
 -- IDEMPOTENT. The LootID UPDATE is a no-op once the rows carry the id the file
 -- sets; the loot rows are DELETEd by Entry and re-INSERTed, so re-applying the
 -- file is safe and reproduces exactly these rows.
 -- 1. Give every authored trash mob the loot id it already is (LootID = Entry).
---    Every difficulty row is written so the client fallback chain (Keystone 8
---    -> Mythic 23 -> Heroic 2 -> Normal 1; Timewalking 24 -> Heroic 2) reads it.
+-- Every difficulty row is written so the client fallback chain (Keystone 8
+-- -> Mythic 23 -> Heroic 2 -> Normal 1; Timewalking 24 -> Heroic 2) reads it.
 -- 2. Remove any rows this file owns (idempotency), then insert.
 -- 3. The client quest-item declarations on trash carriers (Chance 100, gated).
 -- 4. Every wowhead-observed Normal drop of each mob (Chance = count/outof*100).

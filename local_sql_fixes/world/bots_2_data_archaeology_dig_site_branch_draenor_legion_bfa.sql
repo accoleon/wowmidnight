@@ -2,20 +2,77 @@
 -- Companion update to arch_world_db_tables.sql: adds every ResearchSite row of
 -- build 12.1.0.69814 that the consolidated file does not carry (its content
 -- stops at Pandaria, map 870).
---   * 177 sites: 54 on Draenor (1116), 76 on the Broken Isles (1220),
---     23 on Zandalar (1642), 24 on Kul Tiras (1643).
---   * polygons: 12 vertices each, joined ResearchSite.QuestPOIBlobID ->
---     QuestPOIPoint (12.1.0.69814 client export), ordered by QuestPOIPoint ID.
---   * branch mapping: warcraft.wiki.gg / wowpedia "Dig site" tables for 150
---     sites (marked plain). The remaining 27 are PROVISIONAL zone/name
---     inference and are marked inline with their reasoning - confirm against
---     live data (e.g. the HandyNotes: Archaeology addon database) before
---     trusting them for gameplay.
+-- * 177 sites: 54 on Draenor (1116), 76 on the Broken Isles (1220),
+-- 23 on Zandalar (1642), 24 on Kul Tiras (1643).
+-- * polygons: 12 vertices each, joined ResearchSite.QuestPOIBlobID ->
+-- QuestPOIPoint (12.1.0.69814 client export), ordered by QuestPOIPoint ID.
+-- * branch mapping: warcraft.wiki.gg / wowpedia "Dig site" tables for 150
+-- sites (marked plain). The remaining 27 are PROVISIONAL zone/name
+-- inference and are marked inline with their reasoning - confirm against
+-- live data (e.g. the HandyNotes: Archaeology addon database) before
+-- trusting them for gameplay.
 -- Deliberately NOT inserted (still present in ResearchSite.db2):
---   140/142/161/949/951  dev "TEMPLATE" placeholders (no polygon at all)
---   1784                 "PH West Talador Dig Site (disabled)" placeholder
---   2115/2117/2118       Southern Barrens warfront phase POIs (icon 0)
---   471/473/475          Vashj''gol Ridge Digsite - PROVISIONAL: Frostfire orc-settlement name
+-- 140/142/161/949/951 dev "TEMPLATE" placeholders (no polygon at all)
+-- 1784 "PH West Talador Dig Site (disabled)" placeholder
+-- 2115/2117/2118 Southern Barrens warfront phase POIs (icon 0)
+-- 471/473/475 Vashj'ir dig sites (Night Elf) - removed from the
+-- game; re-add with branch 4 if underwater sites are
+-- wanted and their polygons are still valid
+-- Same-name site pairs (Timeworn Strand 1935/1976, Meredil 2033/2039, Crimson
+-- Thicket 2035/2045) are distinct polygons, both kept.
+-- ACTIVATION NOTE: these rows load the site reference data; the branch
+-- wiring that makes the sites surveyable (find GameObjects + loot) ships in
+-- the companion file arch_world_find_objects_draenor_legion_bfa.sql.
+-- Safe to re-run: the DELETEs only clear the ids this file re-inserts.
+-- Frozen Lake Digsite
+-- Wor'gol Ridge Digsite - PROVISIONAL: Frostfire orc-settlement name
+-- Daggermaw Flows Digsite
+-- Lashwind Cleft Digsite - PROVISIONAL: Frostfire; Frostfire sites are uniformly Draenor Clans
+-- The Crackling Plains Digsite - PROVISIONAL: zone Frostfire by 3-NN of wiki-labelled polygons (3/3), zone majority race
+-- Grom'gar Digsite - PROVISIONAL: Frostfire Warsong outpost
+-- Stonefang Ridge Digsite - PROVISIONAL: Frostfire; Frostfire sites are uniformly Draenor Clans
+-- Frostboar Drifts Digsite
+-- Icewind Drifts Digsite
+-- East Coldsnap Bluffs Digsite
+-- Coldsnap Bluffs Digsite - PROVISIONAL: second blob revision of East Coldsnap Bluffs (Frostfire)
+-- Shaz'gul Digsite - PROVISIONAL: Shadowmoon-clan settlement, Shadowmoon Valley
+-- Burial Fields Digsite
+-- Anguish Fortress Digsite
+-- Cursed Woods Digsite - PROVISIONAL: zone Talador by 3-NN of wiki-labelled polygons (2/3), zone majority race
+-- Dataminer's Delite Digsite - PROVISIONAL: zone SMV by 3-NN of wiki-labelled polygons (2/3), zone majority race
+-- Umbrafen Digsite
+-- Shimmering Moor Digsite
+-- Gloomshade Digsite
+-- Sethekk Hollow South Digsite
+-- Sethekk Hollow North Digsite
+-- Veil Akraz Digsite
+-- Writhing Mire Digsite
+-- Bloodmane Pridelands Digsite - PROVISIONAL: twin of Bloodmane Valley (Spires, saberon) - Arakkoa per wiki
+-- Pinchwhistle Point Digsite
+-- Bloodmane Valley Digsite
+-- Veil Zekk Digsite - PROVISIONAL: 'Veil' = arakkoa roost, Spires of Arak
+-- Apexis Excavation Digsite - PROVISIONAL: Apexis = arakkoa, Spires of Arak
+-- Gordal Fortress Digsite
+-- Veil Shadar Digsite
+-- Duskfall Island Digsite - PROVISIONAL: twin of Duskfall (Talador, Ogre per wiki)
+-- Zangarra Digsite
+-- Ango'rosh Digsite
+-- Forgotten Ogre Ruin Digsite
+-- Ruins of Na'gwa Digsite - PROVISIONAL: Talador ogre-ruin majority (5 of 6 wiki sites are Ogre)
+-- Overgrown Highmaul Road Digsite
+-- Razed Warsong Outpost Digsite - PROVISIONAL: Warsong orc outpost
+-- Stonecrag Excavation Digsite
+-- North Spirit Woods Digsite - PROVISIONAL: Nagrand ancestral grounds - orc spirit worship
+-- Kag'ah Digsite
+-- Ancestral Grounds Digsite
+-- Ring of Trials Sludge Digsite
+-- Howling Plateau Digsite - PROVISIONAL: Nagrand '...Plateau' family (Burning/Rumbling/Drowning) is all Draenor Clans
+-- Rumbling Plateau Digsite
+-- Drowning Plateau Digsite
+-- Burning Plateau Digsite
+-- Highmaul Watchtower Digsite
+-- Mar'gok's Overwatch Digsite
+-- Deadgrin Ruins Digsite
 
 DELETE FROM `archaeology_dig_site` WHERE `researchSiteId` IN (1681, 1683, 1685, 1687, 1689, 1691, 1695, 1732, 1734, 1736, 1738, 1740, 1742, 1744, 1746, 1748, 1750, 1752, 1756, 1758, 1760, 1762, 1764, 1766, 1768, 1770, 1772, 1774, 1776, 1778, 1780, 1782, 1786, 1788, 1790, 1792, 1794, 1796, 1798, 1800, 1802, 1804, 1806, 1808, 1810, 1812, 1816, 1818, 1820, 1822, 1826, 1828, 1830, 1832, 1877, 1880, 1882, 1884, 1886, 1888, 1890, 1892, 1894, 1896, 1898, 1900, 1902, 1904, 1906, 1908, 1910, 1912, 1933, 1935, 1937, 1939, 1941, 1943, 1945, 1947, 1949, 1951, 1953, 1955, 1957, 1959, 1961, 1963, 1965, 1967, 1969, 1971, 1973, 1976, 1978, 1980, 1982, 1984, 1986, 1988, 1990, 1992, 1994, 1996, 1998, 2000, 2002, 2004, 2011, 2013, 2017, 2027, 2029, 2031, 2033, 2035, 2037, 2039, 2041, 2043, 2045, 2047, 2049, 2073, 2075, 2077, 2079, 2081, 2085, 2279, 2399, 2401, 2403, 2405, 2407, 2409, 2411, 2413, 2415, 2417, 2419, 2421, 2423, 2425, 2427, 2429, 2431, 2433, 2435, 2437, 2439, 2441, 2443, 2445, 2447, 2449, 2451, 2453, 2455, 2457, 2459, 2461, 2463, 2465, 2467, 2469, 2471, 2473, 2475, 2477, 2479, 2481, 2483, 2485, 2487, 2489, 2491);
 INSERT INTO `archaeology_dig_site` (`researchSiteId`, `researchBranchId`) VALUES

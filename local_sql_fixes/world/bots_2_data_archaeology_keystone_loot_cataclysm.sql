@@ -4,9 +4,9 @@
 -- PROVISIONAL-FROM-FORK (evry/master-track/archaeology 24a970f7c7): the 7% drop chance is a
 -- reference-backed guess, NOT a retail-configured percentage.
 -- One-line fuse once an authoritative rate exists:
---   UPDATE `gameobject_loot_template`
---   SET `Chance` = <retail>
---   WHERE `Comment` LIKE '%provisional keystone%';
+-- UPDATE `gameobject_loot_template`
+-- SET `Chance` = <retail>
+-- WHERE `Comment` LIKE '%provisional keystone%';
 -- Ported from evry/master-track/archaeology 24a970f7c7.
 
 DELETE FROM `gameobject_loot_template` WHERE `ItemType`=0 AND (`Entry`, `Item`) IN ((28434, 52843), (35546, 63128), (35827, 63127), (36055, 64396), (36056, 64397));

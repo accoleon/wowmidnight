@@ -1,26 +1,26 @@
--- ---------------------------------------------------------------------------
 -- local_sql_fixes/world/2026_10_04_13_world_eco_dome_aldani_trash_loot.sql
 -- Applied by the worldserver auto-updater at boot (filename + hash tracked);
 -- every statement is idempotent, so re-applying the file is safe.
--- ROADMAP ITEM 154 (decision r14, 2026-09-29: "the trash of the sampled maps
--- after the boss pass"; user decisions 2026-10-04 in the session digest: all
--- wowhead-observed drops plus the client quest items, one pass; per-mob rows).
--- This is Eco-Dome Al''dani)
---   11 trash mobs carry 12 quest-item and 154 observed rows.
---   No source at all (no wowhead observation, no client quest item) - nothing
---   authored for: 235127, 237454, 237514, 238392, 239058, 239223, 243716, 243721, 244927, 245411, 245412, 245414.
+-- ROW SHAPE (the Azure Vault / 2026_09_29_80 idiom)
+-- ItemType 0 = item, LootMode 1 = every mode, GroupId 0 = each row rolls on
+-- its own kill (so a kill can yield nothing), MinCount/MaxCount 1.
+-- QuestRequired 0 = gear/junk, 1 = gated to a player who needs the item.
+-- THIS FILE (map 2830 Eco-Dome Al'dani)
+-- 11 trash mobs carry 12 quest-item and 154 observed rows.
+-- No source at all (no wowhead observation, no client quest item) - nothing
+-- authored for: 235127, 237454, 237514, 238392, 239058, 239223, 243716, 243721, 244927, 245411, 245412, 245414.
 -- DELIBERATELY NOT IN THIS FILE
---   * Bosses - their loot is in 2026_09_29_70..78 (quest items) and 80..88 (gear);
---     the Azure Vault in 2026_09_27_14.
---   * Trigger/object entries (creature_template.type = 10) - not killable trash.
---   * Entries shared with another map of this pass are authored once, in the
---     lowest-numbered map file whose spawn set contains them.
+-- * Bosses - their loot is in 2026_09_29_70..78 (quest items) and 80..88 (gear);
+-- the Azure Vault in 2026_09_27_14.
+-- * Trigger/object entries (creature_template.type = 10) - not killable trash.
+-- * Entries shared with another map of this pass are authored once, in the
+-- lowest-numbered map file whose spawn set contains them.
 -- IDEMPOTENT. The LootID UPDATE is a no-op once the rows carry the id the file
 -- sets; the loot rows are DELETEd by Entry and re-INSERTed, so re-applying the
 -- file is safe and reproduces exactly these rows.
 -- 1. Give every authored trash mob the loot id it already is (LootID = Entry).
---    Every difficulty row is written so the client fallback chain (Keystone 8
---    -> Mythic 23 -> Heroic 2 -> Normal 1; Timewalking 24 -> Heroic 2) reads it.
+-- Every difficulty row is written so the client fallback chain (Keystone 8
+-- -> Mythic 23 -> Heroic 2 -> Normal 1; Timewalking 24 -> Heroic 2) reads it.
 -- 2. Remove any rows this file owns (idempotency), then insert.
 -- 3. The client quest-item declarations on trash carriers (Chance 100, gated).
 -- 4. Every wowhead-observed Normal drop of each mob (Chance = count/outof*100).

@@ -1,74 +1,14 @@
--- =====================================================================
--- Roadmap item 171 - The Azure Vault (map 2515): `Polymorphic Rune`
--- (195638) becomes a ONE-SHOT, PER-SPAWN trap with a ~1.5 s per-player
--- grace, instead of the free-running ~3 s pulse item 153 shipped.
--- SUPERSEDES `2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql`
--- for the creature 195638 half only (`Errant Pages` 196205 keeps that
--- file''s own DELETE removes the item-153
--- rows first. This file owns: source_type 0 / entryorguid 195638 and the
--- action list source_type 9 / entryorguid 19563801.
--- THE DEFECT (roadmap item 171)
--- -----------------------------
--- Item 153 armed the trap with a `SMART_EVENT_UPDATE_OOC` (1) event every
--- 1000 ms whose action started the timed action list 19563801
--- (allowOverride 0, so a running list is not restarted). The list waited
--- 3000 ms and cast 386368 on every player within 4 yd. The list finishing
--- consumed nothing, so the next OOC tick armed it again, for ever.
--- MEASURED on slice `runetrap` with the pre-change DB (one bot standing on
--- the rune at (-5279.4, 1043.9, 508.1) map 2515, `Logger.spells` and
--- `Logger.scripts.ai` = 2, Server.log, 2026-09-28, position polls show the
--- bot stayed within 2 yd of the prop the whole time):
---   06:58:58 SMART_ACTION_CAST:: Creature-0-1-2515-0-195638-0000000002 casts spell 386368 on target Player-1-0000000A with castflags 34
---   06:59:05 ... 06:59:12 ... 06:59:19 ... 06:59:25 ... 06:59:28 ...
---   06:59:31 ... 06:59:35 ... 06:59:41  = 9 casts in 43 s from one spawn
--- and the aura was re-applied by that spawn (`Aura: 386368 Effect: 0 put to
--- unit visible auras slot: N`) at :58, :05, :12, :19, :35, :41, expiring
--- (`Aura 386368 now is remove mode 5`) 6 s later each time. The polymorph is
--- 6 s at difficulty 1 (`SpellMisc` DurationIndex 32) and the instance this
--- slice creates is difficulty 1 (measured: cast 07:04:47.313 ->
--- `Aura 386368 now is remove mode 5` 07:04:53.319), so a character inside
--- the circle is re-polymorphed for ever - the user''S OWN ENTRY, not to a clock.
---      * event 10 `SMART_EVENT_OOC_LOS` (hostilityMode 0 = hostile,
---        maxDist 4, cooldowns 0/0, playerOnly 1) fires when a player comes
---        within 4 yd of the rune and is in line of sight
---        (`SmartScript.cpp:3412` case `SMART_EVENT_OOC_LOS`:
---        `me->IsWithinDistInMap(unit, range) && me->IsWithinLOSInMap(unit)`
---        plus the hostility and playerOnly tests).
---      * its action 80 `SMART_ACTION_CALL_TIMED_ACTIONLIST` (19563801,
---        timerType 0, allowOverride 0) starts the list, which waits
---        1500 ms and then casts 386368 on `SMART_TARGET_PLAYER_DISTANCE`
---        (18, 4 yd). The delay is `InitTimer`''s
---        LOS events before delegating to `CreatureAI::MoveInLineOfSight`,
---        and the passive state only stops the engage there
---        (`CreatureAI.cpp:122-130` tests `REACT_AGGRESSIVE`). Item 153''s cast is the trigger:
---      * event 83 `SMART_EVENT_ON_SPELL_CAST` (SpellID 386368) fires from
---        `Spell::_cast`, after the spell''s respawn time for that spawn (`Creature::ForcedDespawn` ->
---        `SaveRespawnTime`), which `Creature::LoadFromDB` reads back
---        (`Creature.cpp:1910 m_respawnTime = GetMap()->GetCreatureRespawnTime(m_spawnId)`),
---        so a reloaded grid does not bring the spent rune back. On an
---        instanceable map those respawn times are in-memory only
---        (`Map::SaveRespawnInfoDB` returns early for `Instanceable()`,
---        `Map.cpp:3677`), i.e. a NEW instance/reset has fresh, armed runes -
---        the same "fresh dungeon, fresh traps" a reset gives every prop.
---      * rejected alternative, MEASURED: merely disabling the rune with
---        `SMART_ACTION_SET_EVENT_PHASE` (22) - an arming row setting phase 1
---        on spawn/respawn and the cast event setting phase 2. That variant
---        satisfies the acceptance (one cast, one aura, 1.508-1.770 s grace,
---        no re-trigger over 65 s of standing on the spent rune), but its
---        state lives in the creature instance and the server recreates the
---        spawn: this spawn logged its template aura (`Spell: 386362 added to
---        creature Creature-0-1-2515-0-195638-0000000002`) at 06:58:31,
---        06:58:54, 07:00:31, 07:14:51 and again at 07:15:16 - the last one
---        25 s after its first load, with the player standing on it - and
---        every recreation runs the spawn arming row again. A phase cannot be
---        made durable from data; a despawn''SmartAI''Polymorphic Rune - On Spawn/Respawn - Set React State Passive (the trap must never start a fight)''s own entry into the circle starts the window.
--- Nothing periodic is armed, so an empty circle casts nothing at all.
--- The one-shot: only a polymorph this rune really cast removes it, and the
--- removal outlives a grid reload (see the header).
--- The window: 1500 ms is the requested per-player grace, then one cast on
--- every player still inside the 4 yd circle (PLAYER_DISTANCE - the target
--- list is re-resolved at the cast, so leaving the circle during the grace
--- saves the player; see the header for why not PLAYER_RANGE).
+-- THE DEFECT
+-- WHAT THIS FILE IMPLEMENTS
+-- 2) ONE-SHOT, PER SPAWN: THE PROP IS REMOVED BY THE POLYMORPH IT CAST.
+-- The same window's cast is the trigger:
+-- * event 83 `SMART_EVENT_ON_SPELL_CAST` (SpellID 386368) fires from
+-- `Spell::_cast`, after the spell's effects are applied and
+-- SPELL_GO is sent (`Spell.cpp:3923` `caster->AI()->OnSpellCast(...)`,
+-- under `if (m_originalCaster)`). It only fires for a cast the rune
+-- really made: `SmartScript::ProcessAction` builds no `Spell` at all
+-- when its target list is empty, so a window in which nobody was
+-- still inside the circle leaves the rune armed for the next entrant.
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid`, `source_type`) IN ((195638, 0), (19563801, 9));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_param1`, `event_param2`, `event_param5`, `action_type`, `action_param1`, `action_param2`, `target_type`, `target_param1`, `comment`) VALUES

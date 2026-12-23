@@ -1,75 +1,52 @@
--- ---------------------------------------------------------------------------
 -- local_sql_fixes/world/2026_09_29_60_world_lootid_assignment.sql
 -- Applied by the worldserver auto-updater at boot (filename + hash tracked);
 -- every statement is idempotent, so re-applying the file is safe.
--- ROADMAP ITEM 225 -- item 120''s difficulty already carries a
--- creature_loot_template, report the rows with no table anywhere instead of
--- inventing them".
--- ===========================================================================
--- SCHEMA FACTS (read-only against the live world DB, 2026-09-29)
+-- SCHEMA FACTS
 -- There is no LootID on creature_template in this build:
---   SHOW COLUMNS FROM creature_template LIKE '%oot%';     -- returns nothing
+-- SHOW COLUMNS FROM creature_template LIKE '%oot%'; -- returns nothing
 -- The loot key is difficulty-indexed, on creature_template_difficulty:
---   Field             Type          Null  Key  Default
---   Entry             int unsigned  NO    PRI  NULL
---   DifficultyID      int           NO    PRI  0
---   ... (scaling / type-flag / gold columns) ...
---   LootID            int unsigned  NO         0     <- the field this file sets
---   PickPocketLootID  int unsigned  NO         0
---   SkinLootID        int unsigned  NO         0
+-- Field Type Null Key Default
+-- Entry int unsigned NO PRI NULL
+-- DifficultyID int NO PRI 0
+--... (scaling / type-flag / gold columns)...
+-- LootID int unsigned NO 0 <- the field this file sets
+-- PickPocketLootID int unsigned NO 0
+-- SkinLootID int unsigned NO 0
 -- The core reads exactly that row: Creature::GetLootId() returns m_lootId when
 -- set, else GetCreatureDifficulty()->LootID
 -- (trinitycore/src/server/game/Entities/Creature/Creature.cpp:1354-1359).
 -- 0 means "no loot": the row is never consulted, whatever creature_loot_template
--- may hold under that creature''s own
--- convention is that a creature''s per-creature QuestItem list (the other side of item 120):
---   creature_questitem: CreatureEntry, DifficultyID, Idx (PRI), ItemId.
+-- may hold under that creature's entry.
+-- creature_loot_template carries NO DifficultyID --
+-- Entry int unsigned NO MUL 0 <- the LootID, not the creature
+-- ItemType tinyint NO 0
+-- Item int unsigned NO 0
+-- Chance / QuestRequired / LootMode / GroupId / MinCount / MaxCount / Comment
+-- so one table is shared by every difficulty row that points at it. The DB's own
+-- convention is that a creature's own table is keyed by its entry: of the 12 055
+-- creature_template_difficulty rows with LootID <> 0, 10 775 have LootID = Entry.
+-- The client's per-creature QuestItem list:
+-- creature_questitem: CreatureEntry, DifficultyID, Idx (PRI), ItemId.
 -- HOUSE PATTERN FOLLOWED
--- * 2026_09_27_04_world_creature_questitem_only_loot_rows.sql -- item 120''s own entry (or by the LootID one of its other
+-- THE DEFECT AND THE ENUMERATION
+-- A creature named in creature_questitem whose difficulty row has LootID = 0 has
+-- no loot at that difficulty, even when creature_loot_template already holds a
+-- table keyed by the creature's own entry (or by the LootID one of its other
 -- difficulties uses). Assigning the LootID makes that existing table reachable.
 -- Nothing is authored and no creature whose table exists nowhere is touched.
---   SELECT COUNT(DISTINCT cq.CreatureEntry) FROM creature_questitem cq;
---     -> 29 942
---   -- the population: carriers whose difficulty has no loot table
---   SELECT COUNT(DISTINCT cq.CreatureEntry) FROM creature_questitem cq
---     JOIN creature_template_difficulty d
---       ON d.Entry = cq.CreatureEntry AND d.DifficultyID = cq.DifficultyID
---    WHERE d.LootID = 0;
---     -> 26 804
---   -- its (creature, difficulty) pairs
---   SELECT COUNT(*) FROM (SELECT cq.CreatureEntry, cq.DifficultyID
---     FROM creature_questitem cq JOIN creature_template_difficulty d
---    WHERE d.LootID = 0 GROUP BY 1, 2) x;
---     -> 36 373
--- WHAT THIS FILE ASSIGNS (935 pairs / 980 rows)
--- 1. THE CREATURE''s own entry and no
---    difficulty row points at them. Every LootID = 0 row of the creature gets
---    LootID = Entry (statement 1).
---    For 43 of the 904 the creature also uses another LootID at another
---    difficulty -- the Blizzard difficulty-variant layout. Example: Onyxia 10184
---    has DifficultyID 3 -> 10184 and 4 -> 36538, both 0 -> 10184 here. Every one
---    of the 43 already uses LootID = its own Entry at some difficulty (checked:
---    SELECT COUNT(DISTINCT Entry) FROM creature_template_difficulty
---     WHERE Entry IN (the 43) AND LootID = Entry;  -> 43), so the table keyed by
---    the creature's own entry wins and the sibling's table stays in use by that
---    sibling difficulty.
---    Two of the 904 have BOTH an own-entry table and a single sibling table, and
---    no difficulty that uses their own key -- 17536 Nazan (own table 17536,
---    DifficultyID 2 points at the copy 18432) and 23980 Ingvar the Plunderer
---    (own table 23980, DifficultyID 2 points at the copy 31674). Their own-entry
---    tables do carry quest items (creature_loot_template 17536 holds Item 23901,
---    QuestRequired = 1), so the same rule applies; both are named here so a later
---    pass can second-guess them.
--- 2. NO OWN TABLE, ONE SIBLING TABLE -- 13 creatures, 13 pairs, 19 rows.
---    The creature''s entry, so the deficient difficulty gets that LootID
---    (statements 2-13). Targets: 8891 (8889, 8890), 8929 (10076), 21104 (21148),
---    24960 (24966), 30819 (26692), 31561 (27656), 31591 (29117), 31596 (29118),
---    31599 (29216), 31607 (29217), 31609 (29335), 30921 (31321).
--- WHAT THIS FILE DELIBERATELY DOES NOT TOUCH
--- * 16 pairs / 16 creatures with NO table anywhere: no table is keyed by the
---   creature''s entry nor
---   by any difficulty''s family-B rows (a quest item the client declares on a
---   creature that carries no table). None is invented here. Reported with them:
+-- SELECT COUNT(DISTINCT cq.CreatureEntry) FROM creature_questitem cq;
+-- -> 29 942
+-- -- the population: carriers whose difficulty has no loot table
+-- SELECT COUNT(DISTINCT cq.CreatureEntry) FROM creature_questitem cq
+-- JOIN creature_template_difficulty d
+-- ON d.Entry = cq.CreatureEntry AND d.DifficultyID = cq.DifficultyID
+-- WHERE d.LootID = 0;
+-- -> 26 804
+-- -- its (creature, difficulty) pairs
+-- SELECT COUNT(*) FROM (SELECT cq.CreatureEntry, cq.DifficultyID
+-- FROM creature_questitem cq JOIN creature_template_difficulty d
+-- WHERE d.LootID = 0 GROUP BY 1, 2) x;
+-- -> 36 373
 
 DELETE FROM `creature_template_difficulty` WHERE `Entry` IN (808, 42938, 47132, 47136, 74351, 74353, 74363, 74380, 74382, 74980, 74983, 75058, 75135, 75285, 75286, 76036, 76037, 76038, 76039, 77232);
 INSERT INTO `creature_template_difficulty` (`Entry`, `DifficultyID`, `LevelScalingDeltaMin`, `LevelScalingDeltaMax`, `ContentTuningID`, `HealthScalingExpansion`, `HealthModifier`, `ManaModifier`, `CreatureDifficultyID`, `TypeFlags`, `LootID`, `PickPocketLootID`, `GoldMin`, `GoldMax`, `StaticFlags1`, `VerifiedBuild`) VALUES

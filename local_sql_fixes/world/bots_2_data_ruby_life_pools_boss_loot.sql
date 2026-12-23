@@ -1,45 +1,23 @@
--- ---------------------------------------------------------------------------
 -- local_sql_fixes/world/2026_09_29_70_world_ruby_life_pools_boss_loot.sql
 -- Applied by the worldserver auto-updater at boot (filename + hash tracked);
 -- every statement is idempotent, so re-applying the file is safe.
--- ROADMAP ITEM 154 (d17/r14, 2026-09-29): "boss loot first, the other modern
--- dungeons''s own per-creature QuestItem
---     list (Creature.db2, imported by TDB). `world.quest_objectives` (Type 1)
---     names the quest each item serves. The (boss, item) pairs below are the
---     client''s declarations were
---     unreachable: `Creature::GetLootId()` reads the current difficulty''s own idiom for a QuestRequired row, not an
---     invention: Chance = 100, QuestRequired = 1, GroupId = 0, MinCount/
---     MaxCount = 1, LootMode = 1 - the tuple item 120''s QuestRequired = 1 rows and used for the same purpose
---     (`2026_09_27_04_world_creature_questitem_only_loot_rows.sql`).
---     QuestRequired = 1 gates the roll to a player who currently needs the item
---     (`LootStoreItem::Roll` -> `LootItem::AllowedForPlayer` ->
---     `Player::HasQuestForItem`), so no row can leak to anyone not on the
---     quest. None of the three authoring sources (reference-core SQL, the
---     `tdb/` dump, the client) carries a drop *rate*, so the DB''s header leaves open).
---   * GEAR IS DELIBERATELY ABSENT. No source in the three carries this dungeon'' loot SQL is all legacy content, `tdb/` carries no
---     `creature_loot_template` row for any of the entries, and the client has
---     no encounter-loot table at all (`JournalEncounter` names encounters, not
---     items; there is no `JournalEncounterItem`). The gear rows are a decision
---     (ROADMAP item 154), not authored here.
---   * NOT INCLUDED, on purpose:
---       - 194437 "Primal Ritual" (quest 66942 Enemy Engineering, x10): the
---         client declares it on this map''s own
---         rule for 220737).
---       - 199822 (quest 70779 Tarjin's Tales): declared on this map's trash
---         (Flamegullet 197697, Thunderhead 197698) as well as on Kyrakka.
---       - 220737 "Storm Spirit": declared map-wide, a trash-loot decision.
---       - Erkhart Stormvein 190485 (the second half of the "Kyrakka and Erkhart
---         Stormvein" encounter, client DungeonEncounter 2623): no `creature`
---         spawn exists for him in this DB, so there is nothing to key a row to.
---         He is a decision row, not an authored row.
--- Identity of the bosses: the client''s `bot_guide_step` kill
+-- ROADMAP ITEM 154: "boss loot first, the other modern
+-- dungeons' bosses next". This is Ruby Life Pools (map 2521), one of the ten
+-- sampled maps that still have zero loot.
+-- Identity of the bosses: the client's `DungeonEncounter` (MapID 2521) names
+-- three encounters (Melidrussa Chillworn 2609, Kokia Blazehoof 2606, "Kyrakka
+-- and Erkhart Stormvein" 2623); the spawned `creature` rows + name match give
+-- the entries (188252, 189232, 199790). The guide's `bot_guide_step` kill
 -- rows name the same three plus Erkhart. Confidence: high (client + spawns
 -- agree).
--- 1. Give the map''s fallback chain (Keystone 8 -> Mythic 23 -> Heroic 2 -> Normal 1;
---    Timewalking 24 -> Heroic 2) reads it on every difficulty this map can run.
--- 2. The client''s section 3 shape). `ItemType` 0 = item, `LootMode` 1 = all modes,
---    `GroupId` 0 = independent rows, <Chance> <QuestRequired> <LootMode>
---    <GroupId> <MinCount> <MaxCount>.
+-- 1. Give the map's spawned bosses the loot id they already are (LootID = Entry,
+-- the Azure Vault convention). Every difficulty row is written so the
+-- client's fallback chain (Keystone 8 -> Mythic 23 -> Heroic 2 -> Normal 1;
+-- Timewalking 24 -> Heroic 2) reads it on every difficulty this map can run.
+-- 2. The client's quest-item declarations for those bosses (the Azure Vault
+-- file's section 3 shape). `ItemType` 0 = item, `LootMode` 1 = all modes,
+-- `GroupId` 0 = independent rows, <Chance> <QuestRequired> <LootMode>
+-- <GroupId> <MinCount> <MaxCount>.
 -- --- Melidrussa Chillworn (entry 188252) ---
 -- --- Kokia Blazehoof (entry 189232) ---
 -- --- Kyrakka (entry 199790) ---

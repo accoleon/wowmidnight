@@ -1,83 +1,59 @@
--- ---------------------------------------------------------------------------
 -- local_sql_fixes/world/2026_09_27_04_world_creature_questitem_only_loot_rows.sql
 -- Applied by the worldserver auto-updater at boot (filename + hash tracked);
 -- every statement is idempotent, so re-applying the file is safe.
--- ROADMAP ITEM 120: the `creature_questitem`-only item family, fixed wholesale
--- rather than quest by quest. Item 119''s own per-creature
+-- THE DEFECT. `world.creature_questitem` is the client's own per-creature
 -- QuestItem list (Creature.db2, imported by TDB). The core ships it back to the
--- client (CharacterHandler/QueryPackets''s
---                LootID; 0 means no loot). Those need `ctd.LootID` assigned
---                first; that is a separate, much larger decision and is NOT
---                staged here.
---    67 pairs C: the client says a *spell* creates the item (SpellEffect
---                EffectItemType; e.g. 59147/59148 for quest 26630 come from
---                spells 81311/81315), so a creature loot row would be wrong.
---    13 pairs D: the quest hands the item over itself
---                (quest_template.StartItem = the objective item with
---                quest_template_addon.ProvidedItemCount > 0).
+-- client (CharacterHandler/QueryPackets' creature query) and *never* turns it
+-- into loot, so an item that only that list names cannot be looted: the bot
+-- hunts it (`BotQuestMgr::GetItemSourceCreatures` reads creature_loot_template
+-- through ctd.LootID), finds no source, and burns its budget into
+-- `no_drop_source` / `objective_no_credit`.
+-- The family splits by *what is missing*:
+-- 178 pairs A: >=1 carrier creature the client names has a loot table, so one
+-- creature_loot_template row is exactly what is missing. Staged
+-- here as 287 rows: 61 pairs a bot guide actually farms, plus 117
+-- for guides this pool never reaches (same defect, same fix, and
+-- the file is inert for anyone not on the quest).
+-- 2218 pairs B: EVERY carrier has ctd.LootID = 0, i.e. the creature has no
+-- loot table at all - a row with Entry = creature would not even
+-- be consulted (Creature::GetLootId() returns the difficulty's
+-- LootID; 0 means no loot). Those need `ctd.LootID` assigned
+-- first; that is a separate, much larger decision and is NOT
+-- staged here.
+-- 67 pairs C: the client says a *spell* creates the item (SpellEffect
+-- EffectItemType; e.g. 59147/59148 for quest 26630 come from
+-- spells 81311/81315), so a creature loot row would be wrong.
+-- 13 pairs D: the quest hands the item over itself
+-- (quest_template.StartItem = the objective item with
+-- quest_template_addon.ProvidedItemCount > 0).
 -- DELIBERATELY NOT TOUCHED, and why:
---  * the 2218 B pairs - the carrier has no loot table at all; a loot row alone
---    cannot work, and giving 26,808 creatures a `ctd.LootID` is a different,
---    much larger data decision than "the client names this row and it is lost".
---  * the 67 C pairs - a spell creates them, so creature loot is the wrong
---    mechanism (their fix is the spell/script side, e.g. the
---    2026_09_27_02_world_lashtail_hatchling_fetish.sql precedent).
---  * the 13 D pairs - quest_template provides the item at accept.
---  * any item the client lists on a *gameobject*: gameobject_loot_template and
---    gameobject_questitem are part of the family''s own idiom for the same purpose, not an invention: over
+-- * the 2218 B pairs - the carrier has no loot table at all; a loot row alone
+-- cannot work, and giving 26,808 creatures a `ctd.LootID` is a different,
+-- much larger data decision than "the client names this row and it is lost".
+-- * the 67 C pairs - a spell creates them, so creature loot is the wrong
+-- mechanism (their fix is the spell/script side, e.g. the
+-- 2026_09_27_02_world_lashtail_hatchling_fetish.sql precedent).
+-- * the 13 D pairs - quest_template provides the item at accept.
+-- * any item the client lists on a *gameobject*: gameobject_loot_template and
+-- gameobject_questitem are part of the family's exclusion set, so such items
+-- are not in the family at all.
+-- * item 192493 "Mote of Primal Energy" (quests 69923/69925/70048/70049):
+-- its only shape-A pair, but the 322 carriers the client lists are 12
+-- quest-givers/vendors (npcflag 1/2/3/640) among plain mobs, i.e. that
+-- creature_questitem import is not a kill list. Adding 322 rows, some on
+-- friendly NPCs, would be exactly the over-fix this family must avoid.
+-- Row shape is this DB's own idiom for the same purpose, not an invention: over
 -- the (creature, item) pairs creature_questitem names on a creature whose
 -- LootID has rows, the matched loot rows are QuestRequired = 1 (6,020 vs 20)
 -- and the dominant shape is Chance = 100, GroupId = 0, MinCount = 1,
 -- MaxCount = 1, LootMode = 1 - the same shape the stranglethorn fix used.
 -- QuestRequired = 1 is also the safety property: the row is only rolled for a
 -- player who currently needs the item (Player::HasQuestForItem), so no row here
--- can leak into another player''s Comment cites the two rows that justify it: the
+-- can leak into another player's loot.
+-- Every row's Comment cites the two rows that justify it: the
 -- creature_questitem row (creature entry + DifficultyID/Idx) and the
 -- quest_objectives row (objective ID + the quest and its title). Entry below is
--- the creature''s Folly
---   142       1 row(s)  The Defias Brotherhood
---   167       1 row(s)  Oh Brother. . .
---   168       3 row(s)  Collecting Memories
---   381       1 row(s)  The Scarlet Crusade
---   385       2 row(s)  Crocolisk Hunting
---   388       6 row(s)  The Color of Blood
---   443       3 row(s)  Rot Hide Ichor
---   447       4 row(s)  A Recipe For Death
---   471       1 row(s)  Apprentice''s Empty Keg
---   1599      1 row(s)  Beginnings
---   4323      2 row(s)  <NYI> <TXT> Get those Hyenas!!!
---   9377      1 row(s)  Thirsting For Power
---   9522      2 row(s)  Never Again!
---   9536      2 row(s)  Never Again!
---   10032     2 row(s)  Artifacts from Tuurem
---   11179     1 row(s)  [Temporarily Deprecated Awaiting a New Mob]Finlay Is Gutless
---   12018     1 row(s)  DEPRECATED
---   13651     1 row(s)  Needs a Little Oil
---   13920     1 row(s)  Before You Go...
---   13967     5 row(s)  Thinning the... Herd?
---   14232     5 row(s)  Ears Are Burning
---   14249     2 row(s)  Shear Will
---   14251     1 row(s)  New Beginnings
---   14252     1 row(s)  Good Gold For Bad Tail
---   14253     1 row(s)  Fletch Me Some Plumage!
---   14257     3 row(s)  Slitherblade Slaughter
---   14339     1 row(s)  Delivery Device
---   14362     5 row(s)  Ears Are Burning
---   14379     2 row(s)  Rock Lobstrock!
---   14454     1 row(s)  The Captured Sunwalker
---   24446     1 row(s)  The Captured Sunwalker
---   24691     6 row(s)  Peculiar Delicacies
---   24957     6 row(s)  Get The Centipaarty Started
---   25042     1 row(s)  Marching On Our Stomachs
---   25113     1 row(s)  [DEPRECATED]Scorpid Poaching: Dunestalkers
---   25114     1 row(s)  [DEPRECATED]Basilisk Poaching: Gazer Guts
---   25116     1 row(s)  [DEPRECATED]Hyena Poaching: Rabid Livers
---   25202     1 row(s)  The Fastest Way to His Heart
---   25341     2 row(s)  The Gordunni Orb
---   25401     2 row(s)  The Gordunni Orb
---   25837     3 row(s)  A Proper Peace Offerin''s Somebody Out There Who Wants It
---   26693     1 row(s)  The Dark Tower
---   26733     1 row(s)  Control Sample
+-- the creature's *LootID* (what the core looks up), not the creature entry.
 
 DELETE FROM `creature_loot_template` WHERE `Entry`=39363;
 DELETE FROM `creature_loot_template` WHERE `ItemType`=0 AND (`Entry`, `Item`) IN ((117, 57755), (121, 142349), (122, 142349), (126, 57756), (218, 142349), (449, 142349), (450, 142349), (481, 142349), (500, 57755), (502, 142349), (504, 142349), (515, 57756), (550, 1381), (550, 142349), (589, 142349), (590, 142349), (594, 142349), (598, 142349), (619, 142349), (623, 1894), (624, 1894), (625, 1894), (626, 1875), (634, 142349), (667, 58201), (689, 60213), (696, 58201), (703, 59522), (780, 58201), (824, 142349), (910, 142349), (946, 6753), (1061, 58179), (1417, 3397), (1550, 58880), (1551, 58880), (1663, 2909), (1667, 3266), (1693, 2925), (1707, 2909), (1711, 2909), (1715, 2909), (1716, 2909), (1720, 2909), (1725, 142349), (1726, 142349), (1727, 142349), (1729, 142349), (1766, 3253), (1780, 3254), (1781, 3254), (1783, 60863), (1783, 60864), (1784, 60863), (1784, 60864), (1797, 3253), (1817, 60763), (1822, 60761), (1824, 60760), (1939, 3236), (1940, 3236), (1942, 3236), (2006, 5220), (2007, 5220), (2008, 5220), (2009, 5220), (2010, 5220), (2011, 5220), (2012, 5220), (2013, 5220), (2014, 5220), (2089, 3348), (2152, 5220), (2242, 3505), (2243, 3505), (2245, 3505), (2246, 3505), (2247, 3505), (2319, 3505), (2476, 2925), (2725, 62390), (2739, 62650), (2740, 62650), (2742, 62650), (2743, 62650), (2952, 49699), (3240, 52198), (3241, 4893), (3243, 4893), (3415, 4893), (3416, 4893), (3425, 4893), (3528, 3218), (3530, 3218), (3532, 3218), (3743, 46741), (3745, 46741), (3746, 46741), (3749, 46741), (3750, 46741), (3816, 46392), (3887, 60878), (3887, 60885), (3927, 60881), (3928, 45071), (4008, 56796), (4015, 147430), (4248, 11507), (4249, 11507), (4278, 60879), (4278, 60880), (4416, 142349), (4417, 142349), (4418, 142349), (4663, 49008), (4664, 49008), (4665, 49008), (4666, 49008), (4667, 49008), (4692, 49032), (4696, 49026), (4701, 49195), (4711, 49056), (4712, 49058), (4713, 49060), (4728, 49030), (5236, 52832), (5240, 52832), (5419, 52473), (5420, 52474), (5427, 52476), (5455, 52041), (5456, 52041), (5457, 52041), (5458, 52041), (5459, 52041), (5460, 52041), (5828, 4893), (5865, 4893), (5881, 742), (6072, 45476), (6180, 142349), (6375, 49068), (6377, 49068), (6501, 142388), (6502, 142388), (6503, 142388), (6504, 142388), (6513, 142385), (6514, 142385), (6516, 142385), (6551, 50371), (6552, 50371), (6553, 50371), (6554, 50371), (6555, 50371), (6560, 142386), (6582, 50371), (7023, 62053), (7025, 142345), (7027, 142345), (7028, 63134), (7032, 63421), (7206, 62055), (7235, 5220), (7327, 60756), (7328, 60756), (7329, 60756), (7332, 60756), (7333, 60756), (7334, 60756), (7335, 60756), (7337, 60756), (8523, 61372), (8524, 61372), (8548, 61280), (8548, 61281), (8551, 61280), (8551, 61281), (8555, 60983), (8556, 60983), (8557, 60983), (8558, 60983), (8560, 61313), (8561, 61313), (8562, 61313), (8596, 60986), (8598, 60986), (8906, 64304), (8907, 64304), (8983, 64303), (9016, 142352), (9017, 142354), (9024, 63469), (9024, 64305), (9025, 142353), (9033, 64302), (9162, 142387), (9163, 142387), (9164, 142387), (9318, 62914), (9462, 63695), (9622, 142385), (9690, 63136), (9691, 63135), (9697, 63136), (9938, 142355), (10463, 60975), (10464, 60975), (10822, 61313), (10822, 61315), (11321, 60499), (11562, 49222), (11563, 49222), (11673, 181354), (11915, 56042), (11917, 56042), (11918, 56042), (11982, 181354), (12261, 61313), (14221, 3505), (14428, 5220), (14429, 5220), (15689, 129915), (16809, 72597), (16867, 254283), (16870, 254283), (16975, 23352), (17156, 237572), (17157, 237572), (17300, 45477), (17381, 73200), (17796, 72574), (17980, 72706), (17991, 72118), (18062, 237572), (18105, 72125), (18341, 72126), (18343, 72127), (18456, 25850), (18457, 25850), (18621, 73200), (19428, 72480), (19894, 72119), (19895, 72118), (19946, 237757), (19947, 237757), (20168, 72125), (20267, 72126), (20268, 72127), (20596, 72597), (20630, 72574), (21559, 72706), (22917, 150774), (23945, 33111), (24239, 69264), (24744, 73084), (25573, 73084), (26517, 35840), (27483, 74755), (27975, 74830), (28684, 74616), (31349, 74755), (31384, 74830), (31612, 74616), (42188, 136616), (42937, 752), (46963, 60881), (47226, 235666), (48417, 142349), (48418, 142349), (48419, 142349), (48420, 142349), (48421, 142349), (48521, 142349), (48522, 142349), (53090, 69723), (61412, 82605), (61678, 82605), (95226, 147430), (125452, 161425), (126355, 156875), (127699, 152705), (224149, 225950), (224149, 226135), (224149, 226136));

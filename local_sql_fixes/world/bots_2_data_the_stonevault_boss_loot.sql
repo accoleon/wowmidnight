@@ -1,14 +1,29 @@
--- ---------------------------------------------------------------------------
 -- local_sql_fixes/world/2026_09_29_74_world_the_stonevault_boss_loot.sql
 -- Applied by the worldserver auto-updater at boot (filename + hash tracked);
 -- every statement is idempotent, so re-applying the file is safe.
--- ROADMAP ITEM 154 (d17/r14, 2026-09-29): "boss loot first, the other modern
--- dungeons''s header):
---   * The client''s own idiom for a quest-item row (item 120''s `DungeonEncounter` (MapID 2652) names
---     E.D.N.A. 2854, Skarmorak 2880, "Master Machinists" 2888 (the Brokk +
---     Dorlita pair) and Void Speaker Eirich 2883. Spawned entries: 210108
---     E.D.N.A., 210156 Skarmorak, 213217 Speaker Brokk, 213216 Speaker Dorlita,
---     213119 Void Speaker Eirich. The guide''s quest-item declarations.
+-- ROADMAP ITEM 154: "boss loot first, the other modern
+-- dungeons' bosses next". This is The Stonevault (map 2652), one of the ten
+-- sampled maps that still have zero loot.
+-- WHAT IS IN HERE, AND WHY ONLY THIS (full reasoning:
+-- 2026_09_29_70_world_ruby_life_pools_boss_loot.sql's header):
+-- * The client's `creature_questitem` + `quest_objectives` (Type 1) declare
+-- the (boss, item) pairs below; no item id is invented.
+-- * Section 1 assigns LootID = Entry (the Azure Vault convention); section 2
+-- adds the rows. Every entry below had LootID 0 and no table.
+-- * Row shape Chance = 100 / QuestRequired = 1 / GroupId 0 / 1 / 1 /
+-- LootMode 1 = the DB's own idiom for a quest-item row;
+-- no rate exists in the three authoring sources.
+-- * GEAR IS ABSENT on purpose (no source carries it). It is a decision row.
+-- * Bosses/identity: the client's `DungeonEncounter` (MapID 2652) names
+-- E.D.N.A. 2854, Skarmorak 2880, "Master Machinists" 2888 (the Brokk +
+-- Dorlita pair) and Void Speaker Eirich 2883. Spawned entries: 210108
+-- E.D.N.A., 210156 Skarmorak, 213217 Speaker Brokk, 213216 Speaker Dorlita,
+-- 213119 Void Speaker Eirich. The guide's stale ids 221586/219440
+-- (Speaker Dorlita / Void Speaker Eirich) are NOT used. The client declares
+-- 225741 on four of the five (Speaker Dorlita 213216 carries no quest
+-- item). Confidence: high.
+-- 1. LootID = Entry on every difficulty row of each spawned boss.
+-- 2. The client's quest-item declarations.
 
 DELETE FROM `creature_loot_template` WHERE `ItemType`=0 AND `Item`=225741 AND `Entry` IN (210108, 210156, 213119, 213217);
 INSERT INTO `creature_loot_template` (`Entry`, `ItemType`, `Item`, `QuestRequired`, `Comment`) VALUES

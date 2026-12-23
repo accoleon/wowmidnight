@@ -1,17 +1,19 @@
 -- Dragonflight disenchant-only greens: retail drop chance instead of 100%
 -- The Dragon Isles + Khaz Algar entry-content port (2026_10_08_01_world_dragon_isles_khaz_algar_entry_content.sql,
 -- tools/tdb-port from the LoreWalker TDB) copied the LoreWalker rows that hold these items at Chance 100,
--- GroupId 0, QuestRequired 0, so every kill of those creatures dropped each of them.  This file sets the
--- 456 such rows on 134 creatures to the retail chance from Wowhead''s own rate where Wowhead lists the creature for the item (36 rows);
---   * otherwise the item's pooled rate over every creature Wowhead lists (420 rows):
---       200939 Chromatic Pocketwatch: 4510/1808770 = 0.2493%
---       200940 Everflowing Inkwell: 4426/1801911 = 0.2456%
---       200941 Seal of Order: 4248/1724978 = 0.2463%
---       200942 Vibrant Emulsion: 2504/2080419 = 0.1204%
---       200943 Whispering Band: 2565/2382935 = 0.1076%
---       200945 Valiant Hammer: 936/6156318 = 0.0152%
---       200946 Thunderous Blade: 1082/7967668 = 0.01358%
---       200947 Carving of Awakening: 4485/1830962 = 0.245%
+-- GroupId 0, QuestRequired 0, so every kill of those creatures dropped each of them. This file sets the
+-- 456 such rows on 134 creatures to the retail chance from Wowhead's per-item "Dropped by" data
+-- (drops / kills recorded):
+-- * the creature's own rate where Wowhead lists the creature for the item (36 rows);
+-- * otherwise the item's pooled rate over every creature Wowhead lists (420 rows):
+-- 200939 Chromatic Pocketwatch: 4510/1808770 = 0.2493%
+-- 200940 Everflowing Inkwell: 4426/1801911 = 0.2456%
+-- 200941 Seal of Order: 4248/1724978 = 0.2463%
+-- 200942 Vibrant Emulsion: 2504/2080419 = 0.1204%
+-- 200943 Whispering Band: 2565/2382935 = 0.1076%
+-- 200945 Valiant Hammer: 936/6156318 = 0.0152%
+-- 200946 Thunderous Blade: 1082/7967668 = 0.01358%
+-- 200947 Carving of Awakening: 4485/1830962 = 0.245%
 -- Only rows still at Chance >= 100 change, so the file is idempotent and a row someone tuned since is kept.
 -- The other items this port holds at 100% are not touched here (several are retail guaranteed drops).
 -- Chromatic Pocketwatch at 0.1335%

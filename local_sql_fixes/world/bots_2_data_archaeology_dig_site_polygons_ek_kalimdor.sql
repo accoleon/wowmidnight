@@ -1,5 +1,12 @@
 -- Archaeology: dig-site boundary polygons (Eastern Kingdoms + Kalimdor).
--- Server-side copy of each dig site''0' COMMENT 'ResearchSite.db2 ID''0' COMMENT 'polygon vertex order''0''0''Archaeology dig site boundary polygons (world coords)';
+-- Server-side copy of each dig site's map polygon (world X/Y), extracted from the client
+-- QuestPOIBlob/QuestPOIPoint data (ResearchSite.QuestPOIBlobID) - the same way TrinityCore keeps
+-- quest POI polygons in the world DB rather than loading the full QuestPOIPoint DB2. Used by the
+-- Survey effect to test whether the player is inside an active dig site.
+-- PROVISIONAL-FROM-FORK (evry/master-track/archaeology 3faf95dd3a): every polygon is 12 vertices
+-- rounded to whole world units. That is the extraction shape used by the fork, not a byte-exact
+-- copy of the client blob.
+-- Ported from evry/master-track/archaeology 3faf95dd3a (amended by cb60da9643).
 
 DELETE FROM `archaeology_dig_site_point` WHERE `researchSiteId` IN (9, 10, 12, 13, 15, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 144, 146, 150, 152, 154, 163, 165, 167, 169, 171, 173, 175, 177, 179, 181, 183, 185, 187, 189, 191, 193, 195, 197, 199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 219, 221, 223, 225, 227, 229, 231, 233, 235, 237, 239, 241, 243, 245, 247, 249, 251, 259, 261, 279, 281, 283, 285, 287, 289, 291, 293, 295, 297, 299, 301, 303, 305, 307, 309, 313, 315, 317, 319, 321, 323, 325, 327, 329, 331, 333, 335, 337, 461, 463, 465, 467, 469, 477, 479, 481, 485, 487, 489, 491, 493, 495, 497, 499, 501, 570, 572, 574, 576, 578, 581, 583, 615, 617);
 INSERT INTO `archaeology_dig_site_point` (`researchSiteId`, `idx`, `posX`, `posY`) VALUES

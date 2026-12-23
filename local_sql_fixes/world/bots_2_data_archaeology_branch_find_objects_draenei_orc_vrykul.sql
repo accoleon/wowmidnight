@@ -4,6 +4,9 @@
 -- PROVISIONAL-FROM-FORK (evry/master-track/archaeology eb4525d6bf): the 5-9 fragments per find
 -- yield matches the Cataclysm set and is a policy, not a 12.0.7 sample.
 -- Ported from evry/master-track/archaeology eb4525d6bf.
+-- Draenei
+-- Orc
+-- Vrykul
 
 DELETE FROM `archaeology_research_branch` WHERE `researchBranchId` IN (2, 6, 27);
 INSERT INTO `archaeology_research_branch` (`researchBranchId`, `findGameObjectId`) VALUES

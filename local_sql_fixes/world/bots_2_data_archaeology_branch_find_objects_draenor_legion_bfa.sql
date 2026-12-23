@@ -4,19 +4,28 @@
 -- and their polygons, this one enables the branches (archaeology_research_
 -- branch), binds the retail find GameObjects to the loot/find script and
 -- fills their loot tables - together the new sites become surveyable.
---   * branches 315 Arakkoa / 350 Draenor Clans / 382 Ogre / 404 Highborne /
---     406 Highmountain Tauren / 408 Demonic / 423 Zandalari / 424 Drust.
---   * the retail find objects already carry the right data0 (lock 1859) and
---     data1 (loot id), so only the ScriptName binding is added. One template
---     fix: the Highborne find (268453) is type 50 in current retail data and
---     is aligned to chest (3) so the loader''s provisional policy: fragments
---     (ItemType 2, ResearchBranch.CurrencyID, 100%, 5-9 per find) +
---     keystones (ItemType 0, ResearchBranch.ItemID, 7%, quantity 1).
---   * the second retail Highmountain Tauren find (268450, loot 71851) is
---     left unwired; 246804 already covers branch 406.
---   * project solve spells need no update: section 6 of the consolidated
---     file already binds every new-branch project spell.
+-- * branches 315 Arakkoa / 350 Draenor Clans / 382 Ogre / 404 Highborne /
+-- 406 Highmountain Tauren / 408 Demonic / 423 Zandalari / 424 Drust.
+-- * the retail find objects already carry the right data0 (lock 1859) and
+-- data1 (loot id), so only the ScriptName binding is added. One template
+-- fix: the Highborne find (268453) is type 50 in current retail data and
+-- is aligned to chest (3) so the loader's chest validation accepts it.
+-- * loot follows the consolidated file's provisional policy: fragments
+-- (ItemType 2, ResearchBranch.CurrencyID, 100%, 5-9 per find) +
+-- keystones (ItemType 0, ResearchBranch.ItemID, 7%, quantity 1).
+-- * the second retail Highmountain Tauren find (268450, loot 71851) is
+-- left unwired; 246804 already covers branch 406.
+-- * project solve spells need no update: section 6 of the consolidated
+-- file already binds every new-branch project spell.
 -- Safe to re-run: every section clears only the rows it re-inserts.
+-- Arakkoa
+-- Draenor Clans
+-- Ogre
+-- Highborne (template type aligned 50 -> 3 above)
+-- Highmountain Tauren
+-- Demonic
+-- Zandalari
+-- Drust
 
 DELETE FROM `archaeology_research_branch` WHERE `researchBranchId` IN (315, 350, 382, 404, 406, 408, 423, 424);
 INSERT INTO `archaeology_research_branch` (`researchBranchId`, `findGameObjectId`) VALUES

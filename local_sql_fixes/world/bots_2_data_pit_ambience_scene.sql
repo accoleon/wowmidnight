@@ -1,4 +1,3 @@
--- ---------------------------------------------------------------------------
 -- Fix: logging out inside the pit (Exile's Reach area 10527) leaves the
 -- character stuck in a non-interactive "cinematic" on the next login.
 -- Cause: `spell_area` applies spell 312605 "Ambience (DNT)" whenever the player

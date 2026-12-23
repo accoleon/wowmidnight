@@ -1,9 +1,33 @@
--- ---------------------------------------------------------------------------
--- The Azure Vault (map 2515): the Book of Translocation''Proceed onward.''2,8,23,1''s own navmesh (`data/mmaps/2515_*.mmtile`) has *four*
+-- The Azure Vault (map 2515): the Book of Translocation's "Proceed onward."
+-- gossip option did nothing.
+-- Identification (the two strings are the key - neither is in `npc_text`):
+-- * the gossip body is `broadcast_text` 228162, referenced as `npc_text` 590026.BroadcastTextId0;
+-- * `gossip_menu` links that text to MenuID 28961 and `creature_template_gossip` links menu
+-- 28961 to creature entry 194602 "Book of Translocation", so the object is a *creature* (13
+-- are spawned on map 2515; the five that gossip - 194602/194712/194713/194714/194715 - each
+-- have their own menu and their own "... take you to <place>." text);
+-- * `gossip_menu_option` for menu 28961 is exactly one row: GossipOptionID 56056, OptionID 0,
+-- 'Proceed onward.', with GossipNpcOptionID / SpellID / ActionMenuID / ActionPoiID all empty
+-- and `BoxMoney` 0 - an option with no action of any kind, which is why it does nothing.
+-- The creature is spawned on every difficulty (`creature.spawnDifficulties` = '2,8,23,1'), has
+-- AIName '' and ScriptName '', and spawn guid 9001868 sits at (-5304.111, 1189.597, 511.084) -
+-- the room under Leymor, i.e. on no ring at all.
+-- What "the top ring within the Crystal Chambers" is (client data, not invention): the Crystal
+-- Chambers is the open shaft in the middle of the map, centred near (-5340, 1065). Below the room
+-- that book stands in, the client's own navmesh (`data/mmaps/2515_*.mmtile`) has *four*
 -- disconnected walkable surfaces, which is why the dungeon drops/teleports between them:
---     top ring     z 508..517, x -5413..-5243, y  977..1144   <- this fix''s arena)
+-- top ring z 508..517, x -5413..-5243, y 977..1144 <- this fix's destination
+-- middle ring z 425..434, x -5421..-5250, y 989..1162
+-- bottom ring z 339..347, x -5387..-5267, y 1008..1126
+-- shaft floor z 158..175, x -5403..-5269, y 1001..1137 (Umbrelskul's arena)
 -- The highest of the three rings is the top ring. Its centre - the walkable point nearest the
--- centroid of that platform''s own floor height rather than the navmesh''s group
+-- centroid of that platform's navmesh polygons - is (-5304.7, 1073.7, 508.8). The destination below
+-- is the position of creature spawn 194712 at (-5303.22, 1075.58, 509.26): a *Book of
+-- Translocation* the client itself placed on that ring (its text offers the middle ring), 1.7 yd
+-- from the computed centre, and it carries the ring's own floor height rather than the navmesh's
+-- slightly lower surface. The arrival faces the shaft centre (-5340, 1065), i.e. into the chamber.
+-- The fix is pure world data: SmartAI on this one book plus one smart_scripts row, so the option
+-- teleports the clicking *party* to the top ring (SMART_TARGET_INVOKER_PARTY = the invoker's group
 -- members that are in the same map, or the invoker alone when solo). No spawn is moved and no
 -- gossip row is changed, so the other four books' options and the dungeon's other gossip stay
 -- exactly as they were.

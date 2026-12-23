@@ -1,10 +1,19 @@
--- World data: walk-in entrances for dungeon/raid maps that had none (roadmap item 524).
--- Source: tools/travel-compiler/dungeon_entrances.py (build/dungeon-entrances/report.md) diffs Zygor LibRover''s Skyreach doorway)  -> world_safe_locs 4698, the location
---           areatrigger_map_entrance already uses for map 1209;
---     8882  (map 1064, 11 yd from LibRover''s custom "Entrance" pattern:
---     template + teleport action, ActionType 2 -> AreaTrigger::DoActions -> world_safe_locs) at LibRover''s existing areatrigger_map_entrance location. z = the navmesh floor at that x,y
---     (data/mmaps), and where the navmesh has several floors, the one nearest the retail entrance pin
---     (JournalInstanceEntrance.db2). Shape: a cylinder of radius 8 from z-5 to z+10, wider than upstream''s point and the pin differ by up to 22 yd.
+-- World data: walk-in entrances for dungeon/raid maps that had none.
+-- Source: tools/travel-compiler/dungeon_entrances.py (build/dungeon-entrances/report.md) diffs Zygor LibRover's
+-- data_dungeons.lua entrances against the world DB. These maps had no `areatrigger_teleport` row and no server-side
+-- teleport areatrigger leading into them, so walking into the doorway did nothing.
+-- (1) Two client AreaTrigger.db2 rows at the doorway were never bound to a teleport:
+-- 10157 (map 1116, 6 yd from LibRover's Skyreach doorway) -> world_safe_locs 4698, the location
+-- areatrigger_map_entrance already uses for map 1209;
+-- 8882 (map 1064, 11 yd from LibRover's Throne of Thunder doorway) -> world_safe_locs 4485
+-- "Thunder King Raid - Entrance Target" (map 1098 had no entrance at all, so this also gives
+-- ObjectMgr::GetMapEntranceTrigger an answer).
+-- (2) 12 doorways with no client trigger get a server-side areatrigger spawn (upstream's custom "Entrance" pattern:
+-- template + teleport action, ActionType 2 -> AreaTrigger::DoActions -> world_safe_locs) at LibRover's doorway
+-- x,y. The target is the map's existing areatrigger_map_entrance location. z = the navmesh floor at that x,y
+-- (data/mmaps), and where the navmesh has several floors, the one nearest the retail entrance pin
+-- (JournalInstanceEntrance.db2). Shape: a cylinder of radius 8 from z-5 to z+10, wider than upstream's 3/5 because
+-- LibRover's point and the pin differ by up to 22 yd.
 -- Custom ids 524001..524012 (template, create properties, spawn). Idempotent: DELETE then INSERT.
 
 DELETE FROM `areatrigger` WHERE `SpawnId` IN (524001, 524002, 524003, 524004, 524005, 524006, 524007, 524008, 524009, 524010, 524011, 524012);
