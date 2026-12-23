@@ -415,6 +415,48 @@ def test_a_resume_step_suppresses_the_final_resume(tmp_path):
     assert live.consoles.count(".bots resume Foo") == 1
 
 
+class RosterLive(FakeLive):
+    """A bot whose roster row `.bots logout` disables and only `.bots login` enables, on a guide of its own."""
+    enabled = True
+
+    def db(self, sql, database="characters"):
+        if "character_bot_roster" in sql:
+            return f"enabled\n{int(self.enabled)}\n"
+        if "SELECT guide_key" in sql:
+            return "guide_key\nRestedXP Midnight\\\\bc) Val'sharah\n"
+        if "SELECT online" in sql:
+            return f"online\n{int(self.enabled)}\n"
+        return super().db(sql, database)
+
+    def console(self, line):
+        if line.startswith((".bots logout ", ".bots login ")):
+            self.enabled = line.startswith(".bots login ")
+        return super().console(line)
+
+
+def test_a_logged_out_bot_is_logged_in_before_the_wait():
+    live = RosterLive([STOPPED])
+    bw.run_restage(live, "Foo", 5, [{"console": ".bots logout Foo"}, {"console": ".bots resume Foo"},
+                                    {"wait_online": True}], sleep=lambda s: None, log=lambda m: None)
+    assert live.consoles == [".bots logout Foo", ".bots resume Foo", ".bots login Foo"]
+
+
+def test_an_empty_plan_logs_a_disabled_bot_in():
+    live = RosterLive([STOPPED])
+    live.enabled = False
+    bw.run_restage(live, "Foo", 5, [], sleep=lambda s: None, log=lambda m: None)
+    assert live.consoles == [".bots resume Foo", ".bots login Foo"]
+
+
+def test_a_stage_line_without_a_guide_names_the_bots_own():
+    live = RosterLive([STOPPED])
+    bw.run_restage(live, "Foo", 5, [{"console": ".bots goal Foo questing"}, {"console": ".bots guide stage Foo 176"},
+                                    {"console": ".bots guide stage Foo 3 Other"}, {"console": ".bots resume Foo"}],
+                   sleep=lambda s: None, log=lambda m: None)
+    assert live.consoles[1:3] == [".bots guide stage Foo 176 RestedXP Midnight\\bc) Val'sharah",
+                                  ".bots guide stage Foo 3 Other"]
+
+
 def test_give_up_stops(tmp_path):
     live = FakeLive([STOPPED], [result_json(status="give_up", note="cannot")])
     with pytest.raises(bw.Stop, match="gave up"):
