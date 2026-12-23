@@ -22,6 +22,7 @@ EXPECTED = {   # the settings of a measured set: nothing learned during it, perf
     "Bot.Dungeon.GatherLearn": "0", "Bot.Perf.Enable": "1", "Bot.AutoLogin.Min": "0", "Bot.AutoLogin.Max": "1", "Log.Async.Enable": "1"}
 BAD_LOG = "FATAL|Missing name"
 TICK_S, PERF_S, POLL_S = 5, 60, 10
+BOOT_S = 300       # a restarted server answers within this many seconds
 START_S = 420      # a staged party starts its key within this many seconds
 SILENT_S = 90      # a server that wrote no row for this long has stopped
 AFTER_S = 5        # the last rows reach the archive
@@ -181,7 +182,7 @@ class Plan:
         print(f"1. check the slice: {self.dir}")
         print("\n".join(show(c) for c in (self.rev(), self.migrations(), self.bad_log())))
         print("  read configs/worldserver.conf and configs/bots.d/*.conf: " + ", ".join(f"{k} = {v}" for k, v in EXPECTED.items())
-              + "; no file newer than the server's start")
+              + "; write what differs and restart the server")
         print(f"2. wait up to {self.wait_s} s for a host load under {self.load_max:g} and a longest world tick under {self.tick_max:g} ms")
         print(show(self.console("bots perf")))
         print(f"3. write {self.set_file}")
@@ -216,6 +217,37 @@ class Plan:
         if not named or named[1].strip() != self.name:
             raise PlayError(f"{env} names the stack {named[1] if named else 'nothing'!r}, not {self.name}")
 
+    def restart(self):
+        return ["docker", "restart", f"wow-{self.name}-worldserver"]
+
+    def config_files(self):
+        return [f for f in (self.dir / "configs/worldserver.conf", *sorted((self.dir / "configs/bots.d").glob("*.conf"))) if f.is_file()]
+
+    def ready_settings(self):
+        """Writes the settings of a measured set into the slice's own files and restarts its server when one differs or is newer than the server."""
+        files = self.config_files()
+        have = settings(files)
+        wrong = {k: v for k, v in EXPECTED.items() if have.get(k) != v}
+        booted = arc.Archive(self.archive, live=True).boot_ms() / 1000 if self.archive.is_file() else 0
+        if not wrong and all(f.stat().st_mtime <= booted for f in files):
+            return
+        for k, v in wrong.items():
+            path = next((f for f in reversed(files) if k in settings([f])), None)
+            if not path:
+                raise PlayError(f"setting: no file of {self.dir / 'configs'} holds {k}")
+            text = path.read_text(encoding="utf-8")
+            path.write_text(re.sub(rf"^([ \t]*{re.escape(k)}[ \t]*=).*$", rf"\g<1> {v}", text, flags=re.M), encoding="utf-8")
+        self.say("restarting the server" + (" with " + ", ".join(f"{k} = {v}" for k, v in wrong.items()) if wrong else ": a setting file is newer than it"))
+        self.must(self.restart(), 180, "restarting the server")
+        until = self.clock.time() + BOOT_S
+        while True:
+            code, text = self.shell.run(self.console("server info"), 60)
+            if not code and "rev." in text:
+                return
+            if self.clock.time() >= until:
+                raise PlayError(f"the server did not answer within {BOOT_S} s of its restart")
+            self.clock.sleep(5)
+
     def preflight(self):
         """The failed checks, all of them."""
         bad = []
@@ -233,8 +265,8 @@ class Plan:
         counts = re.findall(r"^(\d+)(?:\t(.*))?$", text, re.M)   # one line per word of the pattern
         if code > 1 or not counts or any(int(n) for n, _ in counts):   # 1: no line found
             bad.append(f"log: {', '.join(' '.join(c) for c in counts) or 'no answer'} lines of {BAD_LOG} since the start")
-        files = [self.dir / "configs/worldserver.conf", *sorted((self.dir / "configs/bots.d").glob("*.conf"))]
-        have = settings([f for f in files if f.is_file()])
+        files = self.config_files()
+        have = settings(files)
         for k, want in EXPECTED.items():
             if have.get(k) != want:
                 bad.append(f"setting: {k} is {have.get(k, 'missing')}, a measured set has {want}")
@@ -245,7 +277,7 @@ class Plan:
                 bad.append(f"bots: {len(played)} keys were played on this slice, and what they left on the bots changes a second set: recreate it "
                            f"(./stack.sh rm {self.name} --keep-branch, then ./stack.sh new)")
             for f in files:
-                if f.is_file() and f.stat().st_mtime > boot:
+                if f.stat().st_mtime > boot:
                     bad.append(f"setting: {f.name} was written after the server started: restart the slice")
         else:
             bad.append(f"archive: no {self.archive}")
@@ -342,6 +374,7 @@ class Plan:
         handlers = {sig: signal.signal(sig, self._interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
         done, sampler = threading.Event(), None
         try:
+            self.ready_settings()
             if bad := self.preflight():
                 raise PlayError("the slice is not ready:\n  " + "\n  ".join(bad))
             self.say(self.revision)

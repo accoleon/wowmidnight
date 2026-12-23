@@ -16,9 +16,9 @@ Exit codes: 0 done, 2 an unusable input, a failed check or a set that is not who
 
 It runs from the checkout that holds `stacks/active/SLICE` and refuses the live stack.
 
-1. Checks, all named at once when they fail: the server runs the slice tree's committed revision, no migration is pending,
-   no `FATAL` or `Missing name` line since the start, the settings of a measured set (`EXPECTED` in `play.py`), no
-   configuration file newer than the server's start.
+1. Writes the settings of a measured set (`EXPECTED` in `play.py`) into the slice's own configuration files and restarts its
+   server when one differs. Then checks, all named at once when they fail: the server runs the slice tree's committed
+   revision, no migration is pending, no `FATAL` or `Missing name` line since the start, no key was played on the slice.
 2. Waits, with a deadline (`--wait`), for a host load under `--load-max` and a longest world tick under `--tick-max`.
 3. Writes `set.stage`: the dungeon's one-party stage file once per key, with a name suffix (`aa`, `ab`, ... per level) and
    the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
