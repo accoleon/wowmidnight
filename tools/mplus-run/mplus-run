@@ -45,6 +45,7 @@ STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference
 COMPARE = ROOT / "tools" / "mplus-compare" / "mplus-compare"
 GAP_S = 5            # a fight goes on through this many seconds without a blow
 LIFE_GAP_S = 20      # a creature leaves the fight when nothing passes between it and the party for longer
+IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
@@ -284,14 +285,21 @@ def place_rows(bounds, side, forces):
     return out
 
 
-def phase_rows(bounds, side, damage, healed, spec_of, bosses, forces=(), need=0):
+def phase_rows(bounds, side, damage, healed, spec_of, bosses, forces=(), need=0, dead=()):
     """Damage and healing per second of the clock, one row per phase of a finished place: `gather` from the place's first blow to the
     second PEAK_SHARE of its most creatures stand in the fight at once, `stack` from there to the next place. A boss is one phase.
     `healed`: (t, healer, effective), or None when a log holds no healing. `forces`: (t, enemy forces of a kill), as a share of the
-    `need` of the key. The same rule reads ours and the log."""
+    `need` of the key. `idle`: the fight seconds in which a member deals nothing, gaps up to IDLE_GAP_S closed; `dead`: those of them
+    in one of its deaths (guid, from, to). The same rule reads ours and the log."""
     out = []
     pct = lambda lo, hi: 100 * sum(n for t, n in forces if lo <= t < hi) / need if need else None
     dt, ht = [x.t for x in damage], [x[0] for x in healed or []]
+    hits, strikes = defaultdict(list), defaultdict(set)
+    for x in damage:
+        if x.amount:
+            hits[x.guid].append(x.t)
+    for g, times in hits.items():
+        strikes[g].update(i for lo, hi in spans(times, IDLE_GAP_S) for i in range(int(lo), int(hi) + 1))
     for name, a, b in bounds:
         if a is None or b is None or b <= a:
             continue
@@ -307,7 +315,12 @@ def phase_rows(bounds, side, damage, healed, spec_of, bosses, forces=(), need=0)
                 struck_now.add(x.target)
             there = [len(side.alive[i]) for i in range(int(lo), min(side.n, max(int(lo) + 1, int(hi))))]
             heal = None if healed is None else sum(x[2] for x in healed[bisect.bisect_left(ht, lo):bisect.bisect_left(ht, hi)])
-            out.append(dict(place=name, phase=phase, seconds=hi - lo, damage=sum(by.values()), healing=heal, peak=peak, specs=dict(by),
+            idle, down = Counter(), Counter()
+            for g in hits:
+                still = [i for i in range(int(lo), min(side.n, int(hi))) if side.fight[i] and i not in strikes[g]]
+                idle[spec_of(g)] += len(still)
+                down[spec_of(g)] += sum(dead_for(dead, g, i) is not None for i in still)
+            out.append(dict(place=name, phase=phase, seconds=hi - lo, damage=sum(by.values()), healing=heal, peak=peak, specs=dict(by), idle=dict(idle), dead=dict(down),
                             struck=len(struck_now), alive=sum(there) / max(1, len(there)), killed=sum(lo <= t < hi for t in side.killed.values()),
                             forces_pct=pct(lo, hi), forces_total_pct=pct(-math.inf, hi)))
     return out
@@ -636,7 +649,7 @@ def read_key(dun, spec, runtime, key, span_s, kit):
     pulls = [n for t, n in rows.route_pulls]
     healed = [(t, g, n, spell) for t, target, n, g, spell in rows.healed if target in key.members]
     phases = phase_rows(bounds, side, rows.damage, healed, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses},
-                        [(t, n) for t, _, n, _ in rows.forces], rows.forces_need)
+                        [(t, n) for t, _, n, _ in rows.forces], rows.forces_need, dead)
     out = dict(
         pace=pace_rows([(t, n) for t, _, n, _ in rows.forces], rows.forces_need, [b["killed"] for b in bosses if b["killed"]], rows.end),
         heals=heal_rows(bounds, rows.taken, healed, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, rows.damage), taken=taken_rows(bounds, rows.taken, lambda g: key.members.get(g, {}).get("role")), names={str(x.entry): x.name for x in rows.taken if x.entry},
@@ -697,7 +710,8 @@ def level_summary(keys):
     for place, phase in dict.fromkeys((p["place"], p["phase"]) for k in keys for p in k["phases"]):
         ps = [p for k in keys for p in k["phases"] if (p["place"], p["phase"]) == (place, phase)]
         specs = sum((Counter(p["specs"]) for p in ps), Counter())
-        out["phases"].append(dict(place=place, phase=phase, n=len(ps), specs={c: v / len(ps) for c, v in specs.items()})
+        out["phases"].append(dict(place=place, phase=phase, n=len(ps), specs={c: v / len(ps) for c, v in specs.items()},
+                                  **{f: {c: sum(p[f].get(c, 0) for p in ps) / len(ps) for c in sorted({c for p in ps for c in p[f]})} for f in ("idle", "dead")})
                              | {f: mean_of(p[f] for p in ps) for f in ("seconds", "damage", "healing", "peak", "struck", "alive", "killed", "forces_pct", "forces_total_pct")})
     out["taken"] = {}
     for place in dict.fromkeys(p["place"] for k in keys for p in k["taken"]):
@@ -888,6 +902,12 @@ def phase_section(lv, sets, logs, main):
             rows.append([p["place"], p["phase"]] + [f"{num(p['specs'].get(c, 0) / p['seconds'] / 1e3)} / {num(x['specs'].get(c, 0) / x['seconds'] / 1e3)} "
                         f"({ratio(x['specs'].get(c, 0) / x['seconds'], p['specs'].get(c, 0) / p['seconds'])})" for c in specs])
     out += [f"DPS per spec in thousands, log / {main} (ratio):", ""] + table(["place", "phase"] + specs, rows)
+    still = lambda x, c: f"{num(x['idle'].get(c, 0))}" + (f" ({num(x['dead'][c])})" if x["dead"].get(c, 0) >= .5 else "")
+    both = [(p, x) for p in order if (x := at(have[main]["phases"], p))]
+    add = lambda xs: {f: sum((Counter(x[f]) for x in xs), Counter()) for f in ("idle", "dead")}
+    out += [f"Fight seconds in which the member deals no damage, gaps up to {IDLE_GAP_S} s closed, log / {main} (of those, dead; the log's deaths are not told apart):", ""]
+    out += table(["place", "phase"] + specs, [[p["place"], p["phase"]] + [f"{still(p, c)} / {still(x, c)}" for c in specs] for p, x in both]
+                 + [["all", ""] + [f"{still(add(p for p, _ in both), c)} / {still(add(x for _, x in both), c)}" for c in specs]])
     curve = lambda c: "-" if not c else " / ".join(num(v) for v in [*(c["at"][str(q)] for q in SHARES), c["last_blow"], c["seconds"]])
     of = lambda cs, name: next((c for c in cs if c["place"] == name), None)
     out += ["Seconds from the place's start until " + " / ".join(f"{100 * q:.0f} %" for q in SHARES) + " of its damage is dealt / its last blow / the next place:", ""]

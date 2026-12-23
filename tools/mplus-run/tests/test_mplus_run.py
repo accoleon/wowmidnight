@@ -384,6 +384,9 @@ def test_damage_per_second_of_the_clock_by_phase():
     assert (stack["phase"], stack["seconds"], stack["damage"], stack["healing"], stack["specs"]) == ("stack", 30, 800, 50, {"A": 100, "B": 700})
     (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, None, spec, {"x"})
     assert (boss["phase"], boss["damage"], boss["healing"]) == ("boss", 900, None)
+    close = [D(t, g, 0, 1, False, "a", 7, False) for t, g in ((0, 1), (0, 2), (3, 1), (6, 1), (7, 2), (9, 1), (9, 3))]
+    (idle,) = mr.phase_rows([("x", 0, 10)], mr.Side(types.SimpleNamespace(afar=set(), creature={}), close, [], 9), close, None, spec, {"x"}, dead=[(2, 1.5, 4)])
+    assert idle["idle"]["A"] == 0 and idle["idle"]["B"] == 8 and idle["dead"]["B"] == 2      # B strikes at 0 and 7 and is dead at 2 and 3
     (c,) = mr.curve_rows([("x", 0, 40), ("open", 41, None)], [d._replace(amount=d.amount * 10000) for d in damage])
     assert c["at"] == {"0.25": 10, "0.5": 20, "0.75": 20, "0.9": 20} and (c["last_blow"], c["seconds"]) == (20, 40)
     bands = mr.band_rows(side, damage)
