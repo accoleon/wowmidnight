@@ -150,7 +150,8 @@ RXP_TAG_RE = re.compile(r"^#(\S+)\s*(=?)\s*(.*)$")
 RXP_COMMAND_RE = re.compile(r"^\.(\S+)\s*(.*)$")
 RXP_INCLUDE_RE = re.compile(r"(.*?)\s*\\\\?\s*([^\\]+)")
 RXP_INCLUDE_RANGE_RE = re.compile(r"(.*?)@([^@\-]+)-?([^@\-]*)$")
-RXP_SOURCE_DIR = ("Interface", "AddOns", "RXPReloaded  Retail", "Retail")
+RXP_ADDONS_DIR = ("Interface", "AddOns")
+RXP_ADDON_NAME = "RXPReloaded Retail"    # compared with runs of spaces collapsed: the shipped folder name has had one or two
 RXP_SNIPPETS = ("Interface", "AddOns", "RXPGuides", "Guides", "Retail", "Snippits.lua")
 # `#name` / `#subgroup` level band and the faction suffix of a guide name.
 RXP_FACTION_SUFFIX_RE = re.compile(r"\(\s*([AH])\s*\)\s*\d*\s*$")
@@ -1349,12 +1350,21 @@ def rxp_apply_sticky(records, metas):
     RXP_GUIDE_STATS["sticky_window_steps"] += len(covered)
 
 
+def rxp_source_dir(client_root):
+    """The `Retail` guide folder of the RXPReloaded addon, or None when the client has no such addon folder."""
+    root = os.path.join(client_root, *RXP_ADDONS_DIR)
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else ():
+        if " ".join(name.split()) == RXP_ADDON_NAME:
+            return os.path.join(root, name, "Retail")
+    return None
+
+
 def rxp_all_guides(client_root):
     """`(guides in file order, include index)`: the Reloaded file's guides; the index also holds the base addon's
     `Snippits.lua` guides, read only to resolve `#include` targets the Reloaded file does not define."""
-    main_dir = os.path.join(client_root, *RXP_SOURCE_DIR)
+    main_dir = rxp_source_dir(client_root)
     guides = []
-    for path in sorted(glob.glob(os.path.join(main_dir, "*.lua"))):
+    for path in sorted(glob.glob(os.path.join(glob.escape(main_dir), "*.lua"))) if main_dir else ():
         guides.extend(rxp_read_guides(path))
     index = {}
     for g in guides:
@@ -4667,6 +4677,10 @@ def main():
     RXP_NEXT_KEYS.clear()
     if args.source in ("rxp", "all") and args.kind != "dungeons":
         rxp_guides, rxp_index = rxp_all_guides(args.client)
+        if not rxp_guides:
+            # routes.sql deletes every imported row of both sources, so a compile without them would drop them all
+            sys.exit("no RestedXP guide found under %s (addon folder '%s'); compile with --source zygor to leave them out"
+                     % (os.path.join(args.client, *RXP_ADDONS_DIR), RXP_ADDON_NAME))
         RXP_NEXT_KEYS.update(g["key"] for g in rxp_guides if g["steps"])
         rxp_seen = set()
         for rxp_guide in rxp_guides:
@@ -7946,7 +7960,10 @@ def resolve_rxp_rows(records, db_cmd):
       objective of the quest, `objective_credit_entries`) and carry the name; with no name match the objective's
       own creature; with no kill objective the name's only entry (`npc_ids` when several).
     * a `talk` row (`.target <name>` of a `.complete` step) whose objective is a kill objective is a `kill` row;
-      one whose objective is a talk-to objective takes that creature.
+      it stays a `talk` row when no creature that credits the objective spawns (the objective's creature is a
+      credit-only entry) and a gossip creature of the row's name spawns at its point (`credit_only_talk`): the talk
+      gives the credit, and the nearest such creature is the row's npc. One whose objective is a talk-to objective
+      takes that creature.
     * a `Complete |q Q/N` row nothing bound (`.complete` alone) takes the objective's type: an item objective is a
       `collect` of that item, a kill objective a `kill`, a game object a `click`, a talk-to a `talk`.
     Returns the outcome counts, or None when a query failed."""
@@ -7965,6 +7982,42 @@ def resolve_rxp_rows(records, db_cmd):
         ol = [o for o in objectives.get(r.get("quest_id"), ()) if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
         n = r.get("objective_index") or 0
         return ol[n - 1] if 1 <= n <= len(ol) else None
+
+    def labels_of(r):
+        return [p.strip() for p in (r.get("npc_name") or "").split(";") if p.strip() and p.strip() != "Creature"]
+
+    def creditors(r):
+        """The creatures whose kill credits the row's objective (with those naming them in KillCredit1/2)."""
+        obj = shown(r)
+        if obj is None or obj[0] != QUEST_OBJECTIVE_MONSTER:
+            return set()
+        credit = objective_credit_entries(objectives.get(r.get("quest_id"), ()), r.get("objective_index"))
+        return set(credit or ()) | {e for c in (credit or ()) for e in crediting.get(c, ())}
+
+    talks = [r for r in want if r["action"] == "talk" and not r.get("rxp_complete")]
+    talk_spawns = world_points(db_cmd, "creature", sorted(
+        {e for r in talks if creditors(r) for e in creditors(r) | {n for p in labels_of(r) for n in names.get(p.lower(), ())}}))
+    if talk_spawns is None:
+        return None
+
+    gossip = set()
+    for chunk in _chunks(sorted(talk_spawns), 2000):
+        got = _db_rows(db_cmd, "SELECT entry FROM creature_template WHERE (npcflag & 1) <> 0 AND entry IN (%s);" % ",".join(map(str, chunk)), 1)
+        if got is None:
+            return None
+        gossip |= {int(row[0]) for row in got}
+
+    def credit_only_talk(r):
+        """`(entry, label)` of the gossip creature a credit-only objective's talk row means, or None."""
+        if any(talk_spawns.get(e) for e in creditors(r)):
+            return None
+        named = {e: p for p in labels_of(r) for e in names.get(p.lower(), ()) if e in gossip and talk_spawns.get(e)}
+        if r.get("map_id") is None or r.get("world_x") is None:
+            return next(iter(named.items())) if len(named) == 1 else None
+        near = [(d, e) for e in named
+                if (d := nearest_on_map(talk_spawns[e], r["map_id"], r["world_x"], r["world_y"])) is not None
+                and d <= TALK_NAME_SPAWN_RADIUS]
+        return (min(near)[1], named[min(near)[1]]) if near else None
 
     ambiguous = []
     for r in want:
@@ -7988,13 +8041,18 @@ def resolve_rxp_rows(records, db_cmd):
             counts["complete_" + r["action"]] += 1
             continue
         cands = set()
-        labels = [p.strip() for p in (r.get("npc_name") or "").split(";") if p.strip() and p.strip() != "Creature"]
+        labels = labels_of(r)
         for n in labels:
             cands |= names.get(n.lower(), set())
         credit = None
         if obj is not None and obj[0] == QUEST_OBJECTIVE_MONSTER:
             credit = objective_credit_entries(objectives.get(r.get("quest_id"), ()), r.get("objective_index"))
         if r["action"] == "talk":
+            if credit and (npc := credit_only_talk(r)):
+                r["npc_id"], r["npc_name"] = npc
+                r["talk_bound"] = "credit_only"
+                counts["talk_credit_only"] += 1
+                continue
             if obj is not None and obj[0] == QUEST_OBJECTIVE_MONSTER and credit:
                 r["action"] = "kill"
                 counts["talk_is_kill"] += 1
