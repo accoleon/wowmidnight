@@ -361,7 +361,7 @@ class RunTest(unittest.TestCase):
             shell = self.hunt_shell()
             shell.overrides["observe console"] = (0, reply)
             self.assertEqual(self.run_take(shell, routed), rc)
-            self.assertIn(".bots guide stage Huntone 12 A\\b (80-90)\\It's: 2", [a[-1] for k, a, _ in shell.calls if k == "observe console"])
+            self.assertEqual([".bots guide stage Huntone 12 A\\b (80-90)\\It's: 2"], [a[-1] for k, a, _ in shell.calls if k == "observe console"])
         self.assertTrue(problems(text.replace("content quest 96503", 'content quest 96503 route "A" step')))
         self.assertTrue(any("turn-in needs content quest" in p for p in problems(HUNT.replace("hunt-end", "turn-in"))))
 
