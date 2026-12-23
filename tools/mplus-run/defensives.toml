@@ -1,0 +1,59 @@
+# The defensive spells a death's row checks: spell id = [name, cooldown in seconds]. `own` a member casts on itself, `party` the
+# healer casts on others; keyed by ChrSpecialization id. `race` is keyed by ChrRaces id.
+[own.250]
+55233 = ["Vampiric Blood", 90]
+48792 = ["Icebound Fortitude", 120]
+48707 = ["Anti-Magic Shell", 60]
+49028 = ["Dancing Rune Weapon", 90]
+49039 = ["Lichborne", 120]
+
+[own.268]
+115203 = ["Fortifying Brew", 180]
+322507 = ["Celestial Infusion", 45]
+115176 = ["Zen Meditation", 300]
+
+[own.65]
+498 = ["Divine Protection", 60]
+642 = ["Divine Shield", 210]
+633 = ["Lay on Hands", 420]
+
+[own.264]
+108271 = ["Astral Shift", 120]
+98008 = ["Spirit Link Totem", 180]
+
+[own.71]
+118038 = ["Die by the Sword", 120]
+97462 = ["Rallying Cry", 180]
+
+[own.262]
+108271 = ["Astral Shift", 120]
+198103 = ["Earth Elemental", 300]
+
+[own.261]
+31224 = ["Cloak of Shadows", 120]
+5277 = ["Evasion", 120]
+1966 = ["Feint", 15]
+185311 = ["Crimson Vial", 30]
+
+[own.260]
+31224 = ["Cloak of Shadows", 120]
+5277 = ["Evasion", 120]
+1966 = ["Feint", 15]
+185311 = ["Crimson Vial", 30]
+
+[own.103]
+22812 = ["Barkskin", 60]
+61336 = ["Survival Instincts", 180]
+22842 = ["Frenzied Regeneration", 36]
+
+[party.65]
+6940 = ["Blessing of Sacrifice", 120]
+1022 = ["Blessing of Protection", 300]
+633 = ["Lay on Hands", 420]
+31821 = ["Aura Mastery", 180]
+
+[party.264]
+98008 = ["Spirit Link Totem", 180]
+
+[race.3]
+20594 = ["Stoneform", 120]
