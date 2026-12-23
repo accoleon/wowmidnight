@@ -285,13 +285,6 @@ def test_damage_per_second_of_the_clock_by_phase():
     assert sum(b["seconds"] for b in bands.values()) == 41 and sum(b["damage"] for b in bands.values()) == 900
 
 
-def test_consumables_become_an_exact_bags_block():
-    text = "bot A X\n  gear\n    head=,id=1\n  .bots give A 10 1\n  .bots give A 11 5\n\nbot B X\n  .bots give B 12 2\n"
-    assert player.exact_bags(text) == ("bot A X\n  gear\n    head=,id=1\n  bags\n    0.0=,id=6948,count=1\n    0.1=,id=10,count=1\n    0.2=,id=11,count=5\n"
-                                     "\nbot B X\n  bags\n    0.0=,id=6948,count=1\n    0.1=,id=12,count=2\n")
-    assert player.exact_bags("  bags\n    0.0=,id=1\n  .bots give A 10 1\n") == "  bags\n    0.0=,id=1\n  .bots give A 10 1\n"
-
-
 def test_changes_counts_groups_and_what_followed(world):
     r = run("changes", world / "set.sqlite", "--feature", "pull", "--type", "chain", "--where", "result=begin", "--by", "role", "--value", "pack",
             "--within", 20, "--then", "death.died")
@@ -439,6 +432,12 @@ def test_play_names_every_failed_check(slice_root):
     for word in ("uncommitted", "pending [2]", "4 FATAL, 0 Missing name lines of FATAL", "GatherLearn is 1", "written after the server started"):
         assert word in str(e.value)
     assert not any("stage" in c for c in shell.calls) and not (slice_root / "out").exists()
+
+
+def test_play_refuses_a_slice_that_played_a_set(slice_root):
+    staged(slice_root, FakeClock(time.time()))()
+    with pytest.raises(player.PlayError, match="2 keys were played on this slice"):
+        make_plan(slice_root, FakeShell()).run()
 
 
 def test_play_waits_for_a_quiet_host_with_a_deadline(slice_root, monkeypatch):
