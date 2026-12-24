@@ -744,6 +744,16 @@ def test_play_refuses_what_is_no_slice(world, name):
         player.Plan(world, name, mr.dungeon("test-halls"), "10x1", None, world / "out", 1, 1, 1, False, {}, FakeShell())
 
 
+def test_a_worktree_plays_on_a_slice_of_the_main_checkout(tmp_path):
+    tree = tmp_path / ".claude/worktrees/x"
+    (tmp_path / "stacks/active/s1").mkdir(parents=True)
+    tree.mkdir(parents=True)
+    assert player.slice_home(tree, "s1") == tmp_path
+    assert player.slice_home(tree, "s2") == tree                    # no slice anywhere: the message names this checkout
+    (tree / "stacks/active/s1").mkdir(parents=True)
+    assert player.slice_home(tree, "s1") == tree
+
+
 def test_play_refuses_a_directory_that_names_another_stack(slice_root):
     (slice_root / "stacks/active/s1/.env").write_text("STACK_NAME=live\n")
     shell = FakeShell()

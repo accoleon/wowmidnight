@@ -3227,10 +3227,11 @@ def compose(texts):
 # verify: a slice's characters against the stage file they were made from
 # ---------------------------------------------------------------------------
 
-VERIFY_JOBS = 16
+STATS_ROUNDS = 3     # a stat sheet that did not come is asked for again
 TEMP_ENCHANT_FIELD = 4      # item_instance.enchantments holds (id duration charges) per enchantment slot, the temporary one second
 RATING_NAME = {"crit": "crit", "haste": "haste", "mastery": "mastery", "vers": "versatility"}
 RATING_ROUNDING = 5         # each item, gem and enchant is rounded on its own: the server's sum and the log's differ by up to this
+URSOCS_SPIRIT = 449182      # 4 percent Stamina: one of two logged sheets of the same player, gear and auras holds it twice
 STAMINA_OFF = 0.01          # the same gear gives the logged Stamina within 0.1 percent; one missing item is over 3 percent
 # The logged primary stat can hold a trinket's or a weapon enchant's effect at the pull that a staged bot has not (up to 5.2 percent on the parties measured)
 PRIMARY_OFF = (-0.01, 0.07)
@@ -3345,7 +3346,7 @@ def talent_nodes(talents, text):
     return talents.decode(text, reader.read(16))["nodes"]
 
 
-def compare_bot(want, have, stats, rows, talents):
+def compare_bot(want, have, stats, rows, talents, gear_stats=None):
     """(differences, things the server did not answer) of one staged bot: `want` its block of the stage file, `have` its saved block, `stats` its
     `parse_bot_stats`, `rows` {"runes": set, "enchants": {slot: temporary enchant}} of the characters database."""
     if have is None:
@@ -3382,7 +3383,9 @@ def compare_bot(want, have, stats, rows, talents):
     if want["keystone"]:
         open_.append("the keystone's level (the key's own events have it)")
 
-    auras = stats["auras"] if stats else {}
+    if not stats:       # its auras tell what of the consumables is in use, and its ratings the crafted stats
+        return off + ["the server gave no stat sheet (.bots stats)"], open_
+    auras = stats["auras"]
     effects = defaultdict(list)
     for item, kind, value in want["effects"]:
         effects[item].append((kind, value))
@@ -3398,8 +3401,6 @@ def compare_bot(want, have, stats, rows, talents):
         elif not used and left > 1:     # a potion drunk since the staging is no difference
             off.append("item %d: %d in the bags, not %d" % (item, n - left, n))
 
-    if not stats:
-        return off, open_ + ["the stat sheet (.bots stats)"]
     for slot, level in want["slots"].items():
         if slot in stats["slots"] and stats["slots"][slot][1] != level:
             off.append("%s item level %d, not %d" % (slot, stats["slots"][slot][1], level))
@@ -3410,6 +3411,9 @@ def compare_bot(want, have, stats, rows, talents):
         off.append("worn item level %s, not %s" % (num(stats["item level"]), num(sheet["item level"])))
     if sheet["ratings"]:
         limit = sheet["error"] + RATING_ROUNDING
+        for enchant in rows["enchants"].values() if rows and gear_stats else ():     # the logged sheet is without the weapon oils
+            for k, v in gear_stats.enchant_stats(enchant, 0).items():
+                stats["ratings"][k] -= v
         off += ["%s %d, not %d (limit %d)" % (k, stats["ratings"][k], v, limit) for k, v in sheet["ratings"].items() if abs(stats["ratings"][k] - v) > limit]
     else:
         open_.append("crit, haste, mastery, versatility (no set of buffs meets the logged sheet)")
@@ -3420,7 +3424,8 @@ def compare_bot(want, have, stats, rows, talents):
         gap = (logged[primary] - ours) / logged[primary]
         if not PRIMARY_OFF[0] <= gap <= PRIMARY_OFF[1]:
             off.append("%s %d, not %d (%+.1f%%)" % (primary, ours, logged[primary], -100 * gap))
-    if "stamina" in logged and abs(stats["stats"]["stamina"] / logged["stamina"] - 1) > STAMINA_OFF:
+    twice = 1.04 if URSOCS_SPIRIT in stats["auras"] else 1.0
+    if "stamina" in logged and all(abs(stats["stats"]["stamina"] * x / logged["stamina"] - 1) > STAMINA_OFF for x in (1.0, twice)):
         off.append("stamina %d, not %d" % (stats["stats"]["stamina"], logged["stamina"]))
     if "armor" in sheet["stats"]:
         open_.append("armor (.bots stats does not print it)")
@@ -3464,7 +3469,7 @@ def character_rows(observe, target, names, want_runes):
     return out
 
 
-def verify_stage(target, text, observe=run_observe, talents=None):
+def verify_stage(target, text, observe=run_observe, talents=None, gear_stats=None):
     """[{"name", "label", "off": [differences], "open": [not answered]}] of every bot of a stage file text on slice `target`. Read-only, but for the
     `saveall` that makes the server write its characters."""
     if target == "live":
@@ -3484,16 +3489,28 @@ def verify_stage(target, text, observe=run_observe, talents=None):
             raise StageError("stage-save of the %d characters failed: %s" % (len(names), answer.strip()[-400:]))
         return staged_bots(Path(path[1]).read_text(encoding="utf-8"))
 
-    with ThreadPoolExecutor(VERIFY_JOBS) as pool:
+    def all_sheets():
+        got = {}
+        for _ in range(STATS_ROUNDS):
+            left = [n for n in names if n not in got]
+            if not left:
+                break
+            _, answer = observe([target, "console", "--wait", "30", "--max-bytes", "1048576", "--max-lines", "20000", "\n".join("bots stats " + n for n in left)], 40)
+            for part in re.split(r"^(?=\S+ level \d+ spec \d+ )", answer, flags=re.M):
+                if (n := part.split(" ", 1)[0]) in left and (sheet := parse_bot_stats(part)):
+                    got[n] = sheet
+        return got
+
+    with ThreadPoolExecutor(3) as pool:
         save = pool.submit(saved)
         rows = pool.submit(character_rows, observe, target, names, [n for n in names if bots[n]["runes"]])
-        sheets = {n: pool.submit(observe, [target, "console", "bots stats " + n]) for n in names}
-        talents = talents or Talents()
+        sheets = pool.submit(all_sheets)
+        talents, gear_stats = talents or Talents(), gear_stats or GearStats(DB2_DIR)
         (have, together), rows = save.result(), rows.result()
-        sheets = {n: parse_bot_stats(job.result()[1]) for n, job in sheets.items()}
+        sheets = sheets.result()
     out = []
     for n, want in bots.items():
-        off, open_ = compare_bot(want, have.get(n), sheets[n], rows.get(n), talents)
+        off, open_ = compare_bot(want, have.get(n), sheets.get(n), rows.get(n), talents, gear_stats)
         group = next((g for g in groups if n in g), None)
         if group and n in have:
             with_ = next((g for g in together if n in g), {n})

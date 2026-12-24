@@ -1430,7 +1430,9 @@ class FakeServer:
             return 0, self.edit("db", "name\trune\tx\n" + "\n".join(rows) + "\n")
         if args[2] == "saveall":
             return 0, "All players saved.\n"
-        n = args[2].split()[-1]
+        return 0, "".join(self.sheet(line.split()[-1]) for line in args[-1].splitlines())
+
+    def sheet(self, n):
         sheet = self.bots[n]["sheet"]
         rating = sheet["ratings"] or dict.fromkeys(sl.SHEET_KEY, 700)
         text = self.SHEET.format(n=n, ilvl=sheet["item level"] + .4, vers=rating["versatility"] + 165, **{k: rating[k] for k in ("crit", "haste", "mastery")},
@@ -1438,7 +1440,7 @@ class FakeServer:
         slots = {v: k for k, v in sl.SLOT_NAME.items()}
         text += "".join("  item slot %d %d ilvl %d quality 4 inv 1 squish 2 offsetcurve 88583 bonus 41/1587 | 73=189(pct 5259)\n" % (slots[s], self.bots[n]["gear"][s]["id"], lv)
                         for s, lv in self.bots[n]["slots"].items())
-        return 0, self.edit("stats " + n, text)
+        return self.edit("stats " + n, text)
 
 
 @needs_db2
@@ -1497,6 +1499,35 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.off(drunk), {})
         gone = lambda k, a: re.sub(r"(?m)^.*Flask of Thalassian.*\n", "", a) if k.startswith("stats") else drunk(k, a)  # noqa: E731
         self.assertTrue(any("item %d" % flask in x for lines in self.off(gone).values() for x in lines))
+
+    def test_a_missing_sheet_is_asked_for_again_and_then_is_a_difference(self):
+        first, second = sl.bot_names(self.TEXT)[:2]
+        asked = []
+
+        def late(kind, answer):
+            if kind == "stats " + second:
+                asked.append(kind)
+            return "" if kind == "stats " + first or kind == "stats " + second and len(asked) == 1 else answer
+
+        self.assertEqual(self.off(late), {first: ["the server gave no stat sheet (.bots stats)"]})
+        lines = [c[-1].splitlines() for c in self.server.calls if "bots stats" in c[-1]]
+        self.assertEqual([len(x) for x in lines], [5, 2, 1])
+
+    def test_a_weapon_oil_is_taken_off_the_ratings(self):
+        n = next(k for k, b in sl.staged_bots(self.TEXT)[0].items() if b["sheet"]["ratings"])
+        oil = sl.GearStats(sl.DB2_DIR).enchant_stats(8052, 0)
+        self.assertTrue(oil)
+        have = sl.staged_bots(self.TEXT)[0][n]["sheet"]["ratings"]
+
+        def oiled(kind, answer):
+            if kind == "db":
+                return answer + "%s\tslot15\t8052\n" % n
+            if kind == "stats " + n:
+                for k, v in oil.items():
+                    answer = answer.replace("%s %d (" % (k, have[k]), "%s %d (" % (k, have[k] + v))
+            return answer
+
+        self.assertEqual(self.off(oiled), {})
 
     def test_a_recorded_sheet_is_read(self):
         got = sl.parse_bot_stats((FIXTURES / "bots-stats.txt").read_text())

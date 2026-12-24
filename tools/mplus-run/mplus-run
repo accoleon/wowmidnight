@@ -1743,7 +1743,7 @@ def verify(slice_name, stage, refs):
     with tempfile.TemporaryDirectory() as tmp:
         if refs:
             stage = player.compose_stages(shell, player.reference_stages(shell, run_ids(refs)), Path(tmp) / "refs.stage")
-        stage = stage or ROOT / "stacks/active" / slice_name / "stage/set.stage"
+        stage = stage or player.slice_home(ROOT, slice_name) / "stacks/active" / slice_name / "stage/set.stage"
         if not stage.is_file():
             raise Fail(f"no {stage}: give --stage FILE or --refs RUN,RUN")
         code, text = shell.run(player.verify_command(slice_name, stage.resolve()), 300)

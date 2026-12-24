@@ -191,6 +191,15 @@ def verify_command(name, path):
     return ["tools/stage-library/stage-library", "verify", name, path]
 
 
+def slice_home(root, name):
+    """The checkout that holds slice `name`: `root`, or the main checkout for a worktree, which has no slices of its own."""
+    if (root / "stacks" / "active" / name).is_dir():
+        return root
+    parts = root.parts          # a linked worktree lives under <main>/.claude/worktrees/
+    main = Path(*parts[:parts.index(".claude")]) if ".claude" in parts and "worktrees" in parts else root
+    return main if (main / "stacks" / "active" / name).is_dir() else root
+
+
 class Plan:
     def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None, until_s=None, verify=True):
         self.root, self.name, self.dun, self.out = root, name, dun, out
@@ -201,7 +210,9 @@ class Plan:
         self.shell, self.clock = shell or Shell(root), clock
         if name == "live" or not re.fullmatch(r"[A-Za-z0-9][\w-]*", name):
             raise PlayError(f"{name!r} is no slice: a set runs on a slice of ./stack.sh list, never on the live stack")
-        self.dir = root / "stacks" / "active" / name
+        self.home = slice_home(root, name)
+        self.stack = "./stack.sh" if self.home == root else self.home / "stack.sh"
+        self.dir = self.home / "stacks" / "active" / name
         self.archive = self.dir / arc.LIVE_FILE
         self.logs = self.archive.parent
         path = stage or dun.path("stage")
@@ -224,7 +235,7 @@ class Plan:
             raise PlayError("--levels names the keys to play, e.g. 20x4,24x4")
         else:
             self.keys, self.suffixes = found, []
-        self.observe = [root / "tools/observe/observe", name]
+        self.observe = [self.home / "tools/observe/observe", name]
         self.set_file = out / "set.stage"
         # The keys are dealt to the file's parties in its order, over and over.
         self.dealt = [i % len(self.parties) for i in range(len(self.keys))]
@@ -233,7 +244,7 @@ class Plan:
     # ---- the commands
 
     def rev(self):
-        return ["./stack.sh", "rev", self.name]
+        return [self.stack, "rev", self.name]
 
     def migrations(self):
         return ["tools/sql-migration/wow-sql-migration", "check", "--tree", self.dir / "tree", "--stack", self.name]
@@ -252,10 +263,10 @@ class Plan:
         return ["tools/stage-library/stage-library", "suffix", self.party_file(i), suffix]
 
     def stage(self):
-        return ["./stack.sh", "stage", self.name, self.set_file]
+        return [self.stack, "stage", self.name, self.set_file]
 
     def take_down(self):
-        return ["./stack.sh", "down", self.name]
+        return [self.stack, "down", self.name]
 
     # ---- the dry run
 
