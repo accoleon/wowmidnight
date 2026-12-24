@@ -406,6 +406,10 @@ git -C "$TREE" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -
 sqlfile "$B/bots_2_data_one.sql" "DELETE FROM t WHERE id = 1; INSERT INTO t (id, a) VALUES (1, 1);"
 run "${CHK[@]}" --db world
 contains "20 an edit that forgets a row" "BLOCKER dropped-rows bots_2_data_one.sql (t)" "$OUT"
+sqlfile "$B/bots_2_data_two.sql" "DELETE FROM t WHERE id = 2; INSERT INTO t (id, a) VALUES (2, 1);"
+run "${CHK[@]}" --db world
+check "20 an edit that moves it to another file -> exit 0" 0 "$RC"
+rm "$B/bots_2_data_two.sql"
 sqlfile "$B/bots_2_data_one.sql" "DELETE FROM t WHERE id IN (1, 2); INSERT INTO t (id, a) VALUES (1, 1);"
 run "${CHK[@]}" --db world
 check "20 an edit that deletes it -> exit 0" 0 "$RC"

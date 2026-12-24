@@ -517,10 +517,12 @@ def base_text(args, path):
     return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else None
 
 
-def dropped_rows(old, new):
-    """The tables with a row the old writes set and no new write touches."""
+def dropped_rows(old, new, others=()):
+    """The tables with a row the old writes set and neither a new write nor one of the other files' writes touches."""
     index = sqlrows.RowIndex()
     index.add(None, new)
+    for writes in others:
+        index.add(None, writes)
     return sorted({w.table for w in old
                    if any(not index.sharing([w._replace(boxes=[box])]) for box in w.boxes)})
 
@@ -715,7 +717,12 @@ def cmd_check(args):
                     findings.append("BLOCKER shared-rows %s <-> %s (%s)" % (name, other, table))
             old = base_text(args, sorted(files.by_name[name])[0][1])
             if old is not None and old != files.text(name):
-                for table in dropped_rows(sqlrows.file_writes(old, files.schema), files.writes(name)):
+                # A row that moved to another subject file of the same boot has an owner.
+                before = sqlrows.file_writes(old, files.schema)
+                dropped = dropped_rows(before, files.writes(name))
+                if dropped:
+                    dropped = dropped_rows(before, files.writes(name), [files.writes(n) for n in moving if n != name])
+                for table in dropped:
                     report["droppedRows"].append({"name": name, "table": table})
                     findings.append("BLOCKER dropped-rows %s (%s)" % (name, table))
         if report["sharedRows"]:
