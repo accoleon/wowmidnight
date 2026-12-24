@@ -100,9 +100,9 @@ carry_kill 241812 241809 241814 | the order for a dealer that does not reach the
 # leaves the first pack of the Heart of Rage.
 named_route 1 blood tank 250 seconds 2019 | raider.io run 26968381, Warcraft Logs nMqTCFLx9XH31vG6#14
 pull 1010 of blood spawn 11000473,11000485,11000520,11000500,11000542,11000543,12197020,11000514,11000533,11000564,11000562,11000592,11000566,11000558,11000553 | route blood pulls 1-5: one gather, 4 creatures by 28 s, 15 by 44 s
-stand chain 1010 tank | the tank walks south through the packs and stands at (4318, -5167) from 42 to 113 s, the party 4 s behind
+stand chain 1010 tank 4320.7 -5168.4 100 | the tank walks south through the packs and stands at (4318, -5167) from 42 to 113 s, the party 4 s behind
 pull 1060 of blood spawn 11000619,11000618,11000611,11000608,11000613,11000625,11000622,11000620,11000594 | route blood pulls 6 and 7
-stand chain 1060 tank | the tank stands at (4131, -5126) by the Spirit of Hunger from 133 to 195 s
+stand chain 1060 tank 4129.4 -5125.9 101 | the tank stands at (4131, -5126) by the Spirit of Hunger from 133 to 195 s
 # route blood before kill 241812 (The Hoardmonger): 168 forces
 route keystone/blood 1 spawn 11000473,11000485 | reference first hit 22-23 s, 10 forces: Thornclaw Gatherer x2
 route keystone/blood 2 spawn 11000520,11000500 | reference first hit 28-29 s, 12 forces: Keen-Eyed Striker x1, Thornclaw Gatherer x1
@@ -121,9 +121,9 @@ lust route blood/4 | first gather, at its stand: the reference Heroism at 45 s
 # `seconds` is the projected time of a +20 key; this route's projection (1955) lies within its error of route blood's, so it stands behind blood's until keys on both are compared. The six offerings stand at its own packs or free.
 named_route 2 wide tank 250 seconds 2020 | raider.io run 22980036
 pull 2010 of wide spawn 11000473,11000485,11000528,11000508,11000520,11000500,11000504,11000542,11000543,12197020,11000514,11000533,11000566,11000558,11000553 | route wide pulls 1-7
-stand chain 2010 tank | the tank stands by its last pack
+stand chain 2010 tank 4312.8 -5091.9 100.2 | the tank stands by its last pack
 pull 2080 of wide spawn 11000619,11000618,11000611,11000608,11000613,11000625,11000622,11000620,11000594 | route wide pulls 8-9
-stand chain 2080 tank | the tank stands by the Spirit of Hunger
+stand chain 2080 tank 4122.4 -5122.5 100.8 | the tank stands by the Spirit of Hunger
 # route wide before kill 241812 (The Hoardmonger): 173 forces
 route keystone/wide 1 spawn 11000473,11000485 | reference first hit 67 s, 10 forces: Thornclaw Gatherer x2
 route keystone/wide 2 spawn 11000528 | reference first hit 70 s, 7 forces: Earthwhisper Tender x1
@@ -146,7 +146,7 @@ named_route 3 log-26019547 given | raider.io run 26019547, Warcraft Logs 36Q9x2W
 pull 3010 of log-26019547 spawn 11000510,11000513,11000473,11000485,11000527,11000506,11000522,11000500,11000520,11000528,11000508,11000514,11000533,11000542,11000543,12197020,11000504 | route log-26019547 pulls 1-8: 17 creatures, 99 forces
 stand chain 3010 party 4317 -5048 100.3 tag 11000510,11000513,11000527,11000506,11000522,11000528,11000508 | the log's tank stands at (4317, -5048) from 32 to 52 s, 57 yd short of the Keen-Eyed Striker 11000545 that is no pack of the gather, and the party waits there; the Outlaw draws the western packs while the tank walks the eastern side; first hit 22 s
 pull 3100 of log-26019547 spawn 11000525,11000505,11000529,11000530,11000535,11000594,11000603,11000608,11000611,11000613,11000618,11000619,11000620,11000622,11000625 | route log-26019547 pulls 10-13: 15 creatures, 75 forces
-stand chain 3100 tank | the log's tank stands at (4135, -5128) from 132 to 184 s; first hit 122 s
+stand chain 3100 tank 4134.3 -5122.5 100.6 | the log's tank stands at (4135, -5128) from 132 to 184 s; first hit 122 s
 # route log-26019547 before kill 241812 (The Hoardmonger): 215 forces, 215 of 729 so far; the log's boss fight 268-507 s
 route keystone/log-26019547 1 spawn 11000510,11000513 | reference first hit 22 s, 10 forces: Thornclaw Gatherer x2
 route keystone/log-26019547 2 spawn 11000473 | reference first hit 22 s, 5 forces: Thornclaw Gatherer x1
@@ -172,7 +172,7 @@ named_route 4 log-26582959 given | raider.io run 26582959, Warcraft Logs Rq8vjW6
 pull 4010 of log-26582959 spawn 11000510,11000513,11000473,11000485,11000520,11000500,11000527,11000506,11000522,11000514,11000533,11000542,11000543,12197020,11000508,11000528,11000504 | route log-26582959 pulls 1-8: 17 creatures, 99 forces
 stand chain 4010 party 4301 -5032 100.5 tag 11000510,11000513,11000527,11000506,11000522,11000528,11000508 | the log's tank stands at (4301, -5032) from 31 to 54 s, and the party waits there; the Outlaw draws the western packs while the tank walks the eastern side; first hit 21 s
 pull 4100 of log-26582959 spawn 11000530,11000525,11000529,11000505,11000535,11000608,11000611,11000613,11000618,11000619,11000620,11000622,11000625,11000594,11000603 | route log-26582959 pulls 10-13: 15 creatures, 75 forces
-stand chain 4100 tank | the log's tank stands at (4126, -5110) from 145 to 200 s; first hit 115 s
+stand chain 4100 tank 4125.1 -5107.4 101.4 | the log's tank stands at (4126, -5110) from 145 to 200 s; first hit 115 s
 # route log-26582959 before kill 241812 (The Hoardmonger): 223 forces, 223 of 729 so far; the log's boss fight 270-508 s
 route keystone/log-26582959 1 spawn 11000510,11000513 | reference first hit 21 s, 10 forces: Thornclaw Gatherer x2
 route keystone/log-26582959 2 spawn 11000473 | reference first hit 21 s, 5 forces: Thornclaw Gatherer x1
@@ -197,9 +197,9 @@ lust route log-26582959/8 | the log's Bloodlust at 34 s, 6 s after the first hit
 # route log-26582959: Druid-Feral casts Placing Offering at 255 s
 named_route 5 log-26976463 given | raider.io run 26976463, Warcraft Logs CX2H3BzaRfc6gykG#6
 pull 5010 of log-26976463 spawn 11000510,11000513,11000473,11000485,11000508,11000528,11000527,11000522,11000506,11000520,11000500,11000514,11000542,11000543,12197020,11000533,11000504 | route log-26976463 pulls 1-8: 17 creatures, 99 forces
-stand chain 5010 tank | the log's tank stands at (4317, -5096) from 38 to 118 s; first hit 20 s
+stand chain 5010 tank 4320.4 -5099 100.1 | the log's tank stands at (4317, -5096) from 38 to 118 s; first hit 20 s
 pull 5090 of log-26976463 spawn 11000525,11000530,11000505,11000535,11000529,11000619,11000608,11000613,11000618,11000611,11000620,11000622,11000625 | route log-26976463 pulls 9-11: 13 creatures, 65 forces
-stand chain 5090 tank | the log's tank stands at (4129, -5126) from 143 to 221 s; first hit 129 s
+stand chain 5090 tank 4128.7 -5124.1 100.9 | the log's tank stands at (4129, -5126) from 143 to 221 s; first hit 129 s
 # route log-26976463 before kill 241812 (The Hoardmonger): 189 forces, 189 of 729 so far; the log's boss fight 273-517 s
 route keystone/log-26976463 1 spawn 11000510,11000513 | reference first hit 20 s, 10 forces: Thornclaw Gatherer x2
 route keystone/log-26976463 2 spawn 11000473 | reference first hit 24 s, 5 forces: Thornclaw Gatherer x1
@@ -221,9 +221,9 @@ lust route log-26976463/8 | the log's Bloodlust at 39 s, 3 s after the first hit
 # route log-26976463: Shaman-Restoration casts Placing Offering at 259 s
 named_route 6 log-27177711 given | raider.io run 27177711, Warcraft Logs 1gtpwxF3DGCTaXhP#10
 pull 6010 of log-27177711 spawn 11000510,11000513,11000473,11000485,11000528,11000508,11000527,11000522,11000506,11000520,11000500,12197020,11000514,11000542,11000543,11000533,11000504 | route log-27177711 pulls 1-8: 17 creatures, 99 forces
-stand chain 6010 tank | the log's tank stands at (4318, -5097) from 40 to 70 s; first hit 20 s
+stand chain 6010 tank 4317.2 -5102.2 100.1 | the log's tank stands at (4318, -5097) from 40 to 70 s; first hit 20 s
 pull 6090 of log-27177711 spawn 11000535,11000505,11000529,11000525,11000530,11000619,11000608,11000618,11000611,11000613,11000620,11000622,11000625 | route log-27177711 pulls 9-11: 13 creatures, 65 forces
-stand chain 6090 tank | the log's tank stands at (4129, -5125) from 139 to 212 s; first hit 123 s
+stand chain 6090 tank 4126.4 -5124.3 100.9 | the log's tank stands at (4129, -5125) from 139 to 212 s; first hit 123 s
 # route log-27177711 before kill 241812 (The Hoardmonger): 189 forces, 189 of 729 so far; the log's boss fight 265-497 s
 route keystone/log-27177711 1 spawn 11000510,11000513 | reference first hit 20 s, 10 forces: Thornclaw Gatherer x2
 route keystone/log-27177711 2 spawn 11000473 | reference first hit 25 s, 5 forces: Thornclaw Gatherer x1
@@ -245,9 +245,9 @@ lust route log-27177711/8 | the log's Bloodlust at 39 s, 1 s after the first hit
 # route log-27177711: Shaman-Restoration casts Placing Offering at 245, 248 s
 named_route 7 log-27217303 given | raider.io run 27217303, Warcraft Logs GLnc8tjfHygRvNd4#13
 pull 7010 of log-27217303 spawn 11000473,11000485,11000510,11000513,11000528,11000508,11000522,11000527,11000506,11000504,11000500,11000520,11000514,11000542,11000543,12197020,11000533 | route log-27217303 pulls 1-8: 17 creatures, 99 forces
-stand chain 7010 tank | the log's tank stands at (4318, -5091) from 47 to 100 s; first hit 21 s
+stand chain 7010 tank 4318.8 -5093.9 100.2 | the log's tank stands at (4318, -5091) from 47 to 100 s; first hit 21 s
 pull 7090 of log-27217303 spawn 11000525,11000535,11000505,11000529,11000530,11000622,11000625,11000620,11000619,11000608,11000611,11000613,11000618 | route log-27217303 pulls 9-11: 13 creatures, 65 forces
-stand chain 7090 tank | the log's tank stands at (4131, -5127) from 145 to 209 s; first hit 117 s
+stand chain 7090 tank 4129.6 -5125 100.9 | the log's tank stands at (4131, -5127) from 145 to 209 s; first hit 117 s
 # route log-27217303 before kill 241812 (The Hoardmonger): 189 forces, 189 of 729 so far; the log's boss fight 281-523 s
 route keystone/log-27217303 1 spawn 11000473 | reference first hit 21 s, 5 forces: Thornclaw Gatherer x1
 route keystone/log-27217303 2 spawn 11000485 | reference first hit 22 s, 5 forces: Thornclaw Gatherer x1
@@ -271,9 +271,9 @@ lust route log-27217303/8 | the log's Heroism at 35 s, 2 s after the first hit
 # route log-27217303: Paladin-Retribution casts Placing Offering at 247 s
 named_route 8 log-27263458 given | raider.io run 27263458, Warcraft Logs 87RHznXKB94bpfDg#57
 pull 8010 of log-27263458 spawn 11000485,11000473,11000510,11000513,11000508,11000528,11000527,11000506,11000522,11000500,11000520,11000542,11000533,11000514,11000543,12197020,11000504 | route log-27263458 pulls 1-8: 17 creatures, 99 forces
-stand chain 8010 tank | the log's tank stands at (4317, -5095) from 35 to 96 s; first hit 19 s
+stand chain 8010 tank 4313.9 -5089.1 100.2 | the log's tank stands at (4317, -5095) from 35 to 96 s; first hit 19 s
 pull 8090 of log-27263458 spawn 11000505,11000525,11000529,11000530,11000535,11000619,11000613,11000608,11000611,11000618,11000625,11000620,11000622 | route log-27263458 pulls 9-11: 13 creatures, 65 forces
-stand chain 8090 tank | the log's tank stands at (4128, -5121) from 126 to 190 s; first hit 106 s
+stand chain 8090 tank 4127.7 -5120.1 100.8 | the log's tank stands at (4128, -5121) from 126 to 190 s; first hit 106 s
 # route log-27263458 before kill 241812 (The Hoardmonger): 189 forces, 189 of 729 so far; the log's boss fight 249-481 s
 route keystone/log-27263458 1 spawn 11000485 | reference first hit 19 s, 5 forces: Thornclaw Gatherer x1
 route keystone/log-27263458 2 spawn 11000473 | reference first hit 19 s, 5 forces: Thornclaw Gatherer x1
@@ -338,11 +338,11 @@ route keystone 21 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12
 # 95 yd off the way from route pull 21 to the Sentinel of Winter. The other route pulls give 768 forces, the key needs 729
 # The references that fight it leave route pulls 23 and 25 (40 forces) instead.
 pull 1100 of blood spawn 12195014,12195003,12195006,12195005,12195004,12195007,12195089,12195090,12195020,12195019,12195021,12195015,12195016,12195017,12195028,12195027 | route blood pulls 10-15
-stand chain 1100 tank | the tank stands at (4246, -5452) from 534 to 631 s
+stand chain 1100 tank 4249 -5451.8 75 | the tank stands at (4246, -5452) from 534 to 631 s
 pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195060,12195059,12195061,12195092,12195091,12195065 | route blood pulls 17-23
-stand chain 1160 tank | the snow field as one gather: five of six logged tanks fight it near (4500, -5540) from 54 s after the first hit; the party stands where the tank ends its draw, clear of the patrols
+stand chain 1160 tank 4500 -5540 100 | the snow field as one gather: five of six logged tanks fight it near (4500, -5540) from 54 s after the first hit; the party stands where the tank ends its draw, clear of the patrols
 pull 1250 of blood spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route blood pulls 25-28
-stand chain 1250 tank | the tank stands at (4517, -5303) from 843 to 940 s
+stand chain 1250 tank 4516.6 -5303.1 74.4 | the tank stands at (4517, -5303) from 843 to 940 s
 # route blood before kill 244100 (Sentinel of Winter): 371 forces
 route keystone/blood 10 spawn 12195014 | reference first hit 513 s, 5 forces: Thornclaw Gatherer x1
 route keystone/blood 11 spawn 12195009,12195008,12195012,12195013,12195010,12195011 | 16 forces: Curious Yearling x4, Territorial Matriarch x2, the pack five of six +24 logs pull here; it stands for the Territorial Matriarch and two Curious Yearlings (8 forces) that the reference brings 75 s into the boss fight, whose walk passes three Keen-Eyed Strikers
@@ -365,11 +365,11 @@ route keystone/blood 28 spawn 12195087 | reference first hit 848 s, 50 forces: T
 route keystone/blood 29 spawn 12195083,12195081,12195079,12195082,12195080 into 244100 keys 20 | reference first hit 950-952 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 1058 s, the boss is pulled at 985 s
 lust route blood/21 | the reference Heroism at 685 s
 pull 2120 of wide spawn 12195089,12195090,12195014,12195003,12195006,12195005,12195004,12195007,12195015,12195016,12195017,12195028,12195027,12195020,12195019,12195021 | route wide pulls 12-17
-stand chain 2120 tank | the reference stands at (4237, -5475)
+stand chain 2120 tank 4250.1 -5468.2 72.3 | the reference stands at (4237, -5475)
 pull 2170 of wide spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195065,12195060,12195059,12195061,12195092,12195091,12195070,12195069 | route wide pulls 18-25
-stand chain 2170 tank | the snow field as one gather
+stand chain 2170 tank 4495.5 -5537.1 100.6 | the snow field as one gather
 pull 2250 of wide spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route wide pulls 26-29
-stand chain 2250 tank | the ridge as one gather: the reference stands at (4514, -5305)
+stand chain 2250 tank 4513.1 -5307 76.2 | the ridge as one gather: the reference stands at (4514, -5305)
 # route wide before kill 244100 (Sentinel of Winter): 384 forces
 route keystone/wide 12 spawn 12195089,12195090 | reference first hit 512 s, 10 forces: Thornclaw Gatherer x2
 route keystone/wide 13 spawn 12195014 | reference first hit 515 s, 5 forces: Thornclaw Gatherer x1
@@ -392,11 +392,11 @@ route keystone/wide 29 spawn 12195087 | reference first hit 794 s, 50 forces: Th
 route keystone/wide 30 spawn 12195083,12195081,12195079,12195082,12195080 into 244100 keys 20 | reference first hit 865 s, 33 forces: Frigid Mauler x2, Frostfang x3
 lust route wide/23 | the snow field: the reference's second Heroism
 pull 3160 of log-26019547 spawn 12195089,12195090,12195014,12195015,12195016,12195017,12195008,12195009,12195010,12195011,12195012,12195013,12195019,12195020,12195021,12195027,12195028 | route log-26019547 pulls 16-21: 17 creatures, 81 forces
-stand chain 3160 tank | the log's tank stands at (4235, -5525) from 595 to 614 s; first hit 521 s
+stand chain 3160 tank 4254.1 -5445.1 75.5 | the log's tank stands at (4235, -5525) from 595 to 614 s; first hit 521 s
 pull 3220 of log-26019547 spawn 12195047,12195048,12195049,12195041,12195050,12195051,12195052,12195057,12195056,12195058,12195059,12195060,12195061,12195065,12195091,12195092 | route log-26019547 pulls 22-29: 16 creatures, 126 forces
-stand chain 3220 tank | the log's tank stands at (4496, -5539) from 670 to 784 s; first hit 643 s
+stand chain 3220 tank 4495.4 -5535.8 100.2 | the log's tank stands at (4496, -5539) from 670 to 784 s; first hit 643 s
 pull 3300 of log-26019547 spawn 12195072,12195071,12195078,12195077,12195086,12195085,12195084,12195087 | route log-26019547 pulls 30-33: 8 creatures, 120 forces
-stand chain 3300 tank | the log's tank stands at (4514, -5303) from 818 to 911 s; first hit 796 s
+stand chain 3300 tank 4514.3 -5299.8 74.5 | the log's tank stands at (4514, -5303) from 818 to 911 s; first hit 796 s
 # route log-26019547 before kill 244100 (Sentinel of Winter): 360 forces, 575 of 729 so far; the log's boss fight 925-1162 s
 route keystone/log-26019547 16 spawn 12195089,12195090 | reference first hit 521 s, 10 forces: Thornclaw Gatherer x2
 route keystone/log-26019547 17 spawn 12195014 | reference first hit 522 s, 5 forces: Thornclaw Gatherer x1
@@ -420,11 +420,11 @@ route keystone/log-26019547 34 spawn 12195082,12195079,12195080,12195081,1219508
 lust route log-26019547/29 | the log's Bloodlust at 678 s, 8 s after the first hit
 # route log-26019547: Shaman-Restoration casts Burn Incense at 519 s
 pull 4170 of log-26582959 spawn 12195014,12195089,12195090,12195015,12195017,12195016,12195008,12195013,12195009,12195011,12195010,12195012,12195019,12195020,12195021 | route log-26582959 pulls 17-21: 15 creatures, 67 forces
-stand chain 4170 tank | the log's tank stands at (4234, -5463) from 549 to 573 s; first hit 520 s
+stand chain 4170 tank 4229.4 -5466 72.4 | the log's tank stands at (4234, -5463) from 549 to 573 s; first hit 520 s
 pull 4230 of log-26582959 spawn 12195047,12195048,12195049,12195041,12195042,12195043,12195050,12195051,12195052,12195056,12195057,12195058,12195065,12195059,12195061,12195060,12195091,12195092 | route log-26582959 pulls 23-30: 18 creatures, 126 forces
-stand chain 4230 tank | the log's tank stands at (4494, -5536) from 680 to 774 s; first hit 651 s
+stand chain 4230 tank 4493.6 -5535.4 100.2 | the log's tank stands at (4494, -5536) from 680 to 774 s; first hit 651 s
 pull 4310 of log-26582959 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12195084,12195087 | route log-26582959 pulls 31-34: 8 creatures, 120 forces
-stand chain 4310 tank | the log's tank stands at (4517, -5303) from 796 to 891 s; first hit 789 s
+stand chain 4310 tank 4514.6 -5301.8 75 | the log's tank stands at (4517, -5303) from 796 to 891 s; first hit 789 s
 # route log-26582959 before kill 244100 (Sentinel of Winter): 360 forces, 583 of 729 so far; the log's boss fight 920-1143 s
 route keystone/log-26582959 17 spawn 12195014 | reference first hit 520 s, 5 forces: Thornclaw Gatherer x1
 route keystone/log-26582959 18 spawn 12195089,12195090 | reference first hit 521 s, 10 forces: Thornclaw Gatherer x2
@@ -448,11 +448,11 @@ route keystone/log-26582959 35 spawn 12195082,12195079,12195081,12195083,1219508
 lust route log-26582959/30 | the log's Bloodlust at 680 s, 0 s after the first hit
 # route log-26582959: Shaman-Restoration casts Burn Incense at 520 s
 pull 5140 of log-26976463 spawn 12195014,12195016,12195015,12195017,12195009,12195008,12195013,12195010,12195012,12195011,12195019,12195020,12195021,12195089,12195090,12195028,12195027 | route log-26976463 pulls 14-19: 17 creatures, 81 forces
-stand chain 5140 tank | the log's tank stands at (4243, -5487) from 579 to 608 s; first hit 530 s
+stand chain 5140 tank 4257.2 -5463.6 74.6 | the log's tank stands at (4243, -5487) from 579 to 608 s; first hit 530 s
 pull 5200 of log-26976463 spawn 12195022,12195035,12195031,12195032,12195033,12195034,12195047,12195049,12195048,12195051,12195050,12195052,12195057,12195056,12195058,12195060,12195059,12195061,12195065,12195091,12195092 | route log-26976463 pulls 20-28: 21 creatures, 144 forces
-stand chain 5200 tank | the log's tank stands at (4499, -5538) from 710 to 795 s; first hit 653 s
+stand chain 5200 tank 4499.1 -5538.3 100.3 | the log's tank stands at (4499, -5538) from 710 to 795 s; first hit 653 s
 pull 5290 of log-26976463 spawn 12195063,12195064,12195062,12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route log-26976463 pulls 29-33: 11 creatures, 135 forces
-stand chain 5290 tank | the log's tank stands at (4519, -5301) from 841 to 951 s; first hit 815 s
+stand chain 5290 tank 4521.7 -5301.4 73.7 | the log's tank stands at (4519, -5301) from 841 to 951 s; first hit 815 s
 # route log-26976463 before kill 244100 (Sentinel of Winter): 393 forces, 582 of 729 so far; the log's boss fight 969-1174 s
 route keystone/log-26976463 14 spawn 12195014 | reference first hit 530 s, 5 forces: Thornclaw Gatherer x1
 route keystone/log-26976463 15 spawn 12195016,12195015,12195017 | reference first hit 535 s, 19 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x1
@@ -478,11 +478,11 @@ route keystone/log-26976463 34 spawn 12195082,12195083,12195079,12195080,1219508
 lust route log-26976463/28 | the log's Bloodlust at 712 s, 3 s after the first hit
 # route log-26976463: Rogue-Subtlety casts Burn Incense at 527 s
 pull 6140 of log-27177711 spawn 12195014,12195015,12195017,12195016,12195009,12195008,12195011,12195010,12195012,12195013,12195019,12195020,12195021,12195090,12195089,12195028,12195027 | route log-27177711 pulls 14-19: 17 creatures, 81 forces
-stand chain 6140 tank | the log's tank stands at (4245, -5487) from 560 to 603 s; first hit 508 s
+stand chain 6140 tank 4251.1 -5487.7 68.6 | the log's tank stands at (4245, -5487) from 560 to 603 s; first hit 508 s
 pull 6200 of log-27177711 spawn 12195034,12195031,12195035,12195032,12195033,12195041,12195047,12195048,12195049,12195051,12195050,12195052,12195057,12195056,12195058,12195065,12195059,12195060,12195061,12195091,12195092 | route log-27177711 pulls 20-28: 21 creatures, 144 forces
-stand chain 6200 tank | the log's tank stands at (4502, -5540) from 671 to 774 s; first hit 628 s
+stand chain 6200 tank 4504.8 -5544.1 100.2 | the log's tank stands at (4502, -5540) from 671 to 774 s; first hit 628 s
 pull 6290 of log-27177711 spawn 12195063,12195062,12195064,12195071,12195072,12195077,12195078,12195084,12195085,12195086,12195087 | route log-27177711 pulls 29-33: 11 creatures, 135 forces
-stand chain 6290 tank | the log's tank stands at (4514, -5308) from 827 to 927 s; first hit 807 s
+stand chain 6290 tank 4514.4 -5312.9 76.2 | the log's tank stands at (4514, -5308) from 827 to 927 s; first hit 807 s
 # route log-27177711 before kill 244100 (Sentinel of Winter): 393 forces, 582 of 729 so far; the log's boss fight 946-1144 s
 route keystone/log-27177711 14 spawn 12195014 | reference first hit 508 s, 5 forces: Thornclaw Gatherer x1
 route keystone/log-27177711 15 spawn 12195015,12195017,12195016 | reference first hit 514 s, 19 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x1
@@ -508,11 +508,11 @@ route keystone/log-27177711 34 spawn 12195082,12195081,12195079,12195080,1219508
 lust route log-27177711/28 | the log's Bloodlust at 672 s, 2 s after the first hit
 # route log-27177711: Rogue-Subtlety casts Burn Incense at 504 s
 pull 7140 of log-27217303 spawn 12195089,12195090,12195019,12195020,12195021,12195014,12195015,12195016,12195017,12195008,12195009,12195012,12195010,12195013,12195011,12195028,12195027 | route log-27217303 pulls 14-19: 17 creatures, 81 forces
-stand chain 7140 tank | the log's tank stands at (4237, -5490) from 604 to 633 s; first hit 539 s
+stand chain 7140 tank 4232.8 -5442.2 76.4 | the log's tank stands at (4237, -5490) from 604 to 633 s; first hit 539 s
 pull 7200 of log-27217303 spawn 12195031,12195032,12195033,12195034,12195035,12195041,12195050,12195051,12195047,12195048,12195049,12195052,12195057,12195056,12195058,12195059,12195060,12195061,12195064,12195062,12195063,12195065,12195091,12195092 | route log-27217303 pulls 20-29: 24 creatures, 159 forces
-stand chain 7200 tank | the log's tank stands at (4504, -5539) from 701 to 815 s; first hit 652 s
+stand chain 7200 tank 4503.9 -5537.7 100.1 | the log's tank stands at (4504, -5539) from 701 to 815 s; first hit 652 s
 pull 7300 of log-27217303 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12195084,12195087 | route log-27217303 pulls 30-33: 8 creatures, 120 forces
-stand chain 7300 tank | the log's tank stands at (4513, -5301) from 853 to 956 s; first hit 839 s
+stand chain 7300 tank 4513.4 -5301.5 74.5 | the log's tank stands at (4513, -5301) from 853 to 956 s; first hit 839 s
 # route log-27217303 before kill 244100 (Sentinel of Winter): 393 forces, 582 of 729 so far; the log's boss fight 971-1199 s
 route keystone/log-27217303 14 spawn 12195089,12195090 | reference first hit 539 s, 10 forces: Thornclaw Gatherer x2
 route keystone/log-27217303 15 spawn 12195019,12195020,12195021 | reference first hit 541 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
@@ -538,11 +538,11 @@ route keystone/log-27217303 34 spawn 12195082,12195079,12195081,12195080,1219508
 lust route log-27217303/29 | the log's Heroism at 706 s, 5 s after the first hit
 # route log-27217303: Paladin-Retribution casts Burn Incense at 536 s
 pull 8140 of log-27263458 spawn 12195014,12195090,12195089,12195019,12195020,12195021,12195015,12195016,12195017,12195012,12195013,12195008,12195009,12195010,12195011,12195028,12195027 | route log-27263458 pulls 14-19: 17 creatures, 81 forces
-stand chain 8140 tank | the log's tank stands at (4253, -5471) from 549 to 570 s; first hit 506 s
+stand chain 8140 tank 4227.1 -5462.5 72.4 | the log's tank stands at (4253, -5471) from 549 to 570 s; first hit 506 s
 pull 8200 of log-27263458 spawn 12195031,12195032,12195033,12195034,12195035,12195041,12195047,12195049,12195048,12195050,12195051,12195052,12195056,12195057,12195058,12195065,12195059,12195060,12195061,12195092,12195091 | route log-27263458 pulls 20-28: 21 creatures, 144 forces
-stand chain 8200 tank | the log's tank stands at (4499, -5539) from 664 to 753 s; first hit 623 s
+stand chain 8200 tank 4499.5 -5540 100 | the log's tank stands at (4499, -5539) from 664 to 753 s; first hit 623 s
 pull 8290 of log-27263458 spawn 12195063,12195064,12195062,12195071,12195072,12195077,12195078,12195086,12195084,12195085,12195087 | route log-27263458 pulls 29-33: 11 creatures, 135 forces
-stand chain 8290 tank | the log's tank stands at (4519, -5302) from 783 to 896 s; first hit 765 s
+stand chain 8290 tank 4519.2 -5301.9 73.7 | the log's tank stands at (4519, -5302) from 783 to 896 s; first hit 765 s
 # route log-27263458 before kill 244100 (Sentinel of Winter): 393 forces, 582 of 729 so far; the log's boss fight 915-1127 s
 route keystone/log-27263458 14 spawn 12195014 | reference first hit 506 s, 5 forces: Thornclaw Gatherer x1
 route keystone/log-27263458 15 spawn 12195090,12195089 | reference first hit 507-508 s, 10 forces: Thornclaw Gatherer x2
@@ -604,9 +604,9 @@ route keystone 26 spawn 11000460,12197000,12197001,12197002,12197003 | g70, acro
 route keystone 27 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000482,11000486 | g71 and g72 in one pull (both references), 85 forces: Stormbound Mystic x2, Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Grizzled Warbringer x2
 route keystone 28 spawn 12190001 | 35 forces: Loa Speaker Nanea x1
 pull 1300 of blood spawn 11000483,11000645,11000642,11000643,11000644 | route blood pulls 30 and 31
-stand chain 1300 tank | the tank stands at (4739, -4876) from 1281 to 1342 s
+stand chain 1300 tank 4739.3 -4876 -27.5 | the tank stands at (4739, -4876) from 1281 to 1342 s
 pull 1320 of blood spawn 12197004,12197007,11000470,12197006,12197005,11000482,11000486,11000481 | route blood pulls 32 and 33
-stand chain 1320 tank | the tank stands at (4868, -4858) from 1352 to 1430 s
+stand chain 1320 tank 4868.3 -4857.6 -54.1 | the tank stands at (4868, -4858) from 1352 to 1430 s
 # route blood before kill 246404 (Nalorakk): 195 forces; route total 734 of 729
 route keystone/blood 30 spawn 11000483 | reference first hit 1277 s, 25 forces: Grizzled Warbringer x1
 route keystone/blood 31 spawn 11000645,11000642,11000643,11000644 | reference first hit 1281 s, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -624,7 +624,7 @@ passage keystone/blood 2 before 32 spawn 11000460,12197000,12197001,12197002,121
 pull 2300 of wide spawn 11000483,11000645,11000642,11000643,11000644 | route wide pulls 31-32
 stand chain 2300 tank | both packs stand on the only way
 pull 2320 of wide spawn 12197004,12197007,11000470,12197006,12197005,11000482,11000486,11000481 | route wide pulls 33-34
-stand chain 2320 tank | both packs as one gather: the reference stands at (4870, -4858)
+stand chain 2320 tank 4870 -4858 -54.1 | both packs as one gather: the reference stands at (4870, -4858)
 # route wide before kill 246404 (Nalorakk): 195 forces; route total 752 of 729
 route keystone/wide 31 spawn 11000483 | the reference leads it away and drops it with Shadowmeld, 25 forces: Grizzled Warbringer x1
 route keystone/wide 32 spawn 11000645,11000642,11000643,11000644 | the reference passes it with pack 35 under one Shroud of Concealment, at 10 yd a second, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -640,7 +640,7 @@ passage keystone/wide 2 before 33 spawn 11000460,12197000,12197001,12197002,1219
 pull 3350 of log-26019547 spawn 11000483,11000642,11000643,11000644,11000645 | route log-26019547 pulls 35-36: 5 creatures, 46 forces
 stand chain 3350 tank | the log's party leaves the packs alive; they stand on the way
 pull 3370 of log-26019547 spawn 12197004,11000470,12197005,12197006,12197007,11000482,11000486,11000481 | route log-26019547 pulls 37-38: 8 creatures, 85 forces
-stand chain 3370 tank | the log's tank stands at (4888, -4861) from 1223 to 1292 s; first hit 1219 s
+stand chain 3370 tank 4887.7 -4860.5 -55.2 | the log's tank stands at (4888, -4861) from 1223 to 1292 s; first hit 1219 s
 # route log-26019547 before kill 246404 (Nalorakk): 195 forces, 770 of 729 so far; the log's boss fight 1442-1682 s
 route keystone/log-26019547 35 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-26019547 36 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -655,7 +655,7 @@ passage keystone/log-26019547 3 before 30 spawn 12195069,12195070,12195062,12195
 pull 4360 of log-26582959 spawn 11000483,11000642,11000643,11000644,11000645 | route log-26582959 pulls 36-37: 5 creatures, 46 forces
 stand chain 4360 tank | the log's party leaves the packs alive; they stand on the way
 pull 4380 of log-26582959 spawn 11000470,12197004,12197005,12197006,12197007,11000482,11000486,11000481 | route log-26582959 pulls 38-39: 8 creatures, 85 forces
-stand chain 4380 tank | the log's tank stands at (4880, -4859) from 1206 to 1275 s; first hit 1200 s
+stand chain 4380 tank 4880.9 -4857.2 -54.7 | the log's tank stands at (4880, -4859) from 1206 to 1275 s; first hit 1200 s
 # route log-26582959 before kill 246404 (Nalorakk): 195 forces, 778 of 729 so far; the log's boss fight 1424-1646 s
 route keystone/log-26582959 36 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-26582959 37 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -670,7 +670,7 @@ passage keystone/log-26582959 3 before 31 spawn 12195069,12195070,12195062,12195
 pull 5350 of log-26976463 spawn 11000483,11000642,11000643,11000644,11000645 | route log-26976463 pulls 35-36: 5 creatures, 46 forces
 stand chain 5350 tank | the log's party leaves the packs alive; they stand on the way
 pull 5370 of log-26976463 spawn 12197005,11000470,12197004,12197006,12197007,11000481,11000482,11000486 | route log-26976463 pulls 37-38: 8 creatures, 85 forces
-stand chain 5370 tank | the log's tank stands at (4876, -4860) from 1243 to 1322 s; first hit 1237 s
+stand chain 5370 tank 4880.2 -4858.1 -54.7 | the log's tank stands at (4876, -4860) from 1243 to 1322 s; first hit 1237 s
 # route log-26976463 before kill 246404 (Nalorakk): 195 forces, 777 of 729 so far; the log's boss fight 1456-1685 s
 route keystone/log-26976463 35 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-26976463 36 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -685,7 +685,7 @@ passage keystone/log-26976463 3 before 29 spawn 12195069,12195070,12195062,12195
 pull 6350 of log-27177711 spawn 11000483,11000642,11000643,11000644,11000645 | route log-27177711 pulls 35-36: 5 creatures, 46 forces
 stand chain 6350 tank | the log's party leaves the packs alive; they stand on the way
 pull 6370 of log-27177711 spawn 12197005,12197006,11000470,12197004,12197007,11000482,11000481,11000486 | route log-27177711 pulls 37-38: 8 creatures, 85 forces
-stand chain 6370 tank | the log's tank stands at (4872, -4865) from 1212 to 1299 s; first hit 1205 s
+stand chain 6370 tank 4872.1 -4865.4 -54.2 | the log's tank stands at (4872, -4865) from 1212 to 1299 s; first hit 1205 s
 # route log-27177711 before kill 246404 (Nalorakk): 195 forces, 777 of 729 so far; the log's boss fight 1426-1651 s
 route keystone/log-27177711 35 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-27177711 36 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -700,7 +700,7 @@ passage keystone/log-27177711 3 before 29 spawn 12195069,12195070,12195062,12195
 pull 7350 of log-27217303 spawn 11000483,11000642,11000643,11000644,11000645 | route log-27217303 pulls 35-36: 5 creatures, 46 forces
 stand chain 7350 tank | the log's party leaves the packs alive; they stand on the way
 pull 7370 of log-27217303 spawn 12197005,12197004,12197007,11000470,12197006,11000482,11000486,11000481 | route log-27217303 pulls 37-38: 8 creatures, 85 forces
-stand chain 7370 tank | the log's tank stands at (4861, -4855) from 1262 to 1316 s; first hit 1257 s
+stand chain 7370 tank 4858.5 -4855.5 -53.6 | the log's tank stands at (4861, -4855) from 1262 to 1316 s; first hit 1257 s
 # route log-27217303 before kill 246404 (Nalorakk): 195 forces, 777 of 729 so far; the log's boss fight 1480-1719 s
 route keystone/log-27217303 35 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-27217303 36 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -715,7 +715,7 @@ passage keystone/log-27217303 3 before 30 spawn 12195069,12195070,12195071,12195
 pull 8350 of log-27263458 spawn 11000483,11000642,11000643,11000644,11000645 | route log-27263458 pulls 35-36: 5 creatures, 46 forces
 stand chain 8350 tank | the log's party leaves the packs alive; they stand on the way
 pull 8370 of log-27263458 spawn 12197004,12197005,12197006,12197007,11000470,11000482,11000481,11000486 | route log-27263458 pulls 37-38: 8 creatures, 85 forces
-stand chain 8370 tank | the log's tank stands at (4880, -4862) from 1201 to 1291 s; first hit 1187 s
+stand chain 8370 tank 4876.4 -4862.3 -54.5 | the log's tank stands at (4880, -4862) from 1201 to 1291 s; first hit 1187 s
 # route log-27263458 before kill 246404 (Nalorakk): 195 forces, 777 of 729 so far; the log's boss fight 1401-1638 s
 route keystone/log-27263458 35 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-27263458 36 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2

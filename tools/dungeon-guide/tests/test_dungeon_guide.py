@@ -1565,3 +1565,20 @@ def test_the_pulls_carried_into_one_boss_do_not_sleep_beside_each_other():
     guide, problems = parse(text)
     assert not problems
     assert cdg.sleeping_later(guide, 0, 1) == {5003: 3}
+
+
+# -- the `stand chain` line --------------------------------------------------------------------------------------
+
+
+def test_a_stand_of_the_tank_may_have_a_place(tmp_path):
+    text = PULLS + "stand chain 11 tank 10.5 -20 30.25 | the log's place\nstand chain 12 party 1 2 3 tag 5003 | the party waits\n"
+    guide, problems = parse(text)
+    assert not problems, problems
+    assert [(s.chain, s.kind, s.point, s.tags) for s in guide.chain_stands] == [(11, "tank", (10.5, -20.0, 30.25), []), (12, "party", (1.0, 2.0, 3.0), [5003])]
+    guide, problems = parse(PULLS + "stand chain 11 tank | its last pack\n")
+    assert not problems and guide.chain_stands[0].point == (0.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize("head", ["tank 10.5 -20", "party", "party 1 2", "tank 1 2 3 tag 5001"])
+def test_a_stand_with_a_part_of_a_place_is_refused(head):
+    assert any("expected `stand chain" in m for _p, _l, m in refusal(PULLS + f"stand chain 11 {head} | x\n"))

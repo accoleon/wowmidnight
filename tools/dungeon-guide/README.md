@@ -39,6 +39,8 @@ boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # 
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
 focus 241869 [ENTRY...] | comment        # the creature of a pack the damage dealers stay on until it is dead
 carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
+stand chain CHAIN party X Y Z [tag SPAWN,...] | comment   # the members wait at the place, the tank brings the gather there
+stand chain CHAIN tank [X Y Z] | comment   # the party goes with the tank to its last pack, or to the place
 named_route ID NAME tank SPECIALIZATION [seconds N] | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
 named_route ID NAME given | comment   # a route only a party that was given it by name follows
 lust route [NAME/]7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
