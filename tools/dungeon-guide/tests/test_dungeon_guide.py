@@ -1531,6 +1531,37 @@ def test_guard_and_burst_write_different_files():
         cdg.main(["--guard", "--burst"])
 
 
+STRIKES = BURSTS + (
+    "strike route blood/4-4 spec 71 | 241814 28.5, 241808 24.5  # log 44.5 s; Earthwhisper Tender 16 of 16\n"
+    "strike route blood/4-4 spec 262 | 241813 57.2\n")
+
+
+def test_strike_rows_are_the_steps_of_each_member(tmp_path):
+    (tmp_path / "t.guide").write_text(STRIKES)
+    out = tmp_path / "out.sql"
+    assert cdg.main(["--strike", "--offline", "--write", "--quiet", "--dir", str(tmp_path), "--out", str(out)]) == 0
+    lines = out.read_text().splitlines()
+    assert "--strike" in lines[0]
+    assert lines[2] == "DELETE FROM `bot_dungeon_strike` WHERE `map_id` = 900;"
+    assert [x.rstrip(",;") for x in lines[4:]] == [
+        "(900, 1, 4, 4, 71, 1, 241814, 28500)", "(900, 1, 4, 4, 71, 2, 241808, 24500)", "(900, 1, 4, 4, 262, 1, 241813, 57200)"]
+
+
+@pytest.mark.parametrize("line, fragment", [
+    ("strike route blood/9-9 spec 71 | 1 5", "strike route pull 9 is not a `route keystone/blood 9` line"),
+    ("strike route blood/4-3 spec 250 | 1 5", "last pull 3 comes before its first 4"),
+    ("strike route blood/4 spec 250 | 1 5", "expected `strike route"),
+    ("strike route blood/4-4 spec 999 | 1 5", "unknown specialization id 999"),
+    ("strike route blood/4-4 spec 250 | 1@5", "a step is ENTRY SECONDS"),
+    ("strike route blood/4-4 spec 250 | 1 0", "a creature entry and 0..600 s"),
+    ("strike route blood/4-4 spec 250 | 1 5, 1 6", "two steps in a row on 1 are one"),
+    ("strike route blood/4-4 spec 71 | 1 5", "already has a strike line for a pull of 4-4"),
+])
+def test_strike_refusals(line, fragment):
+    problems = refusal(STRIKES + line + "\n")
+    assert any(fragment in p[2] for p in problems), problems
+
+
 def test_the_den_file_has_a_given_route_and_its_corridor_for_every_logged_party():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems

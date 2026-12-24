@@ -5620,3 +5620,190 @@ guard boss log-27263458/246404 +216 spec 264 | 108280@2.6  # log 1616.6 s; 10828
 guard boss log-27263458/246404 +216 spec 251 | 48792@10.3  # log 1616.6 s; 48792 Icebound Fortitude
 guard boss log-27263458/246404 +216 spec 71 | 118038@10.3  # log 1616.6 s; 118038 Die by the Sword
 guard boss log-27263458/246404 +216 spec 261 | 5277@12.7  # log 1616.6 s; 5277 Evasion
+
+# strike windows of route blood: mplus-ref strike 26968381 --route blood
+strike route blood/1-5 spec 71 | 241814 28.5, 241813 15.1, 241808 24.5  # log 44.5 s; Earthwhisper Tender 16 of 16, Thornclaw Gatherer 9 of 9, Territorial Matriarch 16 of 19
+strike route blood/1-5 spec 262 | 241814 5.6, 241813 57.2, 241816 6.2  # log 44.3 s; Earthwhisper Tender 5 of 5, Thornclaw Gatherer 53 of 55, Keen-Eyed Striker 6 of 6
+strike route blood/1-5 spec 261 | 241813 30.6, 241808 37.4  # log 44.4 s; Thornclaw Gatherer 124 of 124, Territorial Matriarch 128 of 141
+strike route blood/6-7 spec 71 | 245855 50.5, 241808 8.7  # log 133.4 s; Spirit of Hunger 21 of 22, Territorial Matriarch 6 of 6
+strike route blood/6-7 spec 262 | 245855 49.2, 241808 12.6  # log 132.7 s; Spirit of Hunger 39 of 42, Territorial Matriarch 10 of 10
+strike route blood/6-7 spec 261 | 245855 48.2, 241808 13.7  # log 132.8 s; Spirit of Hunger 142 of 149, Territorial Matriarch 51 of 51
+strike route blood/8-8 spec 261 | 241808 4.0  # log 241.3 s; Territorial Matriarch 14 of 14
+strike route blood/10-15 spec 71 | 241814 50.5, 241816 4.7, 241814 32.9  # log 541.4 s; Earthwhisper Tender 21 of 25, Keen-Eyed Striker 3 of 3, Earthwhisper Tender 18 of 18
+strike route blood/10-15 spec 262 | 241814 33.3, 241813 5.6, 241814 41.8  # log 550.5 s; Earthwhisper Tender 22 of 22, Thornclaw Gatherer 5 of 5, Earthwhisper Tender 34 of 34
+strike route blood/10-15 spec 261 | 241814 18.2, 241813 5.6, 241814 35.6  # log 571.8 s; Earthwhisper Tender 51 of 51, Thornclaw Gatherer 11 of 11, Earthwhisper Tender 102 of 102
+strike route blood/17-21 spec 71 | 241808 86.5, 241911 4.7  # log 681.5 s; Territorial Matriarch 15 of 20, Terra Rumbler 4 of 4
+strike route blood/17-21 spec 262 | 241911 91.7  # log 682.6 s; Terra Rumbler 83 of 86
+strike route blood/17-21 spec 261 | 241808 86.2, 241911 6.4  # log 680.0 s; Territorial Matriarch 187 of 195, Terra Rumbler 21 of 21
+strike route blood/23-24 spec 71 | 241872 49.7  # log 781.2 s; Frigid Mauler 28 of 28
+strike route blood/23-24 spec 262 | 241872 56.8  # log 778.3 s; Frigid Mauler 45 of 46
+strike route blood/23-24 spec 261 | 241872 46.7, 241874 5.0  # log 781.1 s; Frigid Mauler 131 of 131, Frostfang 17 of 17
+strike route blood/25-28 spec 71 | 250478 34.3, 241869 57.8, 241911 6.3  # log 848.8 s; The Winter Squall 18 of 19, Avatar of Determination 31 of 32, Terra Rumbler 4 of 4
+strike route blood/25-28 spec 262 | 250478 31.3, 241869 59.3, 241911 8.5  # log 849.6 s; The Winter Squall 25 of 26, Avatar of Determination 46 of 48, Terra Rumbler 8 of 8
+strike route blood/25-28 spec 261 | 250478 32.8, 241869 57.7, 241911 43.9  # log 848.9 s; The Winter Squall 111 of 111, Avatar of Determination 156 of 156, Terra Rumbler 38 of 38
+strike route blood/30-31 spec 71 | 245145 5.1, 245146 53.2  # log 1283.8 s; Bonded Beasttamer 3 of 3, Grizzled Warbringer 29 of 30
+strike route blood/30-31 spec 262 | 245190 5.7, 245146 54.4  # log 1281.8 s; Loyal Saberfang 3 of 5, Grizzled Warbringer 44 of 45
+strike route blood/30-31 spec 261 | 245146 59.1  # log 1282.9 s; Grizzled Warbringer 169 of 177
+strike route blood/32-33 spec 71 | 245146 70.9  # log 1363.0 s; Grizzled Warbringer 47 of 48
+strike route blood/32-33 spec 262 | 245146 74.5  # log 1360.8 s; Grizzled Warbringer 60 of 68
+strike route blood/32-33 spec 261 | 245146 75.9  # log 1360.8 s; Grizzled Warbringer 299 of 309
+strike route blood/34-34 spec 71 | 244889 114.6  # log 1437.7 s; Loa Speaker Nanea 49 of 49
+strike route blood/34-34 spec 262 | 244889 114.8  # log 1436.9 s; Loa Speaker Nanea 71 of 71
+strike route blood/34-34 spec 261 | 244889 114.2  # log 1438.0 s; Loa Speaker Nanea 307 of 307
+
+# strike windows of route log-26019547: mplus-ref strike 26019547 --route log-26019547
+strike route log-26019547/1-8 spec 71 | 245855 36.5, 241813 6.4  # log 31.7 s; Spirit of Hunger 24 of 26, Thornclaw Gatherer 5 of 6
+strike route log-26019547/1-8 spec 103 | 245855 36.0, 241813 6.0  # log 33.8 s; Spirit of Hunger 48 of 55, Thornclaw Gatherer 10 of 12
+strike route log-26019547/1-8 spec 260 | 245855 35.2, 241808 5.6  # log 32.6 s; Spirit of Hunger 127 of 128, Territorial Matriarch 11 of 19
+strike route log-26019547/9-9 spec 71 | 241816 25.5  # log 81.4 s; Keen-Eyed Striker 13 of 13
+strike route log-26019547/9-9 spec 103 | 241816 26.6  # log 81.7 s; Keen-Eyed Striker 31 of 31
+strike route log-26019547/9-9 spec 260 | 241816 35.8  # log 77.1 s; Keen-Eyed Striker 78 of 78
+strike route log-26019547/10-13 spec 71 | 245855 68.3, 241813 8.4, 241808 6.3  # log 133.0 s; Spirit of Hunger 27 of 32, Thornclaw Gatherer 5 of 5, Territorial Matriarch 4 of 4
+strike route log-26019547/10-13 spec 103 | 245855 59.5, 241813 15.3, 241808 10.5  # log 131.9 s; Spirit of Hunger 49 of 68, Thornclaw Gatherer 18 of 23, Territorial Matriarch 18 of 18
+strike route log-26019547/10-13 spec 260 | 245855 29.6, 241808 10.2, 245855 18.5, 241813 10.7, 241808 16.5  # log 132.8 s; Spirit of Hunger 44 of 46, Territorial Matriarch 7 of 8, Spirit of Hunger 51 of 51, Thornclaw Gatherer 18 of 18, Territorial Matriarch 42 of 42
+strike route log-26019547/18-19 spec 71 | 241814 9.1  # log 531.9 s; Earthwhisper Tender 4 of 5
+strike route log-26019547/18-19 spec 103 | 241814 6.7  # log 535.6 s; Earthwhisper Tender 6 of 9
+strike route log-26019547/18-19 spec 260 | 241814 11.6  # log 530.5 s; Earthwhisper Tender 29 of 29
+strike route log-26019547/20-20 spec 103 | 241814 36.9  # log 552.2 s; Earthwhisper Tender 10 of 12
+strike route log-26019547/21-21 spec 71 | 241814 28.6  # log 596.5 s; Earthwhisper Tender 3 of 6
+strike route log-26019547/21-21 spec 103 | 241816 4.6  # log 621.8 s; Keen-Eyed Striker 8 of 8
+strike route log-26019547/21-21 spec 260 | 241816 27.3  # log 599.8 s; Keen-Eyed Striker 61 of 61
+strike route log-26019547/22-29 spec 71 | 241869 58.5, 241911 51.3  # log 673.2 s; Avatar of Determination 31 of 36, Terra Rumbler 30 of 30
+strike route log-26019547/22-29 spec 103 | 241911 8.6, 241869 56.0, 241911 49.1  # log 670.2 s; Terra Rumbler 3 of 8, Avatar of Determination 90 of 100, Terra Rumbler 72 of 77
+strike route log-26019547/22-29 spec 260 | 241869 59.8, 241911 54.2  # log 670.2 s; Avatar of Determination 176 of 182, Terra Rumbler 144 of 144
+strike route log-26019547/30-33 spec 71 | 250478 35.0, 241869 42.8  # log 822.9 s; The Winter Squall 17 of 17, Avatar of Determination 25 of 28
+strike route log-26019547/30-33 spec 103 | 241872 7.2, 250478 27.1, 241869 46.6  # log 817.9 s; Frigid Mauler 3 of 6, The Winter Squall 40 of 40, Avatar of Determination 56 of 62
+strike route log-26019547/30-33 spec 260 | 250478 35.1, 241869 46.3  # log 818.3 s; The Winter Squall 71 of 78, Avatar of Determination 135 of 142
+strike route log-26019547/37-38 spec 71 | 245146 93.8  # log 1225.1 s; Grizzled Warbringer 49 of 49
+strike route log-26019547/37-38 spec 103 | 245146 96.9  # log 1223.4 s; Grizzled Warbringer 120 of 131
+strike route log-26019547/37-38 spec 260 | 245143 6.6, 245146 90.4  # log 1223.0 s; Ruthless Totemcaller 19 of 19, Grizzled Warbringer 249 of 252
+strike route log-26019547/39-39 spec 71 | 244889 89.7  # log 1323.8 s; Loa Speaker Nanea 40 of 40
+strike route log-26019547/39-39 spec 103 | 244889 89.7  # log 1325.1 s; Loa Speaker Nanea 97 of 97
+strike route log-26019547/39-39 spec 260 | 244889 89.8  # log 1325.0 s; Loa Speaker Nanea 182 of 182
+
+# strike windows of route log-26582959: mplus-ref strike 26582959 --route log-26582959
+strike route log-26582959/7-8 spec 103 | 245855 29.8, 241814 6.1  # log 33.2 s; Spirit of Hunger 50 of 50, Earthwhisper Tender 14 of 14
+strike route log-26582959/7-8 spec 71 | 245855 33.0  # log 32.8 s; Spirit of Hunger 20 of 21
+strike route log-26582959/7-8 spec 260 | 245855 32.2  # log 31.2 s; Spirit of Hunger 125 of 126
+strike route log-26582959/9-9 spec 103 | 241816 22.6  # log 73.7 s; Keen-Eyed Striker 28 of 28
+strike route log-26582959/9-9 spec 71 | 241816 25.2  # log 78.0 s; Keen-Eyed Striker 15 of 15
+strike route log-26582959/9-9 spec 260 | 241816 27.9  # log 73.7 s; Keen-Eyed Striker 71 of 71
+strike route log-26582959/10-13 spec 103 | 245855 21.6, 241813 13.5, 241808 9.6, 245855 11.3, 241808 4.6, 241813 10.1  # log 145.1 s; Spirit of Hunger 18 of 22, Thornclaw Gatherer 14 of 20, Territorial Matriarch 9 of 9, Spirit of Hunger 9 of 16, Territorial Matriarch 5 of 7, Thornclaw Gatherer 14 of 14
+strike route log-26582959/10-13 spec 71 | 245855 54.1, 241813 17.1  # log 147.2 s; Spirit of Hunger 26 of 27, Thornclaw Gatherer 9 of 10
+strike route log-26582959/10-13 spec 260 | 241808 7.5, 245855 44.9, 241813 20.9  # log 145.6 s; Territorial Matriarch 15 of 17, Spirit of Hunger 82 of 82, Thornclaw Gatherer 64 of 66
+strike route log-26582959/17-21 spec 103 | 241814 29.3  # log 549.3 s; Earthwhisper Tender 41 of 43
+strike route log-26582959/17-21 spec 71 | 241814 34.6  # log 550.8 s; Earthwhisper Tender 15 of 18
+strike route log-26582959/17-21 spec 260 | 241814 32.8  # log 549.7 s; Earthwhisper Tender 91 of 91
+strike route log-26582959/22-22 spec 103 | 241814 28.9, 241816 13.3  # log 588.0 s; Earthwhisper Tender 27 of 27, Keen-Eyed Striker 20 of 20
+strike route log-26582959/22-22 spec 71 | 241814 17.9, 241816 17.3  # log 591.9 s; Earthwhisper Tender 7 of 7, Keen-Eyed Striker 12 of 12
+strike route log-26582959/22-22 spec 260 | 241814 17.3, 241816 24.8  # log 586.1 s; Earthwhisper Tender 42 of 42, Keen-Eyed Striker 68 of 68
+strike route log-26582959/23-30 spec 103 | 241869 54.2, 241874 5.1, 241911 34.4  # log 680.0 s; Avatar of Determination 71 of 89, Frostfang 7 of 10, Terra Rumbler 55 of 61
+strike route log-26582959/23-30 spec 71 | 241869 53.2, 241911 37.5  # log 681.5 s; Avatar of Determination 28 of 33, Terra Rumbler 27 of 27
+strike route log-26582959/23-30 spec 260 | 241869 57.5, 241911 36.5  # log 679.9 s; Avatar of Determination 182 of 191, Terra Rumbler 104 of 104
+strike route log-26582959/31-34 spec 103 | 250478 33.1, 241869 57.0, 241911 32.6  # log 797.0 s; The Winter Squall 40 of 41, Avatar of Determination 71 of 82, Terra Rumbler 12 of 12
+strike route log-26582959/31-34 spec 71 | 250478 36.5, 241869 54.2, 241911 31.6  # log 796.5 s; The Winter Squall 15 of 17, Avatar of Determination 29 of 30, Terra Rumbler 7 of 7
+strike route log-26582959/31-34 spec 260 | 250478 33.9, 241869 54.9, 241911 34.2  # log 796.8 s; The Winter Squall 67 of 73, Avatar of Determination 137 of 139, Terra Rumbler 50 of 50
+strike route log-26582959/38-39 spec 103 | 245146 94.6  # log 1206.3 s; Grizzled Warbringer 144 of 146
+strike route log-26582959/38-39 spec 71 | 245146 91.9  # log 1207.6 s; Grizzled Warbringer 41 of 43
+strike route log-26582959/38-39 spec 260 | 245146 94.5  # log 1206.6 s; Grizzled Warbringer 231 of 234
+strike route log-26582959/40-40 spec 103 | 244889 91.7  # log 1305.7 s; Loa Speaker Nanea 103 of 103
+strike route log-26582959/40-40 spec 71 | 244889 92.5  # log 1303.3 s; Loa Speaker Nanea 42 of 42
+strike route log-26582959/40-40 spec 260 | 244889 92.4  # log 1304.7 s; Loa Speaker Nanea 159 of 159
+
+# strike windows of route log-26976463: mplus-ref strike 26976463 --route log-26976463
+strike route log-26976463/1-8 spec 577 | 245855 30.5, 241808 34.5, 241813 15.2  # log 40.4 s; Spirit of Hunger 42 of 48, Territorial Matriarch 43 of 43, Thornclaw Gatherer 16 of 16
+strike route log-26976463/1-8 spec 261 | 245855 30.8, 241816 25.1, 241808 18.5, 241813 7.8  # log 38.3 s; Spirit of Hunger 100 of 113, Keen-Eyed Striker 60 of 69, Territorial Matriarch 54 of 54, Thornclaw Gatherer 25 of 25
+strike route log-26976463/1-8 spec 71 | 245855 30.3, 241816 35.0, 241813 15.4  # log 39.2 s; Spirit of Hunger 20 of 20, Keen-Eyed Striker 17 of 19, Thornclaw Gatherer 6 of 8
+strike route log-26976463/9-11 spec 577 | 245855 47.7, 241808 28.5  # log 144.5 s; Spirit of Hunger 37 of 41, Territorial Matriarch 35 of 38
+strike route log-26976463/9-11 spec 261 | 245855 20.4, 241808 5.4, 245855 35.3, 241814 11.9  # log 143.6 s; Spirit of Hunger 40 of 54, Territorial Matriarch 14 of 14, Spirit of Hunger 91 of 99, Earthwhisper Tender 39 of 39
+strike route log-26976463/9-11 spec 71 | 245855 58.6, 241808 17.1  # log 146.1 s; Spirit of Hunger 28 of 28, Territorial Matriarch 10 of 12
+strike route log-26976463/14-17 spec 577 | 241814 26.2  # log 548.6 s; Earthwhisper Tender 27 of 29
+strike route log-26976463/14-17 spec 261 | 241814 11.4, 241808 18.4  # log 548.8 s; Earthwhisper Tender 26 of 26, Territorial Matriarch 49 of 49
+strike route log-26976463/14-17 spec 71 | 241808 10.3, 241814 20.7  # log 545.6 s; Territorial Matriarch 4 of 4, Earthwhisper Tender 11 of 12
+strike route log-26976463/18-19 spec 577 | 241814 48.2, 241816 16.7, 241813 4.9  # log 578.8 s; Earthwhisper Tender 28 of 36, Keen-Eyed Striker 18 of 18, Thornclaw Gatherer 3 of 3
+strike route log-26976463/18-19 spec 261 | 241813 35.0  # log 613.4 s; Thornclaw Gatherer 20 of 22
+strike route log-26976463/18-19 spec 71 | 241814 54.1, 241816 11.7  # log 582.8 s; Earthwhisper Tender 19 of 19, Keen-Eyed Striker 7 of 8
+strike route log-26976463/20-28 spec 577 | 241869 35.5, 241872 4.3, 241911 38.5, 241872 11.7  # log 713.3 s; Avatar of Determination 60 of 60, Frigid Mauler 9 of 9, Terra Rumbler 40 of 40, Frigid Mauler 19 of 19
+strike route log-26976463/20-28 spec 261 | 241869 41.8, 241911 39.2, 241872 13.0  # log 709.6 s; Avatar of Determination 154 of 171, Terra Rumbler 115 of 115, Frigid Mauler 36 of 36
+strike route log-26976463/20-28 spec 71 | 241869 44.2, 241911 36.8, 241872 10.6  # log 710.1 s; Avatar of Determination 18 of 27, Terra Rumbler 23 of 23, Frigid Mauler 5 of 5
+strike route log-26976463/29-33 spec 577 | 250478 16.2, 241869 63.6, 241911 45.3  # log 843.1 s; The Winter Squall 17 of 17, Avatar of Determination 74 of 81, Terra Rumbler 45 of 45
+strike route log-26976463/29-33 spec 261 | 241872 7.2, 250478 17.2, 241869 12.3, 241911 9.7, 241869 28.8, 241911 16.8  # log 842.6 s; Frigid Mauler 19 of 21, The Winter Squall 49 of 49, Avatar of Determination 41 of 41, Terra Rumbler 15 of 16, Avatar of Determination 79 of 79, Terra Rumbler 45 of 45
+strike route log-26976463/29-33 spec 71 | 250478 26.5, 241869 49.9, 241911 17.3  # log 842.7 s; The Winter Squall 16 of 16, Avatar of Determination 21 of 25, Terra Rumbler 9 of 9
+strike route log-26976463/37-38 spec 577 | 245139 4.5, 245146 96.4  # log 1246.2 s; Stormbound Mystic 7 of 7, Grizzled Warbringer 105 of 113
+strike route log-26976463/37-38 spec 261 | 245139 6.0, 245146 96.8  # log 1243.2 s; Stormbound Mystic 13 of 13, Grizzled Warbringer 266 of 274
+strike route log-26976463/37-38 spec 71 | 245146 98.0  # log 1243.8 s; Grizzled Warbringer 43 of 47
+strike route log-26976463/39-39 spec 577 | 244889 75.7  # log 1350.1 s; Loa Speaker Nanea 84 of 84
+strike route log-26976463/39-39 spec 261 | 244889 76.4  # log 1349.7 s; Loa Speaker Nanea 237 of 237
+strike route log-26976463/39-39 spec 71 | 244889 75.4  # log 1349.9 s; Loa Speaker Nanea 32 of 32
+
+# strike windows of route log-27177711: mplus-ref strike 27177711 --route log-27177711
+strike route log-27177711/1-8 spec 71 | 245855 9.9, 241813 7.4, 245855 11.0, 241814 14.9, 241813 26.3, 241816 4.6  # log 41.5 s; Spirit of Hunger 6 of 6, Thornclaw Gatherer 4 of 4, Spirit of Hunger 6 of 6, Earthwhisper Tender 7 of 7, Thornclaw Gatherer 11 of 11, Keen-Eyed Striker 4 of 4
+strike route log-27177711/1-8 spec 261 | 245855 16.4, 241808 45.2, 241813 13.0  # log 40.8 s; Spirit of Hunger 78 of 78, Territorial Matriarch 150 of 150, Thornclaw Gatherer 33 of 35
+strike route log-27177711/1-8 spec 577 | 245855 32.6, 241808 31.3, 241813 12.2  # log 39.7 s; Spirit of Hunger 45 of 50, Territorial Matriarch 40 of 40, Thornclaw Gatherer 14 of 16
+strike route log-27177711/9-11 spec 71 | 245855 52.7, 241814 10.2, 241808 9.9  # log 141.0 s; Spirit of Hunger 21 of 24, Earthwhisper Tender 6 of 6, Territorial Matriarch 8 of 9
+strike route log-27177711/9-11 spec 261 | 245855 24.2, 241808 43.6  # log 138.8 s; Spirit of Hunger 67 of 67, Territorial Matriarch 128 of 132
+strike route log-27177711/9-11 spec 577 | 245855 50.7, 241808 25.8  # log 139.3 s; Spirit of Hunger 47 of 49, Territorial Matriarch 32 of 32
+strike route log-27177711/14-19 spec 71 | 241814 42.2, 241813 17.9  # log 560.1 s; Earthwhisper Tender 19 of 19, Thornclaw Gatherer 13 of 13
+strike route log-27177711/14-19 spec 261 | 241808 36.2, 241813 20.6, 241808 4.0  # log 560.0 s; Territorial Matriarch 100 of 100, Thornclaw Gatherer 54 of 54, Territorial Matriarch 15 of 15
+strike route log-27177711/14-19 spec 577 | 241814 24.4, 241808 11.8, 241816 12.9, 241808 12.1  # log 560.6 s; Earthwhisper Tender 24 of 24, Territorial Matriarch 14 of 16, Keen-Eyed Striker 16 of 16, Territorial Matriarch 14 of 16
+strike route log-27177711/20-28 spec 71 | 241869 42.3, 241872 50.6, 241911 8.8  # log 671.7 s; Avatar of Determination 20 of 20, Frigid Mauler 27 of 27, Terra Rumbler 4 of 5
+strike route log-27177711/20-28 spec 261 | 241869 15.4, 241808 5.0, 241869 23.3, 241911 58.1  # log 671.5 s; Avatar of Determination 43 of 60, Territorial Matriarch 25 of 25, Avatar of Determination 105 of 105, Terra Rumbler 161 of 164
+strike route log-27177711/20-28 spec 577 | 241869 41.2, 241874 9.7, 241911 44.9  # log 672.9 s; Avatar of Determination 66 of 67, Frostfang 9 of 9, Terra Rumbler 53 of 54
+strike route log-27177711/29-33 spec 71 | 250478 36.8, 241869 37.6, 241911 42.3  # log 828.1 s; The Winter Squall 18 of 19, Avatar of Determination 17 of 18, Terra Rumbler 10 of 10
+strike route log-27177711/29-33 spec 261 | 250478 38.3, 241911 4.6, 241869 30.8, 241911 43.6  # log 828.3 s; The Winter Squall 98 of 102, Terra Rumbler 7 of 7, Avatar of Determination 94 of 95, Terra Rumbler 46 of 46
+strike route log-27177711/29-33 spec 577 | 241869 39.9, 241911 4.0, 241869 27.3, 241911 46.9  # log 827.8 s; Avatar of Determination 52 of 52, Terra Rumbler 6 of 6, Avatar of Determination 33 of 35, Terra Rumbler 38 of 41
+strike route log-27177711/37-38 spec 71 | 245146 98.6  # log 1213.9 s; Grizzled Warbringer 47 of 53
+strike route log-27177711/37-38 spec 261 | 245146 102.5  # log 1212.7 s; Grizzled Warbringer 265 of 275
+strike route log-27177711/37-38 spec 577 | 245146 100.2  # log 1214.7 s; Grizzled Warbringer 119 of 126
+strike route log-27177711/39-39 spec 71 | 244889 68.9  # log 1323.9 s; Loa Speaker Nanea 33 of 33
+strike route log-27177711/39-39 spec 261 | 244889 73.6  # log 1322.8 s; Loa Speaker Nanea 226 of 226
+strike route log-27177711/39-39 spec 577 | 244889 72.6  # log 1323.1 s; Loa Speaker Nanea 74 of 74
+
+# strike windows of route log-27217303: mplus-ref strike 27217303 --route log-27217303
+strike route log-27217303/1-8 spec 70 | 245855 12.1, 241813 4.8, 241808 21.5, 241813 13.0, 241808 7.0  # log 47.5 s; Spirit of Hunger 18 of 18, Thornclaw Gatherer 8 of 8, Territorial Matriarch 25 of 26, Thornclaw Gatherer 10 of 12, Territorial Matriarch 8 of 8
+strike route log-27217303/1-8 spec 261 | 245855 12.2, 241814 16.5, 241808 30.2  # log 48.0 s; Spirit of Hunger 46 of 46, Earthwhisper Tender 56 of 56, Territorial Matriarch 93 of 93
+strike route log-27217303/1-8 spec 71 | 245855 13.5, 241808 30.9, 241816 6.9, 241808 7.0  # log 48.5 s; Spirit of Hunger 8 of 8, Territorial Matriarch 15 of 18, Keen-Eyed Striker 4 of 4, Territorial Matriarch 4 of 4
+strike route log-27217303/9-11 spec 70 | 245855 16.9, 241808 6.0, 245855 17.0, 241808 26.2  # log 146.2 s; Spirit of Hunger 18 of 19, Territorial Matriarch 7 of 7, Spirit of Hunger 19 of 20, Territorial Matriarch 35 of 36
+strike route log-27217303/9-11 spec 261 | 245855 42.6, 241808 24.8  # log 145.4 s; Spirit of Hunger 114 of 114, Territorial Matriarch 66 of 66
+strike route log-27217303/9-11 spec 71 | 245855 40.7, 241808 23.8  # log 147.4 s; Spirit of Hunger 16 of 17, Territorial Matriarch 12 of 13
+strike route log-27217303/14-17 spec 261 | 241814 5.3  # log 548.1 s; Earthwhisper Tender 17 of 17
+strike route log-27217303/18-18 spec 70 | 241808 28.7  # log 603.8 s; Territorial Matriarch 31 of 31
+strike route log-27217303/19-19 spec 261 | 241814 5.4  # log 598.0 s; Earthwhisper Tender 10 of 10
+strike route log-27217303/20-29 spec 70 | 241808 6.3, 241869 66.3, 241911 40.2  # log 701.6 s; Territorial Matriarch 6 of 6, Avatar of Determination 73 of 76, Terra Rumbler 51 of 51
+strike route log-27217303/20-29 spec 261 | 241872 7.0, 241869 65.8, 241911 40.7  # log 701.6 s; Frigid Mauler 8 of 8, Avatar of Determination 221 of 228, Terra Rumbler 119 of 119
+strike route log-27217303/20-29 spec 71 | 241808 12.0, 241869 61.8, 241911 36.5  # log 703.1 s; Territorial Matriarch 3 of 8, Avatar of Determination 33 of 36, Terra Rumbler 21 of 21
+strike route log-27217303/30-33 spec 70 | 241869 4.1, 250478 25.8, 241869 86.1  # log 853.8 s; Avatar of Determination 4 of 4, The Winter Squall 30 of 31, Avatar of Determination 65 of 69
+strike route log-27217303/30-33 spec 261 | 250478 27.4, 241869 88.6  # log 852.9 s; The Winter Squall 74 of 75, Avatar of Determination 171 of 172
+strike route log-27217303/30-33 spec 71 | 250478 29.2, 241869 54.8, 241911 31.5  # log 855.0 s; The Winter Squall 14 of 14, Avatar of Determination 26 of 28, Terra Rumbler 18 of 18
+strike route log-27217303/37-38 spec 70 | 245146 87.2, 245139 17.0  # log 1264.1 s; Grizzled Warbringer 89 of 97, Stormbound Mystic 11 of 14
+strike route log-27217303/37-38 spec 261 | 245146 56.5, 245139 51.2  # log 1262.9 s; Grizzled Warbringer 149 of 151, Stormbound Mystic 115 of 120
+strike route log-27217303/37-38 spec 71 | 245146 69.6, 245139 32.5  # log 1263.3 s; Grizzled Warbringer 35 of 36, Stormbound Mystic 14 of 17
+strike route log-27217303/39-39 spec 70 | 244889 80.5  # log 1371.9 s; Loa Speaker Nanea 112 of 112
+strike route log-27217303/39-39 spec 261 | 244889 78.2  # log 1374.4 s; Loa Speaker Nanea 221 of 221
+strike route log-27217303/39-39 spec 71 | 244889 78.4  # log 1372.8 s; Loa Speaker Nanea 41 of 41
+
+# strike windows of route log-27263458: mplus-ref strike 27263458 --route log-27263458
+strike route log-27263458/1-8 spec 71 | 245855 32.0, 241813 10.8, 241808 15.7  # log 35.2 s; Spirit of Hunger 22 of 23, Thornclaw Gatherer 8 of 8, Territorial Matriarch 11 of 11
+strike route log-27263458/1-8 spec 261 | 245855 31.9, 241808 26.0  # log 35.7 s; Spirit of Hunger 104 of 104, Territorial Matriarch 76 of 76
+strike route log-27263458/1-8 spec 251 | 245855 33.5, 241816 8.2, 241808 15.4  # log 36.8 s; Spirit of Hunger 85 of 92, Keen-Eyed Striker 20 of 20, Territorial Matriarch 29 of 29
+strike route log-27263458/9-11 spec 71 | 245855 27.3, 241808 7.9, 245855 11.5, 241808 7.2  # log 135.4 s; Spirit of Hunger 10 of 12, Territorial Matriarch 3 of 3, Spirit of Hunger 10 of 10, Territorial Matriarch 4 of 4
+strike route log-27263458/9-11 spec 261 | 245855 48.9, 241808 14.1  # log 126.8 s; Spirit of Hunger 134 of 136, Territorial Matriarch 39 of 39
+strike route log-27263458/9-11 spec 251 | 245855 54.9, 241813 4.2, 241808 4.3  # log 126.8 s; Spirit of Hunger 105 of 105, Thornclaw Gatherer 10 of 10, Territorial Matriarch 11 of 11
+strike route log-27263458/17-17 spec 71 | 241814 26.6  # log 514.9 s; Earthwhisper Tender 15 of 15
+strike route log-27263458/17-17 spec 261 | 241814 29.0  # log 512.9 s; Earthwhisper Tender 87 of 87
+strike route log-27263458/17-17 spec 251 | 241814 31.1  # log 513.6 s; Earthwhisper Tender 54 of 57
+strike route log-27263458/18-19 spec 71 | 241808 16.2, 241816 34.6, 241808 9.5  # log 551.8 s; Territorial Matriarch 3 of 5, Keen-Eyed Striker 13 of 14, Territorial Matriarch 5 of 5
+strike route log-27263458/18-19 spec 261 | 241814 10.3, 241816 29.4, 241814 12.1, 241808 11.0  # log 549.6 s; Earthwhisper Tender 27 of 27, Keen-Eyed Striker 84 of 84, Earthwhisper Tender 35 of 35, Territorial Matriarch 38 of 38
+strike route log-27263458/18-19 spec 251 | 241814 57.1, 241808 4.7  # log 549.7 s; Earthwhisper Tender 107 of 110, Territorial Matriarch 9 of 9
+strike route log-27263458/20-28 spec 71 | 241869 53.9, 241911 34.5  # log 664.1 s; Avatar of Determination 32 of 36, Terra Rumbler 20 of 20
+strike route log-27263458/20-28 spec 261 | 241869 56.4, 241911 32.1  # log 663.8 s; Avatar of Determination 191 of 199, Terra Rumbler 80 of 80
+strike route log-27263458/20-28 spec 251 | 241869 44.7, 241911 42.9  # log 664.2 s; Avatar of Determination 92 of 92, Terra Rumbler 87 of 87
+strike route log-27263458/29-33 spec 71 | 250478 33.6, 241869 64.7, 241911 32.8  # log 783.4 s; The Winter Squall 17 of 18, Avatar of Determination 31 of 36, Terra Rumbler 4 of 4
+strike route log-27263458/29-33 spec 261 | 250478 29.8, 241869 67.0  # log 783.2 s; The Winter Squall 85 of 85, Avatar of Determination 179 of 181
+strike route log-27263458/29-33 spec 251 | 250478 27.5, 241869 68.4  # log 783.9 s; The Winter Squall 47 of 49, Avatar of Determination 105 of 105
+strike route log-27263458/37-38 spec 71 | 245146 89.7  # log 1202.5 s; Grizzled Warbringer 49 of 51
+strike route log-27263458/37-38 spec 261 | 245146 23.7, 245139 34.1, 245146 30.9, 245145 8.3  # log 1202.4 s; Grizzled Warbringer 54 of 54, Stormbound Mystic 89 of 92, Grizzled Warbringer 66 of 83, Bonded Beasttamer 20 of 20
+strike route log-27263458/37-38 spec 251 | 245146 86.5, 245145 4.5  # log 1202.1 s; Grizzled Warbringer 144 of 158, Bonded Beasttamer 4 of 8
+strike route log-27263458/39-39 spec 71 | 244889 62.4  # log 1307.7 s; Loa Speaker Nanea 35 of 35
+strike route log-27263458/39-39 spec 261 | 244889 63.2  # log 1308.6 s; Loa Speaker Nanea 169 of 169
+strike route log-27263458/39-39 spec 251 | 244889 63.0  # log 1308.9 s; Loa Speaker Nanea 118 of 118
