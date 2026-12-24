@@ -128,7 +128,7 @@ class KeyRows:
     holds: list = field(default_factory=list)       # (from, to, cause) the party stands for
     reasons: list = field(default_factory=list)     # (t, guid, "feature.type", result, reason)
     area_hits: list = field(default_factory=list)   # (t, guid, spell, spawn) of an area spell that strikes a creature at rest
-    added_pulls: list = field(default_factory=list) # (t, spawn) of a pack on no pull that the tank pulls: it shuts its way
+    chosen: list = field(default_factory=list)      # (t, spawn) of the pack the tank goes to pull
     patrols: set = field(default_factory=set)       # spawns that walk a path
     seconds: set = field(default_factory=set)       # whole seconds in which the party wrote a row
 
@@ -393,8 +393,7 @@ class Archive:
             o.leftover.append((t, next_pull_answer(d)))
         elif f == "pull" and y == "route_pull":
             o.route_pulls.append((t, d.get("route_pull")))
-            if d.get("added"):
-                o.added_pulls.append((t, d.get("spawn_id") or 0))
+            o.chosen.append((t, d.get("spawn_id") or 0))
         if f == "pull" and y.startswith("patrol") and d.get("path"):
             o.patrols.add(d.get("spawn_id") or 0)
         if f == "pull" and y == "patrol_pass":

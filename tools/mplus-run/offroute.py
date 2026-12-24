@@ -161,10 +161,10 @@ def walk_rows(positions, corridor, left_out, ways=None, own=False):
     return dict(walked=walked, off=off, outside=outside, unknown=unknown, share=share(off), outside_share=share(outside), stretches=out)
 
 
-def wake_rows(woken, near, damage, area_hits, patrols, added=()):
+def wake_rows(woken, near, damage, area_hits, patrols, chosen=()):
     """One row per pack on no pull that began to fight: when, how near each member was to it, and what woke it. `near(t)` gives
     {member guid: (x, y)}; `damage` the party's hits; `area_hits` [(t, member guid, spell, spawn)] of creatures at rest; `patrols` the
-    spawns that walk; `added` [(t, spawn)] of the packs the tank pulls because they shut its way."""
+    spawns that walk; `chosen` [(t, spawn)] of the packs the tank went to pull: one on no pull shut its way."""
     packs = []
     for w in sorted(woken):
         pack = next((p for p in packs if w.t - p[0].t <= PACK_S and any(math.dist((w.x, w.y), (o.x, o.y)) <= PACK_YD for o in p)), None)
@@ -181,7 +181,7 @@ def wake_rows(woken, near, damage, area_hits, patrols, added=()):
                    why="unknown", member=None, spell=None, beside=None)
         hits = [(abs(s - t), s, g, spell) for s, g, spell, spawn in area_hits if spawn in spawns and -HIT_BEFORE_S <= s - t <= HIT_AFTER_S]
         hits = hits or [(abs(x.t - t), x.t, x.guid, x.spell) for x in damage if x.target in own and -HIT_BEFORE_S <= x.t - t <= HIT_AFTER_S]
-        if any(spawn in spawns and 0 <= t - s <= PULLED_S for s, spawn in added):
+        if any(spawn in spawns and 0 <= t - s <= PULLED_S for s, spawn in chosen):
             row.update(why="pulled")
         elif hits:
             _, at, member, spell = min(hits)
