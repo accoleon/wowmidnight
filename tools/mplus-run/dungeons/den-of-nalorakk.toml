@@ -56,8 +56,8 @@ log_fight_s = { 22980036 = 474.1, 26968381 = 513.1 }
 
 [[place]]
 name = "snow field"
-pulls = { blood = [16, 17], wide = [18] }
-log_fight_s = { 22980036 = 576.1, 26968381 = 644.1 }
+pulls = { blood = [17], wide = [18] }
+log_fight_s = { 22980036 = 576.1, 26968381 = 651.1 }
 
 [[place]]
 name = "ridge"
