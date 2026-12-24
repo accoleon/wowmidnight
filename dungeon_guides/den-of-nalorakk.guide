@@ -42,6 +42,11 @@ kill_first 272074 | Volatile Totem (Loa Speaker Nanea 1309925): Volatile Flames 
 kill_first 248666 | Magma Totem (Ruthless Totemcaller 1246820, Bonded Beasttamer 1246847): retail 1.4-3.7 s
 kill_first 246591 | Glacial Tomb (Avatar of Determination 1241463): encases a member until destroyed; retail 1.7-6.4 s
 kill_first 244759 | Fractured Shivercore (Sentinel of Winter 1235783): Winter's Shroud (4 s cast) back to back until killed; retail 5-16 s
+# The creature of a pack the damage dealers stay on until it is dead, after the kill-first ones: what the dealers of six logged runs (+19 to +25) aim
+# their targeted casts at while it lives beside others (`mplus-compare targets --more-refs`). No line for a Territorial Matriarch beside Curious
+# Yearlings: the logs do not agree (45 to 97 % on her), and one that Mother's Wrath enrages is struck first without a line.
+focus 241869 | Avatar of Determination: against each creature it stands with 68-100 % of the casts on either are on it, in every log (Terra Rumbler 82-99 %, Frigid Mauler 72-94 %)
+focus 245146 | Grizzled Warbringer: 70-100 % against Bonded Beasttamer, Loyal Saberfang, Stormbound Mystic and Ruthless Totemcaller, in every log
 
 # The dream trash pulls before the Hoardmonger.
 pull 11 spawn 11000579,11000585,11000580,11000593,11000567,11000551,11000557,11000562,11000564,11000592,11000591,11000553,11000558,11000566 | reference pull 1: Curious Yearling x2, Earthwhisper Tender x3, Keen-Eyed Striker x3, Spirit of Hunger x1, Territorial Matriarch x1, Thornclaw Gatherer x4; 14 spawns, centre (4284, -5161), span 138 yd, link 60 yd
