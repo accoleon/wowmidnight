@@ -587,7 +587,7 @@ MIN_DRAFT_CONF = 0.8  # below this an event's match is listed as skipped unless 
 HEADER = """-- video-recon DRAFT for '{name}'{item}. NOT A MIGRATION: generated from build/video-recon/{name}/spec.json.
 -- Adoption (a slice does this in its own worktree; nothing here is ever auto-applied):
 --   1. read the spec's unconfirmed triggers (comments below) and settle them against the retail video / Zygor / DB2;
---   2. allocate the file name with `tools/sql-migration/wow-sql-migration next` and put this under sql/updates/world/master/;
+--   2. put this at the path `tools/sql-migration/wow-sql-migration subject <scene>` prints;
 --   3. replace every placeholder: @CONV_BASE (first free conversation_template.Id: SELECT MAX(Id) FROM conversation_template),
 --      @CID_* (the speaking creature entries), @CGUID_* (spawn guids of the actors, if actors are bound by guid);
 --   4. conversation_line_template rows are keyed by the client ConversationLine id: a line already present is re-written.

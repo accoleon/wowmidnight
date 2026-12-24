@@ -1,0 +1,79 @@
+-- Darkflame Cleft (map 2651): place Blazikon (208743) and The Darkness (210797),
+-- the map's second and fourth bosses, which the map's data never places.
+-- User decision l2.
+-- THE DEFECT
+-- SELECT COUNT(*) FROM creature WHERE id IN (208743, 210797); -- 0
+-- while the map is live and its other two bosses are placed:
+-- 210153 Ol' Waxbeard guid 10002691 (601.785, 30.5677, 87.1364) area 15020
+-- 208745 The Candle King guid 10002793 (105.172, -153.693, 73.9148) area 15022
+-- and the instance script expects a row for each of the four:
+-- `instance_darkflame_cleft.cpp` builds `creatureData[]` as
+-- {DATA_OL_WAXBEARD, BOSS_OL_WAXBEARD}, {DATA_BLAZIKON, BOSS_BLAZIKON},
+-- {DATA_THE_CANDLE_KING, BOSS_THE_CANDLE_KING}, {DATA_THE_DARKNESS,
+-- BOSS_THE_DARKNESS} and `LoadObjectData` resolves each from a `creature` row
+-- (`darkflame_cleft.h`: BOSS_BLAZIKON = 208743, BOSS_THE_DARKNESS = 210797).
+-- So both rows added here are exactly what that lookup is missing; the two
+-- encounters (2826 Blazikon, 2788 The Darkness) currently cannot load at all.
+-- SEPARATE FINDING, not repaired here: the same header's BOSS_OL_WAXBEARD is
+-- 210149 while the placed Ol' Waxbeard is 210153, and a second "The Candle
+-- King" template exists at 222096 with no spawn - the client data carries
+-- duplicate entries per boss and the enum picks a different one than the
+-- spawn rows use (the same drift exists on 2521 Kyrakka 190484/199790, 2830
+-- A'wazj 241375/237514 and 2830 Soul-Scribe 247283/239058). Report only.
+-- WHERE THE POSITIONS COME FROM
+-- Blazikon - the compiled guide's kill step for the NPC:
+-- SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+-- FROM characters.bot_guide_step
+-- WHERE instance_map = 2651 AND npc_id = 208743;
+-- -> step_order 1, action 'kill', world (407.59, -153.65), floor 0.
+-- Trust, measured on this map: the guide's step-2 point for The Candle King
+-- (112.815, -153.357) is 7.6 y from his actual spawn (105.172, -153.693) - a
+-- good point - while its step-0 point for Ol' Waxbeard (542.66, 29.9425) is
+-- 59.1 y from his (601.785, 30.5677) - a bad one. Blazikon's point is used
+-- because the map corroborates it as the arena itself:
+-- * the nearest spawn is the encounter's own trigger: guid 10002729,
+-- `Invisible stalker` 210913, 1.6 y away at z 56.9833 in area 15021;
+-- * the boss's own adds stand around it: nine `Blazing Fiend` entries
+-- (211228, 220815, 223770, 223772, 223773, 223774, 223775, 223776, 223777 -
+-- 13 spawns on the map), eight of them within 5.2-28.4 y of the point at
+-- z 56.35-57.19, plus `Stubling` 225308 at 23-25 y;
+-- * the hall's own lighting objects (410724-410730, the
+-- 11DU_CATACOMBS_Lighting_ToggleCandle07 set) hang at z 57.28 within
+-- 42-45 y.
+-- This is the one row of this pass whose x/y and z both come from
+-- encounter-correlated placements rather than from general trash.
+-- The Darkness - NOT the guide's step point, for cause (see below): the
+-- encounter's own placements in area 15023 are used instead:
+-- * `212238 Darkness Spawn` - the encounter's spawn markers - exist twice:
+-- guid 10002845 at (386.87, -419.644, 71.7052, o 3.14914) and guid
+-- 10002849 at (392.891, -419.661, 72.003, o 3.14613);
+-- * `212239 Skittering Darkness` - the *encounter* version of this add, a
+-- different entry from the trash `208457` - stands around them at
+-- (391.4, -421.7, 71.94), (394.6, -416.8, 72.09), (395.3, -426.4, 72.11)
+-- and (398.6, -418.5, 72.26);
+-- * the room's two wall sconces 414995 / 414996 sit at (397, -406.9) and
+-- (397, -432.2) at z 77.79, i.e. ~6 y above the markers' tier.
+-- The row below is the midpoint of the two markers (x 389.8805,
+-- y -419.6525, z 71.8541) with the mean of their facings (3.14764); z and
+-- facing are therefore both taken from the encounter's own data, not
+-- invented. zoneId/areaId/spawnDifficulties/VerifiedBuild are the markers'
+-- own (14882 / 15023 / '1,2,8,23' / 56647).
+-- WHY THE GUIDE'S POINT FOR THE DARKNESS WAS REJECTED - the guide's step 3
+-- says (189.06, -545.795, floor 0), 237 y away from the markers, and the map
+-- says that point is corridor with unrelated content:
+-- * nearest creature 35.4 y (208457 `Skittering Darkness` - the *trash*
+-- entry, z 58.13, area 15023), next 41.9 y; no `Darkness Spawn` marker,
+-- no 212239 add anywhere near;
+-- * nearest objects are the two corridor wall sconces 414973/414974 at
+-- (175.3, -550.9) and (200.1, -550.9), z 66.28 - 12.2 and 14.7 y away,
+-- i.e. lights ~7 y up two walls 25 y apart: a corridor, not an arena;
+-- * the guide's own step-mates on this map include a 59.1 y error
+-- (Ol' Waxbeard), so a 237 y displacement is a guide-keying problem
+-- not evidence against the client's own markers.
+-- If a reviewer disagrees and prefers the guide's point, this row is the only
+-- place to change, and the measurement above is the reason it is written the
+-- other way.
+
+DELETE FROM `creature` WHERE `guid`=11800159;
+INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `VerifiedBuild`) VALUES
+(11800159, 210797, 2651, 14882, 15023, '1,2,8,23', 389.8805, -419.6525, 71.8541, 3.14764, 7200, 56647);

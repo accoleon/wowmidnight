@@ -31,9 +31,9 @@ required.
   `tools/framework/framework promotion` (`tools/framework/lib/wow_promotion.ts`): `report`/`check`
   print the drift triple (branch tip vs the image's and the live stack's `worldserver --version`), the live
   ports/bots/`RestartCount`, the `sql/` mount, the `Missing name …` scan (a `Bot.*` key the tree reads that
-  `configs/bots.d/bots.conf` does not set) and the migration check implemented by `tools/sql-migration`
-  (stale ids, duplicate names, changed applied files; an id not newer than the newest applied row is
-  skipped silently and can crash-loop the worldserver); `promote` refuses on any failed check and only
+  `configs/bots.d/bots.conf` does not set) and the SQL file check implemented by `tools/sql-migration`
+  (duplicate names, a row two files write, a file that is not safe to run again, a fork file that has to run
+  again over a newer one: `restamp`); `promote` refuses on any failed check and only
   then runs `framework/work.sh promote`, verifying the before/after on one screen. **Only *live-surface*
   stray writes refuse** - `configs/*.conf` (bound into the live worldserver), `docker-compose.yml`, a
   dirty `trinitycore/` tree; a new tool file, a doc edit or a scratch file is warned and listed, never a

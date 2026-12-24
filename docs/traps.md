@@ -3,7 +3,7 @@
 ## Contents
 - [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotations and the dungeon finder](#bot-rotations-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run)
 - [Container, stack and agent lifecycle](#container-stack-and-agent-lifecycle) · [Slice SQL mounts and the updater](#slice-sql-mounts-and-the-updater) · [Reading server state, logs and character rows](#reading-server-state-logs-and-character-rows)
-- [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
+- [SQL files, streams and re-apply rules](#sql-files-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
 - [Framework config and RBAC](#framework-config-and-rbac) · [Evidence landings](#evidence-landings) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
 - [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise) · [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters)
 - [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Slice test diagnostics](#slice-test-diagnostics)
@@ -147,22 +147,21 @@ subsystem you are about to touch, and add one when you find a new class.
   Silvermoon hub — and a dropped character drifts while falling. Read the settled position from the
   *next* command's line in `GM.log`, then prove the row by standing there **and** using the object or NPC.
 
-## SQL migration ids, streams and re-apply rules
+## SQL files, streams and re-apply rules
 
-`tools/sql-migration/wow-sql-migration check` refuses the first three before a commit; `next` allocates an id.
+`tools/sql-migration/wow-sql-migration check` refuses the first four before a commit.
 
-- **A migration id must be free and newer than the newest applied row** in that database: a non-newer
-  id is skipped silently and the worldserver crash-loops on the missing column (`Could not prepare
-  statements …`). A file inherited from upstream is exempt (`upstreamStale`), and upstream's ids win a
-  collision.
-- **A migration name lives in exactly one mounted stream** — the tree's `sql/updates/<db>/master/` or
+- **Each row is written by one file.** The updater runs an edited file again **alone**, and applies a file it has
+  not recorded whatever its name, so a row two files write ends with the value of whichever ran last and differs
+  from a fresh database. The symptom is a fix that goes missing after an unrelated edit. `wow-sql-migration owner
+  <table> <column>=<value>` names the file to edit.
+- **A file name lives in exactly one mounted stream** - the tree's `sql/updates/<db>/**` or
   `local_sql_fixes/<db>/`: a duplicate aborts the whole update before the worldserver logs a line. A
   slice's SQL belongs in its own tree; `local_sql_fixes/` is only for a fix no branch carries.
-- **An edit to an applied migration re-runs it** at the next restart (the updater compares the recorded
-  content hash), so every file the project owns stays idempotent; upstream TrinityCore's SQL is never
-  edited. The updater re-applies the changed file alone: when its range `DELETE` covers keys that a
-  later migration deleted, updated or re-inserted, that migration's rows are undone, so
-  `wow-sql-migration check` blocks (`reapply-reverts`) and the change goes in a new migration.
+- **Every fork file is safe to run again**, because an edit runs it again. A row an edit stops writing stays in
+  every database that ran the old text, so the file keeps a `DELETE` for it.
+- **A new upstream file wins over a fork file that is already applied**, because the fork file does not run
+  again. `wow-sql-migration restamp` after a core pull changes a comment in the fork files that have to win.
 - **Retiring a table only local SQL defined** may go in the local stream (applies at an ordinary boot,
   no rebuild); SQL the code depends on belongs in the tree's `sql/updates/`.
 - **A rollback across a schema migration crash-loops live.** Re-tagging `:prev` leaves the batch's

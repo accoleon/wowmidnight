@@ -5,7 +5,9 @@ the columns an UPDATE sets, and the rows as boxes. A box maps a column to the va
 sorted tuple of closed integer ranges or a frozenset of strings; a column the statement does not pin is
 absent. ``overlaps(a, b)`` says whether two writes can hit one row: some box of each agree on every
 column both pin, and they pin at least one column in common. Two UPDATEs that set different columns do
-not overlap.
+not overlap. An INSERT names every literal of its rows; two INSERTs meet on the primary key alone (``key``).
+
+A DELETE or UPDATE without a WHERE has one empty box, which is every row of the table.
 
 What the text does not state is not guessed: a statement whose rows come from a subquery, or whose WHERE
 names no literal, has no box and overlaps nothing.
@@ -14,7 +16,7 @@ names no literal, has no box and overlaps nothing.
 import re
 from collections import namedtuple
 
-Write = namedtuple("Write", "verb table columns boxes")
+Write = namedtuple("Write", "verb table columns boxes key", defaults=(None,))
 
 _TOKEN_RE = re.compile(
     r"'(?:[^'\\]|\\.|'')*'"             # string
@@ -277,23 +279,25 @@ def _insert(tokens, schema, variables):
         cols = info.get("columns")
     key = info.get("key")
     if not rest or rest[0].upper() not in ("VALUES", "VALUE"):
-        return table, []
+        return table, [], None
     if not cols:
-        return table, []
-    keep = [(i, c) for i, c in enumerate(cols) if (c in key if key else i == 0)]
+        return table, [], None
+    # A table without a primary key holds two rows that differ in any column; without a schema the first
+    # column stands for the key.
+    key = frozenset(key or (cols if info else cols[:1]))
     boxes = []
     tail = rest[1:]
     tail = tail[:_until(tail, ("ON", "AS"))]
     for part in _split(tail, ","):
         vals = _split(part[1:-1], ",")
         box = {}
-        for i, col in keep:
-            val = _value(vals[i], variables) if i < len(vals) else None
+        for col, expr in zip(cols, vals):
+            val = _value(expr, variables)
             if val is not None:
                 box[col] = _as_set([val])
         if box:
             boxes.append(box)
-    return table, boxes
+    return table, boxes, key
 
 
 def file_writes(text, schema=None, table=None):
@@ -323,8 +327,8 @@ def file_writes(text, schema=None, table=None):
                 toks = toks[1:]
             if not toks:
                 continue
-            target, boxes = _insert(toks, schema, variables)
-            out.append(Write(head, target, None, boxes))
+            target, boxes, key = _insert(toks, schema, variables)
+            out.append(Write(head, target, None, boxes, key))
             continue
         if head == "DELETE":
             if not toks or toks[0].upper() != "FROM":
@@ -343,14 +347,95 @@ def file_writes(text, schema=None, table=None):
         at = _until(rest, ("WHERE",))
         if any(t.upper() == "JOIN" for t in rest[:at]):
             continue
+        if at == len(rest):
+            out.append(Write(head, target, columns, [{}]))
+            continue
         clause = rest[at + 1:]
         clause = clause[:_until(clause, ("ORDER", "LIMIT"))]
         out.append(Write(head, target, columns, where_boxes(clause, variables)))
+    return _merged(out)
+
+
+def _merged(writes):
+    """The writes of one kind (verb, table, columns) as one; those without a box stay as they are."""
+    kinds, out = {}, []
+    for w in writes:
+        kind = (w.verb, w.table, w.columns, w.key)
+        if not w.boxes:
+            out.append(w)
+        elif kind in kinds:
+            kinds[kind].extend(w.boxes)
+        else:
+            kinds[kind] = list(w.boxes)
+            out.append(w._replace(boxes=kinds[kind]))
     return out
 
 
-def _boxes_meet(a, b):
+def _points(values):
+    """The integers a value set holds when it is a short list of single values, else None."""
+    if isinstance(values, tuple) and len(values) <= 2000 and all(lo == hi for lo, hi in values):
+        return [lo for lo, _ in values]
+    return None
+
+
+class _Rows:
+    """The boxes of many writes of one table, found by the value of any column."""
+
+    def __init__(self):
+        self.entries = []       # (owner, write, box)
+        self._by_column = {}
+
+    def add(self, owner, write):
+        self.entries.extend((owner, write, box) for box in write.boxes)
+
+    def _column(self, col):
+        if col not in self._by_column:
+            points, others = {}, []
+            for entry in self.entries:
+                vals = _points(entry[2].get(col))
+                if vals is None:
+                    others.append(entry)
+                else:
+                    for val in vals:
+                        points.setdefault(val, []).append(entry)
+            self._by_column[col] = (points, others)
+        return self._by_column[col]
+
+    def meeting(self, write):
+        """The owners of a box that one of the write's boxes can meet."""
+        found = set()
+        for box in write.boxes:
+            best, size = None, None
+            for col, values in box.items():
+                vals = _points(values)
+                if vals is None or (write.key and col not in write.key):
+                    continue
+                points, others = self._column(col)
+                total = len(others) + sum(len(points.get(v, ())) for v in vals)
+                if size is None or total < size:
+                    best, size = (points, others, vals), total
+            if best is None:
+                groups = (self.entries,)
+            else:
+                groups = [best[0].get(v, ()) for v in best[2]] + [best[1]]
+            for group in groups:
+                for owner, other, theirs in group:
+                    if owner in found:
+                        continue
+                    if write.columns is not None and other.columns is not None \
+                            and not write.columns & other.columns:
+                        continue
+                    if _boxes_meet(box, theirs, write.key if write.key and other.key else None):
+                        found.add(owner)
+        return found
+
+
+def _boxes_meet(a, b, key=None):
     common = a.keys() & b.keys()
+    if key:
+        common &= key
+    if not a or not b:
+        return True
     return bool(common) and all(_meets(a[c], b[c]) for c in common)
 
 
@@ -358,41 +443,35 @@ def overlaps(a, b):
     """Can the two writes hit one row (and, for two UPDATEs, one column of it)?"""
     if a.table != b.table or not a.boxes or not b.boxes:
         return False
-    if a.columns is not None and b.columns is not None and not a.columns & b.columns:
-        return False
     if len(a.boxes) > len(b.boxes):
         a, b = b, a
-    if len(b.boxes) < 32:
-        return any(_boxes_meet(x, y) for x in a.boxes for y in b.boxes)
-    # Many rows on one side: look the single-valued ones up by a column instead of comparing every pair.
-    indexes = {}
-    for x in a.boxes:
-        col = next((c for c, v in x.items() if isinstance(v, tuple) and len(v) == 1
-                    and v[0][0] == v[0][1]), None)
-        if col is None:
-            if any(_boxes_meet(x, y) for y in b.boxes):
-                return True
-            continue
-        if col not in indexes:
-            points, others = {}, []
-            for y in b.boxes:
-                v = y.get(col)
-                if isinstance(v, tuple) and len(v) == 1 and v[0][0] == v[0][1]:
-                    points.setdefault(v[0][0], []).append(y)
-                else:
-                    others.append(y)
-            indexes[col] = (points, others)
-        points, others = indexes[col]
-        if any(_boxes_meet(x, y) for y in points.get(x[col][0][0], ())) or \
-                any(_boxes_meet(x, y) for y in others):
-            return True
-    return False
+    rows = _Rows()
+    rows.add(None, b)
+    return bool(rows.meeting(a))
+
+
+class RowIndex:
+    """The rows many files write: ``add`` each file once, then ask which files share a row with some writes."""
+
+    def __init__(self):
+        self._tables = {}
+
+    def add(self, owner, writes):
+        for w in writes:
+            self._tables.setdefault(w.table, _Rows()).add(owner, w)
+
+    def sharing(self, writes):
+        """{owner: tables} of the files that write a row the given writes hit."""
+        out = {}
+        for w in writes:
+            if w.table in self._tables:
+                for owner in self._tables[w.table].meeting(w):
+                    out.setdefault(owner, set()).add(w.table)
+        return out
 
 
 def shared_tables(writes_a, writes_b):
     """The tables in which some write of one file overlaps some write of the other."""
-    by_table = {}
-    for w in writes_b:
-        by_table.setdefault(w.table, []).append(w)
-    return sorted({a.table for a in writes_a
-                   if any(overlaps(a, b) for b in by_table.get(a.table, ()))})
+    index = RowIndex()
+    index.add(None, writes_b)
+    return sorted(index.sharing(writes_a).get(None, ()))

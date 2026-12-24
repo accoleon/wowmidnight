@@ -23,7 +23,6 @@ upstream name, which starts with a digit.
   * ``owner``   - which files write a row;
   * ``check``   - whether the scanned streams are safe to boot (release guard);
   * ``restamp`` - make the files a check names run again;
-  * ``next``    - the next free dated name;
   * ``ledger``  - what the applied ``updates`` table currently says.
 
 See tools/sql-migration/README.md for the full contract.
@@ -36,7 +35,6 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date as _date
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
@@ -50,7 +48,7 @@ def _script_repo_root():
     """The repo root from this script's own path - never cwd.
 
     ``<root>/tools/sql-migration/wow-sql-migration`` -> ``<root>``. The stream roots below are
-    anchored here so ``next``/``check``/``ledger`` scan the same tree from any directory.
+    anchored here so the verbs scan the same tree from any directory.
     """
     return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
 
@@ -59,11 +57,8 @@ DEFAULT_TREE = os.path.join(_script_repo_root(), "trinitycore")
 DEFAULT_LOCAL = os.path.join(_script_repo_root(), "local_sql_fixes")
 DEFAULT_CONTAINER = "wowmidnight-db"
 DEFAULT_UPSTREAM_REF = "origin/master"
-DEFAULT_NEXT_DB = "world"
-DEFAULT_NEXT_STREAM = "tree"
+DEFAULT_DB = "world"
 
-NAME_RE = re.compile(r"^(\d{4})_(\d{2})_(\d{2})_(\d{2})_")
-DATE_RE = re.compile(r"^\d{4}_\d{2}_\d{2}$")
 STACK_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SQL_SUFFIX = ".sql"
 SUBJECT_DIR = "bots"
@@ -75,7 +70,6 @@ DEFAULT_BASE_REF = "bots"
 EXIT_OK = 0
 EXIT_BLOCKED = 1
 EXIT_USAGE = 2
-EXIT_ID_OVERFLOW = 3
 
 _json_mode = False
 
@@ -86,10 +80,6 @@ class UsageError(Exception):
 
 class LedgerError(Exception):
     """The applied-rows ledger could not be read -> exit 2."""
-
-
-class IdOverflow(Exception):
-    """The next NN would not fit two digits -> exit 3."""
 
 
 def say(text=""):
@@ -366,64 +356,6 @@ def select_dbs(args):
 # next
 # --------------------------------------------------------------------------- #
 
-def cmd_next(args):
-    db = args.db or DEFAULT_NEXT_DB
-    stream = args.stream or DEFAULT_NEXT_STREAM
-    if args.date is not None and not DATE_RE.match(args.date):
-        raise UsageError("--date must look like YYYY_MM_DD, got %r" % args.date)
-
-    streams = scan_streams(args, db)
-    names = set()
-    for st in STREAMS:
-        for path in streams[st]:
-            names.add(os.path.basename(path))
-    try:
-        rows = ledger_rows(args, db)
-    except LedgerError as exc:
-        raise UsageError(
-            "ledger unavailable for %s, so the applied names cannot be taken into "
-            "account: %s (pass --ledger-file to work offline)" % (db, exc))
-    for row in rows:
-        names.add(row["name"])
-
-    today = args.date or _date.today().strftime("%Y_%m_%d")
-    parsed = {}
-    for name in names:
-        match = NAME_RE.match(name)
-        if match:
-            parsed[name] = ("%s_%s_%s" % (match.group(1), match.group(2), match.group(3)),
-                            int(match.group(4)))
-
-    base_date = max([today] + [day for day, _ in parsed.values()])
-    numbers = [nn for day, nn in parsed.values() if day == base_date]
-    nn = (max(numbers) + 1) if numbers else 1
-
-    slug = args.slug if args.slug else "<slug>"
-    name = "%s_%02d_%s_%s.sql" % (base_date, nn, db, slug)
-
-    if nn > 99:
-        raise IdOverflow(
-            "the next id for %s on %s would be %s: only two digits fit the NN field "
-            "and \"_100_\" sorts before \"_99_\", so the updater would silently skip "
-            "it. Move the date forward (--date) instead of numbering past 99."
-            % (db, base_date, name))
-
-    if stream == "tree":
-        target = os.path.join(args.tree, "sql", "updates", db, "master", name)
-    else:
-        target = os.path.join(args.local, db, name)
-
-    if _json_mode:
-        json.dump({"name": name, "date": base_date, "nn": nn, "target": target,
-                   "stream": stream}, sys.stdout, indent=2)
-        sys.stdout.write("\n")
-    else:
-        say(name)
-        if args.stream:
-            say("target: %s" % target)
-    return EXIT_OK
-
-
 # --------------------------------------------------------------------------- #
 # check
 # --------------------------------------------------------------------------- #
@@ -494,6 +426,16 @@ class Files:
             self._writes[name] = sqlrows.file_writes(self.text(name), self.schema)
         return self._writes[name]
 
+    def index(self, names, against):
+        """The rows ``names`` write in the tables ``against`` write."""
+        tables = {w.table for name in against for w in self.writes(name)}
+        index = sqlrows.RowIndex()
+        for name in names:
+            low = self.text(name).lower()
+            if any(table in low for table in tables):
+                index.add(name, [w for w in self.writes(name) if w.table in tables])
+        return index
+
     def shared(self, first, second):
         """The tables in which the two files write one row."""
         low = self.text(second).lower()
@@ -508,17 +450,17 @@ def order_conflicts(files, running, applied_names, ours):
     Between two fork files or two upstream files the later name wins; a fork file always wins over an
     upstream one.
     """
+    def wins(later, name):
+        return later > name if (later in ours) == (name in ours) else later in ours
+
+    settled = [n for n in files.by_name if n in applied_names and n not in running
+               and any(wins(n, name) for name in running)]
     entries = []
-    settled = sorted(n for n in files.by_name if n in applied_names and n not in running)
+    index = files.index(settled, running)
     for name in sorted(running):
-        for later in settled:
-            if (later in ours) == (name in ours):
-                if later < name:
-                    continue
-            elif name in ours:
-                continue
-            for table in files.shared(name, later):
-                entries.append({"name": name, "later": later, "table": table})
+        for later, tables in sorted(index.sharing(files.writes(name)).items()):
+            if wins(later, name):
+                entries.extend({"name": name, "later": later, "table": table} for table in sorted(tables))
     return entries
 
 
@@ -577,19 +519,10 @@ def base_text(args, path):
 
 def dropped_rows(old, new):
     """The tables with a row the old writes set and no new write touches."""
-    by_table = {}
-    for w in new:
-        by_table.setdefault(w.table, []).append(w)
-    lost = set()
-    for w in old:
-        if w.table in lost:
-            continue
-        for box in w.boxes:
-            one = w._replace(boxes=[box])
-            if not any(sqlrows.overlaps(one, n) for n in by_table.get(w.table, ())):
-                lost.add(w.table)
-                break
-    return sorted(lost)
+    index = sqlrows.RowIndex()
+    index.add(None, new)
+    return sorted({w.table for w in old
+                   if any(not index.sharing([w._replace(boxes=[box])]) for box in w.boxes)})
 
 
 def scan_db(args, db, rows):
@@ -734,18 +667,22 @@ def cmd_check(args):
             findings.append("BLOCKER order %s -> %s (%s)" % (entry["name"], entry["later"], entry["table"]))
         if report["orderConflicts"]:
             entries = report["orderConflicts"]
+            subject = sorted({e["later"] for e in entries if SUBJECT_RE.match(e["later"])})
             db_blockers.append(
-                "%s: %s would run after %s and overwrite its rows in %s - `wow-sql-migration restamp --db %s` "
-                "makes the file that has to win run again"
+                "%s: %s would run after %s and overwrite its rows in %s - %s"
                 % (db, _listed(sorted({e["name"] for e in entries})), _listed(sorted({e["later"] for e in entries})),
-                   _listed(sorted({e["table"] for e in entries})), db))
+                   _listed(sorted({e["table"] for e in entries})),
+                   "when the new values are the right ones, write them in %s and drop them here; when the old ones are, "
+                   "`wow-sql-migration restamp --db %s` runs that file again" % (_listed(subject), db) if subject else
+                   "`wow-sql-migration restamp --db %s` runs the later-named file again, so that its values win; when the "
+                   "new values are the right ones, give the new file a later name instead" % db))
 
         subjects = sorted(n for n in files.by_name if n in ours and any(
             os.path.basename(os.path.dirname(p)) == SUBJECT_DIR or n.startswith("bots_") for _, p in files.by_name[n]))
         for name in subjects:
             stream, path = sorted(files.by_name[name])[0]
-            if not SUBJECT_RE.match(name) or stream != "tree" or \
-                    os.path.basename(os.path.dirname(path)) != SUBJECT_DIR:
+            if not SUBJECT_RE.match(name) or (
+                    stream == "tree" and os.path.basename(os.path.dirname(path)) != SUBJECT_DIR):
                 report["badNames"].append(name)
                 findings.append("BLOCKER name %s" % name)
         if report["badNames"]:
@@ -760,11 +697,20 @@ def cmd_check(args):
                 findings.append("BLOCKER not-rerunnable %s: %s" % (name, why))
                 db_blockers.append("%s: %s cannot run twice: %s" % (db, name, why))
 
-        for name in (n for n in subjects if n in running):
-            for other in subjects:
+        dated = sorted(n for n in pending_names if n in ours and n not in subjects)
+        if dated and subjects:
+            findings.extend("WARNING dated %s" % name for name in dated[:10])
+            db_warnings.append(
+                "%s: %s - the fork's SQL is one undated file per subject (`wow-sql-migration subject <subject> --db %s`); "
+                "`git mv` keeps an applied file applied" % (db, _listed(dated), db))
+
+        moving = [n for n in subjects if n in running]
+        index = files.index(subjects, moving) if moving else None
+        for name in moving:
+            for other, tables in sorted(index.sharing(files.writes(name)).items()):
                 if other == name or (other in running and other < name):
                     continue
-                for table in files.shared(name, other):
+                for table in sorted(tables):
                     report["sharedRows"].append({"name": name, "other": other, "table": table})
                     findings.append("BLOCKER shared-rows %s <-> %s (%s)" % (name, other, table))
             old = base_text(args, sorted(files.by_name[name])[0][1])
@@ -1052,20 +998,9 @@ def build_parser():
         prog=PROG,
         description="The fork's SQL files: where they go, whether they are safe to boot, what is applied.",
         epilog="exit codes: 0 ok, 1 blocked (blockers; warnings with --strict), "
-               "2 usage or ledger unavailable, 3 next id would exceed two digits.")
+               "2 usage or ledger unavailable.")
     sub = parser.add_subparsers(dest="cmd", required=True,
-                               metavar="{subject,owner,check,restamp,next,ledger}")
-
-    p_next = sub.add_parser("next", help="the next free, newer migration id")
-    add_common_flags(p_next)
-    p_next.add_argument("--db", default=None,
-                        help="database (default: %s)" % DEFAULT_NEXT_DB)
-    p_next.add_argument("--stream", choices=["tree", "local"], default=None,
-                        help="stream the file will be created in (default: %s)"
-                             % DEFAULT_NEXT_STREAM)
-    p_next.add_argument("--date", default=None, metavar="YYYY_MM_DD",
-                        help="today's date, instead of the system date")
-    p_next.add_argument("--slug", default=None, metavar="S", help="slug segment")
+                               metavar="{subject,owner,check,restamp,ledger}")
 
     p_check = sub.add_parser("check", help="are the scanned streams safe to boot?")
     add_common_flags(p_check)
@@ -1087,14 +1022,14 @@ def build_parser():
     p_subject = sub.add_parser("subject", help="the path of a subject file")
     add_common_flags(p_subject)
     p_subject.add_argument("slug", help="the subject (or, with --schema, the table)")
-    p_subject.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_NEXT_DB)
+    p_subject.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_DB)
     p_subject.add_argument("--schema", action="store_true", help="a table definition, run before the data files")
 
     p_owner = sub.add_parser("owner", help="which files write a row")
     add_common_flags(p_owner)
     p_owner.add_argument("table")
     p_owner.add_argument("where", nargs="+", metavar="column=value")
-    p_owner.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_NEXT_DB)
+    p_owner.add_argument("--db", choices=KNOWN_DBS, default=DEFAULT_DB)
 
     p_ledger = sub.add_parser("ledger", help="what the updates table says")
     add_common_flags(p_ledger)
@@ -1105,6 +1040,11 @@ def build_parser():
 
 def main(argv=None):
     global _json_mode
+    words = sys.argv[1:] if argv is None else argv
+    if words[:1] == ["next"]:
+        err("the fork's SQL files carry no date: `owner <table> <column>=<value>` names the file to edit, "
+            "`subject <subject>` prints a new file's path")
+        return EXIT_USAGE
     args = build_parser().parse_args(argv)
     _json_mode = bool(args.json)
     if args.stack is not None:
@@ -1112,8 +1052,6 @@ def main(argv=None):
             err("error: --stack wants 'live' or a stack name, got %r" % args.stack)
             return EXIT_USAGE
     try:
-        if args.cmd == "next":
-            return cmd_next(args)
         if args.cmd == "check":
             return cmd_check(args)
         if args.cmd == "restamp":
@@ -1126,9 +1064,6 @@ def main(argv=None):
     except (UsageError, LedgerError) as exc:
         err("error: %s" % exc)
         return EXIT_USAGE
-    except IdOverflow as exc:
-        err("error: %s" % exc)
-        return EXIT_ID_OVERFLOW
 
 
 if __name__ == "__main__":

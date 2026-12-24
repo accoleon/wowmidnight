@@ -25,7 +25,7 @@ byte-identical to upstream TrinityCore, so the DB is the whole product.
   (225 268 vs 87 228 on the six maps of the pilot) and every guid the two DBs share on those maps
   is the identical row, but the low-guid half is the mine's own TDB *snapshot*, older than ours.
   Either way a port is carved by map and dropped into an exact, self-deleting guid block
-  (`local_sql_fixes/world/`'s usual stream, one file, `tools/sql-migration next` for the id).
+  (`local_sql_fixes/world/`'s usual stream, one file, named `bots_2_data_<zone>_spawn_pack.sql`).
 * **Never entry-level in the spawn half.**  `smart_scripts`, `creature_loot_template`, `npc_vendor`,
   `creature_queststarter` are keyed by creature *entry*, so importing "a zone's" rows would also change
   every existing spawn of every entry we already have (~96 % of a zone's entries).  Those tables are
@@ -85,9 +85,8 @@ tools/tdb-port/tdb-port emit --map 2601 --out /tmp/2601.sql --label "Khaz Algar"
 tools/tdb-port/tdb-port emit --map 2601 --out /tmp/2601.sql --label "Khaz Algar" \
   --source other/fork --source-ref SomeTag
 
-# install: a free, newer id from the one implementation of the id rules, then the file
-tools/sql-migration/wow-sql-migration next
-cp /tmp/2601.sql local_sql_fixes/world/<id>_world_khaz_algar_spawn_pack.sql
+# install: one undated file per subject
+cp /tmp/2601.sql local_sql_fixes/world/bots_2_data_khaz_algar_spawn_pack.sql
 
 # the entry-level half, for the entries a spawn port placed (live-stack reads are fine)
 tools/tdb-port/tdb-port entries plan --maps 2444,2601
@@ -184,7 +183,7 @@ other rows (an equal key is replaced), so the currency verdicts join the ItemTyp
 loot-reconcile fetch --item-type 2 --sql A.sql --sql B.sql [--pace 8]
 loot-reconcile reconcile --item-type 2 --merge-tsv --sql A.sql --sql B.sql \
     --out-tsv tools/tdb-port/loot_chance_reconciled.tsv \
-    --out-sql local_sql_fixes/world/<id>_world_lorewalker_port_currency_loot_chance_100.sql [--names]
+    --out-sql local_sql_fixes/world/bots_2_data_lorewalker_port_currency_chance_100.sql [--names]
 ```
 
 `entries` looks currency rows up in the same table; while the table holds no ItemType 2 row, a currency row
@@ -296,7 +295,7 @@ The applied spawn packs dropped every mine row whose entry had no `creature_temp
 * the header records the template file, the entry list, per-map counts and excluded reasons (already templated, entry
   above 0x7FFFFF, no template in the mine, origin, already spawned, dupes), the normalisation counts and the block.
 
-The full recipe (templates first, then the delta; **template migration id < delta migration id**):
+The full recipe (templates first, then the delta; **the template file's name sorts before the delta's**):
 
 ```bash
 M=1642,1643,1220,1116,2222,870,2444,2601
@@ -304,7 +303,7 @@ tools/tdb-port/tdb-port entries emit --maps $M --template-spawns mine --out /tmp
 tools/tdb-port/tdb-port plan --maps $M --only-entries-from-template-sql /tmp/templates.sql      # counts per map
 tools/tdb-port/tdb-port emit --maps $M --only-entries-from-template-sql /tmp/templates.sql \
     --out /tmp/delta_spawns.sql --label "Delta"
-# install: sql-migration `next` twice -> templates.sql gets the lower id, delta_spawns.sql the higher one
+# install: templates.sql -> bots_2_data_<zone>_delta_creatures.sql, delta_spawns.sql -> bots_2_data_<zone>_delta_spawns.sql
 ```
 
 ### `smart_scripts`: the core's load-time validator, ported (`--skip-smart-scripts` opts out)
@@ -380,7 +379,7 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
   i.e. all 28 `creature` columns × 37 262 rows and all 15 `creature_addon` columns × 4 341 rows
   identical, and the same derivation counts (115/139/408/324 → 37 262).  Also expects that
   `emit`'s output loads to the same rows as the shipped
-  `local_sql_fixes/world/2026_10_03_03_world_dragon_isles_spawn_pack.sql`.
+  `local_sql_fixes/world/bots_2_data_dragon_isles_spawn_pack.sql`.
 
 ## Traps this encodes
 

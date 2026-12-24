@@ -11,7 +11,7 @@ has a file here. The grammar is `tools/dungeon-guide/README.md`. This tool is th
                              [--db "mysql command prefix"] [--dbc DIR] [--mmaps DIR]
 
 It **reports by default and writes nothing**; `--write` writes `--out` (a slice later passes
-`--out <slice tree>/sql/updates/characters/master/<allocated name>.sql`); `--check` compiles to a temporary file
+`--out <slice tree>/sql/updates/characters/<the file that owns the rows>`); `--check` compiles to a temporary file
 and diffs it against `--out`. It **refuses loudly**: a file that does not parse, or fails a compile check below,
 refuses the whole run (exit 1, nothing written, every problem printed as `file:line: what`).
 

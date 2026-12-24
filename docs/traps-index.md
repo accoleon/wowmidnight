@@ -26,10 +26,10 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
 | `slice-branch-before-rename` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
 | `slice-worktree-git-C` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs` | `framework/tests/guards-fixes.sh` |
-| `migration-duplicate-name` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
-| `migration-edit-reapplies` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
-| `migration-id-free-newer` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
-| `rollback-across-schema-migration` | SQL migration ids, streams and re-apply rules | enforced | `tools/queue/drain:schema_migrations` | `tools/queue/tests/selftest.py` |
+| `migration-duplicate-name` | SQL files, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
+| `migration-edit-reapplies` | SQL files, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
+| `rollback-across-schema-migration` | SQL files, streams and re-apply rules | enforced | `tools/queue/drain:schema_migrations` | `tools/queue/tests/selftest.py` |
+| `sql-row-one-file` | SQL files, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `tool-vocabulary-from-the-cli` | Tool authoring and stub hosts | enforced | `client.sh:ops_json` | `tools/client-testing/tests/selftest.sh` |
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
@@ -85,5 +85,5 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `staging-item-bag-slot-shirt` | Slice test diagnostics | advisory | — | — |
 | `tc-log-trace-compiled-out` | Slice test diagnostics | advisory | — | — |
 | `smartai-ooc-timer-event-type` | SmartAI data | advisory | — | — |
-| `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
+| `migration-retirement-home` | SQL files, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring and stub hosts | advisory | — | — |

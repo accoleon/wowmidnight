@@ -1,0 +1,54 @@
+-- - The Azure Vault (map 2515): the Crystal Fury /
+-- Crystal Thrasher trash after Leymor is static AND passive.
+-- The name maps to six entries; four are spawned on map 2515 and are two
+-- generations of the same two mobs (identical models and tuning):
+-- entry spawns faction creature_addon.auras measured behaviour
+-- 187160 9 14 '375407' inert (never moves, never fights)
+-- 187139 2 14 '375407' inert
+-- 196116 6 0* - inert (fixed by the peer file below)
+-- 196117 2 16 - FIGHTS normally
+-- 128038 0 35 - dead data (no spawns)
+-- 199610 0 0* - dead data (no spawns)
+-- * the core rewrites faction 0 to 35 (friendly): ObjectMgr::
+-- CheckCreatureTemplate, ObjectMgr.cpp:1022-1027.
+-- Models/tuning: creature_template_model 64607 (187160/196116/128038) and
+-- 106012 @0.75 (187139/196117); HealthModifier 5.5 for the Fury and 8 for
+-- the Thrasher on every difficulty. So 187160==196116 and 187139==196117.
+-- DEFECT 1 - the 11 spawns of 187160/187139 carry a hidden, permanent stun
+-- as a per-spawn aura. `creature_addon.auras = '375407'`, spell "Ready
+-- Defense": its only SpellEffect row is Effect 6 (APPLY_AURA) /
+-- EffectAura 12 (SPELL_AURA_MOD_STUN), SpellMisc DurationIndex 21 =
+-- SpellDuration -1 (infinite), Attributes1 128 (IS_ABILITY); wowhead
+-- spell=375407/ready-defense shows "Effect: Apply Aura: Stun" and
+-- "Flags: Aura is hidden". (Client DB2s read with dev-tools/wowdb2.)
+-- Code path: AuraEffect::HandleAuraModStun (SpellAuraEffects.cpp:3146)
+-- -> Unit::SetControlled(apply, UNIT_STATE_STUNNED) -> Unit::SetStunned
+-- (Unit.cpp:11706), which clears the unit's target, StopMoving(),
+-- SetRooted(true) and CastStop(); Unit::CanFreeMove() (Unit.cpp:10012)
+-- is false while UNIT_STATE_STUNNED, so it cannot move either - "not even
+-- moving". Nothing in this branch ever removes the aura: these entries
+-- have no `AIName`/`ScriptName` (map 2515 has no `smart_scripts` row at
+-- all), there is no `spell_script_names` or `spell_area` row for 375407,
+-- and third-party-cores/stefalwow/src/server/scripts/DragonIsles/AzureVault contains only
+-- boss_leymor / boss_telash_greywing / instance_azure_vault. A permanent
+-- stun on a trash spawn is therefore inert data, not a running mechanic.
+-- Aura 375407 appears in `creature_addon` on exactly these 11 spawns of
+-- map 2515 - no other creature in the world database carries it - so
+-- clearing it cannot affect anything else.
+-- Verified in the per-slice stack `azuretrash` (branch `slice/azuretrash`,
+-- binary rev c9739424063c, the branch tip), with a bot teleported on to the
+-- pack and the server log as the instrument:
+-- * BEFORE, the bot stood at (-5226.6, 1236.82, 510.537) - four 187160
+-- and one 187139 within 15 yd - for 45 s: `/Crystal|attacker/` matched
+-- 0 lines (the only window lines were other bots' Stranglethorn
+-- activity). Control: a hostile Arcane Construct pack and the 196117
+-- Crystal Thrasher DO engage the same bot the same way (`Bot 'Furybot'
+-- rotation cast spell 6343 on 'Crystal Thrasher'`), so "no lines" means
+-- the mob never entered combat.
+-- * AFTER (only the 11 aura rows cleared - the peer's faction file was
+-- already applied in both runs, so it is not a variable here), the
+-- SAME spot and the same 45 s produce 34 lines, among them `Bot
+-- 'Furybot' rotation cast spell 6343 on 'Crystal Thrasher'`; the three
+-- 187160 spawns of the z 593.5 cluster (-5092.96, 1063.46, 593.475,
+
+UPDATE `creature_addon` SET `auras`='' WHERE `guid` IN (9001790, 9001792, 9001799, 9001802, 9001807, 9001826, 9001832, 9001852, 9001854, 9001861, 9001875);
