@@ -85,9 +85,10 @@ def chance(a, b):
     return sum(hits) / len(hits)
 
 
-MEASURES = (("timed", lambda k: float(k["in_time"])), ("deaths", lambda k: float(k["deaths"])), ("wipes", lambda k: float(len(k["wipes"]))),
+MEASURES = (("timed", lambda k: float(k["in_time"])), ("seconds until it was over", lambda k: float(k["end"])),
+            ("deaths in 10 min", lambda k: 600 * k["deaths"] / k["end"]), ("wipes in 10 min", lambda k: 600 * len(k["wipes"]) / k["end"]),
             ("enemy forces, %", lambda k: 100 * k["forces"] / k["forces_need"] if k["forces_need"] else 0.0), ("bosses killed", lambda k: float(k["bosses_killed"])),
-            ("seconds in wipes", lambda k: float(sum(p["wiped"] for p in k["split"]))), ("seconds out of combat", lambda k: float(sum(p["out"] for p in k["split"]))),
+            ("in wipes, %", lambda k: 100 * sum(p["wiped"] for p in k["split"]) / k["end"]), ("out of combat, %", lambda k: 100 * sum(p["out"] for p in k["split"]) / k["end"]),
             ("damage a fight second, M", lambda k: sum(p["damage"] for p in k["split"]) / max(1, sum(p["fight"] for p in k["split"])) / 1e6))
 
 

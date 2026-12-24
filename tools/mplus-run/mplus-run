@@ -13,6 +13,7 @@
   mplus-run dungeons                                                 the dungeons with a data file, and what each lacks
 """
 import bisect
+import functools
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -62,6 +63,8 @@ HEAL_ROWS = 10
 MELEE = 1            # Warcraft Logs' ability id of a swing
 PACE_S = tuple(range(300, 1801, 300))
 CREATURE_BANDS = {"0": (0, 0), "1": (1, 1), "2-3": (2, 3), "4-7": (4, 7), "8-11": (8, 11), "12+": (12, math.inf)}
+DEATH_S = 15         # a death's penalty on the key's clock
+SPARE_S = 120        # a key is out of reach when it is this far over its limit even at the fastest log's pace from there
 GIVE_UP_OVER = 1.04  # a dungeon without give_up_s gives a key up at its limit times this
 CLASSES = ("fight", "draw", "walk", "wait", "recover")
 BANDS = (0, .05, .1, .15, .2, .25, .32, .4, 1.01)
@@ -131,6 +134,7 @@ class Dungeon:
         self.limit_s = d.get("limit_s") or next((r.get("CriteriaCount1") for r in db2("MapChallengeMode") if r.get("ID") == self.mode), None)
         self.give_up_s = d.get("give_up_s") or (round(self.limit_s * GIVE_UP_OVER) if self.limit_s else None)
         self.reference = d.get("reference", self.key)
+        self.death_s, self.spare_s = d.get("death_penalty_s", DEATH_S), d.get("spare_s", SPARE_S)
         self.accept_ref, self.pacing_refs = d.get("accept_ref"), d.get("pacing_refs", [])
         self.places, self.afar = d.get("place", []), set(d.get("strikes_from_afar", []))
         self.bosses = [dict(b) for b in d.get("boss", [])]
@@ -508,7 +512,11 @@ def compute_log(dun, ref):
         healed = None
     damage.sort(key=lambda x: x.t)
     phases = phase_rows(bounds, side, damage, healed, lambda g: players[g]["spec"], {b["name"] for b in dun.bosses}, forces, need)
-    out = dict(run=ref, forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
+    total, clock = 0, []
+    for t, n in sorted(forces):
+        total += n
+        clock.append((t, total))
+    out = dict(run=ref, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
                heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"]), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
                spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
                places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, damage),
@@ -632,10 +640,26 @@ def deaths_table(rows, side, dead, place_at, way, kit, bosses):
     return out
 
 
-def read_key(dun, spec, runtime, key, span_s, kit):
-    """The tables of one key: one read of its rows, everything counted from them."""
+def reach_of(dun):
+    """The question of `out_of_reach` with the fastest stored log of the dungeon; None without a log or a limit."""
+    logs = [r for r in dun.pacing_refs if r in dun.records()]
+    if not logs or not dun.limit_s:
+        return None
+    pace = min((read_log(dun, r)[0]["reach"] for r in logs), key=lambda p: p["time"])
+    return functools.partial(arc.out_of_reach, pace, dun.limit_s, dun.spare_s, dun.death_s)
+
+
+def read_key(dun, spec, runtime, key, span_s, kit, reach=None):
+    """The tables of one key: one read of its rows, everything counted from them. With `reach` it is read to the second from which it
+    could not be timed."""
     t0 = time.monotonic()
     db = arc.Archive(spec, runtime)
+    lost = None
+    if reach:
+        done, end = db.milestones(key, span_s)
+        lost = reach(**done)
+        lost = lost if lost is not None and lost < min(end, span_s or math.inf) else None
+        span_s = lost or span_s
     rows = db.read(key, span_s)
     t1 = time.monotonic()
     side = Side(dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
@@ -703,6 +727,7 @@ def read_key(dun, spec, runtime, key, span_s, kit):
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
         waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
+    out["out_of_reach_s"] = lost if result == "given up" else None
     return tidy(out), t1 - t0, time.monotonic() - t1
 
 
@@ -860,7 +885,7 @@ def key_result(k):
     if k["result"] == "finished":
         return f"{k['time']:.0f} s, {'in time' if k['in_time'] else 'over time'}"
     if k["result"] == "given up":
-        return f"not timed, given up at {k['end']:.0f} s"
+        return f"not timed, {'out of reach' if k['out_of_reach_s'] else 'given up'} at {k['end']:.0f} s"
     return f"not timed, {k['result']} at {k['end']:.0f} s" + (f" ({k['why_ended']})" if k["why_ended"] else "")
 
 
@@ -870,6 +895,9 @@ def render(doc, dun):
     levels = sorted({int(lv) for s in sets.values() for lv in s["levels"]})
     out = [f"# {dun.name}: {main}" + (f" against {', '.join(n for n in sets if n != main)}" if len(sets) > 1 else ""), ""]
     span = f"every key is cut at {doc['span_s']:.0f} s" if doc["span_s"] else "every key is read to its end"
+    if g := doc["gives_up"]:
+        span += (f", and before that at the second from which it cannot be timed: its clock, {num(g['death_s'])} s a death and what the fastest log still "
+                 f"needed from there are over the limit by more than {num(g['spare_s'])} s")
     out += [f"Limit {num(doc['limit_s'])} s; {span}. A second counts as fight when a blow falls between the party and a creature it "
             "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
     out += ["## Totals", ""]
@@ -1270,7 +1298,7 @@ def spell_names(doc):
     return {str(i): book.names.get(i, str(i)) for i in sorted(want)}
 
 
-def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
+def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True):
     """report.json as a dict, and the seconds of each part on stderr."""
     clock, runtime = Clock(), mpc.runtime_root()
     out.mkdir(parents=True, exist_ok=True)
@@ -1310,10 +1338,12 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
             notes.append("mplus-compare is left out: the data file names no stored accept_ref")
         else:
             notes.append("mplus-compare is left out: --no-compare")
+        reach = reach_of(dun) if give_up else None
+        clock.part("read the fastest log")
         fork = multiprocessing.get_context("fork")
         with ProcessPoolExecutor(jobs or min(24, os.cpu_count() or 4), mp_context=fork) as pool:
             log_jobs = {r: pool.submit(read_log, dun, r) for r in logs_wanted}
-            key_jobs = {n: [pool.submit(read_key, dun, db.spec, runtime, k, span_s, kit) for k in keys] for n, (db, keys) in opened.items()}
+            key_jobs = {n: [pool.submit(read_key, dun, db.spec, runtime, k, span_s, kit, reach) for k in keys] for n, (db, keys) in opened.items()}
             all_jobs = {lv: [pool.submit(compare_analysis, args, name) for name in mpc.ANALYSES] for lv, args in bundles.items()}
             read = {n: [j.result() for j in js] for n, js in key_jobs.items()}
             clock.part("read the keys and built their tables")
@@ -1328,7 +1358,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
                 clock.at = time.monotonic()
                 gaps = {str(lv): write_all(args, [j.result() for j in all_jobs[lv]], out / f"compare-{lv}") for lv, args in bundles.items()}
                 clock.part("waited for mplus-compare's analyses")
-        doc = dict(dungeon=dun.key, name=dun.name, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, notes=notes)
+        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if reach else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, notes=notes)
         for name, (db, keys) in opened.items():
             rows = [r for r, _, _ in read[name]]
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
@@ -1474,11 +1504,12 @@ def span_of(dun, span):
 @click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for report.md, report.json and mplus-compare's files")
 @click.option("--span", type=click.FloatRange(min=0), help="cut every key at this second (default: the dungeon's give-up time; 0: read whole keys)")
 @click.option("--compare/--no-compare", default=True, help="run mplus-compare accept and all (the longest part)")
+@click.option("--give-up/--no-give-up", default=True, help="read a key only to the second from which it cannot be timed")
 @click.option("--jobs", type=click.IntRange(min=1), help="processes (default: up to 24)")
-def report(archive, dungeon_key, against, out, span, compare, jobs):
+def report(archive, dungeon_key, against, out, span, compare, give_up, jobs):
     """Every table for one set beside older sets and the reference logs, all counted over the same span."""
     dun = dungeon(dungeon_key)
-    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs)
+    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs, give_up)
     (out / "report.json").write_text(json.dumps(doc, indent=1) + "\n")
     text = render(doc, dun)
     (out / "report.md").write_text(text)
@@ -1537,12 +1568,13 @@ def dungeons():
 @click.option("--tick-max", type=float, default=200, show_default=True, help="the slice's longest world tick (ms) the set starts below")
 @click.option("--wait", "wait_s", type=click.IntRange(min=0), default=1800, show_default=True, help="seconds to wait for the two")
 @click.option("--down", is_flag=True, help="take the slice's containers down after the set")
+@click.option("--give-up/--no-give-up", default=True, help="stop watching a key from the second it cannot be timed")
 @click.option("--dry-run", is_flag=True, help="print each step, run nothing")
-def play(slice_name, dungeon_key, levels, stage, out, load_max, tick_max, wait_s, down, dry_run):
+def play(slice_name, dungeon_key, levels, stage, out, load_max, tick_max, wait_s, down, give_up, dry_run):
     """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs."""
     import play as player
     dun = dungeon(dungeon_key)
-    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES)
+    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up else None)
     if dry_run:
         plan.describe()
     else:

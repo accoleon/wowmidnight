@@ -33,6 +33,9 @@ A stopped `play` (Ctrl-C, SIGTERM) kills every process it started and saves noth
 ## report
 
 Every key of every set is cut at the same second, the give-up time (`--span S` sets another, `--span 0` reads whole keys).
+A key is given up sooner, in `play` and in `report` by the same rule, at the second from which it cannot be timed: its clock, the penalty
+of its deaths (`death_penalty_s`, 15) and the seconds the fastest log of `pacing_refs` still needed with the same enemy forces and bosses
+dead are together over the limit by more than `spare_s` (120). `--no-give-up` leaves the rule out.
 `report.md` holds the tables to read, `report.json` every row behind them; the same input writes the same bytes. The seconds
 of each part go to stderr. A log's tables are computed once and kept under `$RUNTIME_ROOT/cache/mplus-run` until the tool, the data
 file or the log changes.

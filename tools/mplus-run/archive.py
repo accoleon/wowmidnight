@@ -63,6 +63,25 @@ def event_tables(con):
     return ("event_row", *TYPED_EVENTS) if typed else ("event",)
 
 
+def seconds_left(pace, forces, bosses):
+    """The seconds the log of `pace` still needed when it had at least these forces and bosses."""
+    t = next((t for t, n in pace["forces"] if n >= forces), pace["time"]) if forces else 0
+    return pace["time"] - max(t, pace["bosses"][min(bosses, len(pace["bosses"])) - 1] if bosses and pace["bosses"] else 0)
+
+
+def out_of_reach(pace, limit_s, spare_s, death_s, forces, died, kills):
+    """The first second from which a key cannot be timed: its clock, the penalty of its deaths and the seconds the fastest log still
+    needed from there are together over the limit by more than `spare_s`. None: it never gets there. `forces`: (second, total)."""
+    changes = sorted({0.0, *(t for t, _ in forces), *died, *kills})
+    for at, until in zip(changes, [*changes[1:], math.inf]):
+        have = max((n for t, n in forces if t <= at), default=0)
+        rest = death_s * sum(t <= at for t in died) + seconds_left(pace, have, sum(t <= at for t in kills))
+        over = max(at, limit_s + spare_s - rest)
+        if over < until:
+            return over
+    return None
+
+
 class ArchiveError(Exception):
     pass
 
@@ -439,6 +458,21 @@ class Archive:
         got["bosses"] = self.con.execute("select count(*) from encounter where run_id=? and instance_id=? and opened_ms>=? and result='kill'",
                                          (key.run, key.instance, key.start_ms)).fetchone()[0]
         return got
+
+    def milestones(self, key, until_s=None):
+        """What `out_of_reach` asks of a key: its forces, deaths and boss kills by the second, up to its completion."""
+        out, end = dict(forces=[], died=[], kills=[]), until_s or math.inf
+        kinds = (("run", "keystone_forces"), ("run", "keystone_complete"), ("death", "died"))
+        for t, _, _, f, y, d, _, _ in sorted(self.rows(key, until_s, kinds=kinds, table=self.tables[0]), key=lambda r: (r[0], r[1])):
+            if y == "keystone_complete":
+                end = min(end, t)
+            elif y == "keystone_forces":
+                out["forces"].append((t, d["forces"]))
+            else:
+                out["died"].append(t)
+        out["kills"] = sorted((t - key.start_ms) / 1000 for t, in self.con.execute(
+            "select ended_ms from encounter where run_id=? and instance_id=? and opened_ms>=? and result='kill' and ended_ms is not null", (key.run, key.instance, key.start_ms)))
+        return {k: [x for x in v if (x[0] if k == "forces" else x) <= end] for k, v in out.items()}, end
 
     def apart(self, key, second, a, b, within_s=2.5):
         """The yards between two members at a second, from the last sample of each before it; None without samples."""
