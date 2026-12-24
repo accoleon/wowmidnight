@@ -59,6 +59,8 @@ def test_what_woke_a_pack():
     assert (struck["why"], struck["member"], struck["spell"], struck["beside"]) == ("hit", 12, 77, 1)
     assert row(at(), area=[(50.1, 12, 88, 901)])["spell"] == 88
     assert row(at(), area=[(50.1, 12, 88, 555)])["why"] == "unknown"
+    pulled = lambda t, spawn: offroute.wake_rows([woken()], at(tank=(100.0, 15.0)), [hit(49.9, dragged, 12, 77)], [], set(), [(t, spawn)])[0]["why"]
+    assert (pulled(45, 901), pulled(45, 555), pulled(55, 901), pulled(-20, 901)) == ("pulled", "near", "near", "near")
     assert row(at(), [hit(55, creature(9, 7))])["why"] == "unknown"
 
 

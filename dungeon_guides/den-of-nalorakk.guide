@@ -94,13 +94,13 @@ carry_kill 241812 241809 241814 | the order for a dealer that does not reach the
 # its entry; the pulls are its packs in the order of the first hits. It has no Spirit of Hunger in its first gather and
 # leaves the first pack of the Heart of Rage.
 named_route 1 blood tank 250 seconds 2019 | raider.io run 26968381, Warcraft Logs nMqTCFLx9XH31vG6#14
-pull 1010 of blood spawn 11000473,11000485,11000520,11000500,11000528,11000508,11000542,11000543,12197020,11000514,11000533,11000564,11000562,11000592,11000566,11000558,11000553 | route blood pulls 1-5: one gather, 4 creatures by 28 s, 15 by 44 s
+pull 1010 of blood spawn 11000473,11000485,11000520,11000500,11000542,11000543,12197020,11000514,11000533,11000564,11000562,11000592,11000566,11000558,11000553 | route blood pulls 1-5: one gather, 4 creatures by 28 s, 15 by 44 s
 stand chain 1010 tank | the tank walks south through the packs and stands at (4318, -5167) from 42 to 113 s, the party 4 s behind
 pull 1060 of blood spawn 11000619,11000618,11000611,11000608,11000613,11000625,11000622,11000620,11000594 | route blood pulls 6 and 7
 stand chain 1060 tank | the tank stands at (4131, -5126) by the Spirit of Hunger from 133 to 195 s
 # route blood before kill 241812 (The Hoardmonger): 168 forces
 route keystone/blood 1 spawn 11000473,11000485 | reference first hit 22-23 s, 10 forces: Thornclaw Gatherer x2
-route keystone/blood 2 spawn 11000520,11000500,11000528,11000508 | reference first hit 28-29 s, 24 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x2 (11000528 and 11000508 are fought in five of six +24 logs, not in the reference: they stand for the Territorial Matriarch 12195022)
+route keystone/blood 2 spawn 11000520,11000500 | reference first hit 28-29 s, 12 forces: Keen-Eyed Striker x1, Thornclaw Gatherer x1
 route keystone/blood 3 spawn 11000542,11000543,12197020,11000514,11000533 | reference first hit 34-35 s, 22 forces: Curious Yearling x2, Keen-Eyed Striker x2, Territorial Matriarch x1
 route keystone/blood 4 spawn 11000564,11000562,11000592 | reference first hit 42-44 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
 route keystone/blood 5 spawn 11000566,11000558,11000553 | reference first hit 42-44 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
@@ -178,7 +178,7 @@ pull 1100 of blood spawn 12195014,12195003,12195006,12195005,12195004,12195007,1
 stand chain 1100 tank | the tank stands at (4246, -5452) from 534 to 631 s
 pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056 | route blood pulls 17-21
 stand chain 1160 tank | the tank walks east through the packs and stands at (4424, -5508) from 677 to 768 s
-pull 1230 of blood spawn 12195060,12195059,12195061,12195092,12195091,12195065 | route blood pull 23
+pull 1230 of blood spawn 12195060,12195059,12195061,12195092,12195091,12195065,12195064,12195062,12195063 | route blood pulls 23 and 24
 stand chain 1230 tank | the tank stands at (4458, -5457) from 777 to 832 s
 pull 1250 of blood spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route blood pulls 25-28
 stand chain 1250 tank | the tank stands at (4517, -5303) from 843 to 940 s
@@ -195,7 +195,8 @@ route keystone/blood 18 spawn 12195041 | reference first hit 654 s, 8 forces: Te
 route keystone/blood 19 spawn 12195049,12195047,12195048 | reference first hit 662 s, 15 forces: Frostfang x3
 route keystone/blood 20 spawn 12195051,12195050 | reference first hit 671 s, 10 forces: Frostfang x2
 route keystone/blood 21 spawn 12195052,12195057,12195058,12195056 | reference first hit 676-679 s, 32 forces: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1
-route keystone/blood 23 spawn 12195060,12195059,12195061,12195092,12195091,12195065 | reference first hit 771-776 s, 61 forces: Avatar of Determination x1, Frigid Mauler x2, Frostfang x3 (the Avatar is a patrol that five of six +24 logs fight with this pack, 658-707 s; it stands for the reference's two Glacial Revenants and three Frostfangs, 29 forces)
+route keystone/blood 23 spawn 12195060,12195059,12195061,12195092,12195091,12195065 | reference first hit 771-776 s, 61 forces: Avatar of Determination x1, Frigid Mauler x2, Frostfang x3 (the Avatar is a patrol that five of six +24 logs fight with this pack, 658-707 s; it stands for the reference's two Glacial Revenants, 14 forces, and the Territorial Matriarch 12195022 of its valley)
+route keystone/blood 24 spawn 12195064,12195062,12195063 | reference first hit 777-778 s, 15 forces: Frostfang x3
 route keystone/blood 25 spawn 12195071,12195072 | reference first hit 834 s, 18 forces: Frigid Mauler x2
 route keystone/blood 26 spawn 12195078,12195077 | reference first hit 837-838 s, 10 forces: Frostfang x2
 route keystone/blood 27 spawn 12195085,12195086,12195084 | reference first hit 844-845 s, 42 forces: Avatar of Determination x1, Glacial Revenant x1, Terra Rumbler x1
@@ -369,13 +370,13 @@ corridor keystone/blood 1 to 7 4338.8 -5013.9 101.7 12.0
 corridor keystone/blood 1 stand 0 4317.5 -5167.6 100.0 8.5
 corridor keystone/blood 2 to 0 4338.8 -5013.9 101.7 12.0
 corridor keystone/blood 2 to 1 4329.5 -5023.1 100.4 12.0
-corridor keystone/blood 2 to 2 4320.2 -5032.4 100.3 12.0
-corridor keystone/blood 2 to 3 4319.5 -5046.1 100.8 12.0
-corridor keystone/blood 2 to 4 4318.8 -5059.8 100.6 10.2
+corridor keystone/blood 2 to 2 4320.2 -5032.4 100.3 7.6
+corridor keystone/blood 2 to 3 4319.5 -5046.1 100.8 3.2
+corridor keystone/blood 2 to 4 4318.8 -5059.8 100.6 7.2
 corridor keystone/blood 2 stand 0 4317.5 -5167.6 100.0 8.5
-corridor keystone/blood 3 to 0 4318.1 -5061.6 100.4 8.5
+corridor keystone/blood 3 to 0 4318.1 -5061.6 100.4 7.8
 corridor keystone/blood 3 to 1 4317.3 -5071.9 100.4 5.7
-corridor keystone/blood 3 to 2 4323.3 -5082.1 100.5 11.4
+corridor keystone/blood 3 to 2 4323.3 -5082.1 100.5 6.6
 corridor keystone/blood 3 to 3 4329.3 -5092.3 100.9 12.0
 corridor keystone/blood 3 to 4 4323.8 -5104.1 99.9 9.6
 corridor keystone/blood 3 to 5 4318.2 -5116.0 99.3 5.0
@@ -552,15 +553,17 @@ corridor keystone/blood 23 to 4 4468.9 -5521.6 98.7 3.0
 corridor keystone/blood 23 to 5 4468.1 -5511.3 98.4 9.0
 corridor keystone/blood 23 to 6 4461.1 -5498.8 97.6 3.0
 corridor keystone/blood 23 to 7 4454.2 -5486.2 97.2 3.0
-corridor keystone/blood 23 drag 0 4454.2 -5486.2 97.2 3.0
-corridor keystone/blood 23 drag 1 4452.6 -5477.5 96.2 3.0
-corridor keystone/blood 23 drag 2 4450.9 -5468.7 95.5 3.0
-corridor keystone/blood 23 drag 3 4458.0 -5456.9 96.8 3.0
-corridor keystone/blood 23 stand 0 4458.0 -5456.9 96.8 3.0
-corridor keystone/blood 25 to 0 4458.0 -5456.9 96.8 3.0
-corridor keystone/blood 25 to 1 4466.8 -5450.4 99.1 3.0
-corridor keystone/blood 25 to 2 4469.4 -5453.5 98.4 3.0
-corridor keystone/blood 25 to 3 4474.1 -5440.6 99.4 5.4
+corridor keystone/blood 23 stand 0 4458.0 -5456.9 96.8 5.0
+corridor keystone/blood 24 to 0 4454.2 -5486.2 97.2 3.0
+corridor keystone/blood 24 to 1 4452.5 -5477.6 96.2 3.0
+corridor keystone/blood 24 to 2 4450.9 -5469.1 95.5 3.0
+corridor keystone/blood 24 drag 0 4450.9 -5469.1 95.5 3.0
+corridor keystone/blood 24 drag 1 4458.0 -5456.9 96.8 12.0
+corridor keystone/blood 24 stand 0 4458.0 -5456.9 96.8 5.0
+corridor keystone/blood 25 to 0 4458.0 -5456.9 96.8 12.0
+corridor keystone/blood 25 to 1 4466.8 -5450.4 99.1 10.1
+corridor keystone/blood 25 to 2 4469.4 -5453.5 98.4 6.6
+corridor keystone/blood 25 to 3 4474.1 -5440.6 99.4 8.9
 corridor keystone/blood 25 to 4 4478.8 -5427.6 94.7 11.4
 corridor keystone/blood 25 to 5 4483.5 -5414.7 90.8 8.7
 corridor keystone/blood 25 stand 0 4516.6 -5302.8 74.4 5.0
@@ -696,6 +699,7 @@ corridor keystone/blood 35 drag 10 4984.1 -4846.2 -23.3 11.7
 corridor keystone/blood 35 stand 0 4984.1 -4846.2 -23.3 12.6
 avoid keystone/blood 6.8 spawn 11000452,11000468,11000493 | 6 logs leave it alone
 avoid keystone/blood 21.1 spawn 11000504 | 1 logs leave it alone
+avoid keystone/blood 20.8 spawn 11000508,11000528 | 1 logs leave it alone
 avoid keystone/blood 26.8 spawn 11000518 | 6 logs leave it alone
 avoid keystone/blood 38.5 spawn 11000540 | 6 logs leave it alone
 avoid keystone/blood 43.1 spawn 11000541 | 6 logs leave it alone
@@ -717,7 +721,6 @@ avoid keystone/blood 22.3 spawn 12195044,12195045,12195046 | 6 logs leave it alo
 avoid keystone/blood 17.8 spawn 12195053 | 6 logs leave it alone
 avoid keystone/blood 29.2 spawn 12195054 | 6 logs leave it alone
 avoid keystone/blood 25.1 spawn 12195055 | 6 logs leave it alone
-avoid keystone/blood 19.6 spawn 12195062,12195063,12195064 | 1 logs leave it alone
 avoid keystone/blood 32.2 spawn 12195066 | 6 logs leave it alone
 avoid keystone/blood 31.9 spawn 12195067 | 6 logs leave it alone
 avoid keystone/blood 22.9 spawn 12195068 | 6 logs leave it alone
