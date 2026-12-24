@@ -20,6 +20,7 @@
   mplus-compare targets     --ref R --ours DB [...]   what each spec casts by the number of creatures in the fight
   mplus-compare idle        --ref R --ours DB [...]   combat time without an action, and the casts our log leaves out
   mplus-compare leaves      --ref R --ours DB [...]   what is alive in the fight when the tank leaves it for a pull far away
+  mplus-compare follow      --ref R --ours DB [...]   how far each member is from the tank while it walks with a living fight
   mplus-compare all         --ref R --ours DB --out DIR   every analysis, one report bundle
   mplus-compare anchors     --ref R [--ours DB]       the windows each side resolves (the reference's gathers, our chains)
   mplus-compare accept      --ref R --ours DB [--plan FILE] [--json OUT]   pass or fail per acceptance point of our keystone runs
@@ -2703,11 +2704,82 @@ def leaves(ctx):
     return sec
 
 
+# follow: the seconds the tank walks at FOLLOW_YD_S or more, FOLLOW_FOES or more creatures in the fight, in stretches of FOLLOW_MIN_S or longer
+FOLLOW_YD_S, FOLLOW_FOES, FOLLOW_MIN_S, FOLLOW_TOL_S, FOLLOW_FAR_YD = 3.0, 3, 5, 1.2, 40.0
+
+
+def walks_with_fight(track, fights, lo, hi):
+    """[[second, ...], ...] of the tank's `track` [(t, x, y), ...] among `fights` [(begin, end), ...]."""
+    out = []
+    for t in range(math.ceil(lo), int(hi) + 1):
+        a, b = near_sample(track, t - 1, FOLLOW_TOL_S), near_sample(track, t + 1, FOLLOW_TOL_S)
+        if not a or not b or b[0] - a[0] < 0.8 or not FOLLOW_YD_S < math.dist(a[1:3], b[1:3]) / (b[0] - a[0]) < JUMP_YD_S:
+            continue
+        if sum(1 for x, y in fights if x < t < y) < FOLLOW_FOES:
+            continue
+        if out and t - out[-1][-1] <= 2:
+            out[-1].append(t)
+        else:
+            out.append([t])
+    return [w for w in out if w[-1] - w[0] >= FOLLOW_MIN_S]
+
+
+def follow(ctx):
+    sec = Section("follow", "How far each member is from the tank while it walks with a living fight")
+    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
+    sec.sources += [f"reference {ctx.ref.label}: places, DamageDone and DamageTaken/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: member_sample, "
+                    f"creature_combat; {len(wp)} parties, {ctx.win.describe()}",
+                    f"the seconds the tank walks at {FOLLOW_YD_S:g} yd/s or more with {FOLLOW_FOES} or more creatures in the fight, in stretches of "
+                    f"{FOLLOW_MIN_S} s or longer; far = over {FOLLOW_FAR_YD:g} yd; a member away for a task of its own (an offering, an incense) counts too"]
+    yards = {"reference": defaultdict(list), "ours": defaultdict(list)}
+    stretches = []
+
+    def read(side, tracks, tank, spec_of, fights, lo, hi):
+        got = []
+        for walk in walks_with_fight(tracks.get(tank, []), fights, lo, hi):
+            each = defaultdict(list)
+            for t in walk:
+                at = near_sample(tracks[tank], t, FOLLOW_TOL_S)
+                for k, spec in spec_of.items():
+                    m = near_sample(tracks.get(k), t, FOLLOW_TOL_S) if k != tank else None
+                    if at and m:
+                        each[spec].append(math.dist(at[1:3], m[1:3]))
+            for spec, d in each.items():
+                yards[side][spec] += d
+            if each:
+                got.append((walk[0], walk[-1] - walk[0], {spec: med(d) for spec, d in each.items()}))
+        return got
+    tanks = ctx.ref.by_role("tank")
+    if tanks:
+        pos, pl = ctx.ref.positions(), ctx.ref.players()
+        read("reference", {k: pos.get(f"{k}.0", []) for k in pl}, tanks[0], {k: x["spec"] for k, x in pl.items()},
+             [f[1:3] for f in ref_fighters(ctx.ref, rw.lo, rw.hi)], rw.lo, rw.hi)
+    for P, w in wp:
+        if P.db.sampled and P.db.q("select 1 from sqlite_master where name='creature_combat'"):
+            tracks = {g: [[t / 1000, x, y] for t, x, y in P.db.track(g, P.run, w.lo, w.hi)] for g in P.members}
+            for t, length, each in read("ours", tracks, P.tank(), {g: m["spec"] for g, m in P.members.items()},
+                                        [f[1:3] for f in our_fighters(P, w.lo, w.hi)], w.lo / 1000, w.hi / 1000):
+                stretches.append([P.label, round(t - P.start / 1000), length, med(list(each.values())),
+                                  ", ".join(f"{s.split('-')[-1]} {d:.0f}" for s, d in sorted(each.items(), key=lambda x: -x[1]))])
+    rows = []
+    for spec in [*sorted({*yards["reference"], *yards["ours"]}), None]:
+        row = [spec or "party"]
+        for side in ("reference", "ours"):
+            d = yards[side].get(spec, []) if spec else [y for v in yards[side].values() for y in v]
+            row += [len(d), med(d), quantile(d, 0.9), sum(y > FOLLOW_FAR_YD for y in d) / len(d)] if d else [0, None, None, None]
+        rows.append([f"{x:.2f}" if i in (4, 8) and x is not None else x for i, x in enumerate(row)])
+    sec.table("yards to the tank", ["member", "ref s", "ref median", "ref nine in ten", "ref far", "ours s", "ours median", "ours nine in ten", "ours far"], rows)
+    if rows[-1][2] and rows[-1][6]:
+        sec.gap("party's yards to the walking tank", rows[-1][2], rows[-1][6], "follow", "follow", higher_is_better=False)
+    sec.table("our walks with the party farthest off", ["party", "at s", "seconds", "median yd", "members"], sorted(stretches, key=lambda r: -r[2] * r[3])[:15])
+    return sec
+
+
 ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle, "leaves": leaves}
+            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle, "leaves": leaves, "follow": follow}
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
-                  "targets": "run", "idle": "run", "leaves": "run"}
+                  "targets": "run", "idle": "run", "leaves": "run", "follow": "run"}
 
 
 # ---------------------------------------------------------------- accept

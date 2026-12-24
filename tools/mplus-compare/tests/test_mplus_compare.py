@@ -695,3 +695,10 @@ def test_leaves(mc):
     assert mc.departures([5, 6, 26, 28, 50], track) == [(20, 60.0, 26)]
     foes = [("Mauler", 0, 40, lambda t: 0.3), ("Yearling", 12, 40, lambda t: 0.9), ("Striker", 0, 18, lambda t: 0.1), ("Next", 26, 60, lambda t: 1.0)]
     assert mc.left_alive(foes, 20) == [("Mauler", 0.3, 20), ("Yearling", 0.9, 8)]
+
+
+def test_walks_with_fight(mc):
+    track = [[t, 5.0 * max(0, min(t, 20) - 10), 0.0] for t in range(40)]
+    fights = [(0, 40), (2, 40), (3, 40)]
+    assert mc.walks_with_fight(track, fights, 0, 39) == [list(range(11, 20))]
+    assert mc.walks_with_fight(track, fights[:2], 0, 39) == []
