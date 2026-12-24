@@ -40,7 +40,7 @@ def test_walk_outside_the_corridor():
     got = offroute.walk_rows(line, CORRIDOR, [])
     s, = got["stretches"]
     assert (s["from"], s["to"], s["pull"], s["yd"]) == (9.0, 14.0, 1, 12.0)
-    assert 0 < got["share"] < 1 and abs(got["outside"] - s["walked"]) < 1e-9
+    assert 0 < got["share"] == got["outside_share"] < 1 and abs(got["outside"] - s["walked"]) < 1e-9     # without a log the corridor decides
     assert offroute.walk_rows(line, CORRIDOR, [(9, 15)])["stretches"] == []     # a boss fight or a death says nothing
     assert offroute.walk_rows([(0.0, 0.0, 90.0), (1.0, 0.0, 85.0)], CORRIDOR, [])["share"] is None     # never on the route
     still = [(float(t), 50.0, 30.0) for t in range(9)]
@@ -107,3 +107,116 @@ def test_an_archive_without_samples_still_reports(world):  # noqa: F811
 
 def test_a_guide_without_a_corridor(world):  # noqa: F811
     assert build(world)["sets"]["set"]["keys"][0]["off_route"]["walk"] is None
+
+
+def straight(y, x0=0, x1=100, step=5):
+    return [(float(x), float(y)) for x in range(x0, x1 + 1, step)]
+
+
+def walk(y, x0=0, x1=100):
+    return [(float(i), float(x), float(y)) for i, x in enumerate(range(x0, x1 + 1, 5))]
+
+
+def test_a_step_near_another_logs_way_is_not_off_the_route():
+    ways = offroute.Ways({"a": [straight(0)], "b": [straight(30)]}, CORRIDOR)
+    start = [(-2.0, 0.0, 0.0), (-1.0, 5.0, 0.0)]
+    near = offroute.walk_rows(start + walk(38), CORRIDOR, [], ways)
+    assert near["off"] == 0 and near["share"] == 0 and near["outside_share"] > .9 and near["stretches"] == []
+    far = offroute.walk_rows(start + walk(42), CORRIDOR, [], ways)
+    assert far["off"] == far["outside"] > 90 and len(far["stretches"]) == 1
+
+
+def test_the_corridors_own_log_is_off_by_the_other_logs_alone():
+    others = offroute.Ways({"b": [straight(30)]})
+    line = [(-3.0, 0.0, 30.0), (-2.0, 5.0, 30.0), *walk(0)]
+    got = offroute.walk_rows(line, CORRIDOR, [], others, own=True)
+    assert got["share"] > .9 and got["outside_share"] < .05     # its first step alone
+    assert offroute.walk_rows(line, CORRIDOR, [], others)["share"] == 0
+
+
+def test_a_line_no_log_recorded_is_left_out_of_both_shares():
+    hole = [[(0.0, 0.0), (5.0, 0.0), (95.0, 0.0), (100.0, 0.0)]]
+    line = walk(3)
+    alone = offroute.walk_rows(line, CORRIDOR, [], offroute.Ways({"a": hole}, CORRIDOR))
+    assert alone["unknown"] > 60 and abs(alone["unknown"] + alone["walked"] - 100) < 1e-9
+    assert offroute.walk_rows(walk(20), CORRIDOR, [], offroute.Ways({"a": hole}, CORRIDOR))["unknown"] > 60     # beside it too
+    known = offroute.Ways({"a": hole, "b": [straight(6)]}, CORRIDOR)     # another log walks along the line
+    assert not known.blind and offroute.walk_rows(line, CORRIDOR, [], known)["unknown"] == 0
+
+
+def test_a_hole_in_the_samples_is_no_gate():
+    out = [(-1.0, 45.0, 0.0), (0.0, 50.0, 0.0), (1.0, 50.0, 7.0), (2.0, 50.0, 14.0)]
+    assert offroute.walk_rows([*out, (12.0, 50.0, 80.0)], CORRIDOR, [])["outside"] == 14
+    assert offroute.walk_rows([*out, (12.0, 50.0, 80.0)], CORRIDOR, [])["walked"] == 19
+    assert offroute.walk_rows([*out, (2.5, 50.0, 80.0)], CORRIDOR, [])["outside"] == 0     # the way to a gate
+
+
+class Log:
+    """A Warcraft Logs fight of one tank walking at a y, 4 yd each half second, dead from 20 to 22 s, fighting the boss from 23 s on."""
+
+    def __init__(self, y):
+        self.record = dict(run_id=str(y))
+        self.samples = [[t / 2, -float(y), min(2.0 * t, 100.0), 0, 0 if 40 <= t < 44 else 9, 9] for t in range(70)]
+
+    def positions(self):
+        return {"1.0": self.samples}
+
+    players = staticmethod(lambda: {1: dict(role="tank")})
+    by_role = staticmethod(lambda role: [1])
+    master = staticmethod(lambda: ({8: dict(gameID=6001)}, {}))
+    fs = staticmethod(lambda ts: ts / 1000)
+
+
+def logged(world, monkeypatch):  # noqa: F811
+    with open(world / "test.guide", "a") as f:
+        f.write("# corridor of route keystone: mplus-ref corridor test-halls keystone 100 106 130 999 (the first is the reference)\n" + GUIDE)
+    toml = world / "dungeons" / "test-halls.toml"
+    toml.write_text('reference = "halls"\n' + toml.read_text())
+    (world / "store" / "halls").mkdir(parents=True)
+    for y in (0, 6, 30):
+        (world / "store" / "halls" / f"{100 + y}.json").write_text("{}")
+    read = []
+    monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world / "runtime")
+    (world / "runtime/cache/warcraftlogs").mkdir(parents=True)
+    monkeypatch.setattr(mr.mpc, "resolve_ref", lambda run, _: Log(int(run) - 100))
+    monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: read.append(1) or [dict(targetID=8, timestamp=t) for t in (23000, 40000)])
+    return read
+
+
+def test_the_logs_are_measured_against_each_other_and_kept(world, monkeypatch):  # noqa: F811
+    read = logged(world, monkeypatch)
+    got = mr.route_logs(mr.dungeon("test-halls"), "default")
+    assert got["reference"] == "100" and list(got["runs"]) == ["100", "106", "130"]
+    a, b, c = got["runs"].values()
+    assert (a["share"], a["outside_share"]) == (0, 0)      # 6 yd beside log 106
+    assert b["share"] == 0 and b["outside_share"] > .9     # outside the half width of 4, near the reference
+    assert c["walked"] == 0                                # never within reach of another way: no route was met
+    assert 78 <= a["walked"] <= 84                         # of 100 yd, without 2 s of death and what is walked in the boss fight
+    assert len(read) == 3 and mr.route_logs(mr.dungeon("test-halls"), "default") == got and len(read) == 3
+    with open(world / "test.guide", "a") as f:
+        f.write("# changed\n")
+    mr.route_logs(mr.dungeon("test-halls"), "default")
+    assert len(read) == 6
+
+
+def test_the_report_shows_the_logs_beside_ours(world, monkeypatch):  # noqa: F811
+    logged(world, monkeypatch)
+    doc = build(world)
+    walk = next(k for k in doc["sets"]["set"]["keys"] if k["level"] == 10)["off_route"]["walk"]
+    assert walk["share"] <= walk["outside_share"]
+    assert "ways" not in doc["route_logs"]["default"] and any("999 of its corridor is not stored" in n for n in doc["notes"])
+    r = run("report", world / "set.sqlite", "--dungeon", "test-halls", "--no-compare", "--out", world / "out")
+    assert r.exit_code == 0, r.output
+    text = (world / "out/report.md").read_text()
+    assert "| log 100, the reference | 0 % | 0 % | 0 |" in text and "| 2 other logs |" not in text and "| 1 other logs |" not in text
+    assert "| 1 other log | 0 % |" in text
+
+
+def test_a_log_that_cannot_be_read_leaves_the_corridor_alone(world, monkeypatch):  # noqa: F811
+    logged(world, monkeypatch)
+
+    def fail(*_):
+        raise mr.mpc.Fail("no cached page")
+    monkeypatch.setattr(mr.mpc, "resolve_ref", fail)
+    doc = build(world)
+    assert doc["route_logs"] == {} and any("no cached page" in n for n in doc["notes"])

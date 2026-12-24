@@ -704,7 +704,6 @@ corridor keystone/blood 35 drag 9 4970.9 -4848.6 -23.3 7.6
 corridor keystone/blood 35 drag 10 4984.1 -4846.2 -23.3 11.7
 corridor keystone/blood 35 stand 0 4984.1 -4846.2 -23.3 12.6
 avoid keystone/blood 6.8 spawn 11000452,11000468,11000493 | 6 logs leave it alone
-avoid keystone/blood 17.6 spawn 11000461 | 6 logs leave it alone
 avoid keystone/blood 21.1 spawn 11000504 | 1 logs leave it alone
 avoid keystone/blood 20.8 spawn 11000508,11000528 | 1 logs leave it alone
 avoid keystone/blood 26.8 spawn 11000518 | 6 logs leave it alone

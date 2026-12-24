@@ -128,3 +128,10 @@ def test_a_part_read_from_another_tank_has_none_of_its_loops():
     other = [(x, 0) for x in range(0, 41, 4)] + [(x, 0) for x in range(36, 11, -4)] + [(x, 0) for x in range(16, 61, 4)]
     part = cor.bridge((0, 0), (60, 0), [other])
     assert part and [x for x, _ in part] == sorted(x for x, _ in part)
+
+
+def test_walked_fills_a_log_from_the_given_logs_only():
+    hole = cor.Log("a", [(0, 0, 0), (10, 60, 0)], [], [])
+    other = cor.Log("b", [(t, 5.0 * t, 3) for t in range(13)], [], [])
+    assert cor.walked([hole]) == {"a": [[(0, 0), (60, 0)]]}
+    assert len(cor.walked([hole, other])["a"][0]) > 8

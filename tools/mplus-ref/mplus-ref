@@ -823,7 +823,7 @@ def load_tool(name, path):
 
 
 def corridor_log(mpc, ref, name, spawns):
-    """A cached Warcraft Logs fight as a `cor.Log`: x, y of an event are world (y, -x)."""
+    """A cached Warcraft Logs fight as a `cor.Log`."""
     actors, _ = ref.master()
     players, pets, positions = ref.players(), ref.owner(), ref.positions()
     tanks = ref.by_role("tank")
@@ -845,7 +845,7 @@ def corridor_log(mpc, ref, name, spawns):
     for key, (first, last) in seen.items():
         if at := mpc.near_sample(positions.get(key), first, math.inf):
             contacts.append(cor.Contact(actors[int(key.split(".")[0])]["gameID"], first, at[2], -at[1], last))
-    track = {p: [(s[0], s[2], -s[1]) for s in positions.get(f"{p}.0", [])] for p in players}
+    track = {p: [s[:3] for s in samples] for p, samples in cor.tracks(ref).items()}
     if not track[tanks[0]]:
         raise Fail(f"run {name}: the cached log has no place of its tank")
     return cor.Log(name, track.pop(tanks[0]), contacts, spawns, track.values())

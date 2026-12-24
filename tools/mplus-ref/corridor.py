@@ -49,6 +49,22 @@ def between(points, t0, t1):
     return points[bisect.bisect_left(points, (t0,)):bisect.bisect_right(points, (t1, math.inf, math.inf))]
 
 
+def tracks(ref):
+    """{player: [(second, x, y, health)]} of a Warcraft Logs fight: x, y of an event are world (y, -x)."""
+    positions = ref.positions()
+    return {p: [(s[0], s[2], -s[1], s[4]) for s in positions.get(f"{p}.0", [])] for p in ref.players()}
+
+
+def walked(logs, gates=()):
+    """{log name: its tank's way in pieces [[(x, y)]]}, cut at gates and releases. Where a log has no place of its tank the way is the
+    party's, another given log's, or a straight line, as in the corridor."""
+    tanks, out = [[p[1:] for p in log.track] for log in logs], {}
+    for log in logs:
+        party = [[p[1:] for p in track] for track in log.party]
+        out[log.name] = [filled([p[1:] for p in piece], party + tanks)[0] for piece in pieces(log.track, gates) if piece]
+    return out
+
+
 # ---------------------------------------------------------------- one log
 
 class Log:
@@ -334,17 +350,11 @@ def packs(spawns, near=PACK_YD):
 
 def avoided(logs, spawns, on_route, entries, gates=()):
     """[(keep yd, [Spawn], logs that leave it alone)] of the packs on no pull of the route: the least distance the tanks of those logs have
-    from a creature of it. Where a log has no place of its tank the way is the party's, another log's, or a straight line, as in the
-    corridor. `entries`: the creatures that fight."""
-    tanks = [[p[1:] for p in log.track] for log in logs]
-    walked = {}
-    for log in logs:
-        party = [[p[1:] for p in track] for track in log.party]
-        walked[log.name] = [stepped(filled([p[1:] for p in piece], party + tanks)[0]) for piece in pieces(log.track, gates) if piece]
-    out = []
+    from a creature of it, along their ways as `walked` fills them. `entries`: the creatures that fight."""
+    ways, out = {name: [stepped(way) for way in parts] for name, parts in walked(logs, gates).items()}, []
     for pack in packs([s for s in spawns if s.entry in entries and s.id not in on_route]):
         passed = [log.name for log in logs if not any(s.id in log.spawn for s in pack)]
-        keep = min((way_distance((s.x, s.y), way) for name in passed for way in walked[name] for s in pack), default=math.inf)
+        keep = min((way_distance((s.x, s.y), way) for name in passed for way in ways[name] for s in pack), default=math.inf)
         if PASSED_YD < keep <= AVOID_YD:
             out.append((keep, pack, passed))
     return out
