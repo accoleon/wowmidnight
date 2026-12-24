@@ -94,13 +94,13 @@ carry_kill 241812 241809 241814 | the order for a dealer that does not reach the
 # its entry; the pulls are its packs in the order of the first hits. It has no Spirit of Hunger in its first gather and
 # leaves the first pack of the Heart of Rage.
 named_route 1 blood tank 250 seconds 2019 | raider.io run 26968381, Warcraft Logs nMqTCFLx9XH31vG6#14
-pull 1010 of blood spawn 11000473,11000485,11000520,11000500,11000542,11000543,12197020,11000514,11000533,11000564,11000562,11000592,11000566,11000558,11000553 | route blood pulls 1-5: one gather, 4 creatures by 28 s, 15 by 44 s
+pull 1010 of blood spawn 11000473,11000485,11000520,11000500,11000528,11000508,11000542,11000543,12197020,11000514,11000533,11000564,11000562,11000592,11000566,11000558,11000553 | route blood pulls 1-5: one gather, 4 creatures by 28 s, 15 by 44 s
 stand chain 1010 tank | the tank walks south through the packs and stands at (4318, -5167) from 42 to 113 s, the party 4 s behind
 pull 1060 of blood spawn 11000619,11000618,11000611,11000608,11000613,11000625,11000622,11000620,11000594 | route blood pulls 6 and 7
 stand chain 1060 tank | the tank stands at (4131, -5126) by the Spirit of Hunger from 133 to 195 s
-# route blood before kill 241812 (The Hoardmonger): 156 forces
+# route blood before kill 241812 (The Hoardmonger): 168 forces
 route keystone/blood 1 spawn 11000473,11000485 | reference first hit 22-23 s, 10 forces: Thornclaw Gatherer x2
-route keystone/blood 2 spawn 11000520,11000500 | reference first hit 28-29 s, 12 forces: Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/blood 2 spawn 11000520,11000500,11000528,11000508 | reference first hit 28-29 s, 24 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x2 (11000528 and 11000508 are fought in five of six +24 logs, not in the reference: they stand for the Territorial Matriarch 12195022)
 route keystone/blood 3 spawn 11000542,11000543,12197020,11000514,11000533 | reference first hit 34-35 s, 22 forces: Curious Yearling x2, Keen-Eyed Striker x2, Territorial Matriarch x1
 route keystone/blood 4 spawn 11000564,11000562,11000592 | reference first hit 42-44 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
 route keystone/blood 5 spawn 11000566,11000558,11000553 | reference first hit 42-44 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
@@ -154,7 +154,7 @@ walk 4587.1 -5213.5 52.4 2514 | Sentinel of Winter arena
 # The valley and Enduring Winter trash pulls.
 pull 51 spawn 12195021,12195003,12195005,12195008,12195009,12195011,12195013,12195028,12195027,12195006,12195007,12195010,12195012,12195016,12195020,12195004,12195015,12195017,12195019,12195089,12195090 | reference pull 5: Curious Yearling x8, Earthwhisper Tender x3, Keen-Eyed Striker x2, Territorial Matriarch x3, Thornclaw Gatherer x5; 21 spawns, centre (4241, -5473), span 83 yd, link 40 yd
 pull 52 spawn 11000501,11000532,11000519,11000537,11000517 | reference pull 5: Curious Yearling x3, Territorial Matriarch x2;  5 spawns, centre (4161, -4998), span 13 yd, link 40 yd
-pull 61 spawn 12195022,12195023,12195024,12195031,12195034,12195035,12195032,12195033,12195041,12195042,12195043,12195039,12195040,12195047,12195049,12195048 | reference pull 6: Curious Yearling x6, Frostfang x5, Keen-Eyed Striker x1, Terra Rumbler x1, Territorial Matriarch x3; 16 spawns, centre (4301, -5620), span 98 yd, link 40 yd
+pull 61 spawn 12195022,12195031,12195034,12195035,12195032,12195033,12195041,12195039,12195040,12195047,12195049,12195048 | reference pull 6: Curious Yearling x2, Frostfang x5, Keen-Eyed Striker x1, Terra Rumbler x1, Territorial Matriarch x3; 12 spawns, centre (4301, -5620), span 98 yd, link 40 yd
 pull 62 spawn 12195053,12195055,12195054,12195050 | reference pull 6: Frostfang x1, Terra Rumbler x3;  4 spawns, centre (4421, -5577), span 62 yd, link 40 yd
 pull 71 spawn 12195067,12195066,12195068,12195069,12195064,12195062,12195063 | reference pull 7: Frostfang x3, Glacial Revenant x3, Terra Rumbler x1;  7 spawns, centre (4468, -5470), span 63 yd, link 40 yd
 pull 72 spawn 12195052,12195056,12195057,12195058 | reference pull 7: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1;  4 spawns, centre (4424, -5518), span 31 yd, link 40 yd
@@ -164,7 +164,7 @@ pull 81 spawn 12195072,12195071,12195075,12195074,12195083,12195082,12195081,121
 route keystone 15 spawn 11000566 | reference first hit 326-326 s, 7 forces: Earthwhisper Tender x1
 route keystone 16 spawn 12195014,12195089,12195090,12195017,12195015,12195009,12195016,12195013,12195020,12195021,12195019,12195012,12195010,12195008,12195011 | reference first hit 520-530 s, 67 forces: Curious Yearling x4, Earthwhisper Tender x2, Keen-Eyed Striker x1, Territorial Matriarch x2, Thornclaw Gatherer x6
 route keystone 17 spawn 12195027,12195028 | reference first hit 574-574 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
-route keystone 18 spawn 12195041,12195042,12195043,12195047,12195049,12195048 | reference first hit 651-653 s, 23 forces: Curious Yearling x2, Frostfang x3, Territorial Matriarch x1
+route keystone 18 spawn 12195041,12195047,12195049,12195048 | reference first hit 651-653 s, 23 forces: Frostfang x3, Territorial Matriarch x1
 route keystone 19 spawn 12195050,12195051 | reference first hit 656-656 s, 10 forces: Frostfang x2
 route keystone 20 spawn 12195052,12195057,12195056,12195058,12195065,12195059,12195061,12195060,12195091,12195092 | reference first hit 660-680 s, 93 forces: Avatar of Determination x1, Frigid Mauler x4, Frostfang x3, Glacial Revenant x1, Terra Rumbler x1
 # The reference's second Bloodlust (679.7 s, after Sated ends) is on this Avatar of Determination pull; its third, at
@@ -176,22 +176,22 @@ route keystone 21 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12
 # The references that fight it leave route pulls 23 and 25 (40 forces) instead.
 pull 1100 of blood spawn 12195014,12195003,12195006,12195005,12195004,12195007,12195089,12195090,12195020,12195019,12195021,12195015,12195016,12195017,12195028,12195027 | route blood pulls 10-15
 stand chain 1100 tank | the tank stands at (4246, -5452) from 534 to 631 s
-pull 1160 of blood spawn 12195022,12195023,12195024,12195031,12195032,12195033,12195035,12195034,12195041,12195042,12195043,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195070,12195069 | route blood pulls 16-22
+pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195070,12195069 | route blood pulls 17-22
 stand chain 1160 tank | the tank walks east through the packs and stands at (4424, -5508) from 677 to 768 s
 pull 1230 of blood spawn 12195060,12195059,12195061,12195092,12195091,12195064,12195062,12195063 | route blood pulls 23 and 24
 stand chain 1230 tank | the tank stands at (4458, -5457) from 777 to 832 s
 pull 1250 of blood spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route blood pulls 25-28
 stand chain 1250 tank | the tank stands at (4517, -5303) from 843 to 940 s
-# route blood before kill 244100 (Sentinel of Winter): 379 forces
+# route blood before kill 244100 (Sentinel of Winter): 371 forces
 route keystone/blood 10 spawn 12195014 | reference first hit 513 s, 5 forces: Thornclaw Gatherer x1
 route keystone/blood 11 spawn 12195009,12195008,12195012,12195013,12195010,12195011 | 16 forces: Curious Yearling x4, Territorial Matriarch x2, the pack five of six +24 logs pull here; it stands for the Territorial Matriarch and two Curious Yearlings (8 forces) that the reference brings 75 s into the boss fight, whose walk passes three Keen-Eyed Strikers
 route keystone/blood 12 spawn 12195089,12195090 | reference first hit 534 s, 10 forces: Thornclaw Gatherer x2
 route keystone/blood 13 spawn 12195020,12195019,12195021 | reference first hit 535-536 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
 route keystone/blood 14 spawn 12195015,12195016,12195017 | reference first hit 538-539 s, 19 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x1
 route keystone/blood 15 spawn 12195028,12195027 | reference first hit 538-594 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
-route keystone/blood 16 spawn 12195022,12195023,12195024 | reference first hit 644 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1 (the two Curious Yearlings are linked, not in the log)
+# Route pull 16 of the reference, the Territorial Matriarch 12195022, is left out: four of six +24 logs leave her, and with her three fight at once.
 route keystone/blood 17 spawn 12195031,12195032,12195033,12195035,12195034 | reference first hit 651-653 s, 18 forces: Curious Yearling x2, Frostfang x2, Territorial Matriarch x1 (one Curious Yearling is linked)
-route keystone/blood 18 spawn 12195041,12195042,12195043 | reference first hit 654 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1 (the two Curious Yearlings are linked)
+route keystone/blood 18 spawn 12195041 | reference first hit 654 s, 8 forces: Territorial Matriarch x1 (her two Curious Yearlings stay at their spawns)
 route keystone/blood 19 spawn 12195049,12195047,12195048 | reference first hit 662 s, 15 forces: Frostfang x3
 route keystone/blood 20 spawn 12195051,12195050 | reference first hit 671 s, 10 forces: Frostfang x2
 route keystone/blood 21 spawn 12195052,12195057,12195058,12195056 | reference first hit 676-679 s, 32 forces: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1
@@ -206,7 +206,7 @@ route keystone/blood 29 spawn 12195083,12195081,12195079,12195082,12195080 into 
 lust route blood/21 | the reference Heroism at 685 s
 pull 2120 of wide spawn 12195089,12195090,12195014,12195003,12195006,12195005,12195004,12195007,12195015,12195016,12195017,12195028,12195027,12195020,12195019,12195021 | route wide pulls 12-17
 stand chain 2120 tank | the reference stands at (4237, -5475)
-pull 2170 of wide spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195042,12195043,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195065,12195060,12195059,12195061,12195092,12195091,12195070,12195069 | route wide pulls 18-25
+pull 2170 of wide spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195065,12195060,12195059,12195061,12195092,12195091,12195070,12195069 | route wide pulls 18-25
 stand chain 2170 tank | the snow field as one gather
 pull 2250 of wide spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route wide pulls 26-29
 stand chain 2250 tank | the ridge as one gather: the reference stands at (4514, -5305)
@@ -218,7 +218,7 @@ route keystone/wide 15 spawn 12195015,12195016,12195017 | reference first hit 51
 route keystone/wide 16 spawn 12195028,12195027 | reference first hit 528 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
 route keystone/wide 17 spawn 12195020,12195019,12195021 | reference first hit 534 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
 route keystone/wide 18 spawn 12195031,12195032,12195033,12195035,12195034 | reference first hit 615 s, 18 forces: Curious Yearling x2, Frostfang x2, Territorial Matriarch x1
-route keystone/wide 19 spawn 12195041,12195042,12195043 | reference first hit 620 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/wide 19 spawn 12195041 | reference first hit 620 s, 8 forces: Territorial Matriarch x1 (her two Curious Yearlings stay at their spawns)
 route keystone/wide 20 spawn 12195049,12195047,12195048 | reference first hit 627 s, 15 forces: Frostfang x3
 route keystone/wide 21 spawn 12195051,12195050 | reference first hit 633 s, 10 forces: Frostfang x2
 route keystone/wide 22 spawn 12195052,12195057,12195058,12195056 | reference first hit 640 s, 32 forces: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1
@@ -271,7 +271,7 @@ pull 1300 of blood spawn 11000483,11000645,11000642,11000643,11000644 | route bl
 stand chain 1300 tank | the tank stands at (4739, -4876) from 1281 to 1342 s
 pull 1320 of blood spawn 12197004,12197007,11000470,12197006,12197005,11000482,11000486,11000481 | route blood pulls 32 and 33
 stand chain 1320 tank | the tank stands at (4868, -4858) from 1352 to 1430 s
-# route blood before kill 246404 (Nalorakk): 195 forces; route total 730 of 729
+# route blood before kill 246404 (Nalorakk): 195 forces; route total 734 of 729
 route keystone/blood 30 spawn 11000483 | reference first hit 1277 s, 25 forces: Grizzled Warbringer x1
 route keystone/blood 31 spawn 11000645,11000642,11000643,11000644 | reference first hit 1281 s, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
 route keystone/blood 32 spawn 12197004,12197007,11000470,12197006,12197005 | reference first hit 1352 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
@@ -371,13 +371,13 @@ corridor keystone/blood 1 to 7 4338.8 -5013.9 101.7 12.0
 corridor keystone/blood 1 stand 0 4317.5 -5167.6 100.0 8.5
 corridor keystone/blood 2 to 0 4338.8 -5013.9 101.7 12.0
 corridor keystone/blood 2 to 1 4329.5 -5023.1 100.4 12.0
-corridor keystone/blood 2 to 2 4320.2 -5032.4 100.3 7.6
-corridor keystone/blood 2 to 3 4319.5 -5046.1 100.8 3.2
-corridor keystone/blood 2 to 4 4318.8 -5059.8 100.6 7.2
+corridor keystone/blood 2 to 2 4320.2 -5032.4 100.3 12.0
+corridor keystone/blood 2 to 3 4319.5 -5046.1 100.8 12.0
+corridor keystone/blood 2 to 4 4318.8 -5059.8 100.6 10.2
 corridor keystone/blood 2 stand 0 4317.5 -5167.6 100.0 8.5
-corridor keystone/blood 3 to 0 4318.1 -5061.6 100.4 7.8
+corridor keystone/blood 3 to 0 4318.1 -5061.6 100.4 8.5
 corridor keystone/blood 3 to 1 4317.3 -5071.9 100.4 5.7
-corridor keystone/blood 3 to 2 4323.3 -5082.1 100.5 6.6
+corridor keystone/blood 3 to 2 4323.3 -5082.1 100.5 11.4
 corridor keystone/blood 3 to 3 4329.3 -5092.3 100.9 12.0
 corridor keystone/blood 3 to 4 4323.8 -5104.1 99.9 9.6
 corridor keystone/blood 3 to 5 4318.2 -5116.0 99.3 5.0
@@ -492,41 +492,39 @@ corridor keystone/blood 15 to 1 4257.9 -5454.5 74.8 6.0
 corridor keystone/blood 15 to 2 4250.3 -5461.5 73.9 12.0
 corridor keystone/blood 15 to 3 4238.2 -5457.9 74.3 12.0
 corridor keystone/blood 15 stand 0 4248.4 -5456.3 75.0 15.0
-corridor keystone/blood 16 to 0 4238.2 -5457.9 74.3 5.0
-corridor keystone/blood 16 to 1 4246.7 -5462.0 74.1 5.0
-corridor keystone/blood 16 to 2 4255.2 -5466.1 73.0 5.0
-corridor keystone/blood 16 to 3 4261.5 -5475.6 71.3 5.0
-corridor keystone/blood 16 to 4 4253.9 -5485.8 68.9 5.0
-corridor keystone/blood 16 to 5 4243.6 -5479.2 69.4 12.0
-corridor keystone/blood 16 to 6 4236.3 -5483.4 69.6 12.0
-corridor keystone/blood 16 to 7 4236.9 -5494.6 68.2 3.8
-corridor keystone/blood 16 to 8 4237.5 -5505.9 66.5 3.0
-corridor keystone/blood 16 to 9 4238.1 -5517.1 64.5 3.0
-corridor keystone/blood 16 to 10 4235.9 -5531.6 62.5 3.0
-corridor keystone/blood 16 to 11 4233.7 -5546.1 61.2 3.0
-corridor keystone/blood 16 to 12 4231.5 -5560.6 61.8 3.0
-corridor keystone/blood 16 to 13 4229.4 -5575.1 66.5 3.0
-corridor keystone/blood 16 to 14 4235.9 -5587.6 70.6 3.0
-corridor keystone/blood 16 to 15 4242.4 -5600.1 71.6 3.0
-corridor keystone/blood 16 to 16 4248.9 -5612.6 72.7 3.0
-corridor keystone/blood 16 to 17 4239.7 -5620.9 71.7 3.0
-corridor keystone/blood 16 stand 0 4424.4 -5506.0 97.8 5.3
-corridor keystone/blood 17 to 0 4239.7 -5620.9 71.7 3.0
-corridor keystone/blood 17 to 1 4246.9 -5615.3 72.3 7.3
-corridor keystone/blood 17 to 2 4252.7 -5618.1 73.1 7.5
-corridor keystone/blood 17 to 3 4261.6 -5614.4 73.4 3.0
-corridor keystone/blood 17 to 4 4270.5 -5610.7 73.4 3.5
-corridor keystone/blood 17 to 5 4278.9 -5603.3 73.2 4.4
-corridor keystone/blood 17 to 6 4287.4 -5595.9 73.2 4.7
+corridor keystone/blood 17 to 0 4238.2 -5457.9 74.3 3.7
+corridor keystone/blood 17 to 1 4246.7 -5462.0 74.1 12.0
+corridor keystone/blood 17 to 2 4255.2 -5466.1 73.0 12.0
+corridor keystone/blood 17 to 3 4261.5 -5475.6 71.3 12.0
+corridor keystone/blood 17 to 4 4253.9 -5485.8 68.9 12.0
+corridor keystone/blood 17 to 5 4243.6 -5479.2 69.4 12.0
+corridor keystone/blood 17 to 6 4236.3 -5483.4 69.6 12.0
+corridor keystone/blood 17 to 7 4236.9 -5494.6 68.2 3.8
+corridor keystone/blood 17 to 8 4237.5 -5505.9 66.5 3.6
+corridor keystone/blood 17 to 9 4238.1 -5517.1 64.5 3.0
+corridor keystone/blood 17 to 10 4235.9 -5531.6 62.5 3.0
+corridor keystone/blood 17 to 11 4233.7 -5546.1 61.2 3.0
+corridor keystone/blood 17 to 12 4231.5 -5560.6 61.8 3.0
+corridor keystone/blood 17 to 13 4229.4 -5575.1 66.5 3.0
+corridor keystone/blood 17 to 14 4235.9 -5587.6 70.6 3.0
+corridor keystone/blood 17 to 15 4242.4 -5600.1 71.6 3.0
+corridor keystone/blood 17 to 16 4248.9 -5612.6 72.7 3.9
+corridor keystone/blood 17 to 17 4238.1 -5620.7 71.7 3.0
+corridor keystone/blood 17 to 18 4246.9 -5615.3 72.3 6.3
+corridor keystone/blood 17 to 19 4252.7 -5618.1 73.1 3.0
+corridor keystone/blood 17 to 20 4261.6 -5614.4 73.4 3.0
+corridor keystone/blood 17 to 21 4270.5 -5610.7 73.4 3.5
+corridor keystone/blood 17 to 22 4278.9 -5603.3 73.2 4.4
+corridor keystone/blood 17 to 23 4287.4 -5595.9 73.2 4.7
 corridor keystone/blood 17 stand 0 4424.4 -5506.0 97.8 5.3
 corridor keystone/blood 18 to 0 4287.4 -5595.9 73.2 3.0
-corridor keystone/blood 18 to 1 4299.6 -5587.4 73.2 3.2
+corridor keystone/blood 18 to 1 4299.6 -5587.4 73.2 3.0
 corridor keystone/blood 18 stand 0 4424.4 -5506.0 97.8 5.3
-corridor keystone/blood 19 to 0 4299.6 -5587.4 73.2 5.0
-corridor keystone/blood 19 to 1 4307.8 -5585.3 73.2 7.4
+corridor keystone/blood 19 to 0 4299.6 -5587.4 73.2 3.0
+corridor keystone/blood 19 to 1 4307.8 -5585.3 73.2 3.0
 corridor keystone/blood 19 to 2 4316.1 -5583.2 73.2 3.0
 corridor keystone/blood 19 to 3 4324.2 -5585.5 73.4 3.0
-corridor keystone/blood 19 to 4 4331.2 -5589.1 74.4 3.1
+corridor keystone/blood 19 to 4 4331.2 -5589.1 74.4 3.0
 corridor keystone/blood 19 to 5 4338.2 -5592.8 74.9 4.3
 corridor keystone/blood 19 to 6 4343.6 -5601.5 75.5 6.6
 corridor keystone/blood 19 to 7 4349.1 -5610.2 76.9 12.0
@@ -705,7 +703,6 @@ corridor keystone/blood 35 drag 10 4984.1 -4846.2 -23.3 11.7
 corridor keystone/blood 35 stand 0 4984.1 -4846.2 -23.3 12.6
 avoid keystone/blood 6.8 spawn 11000452,11000468,11000493 | 6 logs leave it alone
 avoid keystone/blood 21.1 spawn 11000504 | 1 logs leave it alone
-avoid keystone/blood 20.8 spawn 11000508,11000528 | 1 logs leave it alone
 avoid keystone/blood 26.8 spawn 11000518 | 6 logs leave it alone
 avoid keystone/blood 38.5 spawn 11000540 | 6 logs leave it alone
 avoid keystone/blood 43.1 spawn 11000541 | 6 logs leave it alone
@@ -718,9 +715,11 @@ avoid keystone/blood 28.1 spawn 11000600,11000601,11000603 | 4 logs leave it alo
 avoid keystone/blood 33.4 spawn 12195000,12195001,12195002 | 6 logs leave it alone
 avoid keystone/blood 24.1 spawn 12195003,12195004,12195005,12195006,12195007 | 2 logs leave it alone
 avoid keystone/blood 17.2 spawn 12195018 | 6 logs leave it alone
+avoid keystone/blood 19.0 spawn 12195022 | four logs leave it alone, three of them pass 24 yd away and more; the corridor comes this near
 avoid keystone/blood 24.1 spawn 12195025,12195026 | 6 logs leave it alone
 avoid keystone/blood 23.8 spawn 12195029,12195030 | 6 logs leave it alone
 avoid keystone/blood 21.3 spawn 12195039,12195040 | 6 logs leave it alone
+avoid keystone/blood 13.3 spawn 12195042,12195043 | 5 logs leave it alone
 avoid keystone/blood 22.3 spawn 12195044,12195045,12195046 | 6 logs leave it alone
 avoid keystone/blood 17.8 spawn 12195053 | 6 logs leave it alone
 avoid keystone/blood 29.2 spawn 12195054 | 6 logs leave it alone
