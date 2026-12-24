@@ -112,6 +112,21 @@ The spawns come from the world database (`--db`), or from a file (`--spawns`: gu
   that pull's gather. A window that begins before its anchor has its earlier casts at offset 0; a note names each.
 - The spawns come from the world database (`--db`), or from a file (`--spawns`).
 
+## Defensives and healing cooldowns
+
+`guard RUN_ID --route NAME [--write]` reads every defensive and healing cooldown of the party from the same log, and prints (or with
+`--write` puts in the guide) the `guard` lines of `tools/dungeon-guide/README.md`. Its options and anchors are those of `burst`.
+
+- Counted casts: health potions, healthstones, and spells with a cooldown of 25 s or more whose effect in the client data lowers damage
+  taken, absorbs, raises maximum health, heals others than the caster or makes immune. `GUARD_INCLUDE` in `tools/lib/burst_spells.py`
+  adds spells that work through a script, a triggered spell or a totem; `GUARD_EXCLUDE` leaves out racials, the party's movement and the
+  spells the party has to stand in. A cast `burst` counts is no guard cast.
+- Every use is kept, a member's second one and one alone too. Uses less than 12 s apart are one window, one over 30 s is cut at its
+  largest gap. Uses after the party's last blow of the run are left out; a note names each.
+- A window that begins before its anchor, while the tank still gathers, has negative seconds: `+-6`. One in whose first 20 s no pull is
+  fought is anchored on the pull fought nearest in time; a note names it.
+- `in neither list` names the casts with a cooldown of 25 s or more that are neither burst nor guard casts, with their uses per member.
+
 ## The route
 
 `route RUN_ID --name NAME --id N` prints the route a stored run played as lines of the dungeon's guide (`tools/dungeon-guide/README.md`), `--write` puts

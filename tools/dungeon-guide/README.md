@@ -164,6 +164,29 @@ It refuses a route pull that is not a `route` line, a boss with no `kill` line, 
 `--offline`, a spell the client data does not have. It warns of a spell pressed again in the reference log (`log N s`) sooner than
 its cooldown gives back a charge; talents that shorten a cooldown are not read.
 
+A `guard` line is what one member uses of its defensives and healing cooldowns in a window; `tools/mplus-ref/mplus-ref guard ... --write`
+writes them:
+
+```
+guard route [NAME/]PULL +SECONDS spec ID | ACTION@OFFSET[>SPEC][, ...]  # log N s; names
+guard boss [NAME/]ENTRY +SECONDS spec ID | ...
+```
+
+It has the form and the checks of a `burst` line, with these differences: SECONDS may be negative (`+-6`: the window begins 6 s before
+the tank comes to the stand); ACTION is `healthpot` (a health potion), `healthstone` or a spell id; `>SPEC` is the ChrSpecialization id
+of the member a spell is cast on, when that is another member. `--guard` compiles them into `bot_dungeon_guard`:
+
+```
+tools/dungeon-guide/compile_dungeon_guide.py --guard --write --out F         # bots_2_data_bot_dungeon_guard.sql
+```
+
+| column | value |
+|---|---|
+| `map_id`, `route`, `window`, `anchor`, `anchor_id`, `spec`, `step`, `offset_ms` | as in `bot_dungeon_burst`; the windows have their own numbers |
+| `anchor_ms` | milliseconds from the anchor to the window's start, negative before it |
+| `action`, `spell` | 0 the spell, 1 health potion, 2 healthstone; the spell id, 0 for 1 and 2 |
+| `target_spec` | the specialization of the member the spell is cast on, 0 for the caster itself or no target |
+
 A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
 BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
 `bot_dungeon_carry_kill` (`map_id`, `boss_entry`, `idx`, `entry`), loaded by `BotInstanceController::LoadCarryKill`.

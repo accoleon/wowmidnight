@@ -1486,6 +1486,51 @@ def test_burst_refusals(line, fragment):
     assert any(fragment in p[2] for p in problems), problems
 
 
+GUARDS = BURSTS + (
+    "guard route blood/4 +-6 spec 250 | 55233@0.0, healthpot@3.0  # log 31.0 s; 55233 Vampiric Blood\n"
+    "guard route blood/4 +-6 spec 65 | 6940@1.4>250, healthstone@2.0\n"
+    "guard boss blood/11 +0 spec 65 | 498@2.1  # log 100.0 s; 498 Divine Protection\n")
+
+
+def test_guard_rows_have_signed_anchors_and_the_member_a_spell_is_cast_on(tmp_path):
+    (tmp_path / "t.guide").write_text(GUARDS)
+    problems = cdg.Problems()
+    spell = cdg.burst_spells.Spell("n", 60, 1, set(), set(), False, False)
+    _, sql, warnings = cdg.compile_bursts(str(tmp_path), types.SimpleNamespace(offline=False, dbc="x"), problems,
+                                          lambda _dbc, ids: {i: spell for i in ids}, "guard")
+    assert not problems and not warnings
+    lines = sql.splitlines()
+    assert "--guard" in lines[0] and "bot_dungeon_burst" not in sql
+    assert lines[2] == "DELETE FROM `bot_dungeon_guard` WHERE `map_id` = 900;"
+    assert lines[3] == ("INSERT INTO `bot_dungeon_guard` (`map_id`, `route`, `window`, `anchor`, `anchor_id`, `anchor_ms`, `spec`, "
+                        "`step`, `action`, `spell`, `target_spec`, `offset_ms`) VALUES")
+    assert [l.rstrip(",;") for l in lines[4:]] == [
+        "(900, 1, 1, 0, 4, -6000, 250, 1, 0, 55233, 0, 0)", "(900, 1, 1, 0, 4, -6000, 250, 2, 1, 0, 0, 3000)",
+        "(900, 1, 1, 0, 4, -6000, 65, 1, 0, 6940, 250, 1400)", "(900, 1, 1, 0, 4, -6000, 65, 2, 2, 0, 0, 2000)",
+        "(900, 1, 2, 1, 11, 0, 65, 1, 0, 498, 0, 2100)"]
+
+
+@pytest.mark.parametrize("line, fragment", [
+    ("guard route blood/9 +0 spec 250 | 1@0", "guard route pull 9 is not a `route keystone/blood 9` line"),
+    ("guard boss blood/99 +0 spec 250 | 1@0", "guard boss 99 is not the entry of a `kill` line"),
+    ("guard route blood/4 +-601 spec 250 | 1@0", "the seconds after the anchor are -600..3600"),
+    ("guard route blood/4 +0 spec 250 | potion@0", "an action is healthpot@S, healthstone@S or SPELL@S"),
+    ("guard route blood/4 +0 spec 250 | 1@0>999", "cast on a member's specialization id"),
+    ("guard route blood/4 +0 spec 250 | healthpot@0>65", "cast on a member's specialization id"),
+    ("guard route blood/4 +-6 spec 65 | 1@0", "already has a line for this window"),
+    ("burst route blood/4 +-6 spec 250 | haste@0", "the seconds after the anchor are 0..3600"),
+    ("burst route blood/4 +0 spec 250 | 1@0>65", "offset must be a number"),
+])
+def test_guard_refusals(line, fragment):
+    problems = refusal(GUARDS + line + "\n")
+    assert any(fragment in p[2] for p in problems), problems
+
+
+def test_guard_and_burst_write_different_files():
+    with pytest.raises(SystemExit, match="run them apart"):
+        cdg.main(["--guard", "--burst"])
+
+
 def test_the_den_file_has_a_given_route_and_its_corridor_for_every_logged_party():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems

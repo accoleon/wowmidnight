@@ -1,4 +1,5 @@
-"""The burst windows of a logged run and their anchors in a guide (`mplus-ref burst`). No file, network or database is read here.
+"""The burst windows of a logged run (`mplus-ref burst`), its defensives and healing cooldowns (`mplus-ref guard`), and their anchors in a
+guide. No file, network or database is read here.
 
 Times are fight seconds. A press is one counted cast of one member (tools/lib/burst_spells.py).
 """
@@ -15,7 +16,9 @@ FOLLOW_REACH_S = 10.0
 PRE_BOSS_S = 5.0    # a press this long before a boss's first blow is the boss's
 FOUGHT_S = 20.0     # the creatures damaged this long from a window's start say which pull it is fought on
 
-Press = namedtuple("Press", "t spec action how name")     # action: `potion`, `trinket`, `haste` or a spellbook spell id
+# action: a word of the guide line (`potion`, `healthpot`, ...) or a spellbook spell id; target: the specialization of another member
+# the spell is cast on, 0 for any other target
+Press = namedtuple("Press", "t spec action how name target", defaults=(0,))
 Boss = namedtuple("Boss", "entry first last")             # its first and last blow
 Gather = namedtuple("Gather", "pulls came")               # route pulls fought at one stand, when the tank came there
 Window = namedtuple("Window", "anchor anchor_id anchor_s start presses")    # anchor `route` or `boss`; start: fight seconds
@@ -84,14 +87,21 @@ def engaged(bosses, t):
     return next((b for b in bosses if b.first - PRE_BOSS_S <= t <= b.last), None)
 
 
-def anchored(presses, bosses, gathers, hits):
-    """([Window], [note]) of a run: `hits` [(second, route pull, amount)] are the party's blows on creatures of route pulls."""
+def anchored(presses, bosses, gathers, hits, every=False):
+    """([Window], [note]) of a run: `hits` [(second, route pull, amount)] are the party's blows on creatures of route pulls.
+    The windows are those of `windows`; with `every` each group of presses is one, whoever and how many they are, no use before
+    the party's last blow is left out, and a window that begins before its anchor has negative seconds."""
+    held = {pull: g.came for g in reversed(gathers) for pull in g.pulls}      # the pull's first gather
     out, notes, parts = [], [], {}
+    end = max([t for t, *_ in hits] + [b.last for b in bosses], default=math.inf)
     for p in presses:
+        if every and p.t > end:
+            notes.append(f"{p.action} {p.name} of spec {p.spec} at {p.t:.1f} s: after the party's last blow of the run: left out")
+            continue
         boss = engaged(bosses, p.t)
         parts.setdefault(boss, []).append(p)
     for boss, part in parts.items():
-        for group in windows(part):
+        for group in grouped(part) if every else windows(part):
             first = group[0].t
             if boss:
                 anchor, number, origin = "boss", boss.entry, boss.first
@@ -100,16 +110,25 @@ def anchored(presses, bosses, gathers, hits):
                 for t, pull, amount in hits:
                     if first <= t <= first + FOUGHT_S:
                         damage[pull] += amount
+                if every and not any(pull in held for pull in damage):
+                    # No pull is fought from here on: the pull fought nearest in time.
+                    near = min((h for h in hits if h[1] in held), key=lambda h: abs(h[0] - first), default=None)
+                    if near:
+                        damage = Counter([near[1]])
+                        notes.append(f"window at {first:.1f} s: no blow on a route pull within {FOUGHT_S:.0f} s: "
+                                     f"anchored on pull {near[1]}, fought at {near[0]:.1f} s")
+                elif every:
+                    damage = Counter({pull: n for pull, n in damage.items() if pull in held})
                 if not damage:
                     notes.append(f"window at {first:.1f} s: no blow on a route pull within {FOUGHT_S:.0f} s: left out "
                                  f"({len(group)} presses)")
                     continue
                 anchor, number = "route", damage.most_common(1)[0][0]
-                origin = next((g.came for g in gathers if number in g.pulls), None)
+                origin = held.get(number)
                 if origin is None:
                     notes.append(f"window at {first:.1f} s: pull {number} is in no gather: left out")
                     continue
-            anchor_s = max(0, math.floor(first - origin))
+            anchor_s = math.floor(first - origin) if every else max(0, math.floor(first - origin))
             start = origin + anchor_s
             if first < start - 0.05:
                 notes.append(f"window at {first:.1f} s begins {origin - first:.1f} s before its anchor "
@@ -123,26 +142,26 @@ def anchored(presses, bosses, gathers, hits):
     return list(merged.values()), sorted(notes)
 
 
-def guide_lines(route_name, found):
-    """The `burst` lines of the windows: one per window and member; `route_name` empty for the guide's own route."""
+def guide_lines(route_name, found, word="burst"):
+    """The `burst` or `guard` lines of the windows: one per window and member; `route_name` empty for the guide's own route."""
     prefix = f"{route_name}/" if route_name else ""
     out = []
     for w in found:
         for spec in dict.fromkeys(p.spec for p in w.presses):
             mine = [p for p in w.presses if p.spec == spec]
-            actions = ", ".join(f"{p.action}@{max(0.0, p.t - w.start):.1f}" for p in mine)
+            actions = ", ".join(f"{p.action}@{max(0.0, p.t - w.start):.1f}{f'>{p.target}' if p.target else ''}" for p in mine)
             names = ", ".join(dict.fromkeys(f"{p.action} {p.name}" for p in mine))
-            out.append(f"burst {w.anchor} {prefix}{w.anchor_id} +{w.anchor_s} spec {spec} | {actions}  # log {w.start:.1f} s; {names}")
+            out.append(f"{word} {w.anchor} {prefix}{w.anchor_id} +{w.anchor_s} spec {spec} | {actions}  # log {w.start:.1f} s; {names}")
     return out
 
 
-def with_burst(text, route_name, lines, head):
-    """The guide's text with the burst lines of the route replaced by `lines` under the comment `head`."""
-    mark = f"# burst windows of route {route_name or 'keystone'}: "
+def with_windows(text, route_name, lines, head, word="burst"):
+    """The guide's text with the `word` lines of the route replaced by `lines` under the comment `head`."""
+    mark = f"# {word} windows of route {route_name or 'keystone'}: "
 
     def own(line):
         t = line.split()
-        if len(t) < 3 or t[0] != "burst":
+        if len(t) < 3 or t[0] != word:
             return False
         name, sep, _ = t[2].rpartition("/")
         return (name if sep else "") == route_name

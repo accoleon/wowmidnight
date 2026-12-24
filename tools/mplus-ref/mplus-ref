@@ -19,6 +19,8 @@
                               tanks of the others are from it, and the packs all of them stay away from; --write puts the lines in the guide
   mplus-ref route RUN_ID --name NAME --id N [--write]           the route a stored run played as lines of the dungeon's guide: pulls, gathers with their
                               stands, packs carried into a boss, Bloodlusts, passages, forces; --write puts them in the guide
+  mplus-ref burst RUN_ID --route NAME [--write]                 when the run's party pressed its offensive cooldowns, as `burst` lines of the guide
+  mplus-ref guard RUN_ID --route NAME [--write]                 when it pressed its defensives and healing cooldowns, as `guard` lines
 
 The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
 (the top keys); `--character` and `--wcl-key` reach lower keys. Responses are cached under $RUNTIME_ROOT/cache/raiderio and
@@ -40,6 +42,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 import click
@@ -1130,38 +1133,72 @@ def route(run_id, name, number, also, without, objects, guide_path, db, spawn_fi
         click.echo(f"{guide_path}: route {name}: {len(built.pulls)} pulls, {len(built.gathers)} gathers, {built.forces:.0f} of {need:.0f} forces")
 
 
-# ---------------------------------------------------------------- burst
+# ---------------------------------------------------------------- burst, guard
 
-def burst_presses(mpc, ref, dbc):
-    """[bst.Press] of the run's counted casts, a repeat of one cast within 1.5 s left out."""
+def cooldown_presses(mpc, ref, dbc, word):
+    """([bst.Press], {(spell, name, cooldown): Counter of labels}): the run's counted casts, a repeat of one cast within 1.5 s left
+    out, and its casts with a cooldown of MIN_CD_S or more that are neither a burst nor a guard cast."""
     players = ref.players()
-    casts = [(t, pid, spell) for pid, rows in mpc.ref_player_casts(ref, None, None, 1500).items() for t, spell, *_ in rows]
-    ids = {burst_spells.SPELL_AS.get(spell, spell) for *_, spell in casts}
+    casts = [(t, pid, spell, target) for pid, rows in mpc.ref_player_casts(ref, None, None, 1500).items() for t, spell, target, *_ in rows]
+    ids = {burst_spells.SPELL_AS.get(spell, spell) for _, _, spell, _ in casts}
     facts = burst_spells.load(dbc, ids)
-    out = []
-    for t, pid, spell in sorted(casts):
+
+    def spec_of(pid):
+        label = players[pid]["spec"]
+        if label not in burst_spells.SPECS:
+            raise Fail(f"unknown specialization {label!r} in the log")
+        return burst_spells.SPECS[label]
+    out, neither = [], {}
+    for t, pid, spell, target in sorted(casts, key=lambda c: c[:3]):
         book = burst_spells.SPELL_AS.get(spell, spell)
-        if got := burst_spells.counted(book, facts.get(book)):
-            label = players[pid]["spec"]
-            if label not in burst_spells.SPECS:
-                raise Fail(f"unknown specialization {label!r} in the log")
-            name = facts[book].name if book in facts else str(book)
-            out.append(bst.Press(t, burst_spells.SPECS[label], *got, name))
-    return out
+        fact = facts.get(book)
+        name = fact.name if fact else str(book)
+        burst_cast, guard_cast = burst_spells.counted(book, fact), burst_spells.guarded(book, fact)
+        if word == "burst" and burst_cast:
+            out.append(bst.Press(t, spec_of(pid), *burst_cast, name))
+        elif word == "guard" and guard_cast:
+            on = spec_of(target) if isinstance(guard_cast, int) and target in players and target != pid else 0
+            out.append(bst.Press(t, spec_of(pid), guard_cast, burst_spells.MEMBER, name, on))
+        if not burst_cast and not guard_cast and fact and fact.cooldown >= burst_spells.MIN_CD_S:
+            neither.setdefault((book, name, fact.cooldown), Counter())[players[pid]["spec"]] += 1
+    return out, neither
+
+
+def window_options(f):
+    """The arguments of `burst` and `guard`."""
+    for option in reversed([
+            click.argument("run_id", type=int),
+            click.option("--route", default="keystone", show_default=True, help="the route variant of the guide (a named_route's NAME; `keystone`: the route with no name)"),
+            click.option("--guide", "guide_path", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="the guide file (default: dungeon_guides/DUNGEON.guide of the run)"),
+            click.option("--db", help="mysql command prefix of the world DB the spawns are read from (default: the guide compiler's)"),
+            click.option("--spawns", "spawn_file", type=click.Path(exists=True, dir_okay=False), help="read the spawns from a file instead: guid, id, x, y, z, tab-separated"),
+            click.option("--dbc", type=click.Path(file_okay=False), help="client DB2 directory (default: data/dbc/enUS)"),
+            click.option("--write", is_flag=True, help="put the lines in the guide, in place of the route's older ones (default: print them)")]):
+        f = option(f)
+    return f
 
 
 @cli.command()
-@click.argument("run_id", type=int)
-@click.option("--route", default="keystone", show_default=True, help="the route variant of the guide (a named_route's NAME; `keystone`: the route with no name)")
-@click.option("--guide", "guide_path", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="the guide file (default: dungeon_guides/DUNGEON.guide of the run)")
-@click.option("--db", help="mysql command prefix of the world DB the spawns are read from (default: the guide compiler's)")
-@click.option("--spawns", "spawn_file", type=click.Path(exists=True, dir_okay=False), help="read the spawns from a file instead: guid, id, x, y, z, tab-separated")
-@click.option("--dbc", type=click.Path(file_okay=False), help="client DB2 directory (default: data/dbc/enUS)")
-@click.option("--write", is_flag=True, help="put the lines in the guide, in place of the route's older ones (default: print them)")
-def burst(run_id, route, guide_path, db, spawn_file, dbc, write):
+@window_options
+def burst(**options):
     """The burst windows of the stored run RUN_ID as `burst` lines of a route of the dungeon's guide: per window and member its
     potions, raid haste, on-use trinkets and major cooldowns with their seconds from the window's start, the window anchored on
     the stand of a route pull or on a boss's first blow. The log is read from the Warcraft Logs response cache."""
+    write_windows("burst", **options)
+
+
+@cli.command()
+@window_options
+def guard(**options):
+    """The defensives and healing cooldowns of the stored run RUN_ID as `guard` lines of a route of the dungeon's guide: every use
+    with its seconds from the window's start and the member it was cast on, health potions and healthstones included, anchored as
+    `burst` lines are; a window that begins before its anchor has negative seconds. The casts with a cooldown of 25 s or more
+    that are in neither list are printed as notes."""
+    write_windows("guard", **options)
+
+
+def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
+    """Prints or writes the `word` lines (`burst` or `guard`) of a run."""
     cdg = load_tool("compile_dungeon_guide", ROOT / "tools" / "dungeon-guide" / "compile_dungeon_guide.py")
     mpc = load_tool("mplus_compare", COMPARE)
     _, doc = find_stored(run_id)
@@ -1170,7 +1207,7 @@ def burst(run_id, route, guide_path, db, spawn_file, dbc, write):
         raise Fail(f"no guide {guide_path}")
     name = "" if route == "keystone" else route.removeprefix("keystone/")
     text, problems = guide_path.read_text(), cdg.Problems()
-    guide = cdg.parse_text(bst.with_burst(text, name, [], ""), str(guide_path), problems)
+    guide = cdg.parse_text(bst.with_windows(text, name, [], "", word), str(guide_path), problems)
     if guide is None:
         raise Fail("; ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items))
     number = next((r.id for r in guide.named_routes if r.name == name), None) if name else 0
@@ -1188,7 +1225,7 @@ def burst(run_id, route, guide_path, db, spawn_file, dbc, write):
     try:
         ref = mpc.resolve_ref(str(run_id), mpc.WclCache(runtime_root() / "cache" / "warcraftlogs"))
         log = corridor_log(mpc, ref, str(run_id), spawns)
-        presses = burst_presses(mpc, ref, dbc or cdg._shared(os.path.join("data", "dbc", "enUS")))
+        presses, neither = cooldown_presses(mpc, ref, dbc or cdg._shared(os.path.join("data", "dbc", "enUS")), word)
         damage = [(t, target, amount) for rows in mpc.ref_player_damage(ref, None, None).values()
                   for t, _, amount, _, _, target in rows]
         actors, _ = ref.master()
@@ -1203,16 +1240,20 @@ def burst(run_id, route, guide_path, db, spawn_file, dbc, write):
         if blows:
             bosses.append(bst.Boss(kill.entry, min(blows), max(blows)))
     gathers = [bst.Gather(g.pulls, g.came) for g in log.gathers(log.visits(pulls))]
-    found, notes = bst.anchored(presses, bosses, gathers, hits)
+    found, notes = bst.anchored(presses, bosses, gathers, hits, every=word == "guard")
     if not found:
-        raise Fail(f"run {run_id} has no burst window on {route}")
-    lines = bst.guide_lines(name, found)
-    new = bst.with_burst(text, name, lines, f"mplus-ref burst {run_id} --route {route}")
+        raise Fail(f"run {run_id} has no {word} window on {route}")
+    lines = bst.guide_lines(name, found, word)
+    new = bst.with_windows(text, name, lines, f"mplus-ref {word} {run_id} --route {route}", word)
     if cdg.parse_text(new, str(guide_path), problems) is None:
         raise Fail("the guide compiler refuses these lines, nothing written:\n  "
                    + "\n  ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items))
     for note in notes:
         click.echo(f"note: {note}", err=True)
+    if word == "guard":
+        for (spell, spell_name, cooldown), by in sorted(neither.items(), key=lambda x: (-x[1].total(), x[0])):
+            click.echo(f"in neither list: {spell} {spell_name}, {cooldown:.0f} s: "
+                       + ", ".join(f"{label} {n}" for label, n in by.most_common()), err=True)
     if write:
         guide_path.write_text(new)
         click.echo(f"{guide_path}: {len(found)} windows in {len(lines)} lines")
