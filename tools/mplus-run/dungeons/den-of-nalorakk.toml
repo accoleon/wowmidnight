@@ -6,6 +6,8 @@ give_up_s = 2000
 reference = "den-of-nalorakk"
 accept_ref = "26968381"
 pacing_refs = ["22980036", "26968381"]
+# further logs for mplus-compare's uptime and presses
+compare_refs = ["26976463", "26582959", "27177711", "27217303", "27263458"]
 guide = "dungeon_guides/den-of-nalorakk.guide"
 stage = "tools/mplus-run/dungeons/den-of-nalorakk.stage"
 # The Winter Squall's Harsh Winds strike the party before it fights her: she counts from the party's first blow on her.
@@ -34,12 +36,12 @@ creatures = [241813, 241816, 241809]
 [[place]]
 name = "second gather"
 pulls = { blood = [6, 7], wide = [8, 9] }
-log_fight_s = { 22980036 = 121.1, 26968381 = 125.1 }
+log_fight_s = { 22980036 = 121.1, 26968381 = 125.1, 26976463 = 130.0, 26582959 = 114.8, 27177711 = 123.1, 27217303 = 117.0, 27263458 = 106.5 }
 
 [[place]]
 name = "third gather"
 pulls = { blood = [8], wide = [10, 11] }
-log_fight_s = { 22980036 = 207.1, 26968381 = 203.1 }
+log_fight_s = { 22980036 = 207.1, 26968381 = 203.1, 26976463 = 239.5, 26582959 = 235.2, 27177711 = 238.2, 27217303 = 239.5, 27263458 = 216.9 }
 
 [[place]]
 name = "The Hoardmonger"
@@ -52,17 +54,17 @@ after = 3207
 [[place]]
 name = "valley"
 pulls = { blood = [10, 11, 12], wide = [12, 13, 14] }
-log_fight_s = { 22980036 = 474.1, 26968381 = 513.1 }
+log_fight_s = { 22980036 = 474.1, 26968381 = 513.1, 26976463 = 529.5, 26582959 = 519.8, 27177711 = 508.2, 27217303 = 540.5, 27263458 = 506.1 }
 
 [[place]]
 name = "snow field"
 pulls = { blood = [17], wide = [18] }
-log_fight_s = { 22980036 = 576.1, 26968381 = 651.1 }
+log_fight_s = { 22980036 = 576.1, 26968381 = 651.1, 26976463 = 652.6, 26582959 = 650.5, 27177711 = 628.3, 27217303 = 651.5, 27263458 = 623.0 }
 
 [[place]]
 name = "ridge"
 pulls = { blood = [25, 26, 27], wide = [26, 27, 28] }
-log_fight_s = { 22980036 = 742.1, 26968381 = 834.1 }
+log_fight_s = { 22980036 = 742.1, 26968381 = 834.1, 26976463 = 830.1, 26582959 = 788.6, 27177711 = 807.2, 27217303 = 838.5, 27263458 = 764.8 }
 
 [[place]]
 name = "Sentinel of Winter"

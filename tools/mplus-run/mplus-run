@@ -42,14 +42,14 @@ sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
 import front  # noqa: E402
 import offroute  # noqa: E402
+import places  # noqa: E402
+from places import GAP_S, MELEE, Side, log_shift, place_bounds, spans  # noqa: E402,F401
 
 TOOL = "mplus-run"
 DUNGEONS = Path(os.environ.get("MPLUS_RUN_DUNGEONS") or HERE / "dungeons")
 STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 COMPARE = ROOT / "tools" / "mplus-compare" / "mplus-compare"
 CORRIDOR = ROOT / "tools" / "mplus-ref" / "corridor.py"
-GAP_S = 5            # a fight goes on through this many seconds without a blow
-LIFE_GAP_S = 20      # a creature leaves the fight when nothing passes between it and the party for longer
 IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
@@ -62,7 +62,7 @@ SMALL = 4            # creatures: a fight the next pull could come to
 RISKY = .25
 TAKEN_ROWS = 6
 HEAL_ROWS = 10
-MELEE = 1            # Warcraft Logs' ability id of a swing
+FRONT_MIN_DAMAGE = 5e6   # a place the log deals less than this in has no row on the front page's damage table
 PACE_S = tuple(range(300, 1801, 300))
 CREATURE_BANDS = {"0": (0, 0), "1": (1, 1), "2-3": (2, 3), "4-7": (4, 7), "8-11": (8, 11), "12+": (12, math.inf)}
 DEATH_S = 15         # a death's penalty on the key's clock
@@ -72,8 +72,7 @@ CLASSES = ("fight", "draw", "walk", "wait", "recover")
 BANDS = (0, .05, .1, .15, .2, .25, .32, .4, 1.01)
 
 
-class Fail(Exception):
-    pass
+Fail = places.Fail
 
 
 def load_compare():
@@ -125,42 +124,23 @@ def db2(table):
     return wowdb2.open_table(table, directory=data).records
 
 
-class Dungeon:
+class Dungeon(places.Layout):
     """A data file, with the key limit and the bosses' names from DB2 where the file leaves them out."""
 
     def __init__(self, path):
-        self.key = path.stem
-        with open(path, "rb") as f:
-            d = tomllib.load(f)
-        self.data, self.name, self.map, self.mode = d, d["name"], d["map"], d["challenge_mode"]
+        super().__init__(path)
+        d = self.data
         self.limit_s = d.get("limit_s") or next((r.get("CriteriaCount1") for r in db2("MapChallengeMode") if r.get("ID") == self.mode), None)
         self.give_up_s = d.get("give_up_s") or (round(self.limit_s * GIVE_UP_OVER) if self.limit_s else None)
-        self.reference = d.get("reference", self.key)
         self.death_s, self.spare_s = d.get("death_penalty_s", DEATH_S), d.get("spare_s", SPARE_S)
         self.accept_ref, self.pacing_refs = d.get("accept_ref"), d.get("pacing_refs", [])
-        self.places, self.afar = d.get("place", []), set(d.get("strikes_from_afar", []))
-        self.bosses = [dict(b) for b in d.get("boss", [])]
+        self.compare_refs = d.get("compare_refs", [])
         if any("name" not in b for b in self.bosses) or not self.bosses:
             names = {r.get("ID"): r.get("Name") for r in db2("DungeonEncounter") if r.get("MapID") == self.map}
             self.bosses = self.bosses or [{"encounter": i} for i in sorted(names)]
             for b in self.bosses:
                 b.setdefault("name", names.get(b["encounter"], f"encounter {b['encounter']}"))
         self.creature = {b["encounter"]: b.get("creature") for b in self.bosses}
-
-    def path(self, field):
-        value = self.data.get(field)
-        return ROOT / value if value else None
-
-    def route(self, name):
-        """{spawn id: route pull} of a keystone route of the guide; `default` is the route without a name."""
-        guide = self.path("guide")
-        if not guide:
-            return {}
-        kind = "keystone" if name in ("", "default") else f"keystone/{name}"
-        out = {}
-        for m in re.finditer(rf"^route {re.escape(kind)} (\d+) spawn ([\d,]+)", guide.read_text(encoding="utf-8"), re.M):
-            out.update({int(s): int(m[1]) for s in m[2].split(",") if s})
-        return out
 
     def corridor(self, name):
         """The corridor of a keystone route of the guide; None when the guide has none."""
@@ -212,84 +192,6 @@ def dungeon(key):
 
 
 # ---------------------------------------------------------------- one side of the comparison: a key of ours, or a log
-
-def spans(times, gap):
-    out = []
-    for t in sorted(times):
-        if out and t - out[-1][1] <= gap:
-            out[-1][1] = t
-        else:
-            out.append([t, t])
-    return out
-
-
-class Side:
-    """What stood in the fight in every second. A creature is in the fight from its first blow taken to its death or its last
-    blow, in stretches when nothing passes between it and the party for over LIFE_GAP_S. A blow it deals counts from 5 s before
-    the party first strikes it; the blow of a creature that strikes from afar counts only after that. A second is a fight
-    second when a blow falls in it, gaps up to GAP_S closed."""
-
-    def __init__(self, dun, damage, taken, end):
-        self.n = int(end) + 1
-        self.entry, self.killed, times = {}, {}, defaultdict(list)
-        for x in damage:
-            times[x.target].append(x.t)
-            self.entry[x.target] = x.entry
-            if x.killed:
-                self.killed[x.target] = x.t
-        first, blows = {g: min(v) for g, v in times.items()}, [x.t for x in damage]
-        for x in taken:
-            if x.source in first and x.t <= self.killed.get(x.source, math.inf):
-                if x.t >= first[x.source] - (0 if self.entry[x.source] in dun.afar else 5):
-                    times[x.source].append(x.t)
-                    blows.append(x.t)
-        self.life = {g: spans([t for t in v if t <= self.killed.get(g, math.inf)], LIFE_GAP_S) for g, v in times.items()}
-        self.blows = spans(blows, GAP_S)
-        self.fight = [False] * self.n
-        for a, b in self.blows:
-            for i in range(int(a), min(self.n, int(b) + 1)):
-                self.fight[i] = True
-        self.alive = [set() for _ in range(self.n)]
-        for g, v in self.life.items():
-            for a, b in v:
-                for i in range(int(a), min(self.n, int(b) + 1)):
-                    self.alive[i].add(g)
-        boss = {c: e for e, c in dun.creature.items() if c}
-        hits = defaultdict(list)
-        for x in damage:
-            if x.entry in boss:
-                hits[boss[x.entry]].append(x.t)
-        self.boss = {e: (min(v), max(v)) for e, v in hits.items()}
-
-    def first_of(self, entries, after):
-        return min((v[0][0] for g, v in self.life.items() if self.entry[g] in entries and v[0][0] > after), default=None)
-
-    def span_at(self, t, over=3):
-        return next(((a, b) for a, b in self.blows if a <= t <= b + over), None)
-
-
-def place_bounds(places, side, killed, pulls=None, log=None, shift=0):
-    """[(name, from, to)]: a place runs from its first blow to the first blow of the next one. `pulls`: route pull -> second of
-    its first engagement (ours); `log`: the reference run id whose `log_fight_s` a place gives."""
-    starts, boss_end, last = [], 0, None
-    for p in places:
-        t = None
-        if p.get("boss"):
-            t = side.boss.get(p["boss"], (None, None))[0]
-            boss_end = last = side.boss[p["boss"]][1] if p["boss"] in killed and p["boss"] in side.boss else None
-        elif p.get("after"):
-            t = side.boss[p["after"]][1] if p["after"] in killed and p["after"] in side.boss else None
-        elif log and log in p.get("log_fight_s", {}):
-            t = p["log_fight_s"][log] + shift
-        elif pulls is not None and p.get("pulls"):
-            t = min((s for n, s in pulls.items() if n in p["pulls"]), default=None)
-        elif p.get("creatures"):
-            t = side.first_of(set(p["creatures"]), boss_end) if boss_end is not None else None
-        elif not starts:
-            t = 0
-        starts.append(t)
-    return [(p["name"], a, b) for p, a, b in zip(places, starts, starts[1:] + [last])]
-
 
 def place_rows(bounds, side, forces):
     out = []
@@ -466,20 +368,10 @@ def struck(damage, boss_spans):
     return dict(windows=len(v), median=median(v), share_4=share(4), share_8=share(8), share_12=share(12))
 
 
-def log_shift(record):
-    """Key seconds of a fight second 0. The stored clock is the clear time less the log's end, and the clear time holds the death
-    penalties: the penalty that puts the log's start within 12 s before the key's start is the one that was paid."""
-    clock, deaths = record["clock"]["fight_start_minus_run_start_s"], len(record.get("deaths") or [])
-    fits = [clock - p * deaths for p in (15, 5, 0) if -12 <= clock - p * deaths <= 0]
-    if not fits:
-        raise Fail(f"the stored clock of {record['run_id']} ({clock} s, {deaths} deaths) puts no log start before the key's start")
-    return fits[0]
-
-
 def read_log(dun, ref):
     """The tables of one reference run, computed once for one state of these tools, the dungeon's file and the stored log."""
     t0, state = time.monotonic(), hashlib.sha256()
-    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "front.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
+    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(repr(sorted((k, str(v)) for k, v in vars(dun).items())).encode())
     state.update(json.dumps(mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")).record, sort_keys=True).encode())
@@ -560,20 +452,8 @@ def compute_route_logs(dun, route, refs):
 def compute_log(dun, ref):
     r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
     players, owner, (actors, abilities) = r.players(), r.owner(), r.master()
-    shift = log_shift(r.record)
-    who = lambda e, side: f"{e[side + 'ID']}.{e.get(side + 'Instance', 0)}"
     entry = lambda i: actors.get(i, {}).get("gameID", 0)
-    damage, taken = [], []
-    for e in mpc.ref_damage_events(r, 0, None):
-        src = e.get("sourceID")
-        if e["type"] == "damage" and (src in players or src in owner) and e.get("targetID") not in players and e.get("targetID") not in owner:
-            damage.append(arc.Damage(r.fs(e["timestamp"]) + shift, owner.get(src, src), 0, e.get("amount", 0) + e.get("absorbed", 0), False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
-    for e in r.events("DamageTaken"):
-        src = e.get("sourceID")
-        if e["type"] == "damage" and e.get("targetID") in players and src not in players and entry(src):
-            taken.append(arc.Taken(r.fs(e["timestamp"]) + shift, e["targetID"], who(e, "source"), entry(src), actors[src].get("name", ""),
-                                   0 if e.get("abilityGameID") == MELEE else e.get("abilityGameID", 0), 0, 1, 0, False, e.get("amount", 0) + e.get("absorbed", 0), e.get("absorbed", 0)))
-    side = Side(dun, damage, taken, max(x.t for x in damage))
+    shift, damage, taken, side = places.log_side(mpc, dun, r)
     value, need = mpc.ref_forces(r)
     killed = {b["encounter"] for b in dun.bosses}
     bounds = place_bounds(dun.places, side, killed, log=ref, shift=shift)
@@ -723,9 +603,9 @@ def reach_of(dun):
     return functools.partial(arc.out_of_reach, pace, dun.limit_s, dun.spare_s, dun.death_s)
 
 
-def read_key(dun, spec, runtime, key, span_s, kit, reach=None):
+def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False):
     """The tables of one key: one read of its rows, everything counted from them. With `reach` it is read to the second from which it
-    could not be timed."""
+    could not be timed. `with_side`: with mplus-compare's side of the key, under `byplace`."""
     t0 = time.monotonic()
     db = arc.Archive(spec, runtime)
     lost = None
@@ -737,13 +617,8 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None):
     rows = db.read(key, span_s)
     t1 = time.monotonic()
     side = Side(dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
-    way, killed = dun.route(key.route), {e.encounter for e in rows.encounters if e.result == "kill"}
-    first_pull = {}
-    for e in rows.engaged:
-        if e.spawn in way:
-            first_pull.setdefault(way[e.spawn], e.t)
-    route_places = [p | {"pulls": p["pulls"].get(key.route, [])} if "pulls" in p else p for p in dun.places]
-    bounds = place_bounds(route_places, side, killed, pulls=first_pull)
+    way = dun.route(key.route)
+    bounds = places.key_bounds(dun, rows, side)
     starts = sorted((a, i, n) for i, (n, a, _) in enumerate(bounds) if a is not None)
     place_at = lambda t: next((n for a, _, n in reversed(starts) if a <= t), "start")
     dead = dead_spans(rows)
@@ -803,7 +678,10 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None):
         waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
     out["off_route"] = off_route(dun, db, key, rows, way, dead, boss_spans, place_at)
     out["out_of_reach_s"] = lost if result == "given up" else None
-    return tidy(out), t1 - t0, time.monotonic() - t1
+    out = tidy(out)
+    if with_side:
+        out["byplace"] = mpc.byplace.ours_side(mpc.Ours(str(db.path)), key, bounds, rows.end, rows.wipes)
+    return out, t1 - t0, time.monotonic() - t1
 
 
 def off_route(dun, db, key, rows, way, dead, boss_spans, place_at):
@@ -1005,8 +883,11 @@ def render(doc, dun):
     for lv in levels:
         log = nearest_log(logs, lv)
         names_of = {str(e): n for k in sets[main]["keys"] for e, n in k["names"].items()} | (logs[log]["names"] if log else {})
-        out += front.section(lv, sets, logs[log] if log else None, main, table, lambda x: doc["spells"].get(str(x), str(x)) if x else "melee",
+        page = front.section(lv, sets, logs[log] if log else None, main, table, lambda x: doc["spells"].get(str(x), str(x)) if x else "melee",
                              lambda e: names_of.get(str(e)) or str(e))
+        if page:
+            page[2:2] = by_place_front(doc["byplace"].get(str(lv)), main, lv)
+        out += page
     out += [f"## Keys of {main}", ""]
     rows = []
     for k in sets[main]["keys"]:
@@ -1036,6 +917,28 @@ def render(doc, dun):
     out += [f"- log {r}: +{x['level']}, {x['time']:.0f} s, {x['deaths']} deaths; key second = fight second {x['shift']:+.1f}" for r, x in logs.items()]
     out += [f"- {n}" for n in doc["notes"]]
     return "\n".join(out) + "\n"
+
+
+def by_place_front(got, main, lv):
+    """The front page's part of mplus-compare's analyses by place: the damage ratios and the flagged uses."""
+    if not got:
+        return []
+    out, ratios = [], got["ratios"]
+    specs = list(dict.fromkeys(r["spec"] for r in ratios))
+    rows = []
+    for place in dict.fromkeys(r["place"] for r in ratios):
+        have = {r["spec"]: r for r in ratios if r["place"] == place}
+        if sum(r["ref"] for r in have.values()) >= FRONT_MIN_DAMAGE:
+            first = next(iter(have.values()))
+            rows.append([place] + [num(have[s]["ratio"], 2) if s in have else "-" for s in specs] + [f"{first['seconds']:.0f}", first["keys"]])
+    out += [f"Damage by spec and place, ours / log ({got['log']}), over a window of equal length from each place's first blow (`compare-{lv}/report.md`: "
+            "abilities, uptime, presses):", ""]
+    out += table(["place"] + specs + ["window s", "keys"], rows)
+    out += [f"Damage potions, raid haste and major cooldowns that {main} and the logs ({got['logs']}) use in different places:", ""]
+    if not got["flags"]:
+        return out + ["None.", ""]
+    return out + table(["place", "spec", "what", "logs", "our keys", ""],
+                       [[x["place"], x["spec"], x["what"], x["logs"], x["keys"], x["flag"]] for x in got["flags"]])
 
 
 def place_section(lv, sets, logs, main):
@@ -1447,10 +1350,15 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
             notes.append("mplus-compare is left out: --no-compare")
         reach = reach_of(dun) if give_up else None
         clock.part("read the fastest log")
+        side_refs = [r for r in dict.fromkeys([dun.accept_ref, *dun.compare_refs]) if r in dun.records()] if bundles and dun.places else []
+        notes += [f"log {r} is not stored: left out of uptime and presses" for r in dun.compare_refs if bundles and r not in dun.records()]
         fork = multiprocessing.get_context("fork")
         with ProcessPoolExecutor(jobs or min(24, os.cpu_count() or 4), mp_context=fork) as pool:
             log_jobs = {r: pool.submit(read_log, dun, r) for r in logs_wanted}
-            key_jobs = {n: [pool.submit(read_key, dun, db.spec, runtime, k, span_s, kit, reach) for k in keys] for n, (db, keys) in opened.items()}
+            cache = str(runtime / "cache" / "warcraftlogs")
+            side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, cache) for r in side_refs}
+            key_jobs = {n: [pool.submit(read_key, dun, db.spec, runtime, k, span_s, kit, reach, bool(side_refs) and n == next(iter(opened))) for k in keys]
+                        for n, (db, keys) in opened.items()}
             all_jobs = {lv: [pool.submit(compare_analysis, args, name) for name in mpc.ANALYSES] for lv, args in bundles.items()}
             read = {n: [j.result() for j in js] for n, js in key_jobs.items()}
             clock.part("read the keys and built their tables")
@@ -1461,11 +1369,32 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
             for r, j in log_jobs.items():
                 logs[r], took = j.result()
                 clock.part(f"  log {r}", took)
+            sides = [r.pop("byplace", None) for r, _, _ in read.get(next(iter(opened)), [])]
+            log_sides = []
+            for r, j in side_jobs.items():
+                try:
+                    log_sides.append(j.result())
+                except mpc.Fail as e:
+                    notes.append(f"log {r} is left out of abilities, uptime and presses: {e}")
+            by_place = {}
             if running:
                 clock.at = time.monotonic()
-                gaps = {str(lv): write_all(args, [j.result() for j in all_jobs[lv]], out / f"compare-{lv}") for lv, args in bundles.items()}
-                clock.part("waited for mplus-compare's analyses")
-        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if reach else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes)
+                gaps, counted = {}, 0.0
+                for lv, args in bundles.items():
+                    parts = [j.result() for j in all_jobs[lv]]
+                    began = time.monotonic()
+                    mine = [s for s, (r, _, _) in zip(sides, read[next(iter(opened))]) if s and r["level"] == lv]
+                    if mine and log_sides and log_sides[0]["label"] == dun.accept_ref:
+                        abilities, ratios = mpc.byplace.abilities(log_sides[:1], mine)
+                        presses, flags = mpc.byplace.presses(log_sides, mine)
+                        parts += [(s, None) for s in (abilities, mpc.byplace.uptime(log_sides, mine)[0], presses)]
+                        by_place[str(lv)] = dict(ratios=ratios, flags=flags, log=dun.accept_ref, logs=", ".join(s["label"] for s in log_sides))
+                    counted += time.monotonic() - began
+                    gaps[str(lv)] = write_all(args, parts, out / f"compare-{lv}")
+                waited = time.monotonic() - clock.at
+                clock.part("counted abilities, uptime and presses", counted)
+                clock.part("waited for mplus-compare's analyses", waited - counted)
+        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if reach else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes, byplace=by_place)
         for name, (db, keys) in opened.items():
             rows = [r for r, _, _ in read[name]]
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
