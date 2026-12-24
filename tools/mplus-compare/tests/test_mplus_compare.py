@@ -655,3 +655,15 @@ def test_casts_of_one_name_and_triggered_casts(mc):
     assert mc.cast_gap(8.7, 4.0, 52.0, 50.0) == (8.7, 4.0)
     assert mc.cast_gap(5.0, 1.8, 5.0, 1.8) == (5.0, 1.8)
     assert mc.cast_gap(5.0, 1.8, 0.0, 0.0) == (5.0, 1.8)
+
+
+def test_aura_spans(mc):
+    spans = mc.aura_spans
+    assert spans([(5, "on"), (8, "change"), (15, "off"), (90, "on")], 0, 100) == (2, 20)
+    # The first row ends or changes it: it stood from the window's begin.
+    assert spans([(10, "off")], 0, 100) == (0, 10)
+    assert spans([(10, "change")], 0, 100) == (0, 100)
+    # Rows before the window only say what stands at its begin.
+    assert spans([(5, "on"), (30, "off")], 20, 100) == (0, 10)
+    assert spans([(5, "on"), (10, "off")], 20, 100) == (0, 0)
+    assert spans([(5, "on")], 20, 100) == (0, 80)

@@ -14,6 +14,8 @@
   mplus-compare tank-position --ref R [--ours DB]     the tank's speed and direction against its facing, and the pack around it, per 0.5 s
   mplus-compare kicks       --ref R --ours DB [...]   enemy casts begun, interrupted, stopped, completed per caster
   mplus-compare census      --ref R --ours DB [...]   every ability's casts per minute per spec; never-cast flags
+  mplus-compare buffs       --ref R --ours DB [...]   every buff each player holds: applications, time up, what only one side has
+  mplus-compare healing     --ref R --ours DB [...]   heals given and absorbs held, per player and spell
   mplus-compare all         --ref R --ours DB --out DIR   every analysis, one report bundle
   mplus-compare anchors     --ref R [--ours DB]       the windows each side resolves (the reference's gathers, our chains)
   mplus-compare accept      --ref R --ours DB [--plan FILE] [--json OUT]   pass or fail per acceptance point of our keystone runs
@@ -2109,10 +2111,174 @@ def census(ctx):
     return sec
 
 
+def aura_spans(rows, lo, hi):
+    """(applications, seconds up) of [(t, kind)] in the order of t, kind `on`, `change` or `off`, within lo..hi: an aura whose first row is a
+    change or an end was up from `lo` on, one that never ends is up to `hi`; a row before `lo` only says what stands at `lo`."""
+    n, up, since = 0, 0.0, None
+    for i, (t, kind) in enumerate(rows):
+        if i == 0 and kind != "on":
+            since = lo
+        if kind == "off":
+            if since is not None:
+                up, since = up + max(0.0, t - max(since, lo)), None
+        elif since is None:
+            since = t
+            n += kind == "on" and t >= lo
+    return n, up + (hi - max(since, lo) if since is not None else 0.0)
+
+
+def ref_auras(ref, lo, hi):
+    """{player: {spell: [(fight s, on|change|off, caster is a player or its pet)]}} of the players' buffs."""
+    kinds = {"applybuff": "on", "removebuff": "off", "refreshbuff": "change", "applybuffstack": "change", "removebuffstack": "change"}
+    pl, owner = ref.players(), ref.owner()
+    out = defaultdict(lambda: defaultdict(list))
+    for e in ref.events("Buffs", "Friendlies", lo, hi):
+        if e.get("targetID") in pl and e["type"] in kinds:
+            src = e.get("sourceID")
+            out[e["targetID"]][e["abilityGameID"]].append((ref.fs(e["timestamp"]), kinds[e["type"]], src in pl or src in owner))
+    return out
+
+
+def our_auras(P, hi):
+    """{guid: {spell: [(s, on|change|off)]}} of `member_aura`, the aura of every caster by itself merged: up while any stands."""
+    out = defaultdict(lambda: defaultdict(list))
+    held = defaultdict(set)
+    marks = ",".join("?" * len(P.members))
+    for t, g, spell, what, caster in P.db.q(f"SELECT t, guid, spell, what, caster FROM member_aura WHERE run_id=? AND guid IN ({marks}) "
+                                            "AND t <= ? ORDER BY id", P.run, *P.members, hi):
+        up = held[(g, spell)]
+        kind = "change"
+        if what == 2:
+            known = caster in up
+            up.discard(caster)
+            if up:
+                continue
+            kind = "off"
+            if not known and out[g][spell] and out[g][spell][-1][1] == "off":
+                continue
+        elif what == 0:
+            kind = "change" if up else "on"
+            up.add(caster)
+        out[g][spell].append((t / 1000, kind))
+    return out
+
+
+def buffs(ctx):
+    sec = Section("buffs", "Every buff each player holds: applications a minute and time up, reference against ours")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    wp = window_parties(ctx)
+    both, ref_only, ours_only = ctx.specs()
+    name = ctx.spells.name
+    sec.sources += [f"reference {ctx.ref.label}: Buffs/Friendlies on the players, {rw.label}",
+                    f"ours {ctx.ours_label()}: member_aura; {len(wp)} parties, {ctx.win.describe()}",
+                    "the log names a buff that stands from before the fight only when it changes; up = share of the window; buffs of one name merge (the longest up counts); missing = the reference holds it and ours never does; "
+                    "ours-only = the other way round; passive auras are in neither log"]
+    ra = ref_auras(ctx.ref, rw.lo, rw.hi)
+    rsec = rw.hi - rw.lo
+    ours, osec = defaultdict(lambda: defaultdict(list)), defaultdict(float)
+    for P, w in wp:
+        got = our_auras(P, w.hi)
+        for g, m in P.members.items():
+            osec[m["spec"]] += (w.hi - w.lo) / 1000
+            best = {}
+            for s, rows in got[g].items():
+                v = aura_spans(rows, w.lo / 1000, w.hi / 1000)
+                k = name(s).lower()
+                if k not in best or v[1] > best[k][1]:
+                    best[k] = (*v, s)
+            for k, v in best.items():
+                ours[m["spec"]][k].append(v)
+    held, lacks = defaultdict(list), 0
+    for spec in both:
+        refs = {}
+        for a in ctx.ref_spec(spec)[:1]:
+            for s, rows in ra[a].items():
+                v = aura_spans([r[:2] for r in rows], rw.lo, rw.hi)
+                k = name(s).lower()
+                if k not in refs or v[1] > refs[k][1]:
+                    refs[k] = (*v, s)
+        rows = []
+        for k in set(refs) | set(ours[spec]):
+            rn, rup, rs = refs.get(k, (0, 0.0, None))
+            on = sum(v[0] for v in ours[spec].get(k, []))
+            oup = sum(v[1] for v in ours[spec].get(k, []))
+            s = rs or ours[spec][k][0][2]
+            r, o = rup / rsec, oup / osec[spec] if osec[spec] else None
+            flag = "" if not ctx.ours else "missing" if k in refs and k not in ours[spec] else "ours-only" if k not in refs else ""
+            lacks += flag == "missing"
+            if flag:
+                held[(flag, k)].append((spec, s, r if flag == "missing" else o))
+            if ctx.ours and k in refs:
+                sec.gap(f"{spec} buff {name(s)} up", r, o, f"{spec} buffs", "buffs")
+            rows.append([s, name(s)[:40], rn / rsec * 60, on / osec[spec] * 60 if osec[spec] else None, r, o, ratio(o, r) if r else None, flag])
+        rows.sort(key=lambda r: -max(r[4], r[5] or 0))
+        sec.table(f"{spec}: buffs held", ["spell", "buff", "ref a min", "ours a min", "ref up", "ours up", "ratio", "flag"], rows)
+    if ctx.ours:
+        for flag, title in (("missing", "Buffs the reference holds and ours never does"), ("ours-only", "Buffs only ours holds")):
+            sec.table(title, ["spell", "buff", "players", "longest up", "who"],
+                      sorted([[v[0][1], name(v[0][1])[:40], len(v), max(x[2] for x in v), " ".join(x[0].split("-")[1] for x in v)]
+                              for (f, _), v in held.items() if f == flag], key=lambda r: (-r[2], -r[3])))
+        sec.headline = {"buffs the reference holds and ours never does": lacks}
+    if ref_only or ours_only:
+        sec.notes.append(f"unmatched specs: reference only {ref_only or '-'}, ours only {ours_only or '-'}")
+    return sec
+
+
+def healing(ctx):
+    sec = Section("healing", "Healing and absorbs by the player that gives them and the spell, reference against ours")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    wp = window_parties(ctx)
+    both, _, _ = ctx.specs()
+    name = ctx.spells.name
+    sec.sources += [f"reference {ctx.ref.label}: Healing/Friendlies (heal and absorbed, pets on their owner), {rw.label}",
+                    f"ours {ctx.ours_label()}: heal_done (effective) and damage_taken.absorbs; {len(wp)} parties, {ctx.win.describe()}",
+                    "per second of the window, on players only; abilities of one name merge"]
+    pl, owner = ctx.ref.players(), ctx.ref.owner()
+    R, ids = defaultdict(Counter), {}
+    A, B = defaultdict(Counter), defaultdict(Counter)
+    for e in ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi):
+        src = e.get("sourceID")
+        src = src if src in pl else owner.get(src)
+        if src in pl and e.get("targetID") in pl and e["type"] in ("heal", "absorbed"):
+            k = name(e["abilityGameID"]).lower()
+            ids.setdefault(k, e["abilityGameID"])
+            (R[pl[src]["spec"]] if e["type"] == "heal" else A[pl[e["targetID"]]["spec"]])[k] += e.get("amount", 0)
+    O, osec = defaultdict(Counter), 0.0
+    for P, w in wp:
+        osec += (w.hi - w.lo) / 1000
+        spec_of = {g: m["spec"] for g, m in P.members.items()}
+        by_name = {m["name"] for m in P.members.values()}
+        for t, g, d in P.db.rows(list(P.members), "heal", "done", w.lo, w.hi, P.run):
+            if d.get("spell") and d.get("target") in by_name:
+                k = name(d["spell"]).lower()
+                ids.setdefault(k, d["spell"])
+                O[spec_of[g]][k] += d.get("effective") or 0
+        for t, g, d in P.db.rows(list(P.members), "damage", "taken", w.lo, w.hi, P.run):
+            for part in (d.get("absorbs") or "").split(","):
+                spell, _, amount = part.partition(":")
+                if spell.isdigit() and amount.isdigit():
+                    k = name(int(spell)).lower()
+                    ids.setdefault(k, int(spell))
+                    B[spec_of[g]][k] += int(amount)
+    for title, ref_by, our_by in (("heals given", R, O), ("absorbs that stopped damage on it", A, B)):
+        for spec in both:
+            rows = []
+            for k in set(ref_by[spec]) | set(our_by[spec]):
+                r, o = ref_by[spec][k] / (rw.hi - rw.lo), our_by[spec][k] / osec if osec else None
+                sec.gap(f"{spec} {title}: {name(ids[k])} /s", r, o, title, "healing")
+                rows.append([ids[k], name(ids[k])[:40], r, o, ratio(o, r) if r else None])
+            rows.sort(key=lambda x: -max(x[2], x[3] or 0))
+            total = [sum(x[i] or 0 for x in rows) for i in (2, 3)]
+            sec.table(f"{spec}: {title}, per second", ["spell", "ability", "reference", "ours", "ratio"],
+                      [["", "all", total[0], total[1] if osec else None, ratio(total[1], total[0])]] + rows[:40])
+    return sec
+
+
+
 ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census}
+            "census": census, "buffs": buffs, "healing": healing}
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "tank-gather": "gather:1",
-                  "tank-position": "gather:1", "kicks": "run", "census": "run"}
+                  "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run"}
 
 
 # ---------------------------------------------------------------- accept
