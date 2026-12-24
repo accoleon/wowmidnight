@@ -1452,7 +1452,7 @@ class Verify(unittest.TestCase):
     def run_on(self, edit=lambda kind, answer: answer, text=None):
         with tempfile.TemporaryDirectory() as d:
             self.server = FakeServer(text or self.TEXT, d, edit)
-            return sl.verify_stage("s1", text or self.TEXT, self.server, data()[1])
+            return sl.verify_stage("s1", text or self.TEXT, self.server, data()[1], pause_s=0)
 
     def off(self, edit, text=None):
         return {r["name"]: r["off"] for r in self.run_on(edit, text) if r["off"]}
@@ -1511,7 +1511,31 @@ class Verify(unittest.TestCase):
 
         self.assertEqual(self.off(late), {first: ["the server gave no stat sheet (.bots stats)"]})
         lines = [c[-1].splitlines() for c in self.server.calls if "bots stats" in c[-1]]
-        self.assertEqual([len(x) for x in lines], [5, 2, 1])
+        self.assertEqual([len(x) for x in lines], [5, 2, 1, 5, 1, 1])      # a difference is read once more
+
+    def test_a_state_between_two_readings_is_no_difference(self):
+        first = sl.bot_names(self.TEXT)[0]
+        seen = []
+
+        def passing(kind, answer):
+            if kind == "stats " + first:
+                seen.append(kind)
+                return re.sub(r"sta \d+", "sta 40000", answer) if len(seen) == 1 else answer
+            return answer
+
+        self.assertEqual(self.off(passing), {})
+        self.assertEqual(len(seen), 2)
+
+    def test_a_guardian_out_of_bear_form_is_compared_as_in_it(self):
+        text = reference_stage(26976463)[1].with_suffix(".stage").read_text()
+        bear = next(n for n, b in sl.staged_bots(text)[0].items() if b["header"][-2] == "Guardian")
+        logged = sl.staged_bots(text)[0][bear]["sheet"]["stats"]["stamina"]
+
+        def standing(value):
+            return lambda kind, answer: re.sub(r"sta \d+", "sta %d" % value, answer) if kind == "stats " + bear else answer
+
+        self.assertEqual(self.off(standing(logged / 1.4), text), {})
+        self.assertIn(bear, self.off(standing(logged), text))
 
     def test_a_weapon_oil_is_taken_off_the_ratings(self):
         n = next(k for k, b in sl.staged_bots(self.TEXT)[0].items() if b["sheet"]["ratings"])
