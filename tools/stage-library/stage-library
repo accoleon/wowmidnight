@@ -3227,7 +3227,6 @@ def compose(texts):
 # verify: a slice's characters against the stage file they were made from
 # ---------------------------------------------------------------------------
 
-OBSERVE = ROOT / "tools" / "observe" / "observe"
 VERIFY_JOBS = 16
 TEMP_ENCHANT_FIELD = 4      # item_instance.enchantments holds (id duration charges) per enchantment slot, the temporary one second
 RATING_NAME = {"crit": "crit", "haste": "haste", "mastery": "mastery", "vers": "versatility"}
@@ -3429,9 +3428,10 @@ def compare_bot(want, have, stats, rows, talents):
 
 
 def run_observe(args, timeout=60):
-    """(exit code, output) of one tools/observe call."""
+    """(exit code, output) of one tools/observe call, from the checkout that holds the slice (a worktree has none of its own)."""
+    root = ROOT if (ROOT / "stacks" / "active" / args[0]).is_dir() else MAIN
     try:
-        p = subprocess.run([str(OBSERVE), *args], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout)
+        p = subprocess.run([str(root / "tools" / "observe" / "observe"), *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, "no answer within %d s" % timeout
     return p.returncode, p.stdout + (p.stderr if p.returncode else "")

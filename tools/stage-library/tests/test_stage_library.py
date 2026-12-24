@@ -1516,10 +1516,21 @@ class Verify(unittest.TestCase):
         node = next(iter(ref["nodes"]))
         less = {k: v for k, v in ref["nodes"].items() if k != node}
         answers = iter([ref["nodes"], less])
-        off, _ = [], None
         with unittest.mock.patch.object(sl, "talent_nodes", lambda t, text: next(answers)):
             off, _ = sl.compare_bot(bots[n], dict(bots[n], bags=bots[n]["gives"]), None, None, talents)
         self.assertRegex(off[0], r"^talent node %d: none, not entry" % node)
+
+    def test_the_checkout_that_holds_the_slice_is_asked(self):
+        with tempfile.TemporaryDirectory() as d:
+            here, main = Path(d) / "worktree", Path(d) / "main"
+            for root in (here, main):
+                (root / "tools/observe").mkdir(parents=True)
+                (root / "tools/observe/observe").write_text("#!/bin/sh\necho %s $1 $2\n" % root.name)
+                (root / "tools/observe/observe").chmod(0o755)
+            (here / "stacks/active/own").mkdir(parents=True)
+            with unittest.mock.patch.multiple(sl, ROOT=here, MAIN=main):
+                self.assertEqual(sl.run_observe(["own", "x"]), (0, "worktree own x\n"))
+                self.assertEqual(sl.run_observe(["other", "x"]), (0, "main other x\n"))
 
     def test_live_and_a_file_without_bots_are_refused(self):
         with self.assertRaises(sl.StageError):
