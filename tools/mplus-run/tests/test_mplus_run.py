@@ -572,6 +572,19 @@ def test_play_waits_for_a_quiet_host_with_a_deadline(slice_root, monkeypatch):
     assert 30 <= clock.now - t0 <= 40
 
 
+def test_play_does_not_wait_for_the_first_tick_window(slice_root, monkeypatch):
+    monkeypatch.setattr(player.os, "getloadavg", lambda: (5.0, 0, 0))
+    clock = FakeClock(time.time())
+    plan = make_plan(slice_root, FakeShell(), clock=clock)
+    t0 = clock.now
+    monkeypatch.setattr(plan, "tick_ms", lambda: None)
+    plan.wait_quiet()
+    assert clock.now == t0
+    monkeypatch.setattr(plan, "tick_ms", lambda: plan.tick_max + 1)
+    with pytest.raises(player.PlayError, match="not quiet"):
+        plan.wait_quiet()
+
+
 def test_play_saves_and_fails_when_a_key_never_starts(slice_root):
     clock = FakeClock(time.time())
     with pytest.raises(player.PlayError, match="the set is not whole"):

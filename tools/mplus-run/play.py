@@ -292,8 +292,9 @@ class Plan:
         until = self.clock.time() + self.wait_s
         while True:
             load, tick = os.getloadavg()[0], self.tick_ms()
-            if load < self.load_max and tick is not None and tick < self.tick_max:
-                return self.say(f"host load {load:.1f}, longest world tick {tick:.0f} ms")
+            # A server that has just started has no tick window yet: the host load decides, and tick.txt records the ticks of the set.
+            if load < self.load_max and (tick is None or tick < self.tick_max):
+                return self.say(f"host load {load:.1f}, longest world tick {'not measured yet' if tick is None else f'{tick:.0f} ms'}")
             state = f"host load {load:.1f} (limit {self.load_max:g}), longest world tick {'unknown' if tick is None else f'{tick:.0f} ms'} (limit {self.tick_max:g})"
             if self.clock.time() >= until:
                 raise PlayError(f"not quiet within {self.wait_s} s: {state}")
