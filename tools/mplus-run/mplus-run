@@ -1676,12 +1676,13 @@ def dungeons():
 @click.option("--wait", "wait_s", type=click.IntRange(min=0), default=1800, show_default=True, help="seconds to wait for the two")
 @click.option("--down", is_flag=True, help="take the slice's containers down after the set")
 @click.option("--give-up/--no-give-up", default=True, help="stop watching a key from the second it cannot be timed")
+@click.option("--until", "until_s", type=click.IntRange(min=1), help="play one stretch: every key is over at this second of its clock, and none is given up before")
 @click.option("--dry-run", is_flag=True, help="print each step, run nothing")
-def play(slice_name, dungeon_key, levels, stage, out, load_max, tick_max, wait_s, down, give_up, dry_run):
+def play(slice_name, dungeon_key, levels, stage, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
     """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs."""
     import play as player
     dun = dungeon(dungeon_key)
-    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up else None)
+    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up and not until_s else None, until_s=until_s)
     if dry_run:
         plan.describe()
     else:

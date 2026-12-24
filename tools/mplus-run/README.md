@@ -25,6 +25,8 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
 5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
+   `--until S` plays one stretch: every key is over at second S of its clock ("played to S s") and none is given up before; with a
+   stage file that starts past a boss (`cleared` in docs/bot-stage-files.md) a set of one place takes minutes.
 6. Saves `bots-events.sqlite.zst`, the server's logs, `set.json` (the keys with their results) and `MD5SUMS`. `--down` then
    takes the containers down.
 

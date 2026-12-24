@@ -493,10 +493,10 @@ def slice_root(world, monkeypatch):
 
 
 def make_plan(root, shell, levels="10x1,12x1", clock=None, **kw):
-    a = dict(stage=None, out=root / "out", load_max=40, tick_max=200, wait_s=30, down=False) | kw
+    a = dict(stage=None, out=root / "out", load_max=40, tick_max=200, wait_s=30, down=False, until_s=None) | kw
     clock = clock or FakeClock(time.time())
     return player.Plan(root, "s1", mr.dungeon("test-halls"), levels, a["stage"], a["out"], a["load_max"], a["tick_max"], a["wait_s"], a["down"],
-                       mr.mpc.SPEC_NAMES, shell, clock)
+                       mr.mpc.SPEC_NAMES, shell, clock, until_s=a["until_s"])
 
 
 def staged(root, clock, fast_only=False):
@@ -531,6 +531,15 @@ def test_play_plays_and_saves_a_set(slice_root, capsys):
     assert shell.stopped and ["./stack.sh", "down", "s1"] in shell.calls
     db = arc.Archive(out / "bots-events.sqlite.zst", slice_root)
     assert len(db.keys(mr.mpc.SPEC_NAMES, 9)) == 2
+
+
+def test_play_until_ends_every_running_key_at_that_second(slice_root):
+    clock = FakeClock(time.time())
+    t0 = clock.now
+    make_plan(slice_root, FakeShell(staged(slice_root, clock)), clock=clock, until_s=60).run()
+    doc = json.loads((slice_root / "out/set.json").read_text())
+    assert doc["until_s"] == 60 and doc["keys"]["x2"]["result"] == "played to 60 s"
+    assert clock.now - t0 < 120
 
 
 def test_play_names_every_failed_check(slice_root):
