@@ -700,7 +700,7 @@ class FromReportPullItems(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.items = sl.PullItems()
-        cls.aura, cls.rune = max(cls.items.runes.items(), key=lambda row: row[1])
+        cls.aura, cls.rune = max(((a, i) for a, i in cls.items.runes.items() if i not in cls.items.single), key=lambda row: row[1])
         cls.enchant, cls.oil = max(cls.items.oils.items())
 
     def event(self, oiled=(15, 16)):
@@ -711,6 +711,10 @@ class FromReportPullItems(unittest.TestCase):
         self.assertEqual(self.items.of_pull(self.event(), 5), [(self.rune, 5), (242747, 1), (self.oil, 2)])
         self.assertEqual(self.items.of_pull(self.event(oiled=(15,)), 1)[-1], (self.oil, 1))
         self.assertEqual(self.items.of_pull({}, 5), [])
+
+    def test_a_lasting_rune_is_given_once(self):
+        aura = next(a for a, i in self.items.runes.items() if i == 243191)
+        self.assertEqual(self.items.of_pull({"auras": [{"ability": aura}]}, 5), [(243191, 1)])
 
     def test_the_whetstone_of_a_logged_brewmaster(self):
         self.assertEqual(self.items.oils.get(7905), 237371)

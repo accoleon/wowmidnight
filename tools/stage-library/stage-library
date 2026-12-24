@@ -1301,6 +1301,8 @@ class PullItems:
         table = open_db2(dbc)
         effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}
         item, level = table("Item").by_id, {r.id: r["ItemLevel"] for r in table("ItemSparse").records}
+        # a rune that does not stack is a lasting one: a player carries one, and its use does not take it
+        self.single = {r.id for r in table("ItemSparse").records if r["Stackable"] == 1}
         spells = {}
         for r in table("ItemXItemEffect").records:
             spell, row = effect.get(r["ItemEffectID"]), item.get(r["ItemID"])
@@ -1317,9 +1319,9 @@ class PullItems:
                     self.oils[r["EffectMiscValue1"]] = i
 
     def of_pull(self, event, rune_uses):
-        """`[(item id, count)]`: the augment rune (`rune_uses` of them: it is lost at death), the food, an oil for each weapon that had one."""
+        """`[(item id, count)]`: the augment rune (`rune_uses` of them: its aura is lost at death; one of a lasting rune), the food, an oil for each weapon that had one."""
         auras, gear = [a.get("ability") for a in event.get("auras") or []], event.get("gear") or []
-        found = [(i, rune_uses) for i in dict.fromkeys(self.runes[a] for a in auras if a in self.runes)]
+        found = [(i, 1 if i in self.single else rune_uses) for i in dict.fromkeys(self.runes[a] for a in auras if a in self.runes)]
         found += [(i, 1) for i in dict.fromkeys(FOOD_AURAS[a] for a in auras if a in FOOD_AURAS)]
         oils = [self.oils[g["temporaryEnchant"]] for n, g in enumerate(gear) if n in WEAPON_SLOTS and g.get("temporaryEnchant") in self.oils]
         return found + [(i, oils.count(i)) for i in dict.fromkeys(oils)]
