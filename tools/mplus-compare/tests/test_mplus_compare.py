@@ -667,3 +667,9 @@ def test_aura_spans(mc):
     assert spans([(5, "on"), (30, "off")], 20, 100) == (0, 10)
     assert spans([(5, "on"), (10, "off")], 20, 100) == (0, 0)
     assert spans([(5, "on")], 20, 100) == (0, 80)
+
+
+def test_beside(mc):
+    assert mc.beside([10, 100, 200], [8, 104, 199], 3, 3) == 2 / 3
+    assert mc.beside([10, 100, 200], [8, 101, 199], 3, 0) == 2 / 3
+    assert mc.beside([], [8], 3, 3) is None
