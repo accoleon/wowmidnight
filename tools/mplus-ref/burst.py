@@ -1,0 +1,143 @@
+"""The burst windows of a logged run and their anchors in a guide (`mplus-ref burst`). No file, network or database is read here.
+
+Times are fight seconds. A press is one counted cast of one member (tools/lib/burst_spells.py).
+"""
+import math
+from collections import Counter, namedtuple
+
+from burst_spells import FOLLOW, WINDOW
+
+GAP_S = 12.0        # presses of long cooldowns closer than this are one group
+SPAN_S = 30.0       # a group longer than this is cut at its largest gap
+REACH_S = 15.0      # a use this near a window joins it
+FOLLOW_REACH_S = 10.0
+PRE_BOSS_S = 5.0    # a press this long before a boss's first blow is the boss's
+FOUGHT_S = 20.0     # the creatures damaged this long from a window's start say which pull it is fought on
+
+Press = namedtuple("Press", "t spec action how name")     # action: `potion`, `trinket`, `haste` or a spellbook spell id
+Boss = namedtuple("Boss", "entry first last")             # its first and last blow
+Gather = namedtuple("Gather", "pulls came")               # route pulls fought at one stand, when the tank came there
+Window = namedtuple("Window", "anchor anchor_id anchor_s start presses")    # anchor `route` or `boss`; start: fight seconds
+
+
+def grouped(presses, gap=GAP_S, span=SPAN_S):
+    """The presses in groups: chained while less than `gap` apart, a group over `span` long cut at its largest gap."""
+    out = []
+    for p in sorted(presses, key=lambda p: p.t):
+        if out and p.t - out[-1][-1].t < gap:
+            out[-1].append(p)
+        else:
+            out.append([p])
+
+    def cut(group):
+        if group[-1].t - group[0].t <= span:
+            return [group]
+        i = max(range(1, len(group)), key=lambda i: group[i].t - group[i - 1].t)
+        return cut(group[:i]) + cut(group[i:])
+    return [g for group in out for g in cut(group)]
+
+
+class _Open:
+    def __init__(self, presses):
+        self.first, self.last = presses[0].t, presses[-1].t     # the core: what a later use is measured from
+        self.presses = list(presses)
+
+    def distance(self, t):
+        return max(self.first - t, t - self.last, 0.0)
+
+
+def _join(windows, presses, reach):
+    """Each press into the nearest window within `reach`; -> the ones left."""
+    left = []
+    for p in presses:
+        near = min(windows, key=lambda w: w.distance(p.t), default=None)
+        if near and near.distance(p.t) <= reach:
+            near.presses.append(p)
+        else:
+            left.append(p)
+    return left
+
+
+def windows(presses):
+    """[[Press]] in time order. A window is a group of long cooldowns of two members or more; a use outside every window joins the
+    nearest within reach, else makes its own with the uses beside it; a FOLLOW spell is listed only in a window."""
+    core = grouped([p for p in presses if p.how == WINDOW])
+    shared = [_Open(g) for g in core if len({p.spec for p in g}) > 1]
+    taken = {id(p) for w in shared for p in w.presses}
+    loose = _join(shared, [p for p in presses if id(p) not in taken and p.how != FOLLOW], REACH_S)
+    every = shared + [_Open(g) for g in grouped(loose)]
+    _join(every, [p for p in presses if p.how == FOLLOW], FOLLOW_REACH_S)
+    return sorted((sorted(w.presses, key=lambda p: p.t) for w in every), key=lambda g: g[0].t)
+
+
+def engaged(bosses, t):
+    """The boss a press at second t belongs to, else None."""
+    return next((b for b in bosses if b.first - PRE_BOSS_S <= t <= b.last), None)
+
+
+def anchored(presses, bosses, gathers, hits):
+    """([Window], [note]) of a run: `hits` [(second, route pull, amount)] are the party's blows on creatures of route pulls."""
+    out, notes, parts = [], [], {}
+    for p in presses:
+        boss = engaged(bosses, p.t)
+        parts.setdefault(boss, []).append(p)
+    for boss, part in parts.items():
+        for group in windows(part):
+            first = group[0].t
+            if boss:
+                anchor, number, origin = "boss", boss.entry, boss.first
+            else:
+                damage = Counter()
+                for t, pull, amount in hits:
+                    if first <= t <= first + FOUGHT_S:
+                        damage[pull] += amount
+                if not damage:
+                    notes.append(f"window at {first:.1f} s: no blow on a route pull within {FOUGHT_S:.0f} s: left out "
+                                 f"({len(group)} presses)")
+                    continue
+                anchor, number = "route", damage.most_common(1)[0][0]
+                origin = next((g.came for g in gathers if number in g.pulls), None)
+                if origin is None:
+                    notes.append(f"window at {first:.1f} s: pull {number} is in no gather: left out")
+                    continue
+            anchor_s = max(0, math.floor(first - origin))
+            start = origin + anchor_s
+            if first < start - 0.05:
+                notes.append(f"window at {first:.1f} s begins {origin - first:.1f} s before its anchor "
+                             f"({anchor} {number}): the earlier presses are at offset 0")
+            out.append(Window(anchor, number, anchor_s, start, group))
+    out.sort(key=lambda w: w.start)
+    merged = {}
+    for w in out:       # two windows at one anchor second are one
+        key = w.anchor, w.anchor_id, w.anchor_s
+        merged[key] = w._replace(presses=sorted(merged[key].presses + w.presses, key=lambda p: p.t)) if key in merged else w
+    return list(merged.values()), sorted(notes)
+
+
+def guide_lines(route_name, found):
+    """The `burst` lines of the windows: one per window and member; `route_name` empty for the guide's own route."""
+    prefix = f"{route_name}/" if route_name else ""
+    out = []
+    for w in found:
+        for spec in dict.fromkeys(p.spec for p in w.presses):
+            mine = [p for p in w.presses if p.spec == spec]
+            actions = ", ".join(f"{p.action}@{max(0.0, p.t - w.start):.1f}" for p in mine)
+            names = ", ".join(dict.fromkeys(f"{p.action} {p.name}" for p in mine))
+            out.append(f"burst {w.anchor} {prefix}{w.anchor_id} +{w.anchor_s} spec {spec} | {actions}  # log {w.start:.1f} s; {names}")
+    return out
+
+
+def with_burst(text, route_name, lines, head):
+    """The guide's text with the burst lines of the route replaced by `lines` under the comment `head`."""
+    mark = f"# burst windows of route {route_name or 'keystone'}: "
+
+    def own(line):
+        t = line.split()
+        if len(t) < 3 or t[0] != "burst":
+            return False
+        name, sep, _ = t[2].rpartition("/")
+        return (name if sep else "") == route_name
+    kept = [x for x in text.splitlines() if not own(x) and not x.startswith(mark)]
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return "\n".join([*kept, "", mark + head, *lines]) + "\n"

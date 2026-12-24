@@ -737,3 +737,221 @@ avoid keystone/blood 8.9 spawn 12195069,12195070 | 5 logs leave it alone
 avoid keystone/blood 18.8 spawn 12195073 | 6 logs leave it alone
 avoid keystone/blood 20.1 spawn 12195074 | 6 logs leave it alone
 avoid keystone/blood 22.9 spawn 12195075 | 6 logs leave it alone
+
+# burst windows of route blood: mplus-ref burst 26968381 --route blood
+burst route blood/4 +0 spec 65 | trinket@0.0, 31884@2.7, potion@2.7, 432459@12.5, 432459@16.8  # log 44.2 s; trinket Soulcoiler Ritual Vessel, 31884 Avenging Wrath, potion Light's Potential, 432459 Holy Bulwark
+burst route blood/4 +0 spec 71 | potion@0.0, 167105@4.8, 107574@5.1, 227847@5.7, 227847@19.5  # log 44.2 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/4 +0 spec 262 | haste@0.8, 191634@2.0, 114050@2.1, 443454@2.1, potion@2.6  # log 44.2 s; haste Heroism, 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness, potion Light's Potential
+burst route blood/4 +0 spec 250 | potion@1.5, trinket@1.7, 49028@1.8, 46585@12.1  # log 44.2 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon, 46585 Raise Dead
+burst route blood/4 +0 spec 261 | 426591@3.8, potion@5.5, 121471@5.9, trinket@5.9, 185313@6.1, 280719@8.1, 185313@15.4, 280719@22.3  # log 44.2 s; 426591 Goremaw's Bite, potion Potion of Recklessness, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/3 +33 spec 262 | 443454@0.5, 191634@5.9  # log 77.2 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/3 +33 spec 261 | 185313@2.7, 280719@2.9, 426591@16.1  # log 77.2 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route blood/3 +33 spec 71 | 167105@3.7, 227847@7.2  # log 77.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route blood/3 +33 spec 65 | 432459@6.6  # log 77.2 s; 432459 Holy Bulwark
+burst route blood/7 +0 spec 262 | 191634@0.0, 443454@8.1  # log 132.0 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst route blood/7 +0 spec 65 | 31884@5.2, 432459@9.8  # log 132.0 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst route blood/7 +0 spec 71 | 167105@5.6, 107574@6.1, 227847@6.7  # log 132.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/7 +0 spec 250 | trinket@5.7, 49028@6.1  # log 132.0 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/7 +0 spec 261 | 426591@7.5, 121471@8.8, trinket@8.8, 185313@8.8, 280719@9.0  # log 132.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/7 +20 spec 261 | 185313@0.0, 280719@8.2, 185313@19.7, 280719@25.1, 426591@33.3  # log 152.0 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route blood/7 +20 spec 71 | 227847@3.5, 167105@20.5, 227847@24.1  # log 152.0 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/7 +20 spec 65 | trinket@10.1, 432459@25.0  # log 152.0 s; trinket Soulcoiler Ritual Vessel, 432459 Holy Bulwark
+burst route blood/7 +20 spec 262 | 191634@14.0, 114050@14.5, 443454@18.5  # log 152.0 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/241812 +0 spec 262 | 191634@0.0, 443454@0.0  # log 245.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/241812 +0 spec 71 | 167105@0.9, 107574@1.3, 227847@3.2  # log 245.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +0 spec 250 | 49028@1.2, trinket@1.2  # log 245.5 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst boss blood/241812 +0 spec 261 | 426591@1.3, 121471@2.2, trinket@2.2, 185313@2.3, 280719@2.4, 185313@10.4  # log 245.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +0 spec 65 | 432459@2.3, 31884@5.3, 432459@8.0  # log 245.5 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/241812 +20 spec 71 | 227847@0.2, 167105@16.4, 227847@21.1  # log 265.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss blood/241812 +20 spec 261 | 185313@8.6, 280719@8.9, 426591@26.4, 185313@29.5, 280719@29.7  # log 265.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/241812 +20 spec 65 | 432459@11.6, trinket@25.3  # log 265.5 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst boss blood/241812 +20 spec 250 | 46585@12.6  # log 265.5 s; 46585 Raise Dead
+burst boss blood/241812 +20 spec 262 | 191634@23.1, 114050@23.3, 443454@23.3  # log 265.5 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/241812 +60 spec 65 | 432459@0.4  # log 305.5 s; 432459 Holy Bulwark
+burst boss blood/241812 +60 spec 71 | 167105@7.4, 107574@7.7, 227847@8.6  # log 305.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +60 spec 261 | 185313@11.1, 280719@11.4  # log 305.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +60 spec 262 | 443454@14.9  # log 305.5 s; 443454 Ancestral Swiftness
+burst boss blood/241812 +85 spec 262 | 191634@0.3, 443454@20.5  # log 330.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/241812 +85 spec 250 | trinket@7.6, 49028@7.7, potion@15.8  # log 330.5 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon, potion Liquid Luster
+burst boss blood/241812 +85 spec 261 | 426591@9.8, 121471@10.6, trinket@10.6, 185313@10.7, 280719@10.8, potion@20.7, 185313@22.3, 280719@29.5  # log 330.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique, potion Potion of Recklessness
+burst boss blood/241812 +85 spec 65 | 31884@12.3, 432459@20.4, 432459@26.0  # log 330.5 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst boss blood/241812 +85 spec 71 | 167105@16.0, 227847@18.3  # log 330.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/241812 +123 spec 71 | potion@0.9, 167105@9.6, 107574@9.9, 227847@19.1  # log 368.5 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +123 spec 261 | 185313@8.5, 280719@8.7, 426591@18.9, 185313@24.6, 280719@26.9  # log 368.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/241812 +123 spec 262 | 191634@10.5, 443454@12.8, potion@13.5  # log 368.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness, potion Light's Potential
+burst boss blood/241812 +123 spec 65 | 432459@22.7  # log 368.5 s; 432459 Holy Bulwark
+burst boss blood/241812 +123 spec 250 | 46585@31.2  # log 368.5 s; 46585 Raise Dead
+burst boss blood/241812 +157 spec 65 | 432459@0.7, trinket@10.4  # log 402.5 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst boss blood/241812 +157 spec 71 | 167105@7.5, 227847@11.0  # log 402.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/241812 +157 spec 261 | 280719@10.6  # log 402.5 s; 280719 Secret Technique
+burst boss blood/241812 +157 spec 262 | 191634@13.7, 443454@16.6, 114050@16.8  # log 402.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness, 114050 Ascendance
+burst boss blood/241812 +184 spec 250 | 49028@0.0, trinket@0.0  # log 429.5 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst boss blood/241812 +184 spec 261 | 426591@2.9, 121471@3.7, trinket@3.7, 185313@3.8, 280719@3.9, 185313@14.1  # log 429.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +184 spec 65 | 432459@5.3, 31884@17.0  # log 429.5 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/241812 +184 spec 71 | 167105@7.6, 107574@8.0, 227847@11.2  # log 429.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +184 spec 262 | 443454@22.0  # log 429.5 s; 443454 Ancestral Swiftness
+burst boss blood/241812 +212 spec 261 | 185313@0.7, 280719@0.8  # log 457.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +212 spec 262 | 191634@5.5  # log 457.5 s; 191634 Stormkeeper
+burst boss blood/241812 +212 spec 71 | 167105@6.6  # log 457.5 s; 167105 Colossus Smash
+burst boss blood/241812 +212 spec 65 | 432459@7.9  # log 457.5 s; 432459 Holy Bulwark
+burst boss blood/241812 +231 spec 261 | 426591@1.0, 185313@1.7, 280719@2.0  # log 476.5 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +231 spec 71 | 227847@1.2  # log 476.5 s; 227847 Bladestorm
+burst boss blood/241812 +231 spec 262 | 443454@5.1  # log 476.5 s; 443454 Ancestral Swiftness
+burst route blood/14 +0 spec 65 | 432459@0.0, 432459@0.0, trinket@0.0, 31884@2.1, potion@2.1  # log 539.0 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel, 31884 Avenging Wrath, potion Light's Potential
+burst route blood/14 +0 spec 250 | 49028@0.0, trinket@0.0  # log 539.0 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst route blood/14 +0 spec 261 | 426591@0.2, 121471@0.9, trinket@0.9, 185313@1.1, 280719@1.2, 185313@9.2  # log 539.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/14 +0 spec 262 | 191634@1.7, 114050@1.8, 443454@1.8  # log 539.0 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst route blood/14 +0 spec 71 | 167105@2.9, 107574@3.4, 227847@4.0  # log 539.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/13 +19 spec 71 | 227847@0.6, 167105@16.0  # log 558.0 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/13 +19 spec 250 | 46585@3.4  # log 558.0 s; 46585 Raise Dead
+burst route blood/13 +19 spec 261 | 185313@3.7, 280719@4.1  # log 558.0 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/13 +19 spec 65 | 432459@5.1  # log 558.0 s; 432459 Holy Bulwark
+burst route blood/13 +19 spec 262 | 191634@18.0  # log 558.0 s; 191634 Stormkeeper
+burst route blood/15 +61 spec 261 | 426591@0.2, 185313@1.1, 280719@1.2  # log 600.0 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/15 +61 spec 71 | 167105@5.5, 107574@5.8, 227847@6.7  # log 600.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/15 +61 spec 65 | 432459@8.4  # log 600.0 s; 432459 Holy Bulwark
+burst route blood/15 +61 spec 262 | 443454@16.1  # log 600.0 s; 443454 Ancestral Swiftness
+burst route blood/21 +0 spec 65 | 432459@0.0, 432459@7.1, 31884@11.5  # log 679.4 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst route blood/21 +0 spec 250 | potion@1.4, trinket@3.5, 49028@3.6, 46585@3.8  # log 679.4 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon, 46585 Raise Dead
+burst route blood/21 +0 spec 71 | potion@5.5, 167105@11.2, 107574@11.7, 227847@12.1  # log 679.4 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/21 +0 spec 262 | 191634@5.7, haste@5.9, 114050@6.2, 443454@6.2, potion@7.7  # log 679.4 s; 191634 Stormkeeper, haste Heroism, 114050 Ascendance, 443454 Ancestral Swiftness, potion Light's Potential
+burst route blood/21 +0 spec 261 | potion@7.4, 426591@8.6, 121471@9.4, trinket@9.4, 185313@9.5, 280719@9.6  # log 679.4 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/21 +17 spec 261 | 185313@0.9, 280719@7.8, 185313@21.4, 280719@21.5  # log 696.4 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/21 +17 spec 71 | 227847@6.1, 227847@16.8, 167105@28.4, 227847@40.2  # log 696.4 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/21 +17 spec 65 | 432459@7.4, trinket@20.8  # log 696.4 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst route blood/21 +17 spec 262 | 443454@20.5, 191634@25.6  # log 696.4 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/21 +73 spec 261 | 185313@0.4, 280719@0.5  # log 752.4 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/21 +73 spec 65 | 432459@9.0  # log 752.4 s; 432459 Holy Bulwark
+burst route blood/21 +73 spec 262 | 191634@10.3  # log 752.4 s; 191634 Stormkeeper
+burst route blood/23 +0 spec 250 | trinket@0.3, 49028@0.6  # log 778.0 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/23 +0 spec 261 | 426591@3.9, 121471@4.7, trinket@4.7, 185313@4.8, 280719@5.0  # log 778.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/23 +0 spec 262 | 443454@4.7  # log 778.0 s; 443454 Ancestral Swiftness
+burst route blood/23 +0 spec 71 | 167105@4.8, 107574@5.1, 227847@6.0  # log 778.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/23 +0 spec 65 | 31884@6.1, 432459@10.5  # log 778.0 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst route blood/23 +15 spec 261 | 185313@0.7, 280719@8.4  # log 793.0 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/23 +15 spec 71 | 227847@7.4, 167105@22.6  # log 793.0 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/23 +15 spec 250 | 46585@15.5  # log 793.0 s; 46585 Raise Dead
+burst route blood/23 +15 spec 65 | 432459@20.1  # log 793.0 s; 432459 Holy Bulwark
+burst route blood/27 +0 spec 65 | trinket@0.0  # log 847.5 s; trinket Soulcoiler Ritual Vessel
+burst route blood/27 +0 spec 261 | 185313@1.8, 280719@1.9  # log 847.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/27 +0 spec 262 | 191634@2.0, 114050@2.0, 443454@2.0  # log 847.5 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst route blood/27 +0 spec 71 | 167105@3.0, 107574@3.5, 227847@5.4  # log 847.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/27 +22 spec 250 | trinket@0.6, 49028@0.8  # log 869.5 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/27 +22 spec 71 | 227847@3.4, 167105@16.5, 227847@18.8  # log 869.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/27 +22 spec 261 | 426591@3.7, 121471@4.4, trinket@4.4, 185313@4.5, 280719@4.7, 185313@12.8, 280719@23.6  # log 869.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/27 +22 spec 65 | 31884@8.1, potion@8.1, 432459@16.5, 432459@18.8  # log 869.5 s; 31884 Avenging Wrath, potion Light's Potential, 432459 Holy Bulwark
+burst route blood/27 +22 spec 262 | 443454@11.9, 191634@17.2  # log 869.5 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/27 +53 spec 261 | 185313@0.4  # log 900.5 s; 185313 Shadow Dance
+burst route blood/27 +53 spec 71 | 227847@9.5  # log 900.5 s; 227847 Bladestorm
+burst route blood/27 +53 spec 262 | 443454@11.9  # log 900.5 s; 443454 Ancestral Swiftness
+burst route blood/27 +78 spec 71 | 167105@0.8, 227847@6.6  # log 925.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route blood/27 +78 spec 262 | 191634@1.4, 443454@17.5  # log 925.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst route blood/27 +78 spec 261 | 426591@2.9, 185313@5.1, 280719@5.3  # log 925.5 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/27 +78 spec 65 | 432459@6.6  # log 925.5 s; 432459 Holy Bulwark
+burst route blood/27 +78 spec 250 | 46585@9.8  # log 925.5 s; 46585 Raise Dead
+burst boss blood/244100 +0 spec 65 | 432459@0.0, 31884@4.4  # log 984.7 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/244100 +0 spec 250 | potion@1.6, trinket@3.1, 49028@3.2  # log 984.7 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/244100 +0 spec 71 | potion@1.7, 167105@2.0, 107574@2.5, 227847@4.8  # log 984.7 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/244100 +0 spec 261 | potion@3.1, 426591@3.8, 121471@4.5, trinket@4.5, 185313@4.6, 280719@4.8, 185313@13.7  # log 984.7 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +0 spec 262 | potion@5.5, 191634@6.9, 114050@7.0, 443454@7.0  # log 984.7 s; potion Light's Potential, 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/244100 +32 spec 261 | 185313@0.1, 280719@0.3  # log 1016.7 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +32 spec 71 | 167105@3.3, 227847@4.5  # log 1016.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/244100 +32 spec 262 | 443454@7.4  # log 1016.7 s; 443454 Ancestral Swiftness
+burst boss blood/244100 +48 spec 261 | 426591@0.8, 185313@3.2, 280719@3.3  # log 1032.7 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +48 spec 65 | trinket@2.0  # log 1032.7 s; trinket Soulcoiler Ritual Vessel
+burst boss blood/244100 +63 spec 65 | 432459@1.0, 432459@15.9  # log 1047.7 s; 432459 Holy Bulwark
+burst boss blood/244100 +63 spec 262 | 191634@3.5, 443454@8.6  # log 1047.7 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/244100 +63 spec 71 | 167105@5.4, 107574@5.8, 227847@6.5  # log 1047.7 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/244100 +63 spec 261 | 185313@7.6, 280719@7.8  # log 1047.7 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +63 spec 250 | 46585@10.3  # log 1047.7 s; 46585 Raise Dead
+burst boss blood/244100 +93 spec 250 | 49028@0.3, trinket@0.3  # log 1077.7 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst boss blood/244100 +93 spec 261 | 426591@1.3, 121471@2.0, trinket@2.0, 185313@2.2, 280719@2.3  # log 1077.7 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +93 spec 71 | 167105@6.0  # log 1077.7 s; 167105 Colossus Smash
+burst boss blood/244100 +93 spec 65 | 432459@6.5  # log 1077.7 s; 432459 Holy Bulwark
+burst boss blood/244100 +102 spec 262 | 443454@0.1, 191634@24.8, 114050@28.1, 443454@31.9  # log 1086.7 s; 443454 Ancestral Swiftness, 191634 Stormkeeper, 114050 Ascendance
+burst boss blood/244100 +102 spec 71 | 227847@4.5, 167105@30.3, 107574@30.7, 227847@31.5  # log 1086.7 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst boss blood/244100 +102 spec 261 | 185313@4.6, 280719@11.7, 426591@37.3, 185313@38.1, 280719@38.3  # log 1086.7 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/244100 +102 spec 65 | 31884@15.4, 432459@25.3  # log 1086.7 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst boss blood/244100 +162 spec 262 | 191634@0.4, 443454@5.1  # log 1146.7 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/244100 +162 spec 71 | 167105@8.1, 227847@10.4  # log 1146.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/244100 +162 spec 65 | trinket@12.9  # log 1146.7 s; trinket Soulcoiler Ritual Vessel
+burst boss blood/244100 +183 spec 250 | 49028@0.5, trinket@0.5, 46585@14.5  # log 1167.7 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek, 46585 Raise Dead
+burst boss blood/244100 +183 spec 261 | 426591@1.7, 121471@2.7, trinket@2.7, 185313@2.8, 280719@3.0, 185313@11.1, 185313@25.5, 280719@25.6  # log 1167.7 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +183 spec 65 | 432459@8.1, 31884@27.5, 432459@30.9  # log 1167.7 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/244100 +183 spec 71 | 107574@8.7, 167105@14.1, 227847@16.4, 167105@42.0  # log 1167.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/244100 +183 spec 262 | 443454@15.4, 191634@19.5  # log 1167.7 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst boss blood/244100 +226 spec 71 | 227847@0.1  # log 1210.7 s; 227847 Bladestorm
+burst boss blood/244100 +226 spec 262 | 443454@2.7  # log 1210.7 s; 443454 Ancestral Swiftness
+burst boss blood/244100 +226 spec 261 | 426591@4.0, 185313@4.7, 280719@5.0  # log 1210.7 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/31 +0 spec 65 | 432459@0.0, 31884@14.9, potion@14.9, 432459@16.4  # log 1281.4 s; 432459 Holy Bulwark, 31884 Avenging Wrath, potion Light's Potential
+burst route blood/31 +0 spec 262 | 191634@0.2, 114050@0.4, 443454@0.4  # log 1281.4 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst route blood/31 +0 spec 250 | trinket@0.5, 49028@0.7  # log 1281.4 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/31 +0 spec 71 | 167105@5.6, 107574@6.1, 227847@6.7  # log 1281.4 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/31 +0 spec 261 | 426591@6.3, 121471@7.2, trinket@7.2, 185313@7.3, 280719@7.4, 185313@17.7  # log 1281.4 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/31 +27 spec 71 | 227847@0.2, 167105@13.1, 227847@15.5  # log 1308.4 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/31 +27 spec 261 | 185313@2.4, 280719@2.5, 426591@24.3, 185313@25.1, 280719@25.3  # log 1308.4 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route blood/31 +27 spec 262 | 443454@4.6, 191634@9.7  # log 1308.4 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/31 +27 spec 250 | 46585@5.3  # log 1308.4 s; 46585 Raise Dead
+burst route blood/32 +0 spec 261 | 185313@0.0, 280719@0.0, potion@17.5, 426591@19.1, 121471@19.8, trinket@19.8, 185313@20.0, 280719@20.2  # log 1360.5 s; 185313 Shadow Dance, 280719 Secret Technique, potion Liquid Luster, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route blood/32 +0 spec 262 | 443454@0.0, 191634@4.9, haste@5.0, potion@15.4, 443454@26.7  # log 1360.5 s; 443454 Ancestral Swiftness, 191634 Stormkeeper, haste Heroism, potion Light's Potential
+burst route blood/32 +0 spec 250 | potion@0.0, trinket@11.6, 49028@11.7  # log 1360.5 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/32 +0 spec 71 | potion@0.0, 167105@3.2, 107574@3.3, 227847@4.4, 227847@16.2  # log 1360.5 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/32 +0 spec 65 | 432459@0.0, trinket@2.1, 432459@5.0, 31884@27.6  # log 1360.5 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel, 31884 Avenging Wrath
+burst route blood/33 +31 spec 261 | 185313@0.3, 280719@2.5, 185313@19.2, 280719@19.3  # log 1391.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/33 +31 spec 71 | 167105@3.4, 227847@5.1  # log 1391.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route blood/33 +31 spec 65 | 432459@6.5, 432459@17.5  # log 1391.5 s; 432459 Holy Bulwark
+burst route blood/33 +31 spec 262 | 191634@11.5, 114050@11.8  # log 1391.5 s; 191634 Stormkeeper, 114050 Ascendance
+burst route blood/33 +70 spec 261 | 185313@0.2, 280719@0.3, 185313@20.3, 280719@20.5  # log 1430.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/33 +70 spec 250 | 46585@7.4  # log 1430.5 s; 46585 Raise Dead
+burst route blood/33 +70 spec 71 | 167105@9.0, 107574@9.6, 227847@10.2  # log 1430.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/33 +70 spec 65 | 432459@14.2  # log 1430.5 s; 432459 Holy Bulwark
+burst route blood/33 +70 spec 262 | 191634@16.6, 443454@22.0  # log 1430.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst route blood/34 +27 spec 250 | 49028@0.8, trinket@0.8  # log 1463.7 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst route blood/34 +27 spec 65 | 432459@3.3, 31884@17.2, trinket@20.6  # log 1463.7 s; 432459 Holy Bulwark, 31884 Avenging Wrath, trinket Soulcoiler Ritual Vessel
+burst route blood/34 +27 spec 71 | 167105@7.7, 227847@10.0  # log 1463.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route blood/34 +27 spec 261 | 426591@23.0, 121471@23.7, trinket@23.7, 185313@24.6, 280719@24.7  # log 1463.7 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/34 +58 spec 262 | 443454@0.7, 191634@3.1  # log 1494.7 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/34 +58 spec 261 | 185313@2.7, 185313@19.4, 280719@19.5  # log 1494.7 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/34 +58 spec 65 | 432459@4.3  # log 1494.7 s; 432459 Holy Bulwark
+burst route blood/34 +58 spec 71 | 167105@8.6, 107574@9.0, 227847@12.1  # log 1494.7 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/34 +92 spec 262 | 443454@0.0  # log 1528.7 s; 443454 Ancestral Swiftness
+burst route blood/34 +92 spec 261 | 426591@3.0, 185313@3.9, 280719@4.0  # log 1528.7 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/34 +92 spec 71 | 167105@5.4, 227847@8.9  # log 1528.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +2 spec 261 | 426591@0.1, 121471@7.7, trinket@7.7, 185313@7.8, 280719@7.9, 185313@20.1, 280719@25.6  # log 1589.2 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +2 spec 250 | trinket@2.9, 49028@2.9  # log 1589.2 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/246404 +2 spec 262 | 191634@6.9, 114050@7.8, 443454@7.8  # log 1589.2 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/246404 +2 spec 65 | 432459@8.5, 432459@12.0, 31884@15.1, potion@15.1, trinket@25.0  # log 1589.2 s; 432459 Holy Bulwark, 31884 Avenging Wrath, potion Light's Potential, trinket Soulcoiler Ritual Vessel
+burst boss blood/246404 +2 spec 71 | 167105@8.9, 107574@9.2, 227847@15.8, 227847@25.1  # log 1589.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +41 spec 262 | 443454@0.4, 191634@5.2  # log 1628.2 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst boss blood/246404 +41 spec 65 | 432459@1.7  # log 1628.2 s; 432459 Holy Bulwark
+burst boss blood/246404 +41 spec 250 | 46585@1.7  # log 1628.2 s; 46585 Raise Dead
+burst boss blood/246404 +41 spec 71 | 167105@3.7, 227847@7.2  # log 1628.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +41 spec 261 | 426591@6.1, 185313@7.6, 280719@7.8  # log 1628.2 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +68 spec 65 | 432459@0.8  # log 1655.2 s; 432459 Holy Bulwark
+burst boss blood/246404 +68 spec 261 | 185313@0.9, 280719@1.0  # log 1655.2 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +68 spec 71 | potion@2.6, 167105@9.4, 107574@10.0, 227847@10.5  # log 1655.2 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +68 spec 250 | potion@5.9  # log 1655.2 s; potion Liquid Luster
+burst boss blood/246404 +68 spec 262 | 443454@8.9  # log 1655.2 s; 443454 Ancestral Swiftness
+burst boss blood/246404 +87 spec 262 | 191634@0.9, 443454@20.6  # log 1674.2 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/246404 +87 spec 250 | trinket@8.8, 49028@8.9  # log 1674.2 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/246404 +87 spec 261 | potion@13.2, 426591@13.5, 121471@14.1, trinket@14.1, 185313@14.3, 280719@14.5, 185313@25.1  # log 1674.2 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +87 spec 65 | 432459@17.2, 31884@22.4, 432459@32.4  # log 1674.2 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/246404 +87 spec 71 | 167105@23.0, 227847@24.1  # log 1674.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +124 spec 261 | 185313@0.4, 280719@0.7, 426591@21.5, 185313@22.3, 280719@22.5  # log 1711.2 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/246404 +124 spec 262 | 191634@6.9, potion@7.4, 114050@11.8, 443454@15.3  # log 1711.2 s; 191634 Stormkeeper, potion Light's Potential, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/246404 +124 spec 71 | 167105@15.9, 107574@16.6, 227847@17.3  # log 1711.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +124 spec 65 | 432459@24.4  # log 1711.2 s; 432459 Holy Bulwark
+burst boss blood/246404 +153 spec 65 | trinket@0.9, 432459@20.9  # log 1740.2 s; trinket Soulcoiler Ritual Vessel, 432459 Holy Bulwark
+burst boss blood/246404 +153 spec 261 | 185313@10.2, 280719@12.5  # log 1740.2 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +153 spec 250 | 46585@11.4  # log 1740.2 s; 46585 Raise Dead
+burst boss blood/246404 +153 spec 71 | 167105@13.2, 227847@18.8  # log 1740.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +153 spec 262 | 443454@17.9  # log 1740.2 s; 443454 Ancestral Swiftness
+burst boss blood/246404 +180 spec 262 | 191634@0.3, 443454@22.8  # log 1767.2 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/246404 +180 spec 250 | trinket@7.4, 49028@7.6  # log 1767.2 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/246404 +180 spec 261 | 426591@11.1, 121471@11.8, trinket@11.8, 185313@11.9, 280719@12.1, 185313@22.0  # log 1767.2 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +180 spec 71 | 167105@16.8, 107574@17.2, 227847@17.9  # log 1767.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +180 spec 65 | 31884@30.5  # log 1767.2 s; 31884 Avenging Wrath
+burst boss blood/246404 +223 spec 262 | 191634@0.5, 443454@10.7  # log 1810.2 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/246404 +223 spec 71 | 167105@0.7, 227847@2.8  # log 1810.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +223 spec 65 | 432459@4.8  # log 1810.2 s; 432459 Holy Bulwark
+burst boss blood/246404 +223 spec 261 | 185313@8.8, 280719@8.9  # log 1810.2 s; 185313 Shadow Dance, 280719 Secret Technique

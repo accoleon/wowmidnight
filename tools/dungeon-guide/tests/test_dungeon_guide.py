@@ -1421,3 +1421,66 @@ def test_the_den_file_has_a_corridor_for_every_pull_of_its_blood_route():
     route = next(r.id for r in guide.named_routes if r.name == "blood")
     assert {c.pull for c in guide.corridor if c.kind == "stand"} == {r.number for r in guide.routes if r.route == route and r.difficulty == 8}
     assert guide.avoids
+
+
+# -- burst lines ------------------------------------------------------------------------------------------------
+
+BURSTS = SMALL.replace("kill 10 ", "named_route 1 blood tank 250 | r\nroute keystone/blood 4 spawn 5001 | a\nkill 10 ", 1) + (
+    "burst route blood/4 +3 spec 250 | potion@0.0, 49028@0.4, trinket@0.4  # log 40.0 s; 49028 Dancing Rune Weapon\n"
+    "burst route blood/4 +3 spec 262 | haste@1.5\n"
+    "burst boss blood/11 +0 spec 250 | 49028@2.1  # log 100.0 s; 49028 Dancing Rune Weapon\n")
+
+
+def burst_compile(tmp_path, text=BURSTS, cooldown=60, charges=1, known=True, offline=False):
+    (tmp_path / "t.guide").write_text(text)
+    problems = cdg.Problems()
+    spell = cdg.burst_spells.Spell("Dancing Rune Weapon", cooldown, charges, set(), set(), False, False)
+    guides, sql, warnings = cdg.compile_bursts(str(tmp_path), types.SimpleNamespace(offline=offline, dbc="x"), problems,
+                                               lambda _dbc, ids: {i: spell for i in ids} if known else {})
+    return sql, warnings, problems.items
+
+
+def test_burst_rows_number_windows_in_file_order_and_delete_the_map_first(tmp_path):
+    sql, warnings, problems = burst_compile(tmp_path)
+    assert not problems and not warnings
+    lines = sql.splitlines()
+    assert lines[2] == "DELETE FROM `bot_dungeon_burst` WHERE `map_id` = 900;"
+    assert lines[3] == ("INSERT INTO `bot_dungeon_burst` (`map_id`, `route`, `window`, `anchor`, `anchor_id`, `anchor_s`, `spec`, "
+                        "`step`, `action`, `spell`, `offset_ms`) VALUES")
+    assert [l.rstrip(",;") for l in lines[4:]] == [
+        "(900, 1, 1, 0, 4, 3, 250, 1, 1, 0, 0)", "(900, 1, 1, 0, 4, 3, 250, 2, 0, 49028, 400)",
+        "(900, 1, 1, 0, 4, 3, 250, 3, 2, 0, 400)", "(900, 1, 1, 0, 4, 3, 262, 1, 3, 0, 1500)",
+        "(900, 1, 2, 1, 11, 0, 250, 1, 0, 49028, 2100)"]
+
+
+def test_a_guide_without_burst_lines_still_deletes_its_rows(tmp_path):
+    sql, _, problems = burst_compile(tmp_path, SMALL)
+    assert not problems and "DELETE FROM `bot_dungeon_burst` WHERE `map_id` = 900;" in sql and "INSERT" not in sql
+
+
+def test_burst_warns_of_a_spell_again_before_its_cooldown(tmp_path):
+    _, warnings, problems = burst_compile(tmp_path, cooldown=60)
+    assert not problems and not warnings
+    _, warnings, _ = burst_compile(tmp_path, cooldown=120)
+    assert len(warnings) == 1 and "62 s after 40 s" in warnings[0][2]
+    assert not burst_compile(tmp_path, cooldown=120, charges=2)[1]
+
+
+def test_burst_refuses_a_spell_the_client_data_does_not_have(tmp_path):
+    sql, _, problems = burst_compile(tmp_path, known=False)
+    assert sql is None and "spell 49028 is not in the client data" in problems[0][2]
+
+
+@pytest.mark.parametrize("line, fragment", [
+    ("burst route blood/9 +0 spec 250 | haste@0", "burst route pull 9 is not a `route keystone/blood 9` line"),
+    ("burst route 4 +0 spec 250 | haste@0", "burst route pull 4 is not a `route keystone 4` line"),
+    ("burst boss blood/99 +0 spec 250 | haste@0", "burst boss 99 is not the entry of a `kill` line"),
+    ("burst route blood/4 +0 spec 999 | haste@0", "unknown specialization id 999"),
+    ("burst route blood/4 +0 spec 250 | drums@0", "an action is potion@S"),
+    ("burst route blood/4 +0 spec 250 | haste@2, potion@1", "in the order of the casts"),
+    ("burst route blood/4 0 spec 250 | haste@0", "expected `burst route"),
+    ("burst route blood/4 +3 spec 262 | haste@0", "already has a line for this window"),
+])
+def test_burst_refusals(line, fragment):
+    problems = refusal(BURSTS + line + "\n")
+    assert any(fragment in p[2] for p in problems), problems

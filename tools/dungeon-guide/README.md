@@ -132,6 +132,36 @@ no pull of the route and the distance the tank keeps from it. `--corridor` compi
 tools/dungeon-guide/compile_dungeon_guide.py --corridor --write --out F      # bots_2_data_bot_dungeon_corridor.sql
 ```
 
+A `burst` line is what one member presses in a burst window; `tools/mplus-ref/mplus-ref burst ... --write` writes them from the log of
+a retail run:
+
+```
+burst route [NAME/]PULL +SECONDS spec ID | ACTION@OFFSET[, ACTION@OFFSET...]  # log N s; names
+burst boss [NAME/]ENTRY +SECONDS spec ID | ...
+```
+
+The window starts SECONDS after the party's tank comes to the stand of the route pull, or after the boss's first blow. ID is the
+member's ChrSpecialization id; ACTION is `potion` (a damage potion), `trinket` (on-use), `haste` (raid haste) or a spell id of the
+player's spellbook; OFFSET is seconds from the window's start, in the order pressed. Lines with one route, anchor and SECONDS are one
+window, numbered from 1 per route in file order. `--burst` compiles them into `bot_dungeon_burst` (its definition is a `bots_1_schema`
+file) and deletes the rows of every dungeon guide's map first:
+
+```
+tools/dungeon-guide/compile_dungeon_guide.py --burst --write --out F         # bots_2_data_bot_dungeon_burst.sql
+```
+
+| column | value |
+|---|---|
+| `map_id`, `route`, `window` | the map, the named route's id, the window |
+| `anchor`, `anchor_id`, `anchor_s` | 0 a route pull's stand, 1 a boss's first blow; the pull or boss entry; the seconds after it |
+| `spec`, `step` | the specialization; the place of the action in its line, from 1 |
+| `action`, `spell` | 0 the spell, 1 damage potion, 2 on-use trinket, 3 raid haste; the spell id, 0 for 1 to 3 |
+| `offset_ms` | milliseconds from the window's start |
+
+It refuses a route pull that is not a `route` line, a boss with no `kill` line, an unknown specialization id and, unless
+`--offline`, a spell the client data does not have. It warns of a spell pressed again in the reference log (`log N s`) sooner than
+its cooldown gives back a charge; talents that shorten a cooldown are not read.
+
 A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
 BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
 `bot_dungeon_carry_kill` (`map_id`, `boss_entry`, `idx`, `entry`), loaded by `BotInstanceController::LoadCarryKill`.
