@@ -16,13 +16,13 @@ REAL="$(cd "$HERE/../../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/bin" "$TMP/tree/src/server/scripts" "$TMP/tree/sql/updates/characters/master"
+mkdir -p "$TMP/bin" "$TMP/tree/src/server/scripts" "$TMP/tree/sql/updates/characters/bots"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/uv"
 # shellcheck disable=SC2016  # the fake script expands $FAKE_RC itself
 printf '#!/bin/sh\nexit "${FAKE_RC:-0}"\n' > "$TMP/compiler"
 chmod +x "$TMP/bin/uv" "$TMP/compiler"
-SQL="2026_01_01_00_characters_bot_boss_event_cast.sql"
-touch "$TMP/tree/sql/updates/characters/master/$SQL"
+SQL="bots_2_data_bot_boss_event_cast.sql"
+touch "$TMP/tree/sql/updates/characters/bots/$SQL"
 
 pass=0
 fail() { printf 'FAIL  %s\n' "$1"; exit 1; }
@@ -41,7 +41,7 @@ note() {
 note probe 1
 [ "$RC" = 0 ] || fail "a stale file failed the build step (rc $RC): $ERR"
 ok "a stale file does not fail"
-printf '%s' "$ERR" | grep -q "cd $TMP/tree && $TMP/compiler --scripts src/server/scripts --sql sql/updates/characters/master/$SQL" \
+printf '%s' "$ERR" | grep -q "cd $TMP/tree && $TMP/compiler --scripts src/server/scripts --sql sql/updates/characters/bots/$SQL" \
     || fail "no regenerate command: $ERR"
 ok "a stale file prints the regenerate command"
 

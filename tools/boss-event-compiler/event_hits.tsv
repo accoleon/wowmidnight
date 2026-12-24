@@ -1,0 +1,13 @@
+# The hits a boss event's cast leads to that its case does not cast itself, by the names of the boss script's enums.
+# A spell the case casts takes the target kind given here; any other spell is a hit after the case's cast calls. With kind
+# `other` the healing timeline predicts nothing from it, and the cooldown plan reads it as the event's damage: a raid damage
+# window, or a tank hit when the cast is at the victim.
+# script_name<TAB>event<TAB>spell (a name, or an id the script has no name for)<TAB>target_kind
+boss_nekzali_the_soulcoiler	EVENT_IGNITION	SPELL_SOULCOIL_RITE	other
+boss_nekzali_the_soulcoiler	EVENT_POSSESSION_BARRAGE	SPELL_POSSESSION_BARRAGE_BOLT	other
+boss_nekzali_the_soulcoiler	EVENT_INVOKE	SPELL_SOULCOIL_RITE	other
+boss_twin_fangs	EVENT_CAUSTIC_DELUGE	SPELL_CAUSTIC_DELUGE	victim
+boss_twin_fangs	EVENT_CAUSTIC_DELUGE	SPELL_CAUSTIC_DELUGE_TICK	other
+boss_twin_fangs	EVENT_VENOMOUS_EMERGENCE	SPELL_VENOMOUS_EMERGENCE_HIT	other
+boss_twin_fangs	EVENT_VENOMOUS_EMERGENCE	SPELL_ETERNAL_VENOM_TICK	other
+boss_twin_fangs	EVENT_STIR_THE_DEPTHS	1292806	other

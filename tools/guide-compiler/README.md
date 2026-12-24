@@ -107,7 +107,7 @@ runtime reads: the controller refuses the walk mode for a `|noway` hop and *skip
 the step's `|travelcfg <field>,<value>` / `|nohearth` become `travelcfg` on every row of the
 step (`use_hearth=0,use_taxi=0`; none in the shipped guides today), and the UiMap a row's
 `|goto` resolved through is kept as `loc_uimap` (inherited rows take the donor's) - the
-router's destination UiMap. Schema: `local_sql_fixes/characters/2026_10_20_01_characters_bot_guide_step_travel.sql`.
+router's destination UiMap. Schema: `local_sql_fixes/characters/bots_1_schema_bot_guide_step.sql`.
 The compile prints `|notravel: N line(s) in parsed steps, M kept on a row`; a line no row keeps
 is a prose line with no `|goto` (inline `[x,y]` coordinates), dropped like any other.
 
@@ -434,7 +434,7 @@ alternative lines included) get `accept_or = 1`.
 `routes.sql`): `TRUNCATE TABLE bot_guide_step_jump;`, one INSERT per jump and the `accept_or` UPDATEs.
 `import-routes.sh` imports it only where the table exists and prints `jump rows: N imported, M in
 routes_jumps.sql`. The compile prints `jumps: N row(s) (...)`, `jumps with an unresolved label: K` and one
-line per unresolved label. Schema: `sql/updates/characters/master/2026_11_03_01_characters_bot_guide_step_jump.sql`
+line per unresolved label. Schema: `sql/updates/characters/bots/bots_1_schema_bot_guide_step_jump.sql`
 in the framework tree.
 
 ## bot_guide_step_point
@@ -466,12 +466,12 @@ NULL for a zygor point (the runtime takes the ground height) and the spawn centr
 
 The compiled route is loaded into the live `characters` database, where the runtime
 `BotQuestMgr` reads it. The schema is committed
-(`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`, also
-applied by the worldserver auto-updater); the **data is not**. The instance route table
-is the exception to the script's `*characters_bot_guide*.sql` schema glob — its name
-does not match it, so `import-routes.sh` applies
-`local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql`
-explicitly; its rows then arrive inside `routes.sql` with every other table's.
+(`local_sql_fixes/characters/bots_1_schema_bot_*.sql`, also applied by the worldserver
+auto-updater); the **data is not**. After the rows, `import-routes.sh` applies two
+committed files: `sql/updates/characters/bots/bots_2_data_guide_step_corrections.sql`
+(framework tree), the corrections the addons' data needs, and
+`local_sql_fixes/characters/bots_2_data_guide_map.sql`, which derives the selection rows
+(`bot_guide_map`) from the steps.
 
 ```bash
 # recompile + apply schema + import (one shot)
@@ -554,8 +554,7 @@ scripted spawn, is a real creature (a guide-keying question). A row that resolve
 unspawned entry: …`) and named in `coverage.txt` - a map-wide spawn gap
 (The Dawnbreaker's three kill rows) or a summon-only boss whose name no spawn
 carries. Two same-named spawns and no `world_x`/`world_y` on the row is the same
-flag, never a guess. Until the next `import-routes.sh --compile`, the live table's rows of this
-shape are held by `local_sql_fixes/characters/2026_09_29_80_characters_bot_guide_step_kill_ids.sql`.
+flag, never a guess.
 
 **A spawned entry can be the wrong entry too: the same-named *decoy*.** 2515 step
 2 kills `199614 Telash Greywing`, and that entry *is* spawned on 2515 - so the
@@ -572,8 +571,7 @@ stays on it as `npc_id_zygor`. Two marked candidates, or none, keep the row wher
 it was - flagged `npc_id_marker_ambiguous`, counted on stdout
 (`dungeon kill ids repointed by the encounter markers: …`) and named in
 `coverage.txt` - because guessing between two scripted twins is worse than the
-decoy. Until the next import, the live rows of this shape are held by
-`local_sql_fixes/characters/2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql`.
+decoy.
 
 **A kill/mob line can name an entry no map spawns while the quest's own objective creature
 does: `kill-id-overrides.tsv` repoints it.** `kill 6 Crazed Leper Gnome##46391 |q 27670/1`:
@@ -853,8 +851,8 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
 `Leveling Guides\\Starter Guides\\`: `routes.sql` ends with `DELETE FROM bot_guide_map WHERE guide LIKE
 'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (pinned by a test: allied races, Earthen, Haranir, Dracthyr, the
 Death Knight / Demon Hunter starters, Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
-lets `bot_guide_class` win over the column an import rewrites). The bands file
-(`local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql`, re-applied whole and
+lets `bot_guide_class` win over the column an import rewrites). The selection file
+(`local_sql_fixes/characters/bots_2_data_guide_map.sql`, re-applied whole and
 idempotent) spares that prefix in its race-0 DELETE, writes `Earthen Exploration Leveling (10-71)` for races
 85 and 84 instead of race 0, and keeps each generated row's `kind` across its DELETE + INSERT.
 

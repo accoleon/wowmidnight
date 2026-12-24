@@ -15,7 +15,7 @@ compiles every `cond` with the guide compiler's one condition parser to `bot_con
 cannot type stays an `unparsed` row and is listed in unparsed.tsv), cross-checks each edge against the world DB
 (creature/gameobject/areatrigger/spell/item), and writes
 
-    <out>/characters_bot_travel_edges.sql   DELETE FROM the tables (bot_condition: owner 'travel') + INSERTs
+    <out>/characters_bot_travel_edges.sql   DELETE of the compiled ids (EDGE_IDS, GREENBORDER_IDS, GATE_IDS) + INSERTs
     <out>/report.md                          counts by kind/reason/zone, the unparsed gate atoms
     <out>/unparsed.tsv                       gate_id, first source line, unparsed atom
     <out>/dropped.tsv                        one row per edge not emitted: reason, kind, zone, src_line, title
@@ -1246,6 +1246,20 @@ WALK_EDGE_COLS = ("src_uimap", "src_floor", "dst_uimap", "dst_floor", "title_bto
                   "walk_extra", "gossip_menu_id", "gossip_option_id")
 
 
+# The ids of the compiled rows. A row written by hand has an id outside its table's range, so a subject file can add a
+# travel edge, a zone border or a gate and a new compilation leaves it in place.
+EDGE_IDS = (1, 8999999)
+GREENBORDER_IDS = (1, 99999)
+GATE_IDS = (1000000, 2147483647)
+# Portals whose gate LibRover does not have: (src_map, db_ref_type, db_ref_id) -> a `bot_condition` written by hand.
+REF_GATES = {
+    # The Sanctum of the Sages in Boralus: bots_2_data_travel_midnight.sql
+    (1643, 2, 293552): 3000047186,
+    (1643, 2, 325967): 3000047186,
+    (1643, 2, 325968): 3000047186,
+}
+
+
 def emit_sql(rows, gate_rows, path, side=None):
     """gate_rows: {gate key: (id, condition rows)} -> `bot_condition` (owner 'travel', item 745);
     side: {table: [row dict]} (item 701)."""
@@ -1255,10 +1269,11 @@ def emit_sql(rows, gate_rows, path, side=None):
         "-- Source: Zygor LibRover travel data cross-checked against the world DB. Contract: docs/librover-port.md (Compiled tables).",
     ]
     for t in reversed(list(SIDE_COLS)):
-        lines.append("DELETE FROM `%s`;" % t)
+        where = " WHERE `id` BETWEEN %d AND %d" % GREENBORDER_IDS if t == "bot_travel_greenborder" else ""
+        lines.append("DELETE FROM `%s`%s;" % (t, where))
     lines += [
-        "DELETE FROM `bot_travel_edge`;",
-        "DELETE FROM `bot_condition` WHERE `owner` = 'travel';",
+        "DELETE FROM `bot_travel_edge` WHERE `id` BETWEEN %d AND %d;" % EDGE_IDS,
+        "DELETE FROM `bot_condition` WHERE `owner` = 'travel' AND `cond_id` BETWEEN %d AND %d;" % GATE_IDS,
         "",
     ]
     conds = [(gid, r) for gid, g in sorted(gate_rows.values(), key=lambda v: v[0]) for r in g]
@@ -1713,11 +1728,14 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
         if key not in gate_rows:
             gate_rows[key] = (cg.condition_id(key, taken), g)
         gid = gate_rows[key][0]
+        if gid < GATE_IDS[0]:
+            raise click.ClickException(f"gate id {gid} of {src} is below {GATE_IDS[0]}, where the hand-written gates are")
         if src:
             gate_src.setdefault(gid, src)
         return gid
     for r in rows:
-        r.gate_id = gate_id(r.gate, r.gate_src or r.src_line)
+        ref = (r.src[0] if r.src else None, r.ref_type, r.ref_id)
+        r.gate_id = REF_GATES.get(ref) or gate_id(r.gate, r.gate_src or r.src_line)
     for trows in (side["bot_travel_greenborder"], side["bot_travel_wall"]):
         for tr in trows:
             tr["gate_id"] = gate_id(tr.pop("gate"), tr.get("src_line"))

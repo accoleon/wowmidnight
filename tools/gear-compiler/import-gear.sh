@@ -46,7 +46,8 @@ fi
 
 # 1. Apply the gear schema + key mapping tables (idempotent; also applied by the
 #    worldserver auto-updater).
-for gearSchema in "$repo"/local_sql_fixes/characters/*characters_bot_gear*.sql; do
+for gearSchema in "$repo"/local_sql_fixes/characters/bots_1_schema_bot_gear*.sql \
+        "$repo/local_sql_fixes/characters/bots_2_data_bot_gear_maps.sql"; do
     echo "applying schema $(basename "$gearSchema")..."
     dbq -i "$container" "$db" < "$gearSchema"
 done
@@ -68,6 +69,13 @@ echo "importing $(basename "$sql")..."
     cat "$sql"
     echo "COMMIT;"
 } | dbq -i "$container" "$db"
+
+# The weights that replace imported ones; without the tables' rows they change nothing, so they follow every import.
+for weights in "$repo"/trinitycore/sql/updates/characters/bots/bots_2_data_gear_*_stat_weights.sql; do
+    [ -s "$weights" ] || continue
+    echo "applying $(basename "$weights")..."
+    dbq -i "$container" "$db" < "$weights"
+done
 
 dbq "$container" -N -e "SELECT CONCAT('imported ', COUNT(*), ' bot_gear_ruleset row(s)') FROM \`$db\`.\`bot_gear_ruleset\`;"
 

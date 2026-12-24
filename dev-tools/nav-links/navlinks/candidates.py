@@ -15,7 +15,7 @@ Two shapes, both file-only — the tool never opens a database connection:
 
 Guide-route caveat: `characters.bot_guide_step` stores **Zygor-zone**
 coordinates (`x`, `y` in the 0-100 guide frame; see
-`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql` and
+`local_sql_fixes/characters/bots_1_schema_bot_guide_step.sql` and
 `BotGuideMgr.cpp:652-667`, which converts them with
 `sDB2Manager.Zone2MapCoordinates` at runtime). This tool takes **world**
 coordinates, so a guide route must be converted first; `x`/`y` without a `z` is

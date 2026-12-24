@@ -5,10 +5,8 @@
 # The compiled route data is derived from the licensed Zygor / RestedXP guide
 # addons and must never be committed. This script imports it into the live
 # `characters` database (and can recompile it first). The schema
-# (bot_guide_step, bot_dungeon_guide and roadmap item 49's bot_instance_route) is
-# the only committed part; see
-# local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql and
-# local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql.
+# (local_sql_fixes/characters/bots_1_schema_bot_*.sql) and the corrections the
+# import applies are the committed parts.
 #
 # Usage:
 #   tools/guide-compiler/import-routes.sh              # import existing build
@@ -62,18 +60,10 @@ if [ "$do_check" = 1 ]; then
 fi
 
 # 1. Apply the guide schemas (idempotent; also applied by the worldserver updater).
-for guideSchema in "$repo"/local_sql_fixes/characters/*characters_bot_guide*.sql; do
+for guideSchema in "$repo"/local_sql_fixes/characters/bots_1_schema_bot_{condition,dungeon_guide,guide_*,instance_route}.sql; do
     echo "applying schema $(basename "$guideSchema")..."
     dbq -i "$container" "$db" < "$guideSchema"
 done
-
-# Item 49's route table does not match the `*characters_bot_guide*` glob above, so
-# its schema is applied explicitly. Its rows arrive inside routes.sql with the rest.
-routeSchema="$repo/local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql"
-if [ -s "$routeSchema" ]; then
-    echo "applying schema $(basename "$routeSchema")..."
-    dbq -i "$container" "$db" < "$routeSchema"
-fi
 
 # 2. (Re)compile if requested.
 if [ "$do_compile" = 1 ]; then
@@ -222,42 +212,19 @@ else
     echo "no $(basename "$defects") in $out: dead guide steps not imported"
 fi
 
-# 4. Derive the guide *selection* rows from the steps just imported: one row per
-#    compiled guide, with the band and faction its own steps carry. This is what
-#    makes every compiled guide a candidate (the hand-authored starter rows alone
-#    left 57 of 645 reachable). It has to run *after* the steps, and it is
-#    idempotent, so a re-import re-derives it.
-bands="$repo/local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql"
-if [ -s "$bands" ]; then
-    echo "deriving guide selection rows ($(basename "$bands"))..."
-    dbq -i "$container" "$db" < "$bands"
-fi
-
-# 5. Re-derive each selection row's kind (zone|side, item 479): the bands file
-#    re-inserts the generated rows with the default `zone`, so a levelling bot
-#    would be handed side guides (dailies, blueprints) again until this runs.
-kind="$repo/trinitycore/sql/updates/characters/master/2026_10_13_02_characters_bot_guide_map_kind.sql"
-if [ -s "$kind" ]; then
-    echo "deriving guide kinds ($(basename "$kind"))..."
-    dbq -i "$container" "$db" < "$kind"
-fi
-
-# 5b. The RestedXP selection rows (source 'rxp', written by routes.sql) are leveling guides by construction: the kind
-#     step above reads Zygor's naming (`(N-M)` labels, the Zygor folders, a next chain) and would class most of them
-#     'side', so they are put back to 'zone' (only where the column exists).
-has_kind="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_map' AND COLUMN_NAME='kind';" 2>/dev/null || echo 0)"
-if [ "$has_kind" = 1 ]; then
-    dbq "$container" -N -e "UPDATE \`$db\`.bot_guide_map SET kind = 'zone' WHERE source = 'rxp';" >/dev/null
-    echo "rxp selection rows: $(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.bot_guide_map WHERE source = 'rxp';" 2>/dev/null || echo 0), kind zone"
-fi
-
-# 6. Re-derive the max-level `daily` rows (item 486): one per `Daily Guides\...`
-#    guide, re-inserted from the steps with kind `daily`, after step 5 so the
-#    kind file cannot reclassify them.
-maxlevel="$repo/trinitycore/sql/updates/characters/master/2026_10_17_03_characters_bot_guide_map_postcap.sql"
-if [ -s "$maxlevel" ]; then
-    echo "deriving max-level daily rows ($(basename "$maxlevel"))..."
-    dbq -i "$container" "$db" < "$maxlevel"
-fi
+# 4. The corrections of the imported steps, then the guide *selection* rows derived from the steps: one row per
+#    compiled guide, with the band, faction and kind its own steps and key carry, and the max-level `daily` rows.
+#    Both files can run any number of times, and the worldserver's updater runs them when they change.
+corrections="$repo/trinitycore/sql/updates/characters/bots/bots_2_data_guide_step_corrections.sql"
+guideMap="$repo/local_sql_fixes/characters/bots_2_data_guide_map.sql"
+for derived in "$corrections" "$guideMap"; do
+    if [ -s "$derived" ]; then
+        echo "applying $(basename "$derived")..."
+        dbq -i "$container" "$db" < "$derived"
+    else
+        echo "skipped $(basename "$derived"): not in this checkout"
+    fi
+done
+echo "selection rows by source and kind: $(dbq "$container" -N -e "SELECT source, kind, COUNT(*) FROM \`$db\`.bot_guide_map GROUP BY source, kind;" 2>/dev/null | awk '{printf "%s%s %s %s", (n++ ? ", " : ""), $1, $2, $3}')"
 
 echo "done. bot_guide_step rows: $(count_rows bot_guide_step), bot_guide_map rows: $(count_rows bot_guide_map), bot_instance_route rows: $(count_rows bot_instance_route)"

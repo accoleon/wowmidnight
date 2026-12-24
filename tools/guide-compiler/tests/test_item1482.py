@@ -348,7 +348,6 @@ def test_import_script_compiles_both_sources():
     sh = open(os.path.join(HERE, "..", "import-routes.sh")).read()
     assert "--source all" in sh
     assert sh.index("--source all") < sh.index("--out \"$out\" --coverage --sql")
-    assert "WHERE source = 'rxp'" in sh
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@
  * squash with nothing changed.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 // @ts-ignore - plain ESM; the one spelling of the trailer and the archive ref
@@ -22,8 +22,7 @@ import { SQUASH_TRAILER, archiveRef } from "../../../framework/lib/guards.mjs";
 export type SquashOpts = { slice: string; into: string; message: string; base?: string; renames: [string, string][] };
 export type SquashResult = { code: number; line: string };
 
-const GENERATED_DIR = "sql/updates/characters/master";
-const GENERATED = /_characters_bot_rotation_generated\.sql$/;
+const GENERATED_FILE = "sql/updates/characters/bots/bots_2_data_bot_rotation_generated.sql";
 const COMPILER = "contrib/bots/rotation-dsl/compile_dsl.py";
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -81,7 +80,7 @@ export function squash(o: SquashOpts, root: string): SquashResult {
   const merged = t("-c", "merge.renameLimit=30000", "merge-tree", "--write-tree", "--name-only", "--no-messages", `--merge-base=${base.out}`, "HEAD", tip.out);
   if (merged.code > 1) return fail(`git merge-tree failed (${merged.err.split("\n")[0]})`);
   const [mergedTree, ...conflicts] = merged.out.split("\n").filter(Boolean);
-  const real = conflicts.filter((f) => !GENERATED.test(f));
+  const real = conflicts.filter((f) => f !== GENERATED_FILE);
   if (real.length) return fail(`conflicts, nothing changed: ${real.join(", ")}`);
 
   // From here on a failure puts the (clean) target tree back.
@@ -96,9 +95,8 @@ export function squash(o: SquashOpts, root: string): SquashResult {
     const mv = t("mv", from, to);
     if (mv.code !== 0) return undo(`cannot rename ${from} (${mv.err.split("\n")[0]})`);
   }
-  const dir = join(tree, GENERATED_DIR);
-  if (existsSync(join(tree, COMPILER)) && existsSync(dir)) {
-    for (const f of readdirSync(dir).filter((f) => GENERATED.test(f))) t("checkout", "-q", "HEAD", "--", `${GENERATED_DIR}/${f}`);
+  if (existsSync(join(tree, COMPILER)) && existsSync(join(tree, GENERATED_FILE))) {
+    t("checkout", "-q", "HEAD", "--", GENERATED_FILE);
     for (const flag of ["--migration", "--verify-migrations"]) {
       const c = exec(tree, "python3", [COMPILER, flag]);
       if (c.code !== 0) return undo(`compile_dsl.py ${flag} failed (${(c.err || c.out).split("\n").at(-1)})`);

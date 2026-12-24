@@ -4945,8 +4945,7 @@ def main():
 # Roadmap item 250: the CLASS a compiled guide is locked to, if any.
 #
 # The live table was populated by hand when the item shipped
-# (`trinitycore/sql/updates/characters/master/2026_09_30_20_characters_bot_guide_class.sql`, whose header
-# is the rule); this is the same rule at compile time, so a new guide no longer needs its class derived by
+# (`trinitycore/sql/updates/characters/bots/bots_2_data_bot_guide_class.sql`); this is the same rule at compile time, so a new guide no longer needs its class derived by
 # hand and `import-routes.sh` stops silently dropping the fact. Three markers, in this order:
 #
 #   key-segment - a path segment of the guide key is exactly a class name
@@ -5067,7 +5066,7 @@ def derive_guide_classes(records):
 # here from the guide's own positioned steps, each named boss's spawn on the map
 # (`world.creature`) and the map's entrance (`world_safe_locs`), so the rows leave
 # the licensed guide and enter the table the run reads
-# (`local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql`).
+# (`local_sql_fixes/characters/bots_1_schema_bot_instance_route.sql`).
 #
 # `source` is that DDL's own vocabulary: `compiled` for the guide's own steps,
 # `boss` for a boss spawn, `entrance` for the leading safe-loc anchor.

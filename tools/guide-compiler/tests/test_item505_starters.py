@@ -108,11 +108,11 @@ def test_a_derived_class_row_is_not_duplicated():
 
 
 BANDS = os.path.join(HERE, "..", "..", "..", "local_sql_fixes", "characters",
-                     "2026_09_25_05_characters_bot_guide_map_bands.sql")
+                     "bots_2_data_guide_map.sql")
 
 
 def _bands_sql():
-    """The bands file's statements, comment lines dropped."""
+    """The selection file's statements, comment lines dropped."""
     return "\n".join(l for l in open(BANDS).read().splitlines() if not l.lstrip().startswith("--"))
 
 
@@ -138,15 +138,28 @@ def test_bands_keeps_kind_across_a_standalone_rerun():
     keep, delete, restore = (sql.index(s) for s in (
         "CREATE TEMPORARY TABLE `bot_guide_map_kind_keep`", "DELETE FROM `bot_guide_map`", "SET m.`kind` = k.`kind`"))
     assert keep < delete < restore
-    # both halves only run when the column exists (the bands file predates the kind migration)
+    # both halves only run when the column exists
     assert sql.count("IF(@bot_guide_map_has_kind > 0,") == 2
-    assert sql.rstrip().endswith("DROP TEMPORARY TABLE IF EXISTS `bot_guide_map_kind_keep`;")
+    assert restore < sql.rindex("DROP TEMPORARY TABLE IF EXISTS `bot_guide_map_kind_keep`;")
 
 
-def test_import_script_runs_bands_then_kind_and_no_post_bands():
+def test_the_starter_seed_fills_only_an_empty_table():
+    sql = _bands_sql()
+    seed = sql[:sql.index(";")]
+    assert "INSERT INTO `bot_guide_map`" in seed and "WHERE NOT EXISTS (SELECT 1 FROM `bot_guide_map`)" in seed
+
+
+def test_kind_leaves_the_rxp_rows():
+    sql = _bands_sql()
+    kind = sql[sql.index("SET m.`kind` = CASE"):]
+    assert "WHERE m.`source` = 'zygor'" in kind[:kind.index(";")]
+    assert sql.index("SET @earthen") < sql.index("SET m.`kind` = CASE") < sql.index("LIKE 'Daily Guides")
+
+
+def test_import_script_applies_the_corrections_then_the_selection_rows():
     sh = open(os.path.join(HERE, "..", "import-routes.sh")).read()
-    assert "post-bands" not in sh
-    assert sh.index("2026_09_25_05_characters_bot_guide_map_bands.sql") < sh.index("bot_guide_map_kind.sql")
+    assert sh.index("bots_2_data_guide_step_corrections.sql") < sh.index("bots_2_data_guide_map.sql")
+    assert 'for derived in "$corrections" "$guideMap"' in sh
 
 
 if __name__ == "__main__":

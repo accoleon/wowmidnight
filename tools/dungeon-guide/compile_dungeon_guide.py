@@ -1734,7 +1734,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
         out.append("-- OFFLINE compile: bot_instance_route rows are not emitted (they come from world.creature);"
                    " this file is a test artifact, never a migration\n")
     out.append(f"DELETE FROM bot_guide_step_path WHERE step_id >= {base} AND step_id < {base + STEPS_PER_MAP};\n")
-    out.append(f"DELETE FROM bot_guide_step WHERE source = {q(SOURCE)} AND instance_map = {m};\n")
+    out.append(f"DELETE FROM bot_guide_step WHERE id >= {base} AND id < {base + STEPS_PER_MAP};\n")
     if guide.wings:
         # A raid with wing guides is walked from its native guides only: another source's steps of the map and their
         # paths go too.

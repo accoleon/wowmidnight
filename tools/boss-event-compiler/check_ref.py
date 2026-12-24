@@ -7,7 +7,7 @@
 
     tools/boss-event-compiler/check_ref.py [--repo trinitycore] [--ref bots] [--compiler FILE] [--pending-slices]
 
-Extracts src/server/scripts and the one sql/updates/characters/master/*_characters_bot_boss_event_cast.sql of REF
+Extracts src/server/scripts and the one sql/updates/characters/**/*_bot_boss_event_cast.sql of REF
 (git archive, never the working tree) into a temp dir and runs `compile_boss_events.py --check` on them. Exit 0 =
 current, 1 = stale (or zero / several SQL files at the ref), 2 = the ref or repo cannot be read.
 
@@ -28,8 +28,8 @@ import click
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMPILER = os.path.join(HERE, "compile_boss_events.py")
-SQL_DIR = "sql/updates/characters/master"
-SQL_SUFFIX = "_characters_bot_boss_event_cast.sql"
+SQL_DIR = "sql/updates/characters"
+SQL_SUFFIX = "_bot_boss_event_cast.sql"
 SCRIPTS = "src/server/scripts"
 
 
@@ -50,9 +50,9 @@ def check_one(repo, ref, compiler):
         files = sql_files_at(repo, ref)
         if len(files) != 1:
             found = ", ".join(files) if files else "none"
-            return 1, None, (f"check_ref: {ref} has {len(files)} {SQL_DIR}/*{SQL_SUFFIX} file(s) (found: {found}); "
-                             "exactly one is required (the file may have been renamed under a new date)\n")
-        sql_rel = f"{SQL_DIR}/{files[0]}"
+            return 1, None, (f"check_ref: {ref} has {len(files)} {SQL_DIR}/**/*{SQL_SUFFIX} file(s) (found: {found}); "
+                             "exactly one is required\n")
+        sql_rel = files[0]
         archive = git(repo, "archive", ref, SCRIPTS, sql_rel)
     except Unreadable as e:
         return 2, None, f"check_ref: {e}\n"
@@ -75,18 +75,20 @@ def unlanded_slices(repo, ref, sql_rel):
     for b in names:
         if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", b, ref], capture_output=True).returncode == 0:
             continue
-        r = subprocess.run(["git", "-C", repo, "ls-tree", "--name-only", f"{b}:{SQL_DIR}"], capture_output=True, text=True)
-        files = sorted(n for n in r.stdout.split() if n.endswith(SQL_SUFFIX))
+        try:
+            files = sql_files_at(repo, b)
+        except Unreadable:
+            continue
         if len(files) != 1:
             continue
-        blob = subprocess.run(["git", "-C", repo, "rev-parse", f"{b}:{SQL_DIR}/{files[0]}"], capture_output=True, text=True)
+        blob = subprocess.run(["git", "-C", repo, "rev-parse", f"{b}:{files[0]}"], capture_output=True, text=True)
         if blob.returncode == 0 and blob.stdout.strip() != want:
             out.append(b)
     return out
 
 
 def sql_files_at(repo, ref):
-    names = git(repo, "ls-tree", "--name-only", f"{ref}:{SQL_DIR}").decode().split("\n")
+    names = git(repo, "ls-tree", "-r", "--name-only", ref, f"{SQL_DIR}/").decode().split("\n")
     return sorted(n for n in names if n.endswith(SQL_SUFFIX))
 
 

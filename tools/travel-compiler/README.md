@@ -73,6 +73,10 @@ finding. Findings go to `defects.tsv`, the "Defects" section of `report.md`, and
 
 The LibRover **walk graph** (what BotRouter needs to link walk legs like `Node:CanWalkTo` / `AddNode`). Run it as above;
 the tables are in the same `characters_bot_travel_edges.sql` (data) and `characters_bot_travel_schema.sql` (DDL).
+The data file is committed as `local_sql_fixes/characters/bots_2_data_bot_travel_edges.sql`. Its DELETEs cover the compiled ids only
+(`EDGE_IDS`, `GREENBORDER_IDS`, `GATE_IDS` in `compile_travel.py`), so rows written by hand with ids outside them stay: the portals, zone
+borders and gates of `sql/updates/characters/bots/bots_2_data_travel_midnight.sql` in the framework tree. `REF_GATES` gives a compiled
+portal such a gate.
 
 - **Kinds 12 `border` and 13 `floorcrossing`** in `bot_travel_edge`: every `A -x- B` row of `data_borders.lua` / `data_advanced.lua`
   (kind 12) and `data_floorcrossings.lua` / `data_indoors.lua` (kind 13; indoorzones is empty today, parsed anyway) is ONE
@@ -128,7 +132,7 @@ and `InstanceMapsRev` (data.lua's `instance=` rows become a Dungeon whose parent
 `fix` names the corrections applied, `src_line` their line. A live `phasedmappairs` row (handlephases :132, a
 phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out). The output is
 its own re-runnable file, `characters_bot_travel_uimap.sql` (DDL + data), landed as
-`local_sql_fixes/characters/2026_10_20_02_characters_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.
+`local_sql_fixes/characters/bots_2_data_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.
 
 ## Portal, click and gossip candidates
 

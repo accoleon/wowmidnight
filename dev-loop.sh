@@ -508,17 +508,17 @@ boss_event_note() {
     [ -n "${STACK:-}" ] || return 0
     local compiler="${BOSS_EVENT_COMPILER:-$ROOT/tools/boss-event-compiler/compile_boss_events.py}"
     local -a files=()
-    local rc=0 sql_dir="sql/updates/characters/master" name
+    local rc=0 name
     [ -x "$compiler" ] || return 0
     command -v uv >/dev/null 2>&1 || return 0
     [ -d "$SRC/src/server/scripts" ] || return 0
-    mapfile -t files < <(find "$SRC/$sql_dir" -maxdepth 1 -name '*_characters_bot_boss_event_cast.sql' 2>/dev/null)
+    mapfile -t files < <(cd "$SRC" && find sql/updates/characters -name '*_bot_boss_event_cast.sql' 2>/dev/null)
     [ "${#files[@]}" -eq 1 ] || return 0
-    name="$(basename "${files[0]}")"
-    "$compiler" --scripts "$SRC/src/server/scripts" --check "${files[0]}" >/dev/null 2>&1 || rc=$?
+    name="${files[0]}"
+    "$compiler" --scripts "$SRC/src/server/scripts" --check "$SRC/$name" >/dev/null 2>&1 || rc=$?
     if [ "$rc" -eq 1 ]; then
-        printf 'warning: %s is stale against this tree'"'"'s boss scripts (the merge queue refuses it). Regenerate and commit it:\n  cd %s && %s --scripts src/server/scripts --sql %s/%s\n' \
-            "$name" "$SRC" "$compiler" "$sql_dir" "$name" >&2
+        printf 'warning: %s is stale against this tree'"'"'s boss scripts (the merge queue refuses it). Regenerate and commit it:\n  cd %s && %s --scripts src/server/scripts --sql %s\n' \
+            "$(basename "$name")" "$SRC" "$compiler" "$name" >&2
     fi
     return 0
 }

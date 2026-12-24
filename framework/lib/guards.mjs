@@ -361,7 +361,7 @@ export function bossEventDriftCheck(runner) {
 
 /** The shared remedy text for a stale bot_boss_event_cast SQL. */
 function bossEventFix(cfg) {
-  return `regenerate with \`cd ${cfg.tree} && ../tools/boss-event-compiler/compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/<the *_characters_bot_boss_event_cast.sql file>\`, then commit it on ${cfg.branch} (\`tools/boss-event-compiler/check_ref.py\` prints the exact command)`;
+  return `regenerate with \`cd ${cfg.tree} && ../tools/boss-event-compiler/compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql\`, then commit it on ${cfg.branch} (\`tools/boss-event-compiler/check_ref.py\` prints the exact command)`;
 }
 
 /** One gate line for the boss-event check: `[blocker|warning, text]` or null when ok. */
@@ -400,7 +400,7 @@ export function rotationMigrationCheck(runner) {
   try {
     const ex = runner.run("sh", [
       "-c",
-      'git -C "$1" archive "$2" contrib/bots/rotations contrib/bots/rotation-dsl sql/updates/characters/master | tar -x -C "$3"',
+      'git -C "$1" archive "$2" contrib/bots/rotations contrib/bots/rotation-dsl sql/updates/characters | tar -x -C "$3"',
       "sh", resolve(runner.root, cfg.tree), cfg.branch, tmp,
     ]);
     if (ex.code !== 0) return { status: "skipped", detail: `cannot extract ${cfg.branch} (${ex.err.split("\n")[0] || ex.code})` };

@@ -1728,7 +1728,7 @@ cmd_client() { # cmd_client <name> <op...>
 # to the proximity pack finder instead of the compiled guide (measured 2026-09-29: a fresh slice
 # booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live stack's DB, which is the
 # source. The rotations need no import since item 267 (2026-09-30): they arrive as
-# `bot_rotation_strategies` from the tree's generated migration (`…_characters_bot_rotation_generated.sql`,
+# `bot_rotation_strategies` from the tree's generated migration (`bots_2_data_bot_rotation_generated.sql`,
 # which a slice's boot applies because the repo tree is at the tip), and tuning one is a `contrib/bots/rotations/` edit
 # compiled by `contrib/bots/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
 # the `bot_rotation`/`bot_rotation_condition` tables it wrote.

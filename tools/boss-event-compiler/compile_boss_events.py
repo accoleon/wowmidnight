@@ -10,7 +10,8 @@
 
 Reads the C++ text of BossAI / WorldBossAI subclasses (their inherited protected `events` EventMap), resolves the
 script-local enums, finds each `case EVENT_X:` of the event dispatch switch and the spells cast inside it, and
-writes the idempotent characters-DB file for `bot_boss_event_cast`. See README.md for the forms handled.
+writes the idempotent characters-DB file for `bot_boss_event_cast`. The hits a cast leads to outside the event's case
+are named in event_hits.tsv. See README.md for the forms handled.
 """
 
 import bisect
@@ -25,6 +26,7 @@ KINDS = ("victim", "random", "aoe", "self", "spellinfo", "other")
 SOURCE_MAX = 160
 SCRIPT_NAME_MAX = 64
 BOSS_BASES = ("BossAI", "WorldBossAI")
+EVENT_HITS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "event_hits.tsv")
 
 REGEN = "tools/boss-event-compiler/compile_boss_events.py --scripts trinitycore/src/server/scripts --sql <this file>"
 SCHEMA = (
@@ -545,8 +547,24 @@ def member_decls(m: str, lo: int, hi: int) -> list[tuple[str, str | None, int]]:
     return out
 
 
+def read_event_hits(path: str) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """event_hits.tsv: (ScriptName, event name) -> [(spell name, target kind)]."""
+    out: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) != 4 or cols[3] not in KINDS:
+                raise click.ClickException(f"{path}:{n}: want script, event, spell, kind ({', '.join(KINDS)})")
+            out[cols[0], cols[1]].append((cols[2], cols[3]))
+    return out
+
+
 class Extractor:
-    def __init__(self, scripts: str, root: str):
+    def __init__(self, scripts: str, root: str, hits: dict[tuple[str, str], list[tuple[str, str]]] | None = None):
+        self.hits = hits or {}
+        self.hits_used: set[tuple[str, str]] = set()
         self.hdr = Header(scripts, root)
         self.rows: dict[tuple[str, int, int], tuple[str, str, int]] = {}  # key -> (kind, path:line, site)
         self.polling: dict[tuple[str, int, int], str] = {}  # dropped polling-tick rows: key -> path:line
@@ -701,6 +719,31 @@ class Extractor:
                     elif key not in self.rows:
                         self.rows[key] = (kind, self.src_ref(src, pos), site)
                         self.script_rows[sname] += 1
+            if not tick:
+                self.add_hits(src, scope, sname, lab.split("::")[-1], ev, seg_lo, calls)
+
+    def add_hits(self, src, scope, sname, event, ev, pos, calls):
+        """The event_hits.tsv rows of one event: a spell the case casts takes the row's kind, another one is a hit after
+        the case's cast calls."""
+        site = len(calls)
+        for name, kind in self.hits.get((sname, event), ()):
+            self.hits_used.add((sname, event))
+            spell = scope.eval(name, src, pos)
+            if not spell:
+                raise click.ClickException(f"event_hits.tsv: {sname} {event}: {name} is no spell of {src.rel}")
+            key = (sname, ev, spell)
+            if key in self.rows:
+                self.rows[key] = (kind, *self.rows[key][1:])
+                continue
+            self.rows[key] = (kind, self.src_ref(src, calls[0][1]), site)
+            self.script_rows[sname] += 1
+            site += 1
+
+    def check_hits(self):
+        """An event_hits.tsv event the script no longer casts in is a renamed or removed one."""
+        gone = [f"{s} {e}" for s, e in self.hits if s in self.scripts_seen and (s, e) not in self.hits_used]
+        if gone:
+            raise click.ClickException(f"event_hits.tsv: no cast in the case of {', '.join(sorted(gone))}")
 
     def is_polling_tick(self, src, scope, seg, seg_lo, ev) -> bool:
         """The case body re-arms its own event with a delay <= 1000 ms at the top level of the body (outside any
@@ -928,8 +971,9 @@ def build(scripts: str) -> Extractor:
     # path:line is relative to `src/` when the scripts dir is a TrinityCore src/server/scripts, else to its parent
     idx = [k for k in range(len(parts) - 2) if parts[k:k + 3] == ["src", "server", "scripts"]]
     base = os.sep.join(parts[:idx[-1]]) if idx and parts[-3:] == ["src", "server", "scripts"] else os.path.dirname(scripts)
-    ex = Extractor(scripts, base)
+    ex = Extractor(scripts, base, read_event_hits(EVENT_HITS))
     ex.run([os.path.abspath(p) for p in find_files(scripts)])
+    ex.check_hits()
     return ex
 
 

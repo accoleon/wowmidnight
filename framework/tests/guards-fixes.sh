@@ -571,8 +571,9 @@ echo "================ H. the bot_boss_event_cast drift gate (item 1047) =======
 HR="$FIX/H/root"; make_root "$HR"
 mkdir -p "$HR/tools/boss-event-compiler"
 cp "$REPO/tools/boss-event-compiler/check_ref.py" "$REPO/tools/boss-event-compiler/compile_boss_events.py" "$HR/tools/boss-event-compiler/"
-HT="$HR/trinitycore"; HS="src/server/scripts/Test/boss_h.cpp"; HSQL="sql/updates/characters/master/2026_01_01_00_characters_bot_boss_event_cast.sql"
-mkdir -p "$HT/src/server/scripts/Test" "$HT/sql/updates/characters/master"
+: > "$HR/tools/boss-event-compiler/event_hits.tsv"
+HT="$HR/trinitycore"; HS="src/server/scripts/Test/boss_h.cpp"; HSQL="sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql"
+mkdir -p "$HT/src/server/scripts/Test" "$HT/sql/updates/characters/bots"
 write_boss() { # write_boss <spell>: a one-event BossAI script casting <spell>
     printf 'enum Spells { SPELL_H = %s };\nenum Events { EVENT_H = 1 };\nstruct boss_h : public BossAI\n{\n    void ExecuteEvent(uint32 eventId) override\n    {\n        switch (eventId)\n        {\n            case EVENT_H:\n                DoCastVictim(SPELL_H);\n                break;\n        }\n    }\n};\nvoid AddSC_boss_h() { RegisterCreatureAI(boss_h); }\n' "$1" > "$HT/$HS"
 }
@@ -598,7 +599,7 @@ write_boss 200
 hcommit "boss script changed, SQL not regenerated"
 run hp --check --json
 hjok "promotion: drift is a blocker" "p.blockers.some(b=>b.includes('bot_boss_event_cast SQL is stale against bots'))"
-hjok "the blocker carries the regenerate command" "p.blockers.some(b=>b.includes('compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/'))"
+hjok "the blocker carries the regenerate command" "p.blockers.some(b=>b.includes('compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql'))"
 run hp --check
 has "promotion section says drift" "$OUT" "drift: "
 run hi --check
@@ -621,17 +622,17 @@ echo "================ I. the rotation-migration gate ================"
 # runs its `compile_dsl.py --verify-migrations`; a `stale:` line is a promotion blocker / integration warning, a
 # branch without the compiler is "skipped", never a failure. The branch's compiler here is a stub.
 IR="$FIX/I/root"; make_root "$IR"
-IT="$IR/trinitycore"; mkdir -p "$IT/contrib/bots/rotation-dsl" "$IT/contrib/bots/rotations/native" "$IT/sql/updates/characters/master"
+IT="$IR/trinitycore"; mkdir -p "$IT/contrib/bots/rotation-dsl" "$IT/contrib/bots/rotations/native" "$IT/sql/updates/characters/bots"
 cat > "$IT/contrib/bots/rotation-dsl/compile_dsl.py" <<'PY'
 import os, sys
 src = open("contrib/bots/rotations/native/70_x.dsl").read().strip()
 if src == "broken":
     print("contrib/bots/rotations/native/70_x.dsl:1: unknown action 'nuke'")
     print("1 refusal(s) - nothing written, 0 row(s) would have been emitted"); sys.exit(1)
-mig = open("sql/updates/characters/master/2026_01_01_00_characters_bot_rotation_x.sql").read().strip()
+mig = open("sql/updates/characters/bots/bots_2_data_bot_rotation_generated.sql").read().strip()
 if src == mig:
     print("rotation migrations: all 1 row(s) carry the source"); sys.exit(0)
-print("stale: native 70: contrib/bots/rotations/native/70_x.dsl - its latest migration 2026_01_01_00_characters_bot_rotation_x.sql differs in rotation")
+print("stale: native 70: contrib/bots/rotations/native/70_x.dsl - its latest migration bots_2_data_bot_rotation_generated.sql differs in rotation")
 print("rotation migrations: 1 row(s) differ - fix: regenerate"); sys.exit(1)
 PY
 icommit() { git -C "$IT" checkout -q bots 2>/dev/null || git -C "$IT" checkout -q -b bots; git -C "$IT" add -A >/dev/null && git -C "$IT" commit -qm "$1"; }
@@ -639,7 +640,7 @@ ip() { timeout 120 "$BUN" "$GUARDS" promotion --root "$IR" "$@"; }
 ii() { timeout 120 "$BUN" "$GUARDS" integration --root "$IR" "$@"; }
 mkdir -p "$FIX/I"
 ijok() { printf '%s' "$OUT" > "$FIX/I/out.json"; if "$BUN" -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/I/out.json"; then ok "$1"; else bad "$1 (payload: $(printf '%s' "$OUT" | tr '\n' ' ' | cut -c1-240))"; fi; }
-echo v1 > "$IT/contrib/bots/rotations/native/70_x.dsl"; echo v1 > "$IT/sql/updates/characters/master/2026_01_01_00_characters_bot_rotation_x.sql"
+echo v1 > "$IT/contrib/bots/rotations/native/70_x.dsl"; echo v1 > "$IT/sql/updates/characters/bots/bots_2_data_bot_rotation_generated.sql"
 icommit "source + migration"
 echo "--- I1. migration carries the source -> ok ---"
 run ip --check

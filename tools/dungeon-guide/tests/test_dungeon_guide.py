@@ -94,7 +94,7 @@ def test_den_sql_rows():
                for l in lines)
     assert [l for l in lines if l.startswith("DELETE")] == [
         "DELETE FROM bot_guide_step_path WHERE step_id >= 1002825000 AND step_id < 1002826000;",
-        "DELETE FROM bot_guide_step WHERE source = 'native' AND instance_map = 2825;",
+        "DELETE FROM bot_guide_step WHERE id >= 1002825000 AND id < 1002826000;",
         "DELETE FROM bot_dungeon_guide WHERE instance_map = 2825;",
         "DELETE FROM bot_instance_route WHERE instance_map = 2825;",
         "DELETE FROM bot_nav_link WHERE map_id = 2825 AND kind = 'use';",

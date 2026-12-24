@@ -22,12 +22,18 @@ values, both ternary branches, a `DUNGEON_MODE` define's extra ids) share its si
 scripts found, scripts with rows, rows by target_kind, unresolved names with `path:line`, the polling-tick rows
 dropped and their list) goes to stderr and to `--report`.
 
+## Hits of other spells
+
+`event_hits.tsv` names the damage spells an event brings about through another path than a cast in its case (an area trigger, a
+summoned creature, a spell script): script, event name, spell name or id, target kind. The compiler adds them by name, so they
+follow the event ids when a script changes, and it refuses a row whose event or spell the script does not have.
+
 ## Staleness guard
 
-The characters migration `sql/updates/characters/master/*_characters_bot_boss_event_cast.sql` on the trinitycore
+The characters migration `sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql` on the trinitycore
 clone's `bots` branch is generated, so an upstream change to a boss script (a rebase of `bots` onto origin/master)
 leaves it stale. `check_ref.py` checks a git ref, not the working tree: it extracts `src/server/scripts` and the one
-`*_characters_bot_boss_event_cast.sql` at the ref (`git archive`) into a temp dir and runs `--check` on them.
+`bots_2_data_bot_boss_event_cast.sql` at the ref (`git archive`) into a temp dir and runs `--check` on them.
 
 ```bash
 tools/boss-event-compiler/check_ref.py [--repo trinitycore] [--ref bots] [--compiler FILE] [--pending-slices]   # 0 current, 1 stale / not exactly one SQL file, 2 unreadable ref
@@ -37,13 +43,13 @@ A stale file prints the regenerate command; run it in the clone and commit the r
 idempotent and edited in place):
 
 ```bash
-cd trinitycore && ../tools/boss-event-compiler/compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/<file>
+cd trinitycore && ../tools/boss-event-compiler/compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql
 ```
 
 A slice build runs the same comparison early: after a successful build, `./dev-loop.sh --stack <slice>` runs
 `compile_boss_events.py --check` on the slice tree's working copy of `src/server/scripts` and its one
-`*_characters_bot_boss_event_cast.sql`. A stale file prints a warning with the one regenerate command (`cd <tree> &&
-.../compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/<file>`) on stderr; the
+`bots_2_data_bot_boss_event_cast.sql`. A stale file prints a warning with the one regenerate command (`cd <tree> &&
+.../compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql`) on stderr; the
 build still succeeds. A missing `uv`, scripts directory or SQL file (or several SQL files) skips the check silently, and
 the live loop (no `--stack`) does not run it. `tools/stack/tests/dev-loop-boss-event.sh` covers it with a fake compiler.
 

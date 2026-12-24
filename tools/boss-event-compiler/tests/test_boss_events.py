@@ -13,6 +13,7 @@ import subprocess
 import sys
 import textwrap
 
+import click
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -489,6 +490,44 @@ def test_real_tree_den_of_nalorakk_oracles():
     # script declares both (GetUpcomingCasts), and an event row would predict the same cast a second time
     declared = (1234233, 1234021, 1235129)
     assert [k for k in (*ex.rows, *ex.polling) if k[0] == "boss_the_hoardmonger" and k[2] in declared] == []
+
+
+HIT_BOSS = """
+    enum Spells { SPELL_A = 100, SPELL_HIT = 200 };
+    enum Events { EVENT_A = 3 };
+    struct boss_a : public BossAI
+    {
+        void ExecuteEvent(uint32 eventId) override
+        {
+            switch (eventId)
+            {
+                case EVENT_A:
+                    DoCastVictim(SPELL_A);
+                    break;
+            }
+        }
+    };
+    void AddSC_boss_a() { RegisterCreatureAI(boss_a); }
+    """
+
+
+def hit_rows(tmp_path, monkeypatch, tsv):
+    path = tmp_path / "event_hits.tsv"
+    path.write_text(tsv)
+    monkeypatch.setattr(C, "EVENT_HITS", str(path))
+    return build(tmp_path, {"boss_a.cpp": HIT_BOSS})
+
+
+def test_event_hits_add_rows_by_name_and_set_the_kind_of_a_cast(tmp_path, monkeypatch):
+    ex = hit_rows(tmp_path, monkeypatch, "boss_a\tEVENT_A\tSPELL_HIT\tother\nboss_a\tEVENT_A\tSPELL_A\tother\n")
+    assert rows(ex) == {("boss_a", 3, 100): "other", ("boss_a", 3, 200): "other"}
+
+
+def test_event_hits_refuse_a_name_the_script_lost(tmp_path, monkeypatch):
+    with pytest.raises(click.ClickException, match="EVENT_GONE"):
+        hit_rows(tmp_path, monkeypatch, "boss_a\tEVENT_GONE\tSPELL_HIT\tother\n")
+    with pytest.raises(click.ClickException, match="SPELL_GONE"):
+        hit_rows(tmp_path, monkeypatch, "boss_a\tEVENT_A\tSPELL_GONE\tother\n")
 
 
 @pytest.mark.skipif(not os.path.isdir(REAL), reason="trinitycore sources not on this host")

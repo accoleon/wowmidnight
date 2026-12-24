@@ -6,7 +6,7 @@
 # The compiled rows are derived from licensed addon content and must never be
 # committed. Only the schema lives in local_sql_fixes/characters/. See
 # tools/talent-compiler/compile_talents.py and
-# local_sql_fixes/characters/2026_09_28_00_characters_bot_talent_build.sql.
+# local_sql_fixes/characters/bots_1_schema_bot_talent_build.sql.
 #
 # Usage:
 #   tools/talent-compiler/import-talents.sh            # compile + import
@@ -44,10 +44,9 @@ if [ "$do_check" = 1 ]; then
 fi
 
 # 1. Apply the schema (idempotent; the worldserver auto-updater applies it too).
-for schema in "$repo"/local_sql_fixes/characters/*characters_bot_talent_build*.sql; do
-    echo "applying schema $(basename "$schema")..."
-    dbq -i "$container" "$db" < "$schema"
-done
+schema="$repo/local_sql_fixes/characters/bots_1_schema_bot_talent_build.sql"
+echo "applying schema $(basename "$schema")..."
+dbq -i "$container" "$db" < "$schema"
 
 # 2. Compile the builds from the local addon + the extracted client DB2 tables.
 echo "compiling talent builds from $addon..."

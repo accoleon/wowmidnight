@@ -22,8 +22,7 @@ dev-tools/nav-links/bin/nav-links --links FILE.sql --json         # machine-read
 dev-tools/nav-links/bin/nav-links --routes FILE.jsonl --validate  # exit 1 on a bad pair
 dev-tools/nav-links/bin/nav-links --offmesh --map 1481          # off-mesh links built into the tiles
 # the write half: a validated set -> a characters-DB data migration
-NAME=$(tools/sql-migration/wow-sql-migration next --db characters --stream local --slug bot_nav_link | head -1)
-dev-tools/nav-links/bin/nav-links --links FILE.sql --write local_sql_fixes/characters/$NAME
+dev-tools/nav-links/bin/nav-links --links FILE.sql --write build/nav-links.sql
 ```
 
 `FILE.jsonl` for `--routes` is the shape of `samples/authored-mouths.jsonl` (the 3-pair route
@@ -67,7 +66,7 @@ For a **route** pair: `FOLLOWABLE`, `OVER_CAP`, `BLOCKED`, `UNANCHORED`.
 
 `--write FILE` is the DB half: it renders the candidate
 set as a **data migration** for `characters.bot_nav_link` (the table is the schema
-migration `local_sql_fixes/characters/2026_10_07_02_characters_bot_nav_link.sql`,
+file `local_sql_fixes/characters/bots_1_schema_bot_nav_link.sql`,
 so a re-emit can never redefine it). Two rules hold:
 
 * **The gate — a set is written whole or not at all.** Any pair whose rollup is
@@ -153,8 +152,8 @@ quiet machine before it is allowed to run.
 
 ## Shipped data
 
-The committed row is `local_sql_fixes/characters/2026_10_08_02_characters_bot_nav_link_sfk.sql`
-(`verified = 1`).
+The committed rows are in `sql/updates/characters/bots/bots_2_data_bot_nav_link.sql` of the framework tree: add a
+validated set's rows there. A dungeon guide's `use` and `swim` links are in the compiled guide files.
 
 ## The runtime consumer
 
