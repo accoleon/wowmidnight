@@ -166,8 +166,8 @@ class NamedRoute:
 
 @dataclass
 class ChainStand:
-    """A `stand chain CHAIN party X Y Z [tag S[,S...]] | comment` or `stand chain CHAIN tank | comment` line: where a
-    chained pull's gather ends."""
+    """A `stand chain CHAIN party X Y Z [tag S[,S...]] | comment` or `stand chain CHAIN tank [X Y Z] | comment` line: where a
+    chained pull's gather ends. With a place the tank brings the gather there and the party goes with it."""
     line: int
     chain: int
     kind: str
@@ -828,21 +828,21 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         return prev
     if word == "stand":
         head, comment = _split_label(rest)
-        m = re.fullmatch(r"chain\s+(\S+)\s+(?:(tank)|(party)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+tag\s+(\S+))?)", head)
+        m = re.fullmatch(r"chain\s+(\S+)\s+(?:(tank)(?:\s+(\S+)\s+(\S+)\s+(\S+))?|party\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+tag\s+(\S+))?)", head)
         if not m:
-            raise _Bad("expected `stand chain CHAIN party X Y Z [tag SPAWN[,SPAWN...]] | comment` or `stand chain CHAIN tank | comment`")
+            raise _Bad("expected `stand chain CHAIN party X Y Z [tag SPAWN[,SPAWN...]] | comment` or `stand chain CHAIN tank [X Y Z] | comment`")
         chain = _uint(m.group(1), "chain id")
         for other in g.chain_stands:
             if other.chain == chain:
                 raise _Bad(f"stand chain {chain} is already given on line {other.line}")
         if m.group(2):
-            g.chain_stands.append(ChainStand(lineno, chain, "tank", (0.0, 0.0, 0.0), [], comment))
+            g.chain_stands.append(ChainStand(lineno, chain, "tank", tuple(_num(m.group(i), axis) if m.group(i) else 0.0 for i, axis in ((3, "x"), (4, "y"), (5, "z"))), [], comment))
         else:
-            tags = [_uint(x, "tag spawn id", 0xFFFFFFFFFFFFFFFF) for x in (m.group(7) or "").split(",") if x]
+            tags = [_uint(x, "tag spawn id", 0xFFFFFFFFFFFFFFFF) for x in (m.group(9) or "").split(",") if x]
             if len(set(tags)) != len(tags):
                 raise _Bad("a tag spawn is listed twice")
-            g.chain_stands.append(ChainStand(lineno, chain, "party", (_num(m.group(4), "x"), _num(m.group(5), "y"),
-                                                                     _num(m.group(6), "z")), tags, comment))
+            g.chain_stands.append(ChainStand(lineno, chain, "party", (_num(m.group(6), "x"), _num(m.group(7), "y"),
+                                                                     _num(m.group(8), "z")), tags, comment))
         return prev
     if word == "named_route":
         head, comment = _split_label(rest)
@@ -1777,7 +1777,7 @@ CHAIN_STAND_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_chain_stand` (\n"
     "  `map_id` INT UNSIGNED NOT NULL,\n"
     "  `chain` INT UNSIGNED NOT NULL COMMENT 'the pull chain',\n"
-    "  `kind` TINYINT UNSIGNED NOT NULL COMMENT '1 party: the members wait at x,y,z and the puller brings the pack there; 2 tank: the members come to the puller''s last pack',\n"
+    "  `kind` TINYINT UNSIGNED NOT NULL COMMENT '1 party: the members wait at x,y,z and the puller brings the pack there; 2 tank: the members go with the puller to its last pack, and to x,y,z when they are set',\n"
     "  `x` FLOAT NOT NULL DEFAULT 0,\n"
     "  `y` FLOAT NOT NULL DEFAULT 0,\n"
     "  `z` FLOAT NOT NULL DEFAULT 0,\n"
