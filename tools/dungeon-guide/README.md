@@ -108,6 +108,23 @@ the creatures are pulled. Tables `bot_dungeon_passage`, `bot_dungeon_passage_poi
 `bot_dungeon_passage_means` (`ordinal` = place in the line), compiled by `--encounters`, which deletes every row of the
 four and inserts the guides' rows again.
 
+`corridor` and `avoid` lines hold how the tank walks a keystone route; `tools/mplus-ref/mplus-ref corridor ... --write` writes them from
+the logs of retail runs:
+
+```
+corridor keystone[/NAME] PULL to|drag|stand IDX X Y Z HALF_WIDTH
+avoid keystone[/NAME] KEEP_YD spawn S[,S...] | comment
+```
+
+`to` is the way from the end of the pull before through the pull's creatures, `drag` the way from the last creature to the stand, `stand`
+(one point, IDX 0) where the pull is fought; IDX counts from 0 in the order walked, HALF_WIDTH is the yards to either side. `avoid` is a pack on
+no pull of the route and the distance the tank keeps from it. `--corridor` compiles both into `bot_dungeon_corridor` and
+`bot_dungeon_avoid`, whose definitions are the `bots_1_schema` files; it deletes the rows of every dungeon guide's map and inserts them again:
+
+```
+tools/dungeon-guide/compile_dungeon_guide.py --corridor --write --out F      # bots_2_data_bot_dungeon_corridor.sql
+```
+
 A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
 BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
 `bot_dungeon_carry_kill` (`map_id`, `boss_entry`, `idx`, `entry`), loaded by `BotInstanceController::LoadCarryKill`.
@@ -146,6 +163,10 @@ Each refuses the whole run (exit 1, nothing written) with `file:line: what`:
   that is not a `route` line of its route, a `conceal` without a spell, or a `hold` without a spawn of the passage; with
   `--encounters` and not `--offline`, a passed spawn that is not a `world.creature` spawn on the instance map and a
   conceal or turn spell missing from the client `SpellName`;
+- a `corridor` pull that is not a `route` line of its route, a pull without a stand, a missing IDX, two points over 30 yd apart, an
+  avoided spawn that is on a pull of the route; with `--corridor` and not `--offline`, an avoided spawn that is not on the instance map
+  and a corridor whose middle passes within 17 yd of a creature the route pulls later (pulls of one `pull` chain or one stand, and the
+  creatures a `passage` leads past, excepted);
 - a floor's UiMap that is not a UiMap of the instance map (client DB2 `UiMapAssignment`, through `dev-tools/wowdb2`);
 - a use or gate-use entry missing from `gameobject_template` / `creature_template`, or a gossip menu + option
   missing from `gossip_menu_option`;

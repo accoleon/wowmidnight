@@ -41,11 +41,13 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
 import front  # noqa: E402
+import offroute  # noqa: E402
 
 TOOL = "mplus-run"
 DUNGEONS = Path(os.environ.get("MPLUS_RUN_DUNGEONS") or HERE / "dungeons")
 STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 COMPARE = ROOT / "tools" / "mplus-compare" / "mplus-compare"
+CORRIDOR = ROOT / "tools" / "mplus-ref" / "corridor.py"
 GAP_S = 5            # a fight goes on through this many seconds without a blow
 LIFE_GAP_S = 20      # a creature leaves the fight when nothing passes between it and the party for longer
 IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
@@ -159,6 +161,19 @@ class Dungeon:
         for m in re.finditer(rf"^route {re.escape(kind)} (\d+) spawn ([\d,]+)", guide.read_text(encoding="utf-8"), re.M):
             out.update({int(s): int(m[1]) for s in m[2].split(",") if s})
         return out
+
+    def corridor(self, name):
+        """The corridor of a keystone route of the guide; None when the guide has none."""
+        guide = self.path("guide")
+        ways = offroute.corridor_of(guide.read_text(encoding="utf-8"), name) if guide and guide.is_file() else []
+        return offroute.Corridor(ways) if ways else None
+
+    def corridor_runs(self, name):
+        """The stored runs a route's corridor was read from, the reference first, as the guide's comment above it names them."""
+        guide = self.path("guide")
+        kind = "keystone" if name in ("", "default") else f"keystone/{name}"
+        m = re.search(rf"^# corridor of route {re.escape(kind)}: mplus-ref corridor \S+ \S+ ([\d ]+)", guide.read_text(encoding="utf-8"), re.M) if guide and guide.is_file() else None
+        return m[1].split() if m else []
 
     def records(self):
         return sorted(p.stem for p in (STORE / self.reference).glob("*.json"))
@@ -483,6 +498,65 @@ def read_log(dun, ref):
     return json.loads(json.dumps(out)), time.monotonic() - t0
 
 
+ROUTE_LOGS = {}      # route -> (offroute.Ways of every log, the logs' own walks); read before the keys' processes start, which inherit it
+
+
+def route_logs(dun, route):
+    """{reference, runs: {run: its tank's walk}, ways} of the logs a route's corridor was read from, computed once for one state of these
+    tools, the guide and the stored logs; None without one."""
+    runs = [r for r in dun.corridor_runs(route) if r in dun.records()]
+    if not runs or not dun.corridor(route):
+        return None
+    refs, state = [mpc.resolve_ref(r, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")) for r in runs], hashlib.sha256()
+    for f in (Path(__file__).resolve(), HERE / "offroute.py", CORRIDOR, COMPARE, dun.path("guide"), *sorted(ROOT.glob("tools/lib/*.py"))):
+        state.update(f.read_bytes())
+    state.update(json.dumps([sorted(dun.creature.values()), [r.record for r in refs]], sort_keys=True).encode())
+    kept = mpc.runtime_root() / "cache" / TOOL / f"ways-{dun.key}-{route}.json"
+    try:
+        have = json.loads(kept.read_text())
+        if have["state"] == state.hexdigest():
+            return have["logs"]
+    except (OSError, ValueError, KeyError):
+        pass
+    out = json.loads(json.dumps(tidy(compute_route_logs(dun, route, dict(zip(runs, refs))))))
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    part = kept.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(dict(state=state.hexdigest(), logs=out)))
+    part.replace(kept)
+    return out
+
+
+def compute_route_logs(dun, route, refs):
+    """Each log's tank against the ways of the other logs, which are filled without it."""
+    if str(CORRIDOR.parent) not in sys.path:
+        sys.path.append(str(CORRIDOR.parent))
+    import corridor as cor
+    number = r"(-?[\d.]+)"
+    gates = [cor.Gate(*map(float, m)) for m in re.findall(rf"^use .*? from {number} {number} \S+ to {number} {number} ", dun.path("guide").read_text(encoding="utf-8"), re.M)]
+    logs, left_out, reference = {}, {}, dun.corridor_runs(route)[0]
+    for run, ref in refs.items():
+        samples, tank = cor.tracks(ref), next(iter(ref.by_role("tank")), None)
+        if not samples.get(tank):
+            continue
+        actors, blows = ref.master()[0], defaultdict(list)
+        for e in mpc.ref_damage_events(ref, 0, None):
+            blows[actors.get(e.get("targetID"), {}).get("gameID")].append(ref.fs(e["timestamp"]))
+        spans = [(min(blows[c]), max(blows[c])) for c in dun.creature.values() if c in blows]
+        track, died = samples.pop(tank), None
+        for t, _, _, health in track:
+            if health == 0 and died is None:
+                died = t
+            elif health and died is not None:
+                spans, died = [*spans, (died, t)], None
+        logs[run] = cor.Log(run, [p[:3] for p in track], [], [], [[p[:3] for p in v] for v in samples.values()])
+        left_out[run] = spans
+    corridor, walks = dun.corridor(route), {}
+    for run, log in logs.items():
+        others = offroute.Ways(cor.walked([x for r, x in logs.items() if r != run], gates), None if run == reference else corridor)
+        walks[run] = offroute.walk_rows(offroute.thinned(log.track), corridor, left_out[run], others, own=run == reference)
+    return dict(reference=reference, runs=walks, ways=cor.walked(list(logs.values()), gates))
+
+
 def compute_log(dun, ref):
     r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
     players, owner, (actors, abilities) = r.players(), r.owner(), r.master()
@@ -727,8 +801,24 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None):
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
         waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
+    out["off_route"] = off_route(dun, db, key, rows, way, dead, boss_spans, place_at)
     out["out_of_reach_s"] = lost if result == "given up" else None
     return tidy(out), t1 - t0, time.monotonic() - t1
+
+
+def off_route(dun, db, key, rows, way, dead, boss_spans, place_at):
+    """The tank's walk against the corridor of the key's route, and the packs on no pull of it that were woken."""
+    corridor, tank, walk = dun.corridor(key.route), key.role("tank"), None
+    if corridor and rows.positions:
+        walk = offroute.walk_rows(rows.positions, corridor, boss_spans + [(a, b) for g, a, b in dead if g == tank], ROUTE_LOGS.get(key.route))
+        for s in walk["stretches"]:
+            s["place"] = place_at(s["from"])
+    bosses = set(dun.creature.values())
+    foreign = [e for e in rows.engaged if e.spawn and e.spawn not in way and e.entry not in bosses] if way else []
+    woken = [offroute.Woken(e.t, e.spawn, e.entry, e.name, e.creature, e.x, e.y) for e in db.fight_begins(key, foreign) if e.x is not None]
+    names = Counter(m["spec"] for m in key.members.values())
+    return dict(walk=walk, wakes=offroute.wake_rows(woken, functools.partial(db.places, key), rows.damage, rows.area_hits, rows.patrols),
+                members={g: m["spec"] if names[m["spec"]] == 1 else m["name"] for g, m in key.members.items()})
 
 
 def wipe_rows(rows, side, place_at):
@@ -856,6 +946,7 @@ def level_summary(keys):
         for k in keys:
             by.update(k["small"].get(place, {}))
         out["small"][place] = {w: n / len(keys) for w, n in by.items()}
+    out["off_route"] = offroute.level_rows(keys)
     out["struck"] = {f: statistics.mean(k["struck"][f] for k in keys) for f in ("share_4", "share_8", "share_12")}
     return out
 
@@ -935,6 +1026,7 @@ def render(doc, dun):
         out += life_section(lv, sets, logs, main)
         out += taken_section(lv, sets, logs, main)
         out += heal_section(lv, sets, logs, main)
+        out += offroute.section(lv, sets, main, table, lambda x: f"{doc['spells'].get(str(x), 'spell')} ({x})" if x else "melee", doc["route_logs"])
     out += death_section(sets[main]["keys"], doc["spells"])
     out += gather_section(levels, sets, logs, main)
     out += combat_section(levels, sets, main)
@@ -1287,9 +1379,10 @@ def named(spec):
 
 
 def spell_names(doc):
-    """The names of the spells the deaths name: the logs' and the telemetry cache's, SpellName for the rest."""
+    """The names of the spells the deaths and the woken packs name: the logs' and the telemetry cache's, SpellName for the rest."""
     book = mpc.Spells(extra={int(i): n for r in doc["logs"].values() for i, n in r["spells"].items() if n}, db2=False)
     want = {i for s in doc["sets"].values() for k in s["keys"] for d in k["deaths_list"] for i in [d["spell"], *(x["spell"] for x in d["lost"])] if i}
+    want |= {w["spell"] for s in doc["sets"].values() for k in s["keys"] for w in k["off_route"]["wakes"] if w["spell"]}
     if missing := want - set(book.names):
         try:
             book.names.update({r.get("ID"): r.get("Name") for r in db2("SpellName") if r.get("ID") in missing})
@@ -1319,6 +1412,20 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
     notes += [f"log {r} is not stored, so nothing is compared with it" for r in dun.pacing_refs if r not in logs_wanted]
     if not dun.pacing_refs:
         notes.append("the data file names no pacing_refs: no seconds of a log")
+    ROUTE_LOGS.clear()
+    walks = {}
+    for route in sorted({k.route for _, keys in opened.values() for k in keys}):
+        try:
+            found = route_logs(dun, route)
+        except mpc.Fail as e:
+            found = None
+            notes.append(f"route {route}: the logs of its corridor cannot be read, a step is off the route by the corridor alone: {e}")
+        if found:
+            ROUTE_LOGS[route] = offroute.Ways(found.pop("ways"), dun.corridor(route))
+            walks[route] = found
+        if missing := [r for r in dun.corridor_runs(route) if r not in dun.records()]:
+            notes.append(f"route {route}: log {', '.join(missing)} of its corridor is not stored")
+    clock.part("read the logs' ways")
     try:
         if compare and dun.accept_ref and dun.accept_ref in dun.records():
             specs = {}
@@ -1358,7 +1465,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
                 clock.at = time.monotonic()
                 gaps = {str(lv): write_all(args, [j.result() for j in all_jobs[lv]], out / f"compare-{lv}") for lv, args in bundles.items()}
                 clock.part("waited for mplus-compare's analyses")
-        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if reach else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, notes=notes)
+        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if reach else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes)
         for name, (db, keys) in opened.items():
             rows = [r for r, _, _ in read[name]]
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}

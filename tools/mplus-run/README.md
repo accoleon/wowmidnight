@@ -49,6 +49,7 @@ file or the log changes.
 | seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
 | deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
 | creatures' lives | per place and creature: killed, seconds in the fight, damage taken, others left as it died, beside the log |
+| off the route | per level, set and key two shares of the yards the tank walks, boss fights and death left out, beside the same shares of the logs the guide's `corridor` lines were read from (`mplus-ref corridor`; the reference, and the range of the others). *Off the route*: outside the corridor and over 10 yd from every log's tank way; the stretches and the places count this one. *Outside the reference's corridor*: by the half widths alone. A log is measured against the other logs, whose ways are filled without it; the reference is off the route by the other logs alone, since the corridor is its own way. *Yd left out* of both: where the nearest way is a straight line and no log has a recorded way within 10 yd of it. The logs' ways are kept in `$RUNTIME_ROOT/cache/mplus-run`; every pack on no pull that was woken: when, how near each member was, and what woke it - a hit in the same moment (the member, the spell, whether it also struck creatures of the fight), a member within its aggro radius, a creature that walks a path coming to a member, else unknown. The radius is 17 yd plus 2 yd for the samples' half second |
 | damage taken | per place, the tank and the others apart: hits, mean hit and total of each creature's spells beside the log |
 | what keeps the party alive | per place: damage taken, absorbed and healed a second by healer, tank and others, the largest healing spells, beside the log |
 | gathers | packs, draws, creatures struck; the planner's death chance against the deaths; the tank's part against its deaths; what a wipe costs; its reasons with what they cost, and each risky gather |
@@ -91,5 +92,5 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 ## Files
 
 `archive.py` is the one module that knows the event archive's tables, rows and payload fields; `play.py` plays a set;
-`mplus-run` holds the tables and the commands. Tests: `tools/mplus-run/tests/selftest.sh` (generated archives, a faked command
+`offroute.py` holds the walk against the corridor and what woke a pack; `mplus-run` holds the tables and the commands. Tests: `tools/mplus-run/tests/selftest.sh` (generated archives, a faked command
 layer).

@@ -1298,3 +1298,99 @@ def test_two_routes_of_one_specialization_carry_their_seconds():
 def test_a_second_route_of_a_specialization_needs_seconds():
     _, problems = parse(NAMED.replace("pull 11 spawn", "named_route 2 wide tank 250 | another\npull 11 spawn", 1))
     assert any("needs `seconds N`" in str(p) for p in problems)
+
+
+# -- corridor and avoid lines ---------------------------------------------------------------------------------
+
+CORRIDORS = NAMED.replace("route keystone/blood 1 spawn 5002,5001 | blood first\n",
+                          "route keystone/blood 1 spawn 5002,5001 | blood first\nroute keystone/blood 2 spawn 5003 | blood second\n") + """\
+corridor keystone/blood 1 to 0 0 0 5 4
+corridor keystone/blood 1 to 1 20 0 5 4.5
+corridor keystone/blood 1 drag 0 20 0 5 3
+corridor keystone/blood 1 stand 0 20 15 5 6
+corridor keystone/blood 2 to 0 20 15 5 3
+corridor keystone/blood 2 stand 0 45 15 5 5
+avoid keystone/blood 21.5 spawn 5010,5011 | 3 logs leave it alone
+"""
+SPOTS = {5001: (700, 10, 0, 5), 5002: (701, 20, 0, 5), 5003: (702, 60, 15, 5), 5010: (703, 0, 60, 5), 5011: (703, 3, 60, 5)}
+CORRIDOR_DB = '''\
+import re, sys
+want = re.search(r"guid IN \\(([\\d,]+)\\)", sys.argv[-1])[1].split(",")
+for line in open(__file__ + ".tsv"):
+    if line.split("\\t")[0] in want:
+        print(line, end="")
+'''
+
+
+def corridor_run(tmp_path, *more, text=CORRIDORS, spots=SPOTS):
+    """The command itself on one guide: (exit code, the file written or None)."""
+    (tmp_path / "guides").mkdir(exist_ok=True)
+    (tmp_path / "guides" / "t.guide").write_text(text)
+    script, out = tmp_path / "db.py", tmp_path / "corridor.sql"
+    script.write_text(CORRIDOR_DB)
+    (tmp_path / "db.py.tsv").write_text("".join("\t".join(map(str, (g, *s))) + "\n" for g, s in spots.items()))
+    code = cdg.main(["--corridor", "--dir", str(tmp_path / "guides"), "--db", f"{sys.executable} {script}", "--out", str(out), *more])
+    return code, out.read_text() if out.exists() else None
+
+
+def test_corridor_rows_of_the_two_tables(tmp_path):
+    code, sql = corridor_run(tmp_path, "--write")
+    assert code == 0
+    assert "DELETE FROM `bot_dungeon_corridor` WHERE `map_id` = 900;\nDELETE FROM `bot_dungeon_avoid` WHERE `map_id` = 900;\n" in sql
+    db = sqlite3.connect(":memory:")
+    db.executescript("create table bot_dungeon_corridor (map_id, route_id, pull, kind, idx, x, y, z, half_width, primary key (map_id, route_id, pull, kind, idx));"
+                     "create table bot_dungeon_avoid (map_id, route_id, spawn_id, keep_yd, primary key (map_id, route_id, spawn_id));"
+                     "insert into bot_dungeon_avoid values (900, 1, 1, 1), (901, 1, 1, 1);")
+    for _ in range(2):      # safe to run again
+        db.executescript(sql)
+    assert db.execute("select * from bot_dungeon_corridor order by rowid").fetchall() == [
+        (900, 1, 1, "to", 0, 0, 0, 5, 4), (900, 1, 1, "to", 1, 20, 0, 5, 4.5), (900, 1, 1, "drag", 0, 20, 0, 5, 3), (900, 1, 1, "stand", 0, 20, 15, 5, 6),
+        (900, 1, 2, "to", 0, 20, 15, 5, 3), (900, 1, 2, "stand", 0, 45, 15, 5, 5)]
+    assert db.execute("select * from bot_dungeon_avoid order by map_id, spawn_id").fetchall() == [
+        (900, 1, 5010, 21.5), (900, 1, 5011, 21.5), (901, 1, 1, 1)]
+    assert corridor_run(tmp_path, "--check")[0] == 0
+
+
+@pytest.mark.parametrize("old, new, line, fragment", [
+    ("corridor keystone/blood 1 to 0 0 0 5 4\n", "corridor keystone/blood 9 to 0 0 0 5 4\n", "corridor keystone/blood 9", "is not a `route keystone/blood 9` line"),
+    ("1 to 1 20 0 5 4.5", "1 to 1 31 0 5 4.5", "corridor keystone/blood 1 to 1", "31 yd from the one before it"),
+    ("1 to 1 20 0", "1 to 2 20 0", "corridor keystone/blood 1 to 2", "has no point 1"),
+    ("1 to 1 20 0", "1 to 0 20 0", "corridor keystone/blood 1 to 0 20", "already given on line"),
+    ("1 to 1 20 0", "1 round 1 20 0", "corridor keystone/blood 1 round", "one of to, drag, stand"),
+    ("keystone/blood 1 to 1 20", "keystone/none 1 to 1 20", "corridor keystone/none", "none"),
+    ("corridor keystone/blood 2 stand 0 45 15 5 5\n", "", "corridor keystone/blood 2 to 0", "has no stand"),
+    ("21.5 spawn 5010", "0 spawn 5010", "avoid", "over 0"),
+    ("spawn 5010,5011", "spawn 5010,5003", "avoid", "is on route pull 2"),
+])
+def test_corridor_refusals_name_their_line(old, new, line, fragment):
+    assert old in CORRIDORS
+    text = CORRIDORS.replace(old, new, 1)
+    at = next(n for n, x in enumerate(text.splitlines(), 1) if x.startswith(line))
+    problems = refusal(text)
+    assert any(p[1] == at and fragment in p[2] for p in problems), problems
+
+
+def test_corridor_past_a_later_pack_refuses(tmp_path, capsys):
+    code, sql = corridor_run(tmp_path, "--write", spots=SPOTS | {5003: (702, 33, 0, 5)})
+    assert code == 1 and sql is None
+    at = CORRIDORS.splitlines().index("corridor keystone/blood 1 to 1 20 0 5 4.5") + 1
+    said = "".join(capsys.readouterr())
+    assert f":{at}: " in said and "passes 13 yd from spawn 5003 of the later route pull 2" in said
+
+
+def test_corridor_of_one_gather_may_pass_its_own_packs(tmp_path):
+    text = CORRIDORS.replace("2 stand 0 45 15", "2 stand 0 20 15")
+    assert corridor_run(tmp_path, "--write", text=text, spots=SPOTS | {5003: (702, 33, 0, 5)})[0] == 0
+
+
+def test_avoided_spawn_off_the_map_refuses(tmp_path, capsys):
+    assert corridor_run(tmp_path, "--write", spots={g: s for g, s in SPOTS.items() if g != 5011})[0] == 1
+    assert "avoided spawn 5011 is not a creature spawn on map 900" in "".join(capsys.readouterr())
+
+
+def test_the_den_file_has_a_corridor_for_every_pull_of_its_blood_route():
+    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
+    assert not problems
+    route = next(r.id for r in guide.named_routes if r.name == "blood")
+    assert {c.pull for c in guide.corridor if c.kind == "stand"} == {r.number for r in guide.routes if r.route == route and r.difficulty == 8}
+    assert guide.avoids

@@ -25,7 +25,7 @@ LIVE_FILE = "logs/worldserver/bots-events.sqlite"   # under a stack's directory
 
 Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
 Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original absorbed", defaults=(0, 0))   # original: before absorbs, 0 when avoided
-Engaged = namedtuple("Engaged", "t creature spawn entry name")
+Engaged = namedtuple("Engaged", "t creature spawn entry name x y", defaults=(None, None))
 Chain = namedtuple("Chain", "t guid result chain pack alive")
 Decision = namedtuple("Decision", "t chain seq creatures chance limit forced reason refused pulls beside tank_chance", defaults=(0, None))
 Encounter = namedtuple("Encounter", "encounter name start end result health_left")
@@ -127,6 +127,8 @@ class KeyRows:
     casts: dict = field(default_factory=dict)       # (guid, spell) -> seconds
     holds: list = field(default_factory=list)       # (from, to, cause) the party stands for
     reasons: list = field(default_factory=list)     # (t, guid, "feature.type", result, reason)
+    area_hits: list = field(default_factory=list)   # (t, guid, spell, spawn) of an area spell that strikes a creature at rest
+    patrols: set = field(default_factory=set)       # spawns that walk a path
     seconds: set = field(default_factory=set)       # whole seconds in which the party wrote a row
 
 
@@ -377,7 +379,9 @@ class Archive:
             o.forces.append((t, d.get("forces") or 0, d.get("added") or 0, d.get("entry") or 0))
             o.forces_need = d.get("forces_need") or 0
         elif f == "pull" and y == "engaged":
-            o.engaged.append(Engaged(t, d.get("guid"), d.get("spawn_id") or 0, d.get("entry") or 0, d.get("name") or ""))
+            o.engaged.append(Engaged(t, d.get("guid"), d.get("spawn_id") or 0, d.get("entry") or 0, d.get("name") or "", d.get("x"), d.get("y")))
+        elif f == "pull" and y == "area_hit":
+            o.area_hits.append((t, g, d.get("spell") or 0, d.get("spawn_id") or 0))
         elif f == "pull" and y == "chain" and d.get("chain") is not None:
             o.chains.append(Chain(t, g, result, d["chain"], d.get("pack"), d.get("alive")))
         elif f == "pull" and y == "capacity" and result == "decide":
@@ -388,6 +392,10 @@ class Archive:
             o.leftover.append((t, next_pull_answer(d)))
         elif f == "pull" and y == "route_pull":
             o.route_pulls.append((t, d.get("route_pull")))
+        if f == "pull" and y.startswith("patrol") and d.get("path"):
+            o.patrols.add(d.get("spawn_id") or 0)
+        if f == "pull" and y == "patrol_pass":
+            o.patrols.update(pull_numbers(d.get("patrols")))
         spell = d.get("spell")
         if spell and result != "refused" and d.get("what") != "refused" and (
                 (f, y) == ("cooldown", "cast") or f == "rotation" and y in (
@@ -486,6 +494,30 @@ class Archive:
                 return None
             at.append(row)
         return math.dist(*at)
+
+    def places(self, key, second, within_s=1.5):
+        """{member guid: (x, y)} at a second, from the sample of each nearest to it."""
+        t, out = key.start_ms + int(second * 1000), {}
+        for g in key.members if self.typed else ():
+            row = self.con.execute("select x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? and x is not null "
+                                   "order by abs(t-?), t limit 1", (g, key.run, t - int(within_s * 1000), t + int(within_s * 1000), t)).fetchone()
+            if row:
+                out[g] = row
+        return out
+
+    def fight_begins(self, key, engaged):
+        """The engagements with the second and the place each creature began to fight at, which its `engaged` row follows; as given where the
+        archive has no such rows."""
+        columns = {r[1] for r in self.con.execute("pragma table_info(creature_combat)")}
+        if not {"unit", "begin_x", "begin_y"} <= columns:
+            return list(engaged)
+        out = []
+        for e in engaged:
+            row = self.con.execute("select begin_ms, begin_x, begin_y from creature_combat where run_id=? and instance_id=? and begin_ms between ? and ? "
+                                   "and unit in (select id from unit where guid=?) order by begin_ms desc limit 1",
+                                   (key.run, key.instance, key.start_ms, key.start_ms + int(e.t * 1000), e.creature)).fetchone()
+            out.append(e._replace(t=(row[0] - key.start_ms) / 1000, x=row[1], y=row[2]) if row and row[1] is not None else e)
+        return out
 
     def first_blow(self, key, guid, second, within_s=60):
         """Seconds from `second` to the member's next damage on a creature, or None within `within_s`."""
