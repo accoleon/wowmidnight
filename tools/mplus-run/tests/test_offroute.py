@@ -165,6 +165,7 @@ class Log:
 
     players = staticmethod(lambda: {1: dict(role="tank")})
     by_role = staticmethod(lambda role: [1])
+    owner = staticmethod(dict)
     master = staticmethod(lambda: ({8: dict(gameID=6001)}, {}))
     fs = staticmethod(lambda ts: ts / 1000)
 
@@ -181,7 +182,7 @@ def logged(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world / "runtime")
     (world / "runtime/cache/warcraftlogs").mkdir(parents=True)
     monkeypatch.setattr(mr.mpc, "resolve_ref", lambda run, _: Log(int(run) - 100))
-    monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: read.append(1) or [dict(targetID=8, timestamp=t) for t in (23000, 40000)])
+    monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: read.append(1) or [dict(type="damage", sourceID=1, targetID=8, timestamp=t) for t in (23000, 40000)])
     return read
 
 

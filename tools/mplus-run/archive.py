@@ -131,6 +131,8 @@ class KeyRows:
     chosen: list = field(default_factory=list)      # (t, spawn) of the pack the tank goes to pull
     patrols: set = field(default_factory=set)       # spawns that walk a path
     seconds: set = field(default_factory=set)       # whole seconds in which the party wrote a row
+    pulled: list = field(default_factory=list)      # (t, spawn, added) of the route's pull rows
+    approaches: list = field(default_factory=list)  # (t, "blocked" or "way_pull", the creature on the way, its spawn)
 
 
 def split_spec(spec):
@@ -394,6 +396,9 @@ class Archive:
         elif f == "pull" and y == "route_pull":
             o.route_pulls.append((t, d.get("route_pull")))
             o.chosen.append((t, d.get("spawn_id") or 0))
+            o.pulled.append((t, d.get("spawn_id") or 0, bool(d.get("added"))))
+        elif f == "pull" and y == "approach" and result in ("blocked", "way_pull"):
+            o.approaches.append((t, result, d.get("on_way") or "", d.get("on_way_spawn") or 0))
         if f == "pull" and y.startswith("patrol") and d.get("path"):
             o.patrols.add(d.get("spawn_id") or 0)
         if f == "pull" and y == "patrol_pass":
@@ -506,6 +511,14 @@ class Archive:
             if row:
                 out[g] = row
         return out
+
+    def max_health(self, key, creature):
+        """The most health a creature of a key had, None where the archive does not record it."""
+        if not self.con.execute("select 1 from sqlite_master where name='creature_combat'").fetchone() or \
+                "max_hp" not in {r[1] for r in self.con.execute("pragma table_info(creature_combat)")}:
+            return None
+        return self.con.execute("select max(max_hp) from creature_combat where run_id=? and instance_id=? and unit in (select id from unit where guid=?)",
+                                (key.run, key.instance, creature)).fetchone()[0]
 
     def fight_begins(self, key, engaged):
         """The engagements with the second and the place each creature began to fight at, which its `engaged` row follows; as given where the
