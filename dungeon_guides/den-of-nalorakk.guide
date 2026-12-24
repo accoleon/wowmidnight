@@ -5381,15 +5381,15 @@ guard boss log-27177711/246404 +202 spec 577 | 196718@1.6  # log 1627.6 s; 19671
 guard boss log-27177711/246404 +202 spec 104 | 61336@19.7  # log 1627.6 s; 61336 Survival Instincts
 
 # guard windows of route log-27217303: mplus-ref guard 27217303 --route log-27217303
-guard route log-27217303/8 +-18 spec 104 | 22812@0.3  # log 29.5 s; 22812 Barkskin
-guard route log-27217303/8 +-18 spec 261 | 31224@10.9  # log 29.5 s; 31224 Cloak of Shadows
-guard route log-27217303/8 +-18 spec 70 | 403876@12.0  # log 29.5 s; 403876 Divine Protection
-guard route log-27217303/8 +-18 spec 71 | 118038@13.2  # log 29.5 s; 118038 Die by the Sword
-guard route log-27217303/8 +8 spec 264 | 108280@0.7  # log 55.5 s; 108280 Healing Tide Totem
-guard route log-27217303/8 +21 spec 71 | 23920@0.2  # log 68.5 s; 23920 Spell Reflection
-guard route log-27217303/8 +38 spec 264 | 108271@0.8  # log 85.5 s; 108271 Astral Shift
-guard route log-27217303/8 +38 spec 70 | 59542@1.9  # log 85.5 s; 59542 Gift of the Naaru
-guard route log-27217303/8 +38 spec 104 | 22812@2.4  # log 85.5 s; 22812 Barkskin
+guard route log-27217303/8 +0 spec 104 | 22812@0.3  # log 29.5 s; 22812 Barkskin
+guard route log-27217303/8 +0 spec 261 | 31224@10.9  # log 29.5 s; 31224 Cloak of Shadows
+guard route log-27217303/8 +0 spec 70 | 403876@12.0  # log 29.5 s; 403876 Divine Protection
+guard route log-27217303/8 +0 spec 71 | 118038@13.2  # log 29.5 s; 118038 Die by the Sword
+guard route log-27217303/8 +26 spec 264 | 108280@0.7  # log 55.5 s; 108280 Healing Tide Totem
+guard route log-27217303/8 +39 spec 71 | 23920@0.2  # log 68.5 s; 23920 Spell Reflection
+guard route log-27217303/8 +56 spec 264 | 108271@0.8  # log 85.5 s; 108271 Astral Shift
+guard route log-27217303/8 +56 spec 70 | 59542@1.9  # log 85.5 s; 59542 Gift of the Naaru
+guard route log-27217303/8 +56 spec 104 | 22812@2.4  # log 85.5 s; 22812 Barkskin
 guard route log-27217303/10 +-21 spec 104 | 22812@0.5  # log 124.0 s; 22812 Barkskin
 guard route log-27217303/10 +-21 spec 70 | 403876@10.4  # log 124.0 s; 403876 Divine Protection
 guard route log-27217303/10 +-21 spec 264 | 98008@10.6  # log 124.0 s; 98008 Spirit Link Totem
