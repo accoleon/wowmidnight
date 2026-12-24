@@ -45,6 +45,7 @@ STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference
 COMPARE = ROOT / "tools" / "mplus-compare" / "mplus-compare"
 GAP_S = 5            # a fight goes on through this many seconds without a blow
 LIFE_GAP_S = 20      # a creature leaves the fight when nothing passes between it and the party for longer
+IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
@@ -284,14 +285,21 @@ def place_rows(bounds, side, forces):
     return out
 
 
-def phase_rows(bounds, side, damage, healed, spec_of, bosses, forces=(), need=0):
+def phase_rows(bounds, side, damage, healed, spec_of, bosses, forces=(), need=0, dead=()):
     """Damage and healing per second of the clock, one row per phase of a finished place: `gather` from the place's first blow to the
     second PEAK_SHARE of its most creatures stand in the fight at once, `stack` from there to the next place. A boss is one phase.
     `healed`: (t, healer, effective), or None when a log holds no healing. `forces`: (t, enemy forces of a kill), as a share of the
-    `need` of the key. The same rule reads ours and the log."""
+    `need` of the key. `idle`: the fight seconds in which a member deals nothing, gaps up to IDLE_GAP_S closed; `dead`: those of them
+    in one of its deaths (guid, from, to). The same rule reads ours and the log."""
     out = []
     pct = lambda lo, hi: 100 * sum(n for t, n in forces if lo <= t < hi) / need if need else None
     dt, ht = [x.t for x in damage], [x[0] for x in healed or []]
+    hits, strikes = defaultdict(list), defaultdict(set)
+    for x in damage:
+        if x.amount:
+            hits[x.guid].append(x.t)
+    for g, times in hits.items():
+        strikes[g].update(i for lo, hi in spans(times, IDLE_GAP_S) for i in range(int(lo), int(hi) + 1))
     for name, a, b in bounds:
         if a is None or b is None or b <= a:
             continue
@@ -307,7 +315,12 @@ def phase_rows(bounds, side, damage, healed, spec_of, bosses, forces=(), need=0)
                 struck_now.add(x.target)
             there = [len(side.alive[i]) for i in range(int(lo), min(side.n, max(int(lo) + 1, int(hi))))]
             heal = None if healed is None else sum(x[2] for x in healed[bisect.bisect_left(ht, lo):bisect.bisect_left(ht, hi)])
-            out.append(dict(place=name, phase=phase, seconds=hi - lo, damage=sum(by.values()), healing=heal, peak=peak, specs=dict(by),
+            idle, down = Counter(), Counter()
+            for g in hits:
+                still = [i for i in range(int(lo), min(side.n, int(hi))) if side.fight[i] and i not in strikes[g]]
+                idle[spec_of(g)] += len(still)
+                down[spec_of(g)] += sum(dead_for(dead, g, i) is not None for i in still)
+            out.append(dict(place=name, phase=phase, seconds=hi - lo, damage=sum(by.values()), healing=heal, peak=peak, specs=dict(by), idle=dict(idle), dead=dict(down),
                             struck=len(struck_now), alive=sum(there) / max(1, len(there)), killed=sum(lo <= t < hi for t in side.killed.values()),
                             forces_pct=pct(lo, hi), forces_total_pct=pct(-math.inf, hi)))
     return out
@@ -622,7 +635,7 @@ def read_key(dun, spec, runtime, key, span_s, kit):
             waits.append(dict(start=i, seconds=j - i, place=place_at(i), rows=[k for k, _ in top(tank, 3)], reasons=[k for k, _ in top(why, 3)]))
         i = j
     deaths = deaths_table(rows, side, dead, place_at, way, kit, set(dun.creature.values()))
-    gathers = gathers_table(rows, side, place_at)
+    gathers = gathers_table(rows, side, place_at, key.role("tank"))
     done = rows.complete
     result = "finished" if done else "given up" if span_s and rows.end >= span_s - .5 else "run ended" if rows.run_end else "archive ends"
     bosses = []
@@ -636,14 +649,14 @@ def read_key(dun, spec, runtime, key, span_s, kit):
     pulls = [n for t, n in rows.route_pulls]
     healed = [(t, g, n, spell) for t, target, n, g, spell in rows.healed if target in key.members]
     phases = phase_rows(bounds, side, rows.damage, healed, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses},
-                        [(t, n) for t, _, n, _ in rows.forces], rows.forces_need)
+                        [(t, n) for t, _, n, _ in rows.forces], rows.forces_need, dead)
     out = dict(
         pace=pace_rows([(t, n) for t, _, n, _ in rows.forces], rows.forces_need, [b["killed"] for b in bosses if b["killed"]], rows.end),
         heals=heal_rows(bounds, rows.taken, healed, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, rows.damage), taken=taken_rows(bounds, rows.taken, lambda g: key.members.get(g, {}).get("role")), names={str(x.entry): x.name for x in rows.taken if x.entry},
         phases=phases, curve=curve_rows(bounds, rows.damage), bands=band_rows(side, rows.damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in rows.damage)), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
         time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
         why_ended=rows.run_end["why"] if rows.run_end and not done else None,
-        deaths=len(rows.died), wipes=[dict(t=w, place=place_at(w), deaths=sum(0 <= w - t < 40 for t, _ in rows.died)) for w in rows.wipes],
+        deaths=len(rows.died), wipes=wipe_rows(rows, side, place_at),
         forces=max((n for _, n, _, _ in rows.forces), default=0), forces_need=rows.forces_need, bosses=bosses,
         bosses_killed=sum(b["killed"] is not None for b in bosses), place=place_at(rows.end), last_pull=pulls[-1] if pulls else None,
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
@@ -652,7 +665,18 @@ def read_key(dun, spec, runtime, key, span_s, kit):
     return tidy(out), t1 - t0, time.monotonic() - t1
 
 
-def gathers_table(rows, side, place_at):
+def wipe_rows(rows, side, place_at):
+    """One row per wipe. `lost`: the seconds from the start of the fight that ended in it to the tank's next gather (None: there was none)."""
+    out, begins = [], sorted(g["begin"] for g in tank_chains(rows))
+    for w in rows.wipes:
+        deaths = [t for t, _ in rows.died if 0 <= w - t < 40]
+        fight = side.span_at(min(deaths)) if deaths else None
+        again = next((b for b in begins if b > w), None)
+        out.append(dict(t=w, place=place_at(w), deaths=len(deaths), lost=again - fight[0] if fight and again is not None else None))
+    return out
+
+
+def gathers_table(rows, side, place_at, tank):
     """One row per gather that reached its stand. The planner's chance is that of the gather's last decision before the stand; its
     deaths are those from that decision to the end of the fight the stand is in (5 s more), or to the next decision."""
     out, chains = [], [g for g in tank_chains(rows) if g["stand"] is not None]
@@ -661,10 +685,12 @@ def gathers_table(rows, side, place_at):
         fight = side.span_at(g["stand"])
         until = min((fight[1] if fight else g["stand"]) + 5, chains[i + 1]["begin"] if i + 1 < len(chains) else math.inf)
         since = d.t if d else g["begin"]
+        died = [t for t, who in rows.died if since <= t <= until and who == tank]
         out.append(dict(begin=g["begin"], stand=g["stand"], draw=g["stand"] - g["begin"], place=place_at(g["begin"]), pack=g["pack"], repeats=g["repeats"],
                         planned=d.creatures if d else None, chance=d.chance if d else None, limit=d.limit if d else None,
                         forced=d.forced if d else None, reason=d.reason if d else None, pulls=[int(p) for p in d.pulls] if d else [], until=until,
-                        deaths=sum(since <= t <= until for t, _ in rows.died), wipes=sum(since <= t <= until + 15 for t in rows.wipes)))
+                        deaths=sum(since <= t <= until for t, _ in rows.died), wipes=sum(since <= t <= until + 15 for t in rows.wipes),
+                        beside=d.beside if d else None, tank_chance=d.tank_chance if d else None, tank_deaths=len(died)))
     return out
 
 
@@ -697,7 +723,8 @@ def level_summary(keys):
     for place, phase in dict.fromkeys((p["place"], p["phase"]) for k in keys for p in k["phases"]):
         ps = [p for k in keys for p in k["phases"] if (p["place"], p["phase"]) == (place, phase)]
         specs = sum((Counter(p["specs"]) for p in ps), Counter())
-        out["phases"].append(dict(place=place, phase=phase, n=len(ps), specs={c: v / len(ps) for c, v in specs.items()})
+        out["phases"].append(dict(place=place, phase=phase, n=len(ps), specs={c: v / len(ps) for c, v in specs.items()},
+                                  **{f: {c: sum(p[f].get(c, 0) for p in ps) / len(ps) for c in sorted({c for p in ps for c in p[f]})} for f in ("idle", "dead")})
                              | {f: mean_of(p[f] for p in ps) for f in ("seconds", "damage", "healing", "peak", "struck", "alive", "killed", "forces_pct", "forces_total_pct")})
     out["taken"] = {}
     for place in dict.fromkeys(p["place"] for k in keys for p in k["taken"]):
@@ -741,6 +768,14 @@ def level_summary(keys):
             chance.append(dict(low=a, high=b, gathers=len(q), expected=sum(x["chance"] for x in q), with_death=sum(x["deaths"] > 0 for x in q),
                                deaths=sum(x["deaths"] for x in q)))
     out["chance"] = chance
+    out["tank_chance"] = []
+    for a, b in zip(BANDS, BANDS[1:]):
+        q = [x for x in g if x["tank_chance"] is not None and a <= x["tank_chance"] < b]
+        if q:
+            out["tank_chance"].append(dict(low=a, high=b, gathers=len(q), beside=sum(x["beside"] > 0 for x in q), expected=sum(x["tank_chance"] for x in q),
+                                           tank_died=sum(x["tank_deaths"] > 0 for x in q), wipes_after=sum(x["wipes"] for x in q if x["tank_deaths"])))
+    lost = [w["lost"] for k in keys for w in k["wipes"] if w["lost"] is not None]
+    out["wipe_lost"] = dict(wipes=len(lost), median=median(lost), max=max(lost, default=None))
     out["reasons"] = []
     for reason in sorted({x["reason"] for x in g if x["reason"]}):
         q = [x for x in g if x["reason"] == reason]
@@ -888,6 +923,12 @@ def phase_section(lv, sets, logs, main):
             rows.append([p["place"], p["phase"]] + [f"{num(p['specs'].get(c, 0) / p['seconds'] / 1e3)} / {num(x['specs'].get(c, 0) / x['seconds'] / 1e3)} "
                         f"({ratio(x['specs'].get(c, 0) / x['seconds'], p['specs'].get(c, 0) / p['seconds'])})" for c in specs])
     out += [f"DPS per spec in thousands, log / {main} (ratio):", ""] + table(["place", "phase"] + specs, rows)
+    still = lambda x, c: f"{num(x['idle'].get(c, 0))}" + (f" ({num(x['dead'][c])})" if x["dead"].get(c, 0) >= .5 else "")
+    both = [(p, x) for p in order if (x := at(have[main]["phases"], p))]
+    add = lambda xs: {f: sum((Counter(x[f]) for x in xs), Counter()) for f in ("idle", "dead")}
+    out += [f"Fight seconds in which the member deals no damage, gaps up to {IDLE_GAP_S} s closed, log / {main} (of those, dead; the log's deaths are not told apart):", ""]
+    out += table(["place", "phase"] + specs, [[p["place"], p["phase"]] + [f"{still(p, c)} / {still(x, c)}" for c in specs] for p, x in both]
+                 + [["all", ""] + [f"{still(add(p for p, _ in both), c)} / {still(add(x for _, x in both), c)}" for c in specs]])
     curve = lambda c: "-" if not c else " / ".join(num(v) for v in [*(c["at"][str(q)] for q in SHARES), c["last_blow"], c["seconds"]])
     of = lambda cs, name: next((c for c in cs if c["place"] == name), None)
     out += ["Seconds from the place's start until " + " / ".join(f"{100 * q:.0f} %" for q in SHARES) + " of its damage is dealt / its last blow / the next place:", ""]
@@ -1010,6 +1051,16 @@ def gather_section(levels, sets, logs, main):
     if rows:
         out += ["The planner's death chance against the deaths of the gather:", ""]
         out += table(["key", "set", "chance", "gathers", "expected with a death", "with a death", "deaths"], rows)
+    rows = [[f"+{lv}", n, f"{c['low']:.2f}-{min(1, c['high']):.2f}", c["gathers"], c["beside"], f"{c['expected']:.1f}", c["tank_died"], c["wipes_after"]]
+            for lv in levels for n, s in sets.items() for c in s["levels"].get(str(lv), {}).get("tank_chance", [])]
+    if rows:
+        out += ["The tank's own part of that chance against its deaths (beside: gathers that join a fight that runs):", ""]
+        out += table(["key", "set", "tank's chance", "gathers", "beside", "expected tank deaths", "tank died", "wipes with it"], rows)
+    rows = [[f"+{lv}", n, w["wipes"], num(w["median"]), num(w["max"])] for lv in levels for n, s in sets.items()
+            if (w := s["levels"].get(str(lv), {}).get("wipe_lost")) and w["wipes"]]
+    if rows:
+        out += ["Seconds a wipe costs, from the start of the lost fight to the next gather:", ""]
+        out += table(["key", "set", "wipes", "median s", "longest s"], rows)
     rows = [[f"+{lv}", n, r["reason"], r["gathers"], num(r["planned"], 1), f"{r['expected']:.1f}", r["with_death"], r["deaths"], r["wipes"], num(r["seconds"])]
             for lv in levels for n, s in sets.items() for r in s["levels"].get(str(lv), {}).get("reasons", [])]
     if rows:
@@ -1164,8 +1215,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
             specs = {}
             for name, (db, keys) in opened.items():
                 specs[name] = db.spec
-                if span_s and any((db.con.execute("select max(t) from event where run_id=? and guid=?", (k.run, g)).fetchone()[0] or 0)
-                                  > k.start_ms + span_s * 1000 for k in keys for g in k.members):
+                if span_s and any((db.last_ms(k.run, k.members) or 0) > k.start_ms + span_s * 1000 for k in keys):
                     cut_dir.mkdir(exist_ok=True)
                     path = cut_dir / f"{name}.sqlite"
                     arc.cut_copy(db, keys, span_s, path)
