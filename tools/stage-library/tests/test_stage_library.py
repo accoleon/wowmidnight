@@ -945,6 +945,11 @@ class Suffix(unittest.TestCase):
         self.assertIn("raid Aaakb,Bbbkb,Longnamelokb\n", got)
         self.assertIn("  talents T\n", got)
 
+    def test_no_three_equal_letters_in_a_row(self):
+        got = sl.with_suffix("bot Lishia Orc Male Shaman Restoration 90\nbot Naa Orc Male Mage Fire 90\n", "aa")
+        self.assertIn("bot Lishiaa Orc", got)
+        self.assertIn("bot Naa Orc", got)
+
     def test_bots_escape_line_follows_its_bot(self):
         got = sl.with_suffix("bot Longnamelong Orc Male Mage Fire 90\n  .bots give Longnamelong 241324 1\n"
                              "  .bots give Stranger 241324 1\n", "kb")

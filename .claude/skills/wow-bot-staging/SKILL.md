@@ -31,7 +31,7 @@ bot Cael nightelf male hunter beastmastery
 party TankA,Aria,Bren,Cael
 ```
 
-1. Write `<name>.stage`, or start from one of the three sources below.
+1. Write `<name>.stage`, or start from one of the four sources below.
 2. After writing or editing a stage file, run `tools/stage-library/stage-library check <file>` and read every
    finding: fix the file, or, for a bot staged wrongly on purpose (a dual wield or two-hander counter-test, a
    wrong-stat item), add `# intended: <reason>` to that line so the check prints it as acknowledged.
@@ -60,7 +60,7 @@ party TankA,Aria,Bren,Cael
 4. A non-zero exit lists each failed line with the console's reply. Fix the file and run it again: the run
    converges, so the bots that already match are left as they are.
 
-### Three sources
+### Four sources
 
 - **The stage library** (`stage-library/`): one real logged character's loadout per raid, difficulty, class,
   spec and tier (`p25`, `p50`, `p90`, `top`). Use `include` the template, then `bot X <race> <class> from
@@ -68,6 +68,10 @@ party TankA,Aria,Bren,Cael
   `top` for a well-geared one. `stage-library/README.md` lists the coverage.
 - **A logged fight**: `tools/stage-library/stage-library from-report <code> --fight <id> --out <file>`
   gives every player of that fight as a bot with its exact gear and talents, plus the raid block.
+- **A logged Mythic+ party**: `./stack.sh stage <slice> --ref run:<raider.io run>` (also on `new`) stages the run's
+  five players as logged: race, talents, items with enchants and gems, runes, consumables, party.
+  `tools/stage-library/stage-library verify <slice> <file>` compares the staged bots with the file and the log's stat
+  sheet; it exits 1 when one differs.
 - **A live character**: `tools/observe/observe live stage-save <file> <bot>` saves a bot's whole state
   (position, route step, quest log, gear, bags, reputations, skills, the stop reason in the header) to
   `$RUNTIME_ROOT/stage-saves/live/`. The saved file is the character's state for investigating a live problem

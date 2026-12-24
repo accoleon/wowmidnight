@@ -1,5 +1,5 @@
 {
- "schema": 3,
+ "schema": 4,
  "encounter_id": 3470,
  "encounter_name": "Nek'zali the Soulcoiler",
  "difficulty": "raid-finder",
@@ -426,6 +426,86 @@
     "type": "Druid",
     "amount": 245454,
     "per_s": 1197.9910975752607
+   }
+  ],
+  "phases": [
+   {
+    "phase": 1,
+    "start_s": 0.0,
+    "end_s": 84.841,
+    "amount": 144610430,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 135238298,
+      "per_s": 1594020.556099056
+     },
+     {
+      "entry": 261509,
+      "name": "Restless Amani",
+      "amount": 8314080,
+      "per_s": 97996.01607713253
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 1058052,
+      "per_s": 12470.998691670302
+     }
+    ]
+   },
+   {
+    "phase": 2,
+    "start_s": 84.841,
+    "end_s": 150.323,
+    "amount": 89899865,
+    "targets": [
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 84806539,
+      "per_s": 1295112.2293149263
+     },
+     {
+      "entry": 261509,
+      "name": "Restless Amani",
+      "amount": 5088051,
+      "per_s": 77701.52102867964
+     },
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 5275,
+      "per_s": 80.55648880608412
+     }
+    ]
+   },
+   {
+    "phase": 3,
+    "start_s": 150.323,
+    "end_s": 204.888,
+    "amount": 90827105,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 87776672,
+      "per_s": 1608662.5492531843
+     },
+     {
+      "entry": 261509,
+      "name": "Restless Amani",
+      "amount": 3035139,
+      "per_s": 55624.28296527078
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 15294,
+      "per_s": 280.2895629066251
+     }
+    ]
    }
   ]
  },
@@ -4352,6 +4432,10 @@
    "t_s": [
     34.0,
     201.4
+   ],
+   "start_t_s": [
+    28.0,
+    195.4
    ]
   },
   "1285681": {
@@ -4359,12 +4443,35 @@
    "n": 1,
    "t_s": [
     3.0
+   ],
+   "start_t_s": [
+    3.0
    ]
   },
   "1287533": {
    "name": null,
    "n": 18,
    "t_s": [
+    52.7,
+    52.7,
+    54.0,
+    54.0,
+    55.2,
+    55.2,
+    121.1,
+    121.1,
+    122.2,
+    122.2,
+    123.5,
+    123.5,
+    185.5,
+    185.5,
+    186.8,
+    186.8,
+    188.1,
+    188.1
+   ],
+   "start_t_s": [
     52.7,
     52.7,
     54.0,
@@ -4391,12 +4498,20 @@
    "t_s": [
     99.4,
     140.1
+   ],
+   "start_t_s": [
+    91.9,
+    132.7
    ]
   },
   "1289902": {
    "name": null,
    "n": 2,
    "t_s": [
+    73.9,
+    73.9
+   ],
+   "start_t_s": [
     73.9,
     73.9
    ]
@@ -4407,6 +4522,10 @@
    "t_s": [
     88.9,
     129.6
+   ],
+   "start_t_s": [
+    73.9,
+    114.6
    ]
   },
   "1293211": {
@@ -4414,6 +4533,9 @@
    "n": 1,
    "t_s": [
     80.8
+   ],
+   "start_t_s": [
+    72.8
    ]
   },
   "1293664": {
@@ -4421,12 +4543,19 @@
    "n": 1,
    "t_s": [
     3.0
+   ],
+   "start_t_s": [
+    0.0
    ]
   },
   "1294742": {
    "name": null,
    "n": 2,
    "t_s": [
+    91.9,
+    132.7
+   ],
+   "start_t_s": [
     91.9,
     132.7
    ]
@@ -4436,6 +4565,9 @@
    "n": 1,
    "t_s": [
     63.3
+   ],
+   "start_t_s": [
+    61.8
    ]
   },
   "1299673": {
@@ -4443,6 +4575,9 @@
    "n": 1,
    "t_s": [
     168.4
+   ],
+   "start_t_s": [
+    163.4
    ]
   }
  },
@@ -4468,6 +4603,8 @@
   "1302265": "Omnium Folio",
   "1307939": "Corpse Blight"
  },
+ "report_start_ms": 1793097340094,
+ "fight_start_ms": 15327008,
  "interrupts": {
   "spells": {
    "1284103": {
@@ -4564,6 +4701,168 @@
   "kick_casts_not_landed_fraction": 1.0,
   "not_landed_note": null
  },
+ "adds": [
+  {
+   "entry": 261509,
+   "name": "Restless Amani",
+   "n": 16,
+   "alive_at_kill": 9,
+   "median_lifetime_s": 21.674000000000007,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 57.946,
+     "death_s": 84.038,
+     "lifetime_s": 26.092,
+     "alive": false
+    },
+    {
+     "instance": 5,
+     "first_s": 59.656,
+     "death_s": 85.997,
+     "lifetime_s": 26.341,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 65.324,
+     "death_s": 86.998,
+     "lifetime_s": 21.674000000000007,
+     "alive": false
+    },
+    {
+     "instance": 6,
+     "first_s": 70.816,
+     "death_s": 77.171,
+     "lifetime_s": 6.355000000000004,
+     "alive": false
+    },
+    {
+     "instance": 3,
+     "first_s": 73.197,
+     "death_s": 87.446,
+     "lifetime_s": 14.248999999999995,
+     "alive": false
+    },
+    {
+     "instance": 4,
+     "first_s": 73.413,
+     "death_s": null,
+     "lifetime_s": 131.47500000000002,
+     "alive": true
+    },
+    {
+     "instance": 12,
+     "first_s": 125.77,
+     "death_s": null,
+     "lifetime_s": 79.11800000000001,
+     "alive": true
+    },
+    {
+     "instance": 9,
+     "first_s": 133.595,
+     "death_s": 157.124,
+     "lifetime_s": 23.528999999999996,
+     "alive": false
+    },
+    {
+     "instance": 8,
+     "first_s": 141.62,
+     "death_s": null,
+     "lifetime_s": 63.268,
+     "alive": true
+    },
+    {
+     "instance": 11,
+     "first_s": 141.62,
+     "death_s": 149.915,
+     "lifetime_s": 8.294999999999987,
+     "alive": false
+    },
+    {
+     "instance": 13,
+     "first_s": 188.274,
+     "death_s": null,
+     "lifetime_s": 16.614000000000004,
+     "alive": true
+    },
+    {
+     "instance": 15,
+     "first_s": 188.274,
+     "death_s": null,
+     "lifetime_s": 16.614000000000004,
+     "alive": true
+    },
+    {
+     "instance": 17,
+     "first_s": 191.662,
+     "death_s": null,
+     "lifetime_s": 13.225999999999999,
+     "alive": true
+    },
+    {
+     "instance": 14,
+     "first_s": 195.076,
+     "death_s": null,
+     "lifetime_s": 9.812000000000012,
+     "alive": true
+    },
+    {
+     "instance": 16,
+     "first_s": 200.035,
+     "death_s": null,
+     "lifetime_s": 4.853000000000009,
+     "alive": true
+    },
+    {
+     "instance": 18,
+     "first_s": 202.13,
+     "death_s": null,
+     "lifetime_s": 2.7580000000000098,
+     "alive": true
+    }
+   ]
+  },
+  {
+   "entry": 263050,
+   "name": "Echo of Jawae",
+   "n": 2,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 36.150000000000006,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 74.458,
+     "death_s": 113.618,
+     "lifetime_s": 39.16,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 117.195,
+     "death_s": 150.335,
+     "lifetime_s": 33.140000000000015,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 259927,
+   "name": "Nek'zali the Soulcoiler",
+   "n": 1,
+   "alive_at_kill": 1,
+   "median_lifetime_s": null,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 0.002,
+     "death_s": null,
+     "lifetime_s": 204.886,
+     "alive": true
+    }
+   ]
+  }
+ ],
  "spawns": [
   {
    "entry": 261509,
