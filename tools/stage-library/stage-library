@@ -3232,6 +3232,7 @@ TEMP_ENCHANT_FIELD = 4      # item_instance.enchantments holds (id duration char
 RATING_NAME = {"crit": "crit", "haste": "haste", "mastery": "mastery", "vers": "versatility"}
 RATING_ROUNDING = 5         # each item, gem and enchant is rounded on its own: the server's sum and the log's differ by up to this
 URSOCS_SPIRIT = 449182      # 4 percent Stamina: one of two logged sheets of the same player, gear and auras holds it twice
+BEAR_FORM, GUARDIAN_BEAR_STAMINA = 5487, 1.4       # Bear Form Passive 1178 effect 1 and the Guardian's 15 percent more
 STAMINA_OFF = 0.01          # the same gear gives the logged Stamina within 0.1 percent; one missing item is over 3 percent
 # The logged primary stat can hold a trinket's or a weapon enchant's effect at the pull that a staged bot has not (up to 5.2 percent on the parties measured)
 PRIMARY_OFF = (-0.01, 0.07)
@@ -3424,6 +3425,8 @@ def compare_bot(want, have, stats, rows, talents, gear_stats=None):
         gap = (logged[primary] - ours) / logged[primary]
         if not PRIMARY_OFF[0] <= gap <= PRIMARY_OFF[1]:
             off.append("%s %d, not %d (%+.1f%%)" % (primary, ours, logged[primary], -100 * gap))
+    if want["header"][-2] == "Guardian" and BEAR_FORM not in stats["auras"]:     # the logs read a Guardian in Bear Form
+        stats["stats"]["stamina"] = round_half_up(stats["stats"]["stamina"] * GUARDIAN_BEAR_STAMINA)
     twice = 1.04 if URSOCS_SPIRIT in stats["auras"] else 1.0
     if "stamina" in logged and all(abs(stats["stats"]["stamina"] * x / logged["stamina"] - 1) > STAMINA_OFF for x in (1.0, twice)):
         off.append("stamina %d, not %d" % (stats["stats"]["stamina"], logged["stamina"]))
@@ -3469,7 +3472,19 @@ def character_rows(observe, target, names, want_runes):
     return out
 
 
-def verify_stage(target, text, observe=run_observe, talents=None, gear_stats=None):
+def verify_stage(target, text, observe=run_observe, talents=None, gear_stats=None, pause_s=2.0):
+    """`read_stage`, and when a bot differs once more: a bot that is using an item or taking on an aura as it is read is read between two states,
+    so a difference is one that stands in both readings."""
+    talents, gear_stats = talents or Talents(), gear_stats or GearStats(DB2_DIR)
+    rows = read_stage(target, text, observe, talents, gear_stats)
+    if any(r["off"] for r in rows):
+        time.sleep(pause_s)
+        again = {r["name"]: r for r in read_stage(target, text, observe, talents, gear_stats)}
+        rows = [again[r["name"]] if r["off"] and not again[r["name"]]["off"] else r for r in rows]
+    return rows
+
+
+def read_stage(target, text, observe, talents, gear_stats):
     """[{"name", "label", "off": [differences], "open": [not answered]}] of every bot of a stage file text on slice `target`. Read-only, but for the
     `saveall` that makes the server write its characters."""
     if target == "live":
@@ -3505,7 +3520,6 @@ def verify_stage(target, text, observe=run_observe, talents=None, gear_stats=Non
         save = pool.submit(saved)
         rows = pool.submit(character_rows, observe, target, names, [n for n in names if bots[n]["runes"]])
         sheets = pool.submit(all_sheets)
-        talents, gear_stats = talents or Talents(), gear_stats or GearStats(DB2_DIR)
         (have, together), rows = save.result(), rows.result()
         sheets = sheets.result()
     out = []
