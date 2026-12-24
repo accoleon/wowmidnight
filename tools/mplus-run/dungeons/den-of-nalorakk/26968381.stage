@@ -32,6 +32,8 @@ bot Kedrelsor Dwarf Male DeathKnight Blood 90
     trinket1=,id=270175,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=42/13335/12856
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=6241
+  bags
+    bag1=,id=114821
   .bots give Kedrelsor 241324 1
   .bots give Kedrelsor 259085 5
   .bots give Kedrelsor 242747 1
@@ -61,6 +63,8 @@ bot Braevlitoth Dwarf Female Paladin Holy 90
     trinket2=,id=270171,bonus_id=6652/13334/12856
     main_hand=,id=268211,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
   .bots give Braevlitoth 241320 1
   .bots give Braevlitoth 259085 5
   .bots give Braevlitoth 242747 1
@@ -88,6 +92,8 @@ bot Gelvein NightElf Male Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13335/12856
     trinket2=,id=270173,bonus_id=6652/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Gelvein 241324 1
   .bots give Gelvein 259085 5
   .bots give Gelvein 242747 1
@@ -117,6 +123,8 @@ bot Gouglorflun Dwarf Male Shaman Elemental 90
     trinket2=,id=270164,bonus_id=6652/13335/12856
     main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8791/13836
+  bags
+    bag1=,id=114821
   .bots give Gouglorflun 241326 1
   .bots give Gouglorflun 259085 5
   .bots give Gouglorflun 242747 1
@@ -146,6 +154,8 @@ bot Tethou Dwarf Female Rogue Subtlety 90
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Tethou 241322 1
   .bots give Tethou 259085 5
   .bots give Tethou 242747 1

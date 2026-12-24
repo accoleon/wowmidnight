@@ -33,6 +33,8 @@ bot Vlounian NightElf Female Druid Guardian 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Vlounian 241324 1
   .bots give Vlounian 259085 5
   .bots give Vlounian 242747 1
@@ -63,6 +65,8 @@ bot Boutretraer Draenei Male Shaman Restoration 90
     trinket2=,id=270171,bonus_id=6652/13334/12856
     main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
     off_hand=,id=251196,bonus_id=13440/6652/12699/12856
+  bags
+    bag1=,id=114821
   .bots give Boutretraer 241320 1
   .bots give Boutretraer 259085 5
   .bots give Boutretraer 242747 1
@@ -90,6 +94,8 @@ bot Shavloshorl NightElf Female DemonHunter Havoc 90
     trinket2=,id=270173,bonus_id=6652/13335/13848
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237840,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Shavloshorl 241326 1
   .bots give Shavloshorl 259085 5
   .bots give Shavloshorl 242747 1
@@ -119,6 +125,8 @@ bot Lartrarvlout Dwarf Female Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=40/13334/12856
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=275070,bonus_id=6652/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Lartrarvlout 241326 1
   .bots give Lartrarvlout 259085 5
   .bots give Lartrarvlout 242747 1
@@ -148,6 +156,8 @@ bot Drirodrarm Dwarf Female Warrior Arms 90
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Drirodrarm 241324 1
   .bots give Drirodrarm 259085 5
   .bots give Drirodrarm 242747 1
