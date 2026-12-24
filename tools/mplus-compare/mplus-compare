@@ -1038,17 +1038,23 @@ class Ctx:
         return ", ".join(o.label + (f" runs {','.join(map(str, sorted(o.runs)))}" if o.runs else "") for o in self.ours) or "none"
 
 
+# the longest a cast waits for its rotation row
+VERIFY_MAX_MS = 6000
+
+
 def our_casts(P, guid, lo, hi, sources=("rotation", "heal")):
     """[(t ms, spell, source, payload)] of one member. rotation: cast_verified / cast_unverified minus the not-cast reasons;
     heal: a Combat.heal.cast of a spell with no rotation row; cooldown; kick (the spec's interrupt); item (trinket and
-    consumable used); lust; chain (the gather's draw, tag_cast and ring rows with cast_result 0); walk (move_ability ok)."""
+    consumable used); lust; chain (the gather's draw, tag_cast and ring rows with cast_result 0); walk (move_ability ok).
+    A rotation row is written when the cast was verified: its time is `read_ms` before the row, when the cast began."""
     o = P.db
     out, verified = [], set()
     if "rotation" in sources:
-        for t, g, d in o.rows([guid], "rotation", ("cast_verified", "cast_unverified"), lo, hi, P.run):
+        for t, g, d in o.rows([guid], "rotation", ("cast_verified", "cast_unverified"), lo, hi + VERIFY_MAX_MS, P.run):
             verified.add(d.get("spell"))
-            if d.get("why") not in NOT_CAST:
-                out.append((t, d.get("spell"), "rotation", d))
+            begun = t - (d.get("read_ms") or 0)
+            if d.get("why") not in NOT_CAST and lo <= begun <= hi:
+                out.append((begun, d.get("spell"), "rotation", d))
     if "heal" in sources:
         for t, g, d in o.rows([guid], "heal", "cast", lo, hi, P.run):
             if d.get("spell") not in verified:
@@ -2447,11 +2453,11 @@ def targets(ctx):
     return sec
 
 
-# idle: a member without an action for longer than the global cooldown; the party's combat is the seconds anybody strikes, gaps up to
+# idle: a member in neither a global cooldown nor a cast bar; the party's combat is the seconds anybody strikes, gaps up to
 # COMBAT_GAP_S bridged, stretches of COMBAT_MIN_S or more. A hit within HIT_NEAR_S of a cast is that cast's; an ability whose reference hits
 # are its casts' in OWN_HITS of the cases strikes at the cast; when our log has under ROWS_LACK of its casts a minute, a hit of ours without
 # a cast row is a cast our log leaves out.
-IDLE_GCD_S, COMBAT_GAP_S, COMBAT_MIN_S, HIT_NEAR_S, OWN_HITS, ROWS_LACK, IDLE_WINDOW_S = 1.2, 6, 8, 0.6, 0.9, 0.6, 20.0
+IDLE_GCD_S, COMBAT_GAP_S, COMBAT_MIN_S, HIT_NEAR_S, OWN_HITS, ROWS_LACK, IDLE_WINDOW_S, BAR_MAX_S = 1.2, 6, 8, 0.6, 0.9, 0.6, 20.0, 3.0
 
 
 def combat_stretches(times):
@@ -2464,17 +2470,29 @@ def combat_stretches(times):
     return [(a, b) for a, b in out if b - a >= COMBAT_MIN_S]
 
 
-def idle_gaps(times, stretches):
-    """[(start, seconds)] inside `stretches` more than a global cooldown after the last of `times` and before the next one."""
-    out, at = [], sorted(times)
+def idle_gaps(actions, stretches):
+    """[(start, seconds)] inside `stretches` in which none of `actions` [(begin, end)] runs: an action holds the member for the global
+    cooldown from its begin, or for its cast bar when that is longer."""
+    out, busy = [], sorted((a, max(b, a + IDLE_GCD_S)) for a, b in actions)
     for a, b in stretches:
-        i = bisect.bisect_right(at, a)
-        prev = at[i - 1] if i else a - IDLE_GCD_S
-        for t in at[i:bisect.bisect_right(at, b)] + [b]:
-            start = max(a, prev + IDLE_GCD_S)
-            if t > start:
-                out.append((start, t - start))
-            prev = t
+        free = a
+        for begin, end in busy[max(0, bisect.bisect_left(busy, (a - BAR_MAX_S,)) - 1):]:
+            if begin >= b:
+                break
+            if begin > free:
+                out.append((free, begin - free))
+            free = max(free, end)
+        if b > free:
+            out.append((free, b - free))
+    return out
+
+
+def bars(begins, ends):
+    """[(begin, end)]: each of `begins` with the first of `ends` within BAR_MAX_S after it (none: an instant)."""
+    ends, out = sorted(ends), []
+    for t in sorted(begins):
+        i = bisect.bisect_left(ends, t - 0.05)
+        out.append((t, ends[i] if i < len(ends) and ends[i] <= t + BAR_MAX_S else t))
     return out
 
 
@@ -2496,7 +2514,7 @@ def idle(ctx):
     name = ctx.spells.name
     sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
                     f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
-                    f"idle = combat seconds more than {IDLE_GCD_S:g} s after an action; action = a cast, but no cooldown or defensive cast between "
+                    f"idle = combat seconds outside the {IDLE_GCD_S:g} s, or the cast bar, of an action; action = a cast, but no cooldown or defensive cast between "
                     f"two actions of the reference (it shares no global cooldown); inside = the {IDLE_WINDOW_S:g} s after the cooldown's cast; no cast "
                     f"row = hits of ours without a cast within {HIT_NEAR_S:g} s, of an ability that strikes at its cast in {OWN_HITS:.0%} of the reference's hits "
                     f"and has under {ROWS_LACK:.0%} of its casts a minute in our log: "
@@ -2518,7 +2536,12 @@ def idle(ctx):
         near = Counter(n for (t, _), (u, n) in zip(every, every[1:]) if u - t < 0.5)
         free = {n for n, ts in ref_at.items() if near[n] >= 0.4 * len(ts)}
         strikes = {n for n, ts in ref_hits.items() if n in ref_at and len(uncast_hits(ts, ref_at[n])) <= (1 - OWN_HITS) * len(ts)}
-        ref_times = [t for t, n in every if n not in free]
+        # the logs write a cast bar's begin and its end (begincast, cast); our row has its begin, and its hit or heal is its end
+        begun = grouped((ctx.ref.fs(e["timestamp"]), name(e["abilityGameID"])) for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi)
+                        if e["type"] == "begincast" and e.get("sourceID") == a)
+        barred = {n for n, ts in begun.items() if len(ts) >= 0.5 * len(ref_at.get(n, ())) and n not in free}
+        ref_times = [x for n, ts in ref_at.items() if n not in free
+                     for x in ([(max((b for b in begun[n] if t - BAR_MAX_S <= b <= t), default=t), t) for t in ts] if n in barred else [(t, t) for t in ts])]
         total = lambda gaps: sum(g for _, g in gaps)
         length = lambda stretches: sum(b - x for x, b in stretches)
         cross = lambda one, two: [(max(x, u), min(y, v)) for x, y in one for u, v in two if min(y, v) > max(x, u)]
@@ -2534,7 +2557,12 @@ def idle(ctx):
             extra = {n: uncast_hits(ts, at.get(n, [])) for n, ts in hits.items()}
             for n, ts in extra.items():
                 missing[n] += len(ts)
-            ours.append((at, [t for n, ts in at.items() if n not in free for t in ts] + [t for ts in extra.values() for t in ts], combat))
+            lands = grouped((d[0] / 1000, name(d[1])) for d in our_damage(P, g, w.lo, w.hi) if name(d[1]) in barred)
+            for t, _, d in P.db.rows([g], "heal", "done", w.lo, w.hi, P.run):
+                if name(d.get("spell") or 0) in barred:
+                    lands[name(d["spell"])].append(t / 1000)
+            ours.append((at, [x for n, ts in at.items() if n not in free for x in (bars(ts, lands[n]) if n in barred else [(t, t) for t in ts])]
+                         + [(t, t) for ts in extra.values() for t in ts], combat))
         r = total(idle_gaps(ref_times, ref_combat)) / length(ref_combat)
         span = sum(length(c) for _, _, c in ours)
         o = sum(total(idle_gaps(t, c)) for _, t, c in ours) / span if span else None
