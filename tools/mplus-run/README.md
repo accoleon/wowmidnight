@@ -49,13 +49,17 @@ of its deaths (`death_penalty_s`, 15) and the seconds the fastest log of `pacing
 dead are together over the limit by more than `spare_s` (120). `--no-give-up` leaves the rule out.
 `report.md` holds the tables to read, `report.json` every row behind them; the same input writes the same bytes. The seconds
 of each part go to stderr. A log's tables are computed once and kept under `$RUNTIME_ROOT/cache/mplus-run` until the tool, the data
-file or the log changes.
+file or the log changes. So are the tables of each key and every `mplus-compare` result (`cache/mplus-run/results`), by the archive's
+content, the options, the tools' files, the dungeon's data, the game data the names come from and the stored logs with their cached
+responses; `--no-cache` computes all of it again and keeps nothing. A report runs at niceness 10 in at most 6 processes (`--jobs`).
 
 | table | what a row says |
 |---|---|
 | totals | per level and set: finished, in time, deaths, wipes, forces, boss fights, seconds by class |
 | front page | per level: damage by spec and place, ours / the `accept_ref` log, and the potions, raid haste and cooldowns that the set and the logs use in different places (`mplus-compare`'s `abilities` and `presses`); the seconds a key loses to the nearest log per place, split into wipes, time out of combat and time in the fight; one line per wipe (what the first death took, what was alive, the gather, the yards to the tank, what stood ready); what starts the deaths; what else was in the fight as a boss was begun; each mean beside the older sets with the chance that the keys' spread alone makes the difference |
 | keys | time or "not timed", deaths, wipes, boss kills, forces, where the party stood |
+| deaths of each key | per key and set, one row: the second the key is read to, the seconds of every death, the first wipe (from the first death of the run of deaths, each 30 s or less after the one before, to the one that left no member alive) and what dealt the killing blows |
+| target changes by the auto attack | per spec over every key of a set, ours and the log's player to the same second (the key's span or our first wipe): changes of target and returns to the earlier one a minute of swinging, interrupts off the swing target and the swings that turned to them; ours by the reason of the target row before each change (the measure: `mplus-compare` [Target changes](../mplus-compare/README.md#target-changes)) |
 | damage and healing per second of the clock | enemy forces and bosses by the clock; per place, gather and stack apart: seconds, creatures, enemy forces, damage, DPS and HPS of the party and DPS per spec beside the nearest log; the seconds until 25, 50, 75 and 90 % of a place's damage is dealt; DPS by the number of creatures in the fight |
 | seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
 | deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
@@ -107,7 +111,7 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 
 ## Files
 
-`archive.py` is the module that knows the event archive's tables, rows and payload fields; `places.py` reads a data file's places and
+`archive.py` is the module that knows the event archive's tables, rows and payload fields; `results.py` keeps a report's results between runs; `places.py` reads a data file's places and
 finds where each begins (shared with `mplus-compare`); `play.py` plays a set;
 `offroute.py` holds the walk against the corridor and what woke a pack; `mplus-run` holds the tables and the commands. Tests: `tools/mplus-run/tests/selftest.sh` (generated archives, a faked command
 layer).

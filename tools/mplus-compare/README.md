@@ -27,7 +27,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `buffs` | every buff each player holds, applications a minute and time up, with the buffs only one side has |
 | `healing` | heals given by player and spell, and the absorbs that stopped damage on each player |
 | `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack |
-| `align --on ENTRY [--watch ENTRY,…]` | one stretch of the key, each member beside the logged player of its spec on one clock (second 0 = the party's first hit on ENTRY): the life of the watched creatures, the creatures its casts name, its casts in order, its damage on them every `--step` seconds, and per ability casts, hits, damage per hit and what is missing; one log and its party per call (`--ref`, `--party`), `--window FROM-TO` in key seconds |
+| `align --on ENTRY [--watch ENTRY,…]` | one stretch of the key, each member beside the logged player of its spec on one clock (second 0 = the party's first hit on ENTRY): the life of the watched creatures, the creatures its casts name, its casts in order, its damage on them every `--step` seconds, and per ability casts, hits, damage per hit and what is missing; one log and its party per call (`--ref`, `--party`), `--window FROM-TO` in key seconds. Also: each member's first damage after the pull (the first damage of its side in the window), the creature and whether the tank had struck it; the party's damage, in all and on the first creature of ENTRY, in the first `--first` seconds (35) after its first hit; that creature's death and each cast of `--casts-of SPELL` (repeatable; ticks 5 s apart or closer are one cast); how often each member changes its target ([Target changes](#target-changes)) |
 | `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike; what the damage dealers aim their targeted casts at while creatures of several entries live, per log of `--ref` and `--more-refs` and ours, and the pairs the logs agree on | Casts and DamageDone/Friendlies |
 | `idle` | the share of combat without an action, over the fight and after each cooldown; our hits that have no cast row, counted as actions |
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
@@ -36,6 +36,20 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
+
+### Target changes
+
+The auto attack lands on the selected target whatever else is cast, so a change of the creature it strikes is a change of target.
+Ours is read from `damage_white` (a member's own swings; `damage_done` with spell 0 holds the pets' too), a log's from ability 1 of the
+player itself, not of its pets. A swing on another creature less than 0.1 s after a swing is the extra strike of a proc. The figures:
+changes and the changes back to the earlier target while it lived, both a minute of swinging (gaps count 4 s at most); interrupts made
+while a swing target was at hand (within 4 s), those on another creature, and those after which the swings moved to the kicked creature
+within 4 s. For ours each change is also counted under the reason of the last `Combat.target.assist` `drop` row between its two swings
+(its `attack` row when there is no drop; a drop that only says the member switches
+carries the attack row's reason beside it). Healers, the Elemental Shaman and a member whose log or archive holds no swing (a Retribution
+Paladin) have no row. Both sides are read over the same key seconds: `align` from the window's start to `--until`, else to our party's
+first wipe (the first death of the run of deaths that leaves no member alive), else to the window's end; `mplus-run report` per key
+to its span or its party's first wipe.
 
 ## Inputs
 

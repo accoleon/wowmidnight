@@ -36,7 +36,6 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import click
-import psutil
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -46,6 +45,7 @@ import archive as arc  # noqa: E402
 import front  # noqa: E402
 import offroute  # noqa: E402
 import places  # noqa: E402
+import results  # noqa: E402
 from places import GAP_S, MELEE, Side, log_shift, place_bounds, spans  # noqa: E402,F401
 
 TOOL = "mplus-run"
@@ -56,6 +56,8 @@ CORRIDOR = ROOT / "tools" / "mplus-ref" / "corridor.py"
 IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
+JOBS = 6             # the most processes a report runs at once
+NICE = 10            # the niceness a report runs at
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
 REPEAT_S = 5         # a chain that begins again this soon after its last row is the same gather
 WAIT_S = 20          # a wait this long is listed
@@ -115,10 +117,14 @@ def top(counter, n=None):
 
 # ---------------------------------------------------------------- a dungeon's data file
 
-def db2(table):
-    data = os.environ.get("WOWDB2_DATA_DIR") or next(
+def db2_dir():
+    return os.environ.get("WOWDB2_DATA_DIR") or next(
         (str(d) for d in (ROOT / "data" / "dbc" / "enUS", mpc.runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS")
          if d.is_dir()), None)
+
+
+def db2(table):
+    data = db2_dir()
     if not data or not (Path(data) / f"{table}.db2").is_file():
         return []
     if str(ROOT / "dev-tools" / "wowdb2") not in sys.path:
@@ -375,13 +381,24 @@ def struck(damage, boss_spans):
     return dict(windows=len(v), median=median(v), share_4=share(4), share_8=share(8), share_12=share(12))
 
 
+USE_CACHE = True     # `report --no-cache` turns it off; the forked processes inherit it
+
+
+def log_pages(r):
+    """The cached Warcraft Logs responses of a fight's report: the log's content."""
+    return sorted(results.stamp(r.cache.dir / n) for n in getattr(r, "pages", ()))
+
+
 def read_log(dun, ref):
     """The tables of one reference run, computed once for one state of these tools, the dungeon's file and the stored log."""
     t0, state = time.monotonic(), hashlib.sha256()
     for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(repr(sorted((k, str(v)) for k, v in vars(dun).items())).encode())
-    state.update(json.dumps(mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")).record, sort_keys=True).encode())
+    fight = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    state.update(json.dumps([fight.record, log_pages(fight)], sort_keys=True).encode())
+    if not USE_CACHE:
+        return tidy(compute_log(dun, ref)), time.monotonic() - t0
     kept = mpc.runtime_root() / "cache" / TOOL / f"log-{ref}.json"
     try:
         have = json.loads(kept.read_text())
@@ -409,19 +426,22 @@ def route_logs(dun, route):
     refs, state = [mpc.resolve_ref(r, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")) for r in runs], hashlib.sha256()
     for f in (Path(__file__).resolve(), HERE / "offroute.py", CORRIDOR, COMPARE, dun.path("guide"), *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
-    state.update(json.dumps([sorted(dun.creature.values()), [r.record for r in refs]], sort_keys=True).encode())
+    state.update(json.dumps([sorted(dun.creature.values()), [r.record for r in refs], [log_pages(r) for r in refs]], sort_keys=True).encode())
     kept = mpc.runtime_root() / "cache" / TOOL / f"ways-{dun.key}-{route}.json"
     try:
+        if not USE_CACHE:
+            raise ValueError
         have = json.loads(kept.read_text())
         if have["state"] == state.hexdigest():
             return have["logs"]
     except (OSError, ValueError, KeyError):
         pass
     out = json.loads(json.dumps(tidy(compute_route_logs(dun, route, dict(zip(runs, refs))))))
-    kept.parent.mkdir(parents=True, exist_ok=True)
-    part = kept.with_suffix(f".{os.getpid()}")
-    part.write_text(json.dumps(dict(state=state.hexdigest(), logs=out)))
-    part.replace(kept)
+    if USE_CACHE:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_suffix(f".{os.getpid()}")
+        part.write_text(json.dumps(dict(state=state.hexdigest(), logs=out)))
+        part.replace(kept)
     return out
 
 
@@ -610,7 +630,35 @@ def reach_of(dun):
     return functools.partial(arc.out_of_reach, pace, dun.limit_s, dun.spare_s, dun.death_s)
 
 
-def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False):
+def swing_rows(db, key, rows, log):
+    """Each member's target changes by its auto attack beside the player of its spec in `log`, from the key's start to its span or our
+    party's first wipe. ([{spec, role, ours, log, why}], [members without the measure])."""
+    out, without = [], []
+    if not log:
+        return out, without
+    ref = mpc.resolve_ref(log, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    players = ref.players()
+    wipe = mpc.swings.first_wipe(rows.died, rows.revived, set(key.members), rows.end)
+    end = mpc.swings.span_end(rows.end, wipe and wipe[0])
+    q = lambda sql, *a: db.con.execute(sql, a).fetchall()  # noqa: E731
+    for g, m in sorted(key.members.items(), key=lambda x: x[1]["spec"]):
+        logged = next((a for a, p in players.items() if p["spec"] == m["spec"]), None)
+        if logged is None or m["role"] == "healer" or m["spec"] in mpc.swings.NO_MEASURE:
+            without.append(m["spec"])
+            continue
+        ours, kicks, assist = mpc.swings.our_side(q, key.run, g, key.start_ms, end)
+        theirs = mpc.swings.measure(*mpc.swings.log_side(ref, logged, m["spec"], end))
+        mine = mpc.swings.measure(ours, kicks)
+        if not theirs or not mine:
+            without.append(f"{m['spec']} (no swing in {'the log' if not theirs else 'ours'})")
+            continue
+        why = mpc.swings.reasons(mine.pop("pairs"), assist)
+        theirs.pop("pairs")
+        out.append(dict(spec=m["spec"], role=m["role"], log=theirs, ours=mine, why=why))
+    return out, without
+
+
+def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, log=None):
     """The tables of one key: one read of its rows, everything counted from them. With `reach` it is read to the second from which it
     could not be timed. `with_side`: with mplus-compare's side of the key, under `byplace`."""
     t0 = time.monotonic()
@@ -684,6 +732,12 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False):
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
         waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
     out["off_route"] = off_route(dun, db, key, rows, way, dead, boss_spans, place_at)
+    wipe = mpc.swings.first_wipe(rows.died, rows.revived, set(key.members), rows.end)
+    out["first_wipe"] = list(wipe) if wipe else None
+    try:
+        out["swings"], out["no_swings"] = swing_rows(db, key, rows, log)
+    except mpc.Fail as e:
+        out["swings"], out["no_swings"] = [], [f"all, {e}"]
     out["out_of_reach_s"] = lost if result == "given up" else None
     out = tidy(out)
     if with_side:
@@ -950,6 +1004,8 @@ def render(doc, dun):
         out += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else f"no, {k['forces']} forces") +
                      f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") for k in s["keys"] if k["level"] == lv)]
                      for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
+    out += key_deaths_section(sets, doc["spells"])
+    out += swing_section(sets, main)
     for lv in levels:
         for title, mine, near in views[lv]:
             for part in (place_section, phase_section, life_section, taken_section, heal_section):
@@ -1155,6 +1211,52 @@ def death_section(keys, spells):
     return out
 
 
+def key_deaths_section(sets, spells):
+    """Per key and set: the second of every death, the first time none was left alive, and what dealt the killing blows."""
+    said = lambda x: spells.get(str(x), str(x)) if x else "melee"  # noqa: E731
+    rows = []
+    for name, s in sets.items():
+        for k in s["keys"]:
+            blows = Counter(f"{d['killer']} {said(d['spell'])}" if d["killer"] else "no killing blow" for d in k["deaths_list"])
+            wipe = k["first_wipe"]
+            rows.append([k["key"], f"+{k['level']}", name, f"{k['end']:.0f}", len(k["deaths_list"]),
+                         ", ".join(f"{d['t']:.0f}" for d in k["deaths_list"]) or "-",
+                         "-" if not wipe else f"{wipe[1]:.0f}" if round(wipe[0]) == round(wipe[1]) else f"{wipe[0]:.0f}-{wipe[1]:.0f}",
+                         ", ".join(f"{what} x{n}" for what, n in top(blows)) or "-"])
+    order = list(sets)
+    rows.sort(key=lambda r: (r[1], r[0], order.index(r[2])))
+    return ["## Deaths of each key", "", "The first wipe: from the first death of the run of deaths (each 30 s or less after the one before) to the one that left no member alive.", ""] + table(
+        ["key", "level", "set", "read to s", "deaths", "deaths at s", "first wipe at s", "killing blows"], rows)
+
+
+def swing_section(sets, main):
+    """Target changes by the auto attack per spec over every key of a set, ours beside the logs' players over the same seconds."""
+    rows, why, without = [], [], []
+    for name, s in sets.items():
+        by = defaultdict(list)
+        for k in s["keys"]:
+            # a member without a swing in one key says which: its spec may have a row from the others
+            without += [f"{x} ({name} {k['key']})" if "(no swing" in x else x for x in k["no_swings"]]
+            for m in k["swings"]:
+                by[m["spec"]].append(m)
+        for spec, got in sorted(by.items()):
+            for side, label in (("log", f"log beside {name}"), ("ours", name)):
+                rows.append([spec, label, len(got), *mpc.swings.rates(mpc.swings.summed(m[side] for m in got))])
+            counted = sum((Counter(m["why"]) for m in got), Counter())
+            why += [[spec, name, reason, n, f"{100 * n / sum(counted.values()):.0f} %"] for reason, n in top(counted, 6)]
+    if not rows:
+        return []
+    rows.sort(key=lambda r: r[0])
+    why.sort(key=lambda r: r[0])
+    out = ["## Target changes by the auto attack", "",
+           "The auto attack lands on the selected target. Each key from its start to its span or our party's first wipe, the log to the same second; "
+           "changes and returns to the earlier target while it lived are a minute of swinging.", ""]
+    if without:
+        out += ["No row by this measure for: " + ", ".join(sorted(set(without))) + ".", ""]
+    out += table(["spec", "side", "keys", *mpc.swings.COLUMNS], rows)
+    return out + ["Ours, each change by the target row before it (the 6 most frequent per spec):", ""] + table(["spec", "set", "reason", "changes", "share"], why)
+
+
 def gather_section(levels, sets, logs, main):
     out = ["## Gathers", ""]
     rows = []
@@ -1254,20 +1356,6 @@ class Clock:
         self.at = now
 
 
-def kill_tree(proc):
-    """A child and everything it started."""
-    try:
-        procs = psutil.Process(proc.pid).children(recursive=True)[::-1] + [psutil.Process(proc.pid)]
-    except psutil.NoSuchProcess:
-        return
-    for p in procs:
-        try:
-            p.kill()
-        except psutil.NoSuchProcess:
-            pass
-    proc.wait()
-
-
 def party_word(key):
     """The word mplus-compare's `--party` knows a key by: what its members' names end in, else its group."""
     names = [m["name"] for m in key.members.values()]
@@ -1289,16 +1377,16 @@ def compare_groups(dun, keys):
     return out
 
 
-def start_accept(dun, sets, groups, out):
-    """[(set, part of its keys, process, output file)]: `mplus-compare accept` for every set, level and log."""
-    running = []
-    for name, path in sets.items():
-        for _, part, args in groups[name]:
-            stem = out / f"accept-{name}-{part}"
-            cmd = [str(COMPARE), "accept", *args, "--ours", path, "--limit-sec", str(dun.limit_s), "--json", f"{stem}.json"]
-            with open(f"{stem}.txt", "w") as f:
-                running.append((name, part, subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL), Path(f"{stem}.txt")))
-    return running
+def run_accept(args, ours, limit_s):
+    """(exit code, printed text, the points as JSON text or None) of `mplus-compare accept` of one set, level and log."""
+    with tempfile.TemporaryDirectory() as tmp:
+        points = Path(tmp) / "points.json"
+        r = subprocess.run([str(COMPARE), "accept", *args, "--ours", ours, "--limit-sec", str(limit_s), "--json", str(points)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors="replace")
+        got = points.read_text() if points.is_file() else None
+    if r.returncode not in (0, 1):   # 1: a failed point
+        raise Fail(f"mplus-compare accept {' '.join(args)} exited {r.returncode}: {r.stdout.strip()[-400:]}")
+    return r.returncode, r.stdout, got
 
 
 def compare_analysis(args, name):
@@ -1331,14 +1419,34 @@ def write_all(args, parts, where):
 
 
 def finish_accept(running, out):
-    """{level, or level-log: {set: its points}}. `accept` answers 1 for a failed point."""
+    """{level, or level-log: {set: its points}}, and the files of each beside the report."""
     doc = defaultdict(dict)
-    for name, lv, proc, log in running:
-        code = proc.wait()
-        if code not in (0, 1):
-            raise Fail(f"mplus-compare accept of {name} +{lv} exited {code}: {log.read_text().strip()[-400:]}")
-        doc[str(lv)][name] = json.loads((out / f"accept-{name}-{lv}.json").read_text())["count"]
+    for name, part, job in running:
+        _, text, points = job.result()
+        (out / f"accept-{name}-{part}.txt").write_text(text)
+        (out / f"accept-{name}-{part}.json").write_text(points)
+        doc[str(part)][name] = json.loads(points)["count"]
     return {lv: dict(v) for lv, v in sorted(doc.items())}
+
+
+def inputs_state(dun):
+    """What a kept result was computed from beside its archive: these tools' files, the dungeon's data, the game data names come
+    from, and every stored log of the dungeon with its cached Warcraft Logs responses."""
+    files = [Path(__file__).resolve(), COMPARE, HERE / "defensives.toml", *HERE.glob("*.py"), *COMPARE.parent.glob("*.py"), *CORRIDOR.parent.glob("*.py"),
+             *ROOT.glob("tools/lib/*.py"), *ROOT.glob("dev-tools/wowdb2/**/*.py"), *DUNGEONS.glob("*.toml")]
+    files += [f for f in (dun.path("guide"), mpc.runtime_root() / "cache" / "telemetry" / "spell-names.json") if f and f.is_file()]
+    data = db2_dir()
+    pages = mpc.runtime_root() / "cache" / "warcraftlogs"
+    cache = mpc.WclCache(pages) if pages.is_dir() else None
+    logs = []
+    for run in dun.records():
+        record = STORE / dun.reference / f"{run}.json"
+        if not record.is_file():
+            continue
+        code = (json.loads(record.read_text()).get("wcl") or {}).get("report")
+        logs.append((run, results.file_hash(record), sorted(results.stamp(cache.dir / n) for n in cache.of_code(code)) if code and cache else []))
+    return results.digest(sys.version_info[:2], sorted((str(f), results.file_hash(f)) for f in set(files)), sorted((k, str(v)) for k, v in vars(dun).items()),
+                          data and [results.stamp(Path(data) / f"{t}.db2") for t in ("SpellName", "SpellEffect", "MapChallengeMode", "DungeonEncounter")], logs)
 
 
 def named(spec):
@@ -1359,11 +1467,14 @@ def spell_names(doc):
     return {str(i): book.names.get(i, str(i)) for i in sorted(want)}
 
 
-def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True):
+def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True, cache=True):
     """report.json as a dict, and the seconds of each part on stderr."""
+    global USE_CACHE
+    USE_CACHE = cache
     clock, runtime = Clock(), mpc.runtime_root()
     out.mkdir(parents=True, exist_ok=True)
     cut_dir, notes, running, bundles, opened = out / "cut", [], [], {}, {}
+    jobs, fork = jobs or min(JOBS, os.cpu_count() or 1), multiprocessing.get_context("fork")
     for spec in (main, *against):
         name, path = named(spec)
         if name in opened:
@@ -1383,9 +1494,13 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
         notes.append("the data file names no pacing_refs: no seconds of a log")
     ROUTE_LOGS.clear()
     walks = {}
-    for route in sorted({k.route for _, keys in opened.values() for k in keys}):
+    routes = sorted({k.route for _, keys in opened.values() for k in keys})
+    with ProcessPoolExecutor(jobs, mp_context=fork) as pool:   # before the keys' processes, which inherit the ways read here
+        log_jobs = {r: pool.submit(read_log, dun, r) for r in logs_wanted}
+        way_jobs = {route: pool.submit(route_logs, dun, route) for route in routes}
+    for route in routes:
         try:
-            found = route_logs(dun, route)
+            found = way_jobs[route].result()
         except mpc.Fail as e:
             found = None
             notes.append(f"route {route}: the logs of its corridor cannot be read, a step is off the route by the corridor alone: {e}")
@@ -1394,54 +1509,72 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
             walks[route] = found
         if missing := [r for r in dun.corridor_runs(route) if r not in dun.records()]:
             notes.append(f"route {route}: log {', '.join(missing)} of its corridor is not stored")
-    clock.part("read the logs' ways")
+    logs = {}
+    clock.part("read the logs and their ways")
+    for r, j in log_jobs.items():
+        try:
+            logs[r], took = j.result()
+        except mpc.Fail as e:
+            if r in dun.pacing_refs:
+                raise
+            own = {route: None if run == r else run for route, run in own.items()}
+            notes.append(f"log {r} of a route cannot be read, so its keys are compared with the nearest log: {e}")
+            continue
+        clock.part(f"  log {r}", took)
+    state = inputs_state(dun) if cache else None
+    archives = {name: results.file_hash(db.source) for name, (db, _) in opened.items()} if cache else {}
+    kept = lambda kind, *parts: runtime / "cache" / TOOL / "results" / f"{kind}-{results.digest(state, parts)}.pickle" if cache else None  # noqa: E731
+    clock.part("hashed what the results come from")
     try:
+        groups, specs, wanted, ids = {}, {}, {}, {}
         if compare and dun.accept_ref and dun.accept_ref in dun.records():
-            specs = {}
-            for name, (db, keys) in opened.items():
-                specs[name] = db.spec
-                if span_s and any((db.last_ms(k.run, k.members) or 0) > k.start_ms + span_s * 1000 for k in keys):
-                    cut_dir.mkdir(exist_ok=True)
-                    path = cut_dir / f"{name}.sqlite"
-                    arc.cut_copy(db, keys, span_s, path)
-                    specs[name] = f"{path}:{','.join(map(str, sorted({k.run for k in keys})))}"
-            clock.part("cut the copies for mplus-compare")
             groups = {n: compare_groups(dun, keys) for n, (_, keys) in opened.items()}
-            running += start_accept(dun, specs, groups, out)
             main_name = next(iter(opened))
+            for name, (db, keys) in opened.items():
+                runs = sorted({k.run for k in keys})
+                cut = bool(span_s) and any((db.last_ms(k.run, k.members) or 0) > k.start_ms + span_s * 1000 for k in keys)
+                specs[name] = f"{cut_dir / f'{name}.sqlite'}:{','.join(map(str, runs))}" if cut else db.spec
+                ids[name] = (archives.get(name), runs, span_s if cut else str(db.path), name)
+            for name in opened:
+                for _, part, args in groups[name]:
+                    wanted["accept", name, part] = (run_accept, kept("accept", ids[name], args, dun.limit_s), (args, specs[name], dun.limit_s))
             bundles = {part: [*args, "--ours", specs[main_name]] for _, part, args in groups[main_name]}
+            for _, part, args in groups[main_name]:
+                for a in mpc.ANALYSES:
+                    wanted["all", part, a] = (compare_analysis, kept("analysis", ids[main_name], args, a), (bundles[part], a))
+            # A copy is cut only for a set that has something left to compute.
+            todo = {name for (kind, x, _), (_, path, _) in wanted.items() if not results.load(path)[0] for name in [x if kind == "accept" else main_name]}
+            for name, (db, keys) in opened.items():
+                if name in todo and specs[name] != db.spec:
+                    cut_dir.mkdir(exist_ok=True)
+                    arc.cut_copy(db, keys, span_s, cut_dir / f"{name}.sqlite")
+            clock.part("cut the copies for mplus-compare")
         elif compare:
             notes.append("mplus-compare is left out: the data file names no stored accept_ref")
         else:
             notes.append("mplus-compare is left out: --no-compare")
         reach = reach_of(dun) if give_up else None
-        clock.part("read the fastest log")
         side_refs = [r for r in dict.fromkeys([dun.accept_ref, *dun.compare_refs, *own.values()]) if r in dun.records()] if bundles and dun.places else []
         notes += [f"log {r} is not stored: left out of uptime and presses" for r in dun.compare_refs if bundles and r not in dun.records()]
-        fork = multiprocessing.get_context("fork")
-        with ProcessPoolExecutor(jobs or min(24, os.cpu_count() or 4), mp_context=fork) as pool:
-            log_jobs = {r: pool.submit(read_log, dun, r) for r in logs_wanted}
-            cache = str(runtime / "cache" / "warcraftlogs")
-            side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, cache) for r in side_refs}
-            key_jobs = {n: [pool.submit(read_key, dun, db.spec, runtime, k, span_s, kit, reach, bool(side_refs) and n == next(iter(opened))) for k in keys]
-                        for n, (db, keys) in opened.items()}
-            all_jobs = {lv: [pool.submit(compare_analysis, args, name) for name in mpc.ANALYSES] for lv, args in bundles.items()}
+        with ProcessPoolExecutor(jobs, mp_context=fork) as pool:
+            responses = str(runtime / "cache" / "warcraftlogs")
+            side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, responses) for r in side_refs}
+            key_jobs = {}
+            for n, (db, keys) in opened.items():
+                with_side = bool(side_refs) and n == next(iter(opened))
+                key_jobs[n] = []
+                for k in keys:
+                    log = own[k.route] or (dun.accept_ref if dun.accept_ref in dun.records() else None)
+                    path = kept("key", archives.get(n), str(db.path), db.run, k.run, k.instance, k.label, span_s, reach and reach.args, with_side, log)
+                    key_jobs[n].append(pool.submit(results.through, path, read_key, dun, db.spec, runtime, k, span_s, kit, reach, with_side, log))
+            compare_jobs = {what: pool.submit(results.through, path, f, *args) for what, (f, path, args) in wanted.items()}
+            running = [(name, part, job) for (kind, name, part), job in compare_jobs.items() if kind == "accept"]
+            all_jobs = {lv: [compare_jobs["all", lv, a] for a in mpc.ANALYSES] for lv in bundles}
             read = {n: [j.result() for j in js] for n, js in key_jobs.items()}
             clock.part("read the keys and built their tables")
             for n, js in read.items():
                 clock.part(f"  {n}: slowest key, rows", max(a for _, a, _ in js))
                 clock.part(f"  {n}: slowest key, tables", max(b for _, _, b in js))
-            logs = {}
-            for r, j in log_jobs.items():
-                try:
-                    logs[r], took = j.result()
-                except mpc.Fail as e:
-                    if r in dun.pacing_refs:
-                        raise
-                    own = {route: None if run == r else run for route, run in own.items()}
-                    notes.append(f"log {r} of a route cannot be read, so its keys are compared with the nearest log: {e}")
-                    continue
-                clock.part(f"  log {r}", took)
             sides = [r.pop("byplace", None) for r, _, _ in read.get(next(iter(opened)), [])]
             log_sides = []
             for r, j in side_jobs.items():
@@ -1480,9 +1613,6 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
         if running:
             clock.part("waited for mplus-compare accept")
     finally:
-        for _, _, proc, _ in running:
-            if proc.poll() is None:
-                kill_tree(proc)
         if cut_dir.is_dir():
             for f in cut_dir.iterdir():
                 f.unlink()
@@ -1616,11 +1746,13 @@ def span_of(dun, span):
 @click.option("--span", type=click.FloatRange(min=0), help="cut every key at this second (default: the dungeon's give-up time; 0: read whole keys)")
 @click.option("--compare/--no-compare", default=True, help="run mplus-compare accept and all (the longest part)")
 @click.option("--give-up/--no-give-up", default=True, help="read a key only to the second from which it cannot be timed")
-@click.option("--jobs", type=click.IntRange(min=1), help="processes (default: up to 24)")
-def report(archive, dungeon_key, against, out, span, compare, give_up, jobs):
+@click.option("--jobs", type=click.IntRange(min=1, max=JOBS), help=f"processes (default: up to {JOBS})")
+@click.option("--cache/--no-cache", default=True, help="keep each result by what it was computed from, and reuse it (default)")
+def report(archive, dungeon_key, against, out, span, compare, give_up, jobs, cache):
     """Every table for one set beside older sets and the reference logs, all counted over the same span."""
+    os.nice(max(0, NICE - os.nice(0)))
     dun = dungeon(dungeon_key)
-    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs, give_up)
+    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs, give_up, cache)
     (out / "report.json").write_text(json.dumps(doc, indent=1) + "\n")
     text = render(doc, dun)
     (out / "report.md").write_text(text)

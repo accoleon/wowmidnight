@@ -63,6 +63,7 @@ import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
 import align  # noqa: E402  (one stretch, member beside member)
+import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
 
 
@@ -73,7 +74,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = _Self()
+byplace.MC = align.MC = swings.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -2122,7 +2123,7 @@ def census(ctx):
             r.update(named_casts(casts, name, 1))
             hits.update(name(d[1]).lower() for d in rd.get(a, []) if d[1] and not d[3])
         rows, ours = [], omin[spec] or 1e9
-        for n in sorted(set(r) | set(oc[spec]), key=lambda n: -(r[n] / (rmin * n_ref) + oc[spec][n] / ours)):
+        for n in sorted(by_name(set(r) | set(oc[spec])), key=lambda n: -(r[n] / (rmin * n_ref) + oc[spec][n] / ours)):
             rcpm, rhits = r[n] / (rmin * n_ref), hits[n] / (rmin * n_ref)
             ocpm, ohits = (oc[spec][n] / omin[spec], oh[spec][n] / omin[spec]) if omin[spec] else (None, None)
             flag = ""
@@ -2228,7 +2229,7 @@ def buffs(ctx):
                 if k not in refs or v[1] > refs[k][1]:
                     refs[k] = (*v, s)
         rows = []
-        for k in set(refs) | set(ours[spec]):
+        for k in by_name(set(refs) | set(ours[spec])):
             rn, rup, rs = refs.get(k, (0, 0.0, None))
             on = sum(v[0] for v in ours[spec].get(k, []))
             oup = sum(v[1] for v in ours[spec].get(k, []))
@@ -2293,7 +2294,7 @@ def healing(ctx):
     for title, ref_by, our_by in (("heals given", R, O), ("absorbs that stopped damage on it", A, B)):
         for spec in both:
             rows = []
-            for k in set(ref_by[spec]) | set(our_by[spec]):
+            for k in sorted(set(ref_by[spec]) | set(our_by[spec]), key=str):
                 r, o = ref_by[spec][k] / (rw.hi - rw.lo), our_by[spec][k] / osec if osec else None
                 sec.gap(f"{spec} {title}: {name(ids[k])} /s", r, o, title, "healing")
                 rows.append([ids[k], name(ids[k])[:40], r, o, ratio(o, r) if r else None])
@@ -2521,7 +2522,7 @@ def aim_tables(ctx, sec, wp):
     even = lambda row: f"{100 * row['even'] / row['n']:.0f}" if row and row["n"] >= AIM_CASTS else "-"
     cols = [r.selector for r, _ in logs]
     rows = []
-    for e in {e for _, (by, _) in logs for e in by} | set(ours[0]):
+    for e in by_name({e for _, (by, _) in logs for e in by} | set(ours[0])):
         got = [by.get(e) for _, (by, _) in logs]
         if sum(r is not None and r["n"] >= AIM_CASTS for r in got) < min(AIM_LOGS, len(logs)):
             continue
@@ -2532,7 +2533,7 @@ def aim_tables(ctx, sec, wp):
               + ["even split", "ours", "even split, ours"], [r for _, r in sorted(rows, key=lambda r: -r[0])],
               source="an even split: its share of the living creatures")
     rows = []
-    for key in {k for _, (_, pairs) in logs for k in pairs}:
+    for key in by_name({k for _, (_, pairs) in logs for k in pairs}):
         got = [pairs.get(key) for _, (_, pairs) in logs]
         values = [a / (a + b) for a, b in (p for p in got if p) if a + b >= AIM_CASTS]
         if not agrees(values):
@@ -3574,18 +3575,24 @@ def all_(**kw):
 
 
 @cli.command("align", help="one stretch of the key, each member beside the logged player of its spec on one clock: the creatures its casts name, "
-                          "its casts in order, its damage on the watched creatures, and per ability what is missing")
+                          "its casts in order, its damage on the watched creatures, per ability what is missing, its first damage after the pull, the first "
+                          "damage on --on, that creature's casts and death, and the target changes by the auto attack")
 @common
 @click.option("--on", type=int, required=True, help="the creature entry whose first hit is second 0 on both sides")
 @click.option("--watch", help="creature entries whose damage gets its own column (comma-separated; --on is always one)")
 @click.option("--lead", type=float, default=10, show_default=True, help="seconds shown before second 0")
 @click.option("--span", type=float, default=60, show_default=True, help="seconds shown after it")
 @click.option("--step", type=click.FloatRange(min=1), default=5, show_default=True, help="seconds per row of the timelines")
-def align_(on, watch, lead, span, step, **kw):
+@click.option("--first", "first_s", type=click.FloatRange(min=1), default=align.FIRST_S, show_default=True,
+              help="seconds after the first hit on --on of the table of first damage")
+@click.option("--casts-of", type=int, multiple=True, help="a spell id of the creature of --on: each cast of it with its second (repeatable)")
+@click.option("--until", type=click.FloatRange(min=1), help="the key second the target changes are counted to (default: our party's first wipe, "
+              "else the window's end); the earlier of the two counts")
+def align_(on, watch, lead, span, step, first_s, casts_of, until, **kw):
     ctx = build_ctx(kw, "audit")
     lo, hi = [float(x) for x in kw["window"].split("-")] if kw["window"] else (0.0, 300.0)
     watched = list(dict.fromkeys([on, *(int(x) for x in (watch or "").split(",") if x.strip())]))
-    emit([align.section(ctx.ref, ctx.parties, ctx.spells, on, watched, lead, span, step, (lo, hi))], kw, ctx)
+    emit([align.section(ctx.ref, ctx.parties, ctx.spells, on, watched, lead, span, step, (lo, hi), first_s, casts_of, until)], kw, ctx)
 
 
 @cli.command(help="the reference's players and gathers, and each party's chains")
