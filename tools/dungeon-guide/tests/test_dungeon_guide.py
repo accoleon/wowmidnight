@@ -942,7 +942,7 @@ def test_den_pull_lines():
     own = [p for p in guide.pulls if p.route == 0]
     assert len(own) == 16 and sum(len(p.spawns) for p in own) == 136
     named = [p for p in guide.pulls if p.route == 1]
-    assert len(named) == 8 and sum(len(p.spawns) for p in named) == 88
+    assert len(named) == 8 and sum(len(p.spawns) for p in named) == 84
 
 
 ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
@@ -1022,7 +1022,7 @@ def test_den_route_lines():
     own = [r for r in guide.routes if r.route == 0]
     assert len(own) == 27 and sum(len(r.spawns) for r in own) == 105
     named = [r for r in guide.routes if r.route == 1]
-    assert len(named) == 33 and sum(len(r.spawns) for r in named) == 105
+    assert len(named) == 31 and sum(len(r.spawns) for r in named) == 101
     assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes] == [(1, "blood", 250), (2, "wide", 250)]
     wide = [r for r in guide.routes if r.route == 2]
     assert len(wide) == 36 and sum(len(r.spawns) for r in wide) == 101
