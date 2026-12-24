@@ -90,6 +90,18 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
   interrupts per kicker spec: none
   kick casts 0, landed 0, not landed fraction no kick cast of a known kick spell in the log: the fraction cannot be read
 
+  damage done by target per phase (M)
+    phase 1 0.0-60.7 s: Nek'zali the Soulcoiler 155.7, Echo of Jawae 3.6
+    phase 2 60.7-108.1 s: Echo of Jawae 82.3
+    phase 3 108.1-141.2 s: Nek'zali the Soulcoiler 67.2, Echo of Jawae 0.0
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      263050 Echo of Jawae                units   2, alive at the kill 0, median lifetime 24.7 s
+             unit 1: first event 54.0 s, death 79.0 s, lifetime 24.9 s
+             unit 2: first event 83.7 s, death 108.1 s, lifetime 24.5 s
+      259927 Nek'zali the Soulcoiler      units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 0.0 s, alive at the kill
+
 enemy NPCs spawned (instances, groups)
     263050 Echo of Jawae                       2    1
     259927 Nek'zali the Soulcoiler             1    1

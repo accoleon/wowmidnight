@@ -101,6 +101,28 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
   interrupts per kicker spec: none
   kick casts 3, landed 0, not landed fraction 1.00
 
+  damage done by target per phase (M)
+    phase 1 0.0-83.7 s: Nek'zali the Soulcoiler 136.9, Restless Amani 6.5, Echo of Jawae 4.6
+    phase 2 83.7-141.1 s: Echo of Jawae 81.3, Restless Amani 1.2
+    phase 3 141.1-194.0 s: Nek'zali the Soulcoiler 86.2, Restless Amani 4.0, Echo of Jawae 0.0
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      261509 Restless Amani               units   9, alive at the kill 5, median lifetime 9.6 s
+             unit 4: first event 62.4 s, death 71.5 s, lifetime 9.1 s
+             unit 1: first event 64.3 s, death 74.7 s, lifetime 10.4 s
+             unit 2: first event 68.4 s, death 75.6 s, lifetime 7.2 s
+             unit 3: first event 78.4 s, death 88.5 s, lifetime 10.0 s
+             unit 5: first event 182.9 s, alive at the kill
+             unit 8: first event 184.2 s, alive at the kill
+             unit 9: first event 187.7 s, alive at the kill
+             unit 7: first event 190.6 s, alive at the kill
+             unit 6: first event 191.1 s, alive at the kill
+      263050 Echo of Jawae                units   2, alive at the kill 0, median lifetime 30.6 s
+             unit 1: first event 76.6 s, death 107.1 s, lifetime 30.5 s
+             unit 2: first event 110.5 s, death 141.1 s, lifetime 30.6 s
+      259927 Nek'zali the Soulcoiler      units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 0.0 s, alive at the kill
+
 enemy NPCs spawned (instances, groups)
     261509 Restless Amani                     10    2
     263050 Echo of Jawae                       2    1

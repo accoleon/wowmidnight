@@ -1,5 +1,5 @@
 {
- "schema": 3,
+ "schema": 4,
  "encounter_id": 3470,
  "encounter_name": "Nek'zali the Soulcoiler",
  "difficulty": "raid-finder",
@@ -386,6 +386,62 @@
     "type": "Druid",
     "amount": 676461,
     "per_s": 4790.427091373901
+   }
+  ],
+  "phases": [
+   {
+    "phase": 1,
+    "start_s": 0.0,
+    "end_s": 60.688,
+    "amount": 159242069,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 155676826,
+      "per_s": 2565199.4793039807
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 3565243,
+      "per_s": 58747.08344318481
+     }
+    ]
+   },
+   {
+    "phase": 2,
+    "start_s": 60.688,
+    "end_s": 108.101,
+    "amount": 82254932,
+    "targets": [
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 82254932,
+      "per_s": 1734860.3125725014
+     }
+    ]
+   },
+   {
+    "phase": 3,
+    "start_s": 108.101,
+    "end_s": 141.211,
+    "amount": 67173966,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 67173479,
+      "per_s": 2028797.3119903354
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 487,
+      "per_s": 14.708547266686802
+     }
+    ]
    }
   ]
  },
@@ -4160,12 +4216,18 @@
    "n": 1,
    "t_s": [
     34.0
+   ],
+   "start_t_s": [
+    28.0
    ]
   },
   "1285681": {
    "name": null,
    "n": 1,
    "t_s": [
+    3.0
+   ],
+   "start_t_s": [
     3.0
    ]
   },
@@ -4175,12 +4237,20 @@
    "t_s": [
     75.2,
     105.5
+   ],
+   "start_t_s": [
+    67.7,
+    98.0
    ]
   },
   "1289902": {
    "name": null,
    "n": 2,
    "t_s": [
+    49.7,
+    49.7
+   ],
+   "start_t_s": [
     49.7,
     49.7
    ]
@@ -4191,6 +4261,10 @@
    "t_s": [
     64.7,
     95.0
+   ],
+   "start_t_s": [
+    49.7,
+    80.0
    ]
   },
   "1293211": {
@@ -4198,6 +4272,9 @@
    "n": 1,
    "t_s": [
     56.7
+   ],
+   "start_t_s": [
+    48.7
    ]
   },
   "1293664": {
@@ -4205,12 +4282,19 @@
    "n": 1,
    "t_s": [
     3.0
+   ],
+   "start_t_s": [
+    0.0
    ]
   },
   "1294742": {
    "name": null,
    "n": 2,
    "t_s": [
+    67.7,
+    98.0
+   ],
+   "start_t_s": [
     67.7,
     98.0
    ]
@@ -4220,6 +4304,9 @@
    "n": 1,
    "t_s": [
     39.1
+   ],
+   "start_t_s": [
+    37.6
    ]
   },
   "1299673": {
@@ -4227,6 +4314,9 @@
    "n": 1,
    "t_s": [
     126.1
+   ],
+   "start_t_s": [
+    121.1
    ]
   }
  },
@@ -4249,6 +4339,8 @@
   "1295085": "Soul Transfer",
   "1302265": "Omnium Folio"
  },
+ "report_start_ms": 1792033126083,
+ "fight_start_ms": 3917973,
  "interrupts": {
   "spells": {
    "1289855": {
@@ -4343,6 +4435,47 @@
   "kick_casts_not_landed_fraction": null,
   "not_landed_note": "no kick cast of a known kick spell in the log: the fraction cannot be read"
  },
+ "adds": [
+  {
+   "entry": 263050,
+   "name": "Echo of Jawae",
+   "n": 2,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 24.695000000000004,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 54.031,
+     "death_s": 78.956,
+     "lifetime_s": 24.925000000000004,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 83.67,
+     "death_s": 108.135,
+     "lifetime_s": 24.465000000000003,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 259927,
+   "name": "Nek'zali the Soulcoiler",
+   "n": 1,
+   "alive_at_kill": 1,
+   "median_lifetime_s": null,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 0.014,
+     "death_s": null,
+     "lifetime_s": 141.197,
+     "alive": true
+    }
+   ]
+  }
+ ],
  "spawns": [
   {
    "entry": 263050,
@@ -4369,8 +4502,6 @@
    "pet_owner": null
   }
  ],
- "rank": 1,
- "rank_by": "execution",
  "player_buffs": {
   "Warrior-Arms 1": {
    "duration_s": 141.211,
@@ -4776,5 +4907,7 @@
     }
    ]
   }
- }
+ },
+ "rank": 1,
+ "rank_by": "execution"
 }

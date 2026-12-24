@@ -89,6 +89,8 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
   interrupts per kicker spec: none
   kick casts 2, landed 0, not landed fraction 1.00
 
+  damage done by target per phase (M)
+
 enemy NPCs spawned (instances, groups)
     260895 Shrouded Venom                     15    3
     260905 Burning Venom                       6    3

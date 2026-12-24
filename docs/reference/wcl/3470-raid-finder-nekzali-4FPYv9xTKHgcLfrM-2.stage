@@ -27,33 +27,50 @@
 #   Treikrobrarl Mage         Arcane         288
 #   Saeshu       Hunter       BeastMastery   315
 #   Sokodreik    Warrior      Arms           325
+# races picked (not the player's): Fetrus Human, Reitris NightElf, Barkorneix Dwarf, Silouk Draenei, Sarflichim Dwarf, Korhelkrur Human, Gaflonaem Draenei, Muzivlaem Dracthyr, Bitriavarr NightElf, Thavakarth NightElf, Biadakelm NightElf, Vleigliadrer Draenei, Breidar Draenei, Glegliath NightElf, Belglarth NightElf, Vegla Human, Haenoux Dwarf, Flesharnian Dwarf, Geninarn Dwarf, Kriabrell Dwarf, Hikreifleik Human, Thegei Draenei, Treikrobrarl Gnome, Saeshu NightElf, Sokodreik Human
 # bot names are generated; no player name is in this file
+# logged: faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender, race
 
 # reference-player: DeathKnight-Blood 2
-bot Fetrus Dwarf Female DeathKnight Blood 90
-  runes 1279599 1287555 1279613 1279614
+# derived: crafted stats of head, legs, chest, shoulder, hands: within 3 of the logged sheet, which also holds stat rune versatility x1 (Folio item level 295), The Human Spirit
+# assumed: race Human: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# consumables: 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=321 waist=331 legs=334 feet=331 wrist=331 hands=334 finger1=321 finger2=321 trinket1=344 trinket2=334 back=321 main_hand=334
+# sheet: item-level 331 strength 2546 agility 517 intellect 335 stamina 73821 armor 8606 | crit 1161 haste 1050 mastery 453 versatility 484 within 3
+bot Fetrus Human Female DeathKnight Blood 90
+  runes 1279599 1279605 1287555 1279613 1279614
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyYGmxMzMjZbmZmmZxMjZmBAAAAwMMzMzMjZGDAYmZmZGAAADMwMW0YZDw2A2AMjBAAYmBDGA
   gear
-    head=,id=271474,bonus_id=6652/13335/13696/13692/13698/12854,enchant_id=7991
+    head=,id=271474,bonus_id=6652/13335/13696/13692/13698/12854,enchant_id=7991,crafted_stats=32/40 # stats-from-sheet (within 3; off the sheet: stat rune versatility x1 (Folio item level 295), The Human Spirit)
     neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240918
-    shoulder=,id=271472,bonus_id=6652/13335/13694/13697/12854,enchant_id=7973
+    shoulder=,id=271472,bonus_id=6652/13335/13694/13697/12854,enchant_id=7973,crafted_stats=32/49 # stats-from-sheet (within 3; off the sheet: stat rune versatility x1 (Folio item level 295), The Human Spirit)
     back=,id=271469,bonus_id=12846/41/13440/1574
-    chest=,id=271477,bonus_id=12846/42/13440/13690/13698/1574,enchant_id=7987
+    chest=,id=271477,bonus_id=12846/42/13440/13690/13698/1574,enchant_id=7987,crafted_stats=32/36 # stats-from-sheet (within 3; off the sheet: stat rune versatility x1 (Folio item level 295), The Human Spirit)
     wrist=,id=237834,bonus_id=12214/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240918
-    hands=,id=271475,bonus_id=6652/13335/12854/13691/13697/1587
+    hands=,id=271475,bonus_id=6652/13335/12854/13691/13697/1587,crafted_stats=32/49 # stats-from-sheet (within 3; off the sheet: stat rune versatility x1 (Folio item level 295), The Human Spirit)
     waist=,id=237830,bonus_id=12214/13667/12497/13751/14001/8793/13836/13696
-    legs=,id=271473,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8159
+    legs=,id=271473,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8159,crafted_stats=36/32 # stats-from-sheet (within 3; off the sheet: stat rune versatility x1 (Folio item level 295), The Human Spirit)
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836,enchant_id=8019
     finger1=,id=159459,bonus_id=13440/6652/13668/12699/12846,enchant_id=8027,gem_id=240918
     finger2=,id=273792,bonus_id=13440/6652/13668/12699/12846,enchant_id=8027,gem_id=240918
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=6241
+  bags
+    bag1=,id=114821
   .bots give Fetrus 241324 1
+  .bots give Fetrus 243734 1
 
 # reference-player: DeathKnight-Blood 1
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=321 neck=334 shoulder=334 chest=331 waist=334 legs=334 feet=331 wrist=331 hands=321 finger1=321 finger2=321 trinket1=334 trinket2=334 back=334 main_hand=331
+# sheet: item-level 329 strength 2532 agility 517 intellect 335 stamina 72879 armor 8565
 bot Reitris NightElf Male DeathKnight Blood 90
-  runes 1279599 1287555 1279613 1279614
+  runes 1279599 1279605 1287555 1279613 1279614
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyMzwMmZmhZbmZmmZxMjZmBAAAAwMMzMzMjZGDAYmZmZGAAADMwMW0YZDw2A2AMjBAAYmBDGA
   gear
     head=,id=271474,bonus_id=12846/6652/13440/13695/13692/13698/1574,enchant_id=7991,gem_id=240910
@@ -73,6 +90,10 @@ bot Reitris NightElf Male DeathKnight Blood 90
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8790/13836,enchant_id=6241
 
 # reference-player: Priest-Holy 1
+# derived: crafted stats of hands: within 3 of the logged sheet
+# assumed: race Dwarf: the log gives the side only
+# item-levels: head=279 neck=272 shoulder=295 chest=276 waist=295 legs=292 feet=302 wrist=279 hands=292 finger1=292 finger2=318 trinket1=266 trinket2=266 back=269 main_hand=311
+# sheet: item-level 288 strength 357 agility 516 intellect 2550 stamina 29726 armor 525 | crit 229 haste 835 mastery 944 versatility 359 within 3
 bot Barkorneix Dwarf Female Priest Holy 90
   runes none
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAMbjxMWmZGmZmZMzMjlZYGAAAAzYWmZMDzYZGzMsAzUDgZWwQYMbDwYgFGzGAzgZGYGAzMzAfA
@@ -83,7 +104,7 @@ bot Barkorneix Dwarf Female Priest Holy 90
     back=,id=264594,bonus_id=6652/13663/11311/12818
     chest=,id=256984,bonus_id=12820/6652/13663
     wrist=,id=276644,bonus_id=13662/12825/13696
-    hands=,id=271556,bonus_id=6652/12833/13439/13691/13697/1545
+    hands=,id=271556,bonus_id=6652/12833/13439/13691/13697/1545,crafted_stats=49/40 # stats-from-sheet (within 3)
     waist=,id=193691,bonus_id=12834/13440/6652/13696/13662/12699
     legs=,id=272235,bonus_id=12833/6652/13662
     feet=,id=268255,bonus_id=42/13662/13333/12836
@@ -94,7 +115,11 @@ bot Barkorneix Dwarf Female Priest Holy 90
     main_hand=,id=251123,bonus_id=12843/13440/6652/12701
 
 # reference-player: Shaman-Restoration 2
-# runes: Overload sized from the Core Rune heal half (no damage hit logged)
+# assumed: race Draenei: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Overload sized from the Core Rune heal half (no damage hit logged)
+# item-levels: head=308 neck=308 shoulder=308 chest=318 waist=308 legs=308 feet=308 wrist=308 hands=321 finger1=318 finger2=308 trinket1=321 trinket2=321 back=308 main_hand=315 off_hand=305
+# sheet: item-level 311 strength 268 agility 618 intellect 2982 stamina 39506 armor 2500
 bot Silouk Draenei Female Shaman Restoration 90
   runes 1279599 1279604 1287555 1279609 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYmZmltlZMDzMzYMjZsALwM20YbAMDsxMzYmZZwMNbLzMbmxsZWMjZMsMGAAMDwMDmZAgBD
@@ -117,8 +142,14 @@ bot Silouk Draenei Female Shaman Restoration 90
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8794
 
 # reference-player: Shaman-Restoration 1
+# assumed: race Dwarf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# item-levels: head=295 neck=292 shoulder=282 chest=295 waist=295 legs=279 feet=295 wrist=308 hands=279 finger1=298 finger2=295 trinket1=295 trinket2=282 back=305 main_hand=292
+# sheet: item-level 292 strength 300 agility 649 intellect 2553 stamina 32601 armor 1281
 bot Sarflichim Dwarf Female Shaman Restoration 90
-  runes 1279596
+  runes 1279596 1279605 1279615
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssMjZGjZmZMMWMzCMgBMbMBGLmhZYWGjZaWWmZYGzCLmZm5BGMLzAAAAmBAzMMzgZA
   gear
     head=,id=271483,bonus_id=12830/13696/13692/13698/1548
@@ -138,15 +169,20 @@ bot Sarflichim Dwarf Female Shaman Restoration 90
     main_hand=,id=275545,bonus_id=12833/6652
 
 # reference-player: Paladin-Holy 1
+# derived: crafted stats of head, chest, shoulder, back: within 5 of the logged sheet, which also holds The Human Spirit
+# assumed: race Human: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=334 neck=321 shoulder=334 chest=334 waist=334 legs=334 feet=321 wrist=331 hands=321 finger1=328 finger2=321 trinket1=321 trinket2=334 back=334 main_hand=334 off_hand=321
+# sheet: item-level 328 strength 644 agility 217 intellect 2384 stamina 44006 armor 4212 | crit 1148 haste 1011 mastery 458 versatility 306 within 5
 bot Korhelkrur Human Male Paladin Holy 90
-  runes 1279596 1287555 1279609 1279614
+  runes 1279596 1279605 1287555 1279609 1279614
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAADWGzMzMjZmZBGDLjtZmFz0EjZMzMMmtMAMAsB2YZmZmlZbmZ2aAAAAWYDD2MwMMAAgZGmxYYA
   gear
-    head=,id=271465,bonus_id=13692/13440/6652/13696/13698/12854,enchant_id=7961
+    head=,id=271465,bonus_id=13692/13440/6652/13696/13698/12854,enchant_id=7961,crafted_stats=36/32 # stats-from-sheet (within 5; off the sheet: The Human Spirit)
     neck=,id=272229,bonus_id=6652/13668/12846,gem_id=240904
-    shoulder=,id=271463,bonus_id=6652/12854/13440/13694/13697/1587
-    back=,id=271460,bonus_id=6652/12854/13440/1587
-    chest=,id=271468,bonus_id=6652/13440/13690/13698/12854,enchant_id=7957
+    shoulder=,id=271463,bonus_id=6652/12854/13440/13694/13697/1587,crafted_stats=36/32 # stats-from-sheet (within 5; off the sheet: The Human Spirit)
+    back=,id=271460,bonus_id=6652/12854/13440/1587,crafted_stats=40/36 # stats-from-sheet (within 5; off the sheet: The Human Spirit)
+    chest=,id=271468,bonus_id=6652/13440/13690/13698/12854,enchant_id=7957,crafted_stats=32/36 # stats-from-sheet (within 5; off the sheet: The Human Spirit)
     wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/12385/8960/8791/13836/13696
     hands=,id=271466,bonus_id=6652/13440/13691/13697/12846
     waist=,id=159442,bonus_id=13440/6652/13696/13662/12699/12854
@@ -160,6 +196,10 @@ bot Korhelkrur Human Male Paladin Holy 90
     off_hand=,id=251196,bonus_id=13440/6652/12699/12846
 
 # reference-player: Shaman-Elemental 2
+# assumed: race Draenei: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# item-levels: head=334 neck=334 shoulder=334 chest=311 waist=311 legs=321 feet=321 wrist=331 hands=308 finger1=334 finger2=311 trinket1=315 trinket2=334 back=321 main_hand=331
+# sheet: item-level 323 strength 269 agility 636 intellect 3516 stamina 44844 armor 1552
 bot Gaflonaem Draenei Female Shaman Elemental 90
   runes 1279599 1279604 1287555 1279612 1279614
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhBAAAAsYmNYADY2YCMLAwsNzMjxyipNmZ2GLz8AzMGWmlZmlhZmZWAAGAYmxwwA
@@ -179,10 +219,18 @@ bot Gaflonaem Draenei Female Shaman Elemental 90
     trinket1=,id=273796,bonus_id=13440/6652/12699/12844
     trinket2=,id=250214,bonus_id=13440/6652/12699/12854
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/13771/8960/8790/13836,enchant_id=8041
+  bags
+    bag1=,id=114821
+  .bots give Gaflonaem 241308 1
 
 # reference-player: Evoker-Augmentation 1
+# assumed: race Dracthyr: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=321 neck=334 shoulder=308 chest=334 waist=321 legs=321 feet=321 wrist=331 hands=321 finger1=331 finger2=321 trinket1=321 trinket2=321 back=331 main_hand=331
+# sheet: item-level 324 strength 273 agility 422 intellect 3236 stamina 41966 armor 2746
 bot Muzivlaem Dracthyr Alliance Male Evoker Augmentation 90
-  runes 1279596 1287555 1279612 1279616
+  runes 1279596 1279605 1287555 1279612 1279616
   talents CEcBAAAAAAAAAAAAAAAAAAAAAwMzMbzMzMWGYmlZMGmBAAAAAMAAwM8AmBjpGzMzAAAAgZMzMmZWGzMGmZzAjZswCMwMM0ALYmxMDAM
   gear
     head=,id=271501,bonus_id=12846/6652/13696/13440/13692/13698/1574,enchant_id=8017
@@ -202,6 +250,12 @@ bot Muzivlaem Dracthyr Alliance Male Evoker Augmentation 90
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/8791/13836,enchant_id=8041
 
 # reference-player: Druid-Feral 2
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=334 shoulder=321 chest=321 waist=331 legs=321 feet=328 wrist=334 hands=321 finger1=321 finger2=331 trinket1=334 trinket2=334 back=331 main_hand=334
+# sheet: item-level 329 strength 265 agility 2624 intellect 619 stamina 44093 armor 1176 | flat 50
 bot Bitriavarr NightElf Female Druid Feral 90
   runes 1279596 1279603 1287555 1279612 1279614
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMzGzMzMmZ2MPw2YbmZm5BmZAAAAYLY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBAsAzMDwCDGAAAzshB
@@ -221,11 +275,22 @@ bot Bitriavarr NightElf Female Druid Feral 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=250228,bonus_id=13440/6652/12699/12854
     main_hand=,id=268215,bonus_id=6652/13334/13846/12854,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Bitriavarr 241324 1
+  .bots give Bitriavarr 242747 1
+  .bots give Bitriavarr 243734 1
 
 # reference-player: Hunter-BeastMastery 2
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: the pet: the log does not name it, the bot calls its own
+# not staged: the tabard: it has no stats
+# item-levels: head=295 neck=305 shoulder=321 chest=321 waist=295 legs=295 feet=321 wrist=305 hands=321 finger1=308 finger2=308 trinket1=298 trinket2=295 back=295 main_hand=321
+# sheet: item-level 307 strength 378 agility 2371 intellect 509 stamina 33808 armor 1431
 bot Thavakarth NightElf Male Hunter BeastMastery 90
-  runes 1279596 1287555 1279609 1279614
+  runes 1279596 1279605 1287555 1279609 1279614
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsMzwMzMjZGMzYmhZGzMzYzMjZMDGTzAAAAAAAAAzYMgZ2AYmFw2AA
   gear
     head=,id=272250,bonus_id=12834/6652/13696/13662
@@ -245,8 +310,13 @@ bot Thavakarth NightElf Male Hunter BeastMastery 90
     main_hand=,id=272278,bonus_id=6652/12846,enchant_id=8689
 
 # reference-player: Druid-Balance 1
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=334 neck=321 shoulder=321 chest=321 waist=321 legs=334 feet=334 wrist=321 hands=321 finger1=321 finger2=321 trinket1=321 trinket2=334 back=324 main_hand=334 off_hand=321
+# sheet: item-level 325 strength 269 agility 621 intellect 3253 stamina 41430 armor 2643
 bot Biadakelm NightElf Female Druid Balance 90
-  runes 1279599 1287555 1279612 1279614
+  runes 1279599 1279605 1287555 1279612 1279614
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMLNjxMDMmFzMzMLMgxMLzwYGLsMzyMjxMbYAwYbZmBjZbAMBAAAYhZmZGsZMjxMAAmZwyA
   gear
     head=,id=271528,bonus_id=13692/13440/6652/13696/13698/12854,enchant_id=7959
@@ -268,6 +338,11 @@ bot Biadakelm NightElf Female Druid Balance 90
     off_hand=,id=251191,bonus_id=41/12850/13696
 
 # reference-player: Mage-Arcane 1
+# assumed: race Draenei: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# not staged: the tabard: it has no stats
+# item-levels: head=321 neck=334 shoulder=308 chest=321 waist=331 legs=334 feet=331 wrist=331 hands=321 finger1=321 finger2=321 trinket1=318 trinket2=334 back=321 main_hand=334
+# sheet: item-level 325 strength 271 agility 424 intellect 3562 stamina 39875 armor 669
 bot Vleigliadrer Draenei Female Mage Arcane 90
   runes 1279596 1279603 1287555 1279613 1279616
   talents C4DAAAAAAAAAAAAAAAAAAAAAAYGGLzMzsgZGamZGAAAGAwMz0sssNDAgNAA2gZmhNLzYmlZMmZmZGWYmZmZGAgBAAYAmZAGAMMzM
@@ -290,8 +365,14 @@ bot Vleigliadrer Draenei Female Mage Arcane 90
     main_hand=,id=268205,bonus_id=6652/13334/12854,enchant_id=8039
 
 # reference-player: Shaman-Elemental 1
+# assumed: race Draenei: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=321 neck=321 shoulder=321 chest=321 waist=321 legs=321 feet=321 wrist=331 hands=321 finger1=321 finger2=321 trinket1=321 trinket2=328 back=331 main_hand=334 off_hand=334
+# sheet: item-level 324 strength 300 agility 668 intellect 3647 stamina 44857 armor 2834
 bot Breidar Draenei Female Shaman Elemental 90
-  runes 1279599 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZZZMmhZAAAAgFzsBDYAzGTgZBAmlZmZM2WMtwMjxyMzMjhlZxMLDjZmFAgZAwMjhhB
   gear
     head=,id=271483,bonus_id=12846/13334/6652/13696/13692/13698/1574,enchant_id=7961
@@ -313,8 +394,14 @@ bot Breidar Draenei Female Shaman Elemental 90
     off_hand=,id=268196,bonus_id=6652/13334/12854
 
 # reference-player: Druid-Feral 1
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=308 neck=308 shoulder=308 chest=321 waist=308 legs=308 feet=308 wrist=321 hands=308 finger1=318 finger2=321 trinket1=305 trinket2=331 back=308 main_hand=331
+# sheet: item-level 315 strength 269 agility 2412 intellect 617 stamina 36508 armor 1066
 bot Glegliath NightElf Male Druid Feral 90
-  runes 1279596 1287555 1279609 1279616
+  runes 1279596 1279605 1287555 1279609 1279616
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2MPw2YbGzMmZAAAAYJY2gxMjaGzCzMzsMmZGAAAAAAADAAAAAwsNzSzyMLbgZGgFmhBAwMDAGA
   gear
     head=,id=271875,bonus_id=6652/13695/13662/13333/13847/12842,gem_id=240872
@@ -332,9 +419,17 @@ bot Glegliath NightElf Male Druid Feral 90
     trinket1=,id=251792,bonus_id=12841/40
     trinket2=,id=246305,bonus_id=12214/13667/8960/12497/13751/14001/13836
     main_hand=,id=237848,bonus_id=12214/13667/12497/13751/14004/13640/8960/8791/13836,enchant_id=8039
+  bags
+    bag1=,id=114821
+  .bots give Glegliath 241308 1
 
 # reference-player: Druid-Feral 3
 # finder_role healer: dps spec past the wing's dps seats: 58 casts, a Druid can take the healer seat
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# not staged: the tabard: it has no stats
+# item-levels: head=334 neck=334 shoulder=321 chest=334 waist=321 legs=334 feet=321 wrist=331 hands=321 finger1=334 finger2=321 trinket1=334 trinket2=321 back=321 main_hand=334
+# sheet: item-level 328 strength 265 agility 2545 intellect 619 stamina 43977 armor 1213
 bot Belglarth NightElf Male Druid Feral 90
   finder_role healer
   runes 1279599 1279604 1287555 1279610 1279616
@@ -358,17 +453,21 @@ bot Belglarth NightElf Male Druid Feral 90
     main_hand=,id=268215,bonus_id=6652/13334/13846/12854,enchant_id=8039
 
 # reference-player: Paladin-Retribution 2
+# derived: crafted stats of head, chest, hands: within 3 of the logged sheet, which also holds The Human Spirit
+# assumed: race Human: the log gives the side only
+# item-levels: head=321 neck=321 shoulder=334 chest=321 waist=331 legs=334 feet=331 wrist=321 hands=321 finger1=334 finger2=321 trinket1=321 trinket2=321 back=334 main_hand=334
+# sheet: item-level 327 strength 2747 agility 217 intellect 645 stamina 44782 armor 2974 | crit 1437 haste 852 mastery 641 versatility 0 within 3
 bot Vegla Human Female Paladin Retribution 90
   runes 1279599 1279604 1287555 1279609 1279614
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmx2Y2GmZbGjxYYGbsBgZb2mZmtGAAAYBwAAmZhBzYmZDYmZYMjBD
   gear
-    head=,id=271465,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017
+    head=,id=271465,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017,crafted_stats=49/32 # stats-from-sheet (within 3; off the sheet: The Human Spirit)
     neck=,id=272229,bonus_id=6652/13668/12846,gem_id=240898
     shoulder=,id=271463,bonus_id=6652/13694/13697/12854,enchant_id=8001
     back=,id=268253,bonus_id=40/13662/13334/12854
-    chest=,id=271468,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    chest=,id=271468,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987,crafted_stats=32/49 # stats-from-sheet (within 3; off the sheet: The Human Spirit)
     wrist=,id=251133,bonus_id=13440/6652/13696/13662/12699/12846
-    hands=,id=271466,bonus_id=12846/6652/13440/13691/13697/1574
+    hands=,id=271466,bonus_id=12846/6652/13440/13691/13697/1574,crafted_stats=32/36 # stats-from-sheet (within 3; off the sheet: The Human Spirit)
     waist=,id=237830,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
     legs=,id=271464,bonus_id=13334/6652/13708/12854/13693/13698/1587,enchant_id=8159
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7963
@@ -379,6 +478,12 @@ bot Vegla Human Female Paladin Retribution 90
     main_hand=,id=268213,bonus_id=41/13334/12854,enchant_id=8689
 
 # reference-player: Hunter-BeastMastery 4
+# assumed: race Dwarf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: the pet: the log does not name it, the bot calls its own
+# not staged: the tabard: it has no stats
+# item-levels: head=295 neck=311 shoulder=308 chest=318 waist=318 legs=308 feet=295 wrist=292 hands=315 finger1=308 finger2=305 trinket1=318 trinket2=308 back=295 main_hand=308
+# sheet: item-level 306 strength 376 agility 2332 intellect 509 stamina 32853 armor 1408
 bot Haenoux Dwarf Male Hunter BeastMastery 90
   runes none
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzs8AzYmZmZMzgZGzMMzYmZGMzDYGzgx0MAAAAAAAAYmxMDYmFAmZBsNAA
@@ -401,6 +506,11 @@ bot Haenoux Dwarf Male Hunter BeastMastery 90
     main_hand=,id=159637,bonus_id=13440/6652/12701/12838,enchant_id=7981
 
 # reference-player: Paladin-Retribution 3
+# assumed: race Dwarf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# consumables: 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=308 neck=334 shoulder=334 chest=308 waist=321 legs=308 feet=318 wrist=321 hands=321 finger1=321 finger2=308 trinket1=334 trinket2=321 back=318 main_hand=331
+# sheet: item-level 321 strength 2605 agility 217 intellect 645 stamina 40888 armor 2772
 bot Flesharnian Dwarf Female Paladin Retribution 90
   runes 1279599 1279604 1287555 1279609 1279614
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmysMDzM2Gz2wMbzYMGDzYhNAMLz2Mzs1AAAALAGAwMbAzYmZDYmZYMjBD
@@ -421,31 +531,48 @@ bot Flesharnian Dwarf Female Paladin Retribution 90
     trinket1=,id=250229,bonus_id=13440/6652/12699/12854
     trinket2=,id=250228,bonus_id=13440/6652/12699/12846
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/12693/8960/8791/13836,enchant_id=8039
+  bags
+    bag1=,id=114821
   .bots give Flesharnian 241324 1
+  .bots give Flesharnian 243734 1
 
 # reference-player: DeathKnight-Unholy 1
+# derived: crafted stats of legs, shoulder: within 9 of the logged sheet, which also holds stat rune crit x1 (Folio item level 295)
+# assumed: race Dwarf: the log gives the side only
+# not staged: the tabard: it has no stats
+# consumables: 241322 aura 1235108
+# item-levels: head=308 neck=334 shoulder=321 chest=321 waist=321 legs=334 feet=331 wrist=331 hands=321 finger1=331 finger2=321 trinket1=321 trinket2=321 back=321 main_hand=331
+# sheet: item-level 324 strength 2471 agility 517 intellect 335 stamina 44425 armor 2466 | crit 1273 haste 550 mastery 1110 versatility 101 within 9
 bot Geninarn Dwarf Female DeathKnight Unholy 90
   runes 1279599 1279604 1287555 1279609 1279614
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMzYYWmZmZa2mZGzMjBAAAAAAAg5BGDDAWmBzmZGzMjBGYGbassAYbwGGwMAmZmZGzgZGgxA
   gear
     head=,id=271474,bonus_id=6652/13696/12838/13692/13698/1561,enchant_id=7961
     neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240908
-    shoulder=,id=271472,bonus_id=41/13440/13694/13697/12846,enchant_id=8029
+    shoulder=,id=271472,bonus_id=41/13440/13694/13697/12846,enchant_id=8029,crafted_stats=36/49 # stats-from-sheet (within 9; off the sheet: stat rune crit x1 (Folio item level 295))
     back=,id=268253,bonus_id=6652/13662/13334/12850
     chest=,id=271477,bonus_id=12846/6652/13440/13690/13698/1574,enchant_id=7957
     wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240908
     hands=,id=272257,bonus_id=6652/13662/12846
     waist=,id=159418,bonus_id=13440/6652/13696/13662/12699/12846
-    legs=,id=271473,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8159
+    legs=,id=271473,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8159,crafted_stats=32/36 # stats-from-sheet (within 9; off the sheet: stat rune crit x1 (Folio item level 295))
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8793/13836,enchant_id=7993
     finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=7997,gem_id=240908
     finger2=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=7997,gem_id=240908
     trinket1=,id=270173,bonus_id=6652/13333/12846/13696
     trinket2=,id=270175,bonus_id=6652/13333/12846
     main_hand=,id=237846,bonus_id=12214/12497/13751/14004/13771/8960/8791/13836,enchant_id=6245
+  bags
+    bag1=,id=114821
   .bots give Geninarn 241322 1
+  .bots give Geninarn 241288 1
 
 # reference-player: Hunter-BeastMastery 1
+# assumed: race Dwarf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: the pet: the log does not name it, the bot calls its own
+# item-levels: head=308 neck=321 shoulder=321 chest=321 waist=308 legs=321 feet=318 wrist=305 hands=321 finger1=308 finger2=321 trinket1=308 trinket2=321 back=308 main_hand=331
+# sheet: item-level 317 strength 376 agility 2416 intellect 509 stamina 36296 armor 1494
 bot Kriabrell Dwarf Male Hunter BeastMastery 90
   runes 1279599 1279603 1287555 1279612 1279614
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsYGzMzMjZGMzYmhZmZmZGMzYGzghmBAAAAAAAAzMGAzsBYZmFw2AwA
@@ -468,18 +595,24 @@ bot Kriabrell Dwarf Male Hunter BeastMastery 90
     main_hand=,id=268477,bonus_id=12214/13667/12497/13751/14004/12693/8960/11137/13836,enchant_id=8041
 
 # reference-player: Paladin-Retribution 1
-bot Hikreifleik Dwarf Female Paladin Retribution 90
+# derived: crafted stats of head, chest, waist, shoulder, hands: within 3 of the logged sheet, which also holds stat rune haste x1 (Folio item level 295), Venomcursed crit, The Human Spirit
+# assumed: race Human: the log gives the side only
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 242747 aura 1285644
+# item-levels: head=334 neck=334 shoulder=321 chest=321 waist=334 legs=334 feet=331 wrist=321 hands=321 finger1=321 finger2=331 trinket1=334 trinket2=331 back=321 main_hand=321
+# sheet: item-level 326 strength 2652 agility 246 intellect 678 stamina 44473 armor 2975 | crit 1013 haste 1157 mastery 153 versatility 752 within 3 | flat 50
+bot Hikreifleik Human Female Paladin Retribution 90
   runes 1279596 1279604 1287555 1279610 1279616
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZZbmZWGzYmBAAAAAYmysMDzM2Gz2wMbzYMGDzYhNAMLz2Mzs1AAAALAGAMmZzAzYGbAzMDjhBD
   gear
-    head=,id=271465,bonus_id=13692/13440/6652/13695/13698/12854,enchant_id=7961,gem_id=240910
+    head=,id=271465,bonus_id=13692/13440/6652/13695/13698/12854,enchant_id=7961,gem_id=240910,crafted_stats=36/40 # stats-from-sheet (within 3; off the sheet: stat rune haste x1 (Folio item level 295), Venomcursed crit, The Human Spirit)
     neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240910
-    shoulder=,id=271463,bonus_id=6652/13440/13694/13697/12846,enchant_id=8031
+    shoulder=,id=271463,bonus_id=6652/13440/13694/13697/12846,enchant_id=8031,crafted_stats=40/32 # stats-from-sheet (within 3; off the sheet: stat rune haste x1 (Folio item level 295), Venomcursed crit, The Human Spirit)
     back=,id=271460,bonus_id=12846/1574
-    chest=,id=271468,bonus_id=12846/41/13440/13690/13698/1574,enchant_id=7987
+    chest=,id=271468,bonus_id=12846/41/13440/13690/13698/1574,enchant_id=7987,crafted_stats=36/40 # stats-from-sheet (within 3; off the sheet: stat rune haste x1 (Folio item level 295), Venomcursed crit, The Human Spirit)
     wrist=,id=271461,bonus_id=12846/41/13440/13695/1574,gem_id=240910
-    hands=,id=271466,bonus_id=6652/13440/13691/13697/12846
-    waist=,id=271462,bonus_id=6652/13335/12854/13696/1587
+    hands=,id=271466,bonus_id=6652/13440/13691/13697/12846,crafted_stats=40/49 # stats-from-sheet (within 3; off the sheet: stat rune haste x1 (Folio item level 295), Venomcursed crit, The Human Spirit)
+    waist=,id=271462,bonus_id=6652/13335/12854/13696/1587,crafted_stats=40/32 # stats-from-sheet (within 3; off the sheet: stat rune haste x1 (Folio item level 295), Venomcursed crit, The Human Spirit)
     legs=,id=271464,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8159
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836,enchant_id=7993
     finger1=,id=273792,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240910
@@ -487,8 +620,16 @@ bot Hikreifleik Dwarf Female Paladin Retribution 90
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270165,bonus_id=6652/13334/12853
     main_hand=,id=273782,bonus_id=13440/6652/12701/12846,enchant_id=8039
+  bags
+    bag1=,id=114821
+  .bots give Hikreifleik 242747 1
 
 # reference-player: Mage-Arcane 2
+# assumed: race Draenei: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# not staged: the tabard: it has no stats
+# item-levels: head=321 neck=311 shoulder=321 chest=315 waist=321 legs=321 feet=321 wrist=321 hands=321 finger1=308 finger2=308 trinket1=308 trinket2=308 back=308 main_hand=305
+# sheet: item-level 313 strength 273 agility 422 intellect 2930 stamina 36086 armor 643
 bot Thegei Draenei Male Mage Arcane 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMGGLzMzsYzMDNzYAAAYAAzMTzyy2MAA2AAYjxMzwmlZMzyMGzYmZYjZmZmZAAGAAgBYmBMDAGGzA
@@ -511,6 +652,10 @@ bot Thegei Draenei Male Mage Arcane 90
     main_hand=,id=272273,bonus_id=12841/6652,enchant_id=7981
 
 # reference-player: Mage-Arcane 3
+# assumed: race Gnome: the log gives the side only
+# not staged: the tabard: it has no stats
+# item-levels: head=285 neck=292 shoulder=276 chest=295 waist=292 legs=295 feet=292 wrist=285 hands=292 finger1=282 finger2=295 trinket1=285 trinket2=292 back=279 main_hand=282 off_hand=295
+# sheet: item-level 288 strength 273 agility 422 intellect 2314 stamina 27383 armor 533 | crit 813 haste 926 mastery 550 versatility 117 within 0
 bot Treikrobrarl Gnome Male Mage Arcane 90
   runes none
   talents C4DAAAAAAAAAAAAAAAAAAAAAAYmFjlZmZ2wMDNzMDAAADAYmZaW22mBAwGAAbwMzMbbWmZMLDjZmZmZsxMmZmBAYAAAGgZGgBAfAmZA
@@ -533,6 +678,11 @@ bot Treikrobrarl Gnome Male Mage Arcane 90
     off_hand=,id=268263,bonus_id=42/13333/12834
 
 # reference-player: Hunter-BeastMastery 3
+# assumed: race NightElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: the pet: the log does not name it, the bot calls its own
+# item-levels: head=321 neck=321 shoulder=321 chest=321 waist=305 legs=305 feet=305 wrist=321 hands=315 finger1=321 finger2=305 trinket1=305 trinket2=305 back=321 main_hand=331
+# sheet: item-level 315 strength 375 agility 2453 intellect 511 stamina 36137 armor 1485
 bot Saeshu NightElf Female Hunter BeastMastery 90
   runes 1279596 1279603 1287555 1279609 1279614
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsBzwQDbAAYGmZmFzwMzMzYmZMzMmhZmZGzgZGzYG8A0MAAAAAAAAYmxMDYmFALzsA2GAG
@@ -554,26 +704,37 @@ bot Saeshu NightElf Female Hunter BeastMastery 90
     main_hand=,id=265337,bonus_id=12214/12497/13751/14004/12693/8960/8791/13836,enchant_id=8039
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of legs, shoulder, hands: within 9 of the logged sheet, which also holds stat rune haste x1 (Folio item level 306), The Human Spirit
+# assumed: race Human: the log gives the side only
+# not staged: food: aura 1233724 Hearty Well Fed names no food
+# consumables: 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=321 neck=321 shoulder=321 chest=321 waist=321 legs=321 feet=331 wrist=331 hands=321 finger1=321 finger2=321 trinket1=334 trinket2=334 back=331 main_hand=331
+# sheet: item-level 325 strength 2763 agility 426 intellect 420 stamina 43095 armor 2555 | crit 1152 haste 984 mastery 623 versatility 185 within 9
 bot Sokodreik Human Female Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
     head=,id=239050,bonus_id=13440/6652/13696/13662/12699/12846
     neck=,id=251234,bonus_id=13440/6652/13668/12699/12846,gem_id=240983
-    shoulder=,id=271454,bonus_id=13334/43/13694/13697/12846
+    shoulder=,id=271454,bonus_id=13334/43/13694/13697/12846,crafted_stats=36/32 # stats-from-sheet (within 9; off the sheet: stat rune haste x1 (Folio item level 306), The Human Spirit)
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8790/13836
     chest=,id=271459,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
     wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8790/13836/13696
-    hands=,id=271457,bonus_id=12846/6652/13440/13691/13697/1574
+    hands=,id=271457,bonus_id=12846/6652/13440/13691/13697/1574,crafted_stats=32/49 # stats-from-sheet (within 9; off the sheet: stat rune haste x1 (Folio item level 306), The Human Spirit)
     waist=,id=268259,bonus_id=6652/13696/13662/13334/12846
-    legs=,id=271455,bonus_id=6652/13693/13698/12846,enchant_id=8159
+    legs=,id=271455,bonus_id=6652/13693/13698/12846,enchant_id=8159,crafted_stats=49/40 # stats-from-sheet (within 9; off the sheet: stat rune haste x1 (Folio item level 306), The Human Spirit)
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7963
     finger1=,id=273792,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
     finger2=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
     trinket1=,id=270175,bonus_id=6652/13334/12854
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8790/13836,enchant_id=8689
-  .bots give Sokodreik 241327 1
+  bags
+    bag1=,id=114821
+  .bots give Sokodreik 241326 1
+  .bots give Sokodreik 243734 1
+  .bots give Sokodreik 241288 1
 
 raid Fetrus,Reitris,Barkorneix,Silouk,Sarflichim,Korhelkrur,Gaflonaem,Muzivlaem,Bitriavarr,Thavakarth,Biadakelm,Vleigliadrer,Breidar,Glegliath,Belglarth,Vegla,Haenoux,Flesharnian,Geninarn,Kriabrell,Hikreifleik,Thegei,Treikrobrarl,Saeshu,Sokodreik
   finder 3316
+  worldstate 31740 5  # Fury of the Dead week 5, 2026-10-15

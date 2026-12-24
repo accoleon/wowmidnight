@@ -27,18 +27,28 @@
 #   Thelkaedix   DeathKnight  Unholy         282
 #   Targlothae   Rogue        Outlaw         328
 #   Theibror     Rogue        Assassination  299
+# races picked (not the player's): Nouvaekith BloodElf, Drovlamarl BloodElf, Kraleth Dracthyr, Bradreldril Tauren, Kiathormon BloodElf, Vleichia Troll, Vaefarl Tauren, Brasheik Orc, Goubiam Tauren, Dritrogux BloodElf, Troukors Tauren, Krigovlour Troll, Sheigetarm BloodElf, Sofin Troll, Chiadrazeis BloodElf, Helgabu BloodElf, Fleikour BloodElf, Taereis Tauren, Thorglik Orc, Chelhous BloodElf, Vliamarfik Undead, Chiareimok BloodElf, Thelkaedix Troll, Targlothae Orc, Theibror Troll
 # bot names are generated; no player name is in this file
+# logged: faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender, race
 
 # reference-player: DemonHunter-Vengeance 1
+# derived: crafted stats of head, chest, shoulder: within 15 of the logged sheet
+# assumed: race BloodElf: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 201325: the log shows one at the pull, and a death takes it
+# consumables: 201325 aura 393438
+# item-levels: head=321 neck=308 shoulder=318 chest=318 waist=318 legs=321 feet=321 wrist=331 hands=308 finger1=318 finger2=321 trinket1=321 trinket2=321 back=321 main_hand=321 off_hand=321
+# sheet: item-level 319 strength 512 agility 2230 intellect 621 stamina 60639 armor 4661 | crit 677 haste 1198 mastery 615 versatility 347 within 15 | flat 25
 bot Nouvaekith BloodElf Male DemonHunter Vengeance 90
-  runes 1279599 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614
   talents CUkAAAAAAAAAAAAAAAAAAAAAAAAYMzMjZmZkZmZYWMzMjhZMzYGzMzYYGmx2MzYMAAAAAAAAgZmxGAAAAGMmZmZWabmZGAYAAAAMA
   gear
-    head=,id=271537,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017
+    head=,id=271537,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017,crafted_stats=36/32 # stats-from-sheet (within 15)
     neck=,id=268265,bonus_id=6652/13668/13333/13987/12838,gem_id=240967/240890
-    shoulder=,id=271535,bonus_id=13334/6652/12849/13694/13697/1571,enchant_id=7973
+    shoulder=,id=271535,bonus_id=13334/6652/12849/13694/13697/1571,enchant_id=7973,crafted_stats=49/36 # stats-from-sheet (within 15)
     back=,id=156295,bonus_id=8902/7756/13662/12699/12846
-    chest=,id=271540,bonus_id=13334/6652/12849/13690/13698/1571,enchant_id=7985
+    chest=,id=271540,bonus_id=13334/6652/12849/13690/13698/1571,enchant_id=7985,crafted_stats=36/32 # stats-from-sheet (within 15)
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
     hands=,id=272241,bonus_id=6652/13662/12838
     waist=,id=268227,bonus_id=6652/13696/13662/13334/12849
@@ -50,22 +60,30 @@ bot Nouvaekith BloodElf Male DemonHunter Vengeance 90
     trinket2=,id=270175,bonus_id=6652/13334/12846
     main_hand=,id=268201,bonus_id=6652/13334/12846,enchant_id=8039
     off_hand=,id=268201,bonus_id=41/13334/12846,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Nouvaekith 201325 5
 
 # reference-player: Paladin-Protection 1
+# derived: crafted stats of chest, legs, hands: within 4 of the logged sheet
+# assumed: race BloodElf: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=334 neck=321 shoulder=321 chest=334 waist=321 legs=321 feet=331 wrist=321 hands=334 finger1=321 finger2=321 trinket1=321 trinket2=334 back=331 main_hand=331 off_hand=331
+# sheet: item-level 326 strength 2323 agility 215 intellect 655 stamina 63810 armor 7437 | crit 1191 haste 1182 mastery 666 versatility 90 within 4
 bot Drovlamarl BloodElf Male Paladin Protection 90
-  runes 1279599 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614
   talents CIEAAAAAAAAAAAAAAAAAAAAAAsZYWGzYmZmZWWGjZZWmlZMAADAAAAAAaamZZmxMDDbtBgBGwMYDAAAAmZW2WaZmxilFmBAjZ2wAgZGAMzAGL
   gear
     head=,id=271465,bonus_id=6652/13696/13440/13692/13698/13695/12854,enchant_id=7961,gem_id=240906
     neck=,id=273781,bonus_id=13440/6652/13668/12699/12846,gem_id=240906
     shoulder=,id=251138,bonus_id=13440/6652/13662/12699/12846,enchant_id=8031
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
-    chest=,id=271468,bonus_id=6652/13440/13690/13698/12854,enchant_id=7957
+    chest=,id=271468,bonus_id=6652/13440/13690/13698/12854,enchant_id=7957,crafted_stats=32/49 # stats-from-sheet (within 4)
     shirt=,id=268274
     wrist=,id=272262,bonus_id=6652/13696/13662/12846
-    hands=,id=271466,bonus_id=13691/13440/6652/13697/12854
+    hands=,id=271466,bonus_id=13691/13440/6652/13697/12854,crafted_stats=36/49 # stats-from-sheet (within 4)
     waist=,id=159442,bonus_id=13440/6652/13696/13662/12699/12846
-    legs=,id=271464,bonus_id=6652/13440/13693/13698/12846,enchant_id=8159
+    legs=,id=271464,bonus_id=6652/13440/13693/13698/12846,enchant_id=8159,crafted_stats=49/36 # stats-from-sheet (within 4)
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
     finger1=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=8025,gem_id=240906
     finger2=,id=252258,bonus_id=13440/41/13668/12699/12846,enchant_id=8025,gem_id=240983
@@ -75,20 +93,26 @@ bot Drovlamarl BloodElf Male Paladin Protection 90
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8790/13836
 
 # reference-player: Evoker-Preservation 1
+# derived: crafted stats of legs, shoulder, hands: within 6 of the logged sheet
+# assumed: race Dracthyr: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# consumables: 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=331 neck=334 shoulder=344 chest=334 waist=331 legs=334 feet=334 wrist=331 hands=334 finger1=321 finger2=321 trinket1=334 trinket2=334 back=331 main_hand=334 off_hand=334
+# sheet: item-level 332 strength 273 agility 422 intellect 3445 stamina 45235 armor 2956 | crit 1190 haste 458 mastery 1058 versatility 231 within 6
 bot Kraleth Dracthyr Horde Female Evoker Preservation 90
-  runes 1279599 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614
   talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYmHY2MjxMbDDAAMjZMDGzoxMDAAAwMzIzYmxsMzMAYGzAbgFwMMB2gNDDgZmxA
   gear
     head=,id=244579,bonus_id=12214/13667/12497/13751/14001/8791/13836/13696,enchant_id=8017
     neck=,id=268265,bonus_id=6652/13668/13334/13987/12854/13696,gem_id=240890/240890
-    shoulder=,id=271499,bonus_id=6652/13335/13848/13694/13697/1597,enchant_id=8001
+    shoulder=,id=271499,bonus_id=6652/13335/13848/13694/13697/1597,enchant_id=8001,crafted_stats=49/32 # stats-from-sheet (within 6)
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8791/13836
     chest=,id=271504,bonus_id=13334/6652/13846/13690/13698/13696/12854,enchant_id=7987
     shirt=,id=6795
     wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
-    hands=,id=271502,bonus_id=13334/6652/12854/14049/13691/13697/1587
+    hands=,id=271502,bonus_id=13334/6652/12854/14049/13691/13697/1587,crafted_stats=32/49 # stats-from-sheet (within 6)
     waist=,id=244581,bonus_id=12214/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240983
-    legs=,id=271500,bonus_id=12854/13335/13693/41/13698,enchant_id=7935
+    legs=,id=271500,bonus_id=12854/13335/13693/41/13698,enchant_id=7935,crafted_stats=49/36 # stats-from-sheet (within 6)
     feet=,id=268258,bonus_id=6652/13662/13335/12854,enchant_id=7963
     finger1=,id=158366,bonus_id=13440/6652/13668/12699/12846,enchant_id=7969,gem_id=240890
     finger2=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=7969,gem_id=240890
@@ -96,11 +120,18 @@ bot Kraleth Dracthyr Horde Female Evoker Preservation 90
     trinket2=,id=270162,bonus_id=6652/13335/12854
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268263,bonus_id=6652/13335/12854
+  bags
+    bag1=,id=114821
   .bots give Kraleth 241322 1
+  .bots give Kraleth 243734 1
 
 # reference-player: Druid-Restoration 2
+# assumed: race Tauren: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=246 neck=246 shoulder=224 chest=292 waist=292 legs=224 feet=292 wrist=224 hands=292 finger1=174 finger2=174 trinket1=246 trinket2=298 back=220 main_hand=292
+# sheet: item-level 251 strength 267 agility 620 intellect 1461 stamina 21480 armor 758 | crit 621 haste 299 mastery 495 versatility 371 within 0
 bot Bradreldril Tauren Female Druid Restoration 90
-  runes 1279596 1287555 1279609 1279614
+  runes 1279596 1279605 1287555 1279609 1279614
   talents CkGAAAAAAAAAAAAAAAAAAAAAAYMmZZmZMzMmthZwsZsNmBAAAAAAAAAALDa2YMNzY4BMLzMzMDDzAAAAAAAAAAAAAwsNzSz2Mb2YMzMYGY0MAAzMAMA
   gear
     head=,id=266430,bonus_id=13577/12785/12667
@@ -120,15 +151,19 @@ bot Bradreldril Tauren Female Druid Restoration 90
     main_hand=,id=272272,bonus_id=12833/42/11215
 
 # reference-player: Paladin-Holy 1
+# derived: crafted stats of head, chest: within 11 of the logged sheet
+# assumed: race BloodElf: the log gives the side only
+# item-levels: head=321 neck=321 shoulder=311 chest=321 waist=311 legs=295 feet=311 wrist=311 hands=334 finger1=311 finger2=334 trinket1=321 trinket2=318 back=315 main_hand=334 off_hand=334
+# sheet: item-level 318 strength 617 agility 218 intellect 2388 stamina 36668 armor 3467 | crit 1098 haste 944 mastery 504 versatility 361 within 11
 bot Kiathormon BloodElf Female Paladin Holy 90
   runes none
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAYAmxMDAAA0EDMAsEAAAAAAAAAAAAAAAAAAAAA
   gear
-    head=,id=271465,bonus_id=6652/13695/13692/13698/12846,enchant_id=7991,gem_id=240894
+    head=,id=271465,bonus_id=6652/13695/13692/13698/12846,enchant_id=7991,gem_id=240894,crafted_stats=40/32 # stats-from-sheet (within 11)
     neck=,id=273781,bonus_id=13440/6652/13668/12699/12846,gem_id=240893
     shoulder=,id=251138,bonus_id=12843/13440/6652/13662/12699
     back=,id=251132,bonus_id=13440/40/13662/12699/12844
-    chest=,id=271468,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    chest=,id=271468,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987,crafted_stats=36/49 # stats-from-sheet (within 11)
     shirt=,id=3428
     wrist=,id=159425,bonus_id=12843/13440/6652/13696/13662/12699
     hands=,id=271466,bonus_id=6652/13440/13691/13697/12854,enchant_id=8727
@@ -143,20 +178,26 @@ bot Kiathormon BloodElf Female Paladin Holy 90
     off_hand=,id=251196,bonus_id=6652/12854
 
 # reference-player: Shaman-Restoration 1
+# derived: crafted stats of head, legs, shoulder, waist, feet: within 1 of the logged sheet
+# assumed: race Troll: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=308 neck=308 shoulder=321 chest=321 waist=308 legs=308 feet=308 wrist=308 hands=308 finger1=308 finger2=308 trinket1=308 trinket2=308 back=308 main_hand=308
+# sheet: item-level 309 strength 268 agility 618 intellect 2861 stamina 38924 armor 1456 | crit 893 haste 494 mastery 672 versatility 460 within 1
 bot Vleichia Troll Female Shaman Restoration 90
-  runes 1279596 1287555 1279612 1279614
+  runes 1279596 1279605 1287555 1279612 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzstsNMzMjZGjZMziZWgBMgZhJwYhZmBz2MjRz2yMDzYWYxYmxMWmlBAADwMzAgZGYwA
   gear
-    head=,id=271483,bonus_id=12842/41/13696/13692/13698/1561
+    head=,id=271483,bonus_id=12842/41/13696/13692/13698/1561,crafted_stats=40/49 # stats-from-sheet (within 1)
     neck=,id=272229,bonus_id=41/13668/12842
-    shoulder=,id=271481,bonus_id=6652/13694/13697/12846
+    shoulder=,id=271481,bonus_id=6652/13694/13697/12846,crafted_stats=36/49 # stats-from-sheet (within 1)
     back=,id=271478,bonus_id=12842/1561
     chest=,id=271486,bonus_id=6652/13690/13698/12846
     wrist=,id=271479,bonus_id=6652/12842/13696/1561
     hands=,id=271484,bonus_id=6652/13691/13697/12842
-    waist=,id=271480,bonus_id=12842/42/13696/1561
-    legs=,id=271482,bonus_id=6652/13693/13698/12842
-    feet=,id=271485,bonus_id=6652/12842/1561
+    waist=,id=271480,bonus_id=12842/42/13696/1561,crafted_stats=40/36 # stats-from-sheet (within 1)
+    legs=,id=271482,bonus_id=6652/13693/13698/12842,crafted_stats=40/49 # stats-from-sheet (within 1)
+    feet=,id=271485,bonus_id=6652/12842/1561,crafted_stats=36/32 # stats-from-sheet (within 1)
     finger1=,id=272148,bonus_id=6652/13668/12838
     finger2=,id=272149,bonus_id=6652/13668/12842
     trinket1=,id=251792,bonus_id=6652/12842
@@ -164,9 +205,16 @@ bot Vleichia Troll Female Shaman Restoration 90
     main_hand=,id=171731,bonus_id=8902/7756/12701/43/12842
 
 # reference-player: Druid-Restoration 1
-# runes: Overload sized from the Core Rune heal half (no damage hit logged)
+# derived: crafted stats of legs, waist, hands: within 7 of the logged sheet
+# assumed: race Tauren: the log gives the side only
+# assumed: Overload sized from the Core Rune heal half (no damage hit logged)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: food: aura 1294727 Well Fed names no food
+# not staged: the tabard: it has no stats
+# item-levels: head=334 neck=334 shoulder=331 chest=334 waist=321 legs=321 feet=321 wrist=331 hands=321 finger1=321 finger2=331 trinket1=334 trinket2=334 back=334 main_hand=334 off_hand=331
+# sheet: item-level 329 strength 269 agility 618 intellect 3287 stamina 42554 armor 1154 | crit 194 haste 1664 mastery 923 versatility 262 within 7
 bot Vaefarl Tauren Female Druid Restoration 90
-  runes 1279599 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614
   talents CkGAAAAAAAAAAAAAAAAAAAAAAYMmZZmZMzMmthZwsZsNmBAAAAAAAAAAbDa2YMNzY4BMLzMzMDDzAAAAAAAAAAAAAwsNzSz2Mb2YMzMYGY0MAAzMAMA
   gear
     head=,id=271528,bonus_id=13334/6652/12854/13696/13847/13692/13698/1587,enchant_id=7961
@@ -176,9 +224,9 @@ bot Vaefarl Tauren Female Druid Restoration 90
     chest=,id=251159,bonus_id=13440/6652/13662/12699/12854,enchant_id=7987
     shirt=,id=41251
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
-    hands=,id=271529,bonus_id=41/13440/13691/13697/12846
-    waist=,id=271525,bonus_id=12846/13334/41/13696/1574
-    legs=,id=271527,bonus_id=6652/13440/13693/13698/12846,enchant_id=7937
+    hands=,id=271529,bonus_id=41/13440/13691/13697/12846,crafted_stats=36/49 # stats-from-sheet (within 7)
+    waist=,id=271525,bonus_id=12846/13334/41/13696/1574,crafted_stats=32/40 # stats-from-sheet (within 7)
+    legs=,id=271527,bonus_id=6652/13440/13693/13698/12846,enchant_id=7937,crafted_stats=36/49 # stats-from-sheet (within 7)
     feet=,id=268247,bonus_id=6652/13662/13334/12846,enchant_id=7993
     finger1=,id=252258,bonus_id=13440/41/13668/12699/12846,enchant_id=8025,gem_id=240983
     finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8793/13836,enchant_id=8025,gem_id=240892
@@ -188,17 +236,23 @@ bot Vaefarl Tauren Female Druid Restoration 90
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/12693/8960/8793/13836
 
 # reference-player: Rogue-Subtlety 1
+# derived: crafted stats of head, chest, shoulder, hands: within 1 of the logged sheet
+# assumed: race Orc: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# consumables: 243191 aura 1234969, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=334 neck=334 shoulder=321 chest=334 waist=321 legs=334 feet=331 wrist=331 hands=321 finger1=334 finger2=321 trinket1=334 trinket2=321 back=321 main_hand=334 off_hand=331
+# sheet: item-level 328 strength 516 agility 2566 intellect 418 stamina 41245 armor 1127 | crit 1194 haste 850 mastery 875 versatility 101 within 1 | flat 25
 bot Brasheik Orc Male Rogue Subtlety 90
-  runes 1279599 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZgZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
   gear
-    head=,id=271510,bonus_id=13334/6652/13696/13847/13692/13698/12854,enchant_id=8017
+    head=,id=271510,bonus_id=13334/6652/13696/13847/13692/13698/12854,enchant_id=8017,crafted_stats=32/36 # stats-from-sheet (within 1)
     neck=,id=268265,bonus_id=6652/13668/13334/13987/13696/12854,gem_id=240983/240900
-    shoulder=,id=271508,bonus_id=6652/13440/13694/13697/12846,enchant_id=8001
+    shoulder=,id=271508,bonus_id=6652/13440/13694/13697/12846,enchant_id=8001,crafted_stats=36/32 # stats-from-sheet (within 1)
     back=,id=268253,bonus_id=6652/13662/13334/12846
-    chest=,id=271513,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987
+    chest=,id=271513,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 1)
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/12715/8791/13836/13696
-    hands=,id=271511,bonus_id=13334/13691/6652/13697/12846
+    hands=,id=271511,bonus_id=13334/13691/6652/13697/12846,crafted_stats=36/49 # stats-from-sheet (within 1)
     waist=,id=268256,bonus_id=6652/13695/13662/13334/12846,gem_id=240900
     legs=,id=271509,bonus_id=13335/13693/6652/13698/12854,enchant_id=8159
     feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836,enchant_id=8019
@@ -208,22 +262,34 @@ bot Brasheik Orc Male Rogue Subtlety 90
     trinket2=,id=270173,bonus_id=6652/13334/12846
     main_hand=,id=271093,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Brasheik 241322 1
+  .bots give Brasheik 243191 1
+  .bots give Brasheik 243734 2
+  .bots give Brasheik 241288 1
 
 # reference-player: Druid-Balance 1
+# derived: crafted stats of head, legs, shoulder: within 4 of the logged sheet
+# assumed: race Tauren: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=318 neck=308 shoulder=308 chest=308 waist=308 legs=308 feet=308 wrist=308 hands=308 finger1=308 finger2=308 trinket1=308 trinket2=308 back=295 main_hand=321 off_hand=308
+# sheet: item-level 308 strength 268 agility 618 intellect 2724 stamina 34721 armor 2354 | crit 547 haste 800 mastery 974 versatility 443 within 4
 bot Goubiam Tauren Male Druid Balance 90
-  runes 1279599 1287555 1279610
+  runes 1279599 1279605 1287555 1279610 1279615
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMLNjxMDMmNmZmB8ADz2MLjtZmZmlxiZZmZGshBADwy2YDTzMLDAAAA2MzMjBbLjhxAwMDAMA
   gear
-    head=,id=271528,bonus_id=6652/13696/13692/13698/12845
+    head=,id=271528,bonus_id=6652/13696/13692/13698/12845,crafted_stats=49/40 # stats-from-sheet (within 4)
     neck=,id=171726,bonus_id=7756/13668/12838
-    shoulder=,id=271526,bonus_id=42/13694/13697/12842
+    shoulder=,id=271526,bonus_id=42/13694/13697/12842,crafted_stats=40/36 # stats-from-sheet (within 4)
     back=,id=257022,bonus_id=6652/13662/12830
     chest=,id=272239,bonus_id=6652/13662/12838
     wrist=,id=272246,bonus_id=6652/13696/13662/12838
     hands=,id=271529,bonus_id=6652/13691/13697/12842
     waist=,id=272245,bonus_id=6652/13696/13662/12838
-    legs=,id=271527,bonus_id=41/13693/13698/12842
+    legs=,id=271527,bonus_id=41/13693/13698/12842,crafted_stats=36/49 # stats-from-sheet (within 4)
     feet=,id=272240,bonus_id=41/13662/12838
     finger1=,id=171691,bonus_id=8902/7756/13668/12699/12842
     finger2=,id=272147,bonus_id=6652/13668/12838
@@ -233,6 +299,11 @@ bot Goubiam Tauren Male Druid Balance 90
     off_hand=,id=272275,bonus_id=6652/12838
 
 # reference-player: Hunter-BeastMastery 2
+# assumed: race BloodElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: the pet: the log does not name it, the bot calls its own
+# item-levels: head=292 neck=266 shoulder=292 chest=292 waist=282 legs=174 feet=292 wrist=282 hands=266 finger1=266 finger2=292 trinket1=220 trinket2=292 back=272 main_hand=292
+# sheet: item-level 272 strength 375 agility 1848 intellect 511 stamina 24500 armor 1132
 bot Dritrogux BloodElf Male Hunter BeastMastery 90
   runes 1279599 1279603 1287555 1279612 1279614
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGGzsMzwMmZYYmxYmxMzYmZGmZGzYGM0MAAAAgZAAAYmxMAzsBMMLgtBgB
@@ -254,8 +325,14 @@ bot Dritrogux BloodElf Male Hunter BeastMastery 90
     main_hand=,id=273784,bonus_id=12833/13439/6652/12701
 
 # reference-player: Hunter-BeastMastery 1
+# assumed: race Tauren: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: the pet: the log does not name it, the bot calls its own
+# item-levels: head=334 neck=334 shoulder=321 chest=334 waist=331 legs=334 feet=321 wrist=331 hands=321 finger1=334 finger2=321 trinket1=321 trinket2=334 back=321 main_hand=334
+# sheet: item-level 328 strength 375 agility 2755 intellect 511 stamina 41312 armor 1628
 bot Troukors Tauren Male Hunter BeastMastery 90
-  runes 1279599 1287555 1279612 1279614
+  runes 1279599 1279605 1287555 1279612 1279614
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsMzwMzMjZGMzYmhZGzMzYbmZYMDLDNDAAAAAAAAMjxAmZDYYWAbDAA
   gear
     head=,id=271492,bonus_id=13692/13440/6652/13695/13698/12854,enchant_id=7961,gem_id=240898
@@ -275,6 +352,11 @@ bot Troukors Tauren Male Hunter BeastMastery 90
     main_hand=,id=268200,bonus_id=6652/13334/12854,enchant_id=8689
 
 # reference-player: Hunter-BeastMastery 3
+# assumed: race Troll: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: the pet: the log does not name it, the bot calls its own
+# item-levels: head=295 neck=266 shoulder=295 chest=295 waist=308 legs=289 feet=285 wrist=292 hands=285 finger1=292 finger2=266 trinket1=272 trinket2=276 back=279 main_hand=292
+# sheet: item-level 286 strength 381 agility 2001 intellect 508 stamina 27886 armor 1288
 bot Krigovlour Troll Female Hunter BeastMastery 90
   runes none
   talents C0PAAAAAAAAAAAAAAAAAAAAAAYzsNwAGwMsBMWAAwMjZmZxMMDzYmxMzMMjZmxMzM2mZGGzwyQzAAAAAmBAAg5BGzMMzACYWAbDAA
@@ -296,8 +378,14 @@ bot Krigovlour Troll Female Hunter BeastMastery 90
     main_hand=,id=277899,bonus_id=12833/6652,enchant_id=8689
 
 # reference-player: Mage-Frost 1
+# assumed: race BloodElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=289 neck=305 shoulder=308 chest=276 waist=285 legs=289 feet=276 wrist=295 hands=289 finger1=292 finger2=295 trinket1=285 trinket2=308 back=292 main_hand=305 off_hand=305
+# sheet: item-level 293 strength 274 agility 424 intellect 2507 stamina 28512 armor 532
 bot Sheigetarm BloodElf Female Mage Frost 90
-  runes 1279599 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614
   talents CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFmZmYGmZmZmZWMzMMjZAAAgZmZWWmZaDAAWAAAALAstNmZmBz2wYmxCAAAzsBMDjBMDGA
   gear
     head=,id=250060,bonus_id=6652/13440/13338/13575/12806/13534,enchant_id=8017,gem_id=240908
@@ -316,22 +404,31 @@ bot Sheigetarm BloodElf Female Mage Frost 90
     trinket2=,id=251783,bonus_id=12842
     main_hand=,id=275539,bonus_id=12841/6652
     off_hand=,id=272275,bonus_id=12841/6652
+  bags
+    bag1=,id=114821
+  .bots give Sheigetarm 241308 1
 
 # reference-player: Mage-Arcane 1
+# derived: crafted stats of head, legs, shoulder, waist, hands: within 2 of the logged sheet
+# assumed: race Troll: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=321 neck=321 shoulder=321 chest=321 waist=321 legs=321 feet=315 wrist=321 hands=321 finger1=305 finger2=305 trinket1=321 trinket2=308 back=321 main_hand=308 off_hand=308
+# sheet: item-level 316 strength 274 agility 424 intellect 2891 stamina 36603 armor 651 | crit 959 haste 451 mastery 938 versatility 489 within 2
 bot Sofin Troll Female Mage Arcane 90
-  runes 1279599 1287555 1279612 1279614
+  runes 1279599 1279605 1287555 1279612 1279614
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMwMLzMmlxMDamZGAAAGAAAYmZmllZmYBAADmZwmtZmZWMGzYmZGbMzMzMDAwAAAMzsAAzMAYYMD
   gear
-    head=,id=271564,bonus_id=6652/13695/13692/13698/12846,enchant_id=7961,gem_id=240967
+    head=,id=271564,bonus_id=6652/13695/13692/13698/12846,enchant_id=7961,gem_id=240967,crafted_stats=49/36 # stats-from-sheet (within 2)
     neck=,id=266314,bonus_id=13657/12846,gem_id=240892
-    shoulder=,id=271562,bonus_id=13694/6652/13697/12846,enchant_id=8031
+    shoulder=,id=271562,bonus_id=13694/6652/13697/12846,enchant_id=8031,crafted_stats=32/40 # stats-from-sheet (within 2)
     back=,id=271559,bonus_id=6652/12846
     chest=,id=271567,bonus_id=6652/13690/13698/12846,enchant_id=8013
     shirt=,id=169878
     wrist=,id=271560,bonus_id=6652/13696/13695/12846,gem_id=240902
-    hands=,id=271565,bonus_id=12846/6652/13691/13697/1574,enchant_id=8727
-    waist=,id=271561,bonus_id=6652/13696/13695/12846,gem_id=240918
-    legs=,id=271563,bonus_id=13693/6652/13698/12846,enchant_id=7937
+    hands=,id=271565,bonus_id=12846/6652/13691/13697/1574,enchant_id=8727,crafted_stats=32/40 # stats-from-sheet (within 2)
+    waist=,id=271561,bonus_id=6652/13696/13695/12846,gem_id=240918,crafted_stats=40/32 # stats-from-sheet (within 2)
+    legs=,id=271563,bonus_id=13693/6652/13698/12846,enchant_id=7937,crafted_stats=49/36 # stats-from-sheet (within 2)
     feet=,id=271566,bonus_id=6652/12844,enchant_id=7993
     finger1=,id=272148,bonus_id=40/13668/12841,enchant_id=7967,gem_id=240902
     finger2=,id=272149,bonus_id=12841/6652/13668,enchant_id=7967,gem_id=240908
@@ -341,19 +438,24 @@ bot Sofin Troll Female Mage Arcane 90
     off_hand=,id=272275,bonus_id=6652/12842
 
 # reference-player: Monk-Windwalker 1
+# derived: crafted stats of legs, shoulder: within 3 of the logged sheet
+# assumed: race BloodElf: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# item-levels: head=321 neck=295 shoulder=276 chest=321 waist=295 legs=276 feet=305 wrist=311 hands=276 finger1=305 finger2=308 trinket1=305 trinket2=305 back=292 main_hand=308
+# sheet: item-level 300 strength 264 agility 2200 intellect 621 stamina 32320 armor 934 | crit 469 haste 509 mastery 806 versatility 619 within 3
 bot Chiadrazeis BloodElf Male Monk Windwalker 90
-  runes 1279599 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614
   talents C0QAAAAAAAAAAAAAAAAAAAAAAMzYMghZZmZ2mxAAAAAAAAAAAALDjwMMMgZMMzYGmthZYWmJAgNzsNGGzMDAgNAYWmlmZmZBYYgZGAGLzMgBM
   gear
     head=,id=271519,bonus_id=13692/6652/13696/13698/12846
     neck=,id=272228,bonus_id=12834/6652/13668
-    shoulder=,id=250013,bonus_id=6652/13340/13574/12798
+    shoulder=,id=250013,bonus_id=6652/13340/13574/12798,crafted_stats=32/36 # stats-from-sheet (within 3)
     back=,id=275525,bonus_id=12833/6652/13662
     chest=,id=271522,bonus_id=6652/13690/13698/12846
     wrist=,id=272246,bonus_id=6652/13696/13662/12843
     hands=,id=250016,bonus_id=6652/13337/13574/12798
     waist=,id=272245,bonus_id=12834/6652/13696/13662
-    legs=,id=250014,bonus_id=6652/13339/13575/12798
+    legs=,id=250014,bonus_id=6652/13339/13575/12798,crafted_stats=49/36 # stats-from-sheet (within 3)
     feet=,id=272240,bonus_id=12841/6652/13662
     finger1=,id=272150,bonus_id=40/13668/12841
     finger2=,id=275529,bonus_id=6652/13668/12842
@@ -362,6 +464,10 @@ bot Chiadrazeis BloodElf Male Monk Windwalker 90
     main_hand=,id=272272,bonus_id=6652/12838
 
 # reference-player: Rogue-Subtlety 2
+# assumed: race BloodElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# item-levels: head=334 neck=321 shoulder=334 chest=321 waist=334 legs=321 feet=318 wrist=321 hands=334 finger1=321 finger2=321 trinket1=321 trinket2=334 back=321 main_hand=334 off_hand=331
+# sheet: item-level 326 strength 517 agility 2683 intellect 419 stamina 39989 armor 1111
 bot Helgabu BloodElf Male Rogue Subtlety 90
   runes none
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbbjxMjZgZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
@@ -384,8 +490,16 @@ bot Helgabu BloodElf Male Rogue Subtlety 90
     off_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8794/13836,enchant_id=8689
 
 # reference-player: Rogue-Assassination 1
+# assumed: race BloodElf: the log gives the side only
+# assumed: crafted stats of legs, feet, wrist: the two largest ratings the logged sheet holds beside the other gear; no set of buffs and pairs meets the sheet
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=295 neck=305 shoulder=289 chest=292 waist=308 legs=298 feet=301 wrist=298 hands=295 finger1=295 finger2=295 trinket1=308 trinket2=295 back=305 main_hand=308 off_hand=295
+# sheet: item-level 298 strength 517 agility 2124 intellect 419 stamina 30305 armor 920
 bot Fleikour BloodElf Male Rogue Assassination 90
-  runes 1279599
+  runes 1279599 1279605 1279615
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDAAAAAAzygtZAAAAAAttNzMzMzMGLzMzsNzyMz8AmxMjxMmZMGgNzyADYBsMMBGWMYmBwM+AA
   gear
     head=,id=271510,bonus_id=6652/13696/12834/13692/13698/1548,enchant_id=7961
@@ -394,11 +508,11 @@ bot Fleikour BloodElf Male Rogue Assassination 90
     back=,id=272227,bonus_id=12841/42/13662
     chest=,id=271513,bonus_id=6652/12833/13690/13698/1545,enchant_id=7987
     shirt=,id=52019
-    wrist=,id=244576,bonus_id=12214/13667/12495/13751/14001/13696,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 90 mastery 1042 versatility 60)
+    wrist=,id=244576,bonus_id=12214/13667/12495/13751/14001/13696,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 87 mastery 1039 versatility 60)
     hands=,id=271511,bonus_id=6652/12834/13691/13697/1548
     waist=,id=272245,bonus_id=12842/13696/13662
-    legs=,id=244574,bonus_id=12214/13667/12495/13751/14001,enchant_id=8159,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 90 mastery 1042 versatility 60)
-    feet=,id=244569,bonus_id=12214/13667/12496/13751/14001,enchant_id=7993,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 90 mastery 1042 versatility 60)
+    legs=,id=244574,bonus_id=12214/13667/12495/13751/14001,enchant_id=8159,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 87 mastery 1039 versatility 60)
+    feet=,id=244569,bonus_id=12214/13667/12496/13751/14001,enchant_id=7993,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 87 mastery 1039 versatility 60)
     finger1=,id=272150,bonus_id=12834/6652/13668,gem_id=240892
     finger2=,id=272147,bonus_id=12834/6652/13668,enchant_id=7967,gem_id=240892
     trinket1=,id=251783,bonus_id=12842
@@ -407,8 +521,14 @@ bot Fleikour BloodElf Male Rogue Assassination 90
     off_hand=,id=257015,bonus_id=6652/12830,enchant_id=8689
 
 # reference-player: Shaman-Elemental 1
+# derived: crafted stats of hands: within 12 of the logged sheet
+# assumed: race Tauren: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# item-levels: head=276 neck=282 shoulder=305 chest=295 waist=305 legs=269 feet=311 wrist=311 hands=318 finger1=305 finger2=305 trinket1=321 trinket2=318 back=295 main_hand=301 off_hand=305
+# sheet: item-level 301 strength 268 agility 640 intellect 2795 stamina 34713 armor 2379 | crit 864 haste 579 mastery 496 versatility 419 within 12
 bot Taereis Tauren Female Shaman Elemental 90
-  runes 1279596
+  runes 1279596 1279605 1279615
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMmZmZZbZMMjBAAAAsYmNYADY2YCMLAwsMzMjx2iJMzsMWmZmZMsMLzYxMDzsMAgBAmZMMMA
   gear
     head=,id=258931,bonus_id=6652/13696/13663/12820,enchant_id=8017
@@ -417,7 +537,7 @@ bot Taereis Tauren Female Shaman Elemental 90
     back=,id=259360,bonus_id=6652/13662/12830
     chest=,id=271486,bonus_id=13332/13690/6652/13698/12830
     wrist=,id=159380,bonus_id=12843/13440/6652/13696/13662/12699
-    hands=,id=271484,bonus_id=6652/12845/13440/13691/13697/1571
+    hands=,id=271484,bonus_id=6652/12845/13440/13691/13697/1571,crafted_stats=32/40 # stats-from-sheet (within 12)
     waist=,id=272253,bonus_id=12841/6652/13696/13662
     legs=,id=272251,bonus_id=12818/6652/13663
     feet=,id=251145,bonus_id=12843/13440/6652/13662/12699,enchant_id=7963
@@ -429,15 +549,21 @@ bot Taereis Tauren Female Shaman Elemental 90
     off_hand=,id=159664,bonus_id=12841/13440/6652/12699
 
 # reference-player: Shaman-Elemental 2
+# derived: crafted stats of chest: within 13 of the logged sheet
+# assumed: race Orc: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=266 neck=266 shoulder=282 chest=305 waist=292 legs=279 feet=269 wrist=292 hands=282 finger1=279 finger2=266 trinket1=282 trinket2=295 back=292 main_hand=295
+# sheet: item-level 283 strength 268 agility 640 intellect 2420 stamina 29851 armor 1233 | crit 462 haste 601 mastery 758 versatility 410 within 13
 bot Thorglik Orc Male Shaman Elemental 90
-  runes 1279599 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMLLzMGMLLLMmhBAAAAsYmNYADY2YCMLAwsMjZMzyyMxMzwsZmZmxAmxMzYmZZAAzYAMzYYGD
   gear
     head=,id=264559,bonus_id=12817/6652/13696/13663/11311
     neck=,id=144180,bonus_id=6652/8812/12817/7756/13668,gem_id=240860
     shoulder=,id=271481,bonus_id=12826/13332/13694/6652/13697
     back=,id=275523,bonus_id=12833/6652/13662
-    chest=,id=271486,bonus_id=6652/12841/13690/13698/1558
+    chest=,id=271486,bonus_id=6652/12841/13690/13698/1558,crafted_stats=36/49 # stats-from-sheet (within 13)
     wrist=,id=277891,bonus_id=12833/6652/13696/13662
     hands=,id=256978,bonus_id=12826/6652/13662
     waist=,id=275505,bonus_id=12833/6652/13695/13662
@@ -450,8 +576,14 @@ bot Thorglik Orc Male Shaman Elemental 90
     main_hand=,id=257007,bonus_id=6652/12830
 
 # reference-player: Warlock-Affliction 1
+# assumed: race BloodElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: the pet: the log does not name it, the bot calls its own
+# item-levels: head=295 neck=259 shoulder=295 chest=295 waist=292 legs=308 feet=289 wrist=292 hands=295 finger1=292 finger2=276 trinket1=295 trinket2=285 back=266 main_hand=285 off_hand=292
+# sheet: item-level 288 strength 238 agility 477 intellect 2513 stamina 30583 armor 1037
 bot Chelhous BloodElf Female Warlock Affliction 90
-  runes 1279596 1287555 1279612 1279614
+  runes 1279596 1279605 1287555 1279612 1279614
   talents CkQAAAAAAAAAAAAAAAAAAAAAAwMzMzoZhhZmZmlBAAYmZZ2mZmlxAAjllBGwAmhtADbDAAAzAAAYmhZmxgZYmZmZGDmZmZAAzAD
   gear
     head=,id=271546,bonus_id=13332/13692/6652/13695/13698/12830
@@ -472,20 +604,25 @@ bot Chelhous BloodElf Female Warlock Affliction 90
     off_hand=,id=268197,bonus_id=6652/13332/12833
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of head, legs, shoulder: within 12 of the logged sheet
+# assumed: race Undead: the log gives the side only
+# not staged: the tabard: it has no stats
+# item-levels: head=321 neck=321 shoulder=321 chest=321 waist=331 legs=321 feet=321 wrist=331 hands=321 finger1=321 finger2=321 trinket1=334 trinket2=308 back=334 main_hand=321
+# sheet: item-level 323 strength 2847 agility 430 intellect 418 stamina 42601 armor 2585 | crit 1050 haste 1338 mastery 374 versatility 0 within 12
 bot Vliamarfik Undead Male Warrior Arms 90
   runes 1279599 1279604 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphxYmxyMzMzwMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhx2ALzsNAzMAYGGA
   gear
-    head=,id=271456,bonus_id=13334/6652/13696/13692/13698/12846,enchant_id=8017
+    head=,id=271456,bonus_id=13334/6652/13696/13692/13698/12846,enchant_id=8017,crafted_stats=36/32 # stats-from-sheet (within 12)
     neck=,id=268250,bonus_id=6652/13668/13334/12846,gem_id=240983
-    shoulder=,id=271454,bonus_id=6652/13440/13694/13697/12846,enchant_id=7999
+    shoulder=,id=271454,bonus_id=6652/13440/13694/13697/12846,enchant_id=7999,crafted_stats=32/36 # stats-from-sheet (within 12)
     back=,id=193763,bonus_id=13440/6652/13662/12699/12854
     chest=,id=268222,bonus_id=6652/13662/13333/12846,enchant_id=7987
     shirt=,id=151116
     wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240890
     hands=,id=271457,bonus_id=13691/6652/13697/12846,enchant_id=8730
     waist=,id=237830,bonus_id=12214/13667/12497/13751/14001/12685/8960/8790/13836/13696
-    legs=,id=271455,bonus_id=6652/13440/13693/13698/12846,enchant_id=8163
+    legs=,id=271455,bonus_id=6652/13440/13693/13698/12846,enchant_id=8163,crafted_stats=36/32 # stats-from-sheet (within 12)
     feet=,id=268245,bonus_id=6652/13662/13334/12846,enchant_id=7963
     finger1=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240890
     finger2=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240890
@@ -494,6 +631,12 @@ bot Vliamarfik Undead Male Warrior Arms 90
     main_hand=,id=268213,bonus_id=6652/13333/12846,enchant_id=8689
 
 # reference-player: Mage-Frost 2
+# assumed: race BloodElf: the log gives the side only
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# not staged: food: aura 1284618 Well Fed names no food
+# consumables: 241322 aura 1235108
+# item-levels: head=292 neck=302 shoulder=292 chest=276 waist=305 legs=295 feet=292 wrist=305 hands=292 finger1=305 finger2=292 trinket1=282 trinket2=266 back=292 main_hand=305
+# sheet: item-level 293 strength 270 agility 423 intellect 2451 stamina 29145 armor 545
 bot Chiareimok BloodElf Female Mage Frost 90
   runes none
   talents CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzEzMmZmZmZWMzMzMzMzsMTzMbzCAAAsAAALAAAAAstMmZmBz2MmZGbLAAAgZGMDjBMAGA
@@ -513,14 +656,21 @@ bot Chiareimok BloodElf Female Mage Frost 90
     trinket1=,id=273796,bonus_id=13438/6652/12698/12822
     trinket2=,id=264968,bonus_id=6652/12817
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791
+  bags
+    bag1=,id=114821
   .bots give Chiareimok 241322 1
+  .bots give Chiareimok 241308 1
 
 # reference-player: DeathKnight-Unholy 1
+# derived: crafted stats of head: within 20 of the logged sheet
+# assumed: race Troll: the log gives the side only
+# item-levels: head=305 neck=266 shoulder=276 chest=292 waist=279 legs=292 feet=305 wrist=292 hands=295 finger1=276 finger2=237 trinket1=285 trinket2=289 back=269 main_hand=282
+# sheet: item-level 282 strength 1952 agility 546 intellect 356 stamina 31490 armor 2137 | crit 417 haste 407 mastery 788 versatility 546 within 20
 bot Thelkaedix Troll Male DeathKnight Unholy 90
   runes none
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMjBzyMzMTz2MzYmZMAAAAAAAAMPwYYAwyMY2MzYmZMwAzYTjlNAbD2wAmBwMzMzYGMzghxA
   gear
-    head=,id=271474,bonus_id=6652/12841/13696/13440/13692/13698/1558
+    head=,id=271474,bonus_id=6652/12841/13696/13440/13692/13698/1558,crafted_stats=40/36 # stats-from-sheet (within 20)
     neck=,id=144130,bonus_id=6652/8811/12817/7756/13668
     shoulder=,id=251138,bonus_id=12820/13438/6652/13663/12698
     back=,id=276039,bonus_id=12818/6652/13663
@@ -538,20 +688,26 @@ bot Thelkaedix Troll Male DeathKnight Unholy 90
     main_hand=,id=257006,bonus_id=12826/6652,enchant_id=3847
 
 # reference-player: Rogue-Outlaw 1
+# derived: crafted stats of head, legs, shoulder: within 17 of the logged sheet
+# assumed: race Orc: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# consumables: 243734 enchant 8052
+# item-levels: head=334 neck=321 shoulder=321 chest=334 waist=331 legs=334 feet=331 wrist=321 hands=321 finger1=321 finger2=334 trinket1=334 trinket2=334 back=321 main_hand=334 off_hand=331
+# sheet: item-level 328 strength 516 agility 2585 intellect 418 stamina 43067 armor 1128 | crit 1348 haste 931 mastery 204 versatility 507 within 17
 bot Targlothae Orc Male Rogue Outlaw 90
-  runes 1279599 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMmZmtZmZmZMmF4BmZbaZw2MAAAAAgZbbmZGmZmZWMzMbDAAAAjBAjZxwADMLsQLsxAMzgBG
   gear
-    head=,id=271510,bonus_id=13692/13440/6652/13696/13698/12854,enchant_id=7961
+    head=,id=271510,bonus_id=13692/13440/6652/13696/13698/12854,enchant_id=7961,crafted_stats=36/49 # stats-from-sheet (within 17)
     neck=,id=273781,bonus_id=13440/6652/13668/12699/12846,gem_id=240890
-    shoulder=,id=271508,bonus_id=40/13440/13694/13697/12846,enchant_id=8031
+    shoulder=,id=271508,bonus_id=40/13440/13694/13697/12846,enchant_id=8031,crafted_stats=32/40 # stats-from-sheet (within 17)
     back=,id=268248,bonus_id=6652/13662/13334/12846
     chest=,id=271513,bonus_id=13334/6652/12854/14049/13690/13698/1587,enchant_id=7987
     shirt=,id=151116
     wrist=,id=159300,bonus_id=13440/42/13695/13662/12699/12846,gem_id=240906
     hands=,id=193758,bonus_id=13440/42/13662/12699/12846
     waist=,id=244573,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240910
-    legs=,id=271509,bonus_id=6652/13440/13693/13698/12854,enchant_id=8159
+    legs=,id=271509,bonus_id=6652/13440/13693/13698/12854,enchant_id=8159,crafted_stats=32/49 # stats-from-sheet (within 17)
     feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7963
     finger1=,id=273792,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240910
     finger2=,id=251148,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240983
@@ -559,15 +715,24 @@ bot Targlothae Orc Male Rogue Outlaw 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268209,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237839,bonus_id=12214/12497/13751/14001/13640/8960/8790/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Targlothae 243734 2
 
 # reference-player: Rogue-Assassination 2
+# derived: crafted stats of shoulder: within 8 of the logged sheet
+# assumed: race Troll: the log gives the side only
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# not staged: the tabard: it has no stats
+# item-levels: head=308 neck=295 shoulder=311 chest=279 waist=295 legs=289 feet=305 wrist=295 hands=295 finger1=292 finger2=305 trinket1=295 trinket2=308 back=305 main_hand=308 off_hand=302
+# sheet: item-level 299 strength 517 agility 2085 intellect 419 stamina 30301 armor 920 | crit 1080 haste 551 mastery 601 versatility 304 within 8
 bot Theibror Troll Male Rogue Assassination 90
-  runes 1279599 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDAAAAAAzygtZAAAAAAttNzMzMzMGLzMzsNzyMz8AmxMjxMmZMzAYgFYGjGzCgtBsZAwMzgPA
   gear
     head=,id=271510,bonus_id=13333/13692/6652/13696/13698/12838,enchant_id=8017
     neck=,id=268250,bonus_id=6652/13668/13332/12830,gem_id=240983
-    shoulder=,id=271508,bonus_id=6652/13333/13694/13697/12843,enchant_id=8031
+    shoulder=,id=271508,bonus_id=6652/13333/13694/13697/12843,enchant_id=8031,crafted_stats=32/49 # stats-from-sheet (within 8)
     back=,id=268248,bonus_id=6652/13662/13333/12841
     chest=,id=263821,bonus_id=6652/12825/13662,enchant_id=7987
     shirt=,id=98543

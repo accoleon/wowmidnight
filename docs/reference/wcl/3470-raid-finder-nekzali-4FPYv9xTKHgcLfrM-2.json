@@ -1,5 +1,5 @@
 {
- "schema": 3,
+ "schema": 4,
  "encounter_id": 3470,
  "encounter_name": "Nek'zali the Soulcoiler",
  "difficulty": "raid-finder",
@@ -455,6 +455,74 @@
     "type": "Priest",
     "amount": 203954,
     "per_s": 1488.4219898268225
+   }
+  ],
+  "phases": [
+   {
+    "phase": 1,
+    "start_s": 0.0,
+    "end_s": 61.53,
+    "amount": 166350864,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 162668231,
+      "per_s": 2643722.2655615145
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 3680437,
+      "per_s": 59815.325857305375
+     },
+     {
+      "entry": 41454571,
+      "name": "Kiwiboy",
+      "amount": 2196,
+      "per_s": 35.68990736226231
+     }
+    ]
+   },
+   {
+    "phase": 2,
+    "start_s": 61.53,
+    "end_s": 106.655,
+    "amount": 82109000,
+    "targets": [
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 82108050,
+      "per_s": 1819568.975069252
+     },
+     {
+      "entry": 41459084,
+      "name": "南风起",
+      "amount": 950,
+      "per_s": 21.05263157894737
+     }
+    ]
+   },
+   {
+    "phase": 3,
+    "start_s": 106.655,
+    "end_s": 137.027,
+    "amount": 60156526,
+    "targets": [
+     {
+      "entry": 259927,
+      "name": "Nek'zali the Soulcoiler",
+      "amount": 60092888,
+      "per_s": 1978562.0966679836
+     },
+     {
+      "entry": 263050,
+      "name": "Echo of Jawae",
+      "amount": 63638,
+      "per_s": 2095.285131041749
+     }
+    ]
    }
   ]
  },
@@ -4517,12 +4585,18 @@
    "n": 1,
    "t_s": [
     34.0
+   ],
+   "start_t_s": [
+    28.0
    ]
   },
   "1285681": {
    "name": null,
    "n": 1,
    "t_s": [
+    3.0
+   ],
+   "start_t_s": [
     3.0
    ]
   },
@@ -4532,12 +4606,20 @@
    "t_s": [
     76.0,
     106.6
+   ],
+   "start_t_s": [
+    68.5,
+    99.1
    ]
   },
   "1289902": {
    "name": null,
    "n": 2,
    "t_s": [
+    50.5,
+    50.5
+   ],
+   "start_t_s": [
     50.5,
     50.5
    ]
@@ -4548,6 +4630,10 @@
    "t_s": [
     6.2,
     9.8
+   ],
+   "start_t_s": [
+    3.7,
+    7.3
    ]
   },
   "1292248": {
@@ -4556,6 +4642,10 @@
    "t_s": [
     65.5,
     96.1
+   ],
+   "start_t_s": [
+    50.6,
+    81.1
    ]
   },
   "1293211": {
@@ -4563,6 +4653,9 @@
    "n": 1,
    "t_s": [
     57.5
+   ],
+   "start_t_s": [
+    49.5
    ]
   },
   "1293664": {
@@ -4570,12 +4663,19 @@
    "n": 1,
    "t_s": [
     3.0
+   ],
+   "start_t_s": [
+    0.0
    ]
   },
   "1294742": {
    "name": null,
    "n": 2,
    "t_s": [
+    68.5,
+    99.1
+   ],
+   "start_t_s": [
     68.5,
     99.1
    ]
@@ -4585,6 +4685,9 @@
    "n": 1,
    "t_s": [
     40.0
+   ],
+   "start_t_s": [
+    38.5
    ]
   },
   "1297026": {
@@ -4611,6 +4714,31 @@
     26.6,
     29.6,
     32.4
+   ],
+   "start_t_s": [
+    0.0,
+    0.0,
+    1.4,
+    2.5,
+    2.5,
+    2.5,
+    4.9,
+    4.9,
+    7.3,
+    7.3,
+    9.8,
+    9.8,
+    12.2,
+    12.2,
+    14.6,
+    14.6,
+    17.1,
+    17.1,
+    20.3,
+    20.8,
+    24.6,
+    27.6,
+    30.4
    ]
   },
   "1299673": {
@@ -4618,6 +4746,9 @@
    "n": 1,
    "t_s": [
     124.7
+   ],
+   "start_t_s": [
+    119.7
    ]
   }
  },
@@ -4645,6 +4776,8 @@
   "1302265": "Omnium Folio",
   "1309786": "Refraction"
  },
+ "report_start_ms": 1792048287626,
+ "fight_start_ms": 48826,
  "interrupts": {
   "spells": {
    "1297026": {
@@ -4763,6 +4896,86 @@
   "kick_casts_not_landed_fraction": null,
   "not_landed_note": "no kick cast of a known kick spell in the log: the fraction cannot be read"
  },
+ "adds": [
+  {
+   "entry": 263050,
+   "name": "Echo of Jawae",
+   "n": 2,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 26.331499999999995,
+   "units": [
+    {
+     "instance": 1,
+     "first_s": 51.478,
+     "death_s": 80.113,
+     "lifetime_s": 28.634999999999998,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 82.641,
+     "death_s": 106.669,
+     "lifetime_s": 24.02799999999999,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 266441,
+   "name": "Serpent Ward",
+   "n": 2,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 48.2415,
+   "units": [
+    {
+     "instance": 3,
+     "first_s": 0.099,
+     "death_s": 4.394,
+     "lifetime_s": 4.295,
+     "alive": false
+    },
+    {
+     "instance": 2,
+     "first_s": 0.161,
+     "death_s": 92.349,
+     "lifetime_s": 92.188,
+     "alive": false
+    }
+   ]
+  },
+  {
+   "entry": 259927,
+   "name": "Nek'zali the Soulcoiler",
+   "n": 1,
+   "alive_at_kill": 1,
+   "median_lifetime_s": null,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 0.611,
+     "death_s": null,
+     "lifetime_s": 136.416,
+     "alive": true
+    }
+   ]
+  },
+  {
+   "entry": 261490,
+   "name": "Venomfang Seer",
+   "n": 1,
+   "alive_at_kill": 0,
+   "median_lifetime_s": 10.955,
+   "units": [
+    {
+     "instance": 0,
+     "first_s": 0.016,
+     "death_s": 10.971,
+     "lifetime_s": 10.955,
+     "alive": false
+    }
+   ]
+  }
+ ],
  "spawns": [
   {
    "entry": 266441,

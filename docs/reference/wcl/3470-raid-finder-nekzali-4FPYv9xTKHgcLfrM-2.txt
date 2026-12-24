@@ -99,6 +99,23 @@ interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fire
   interrupts per kicker spec: none
   kick casts 0, landed 0, not landed fraction no kick cast of a known kick spell in the log: the fraction cannot be read
 
+  damage done by target per phase (M)
+    phase 1 0.0-61.5 s: Nek'zali the Soulcoiler 162.7, Echo of Jawae 3.7, Kiwiboy 0.0
+    phase 2 61.5-106.7 s: Echo of Jawae 82.1, 南风起 0.0
+    phase 3 106.7-137.0 s: Nek'zali the Soulcoiler 60.1, Echo of Jawae 0.1
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      263050 Echo of Jawae                units   2, alive at the kill 0, median lifetime 26.3 s
+             unit 1: first event 51.5 s, death 80.1 s, lifetime 28.6 s
+             unit 2: first event 82.6 s, death 106.7 s, lifetime 24.0 s
+      266441 Serpent Ward                 units   2, alive at the kill 0, median lifetime 48.2 s
+             unit 3: first event 0.1 s, death 4.4 s, lifetime 4.3 s
+             unit 2: first event 0.2 s, death 92.3 s, lifetime 92.2 s
+      259927 Nek'zali the Soulcoiler      units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 0.6 s, alive at the kill
+      261490 Venomfang Seer               units   1, alive at the kill 0, median lifetime 11.0 s
+             unit 0: first event 0.0 s, death 11.0 s, lifetime 11.0 s
+
 enemy NPCs spawned (instances, groups)
     266441 Serpent Ward                        3    2
     263050 Echo of Jawae                       2    1
