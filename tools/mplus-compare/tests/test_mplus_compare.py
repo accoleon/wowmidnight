@@ -675,6 +675,24 @@ def test_beside(mc):
     assert mc.beside([], [8], 3, 3) is None
 
 
+def test_aims(mc):
+    lives = [(1, 0, 100), (2, 10, 50), (2, 10, 60), (3, 200, 300)]
+    casts = [(5, 7, 1), (20, 7, 1), (21, 8, 2), (55, 7, 1), (70, 7, 1), (250, 7, 3), (30, 7, 9)]
+    by, pairs = mc.aims(lives, casts)
+    assert by[1]["n"] == 3 and by[1]["on"] == 2 and by[1]["even"] == pytest.approx(1 / 3 + 1 / 3 + 1 / 2)
+    assert by[2]["n"] == 3 and by[2]["on"] == 1 and 3 not in by     # nothing lives beside creature 3; 9 is not among the living
+    assert pairs == {(1, 2): [2, 1]}
+    total = ({}, {})
+    mc.add_aims(total, (by, pairs))
+    mc.add_aims(total, (by, pairs))
+    assert total[0][1]["n"] == 6 and total[1] == {(1, 2): [4, 2]}
+
+
+def test_logs_agree_on_a_pair(mc):
+    assert mc.agrees([0.7, 0.9, 0.61]) and mc.agrees([0.1, 0.2, 0.39])
+    assert not mc.agrees([0.7, 0.9]) and not mc.agrees([0.7, 0.9, 0.55]) and not mc.agrees([0.9, 0.9, 0.1])
+
+
 def test_by_targets(mc):
     others = [(10, "a"), (10, "b"), (10, "c"), (30, "a")]
     got = mc.by_targets([(10.3, "Storm"), (30, "Storm"), (60, "Storm")], [(10, "Storm", 5), (12, "Storm", 7), (30, "Storm", 1), (60, "Storm", 9)], others)

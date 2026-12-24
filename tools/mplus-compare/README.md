@@ -26,7 +26,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `buffs` | every buff each player holds, applications a minute and time up, with the buffs only one side has |
 | `healing` | heals given by player and spell, and the absorbs that stopped damage on each player |
 | `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack |
-| `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike |
+| `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike; what the damage dealers aim their targeted casts at while creatures of several entries live, per log of `--ref` and `--more-refs` and ours, and the pairs the logs agree on | Casts and DamageDone/Friendlies |
 | `idle` | the share of combat without an action, over the fight and after each cooldown; our hits that have no cast row, counted as actions |
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
@@ -43,6 +43,8 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
   `--party SUFFIX,...` select them. Members' specs come from `Combat.spec.spec_set`, roles from the spec. Ours is
   matched to the reference by spec; `tank-gather` falls back to the tank role when no party has the reference
   tank's spec, and says so.
+- `--more-refs ID,...`: further logs for `targets`' tables of what the dealers aim at. They are read whole; a pair is listed when three logs
+  or more hold ten casts on it and each lies ten points off an even split on the same side.
 - `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. Ours' gather is the K-th `Group.pull.chain` whose begin
   row holds `--gather-min` creatures or more, at its tank's `stand` row; the reference's is the K-th cluster of
   first contacts, its stand where the tank stops (two seconds under 7.5 yd/s). `--ref-begin`/`--ref-stand` replace

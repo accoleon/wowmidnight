@@ -315,6 +315,7 @@ class Guide:
     gates: list = field(default_factory=list)
     boons: list = field(default_factory=list)
     kill_first: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
+    focus: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
     lusts: list = field(default_factory=list)       # (line, Mythic Keystone route pull number, comment, route id), in file order
     named_routes: list = field(default_factory=list)  # NamedRoute, in file order
     carry_kills: list = field(default_factory=list)  # (line, carry boss entry, creature entry, comment), in kill order
@@ -747,6 +748,18 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                     raise _Bad(f"kill_first entry {entry} is already given on line {other[0]}")
             g.kill_first.append((lineno, entry, comment))
         return prev
+    if word == "focus":
+        head, comment = _split_label(rest)
+        t = head.split()
+        if not t:
+            raise _Bad("expected `focus ENTRY [ENTRY...] | comment`")
+        for x in t:
+            entry = _uint(x, "creature entry")
+            for other in g.focus:
+                if other[1] == entry:
+                    raise _Bad(f"focus entry {entry} is already given on line {other[0]}")
+            g.focus.append((lineno, entry, comment))
+        return prev
     if word == "carry_kill":
         head, comment = _split_label(rest)
         t = head.split()
@@ -933,7 +946,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                 raise _Bad(f"spawn {min(set(other.spawns) & set(spawns))} is already avoided on line {other.line}")
         g.avoids.append(Avoid(lineno, route, keep, spawns))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, named_route, lust, stand, walk, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, focus, carry_kill, named_route, lust, stand, walk, "
                "kill, pull, route, passage, corridor, avoid, wing, encounter)")
 
 
@@ -1457,6 +1470,13 @@ def check_world(guide, world, uimap_index, problems):
     for line, entry, _c in guide.kill_first:
         if entry not in known:
             problems.add(path, line, f"kill_first entry {entry} is not in world.creature_template")
+    named = {e for _l, e, _c in guide.focus}
+    known = world.creature_names(named) if named else {}
+    for line, entry, _c in guide.focus:
+        if entry not in known:
+            problems.add(path, line, f"focus entry {entry} is not in world.creature_template")
+        if entry in first:
+            problems.add(path, line, f"focus entry {entry} is a kill_first entry, which is struck before it")
     carried = {e for _l, _b, e, _c in guide.carry_kills}
     known = world.creature_names(carried) if carried else {}
     for line, _boss, entry, _c in guide.carry_kills:
@@ -1624,6 +1644,17 @@ KILL_FIRST_SQL = (
     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
     "  PRIMARY KEY (`map_id`, `entry`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: trash the damage dealers kill first (dungeon guide)';\n")
+
+# `bot_dungeon_focus`: the creatures of a pack the damage dealers stay on until they are dead (BotInstanceController::FocusRank,
+# BotPriorityEnemy::Pick).
+FOCUS_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_focus` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `idx` INT UNSIGNED NOT NULL COMMENT 'the priority: the lowest first',\n"
+    "  `entry` INT UNSIGNED NOT NULL COMMENT 'the creature the damage dealers stay on until it is dead while it stands in the pack they fight',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `entry`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the creatures of a pack the damage dealers stay on (dungeon guide)';\n")
 
 # `bot_dungeon_carry_kill`: the order the damage dealers kill the creatures carried into a boss's pull in
 # (`route ... into BOSS`; BotInstanceController's target lane, BotAI::PlanTargetOrders).
@@ -1919,6 +1950,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
     out.append(f"DELETE FROM bot_dungeon_gate WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_boon WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_kill_first WHERE map_id = {m};\n")
+    out.append(f"DELETE FROM bot_dungeon_focus WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_lust WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_carry_kill WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_chain_stand WHERE map_id = {m};\n")
@@ -1968,6 +2000,9 @@ def guide_sql(guide, names, spawns, entrance, offline):
     for idx, (_line, entry, comment) in enumerate(guide.kill_first):
         out.append("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (%d,%d,%d,%s);\n"
                    % (m, idx, entry, q(comment[:255])))
+    for idx, (_line, entry, comment) in enumerate(guide.focus):
+        out.append("INSERT INTO bot_dungeon_focus (map_id,idx,entry,comment) VALUES (%d,%d,%d,%s);\n"
+                   % (m, idx, entry, q(comment[:255])))
     idx = {}
     for _line, boss, entry, comment in guide.carry_kills:
         idx[boss] = idx.get(boss, -1) + 1
@@ -1997,6 +2032,7 @@ def render(compiled, offline):
         head += WING_COLUMN_SQL
     head += BOON_SQL
     head += KILL_FIRST_SQL
+    head += FOCUS_SQL
     head += CARRY_KILL_SQL
     head += LUST_SQL + lust_route_sql()
     head += CHAIN_STAND_SQL

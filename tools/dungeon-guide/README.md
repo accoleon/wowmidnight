@@ -37,6 +37,7 @@ gate 241812 28803 6                # boss entry, world state id, value (done whe
 with creature 244941 | comment     # an entry the party uses for the gate (gameobject|creature [gossip M O])
 boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # an object used for a party aura
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
+focus 241869 [ENTRY...] | comment        # the creature of a pack the damage dealers stay on until it is dead
 carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
 named_route ID NAME tank SPECIALIZATION [seconds N] | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
 lust route [NAME/]7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
@@ -61,6 +62,12 @@ by one, as a prison is) and no encounter policy of the guide is engaged, the ins
 (`BotAI::PlanTargetOrders`, `BotTargetPlan::Plan`) orders every damage dealer onto the first one (lowest priority, then
 the one summoned first); the tank is ordered onto it only while it tanks nothing else, and the healers are not ordered.
 Table `bot_dungeon_kill_first`, loaded by `BotInstanceController::LoadKillFirst`.
+
+A `focus` line lists creature entries the damage dealers of a running Mythic Keystone stay on until they are dead, the first by its place across the
+lines (an entry once per guide, none that is a `kill_first` one). From the moment such a creature stands in the stack on the tank the target lane makes
+it the party's priority enemy (`BotPriorityEnemy::Pick`): after the `kill_first` creatures, an enemy whose death ends the hazard and a costly
+summoner, before every other choice by cost. The tank keeps its threat rules. Which entries: `mplus-compare targets --more-refs`. Table
+`bot_dungeon_focus`, loaded by `BotInstanceController::LoadFocus`.
 
 `named_route` adds a Mythic Keystone route beside the guide's own. ID starts at 1; NAME is lower-case letters, digits and
 hyphens, at most 32 characters, not `default` or `auto`; SPECIALIZATION is a tank's ChrSpecialization id (66, 73, 104, 250,
@@ -145,6 +152,7 @@ For each file, the migration deletes the map's native rows and inserts them agai
 | `gate` + `with` | `bot_dungeon_gate` |
 | `boon` | `bot_dungeon_boon` (created by the migration when missing) |
 | `kill_first` | `bot_dungeon_kill_first` (`map_id`, `idx` = the entry's place across the lines, `entry`; created by the migration when missing) |
+| `focus` | `bot_dungeon_focus` (`map_id`, `idx` = the entry's place across the lines, `entry`; created by the migration when missing) |
 | `lust` | `bot_dungeon_lust` (`map_id`, `difficulty_id` = 8, `pull`; created by the migration when missing) |
 | the header | `bot_dungeon_guide` (replaces any source's row of the map: the runtime keeps the last key per map) |
 | the map's entrance and each kill's spawn | `bot_instance_route` (`entrance` from `world_safe_locs`, `boss` from the kill entry's nearest spawn) |
