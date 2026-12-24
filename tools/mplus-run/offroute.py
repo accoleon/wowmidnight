@@ -21,6 +21,7 @@ THIN_YD, THIN_S = 1.0, .5         # a log's way and samples are read no finer th
 PACK_S, PACK_YD = 3.0, 20.0       # creatures woken within this of each other are one pack
 SAMPLE_YD = 2.0        # what a member walks between its place in the samples and the moment a creature notices it
 HIT_BEFORE_S, HIT_AFTER_S = 1.0, .3     # a hit in the same moment
+PULLED_S = 30.0     # a pack the tank pulls fights at most this long after its choice
 SHOWN = 12
 
 
@@ -160,10 +161,10 @@ def walk_rows(positions, corridor, left_out, ways=None, own=False):
     return dict(walked=walked, off=off, outside=outside, unknown=unknown, share=share(off), outside_share=share(outside), stretches=out)
 
 
-def wake_rows(woken, near, damage, area_hits, patrols):
+def wake_rows(woken, near, damage, area_hits, patrols, chosen=()):
     """One row per pack on no pull that began to fight: when, how near each member was to it, and what woke it. `near(t)` gives
     {member guid: (x, y)}; `damage` the party's hits; `area_hits` [(t, member guid, spell, spawn)] of creatures at rest; `patrols` the
-    spawns that walk."""
+    spawns that walk; `chosen` [(t, spawn)] of the packs the tank went to pull: one on no pull shut its way."""
     packs = []
     for w in sorted(woken):
         pack = next((p for p in packs if w.t - p[0].t <= PACK_S and any(math.dist((w.x, w.y), (o.x, o.y)) <= PACK_YD for o in p)), None)
@@ -180,7 +181,9 @@ def wake_rows(woken, near, damage, area_hits, patrols):
                    why="unknown", member=None, spell=None, beside=None)
         hits = [(abs(s - t), s, g, spell) for s, g, spell, spawn in area_hits if spawn in spawns and -HIT_BEFORE_S <= s - t <= HIT_AFTER_S]
         hits = hits or [(abs(x.t - t), x.t, x.guid, x.spell) for x in damage if x.target in own and -HIT_BEFORE_S <= x.t - t <= HIT_AFTER_S]
-        if hits:
+        if any(spawn in spawns and 0 <= t - s <= PULLED_S for s, spawn in chosen):
+            row.update(why="pulled")
+        elif hits:
             _, at, member, spell = min(hits)
             others = {x.target for x in damage if x.guid == member and x.spell == spell and abs(x.t - at) <= .1 and x.target not in own}
             fought = {x.target for x in damage if x.t < at - .1}
@@ -215,6 +218,8 @@ def why_text(row, member, spell):
     if row["why"] == "hit":
         beside = f", which also struck {row['beside']} creature{'s' * (row['beside'] != 1)} of the fight" if row["beside"] else ""
         return f"hit by the {who}'s {spell(row['spell'])}{beside}"
+    if row["why"] == "pulled":
+        return "the tank's own pull: the pack shut its way to the next one"
     if row["why"] == "near":
         return f"the {who} within its aggro radius"
     if row["why"] == "patrol":

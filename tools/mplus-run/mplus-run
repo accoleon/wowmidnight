@@ -817,7 +817,7 @@ def off_route(dun, db, key, rows, way, dead, boss_spans, place_at):
     foreign = [e for e in rows.engaged if e.spawn and e.spawn not in way and e.entry not in bosses] if way else []
     woken = [offroute.Woken(e.t, e.spawn, e.entry, e.name, e.creature, e.x, e.y) for e in db.fight_begins(key, foreign) if e.x is not None]
     names = Counter(m["spec"] for m in key.members.values())
-    return dict(walk=walk, wakes=offroute.wake_rows(woken, functools.partial(db.places, key), rows.damage, rows.area_hits, rows.patrols),
+    return dict(walk=walk, wakes=offroute.wake_rows(woken, functools.partial(db.places, key), rows.damage, rows.area_hits, rows.patrols, rows.chosen),
                 members={g: m["spec"] if names[m["spec"]] == 1 else m["name"] for g, m in key.members.items()})
 
 
