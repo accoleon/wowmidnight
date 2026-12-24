@@ -2416,7 +2416,7 @@ def by_targets(casts, own, others):
         if group is not None:
             out.setdefault(n, [[0, 0] for _ in TARGET_GROUPS])[group][0] += 1
     for t, n, amount in own:
-        i = bisect.bisect_right(times.get(n, []), (t + CAST_LATE_S, len(TARGET_GROUPS))) - 1
+        i = bisect.bisect_right(times.get(n, []), t + CAST_LATE_S, key=lambda c: c[0]) - 1
         if i >= 0 and times[n][i][1] is not None and t - times[n][i][0] <= HIT_AFTER_S:
             out[n][times[n][i][1]][1] += amount
     return out

@@ -7,9 +7,8 @@
 #   Rarshaethax  Warrior      Arms           339
 #   Flisothar    Rogue        Subtlety       338
 #   Riagarbias   DemonHunter  Havoc          338
-# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf
-# races picked (not the player's): Naeziadrarx Draenei
-# Naeziadrarx: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf, Naeziadrarx Orc
+# Naeziadrarx: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Druid-Guardian 1
@@ -44,7 +43,7 @@ bot Brelgeifous NightElf Male Druid Guardian 90
 
 # reference-player: Shaman-Restoration 1
 # runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
-bot Naeziadrarx Draenei Male Shaman Restoration 90
+bot Naeziadrarx Orc Male Shaman Restoration 90
   runes 1279599 1279605 1287555 1279613 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
   gear

@@ -7,9 +7,8 @@
 #   Tuflashor    Druid        Feral          335
 #   Tretrarreis  Warrior      Arms           339
 #   Saedragliax  Rogue        Outlaw         338
-# races logged (mplus-ref run 26582959): Viadok Dwarf, Tuflashor NightElf, Tretrarreis NightElf, Saedragliax Dwarf
-# races picked (not the player's): Kukokarn Draenei
-# Kukokarn: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 26582959): Viadok Dwarf, Tuflashor NightElf, Tretrarreis NightElf, Saedragliax Dwarf, Kukokarn Orc
+# Kukokarn: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Monk-Brewmaster 1
@@ -41,7 +40,7 @@ bot Viadok Dwarf Female Monk Brewmaster 90
   .bots give Viadok 271884 2
 
 # reference-player: Shaman-Restoration 1
-bot Kukokarn Draenei Female Shaman Restoration 90
+bot Kukokarn Orc Female Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMLzMGNLLzMbmxsxixMjhlZZAAwAYmBzMAMGMA

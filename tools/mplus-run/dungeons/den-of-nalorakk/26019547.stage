@@ -7,9 +7,8 @@
 #   Brelnaek     Warrior      Arms           339
 #   Vishor       Druid        Feral          335
 #   Dredaeteix   Rogue        Outlaw         338
-# races logged (mplus-ref run 26019547): Hegei Dwarf, Brelnaek NightElf, Vishor NightElf, Dredaeteix Dwarf
-# races picked (not the player's): Drarkaek Draenei
-# Drarkaek: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 26019547): Hegei Dwarf, Brelnaek NightElf, Vishor NightElf, Dredaeteix Dwarf, Drarkaek Orc
+# Drarkaek: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Monk-Brewmaster 1
@@ -41,7 +40,7 @@ bot Hegei Dwarf Male Monk Brewmaster 90
   .bots give Hegei 271884 2
 
 # reference-player: Shaman-Restoration 1
-bot Drarkaek Draenei Male Shaman Restoration 90
+bot Drarkaek Orc Male Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMLzMGNLLzMbmxsxixMjhlZZAAwAYmBzMAMGMA

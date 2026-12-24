@@ -289,7 +289,7 @@ def join_races(specs, roster, players, evidence):
 
 
 def group_faction(specs, races, code, fight):
-    """The one faction of the file (a group cannot hold both): the side of most logged one-faction races, else the report's pick."""
+    """The faction a player with no logged race is given a race of: the side of most logged one-faction races, else the report's pick."""
     sides = [{specs.race_faction[i] for i in specs.race_ids(r)} for r in races]
     alliance, horde = (sum(s == {side} for s in sides) for side in (0, 1))
     if alliance == horde:
@@ -1712,17 +1712,15 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             if human is None and fit and fit["error"] is not None:
                 human = "The Human Spirit" in fit["buffs"]
         race, gender = race_for(specs, faction, class_id, code, fight, i, human)
-        other_side = None
+        other_side = False
         if i in logged:
-            if any(specs.race_faction[r] == FACTION_SIDE[faction] for r in specs.race_ids(logged[i], class_id)):
-                race = logged[i]
-            else:
-                other_side = logged[i]
+            race = logged[i]
+            other_side = all(specs.race_faction[r] != FACTION_SIDE[faction] for r in specs.race_ids(race, class_id))
         cast = casts.get((labels or {}).get(str(p.get("id"))), {})
         bots.append({"name": name, "items": pull_items.of_pull(pull, rune_uses) if pull_items else [],
                      "skills": [(skill, word_) for spell, (skill, word_, without) in USE_NEEDS_SKILL.items()
                                 if keystone and str(spell) in cast and specs.class_word(spec) not in without],
-                     "logged": i in logged and not other_side, "other_side": other_side, "label": (labels or {}).get(str(p.get("id"))),
+                     "logged": i in logged, "other_side": other_side, "label": (labels or {}).get(str(p.get("id"))),
                      "flasks": flasks.of_auras(pull.get("auras")) if flasks else [],
                      "potions": drank.get((labels or {}).get(str(p.get("id"))), []),
                      "runes": build, "race": race, "gender": gender,
@@ -1751,8 +1749,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         lines.append("# races picked (not the player's): %s" % ", ".join(picked))
     for b in bots:
         if b["other_side"]:
-            lines.append("# %s: the player is %s, which cannot join the %s group (a group is one faction)"
-                         % (b["name"], b["other_side"], faction.capitalize()))
+            lines.append("# %s: %s, in a group of the %s: the server needs AllowTwoSide.Interaction.Group = 1"
+                         % (b["name"], b["race"], faction.capitalize()))
     missing = [b for b in bots if not b["lo"]["talents"]]
     for b in missing:
         lines.append("# %s: no talents line (%s)" % (b["name"], b["lo"]["talents_why"]))

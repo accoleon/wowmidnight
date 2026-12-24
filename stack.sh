@@ -861,6 +861,7 @@ cmd_new() {
             printf 'Bot.Stage.File = "%s"\n' "$(basename "$stage_file")" >> "$dir/configs/bots.d/bots.conf"
         fi
         grep -E '^Bot\.Stage\.File' "$dir/configs/bots.d/bots.conf" | sed 's/^/  /'
+        [ -z "$(stage_two_side "$name" "$dir/stage/$(basename "$stage_file")")" ] || info "both factions in the stage: AllowTwoSide.Interaction.Group = 1"
     fi
 
     # 3b. the headless game client + its Wine prefix, when asked for. Both are reflinked from
@@ -1547,6 +1548,19 @@ stage_ref_file() {
     printf '%s\n' "$out"
 }
 
+# A stage file with bots of both factions: their parties are formed by invitation, which the server refuses across factions unless
+# AllowTwoSide.Interaction.Group is 1 (retail groups both). Sets it in the slice's own worldserver.conf; prints `set` when it changed.
+stage_two_side() { # stage_two_side <name> <file>
+    local conf="$ACTIVE/$1/configs/worldserver.conf"
+    awk '$1 == "bot" && $3 ~ /^(Orc|Undead|Tauren|Troll|BloodElf|Goblin|Nightborne|HighmountainTauren|MagharOrc|ZandalariTroll|Vulpera)$/ { horde = 1 }
+         $1 == "bot" && $3 ~ /^(Human|Dwarf|NightElf|Gnome|Draenei|Worgen|VoidElf|LightforgedDraenei|DarkIronDwarf|KulTiran|Mechagnome)$/ { alliance = 1 }
+         END { exit !(horde && alliance) }' "$2" || return 0
+    ! grep -qE '^AllowTwoSide\.Interaction\.Group *= *1' "$conf" || return 0
+    sed -i -E 's/^AllowTwoSide\.Interaction\.Group *=.*/AllowTwoSide.Interaction.Group = 1/' "$conf"
+    grep -qE '^AllowTwoSide\.Interaction\.Group *= *1' "$conf" || printf 'AllowTwoSide.Interaction.Group = 1\n' >> "$conf"
+    echo set
+}
+
 cmd_stage() {
     local name="${1:-}" file="" tmo=600 suffix="" refs=()
     shift 2>/dev/null || true
@@ -1583,6 +1597,10 @@ cmd_stage() {
     sync_stage_library "$name"
     local dest="$ACTIVE/$name/stage/$base"
     [ "$file" -ef "$dest" ] || cp -f "$file" "$dest"
+    if [ -n "$(stage_two_side "$name" "$dest")" ]; then
+        "$ROOT/tools/observe/observe" "$name" console "reload config" >/dev/null || die "AllowTwoSide.Interaction.Group is set in the slice's conf, but 'reload config' failed"
+        info "both factions in the stage: AllowTwoSide.Interaction.Group = 1"
+    fi
     # The cursor marks the end of Bots.log before the send: only a line written after it matches, a run
     # that ends before the wait starts is still found, and a roll of the log cannot lose it.
     cur="$(mktemp)"
