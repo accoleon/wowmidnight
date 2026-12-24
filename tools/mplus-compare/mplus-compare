@@ -62,6 +62,7 @@ sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles)
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
+import align  # noqa: E402  (one stretch, member beside member)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
 
 
@@ -72,7 +73,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = _Self()
+byplace.MC = align.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -3570,6 +3571,21 @@ def all_(**kw):
     emit(secs, kw, ctx)
     if failed:
         sys.exit(1)
+
+
+@cli.command("align", help="one stretch of the key, each member beside the logged player of its spec on one clock: the creatures its casts name, "
+                          "its casts in order, its damage on the watched creatures, and per ability what is missing")
+@common
+@click.option("--on", type=int, required=True, help="the creature entry whose first hit is second 0 on both sides")
+@click.option("--watch", help="creature entries whose damage gets its own column (comma-separated; --on is always one)")
+@click.option("--lead", type=float, default=10, show_default=True, help="seconds shown before second 0")
+@click.option("--span", type=float, default=60, show_default=True, help="seconds shown after it")
+@click.option("--step", type=click.FloatRange(min=1), default=5, show_default=True, help="seconds per row of the timelines")
+def align_(on, watch, lead, span, step, **kw):
+    ctx = build_ctx(kw, "audit")
+    lo, hi = [float(x) for x in kw["window"].split("-")] if kw["window"] else (0.0, 300.0)
+    watched = list(dict.fromkeys([on, *(int(x) for x in (watch or "").split(",") if x.strip())]))
+    emit([align.section(ctx.ref, ctx.parties, ctx.spells, on, watched, lead, span, step, (lo, hi))], kw, ctx)
 
 
 @cli.command(help="the reference's players and gathers, and each party's chains")

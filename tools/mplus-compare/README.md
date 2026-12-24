@@ -27,6 +27,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `buffs` | every buff each player holds, applications a minute and time up, with the buffs only one side has |
 | `healing` | heals given by player and spell, and the absorbs that stopped damage on each player |
 | `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack |
+| `align --on ENTRY [--watch ENTRY,…]` | one stretch of the key, each member beside the logged player of its spec on one clock (second 0 = the party's first hit on ENTRY): the life of the watched creatures, the creatures its casts name, its casts in order, its damage on them every `--step` seconds, and per ability casts, hits, damage per hit and what is missing; one log and its party per call (`--ref`, `--party`), `--window FROM-TO` in key seconds |
 | `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike; what the damage dealers aim their targeted casts at while creatures of several entries live, per log of `--ref` and `--more-refs` and ours, and the pairs the logs agree on | Casts and DamageDone/Friendlies |
 | `idle` | the share of combat without an action, over the fight and after each cooldown; our hits that have no cast row, counted as actions |
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
