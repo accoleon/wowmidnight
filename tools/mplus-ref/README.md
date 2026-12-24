@@ -104,8 +104,8 @@ The spawns come from the world database (`--db`), or from a file (`--spawns`: gu
 - Counted casts (`tools/lib/burst_spells.py`, the one place for the overrides): potions, raid haste, on-use trinkets, and spells with a
   cooldown of 25 s or more and an offensive effect in the client data (`--dbc`), under the id of the player's spellbook.
 - Potions, raid haste, trinkets and cooldowns of 60 s or more make windows: casts less than 12 s apart are one group, a group over 30 s
-  is cut at its largest gap, and a group of two members or more is a window. A use outside every window joins the nearest within 15 s,
-  else makes its own. Shadow Dance, Secret Technique, Goremaw's Bite, Holy Armaments and the shaman's instant-cast buttons are listed
+  is cut at its largest gap, and a group of three members or more, or with a potion or raid haste, is a window. A use outside every
+  window joins the nearest within 15 s, else it is the rotation's and left out; so is a member's second use in a window. Shadow Dance, Secret Technique, Goremaw's Bite, Holy Armaments and the shaman's instant-cast buttons are listed
   only within 10 s of a window.
 - A window from 5 s before a boss's first blow to its last is the boss's: `boss ENTRY +S`, S seconds after the first blow. Any other is
   anchored on the route pull the party damaged most in its first 20 s: `route PULL +S`, S seconds after the tank came to the stand of

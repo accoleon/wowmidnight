@@ -7,6 +7,7 @@ from collections import Counter, namedtuple
 
 from burst_spells import FOLLOW, WINDOW
 
+WAVE_MEMBERS = 3       # members whose long cooldowns together make a window
 GAP_S = 12.0        # presses of long cooldowns closer than this are one group
 SPAN_S = 30.0       # a group longer than this is cut at its largest gap
 REACH_S = 15.0      # a use this near a window joins it
@@ -58,16 +59,24 @@ def _join(windows, presses, reach):
     return left
 
 
+def once(window):
+    """The window's presses in time order, each member's use of an action once: a second use is its rotation's."""
+    seen = {}
+    for p in sorted(window, key=lambda p: p.t):
+        seen.setdefault((p.spec, p.action), p)
+    return list(seen.values())
+
+
 def windows(presses):
-    """[[Press]] in time order. A window is a group of long cooldowns of two members or more; a use outside every window joins the
-    nearest within reach, else makes its own with the uses beside it; a FOLLOW spell is listed only in a window."""
+    """[[Press]] in time order. A window is a group of long cooldowns of WAVE_MEMBERS members or more, or one with a potion or a raid
+    haste; a use outside every window joins the nearest within reach, else it is its member's rotation's and is left out."""
     core = grouped([p for p in presses if p.how == WINDOW])
-    shared = [_Open(g) for g in core if len({p.spec for p in g}) > 1]
-    taken = {id(p) for w in shared for p in w.presses}
-    loose = _join(shared, [p for p in presses if id(p) not in taken and p.how != FOLLOW], REACH_S)
-    every = shared + [_Open(g) for g in grouped(loose)]
-    _join(every, [p for p in presses if p.how == FOLLOW], FOLLOW_REACH_S)
-    return sorted((sorted(w.presses, key=lambda p: p.t) for w in every), key=lambda g: g[0].t)
+    waves = [_Open(g) for g in core if len({p.spec for p in g}) >= WAVE_MEMBERS or any(p.action in ("potion", "haste") for p in g)]
+    taken = {id(p) for w in waves for p in w.presses}
+    if waves:
+        _join(waves, [p for p in presses if id(p) not in taken and p.how != FOLLOW], REACH_S)
+        _join(waves, [p for p in presses if p.how == FOLLOW], FOLLOW_REACH_S)
+    return sorted((once(w.presses) for w in waves), key=lambda g: g[0].t)
 
 
 def engaged(bosses, t):

@@ -26,15 +26,27 @@ def test_a_group_over_the_span_is_cut_at_its_largest_gap():
     assert [[p.t for p in g] for g in groups] == [[0, 8, 16], [27, 37]]
 
 
-def test_a_use_outside_every_window_joins_the_nearest_or_makes_its_own():
+def test_a_use_outside_every_window_joins_the_nearest_or_is_left_out():
     presses = [press(100, TANK), press(102, HEAL),
                press(112, ROGUE, 1, bs.MEMBER),     # 10 s after the window
-               press(160, HEAL, 2, bs.MEMBER)]      # far from it
-    assert times(bst.windows(presses)) == [[(100, TANK), (102, HEAL), (112, ROGUE)], [(160, HEAL)]]
+               press(160, HEAL, 2, bs.MEMBER)]      # far from it: the member's rotation
+    assert times(bst.windows(presses)) == [[(100, TANK), (102, HEAL), (112, ROGUE)]]
+
+
+def test_a_window_needs_three_members_or_a_potion_or_haste():
+    three = [press(100, TANK, 1), press(101, HEAL, 2), press(103, ROGUE, 3)]
+    assert len(bst.windows(three)) == 1
+    assert bst.windows(three[:2]) == []
+    assert len(bst.windows([press(50, HEAL, "haste")])) == 1
+
+
+def test_a_second_use_in_a_window_is_the_rotations():
+    presses = [press(100, TANK), press(101, ROGUE, 7, bs.FOLLOW), press(106, ROGUE, 7, bs.FOLLOW)]
+    assert times(bst.windows(presses)) == [[(100, TANK), (101, ROGUE)]]
 
 
 def test_two_waves_further_apart_than_the_gap_are_two_windows():
-    presses = [press(100, TANK), press(101, HEAL), press(118, TANK, 1), press(119, ROGUE, 2)]
+    presses = [press(100, TANK), press(101, HEAL), press(118, TANK), press(119, ROGUE, 2)]
     assert [len(w) for w in bst.windows(presses)] == [2, 2]
 
 
