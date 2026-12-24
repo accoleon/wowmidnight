@@ -16,6 +16,7 @@
   mplus-compare census      --ref R --ours DB [...]   every ability's casts per minute per spec; never-cast flags
   mplus-compare buffs       --ref R --ours DB [...]   every buff each player holds: applications, time up, what only one side has
   mplus-compare healing     --ref R --ours DB [...]   heals given and absorbs held, per player and spell
+  mplus-compare cooldowns   --ref R --ours DB [...]   the cooldowns the reference casts together, ours beside them
   mplus-compare all         --ref R --ours DB --out DIR   every analysis, one report bundle
   mplus-compare anchors     --ref R [--ours DB]       the windows each side resolves (the reference's gathers, our chains)
   mplus-compare accept      --ref R --ours DB [--plan FILE] [--json OUT]   pass or fail per acceptance point of our keystone runs
@@ -2275,10 +2276,94 @@ def healing(ctx):
 
 
 
+# a cooldown: cast this often a minute at most, and at least so many times in the window; a partner stands within so many seconds of a
+# cast of it in this share of the reference's casts
+COOLDOWN_CPM, COOLDOWN_CASTS, PARTNER_S, PARTNER_SHARE = 1.25, 6, 3.0, 0.6
+
+
+def beside(at, times, before, after):
+    """Share of the casts `at` with one of `times` from `before` s ahead of it to `after` s behind it."""
+    times = sorted(times)
+    hit = 0
+    for t in at:
+        i = bisect.bisect_left(times, t - before)
+        hit += i < len(times) and times[i] <= t + after
+    return hit / len(at) if at else None
+
+
+def cooldowns(ctx):
+    sec = Section("cooldowns", "The cooldowns the reference casts together, and how often ours does; the damage they give on a pack")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    wp = window_parties(ctx)
+    both, _, _ = ctx.specs()
+    name = ctx.spells.name
+    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
+                    f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
+                    f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute and {COOLDOWN_CASTS} times or more by the reference; partner = an ability "
+                    f"within {PARTNER_S:g} s of {PARTNER_SHARE:.0%} or more of its casts and no more than four times as often cast; damage = of the 12 s "
+                    "after a cast that strike 5 creatures or more"]
+    rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
+    minutes = (rw.hi - rw.lo) / 60
+
+    def sort_casts(casts, second):
+        out, last = defaultdict(list), {}
+        for t, s in sorted(casts):
+            n = name(s).lower()
+            if n not in last or t - last[n] >= 1.5 * second:
+                out[n].append(t / second)
+            last[n] = t
+        return out
+
+    def pack_damage(at, hits):
+        got = []
+        for t in at:
+            window = [h for h in hits if t <= h[0] <= t + 12]
+            if len({h[2] for h in window}) >= 5:
+                got.append(sum(h[1] for h in window))
+        return got
+    for spec in both:
+        a = ctx.ref_spec(spec)[0]
+        ref = sort_casts([(t, s) for t, s, _, _ in rc.get(a, [])], 1)
+        label = {name(s).lower(): name(s) for _, s, _, _ in rc.get(a, [])}
+        ref_hits = [(d[0], d[2], d[5]) for d in rd.get(a, [])]
+        ours = []
+        for P, w in wp:
+            for g, m in P.members.items():
+                if m["spec"] == spec:
+                    ours.append((sort_casts([(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))], 1000),
+                                 [(d[0] / 1000, d[2], d[4]) for d in our_damage(P, g, w.lo, w.hi)]))
+        rows, burst = [], []
+        for cd, at in ref.items():
+            if len(at) < COOLDOWN_CASTS or len(at) / minutes > COOLDOWN_CPM:
+                continue
+            o_at = [x[0].get(cd, []) for x in ours]
+            r_dmg, o_dmg = pack_damage(at, ref_hits), [v for x, c in zip(ours, o_at) for v in pack_damage(c, x[1])]
+            if len(r_dmg) >= 3:
+                rv, ov = sum(r_dmg) / len(r_dmg), sum(o_dmg) / len(o_dmg) if o_dmg else None
+                burst.append([label[cd], len(r_dmg), len(o_dmg), rv, ov, ratio(ov, rv)])
+            for other, times in ref.items():
+                if other == cd or len(times) > 4 * len(at):
+                    continue
+                r = beside(at, times, PARTNER_S, PARTNER_S)
+                if r < PARTNER_SHARE:
+                    continue
+                n = sum(len(c) for c in o_at)
+                o = sum((beside(c, x[0].get(other, []), PARTNER_S, PARTNER_S) or 0) * len(c) for x, c in zip(ours, o_at)) / n if n else None
+                rows.append([label[cd], label[other], len(at), r, beside(at, times, PARTNER_S, 0), n, o])
+                if ctx.ours:
+                    sec.gap(f"{spec} {label[cd]} with {label[other]}", r, o, f"{spec} pairs", "cooldowns")
+        rows.sort(key=lambda r: ((r[6] or 0) - r[3], r[0]))
+        sec.table(f"{spec}: cast together", ["cooldown", "partner", "ref casts", "ref share", "partner ahead", "ours casts", "ours share"], rows)
+        sec.table(f"{spec}: damage of the 12 s after a cast into 5 creatures or more", ["cooldown", "ref casts", "ours casts", "reference", "ours", "ratio"],
+                  sorted(burst, key=lambda r: r[5] or 0))
+    return sec
+
+
+
 ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census, "buffs": buffs, "healing": healing}
+            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns}
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "tank-gather": "gather:1",
-                  "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run"}
+                  "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run"}
 
 
 # ---------------------------------------------------------------- accept

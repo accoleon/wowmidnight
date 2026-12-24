@@ -25,6 +25,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `census` | every ability's casts and damage events per minute per spec; abilities the reference casts and ours never does; `triggered`: the log counts casts a talent triggers, the damage events compare | Casts/Friendlies |
 | `buffs` | every buff each player holds, applications a minute and time up, with the buffs only one side has |
 | `healing` | heals given by player and spell, and the absorbs that stopped damage on each player |
+| `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack |
 | `all` | every analysis above (`tank-position` only when a cached page carries positions); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
