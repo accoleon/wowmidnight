@@ -1,0 +1,160 @@
+# stage-library from-report: report 1gtpwxF3DGCTaXhP, fight 10
+# reference: 12825-dungeon-mythic-plus-den-of-nalorakk-1gtpwxF3DGCTaXhP-10.json
+# encounter: Den of Nalorakk (12825), difficulty: difficulty 10, kill, 5 players
+# bot item level (Warcraft Logs average equipped):
+#   Brelgeifous  Druid        Guardian       337
+#   Naeziadrarx  Shaman       Restoration    335
+#   Rarshaethax  Warrior      Arms           339
+#   Flisothar    Rogue        Subtlety       338
+#   Riagarbias   DemonHunter  Havoc          338
+# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf
+# races picked (not the player's): Naeziadrarx Draenei
+# Naeziadrarx: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# bot names are generated; no player name is in this file
+
+# reference-player: Druid-Guardian 1
+# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+bot Brelgeifous NightElf Male Druid Guardian 90
+  runes 1279599 1279605 1287555 1279610 1279614
+  talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMMAAAAAgZsZAbbzMYMLDgJAAAgNMzAsYgBsYBgZGAD
+  gear
+    head=,id=271528,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240890,crafted_stats=32/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    neck=,id=268265,bonus_id=42/13668/13335/13848/13987,gem_id=240890/240890
+    shoulder=,id=271526,bonus_id=13694/13697/12854,enchant_id=8031,crafted_stats=36/49 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271531,bonus_id=13334/6652/12854/14049/13690/13698/1587,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240890
+    hands=,id=271529,bonus_id=13334/13691/6652/13697/12854,enchant_id=8729,crafted_stats=40/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    waist=,id=271525,bonus_id=13335/40/12854/13696/13695/1587,gem_id=240890,crafted_stats=36/40 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    legs=,id=244574,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7993
+    finger1=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240983
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240890
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270175,bonus_id=6652/13335/13848
+    main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  .bots give Brelgeifous 241324 1
+  .bots give Brelgeifous 259085 5
+  .bots give Brelgeifous 242747 1
+  .bots give Brelgeifous 243734 1
+  .bots give Brelgeifous 271887 5
+  .bots give Brelgeifous 271884 1
+
+# reference-player: Shaman-Restoration 1
+# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+bot Naeziadrarx Draenei Male Shaman Restoration 90
+  runes 1279599 1279605 1287555 1279613 1279614
+  talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
+  gear
+    head=,id=271483,bonus_id=13335/40/13696/13692/12854/13658/13695,enchant_id=8017,gem_id=240916,crafted_stats=40/32 # stats-from-sheet (within 7; off the sheet: Liquid Luster (item level 278))
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240983/240916
+    shoulder=,id=271481,bonus_id=6652/13694/13697/12854,enchant_id=8001,crafted_stats=32/40 # stats-from-sheet (within 7; off the sheet: Liquid Luster (item level 278))
+    back=,id=271478,bonus_id=6652/13335/12854/1587
+    chest=,id=271486,bonus_id=13334/6652/13846/13690/12854/13658,enchant_id=7987
+    shirt=,id=89195
+    wrist=,id=244584,bonus_id=12214/12497/13751/14001/8960/12384/8795/13836/13696
+    hands=,id=271484,bonus_id=13334/6652/14049/13691/13697/12854,enchant_id=8727
+    waist=,id=271480,bonus_id=6652/13335/12854/13696/1587/13695,gem_id=240916
+    legs=,id=271482,bonus_id=41/12854/13440/13693/13698/1587,enchant_id=7935
+    feet=,id=244577,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836,enchant_id=7963
+    finger1=,id=268252,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240916
+    finger2=,id=272148,bonus_id=13668/12854,enchant_id=7967,gem_id=240916
+    trinket1=,id=270162,bonus_id=6652/13335/12856
+    trinket2=,id=270171,bonus_id=6652/13334/12856
+    main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
+    off_hand=,id=251196,bonus_id=13440/6652/12699/12856
+  .bots give Naeziadrarx 241320 1
+  .bots give Naeziadrarx 259085 5
+  .bots give Naeziadrarx 242747 1
+  .bots give Naeziadrarx 271887 5
+  .bots give Naeziadrarx 271884 1
+  keystone 586 24
+
+# reference-player: Warrior-Arms 1
+bot Rarshaethax Dwarf Male Warrior Arms 90
+  runes 1279599 1279603 1287555 1279610 1279614
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
+  gear
+    head=,id=271456,bonus_id=6652/13335/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240906
+    neck=,id=268265,bonus_id=40/13668/13335/13848/13987,gem_id=240892/240967
+    shoulder=,id=271454,bonus_id=13335/40/13694/13697/12854,enchant_id=8001,crafted_stats=49/36 # stats-from-sheet (within 5)
+    back=,id=268253,bonus_id=40/13662/13335/13848
+    chest=,id=271459,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 5)
+    shirt=,id=268274
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8793/13836/13696,gem_id=240916
+    hands=,id=271457,bonus_id=13335/40/13691/13697/12854,crafted_stats=49/36 # stats-from-sheet (within 5)
+    waist=,id=268259,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240906
+    legs=,id=271878,bonus_id=6652/13662/13335/13848/13708,enchant_id=8163
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240900
+    finger2=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=270173,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  .bots give Rarshaethax 241324 1
+  .bots give Rarshaethax 259085 5
+  .bots give Rarshaethax 242747 1
+  .bots give Rarshaethax 243734 1
+  .bots give Rarshaethax 241288 5
+  .bots give Rarshaethax 271887 1
+
+# reference-player: Rogue-Subtlety 1
+bot Flisothar Dwarf Female Rogue Subtlety 90
+  runes 1279599 1279603 1287555 1279612 1279614
+  skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
+  talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYmZbZmZMzMjBMz2AAAAwgxAGzihBGYWYhWshZAzMYmZA
+  gear
+    head=,id=271510,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=8017,gem_id=240898,crafted_stats=36/49 # stats-from-sheet (within 19)
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240898
+    shoulder=,id=271508,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8001,crafted_stats=32/49 # stats-from-sheet (within 19)
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271513,bonus_id=13334/6652/12854/14049/13690/13698/1587,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 19)
+    shirt=,id=3428
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240898
+    hands=,id=244575,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836
+    waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240898
+    legs=,id=271509,bonus_id=13335/43/13848/13693/13698/1597,enchant_id=8159,crafted_stats=36/49 # stats-from-sheet (within 19)
+    feet=,id=159304,bonus_id=13440/6652/13662/12699/12854,enchant_id=7963
+    finger1=,id=268249,bonus_id=40/13668/13335/12854,enchant_id=7967,gem_id=240898
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240898
+    trinket1=,id=270175,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=40/13334/12856
+    main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=275070,bonus_id=6652/12856,enchant_id=8689
+  .bots give Flisothar 241326 1
+  .bots give Flisothar 259085 5
+  .bots give Flisothar 242747 1
+  .bots give Flisothar 243734 2
+  .bots give Flisothar 241288 5
+
+# reference-player: DemonHunter-Havoc 1
+bot Riagarbias NightElf Male DemonHunter Havoc 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents CEkAAAAAAAAAAAAAAAAAAAAAAYGMzMz2MmZmZGzkxMDAAAAAAY2MmtBzMz2MzYZmxMWmZYsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
+  gear
+    head=,id=271537,bonus_id=6652/13335/13847/13848/13695/13692/13698/1597,enchant_id=8017,gem_id=240908,crafted_stats=49/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240908/240908
+    shoulder=,id=271535,bonus_id=13335/43/13694/13697/12854,enchant_id=8001,crafted_stats=36/32 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    back=,id=268253,bonus_id=40/13662/13335/13848
+    chest=,id=271540,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240983
+    hands=,id=271538,bonus_id=13335/13691/6652/13697/12854,enchant_id=8727,crafted_stats=49/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    waist=,id=268227,bonus_id=6652/13696/13662/13335/12854/13695,gem_id=240908
+    legs=,id=271536,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159,crafted_stats=32/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
+    feet=,id=268261,bonus_id=6652/13662/13335/12854,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240908
+    finger2=,id=251136,bonus_id=42/13668/12854,enchant_id=7967,gem_id=240908
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=6652/13335/13848
+    main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=237840,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  .bots give Riagarbias 241326 1
+  .bots give Riagarbias 259085 5
+  .bots give Riagarbias 242747 1
+  .bots give Riagarbias 243734 2
+  .bots give Riagarbias 241288 6
+  .bots give Riagarbias 271884 1
+
+party Brelgeifous,Naeziadrarx,Rarshaethax,Flisothar,Riagarbias
+  instance 2825 mythic
+  keystone_route log-27177711

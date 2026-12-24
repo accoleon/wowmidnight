@@ -203,6 +203,7 @@ def test_the_logs_are_measured_against_each_other_and_kept(world, monkeypatch): 
 
 def test_the_report_shows_the_logs_beside_ours(world, monkeypatch):  # noqa: F811
     logged(world, monkeypatch)
+    monkeypatch.setattr(mr.Dungeon, "own_log", lambda *_: None)
     doc = build(world)
     walk = next(k for k in doc["sets"]["set"]["keys"] if k["level"] == 10)["off_route"]["walk"]
     assert walk["share"] <= walk["outside_share"]

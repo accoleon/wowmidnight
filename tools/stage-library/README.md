@@ -26,7 +26,7 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   races are logged and which are picked. With a logged race the sheet fit takes The Human Spirit off for a Human only.
 - `flasks`: a player with a flask aura in its CombatantInfo at the pull (the aura's spell is an `ItemEffect` of a consumable item of
   subclass 3, found through `ItemXItemEffect`) gets `  .bots give <bot> <item> 1` in its bot block; a player with none gets no line.
-  `--no-flasks` skips it (one extra events query). Augment runes and food are not written.
+  `--no-flasks` skips it (one extra events query). Augment runes, food and weapon oils: `--pull-items`.
 - `runes`: each bot gets the `runes` line of its player (`--no-runes` skips it; one extra events query). The line is read
   from the rune events (ability ids filtered in one paged events query) the player is the source of, tier by tier: Core
   Rune (Unleashed Fire 1286970/1263002, Void-Touched Orbs 1286716/1286721 or the orb aura 1287425), Self-Mending heal
@@ -34,7 +34,17 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   (1287772 Critical Power, 1287774 Burning Haste, 1287771 Masterful Cunning, 1287770 Versatile Warrior), Echoes 1289063,
   else Overload when the Core Rune hit is above 4500 unmitigated (the heal half above 9500 when no hit is logged; a `# runes:`
   comment says so). A player with no rune event gets `runes none`; a fight with no rune event at all gets no line. Lynxlike
-  Reflexes and Residual Energy leave no event and are never written. Auras other players received do not count.
+  Reflexes and Residual Energy leave no event and are written with `--keystone` only. Auras other players received do not count.
+- `--pull-items`: `.bots give` lines for the augment rune (five, one is lost at each death), the food and the weapon oil or whetstone of each
+  weapon the player had at the pull (`PullItems`). Hearty Well Fed names no food: Hearty Royal Roast 242747 is written for it.
+- `--keystone LEVEL [--route NAME]`: the party starts a key of the logged dungeon. It implies `--pull-items` and writes the tank's `keystone` line, the
+  party's `instance` line and, with `--route`, its `keystone_route` (a `named_route` of the dungeon's guide). A tier of Omnium Folio runes the log shows
+  nothing of, in a build it shows otherwise, gets the rune that leaves no event (Lynxlike Reflexes, Residual Energy), with a `# runes:` comment. A player that used an
+  object of the dungeon which asks for a profession (`USE_NEEDS_SKILL`) gets its `skill` line.
+
+  ```
+  tools/stage-library/stage-library from-report nMqTCFLx9XH31vG6 --fight 14 --keystone 24 --route blood --offline --out F
+  ```
 - Crafted items the log does not fully record: a gear entry whose ItemSparse has crafted stat slots (`StatModifierBonusStat`
   24/25) and whose bonus ids hold no ItemBonus type-25 row gets `# crafted-stats-unlogged` at the end of its slot line (an
   item with a type-25 row stages exactly from its bonus ids). When the logged combatant stat sheet (`combatantInfo.stats`:

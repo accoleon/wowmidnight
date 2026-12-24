@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -690,6 +691,62 @@ class FromReportPotions(unittest.TestCase):
         self.assertEqual(len(gives), 1)
         self.assertEqual(gives[0][1:], ("241288", "1"))
         self.assertEqual(gives[0][0], re.findall(r"(?m)^bot (\w+) ", text)[0])
+
+
+@needs_db2
+class FromReportPullItems(unittest.TestCase):
+    """from-report with the augment rune, food and weapon oil of the pull, and as a keystone party."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.items = sl.PullItems()
+        cls.aura, cls.rune = max(cls.items.runes.items(), key=lambda row: row[1])
+        cls.enchant, cls.oil = max(cls.items.oils.items())
+
+    def event(self, oiled=(15, 16)):
+        gear = [{"id": 1, "temporaryEnchant": self.enchant} if n in oiled else {"id": 1} for n in range(18)]
+        return {"auras": [{"ability": self.aura}, {"ability": 1285644}, {"ability": 1459}], "gear": gear}
+
+    def test_items_of_a_pull(self):
+        self.assertEqual(self.items.of_pull(self.event(), 5), [(self.rune, 5), (242747, 1), (self.oil, 2)])
+        self.assertEqual(self.items.of_pull(self.event(oiled=(15,)), 1)[-1], (self.oil, 1))
+        self.assertEqual(self.items.of_pull({}, 5), [])
+
+    def test_the_whetstone_of_a_logged_brewmaster(self):
+        self.assertEqual(self.items.oils.get(7905), 237371)
+
+    def test_runes_without_an_event_are_added_to_their_empty_tier_only(self):
+        tiers = {word: sorted(runes.values()) for word, runes in sl.RUNE_TIERS}
+        shown = [ids[0] for word, ids in tiers.items() if word not in ("tier 2", "capstone")]
+        ids, notes = sl.with_eventless_runes((shown, []))
+        self.assertLessEqual({1279605, 1279615}, set(ids))
+        self.assertEqual(len(notes), 2)
+        other = next(i for i in tiers["tier 2"] if i != 1279605)
+        self.assertNotIn(1279605, sl.with_eventless_runes((shown + [other], []))[0])
+        self.assertEqual(sl.with_eventless_runes(([], [])), ([], []))
+
+    def test_an_encounter_that_is_no_keystone_run_is_refused(self):
+        self.assertEqual(sl.keystone_of(sl.DB2_DIR, 12825)[0], 2825)
+        with self.assertRaises(sl.StageError):
+            sl.keystone_of(sl.DB2_DIR, 3207)
+
+    def render(self, **kw):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(sl, "keystone_of", lambda dbc, encounter: (2825, 559)):
+            fx = fixture_cache(d)
+            players = sl.players_of(fx["player_details"])
+            put_cache(d, sl.q_combatant_info(fx["code"], fx["fight"]), {"reportData": {"report": {"events": {
+                "data": [{"type": "combatantinfo", "sourceID": players[0]["id"], "auras": [{"ability": self.aura}]}]}}}})
+            return sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"], **kw)
+
+    def test_a_keystone_party_holds_its_key_and_its_route(self):
+        text = self.render(pull_items=self.items, keystone=24, route="log-1", rune_uses=3)
+        self.assertEqual(re.findall(r"(?m)^  keystone (.*)$", text), ["559 24"])
+        self.assertIn("\n  instance 2825 mythic\n  keystone_route log-1\n", text)
+        self.assertEqual([m[1:] for m in re.findall(r"(?m)^  \.bots give (\w+) (\d+) (\d+)$", text)], [(str(self.rune), "3")])
+
+    def test_without_a_keystone_no_key_line_is_written(self):
+        self.assertNotRegex(self.render(), r"(?m)^  (keystone|keystone_route|skill|instance \d+ mythic)")
 
 
 @needs_db2

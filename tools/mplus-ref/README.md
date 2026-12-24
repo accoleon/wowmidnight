@@ -96,6 +96,23 @@ positions in their logs, and prints (or with `--write` puts in the guide) the `c
 
 The spawns come from the world database (`--db`), or from a file (`--spawns`: guid, entry, x, y, z).
 
+## The route
+
+`route RUN_ID --name NAME --id N` prints the route a stored run played as lines of the dungeon's guide (`tools/dungeon-guide/README.md`), `--write` puts
+them in the guide in place of the older lines of that route, `--json` prints the numbers. The route is a `named_route ... given`: no party follows it by itself.
+
+- A creature of the log is the spawn of its entry nearest to where it was first seen; one dragged before its first blow is the free spawn in a pack that
+  fights beside it. The packs that died are the pulls, in the order of their first blows.
+- Pulls fought at one stand of the tank, or struck within 35 s of the last first blow of a gather that still lives, are one `pull` chain; its `stand` line says
+  where the log's tank stood and until when. A pack more than half of which outlives the boss's first blow is carried `into` it.
+- `lust route` on the pull a Bloodlust was cast in; one in a boss fight is a comment, as are the uses of `--objects` (offerings) and creatures left alive.
+- A `passage` of the guide is taken over when the log's tank also comes past its creatures.
+- `--also` adds spawns the log's party leaves alive (a pack passed under Shroud of Concealment that a bot party cannot pass), `--without` leaves spawns out.
+  The notes name the packs passed under a concealment.
+- The last line gives the forces of the route beside those the key needs; each boss's comment gives them so far.
+
+The way follows with `corridor` for the new route, its own run first.
+
 ## Not available
 
 The Mythic Dungeon Tools route behind `route_key`: raider.io exposes no public route endpoint (`api/v1/mythic-plus/route`, `routes`
