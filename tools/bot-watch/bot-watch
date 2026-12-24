@@ -1453,7 +1453,11 @@ def last_event(guid):
     try:
         con = sqlite3.connect(f"file:{EVENTS_DB}?mode=ro", uri=True)
         try:
-            return con.execute("SELECT IFNULL(MAX(id),0) FROM event").fetchone()[0]
+            # `event` is a view over these where the hits and heals have tables of their own.
+            tables = [t for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('event', 'event_row', "
+                                                "'damage_done', 'heal_done', 'damage_taken', 'damage_white', 'damage_pet_white', "
+                                                "'heal_projection')")]
+            return max((con.execute(f"SELECT IFNULL(MAX(id),0) FROM {t}").fetchone()[0] for t in tables), default=0)
         finally:
             con.close()
     except sqlite3.Error:

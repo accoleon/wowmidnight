@@ -338,6 +338,18 @@ def _q_int(q, key):
     return int(m.group(1)) if m else None
 
 
+def near_sample(samples, t, tol):
+    """The sample ([t, x, y, facing, hp, maxhp], in the order of t) nearest to t, None when none is within tol."""
+    if not samples:
+        return None
+    i = bisect.bisect_left(samples, [t])
+    best = None
+    for j in (i - 1, i):
+        if 0 <= j < len(samples) and abs(samples[j][0] - t) <= tol and (best is None or abs(samples[j][0] - t) < abs(best[0] - t)):
+            best = samples[j]
+    return best
+
+
 class RefFight:
     """One Warcraft Logs fight read from the cache: events by data type and hostility over a fight-time window (coverage
     checked), actors, abilities, the players with spec and role, positions."""
@@ -511,15 +523,7 @@ class RefFight:
         return self._pos
 
     def near(self, key, t, tol=1.0):
-        v = self.positions().get(key)
-        if not v:
-            return None
-        i = bisect.bisect_left(v, [t])
-        best = None
-        for j in (i - 1, i):
-            if 0 <= j < len(v) and abs(v[j][0] - t) <= tol and (best is None or abs(v[j][0] - t) < abs(best[0] - t)):
-                best = v[j]
-        return best
+        return near_sample(self.positions().get(key), t, tol)
 
     def speed(self, key, t):
         a, b = self.near(key, t - 0.5, 1.0), self.near(key, t + 0.5, 1.0)
@@ -575,6 +579,34 @@ def resolve_ref(selector, cache):
 
 
 # ---------------------------------------------------------------- our telemetry
+
+class OurPositions:
+    """The samples of one party's instance in [lo, hi] ms, read as RefFight's positions are: seconds from the party's start, a
+    member under its guid, a creature under minus its `unit` row."""
+
+    def __init__(self, P, lo, hi):
+        self._pos, self._actors, self._players = defaultdict(list), {}, dict(P.members)
+        cols = "(t-?)/1000.0, x/100.0, y/100.0, o/1000.0, hp, max_hp"
+        for g in P.members:
+            self._pos[f"{g}.0"] = [list(r) for r in P.db.q(f"select {cols} from member_sample where guid=? and run_id=? and t between ? and ? "
+                                                           "order by t", P.start, g, P.run, lo, hi)]
+        for unit, entry, *at in P.db.q(f"select s.unit, u.entry, {cols} from creature_sample s join unit u on u.id=s.unit "
+                                       "where s.instance_id=? and s.run_id=? and s.t between ? and ? order by s.t", P.start, P.instance, P.run, lo, hi):
+            self._pos[f"{-unit}.0"].append(at)
+            self._actors[-unit] = {"type": "NPC", "gameID": entry}
+
+    def positions(self):
+        return self._pos
+
+    def master(self):
+        return self._actors, {}
+
+    def players(self):
+        return self._players
+
+    def near(self, key, t, tol=1.0):
+        return near_sample(self._pos.get(key), t, tol)
+
 
 class Party:
     def __init__(self, db, run, group, start, level, instance):
@@ -638,6 +670,14 @@ class Ours:
             self.label = Path(path).parent.name
         self.runs = {int(x) for x in runs.split(",") if x} if runs else None
         self.con = sqlite3.connect(f"file:{p}?mode=ro&immutable=1", uri=True)
+        self.sampled = bool(self.q("select 1 from sqlite_master where name='member_sample'"))
+
+    def track(self, guid, run, lo, hi):
+        """(t, x, y) of a bot in [lo, hi] ms: its samples, or the places its events were written at."""
+        got = self.q("select t, x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? order by t",
+                     guid, run, lo, hi) if self.sampled else []
+        return got or self.q("select t, x, y from event where guid=? and run_id=? and t between ? and ? and x is not null order by t",
+                             guid, run, lo, hi)
 
     def q(self, sql, *a):
         return self.con.execute(sql, a).fetchall()
@@ -1719,8 +1759,7 @@ def tank_gather(ctx):
             o_cat[cat_of[s]] += 1
             o_spell[s] += 1
         pos = []
-        for p in o.q("select t, x, y from event where guid=? and run_id=? and t between ? and ? and x is not null order by t",
-                     tank, P.run, b - 3000, end + 3000):
+        for p in o.track(tank, P.run, b - 3000, end + 3000):
             if not pos or p[0] - pos[-1][0] >= 250:   # one sample per 0.25 s: a burst of rows at one spot is one position
                 pos.append(p)
         ts = [p[0] for p in pos]
@@ -1731,7 +1770,7 @@ def tank_gather(ctx):
                 if v < 40:
                     o_spd.append(v)
         hp = o.q("select json_extract(payload,'$.hp'), json_extract(payload,'$.max_hp') from event where guid=? and run_id=? and "
-                 "feature='damage' and type='taken' and t between ? and ? and json_extract(payload,'$.max_hp')>0 order by t desc limit 1",
+                 "feature='damage' and type='taken' and t between ? and ? and json_extract(payload,'$.max_hp')>0 order by t desc, id desc limit 1",
                  tank, P.run, b, end)
         if hp:
             hp_end.append(100.0 * hp[0][0] / hp[0][1])
@@ -1856,6 +1895,30 @@ def ours_position_probe(P, w):
     return xy, face
 
 
+def ours_tank_position(ctx, sec, parties, after_s):
+    """The per-phase table of each party of ours, from its samples: from the gather's begin to after_s past its stand."""
+    pct = lambda x: None if x is None else round(100 * x)
+    walk, close, spreads, rows = [], [], defaultdict(list), []
+    for P, w in parties:
+        lo, end = (w.begin - P.start) / 1000, (w.stand - P.start) / 1000
+        at = OurPositions(P, w.begin - 2000, w.stand + int(after_s * 1000) + 2000)
+        ph = phase_summary(tank_position_rows(at, P.tank(), lo, end + after_s), end)
+        walk.append(ph["walk"]["speed"])
+        close.append(ph["stand"]["t90"])
+        for off, yards in ph["stand"]["spread"].items():
+            spreads[off].append(yards)
+        rows += [[P.label, n, s["samples"], s["speed"], s["moving"], pct(s["forward"]), pct(s["strafe"]), pct(s["back"]), s["behind"], s["pack"], s["t90"]]
+                 for n, s in ph.items()]
+    sec.sources.append(f"ours {ctx.ours_label()}: member_sample (the tank) and creature_sample (each creature in combat with the party); "
+                       f"{len(parties)} parties")
+    sec.table("Ours per phase", ["party", "phase", "samples", "median yd/s", "moving", "forward %", "strafe %", "back %", "mean behind",
+                                 "pack within 30", "s to 90% within 8"], rows)
+    mid = lambda v: med([x for x in v if x is not None])
+    sec.table("Ours: pack spread (yd) after the stand, median of the parties", ["+0 s", "+4 s", "+8 s"], [[mid(spreads[o]) for o in (0, 4, 8)]])
+    sec.headline |= {"ours: walk median yd/s": mid(walk), "ours: s to 90% within 8": mid(close),
+                     "ours: spread +0/+4/+8 s": "/".join(cell(mid(spreads[o])) for o in (0, 4, 8))}
+
+
 def tank_position(ctx):
     sec = Section("tank-position", "The tank's movement against its facing, and the pack around it, per 0.5 s")
     ctx.win = ctx.win.stand_kind()
@@ -1892,6 +1955,10 @@ def tank_position(ctx):
                     "spread +0/+4/+8 s": "/".join(cell(sp.get(o)) for o in (0, 4, 8))}
     if ctx.ours:
         wp = [(P, w) for P, w in window_parties(ctx, open_end=True) if P.tank()]
+        sampled = [(P, w) for P, w in wp if P.db.sampled and w.stand is not None]
+        if sampled:
+            ours_tank_position(ctx, sec, sampled, hi - stand)
+            return sec
         probes = [ours_position_probe(P, w) for P, w in wp]
         sec.sources.append(f"ours {ctx.ours_label()}: the tank's rows with x/y, Combat.spacing.posture geometry rows (x, y, facing, one target); "
                            f"{len(wp)} parties")

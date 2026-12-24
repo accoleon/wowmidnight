@@ -383,6 +383,33 @@ def test_tank_position_ours_lacks_positions(env):
     assert "ours: no positions in telemetry (needs" in r.stdout
 
 
+def test_tank_position_ours_from_the_samples(env):
+    """The tank walks 7 yd/s along x to its stand at +30 s and faces that way; one creature follows 4 yd behind it."""
+    make_cache(env)
+    add_positions(env)
+    db = make_db(env)
+    con = sqlite3.connect(db)
+    con.executescript("""create table unit (id integer primary key, guid text, low int, entry int, name text);
+        create table member_sample (run_id int, t int, guid int, instance_id int, x int, y int, o int, hp int, max_hp int);
+        create table creature_sample (run_id int, t int, instance_id int, unit int, x int, y int, o int, hp int, max_hp int);
+        insert into unit values (5, 'C5', 5, 500, 'Brute');""")
+    for i in range(0, 90):
+        x = min(i, 60) * 350
+        con.execute("insert into member_sample values (1,?,1,7,?,0,0,10,10)", (T0 + i * 500, x))
+        if i % 2 == 0:
+            con.execute("insert into creature_sample values (1,?,7,5,?,0,0,10,10)", (T0 + i * 500, x - 400))
+    con.commit()
+    con.close()
+    r = run(env, "tank-position", "--ref", "123", "--ours", str(db), "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"), "--json")
+    assert r.returncode == 0, r.stderr
+    sec = json.loads(r.stdout)["sections"][0]
+    table = next(t for t in sec["tables"] if t["title"].startswith("Ours per phase"))
+    phases = {row[1]: row for row in table["rows"]}
+    assert phases["walk"][3] == pytest.approx(7, abs=0.1) and phases["walk"][5] == 100
+    assert phases["stand"][9] == 1 and phases["stand"][10] == 0
+    assert "no positions" not in r.stdout
+
+
 def test_tank_position_without_cached_positions_stops(env):
     make_cache(env)
     r = run(env, "tank-position", "--ref", "123", "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"))
