@@ -693,6 +693,10 @@ def test_logs_agree_on_a_pair(mc):
     assert not mc.agrees([0.7, 0.9]) and not mc.agrees([0.7, 0.9, 0.55]) and not mc.agrees([0.9, 0.9, 0.1])
 
 
+def test_by_targets_takes_a_hit_at_the_edge_of_a_cast_nobody_else_fights_beside(mc):
+    assert mc.by_targets([(10, "Storm")], [(10 - mc.CAST_LATE_S, "Storm", 5)], []) == {}
+
+
 def test_by_targets(mc):
     others = [(10, "a"), (10, "b"), (10, "c"), (30, "a")]
     got = mc.by_targets([(10.3, "Storm"), (30, "Storm"), (60, "Storm")], [(10, "Storm", 5), (12, "Storm", 7), (30, "Storm", 1), (60, "Storm", 9)], others)

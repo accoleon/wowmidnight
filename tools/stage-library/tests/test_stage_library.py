@@ -863,15 +863,16 @@ class LoggedRaces(unittest.TestCase):
         self.assertNotIn("# races logged", text)
         self.assertIn("# races picked (not the player's): ", text)
 
-    def test_the_other_faction_is_picked_and_said(self):
+    def test_a_logged_race_of_the_other_faction_is_staged_and_said(self):
         specs, _ = data()
         _, players = self.players(specs)
         roster = [self.entry(specs, s, self.usable(specs, s, "horde" if n else "alliance", ("Dracthyr",)))
                   for n, (_, _, s) in enumerate(players)]
         with tempfile.TemporaryDirectory() as base:
             text = self.render(base, roster)
-        self.assertEqual(text.count("which cannot join the Horde group"), 1)
-        self.assertEqual(len(re.findall(r"^# races picked \(not the player's\): \w+ \w+$", text, re.M)), 1)
+        self.assertEqual(text.count("the server needs AllowTwoSide.Interaction.Group = 1"), 1)
+        self.assertNotIn("# races picked", text)
+        self.assertEqual(sorted(l.split()[2] for l in text.splitlines() if l.startswith("bot ")), sorted(sl.word(r["race"]) for r in roster))
 
     def test_a_race_the_class_cannot_have_is_refused(self):
         specs, _ = data()
