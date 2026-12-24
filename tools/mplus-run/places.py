@@ -126,6 +126,16 @@ def place_bounds(places, side, killed, pulls=None, log=None, shift=0):
     return [(p["name"], a, b) for p, a, b in zip(places, starts, starts[1:] + [last])]
 
 
+def reached(bounds, end):
+    """(name, from, to, finished) of every place of `bounds` a side has entered; the place it is still in ends at `end`."""
+    for name, a, b in bounds:
+        if a is None:
+            continue
+        done = b is not None and b >= a
+        if done or not any(s is not None and s > a for _, s, _ in bounds):
+            yield name, a, b if done else end, done
+
+
 def log_shift(record):
     """Key seconds of a fight second 0. The stored clock is the clear time less the log's end, and the clear time holds the death
     penalties: the penalty that puts the log's start within 12 s before the key's start is the one that was paid."""

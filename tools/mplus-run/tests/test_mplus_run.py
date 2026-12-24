@@ -440,29 +440,95 @@ def test_the_log_of_a_route_is_the_first_of_its_corridor(world):
 
 # ---- changes
 
-def test_damage_per_second_of_the_clock_by_phase():
+def test_damage_by_place_and_part():
     """Three creatures by second 10: the gather ends there, and the seconds nobody strikes count in the stack."""
     D = mr.arc.Damage
     damage = [D(0, 1, 0, 100, False, "a", 7, False), D(10, 1, 0, 100, False, "b", 7, False), D(10, 2, 0, 100, False, "c", 7, False),
               D(20, 2, 0, 600, False, "a", 7, True)]
     side = mr.Side(types.SimpleNamespace(afar=set(), creature={}), damage, [], 40)
     spec = {1: "A", 2: "B"}.get
-    gather, stack = mr.phase_rows([("x", 0, 40), ("open", 41, None)], side, damage, [(12, 2, 50)], spec, set(), [(5, 10), (20, 30)], 200)
-    assert (gather["struck"], gather["killed"], gather["forces_pct"], gather["forces_total_pct"]) == (1, 0, 5, 5)
-    assert (stack["struck"], stack["killed"], stack["forces_pct"], stack["forces_total_pct"]) == (3, 1, 15, 20)
+    gather, stack = mr.phase_rows([("x", 0, 40), ("open", 41, None)], side, damage, spec, set())
     pace = mr.pace_rows([(5, 10), (400, 30)], 200, [350], 500)
     assert pace["300"] == dict(forces_pct=5, bosses=0, over=False) and pace["600"] == dict(forces_pct=20, bosses=1, over=True)
-    assert (gather["phase"], gather["seconds"], gather["damage"], gather["healing"], gather["peak"]) == ("gather", 10, 100, 0, 3)
-    assert (stack["phase"], stack["seconds"], stack["damage"], stack["healing"], stack["specs"]) == ("stack", 30, 800, 50, {"A": 100, "B": 700})
-    (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, None, spec, {"x"})
-    assert (boss["phase"], boss["damage"], boss["healing"]) == ("boss", 900, None)
+    assert (gather["phase"], gather["seconds"], gather["damage"], gather["struck_s"]) == ("gather", 10, 100, .1)
+    assert (stack["phase"], stack["offset"], stack["seconds"], stack["damage"], stack["specs"]) == ("stack", 10, 30, 800, {"A": 100, "B": 700})
+    assert gather["finished"] and not stack["running"]
+    (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, spec, {"x"})
+    assert (boss["phase"], boss["damage"]) == ("boss", 900)
     close = [D(t, g, 0, 1, False, "a", 7, False) for t, g in ((0, 1), (0, 2), (3, 1), (6, 1), (7, 2), (9, 1), (9, 3))]
-    (idle,) = mr.phase_rows([("x", 0, 10)], mr.Side(types.SimpleNamespace(afar=set(), creature={}), close, [], 9), close, None, spec, {"x"}, dead=[(2, 1.5, 4)])
+    (idle,) = mr.phase_rows([("x", 0, 10)], mr.Side(types.SimpleNamespace(afar=set(), creature={}), close, [], 9), close, spec, {"x"}, dead=[(2, 1.5, 4)])
     assert idle["idle"]["A"] == 0 and idle["idle"]["B"] == 8 and idle["dead"]["B"] == 2      # B strikes at 0 and 7 and is dead at 2 and 3
     (c,) = mr.curve_rows([("x", 0, 40), ("open", 41, None)], [d._replace(amount=d.amount * 10000) for d in damage])
     assert c["at"] == {"0.25": 10, "0.5": 20, "0.75": 20, "0.9": 20} and (c["last_blow"], c["seconds"]) == (20, 40)
     bands = mr.band_rows(side, damage)
     assert sum(b["seconds"] for b in bands.values()) == 41 and sum(b["damage"] for b in bands.values()) == 900
+
+
+def test_a_place_not_finished_is_read_to_the_end_of_the_side():
+    D = mr.arc.Damage
+    damage = [D(t, 1, 0, 100, False, "a", 7, False) for t in (10, 12, 30)]
+    side = mr.Side(types.SimpleNamespace(afar=set(), creature={}), damage, [], 40)
+    bounds = [("x", 0, 10), ("open", 10, None), ("later", None, None)]
+    open_ = [p for p in mr.phase_rows(bounds, side, damage, lambda g: "A", set()) if p["place"] == "open"]
+    assert [(p["finished"], p["running"]) for p in open_][-1] == (False, True) and open_[-1]["start"] + open_[-1]["seconds"] == side.n
+
+
+def log_of_a_place():
+    """A log that reaches the hall at 100 s: its gather 10 s at 30 a second, its stack 10 s, the next place from 120 s."""
+    part = lambda phase, start, damage: dict(place="hall", phase=phase, start=start, offset=start - 100, seconds=10, finished=True, running=False,
+                                             damage=damage, struck_s=1.0, specs={"A": damage}, idle={}, dead={})
+    timeline = {str(s): [2, {"7": 30}, {"A": 30}] for s in range(100, 160)}
+    return dict(phases=[part("gather", 100, 300), part("stack", 110, 300)], timeline=timeline, idle={"A": [101, 125]},
+                taken=[dict(place="hall", start=100, seconds=20, rows=[dict(to="tank", entry=9, spell=5, hits=20, damage=2000)])],
+                hits=[[s, "tank", 9, 5, 1, 100] for s in range(100, 160)])
+
+
+def test_the_log_beside_a_part_we_finished_and_one_we_did_not():
+    log = log_of_a_place()
+    ours = dict(place="hall", phase="gather", offset=0, seconds=20, finished=True, damage=200)
+    beside = mr.part_beside(ours, log)
+    # The log's own part: 30 a second, which over our 20 s is 600.
+    assert (beside["seconds"], beside["damage"], mr.lost_damage(ours, beside)) == (10, 300, 400)
+    # Not finished: the same seconds from the log's arrival, past its own place when ours is longer.
+    ours = dict(place="hall", phase="stack", offset=20, seconds=30, finished=False, damage=200)
+    beside = mr.part_beside(ours, log)
+    assert (beside["start"], beside["seconds"], beside["damage"], beside["idle"]["A"], mr.lost_damage(ours, beside)) == (120, 30, 900, 1, 700)
+    assert mr.part_beside(ours | dict(place="other"), log) is None
+
+
+def test_damage_taken_in_a_place_not_finished_is_beside_the_same_seconds_of_the_log():
+    log = log_of_a_place()
+    assert mr.taken_beside(dict(place="hall", finished=True, seconds=5), log) == {("tank", 9, 5): (20, 2000)}
+    assert mr.taken_beside(dict(place="hall", finished=False, seconds=30), log) == {("tank", 9, 5): (30, 3000)}
+
+
+def test_the_report_shows_the_place_a_key_did_not_finish(world, monkeypatch):
+    fake_log(monkeypatch)
+    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: "5")
+    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
+    (world / "cache/warcraftlogs").mkdir(parents=True)
+    file = world / "dungeons/test-halls.toml"
+    file.write_text(file.read_text().replace('name = "hall"\n', 'name = "hall"\nlog_fight_s = { 5 = 17 }\n'))
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,21,'Combat','damage','taken','',?)",
+                (T0 + 60000, json.dumps(dict(source_guid=creature(3, BOSS), source_entry=BOSS, source="The Boss", spell=8, hp=60, max_hp=100, health_removed=40, original=40))))
+    con.commit()
+    con.close()
+    text = mr.render(build(world), mr.dungeon("test-halls"))
+    part = text.split("## Damage by place and part, +12")[1].split("\n## ")[0]
+    # The boss of the slow key is in the fight when the key is cut at 90 s.
+    assert "s behind" in part and "### beside log 5" in part and "| The Boss | boss | set | 41 to 90 / 41 |" in part
+    assert "Damage over the clock" not in text and "per second of the clock" not in text
+    assert "| x2 |" in text.split("## Damage by place and part, +12")[1].split("### beside")[0]
+    taken = text.split("## Damage taken by place, +12")[1].split("\n## ")[0]
+    assert "| The Boss, 41 s to 90 | tank | all | - | 1.0 / 0 / 0.0 | - |" in taken
+
+
+def test_the_seconds_of_a_place_beside_each_keys_own_log_name_an_unfinished_one():
+    assert mr.seconds_so_far(dict(seconds=86.4, finished=False), dict(end=330.0)) == "86 to 330"
+    assert mr.seconds_so_far(dict(seconds=86.4, finished=True), dict(end=330.0)) == "86"
+    assert mr.seconds_so_far(dict(seconds=30.0, finished=False, running=False), dict(end=330.0)) == "30"
 
 
 def test_changes_counts_groups_and_what_followed(world):
@@ -887,9 +953,12 @@ def test_a_stopped_play_leaves_no_process(slice_root, sig):
 
 
 def test_damage_taken_by_place():
+    """An unfinished place is read to the end given."""
     hit = lambda t, guid, spell, n: arc.Taken(t, guid, "c", 9, "", spell, 0, 1, 0, False, n)
-    x, = mr.taken_rows([("x", 0, 10), ("open", 10, None)], [hit(1, 1, 0, 5), hit(2, 1, 0, 0), hit(3, 2, 7, 4), hit(4, 2, 7, 6), hit(11, 1, 0, 9)],
-                       {1: "tank", 2: "damage"}.get)
+    hits = [hit(1, 1, 0, 5), hit(2, 1, 0, 0), hit(3, 2, 7, 4), hit(4, 2, 7, 6), hit(11, 1, 0, 9)]
+    x, later = mr.taken_rows([("x", 0, 10), ("open", 10, None)], hits, {1: "tank", 2: "damage"}.get, 12)
+    assert (later["place"], later["seconds"], later["finished"], later["rows"]) == ("open", 2, False, [dict(to="tank", entry=9, spell=0, hits=1, damage=9)])
+    assert mr.taken_seconds(hits, {1: "tank", 2: "damage"}.get)[-1] == [11, "tank", 9, 0, 1, 9]
     assert x["place"] == "x" and x["rows"] == [dict(to="tank", entry=9, spell=0, hits=1, damage=5), dict(to="others", entry=9, spell=7, hits=2, damage=10)]
 
 
