@@ -404,7 +404,7 @@ class RefFight:
                     continue
                 k = (ev["timestamp"], ev["type"], ev.get("sourceID"), ev.get("sourceInstance"), ev.get("targetID"),
                      ev.get("targetInstance"), ev.get("abilityGameID"), ev.get("amount"), ev.get("hitType"),
-                     ev.get("attackerID"), ev.get("extraAbilityGameID"), ev.get("overheal"))
+                     ev.get("attackerID"), ev.get("extraAbilityGameID"), ev.get("overheal"), ev.get("stack"))
                 if k not in got or len(ev) > len(got[k]):
                     got[k] = ev
         if check:
