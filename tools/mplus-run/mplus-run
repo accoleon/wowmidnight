@@ -53,6 +53,7 @@ REPEAT_S = 5         # a chain that begins again this soon after its last row is
 WAIT_S = 20          # a wait this long is listed
 PEAK_SHARE = .9                     # a gather is assembled when this share of its most creatures stand in the fight
 SHARES = (.25, .5, .75, .9)
+SMALL = 4            # creatures: a fight the next pull could come to
 RISKY = .25
 TAKEN_ROWS = 6
 HEAL_ROWS = 10
@@ -421,6 +422,18 @@ def band_rows(side, damage):
     return out
 
 
+def small_rows(side, leftover, place_at):
+    """Fight seconds outside boss fights with at most SMALL creatures in the fight, per place by the planner's last answer to whether the next
+    pull is brought to it."""
+    out, bosses = defaultdict(Counter), [(int(a), int(b)) for a, b in side.boss.values()]
+    times = [t for t, _ in leftover]
+    for i in range(side.n):
+        if side.fight[i] and len(side.alive[i]) <= SMALL and not any(a <= i <= b for a, b in bosses):
+            k = bisect.bisect_right(times, i + 1)
+            out[place_at(i)][leftover[k - 1][1] if k else "not asked yet"] += 1
+    return {p: dict(top(c)) for p, c in out.items()}
+
+
 def struck(damage, boss_spans):
     """Creatures struck per 5 s window outside boss fights."""
     w = defaultdict(set)
@@ -661,7 +674,7 @@ def read_key(dun, spec, runtime, key, span_s, kit):
         bosses_killed=sum(b["killed"] is not None for b in bosses), place=place_at(rows.end), last_pull=pulls[-1] if pulls else None,
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
-        waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans))
+        waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
     return tidy(out), t1 - t0, time.monotonic() - t1
 
 
@@ -782,6 +795,12 @@ def level_summary(keys):
         out["reasons"].append(dict(reason=reason, gathers=len(q), planned=statistics.mean(x["planned"] for x in q), expected=sum(x["chance"] for x in q),
                                    with_death=sum(x["deaths"] > 0 for x in q), deaths=sum(x["deaths"] for x in q), wipes=sum(x["wipes"] for x in q),
                                    seconds=statistics.mean(x["until"] - x["begin"] for x in q)))
+    out["small"] = {}
+    for place in dict.fromkeys(p for k in keys for p in k["small"]):
+        by = Counter()
+        for k in keys:
+            by.update(k["small"].get(place, {}))
+        out["small"][place] = {w: n / len(keys) for w, n in by.items()}
     out["struck"] = {f: statistics.mean(k["struck"][f] for k in keys) for f in ("share_4", "share_8", "share_12")}
     return out
 
@@ -1082,6 +1101,20 @@ def combat_section(levels, sets, main):
     rows = [[f"+{lv}", n, num(sum(t["causes"].values()))] + [num(t["causes"].get(c), 0) for c in causes]
             for lv in levels for n, s in sets.items() if (t := s["levels"].get(str(lv)))]
     out += ["Mean per key.", ""] + table(["key", "set", "all"] + causes, rows)
+    whys = {n: {lv: Counter() for lv in levels} for n in sets}
+    for n, s in sets.items():
+        for lv in levels:
+            for by in s["levels"].get(str(lv), {}).get("small", {}).values():
+                whys[n][lv].update(by)
+    names = [w for w, _ in sum((whys[main][lv] for lv in levels), Counter()).most_common(12)]
+    if names:
+        out += [f"Fight seconds outside boss fights with {SMALL} creatures or fewer, by the planner's last answer to whether the next pull is brought to that fight (mean per key):", ""]
+        out += table(["key", "set", "all"] + names, [[f"+{lv}", n, num(sum(whys[n][lv].values()))] + [num(whys[n][lv].get(w), 0) for w in names]
+                                                     for lv in levels for n in sets if whys[n][lv]])
+        out += [f"The same of {main} per place:", ""]
+        out += table(["key", "place", "seconds", "answers"], [
+            [f"+{lv}", p, num(sum(by.values())), ", ".join(f"{w} {n:.0f}" for w, n in sorted(by.items(), key=lambda x: -x[1])[:6])]
+            for lv in levels for p, by in sorted(sets[main]["levels"].get(str(lv), {}).get("small", {}).items(), key=lambda x: -sum(x[1].values())) if sum(by.values()) >= 5])
     waits = sorted(((k, w) for k in sets[main]["keys"] for w in k["waits"]), key=lambda x: (-x[1]["seconds"], x[0]["key"], x[1]["start"]))
     if waits:
         out += [f"Waits of {WAIT_S} s and more of {main} ({len(waits)}; the longest 10):", ""]

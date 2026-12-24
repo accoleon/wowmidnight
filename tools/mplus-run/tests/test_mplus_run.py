@@ -696,3 +696,11 @@ def test_the_tanks_part_of_a_chance():
     from archive import tank_chance
     assert tank_chance("A:d:30k:inf:6% K:t:371k:22.5:30% ") == .3
     assert tank_chance("A:d:30k:inf:6% ") is None and tank_chance(None) is None
+
+
+def test_the_answer_of_a_leftover_row():
+    from archive import next_pull_answer
+    assert next_pull_answer(dict(result="refused", why="27:wind,28:behind")) == "wind"
+    assert next_pull_answer(dict(result="refused", why="shelter")) == "shelter"
+    assert next_pull_answer(dict(result="too_heavy", boss=1)) == "projection"
+    assert next_pull_answer(dict(result="overlap")) == "a pull comes"
