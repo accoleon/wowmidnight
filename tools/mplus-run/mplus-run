@@ -41,6 +41,7 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
 import front  # noqa: E402
+import offroute  # noqa: E402
 
 TOOL = "mplus-run"
 DUNGEONS = Path(os.environ.get("MPLUS_RUN_DUNGEONS") or HERE / "dungeons")
@@ -159,6 +160,12 @@ class Dungeon:
         for m in re.finditer(rf"^route {re.escape(kind)} (\d+) spawn ([\d,]+)", guide.read_text(encoding="utf-8"), re.M):
             out.update({int(s): int(m[1]) for s in m[2].split(",") if s})
         return out
+
+    def corridor(self, name):
+        """The corridor of a keystone route of the guide; None when the guide has none."""
+        guide = self.path("guide")
+        ways = offroute.corridor_of(guide.read_text(encoding="utf-8"), name) if guide and guide.is_file() else []
+        return offroute.Corridor(ways) if ways else None
 
     def records(self):
         return sorted(p.stem for p in (STORE / self.reference).glob("*.json"))
@@ -727,8 +734,24 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None):
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
         waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
+    out["off_route"] = off_route(dun, db, key, rows, way, dead, boss_spans, place_at)
     out["out_of_reach_s"] = lost if result == "given up" else None
     return tidy(out), t1 - t0, time.monotonic() - t1
+
+
+def off_route(dun, db, key, rows, way, dead, boss_spans, place_at):
+    """The tank's walk against the corridor of the key's route, and the packs on no pull of it that were woken."""
+    corridor, tank, walk = dun.corridor(key.route), key.role("tank"), None
+    if corridor and rows.positions:
+        walk = offroute.walk_rows(rows.positions, corridor, boss_spans + [(a, b) for g, a, b in dead if g == tank])
+        for s in walk["stretches"]:
+            s["place"] = place_at(s["from"])
+    bosses = set(dun.creature.values())
+    foreign = [e for e in rows.engaged if e.spawn and e.spawn not in way and e.entry not in bosses] if way else []
+    woken = [offroute.Woken(e.t, e.spawn, e.entry, e.name, e.creature, e.x, e.y) for e in db.fight_begins(key, foreign) if e.x is not None]
+    names = Counter(m["spec"] for m in key.members.values())
+    return dict(walk=walk, wakes=offroute.wake_rows(woken, functools.partial(db.places, key), rows.damage, rows.area_hits, rows.patrols),
+                members={g: m["spec"] if names[m["spec"]] == 1 else m["name"] for g, m in key.members.items()})
 
 
 def wipe_rows(rows, side, place_at):
@@ -856,6 +879,7 @@ def level_summary(keys):
         for k in keys:
             by.update(k["small"].get(place, {}))
         out["small"][place] = {w: n / len(keys) for w, n in by.items()}
+    out["off_route"] = offroute.level_rows(keys)
     out["struck"] = {f: statistics.mean(k["struck"][f] for k in keys) for f in ("share_4", "share_8", "share_12")}
     return out
 
@@ -935,6 +959,7 @@ def render(doc, dun):
         out += life_section(lv, sets, logs, main)
         out += taken_section(lv, sets, logs, main)
         out += heal_section(lv, sets, logs, main)
+        out += offroute.section(lv, sets, main, table, lambda x: f"{doc['spells'].get(str(x), 'spell')} ({x})" if x else "melee")
     out += death_section(sets[main]["keys"], doc["spells"])
     out += gather_section(levels, sets, logs, main)
     out += combat_section(levels, sets, main)
@@ -1287,9 +1312,10 @@ def named(spec):
 
 
 def spell_names(doc):
-    """The names of the spells the deaths name: the logs' and the telemetry cache's, SpellName for the rest."""
+    """The names of the spells the deaths and the woken packs name: the logs' and the telemetry cache's, SpellName for the rest."""
     book = mpc.Spells(extra={int(i): n for r in doc["logs"].values() for i, n in r["spells"].items() if n}, db2=False)
     want = {i for s in doc["sets"].values() for k in s["keys"] for d in k["deaths_list"] for i in [d["spell"], *(x["spell"] for x in d["lost"])] if i}
+    want |= {w["spell"] for s in doc["sets"].values() for k in s["keys"] for w in k["off_route"]["wakes"] if w["spell"]}
     if missing := want - set(book.names):
         try:
             book.names.update({r.get("ID"): r.get("Name") for r in db2("SpellName") if r.get("ID") in missing})

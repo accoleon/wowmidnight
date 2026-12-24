@@ -36,6 +36,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -46,6 +47,7 @@ from dataclasses import dataclass, field
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "guide-compiler"))
 from pycommon import atomic_write, parser, repo_root  # noqa: E402
+from ways import AGGRO_YD, way_distance  # noqa: E402
 
 import compile_guides as cg  # noqa: E402  (step_insert_sql, sqlq, the entrance / UiMap readers)
 
@@ -97,6 +99,8 @@ ROUTE_DIFFICULTIES = {"normal": 1, "heroic": 2, "keystone": 8, "mythic": 23}
 # Protection Warrior, Guardian, Blood, Brewmaster, Vengeance).
 TANK_SPECS = (66, 73, 104, 250, 268, 581)
 ROUTE_NAME_MAX = 32  # bot_dungeon_route.name
+CORRIDOR_KINDS = ("to", "drag", "stand")    # bot_dungeon_corridor.kind, in the order they are walked
+CORRIDOR_STEP_YD = 30.0     # two points of a corridor further apart than this are no walk (a gate, a hole in the log)
 
 
 # ---------------------------------------------------------------------------
@@ -206,6 +210,29 @@ class Passage:
 
 
 @dataclass
+class CorridorPoint:
+    """A `corridor keystone[/NAME] PULL to|drag|stand IDX X Y Z HALF_WIDTH` line: one point of the way the tank walks for a route
+    pull: `to` from the end of the pull before through its creatures, `drag` from the last of them to the stand, `stand` where it is
+    fought. Pulls of one gather have the same stand, and the last of them has the drag."""
+    line: int
+    route: int
+    pull: int
+    kind: str
+    idx: int
+    point: tuple
+    half_width: float
+
+
+@dataclass
+class Avoid:
+    """An `avoid keystone[/NAME] KEEP_YD spawn S[,S...] | label` line: a pack on no pull of the route and how far the tank stays from it."""
+    line: int
+    route: int
+    keep: float
+    spawns: list
+
+
+@dataclass
 class Gate:
     line: int
     boss: int
@@ -297,6 +324,8 @@ class Guide:
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
     routes: list = field(default_factory=list)      # RoutePull, in file order
     passages: list = field(default_factory=list)    # Passage, in file order
+    corridor: list = field(default_factory=list)    # CorridorPoint, in file order
+    avoids: list = field(default_factory=list)      # Avoid, in file order
     encounters: list = field(default_factory=list)
     wings: list = field(default_factory=list)       # a raid: its raid finder wing guides (Guide, kind wing)
 
@@ -459,6 +488,7 @@ def parse_text(text, path, problems):
             word = next((w for w, d in ROUTE_DIFFICULTIES.items() if d == p.difficulty), p.difficulty)
             problems.add(path, p.line, f"passage {p.id} comes before route pull {p.before_pull}, which is not a "
                                        f"`route {word}{of} {p.before_pull}` line of the guide")
+    _check_corridor(guide, path, problems)
     routed = {r.route for r in guide.routes}
     for named in guide.named_routes:
         if named.id not in routed:
@@ -472,6 +502,83 @@ def parse_text(text, path, problems):
             if spawn not in chains[st.chain].spawns:
                 problems.add(path, st.line, f"tag spawn {spawn} is not a spawn of pull {st.chain}")
     return guide if len(problems) == start else None
+
+
+def _route_text(guide, route):
+    return "keystone" + next((f"/{r.name}" for r in guide.named_routes if r.id == route), "")
+
+
+def corridor_ways(guide):
+    """{(route, pull): {kind: [CorridorPoint]}} in the order of idx."""
+    out = {}
+    for c in sorted(guide.corridor, key=lambda c: c.idx):
+        out.setdefault((c.route, c.pull), {}).setdefault(c.kind, []).append(c)
+    return out
+
+
+def _check_corridor(guide, path, problems):
+    """Every corridor pull a pull of its route, its points in steps a tank walks, every avoided spawn on no pull of the route."""
+    pulled = {(r.route, r.number): r for r in guide.routes if r.difficulty == ROUTE_DIFFICULTIES["keystone"]}
+    for (route, pull), kinds in corridor_ways(guide).items():
+        first = min((c for points in kinds.values() for c in points), key=lambda c: c.line)
+        text = _route_text(guide, route)
+        if (route, pull) not in pulled:
+            problems.add(path, first.line, f"corridor pull {pull} is not a `route {text} {pull}` line of the guide")
+            continue
+        for kind, points in kinds.items():
+            for n, c in enumerate(points):
+                if c.idx != n:
+                    problems.add(path, c.line, f"corridor {text} {pull} {kind} has no point {n} before point {c.idx}")
+                    break
+        if "stand" not in kinds:
+            problems.add(path, first.line, f"corridor {text} {pull} has no stand")
+        walk = [c for kind in ("to", "drag") for c in kinds.get(kind, [])] + (kinds.get("stand", []) if "drag" in kinds else [])
+        for a, b in zip(walk, walk[1:]):
+            d = math.dist(a.point[:2], b.point[:2])
+            if d > CORRIDOR_STEP_YD:
+                problems.add(path, b.line, f"the point is {d:.0f} yd from the one before it (line {a.line}): a tank walks no step over "
+                                           f"{CORRIDOR_STEP_YD:.0f} yd; add the points between")
+    on_route = {(r.route, sp): r for r in guide.routes if r.difficulty == ROUTE_DIFFICULTIES["keystone"] for sp in r.spawns}
+    for a in guide.avoids:
+        for sp in a.spawns:
+            if (a.route, sp) in on_route:
+                problems.add(path, a.line, f"avoided spawn {sp} is on route pull {on_route[a.route, sp].number} "
+                                           f"(line {on_route[a.route, sp].line})")
+
+
+def sleeping_later(guide, route, pull, stands=None):
+    """{spawn: route pull} of the creatures of the route that a tank on its way to or at `pull` leaves asleep: those of later pulls,
+    without the pulls gathered with it (one `pull` chain, or one stand) and the creatures a passage to it leads past. `stands`
+    {pull: (x, y)} stands for the guide's own `stand` lines."""
+    if stands is None:
+        stands = {n: kinds["stand"][0].point[:2] for (of, n), kinds in corridor_ways(guide).items() if of == route and "stand" in kinds}
+    keystone = ROUTE_DIFFICULTIES["keystone"]
+    own = next((set(r.spawns) for r in guide.routes if (r.difficulty, r.route, r.number) == (keystone, route, pull)), set())
+    with_it = {sp for p in guide.pulls if p.route == route and own & set(p.spawns) for sp in p.spawns}
+    passed = {sp for p in guide.passages if (p.difficulty, p.route, p.before_pull) == (keystone, route, pull) for sp in p.spawns}
+    return {sp: r.number for r in guide.routes if r.difficulty == keystone and r.route == route and r.number > pull
+            and not (r.number in stands and stands.get(pull) == stands[r.number]) for sp in r.spawns if sp not in with_it | passed}
+
+
+def check_corridor_world(guide, spots, problems):
+    """No corridor through the notice of a creature the route pulls later; every avoided spawn on the map. `spots`: {spawn: (entry, x, y, z)}."""
+    ways = corridor_ways(guide)
+    for (route, pull), kinds in ways.items():
+        later = sleeping_later(guide, route, pull)
+        for kind, points in kinds.items():
+            near = {}
+            for sp, number in later.items():
+                d = way_distance(spots[sp][1:3], [c.point for c in points]) if sp in spots else math.inf
+                if d < AGGRO_YD and d < near.get(number, (math.inf,))[0]:
+                    near[number] = (d, sp)
+            for number, (d, sp) in sorted(near.items()):
+                c = min(points, key=lambda c: math.dist(c.point[:2], spots[sp][1:3]))
+                problems.add(guide.path, c.line, f"corridor {_route_text(guide, route)} {pull} {kind} passes {d:.0f} yd from spawn {sp} of the "
+                                                 f"later route pull {number}, inside its aggro radius ({AGGRO_YD:.0f} yd)")
+    for a in guide.avoids:
+        for sp in a.spawns:
+            if sp not in spots:
+                problems.add(guide.path, a.line, f"avoided spawn {sp} is not a creature spawn on map {guide.map_id}")
 
 
 def _open_wing(g, rest, lineno):
@@ -795,8 +902,47 @@ def _parse_line(g, word, rest, lineno, pending, prev):
     if word == "passage":
         g.passages.append(_parse_passage(g, rest, lineno))
         return prev
+    if word == "corridor":
+        t = _split_label(rest)[0].split()
+        _want(t, 8, "corridor keystone[/NAME] PULL to|drag|stand IDX X Y Z HALF_WIDTH")
+        route, pull, kind, idx = _keystone_route(g, t[0]), _uint(t[1], "route pull number"), t[2], _uint(t[3], "point index")
+        if kind not in CORRIDOR_KINDS:
+            raise _Bad(f"a corridor point is one of {', '.join(CORRIDOR_KINDS)}, got {kind!r}")
+        if kind == "stand" and idx:
+            raise _Bad("a pull has one stand: its index is 0")
+        for other in g.corridor:
+            if (other.route, other.pull, other.kind, other.idx) == (route, pull, kind, idx):
+                raise _Bad(f"point {idx} of {kind} is already given on line {other.line}")
+        half = _num(t[7], "half width")
+        if not half > 0:
+            raise _Bad("the half width is over 0")
+        g.corridor.append(CorridorPoint(lineno, route, pull, kind, idx, tuple(_num(v, a) for v, a in zip(t[4:7], "xyz")), half))
+        return prev
+    if word == "avoid":
+        t = _split_label(rest)[0].split(None, 3)
+        if len(t) != 4 or t[2] != "spawn":
+            raise _Bad("expected `avoid keystone[/NAME] KEEP_YD spawn SPAWN[,SPAWN...] | label`")
+        route, keep = _keystone_route(g, t[0]), _num(t[1], "distance to keep")
+        if not keep > 0:
+            raise _Bad("the distance to keep is over 0")
+        spawns = [_uint(x, "spawn id", 0xFFFFFFFFFFFFFFFF) for x in t[3].replace(" ", "").split(",")]
+        if len(set(spawns)) != len(spawns):
+            raise _Bad("a spawn is listed twice in the pack")
+        for other in g.avoids:
+            if other.route == route and set(other.spawns) & set(spawns):
+                raise _Bad(f"spawn {min(set(other.spawns) & set(spawns))} is already avoided on line {other.line}")
+        g.avoids.append(Avoid(lineno, route, keep, spawns))
+        return prev
     raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, carry_kill, named_route, lust, stand, walk, "
-               "kill, pull, route, passage, wing, encounter)")
+               "kill, pull, route, passage, corridor, avoid, wing, encounter)")
+
+
+def _keystone_route(g, token):
+    """The route id of `keystone` or `keystone/NAME`."""
+    word, sep, name = token.partition("/")
+    if word.lower() != "keystone":
+        raise _Bad(f"expected `keystone` or `keystone/NAME`, got {token!r}")
+    return _route_id(g, name if sep else None)
 
 
 PASSAGE_USAGE = ("passage DIFFICULTY[/NAME] ID before PULL spawn SPAWN[,SPAWN...] way X Y Z way|jump X Y Z "
@@ -1251,6 +1397,14 @@ class World:
         rows = self.q("SELECT guid, id FROM creature WHERE map = %d AND guid IN (%s)"
                       % (map_id, ",".join(map(str, sorted(spawn_ids)))))
         return {int(r[0]): int(r[1]) for r in rows}
+
+    def creature_spots(self, map_id, spawn_ids):
+        """spawn id (creature.guid) -> (entry, x, y, z), of the spawns on the map; every spawn a keystone run has when `spawn_ids` is None."""
+        if spawn_ids is not None and not spawn_ids:
+            return {}
+        which = "FIND_IN_SET('8', spawnDifficulties)" if spawn_ids is None else "guid IN (%s)" % ",".join(map(str, sorted(spawn_ids)))
+        rows = self.q("SELECT guid, id, position_x, position_y, position_z FROM creature WHERE map = %d AND %s ORDER BY guid" % (map_id, which))
+        return {int(r[0]): (int(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in rows}
 
     def gameobject_entries(self, entries):
         if not entries:
@@ -1724,6 +1878,24 @@ def passage_sql(guides):
             out.append(f"INSERT INTO `{table}` (`map_id`, `difficulty_id`, `route`, `passage`, {columns}) VALUES\n"
                        + ",\n".join(rows) + ";\n")
     return "".join(out)
+
+
+def corridor_sql(guides):
+    """The rows of `bot_dungeon_corridor` and `bot_dungeon_avoid` (their definitions are in the bots_1_schema files)."""
+    out = []
+    for g in guides:
+        out += [f"-- {g.name} (map {g.map_id}): {_repo_rel(g.path)}\n",
+                f"DELETE FROM `bot_dungeon_corridor` WHERE `map_id` = {g.map_id};\n", f"DELETE FROM `bot_dungeon_avoid` WHERE `map_id` = {g.map_id};\n"]
+        order = {k: n for n, k in enumerate(CORRIDOR_KINDS)}
+        points = [f"({g.map_id}, {c.route}, {c.pull}, {q(c.kind)}, {c.idx}, {', '.join(map(fnum, c.point))}, {fnum(c.half_width)})"
+                  for c in sorted(g.corridor, key=lambda c: (c.route, c.pull, order[c.kind], c.idx))]
+        packs = [f"({g.map_id}, {route}, {sp}, {fnum(keep)})" for route, sp, keep in sorted((a.route, sp, a.keep) for a in g.avoids for sp in a.spawns)]
+        if points:
+            out.append("INSERT INTO `bot_dungeon_corridor` (`map_id`, `route_id`, `pull`, `kind`, `idx`, `x`, `y`, `z`, `half_width`) VALUES\n"
+                       + ",\n".join(points) + ";\n")
+        if packs:
+            out.append("INSERT INTO `bot_dungeon_avoid` (`map_id`, `route_id`, `spawn_id`, `keep_yd`) VALUES\n" + ",\n".join(packs) + ";\n")
+    return "-- Generated by tools/dungeon-guide/compile_dungeon_guide.py --corridor. Do not edit: edit the guide's corridor and avoid lines.\n" + "".join(out)
 
 
 def guide_sql(guide, names, spawns, entrance, offline):
@@ -2330,6 +2502,9 @@ def main(argv=None):
                     help="compile the encounter blocks into the bot_encounter tables and the route lines into "
                          "bot_dungeon_route_pull and the passage lines into the bot_dungeon_passage tables instead of the guide steps "
                          "(--out default: build/dungeon-guides/bot_encounters.sql)")
+    ap.add_argument("--corridor", action="store_true",
+                    help="compile the corridor and avoid lines into bot_dungeon_corridor and bot_dungeon_avoid instead of the guide steps "
+                         "(--out default: build/dungeon-guides/bots_2_data_bot_dungeon_corridor.sql)")
     ap.add_argument("--engine", default=None,
                     help="the engine's BotEncounter.cpp whose verb, selector, role and condition names the encounter "
                          "vocabulary is checked against (default: trinitycore/src/server/game/Bots/BotEncounter.cpp when "
@@ -2337,6 +2512,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.encounters and args.out == ap.get_default("out"):
         args.out = os.path.join(_REPO, "build", "dungeon-guides", "bot_encounters.sql")
+
+    if args.corridor and args.encounters:
+        sys.exit("--corridor and --encounters write different files: run them apart")
+    if args.corridor and args.out == ap.get_default("out"):
+        args.out = os.path.join(_REPO, "build", "dungeon-guides", "bots_2_data_bot_dungeon_corridor.sql")
 
     if args.check and args.write:
         sys.exit("--check never writes --out; drop --write (or run --write, then --check)")
@@ -2352,6 +2532,9 @@ def main(argv=None):
     problems = Problems()
     if args.encounters:
         return _finish(args, srcdir, *compile_encounters(srcdir, args, problems), problems)
+    if args.corridor:
+        guides, sql = compile_corridors(srcdir, args, problems)
+        return _finish_corridor(args, srcdir, guides, sql, problems)
     compiled = compile_guides_dir(srcdir, args, problems)
     if problems:
         problems.print()
@@ -2397,6 +2580,37 @@ def compile_encounters(srcdir, args, problems, db2_loader=None):
     elif not args.offline:
         problems.add(srcdir, 1, "no engine BotEncounter.cpp to check the tactic vocabulary against (--engine)")
     return guides, None if problems else encounter_sql(guides)
+
+
+def compile_corridors(srcdir, args, problems):
+    """-> (the dungeon guides, sql or None); a guide without corridor lines still deletes its map's rows."""
+    guides = [g for g in load_guides(srcdir, problems) if g.kind == "dungeon"]
+    if not args.offline:
+        world = World(args.db)
+        for g in guides:
+            if not g.corridor and not g.avoids:
+                continue
+            wanted = {sp for r in g.routes for sp in r.spawns} | {sp for a in g.avoids for sp in a.spawns}
+            try:
+                check_corridor_world(g, world.creature_spots(g.map_id, wanted), problems)
+            except cg.tcworld.DbError as exc:
+                problems.add(g.path, 1, str(exc))
+    return guides, None if problems else corridor_sql(guides)
+
+
+def _finish_corridor(args, srcdir, guides, sql, problems):
+    if problems:
+        problems.print()
+        print(f"{len(problems)} refusal(s) - nothing written")
+        return 1
+    if not args.quiet:
+        print(f"dir   : {_rel(srcdir)}/" + ("  (OFFLINE: no world DB checks)" if args.offline else ""))
+        for g in guides:
+            for route in sorted({c.route for c in g.corridor} | {a.route for a in g.avoids}):
+                points = [c for c in g.corridor if c.route == route]
+                print(f"  {g.name} (map {g.map_id}) {_route_text(g, route)}: {len({c.pull for c in points})} pulls, {len(points)} points, "
+                      f"{sum(len(a.spawns) for a in g.avoids if a.route == route)} avoided spawns  {_rel(g.path)}")
+    return _write_or_check(args, sql, os.path.abspath(args.out), sum(bool(g.corridor or g.avoids) for g in guides))
 
 
 def _finish(args, srcdir, guides, sql, problems):

@@ -16,6 +16,7 @@ tools/mplus-ref/mplus-ref list [DUNGEON]
 tools/mplus-ref/mplus-ref show RUN_ID
 tools/mplus-ref/mplus-ref races [RUN_ID...] [--offline]
 tools/mplus-ref/mplus-ref path RUN_ID [--file json|wcl|video]
+tools/mplus-ref/mplus-ref corridor DUNGEON ROUTE RUN_ID... [--guide F] [--db CMD | --spawns TSV] [--mmaps DIR] [--write] [--json]
 ```
 
 `DUNGEON` is raider.io's slug (`den-of-nalorakk`). `list`, `show` and `path` read the store only (no network).
@@ -78,10 +79,28 @@ video. raider.io's own `approximate_relative_*` agree within about a second. A d
 - Videos: `video-recon fetch URL --name mplus-<run>-<spec> --start S --end E` into `$RUNTIME_ROOT/reference/media` (outside git): from 10 s
   before the run to the clear time plus 60 s. Twitch VODs expire; save early. `path RUN --file video` prints the files.
 
+## The corridor
+
+`corridor den-of-nalorakk keystone/blood RUN_ID...` reads how the tanks of the stored runs walked the pulls of a guide's route from the
+positions in their logs, and prints (or with `--write` puts in the guide) the `corridor` and `avoid` lines of `tools/dungeon-guide/README.md`.
+
+- The first run is the reference; a pull it does not fight is read from the next run that does. A log's creature is the spawn of its entry
+  nearest to where it was first seen, and logs are compared pull by pull, so their order and their clocks may differ.
+- `to` leads from the end of the pull before through the pull's creatures, `drag` from the last creature to the stand, `stand` is the
+  place with the most seconds of the tank. Pulls fought at one place have the same stand, and the last of them has the drag.
+- The half width holds three quarters of the other tanks that go the same way (3 to 12 yd, a stand 5 to 15; 5 where none does), and is cut
+  so that its edge stays 17 yd from a pack the route pulls later.
+- Where the log has no place of the tank, the way is read from its party, then from the other tanks; what is left is a straight line, named in a note.
+- `avoid` lists the packs on no pull with the least distance of the tanks that left them alone, for packs within 45 yd of a way.
+- Heights come from the client's navmesh (`--mmaps`), at a place without one from the nearest creature spawn: a log has none.
+
+The spawns come from the world database (`--db`), or from a file (`--spawns`: guid, entry, x, y, z).
+
 ## Not available
 
 The Mythic Dungeon Tools route behind `route_key`: raider.io exposes no public route endpoint (`api/v1/mythic-plus/route`, `routes`
-answer 404; the site page is behind a bot check), so only the key is stored.
+answer 404), so only the key is stored. A page `https://keystone.guru/<route_key>` may show the route
+itself: its pulls, and lines and notes only where its author drew them.
 
 ## Tests
 

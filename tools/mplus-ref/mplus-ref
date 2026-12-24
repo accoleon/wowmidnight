@@ -15,6 +15,8 @@
   mplus-ref show RUN_ID                                         one stored run
   mplus-ref races [RUN_ID...] [--offline]                       add each player's race to stored runs from the raider.io record
   mplus-ref path RUN_ID [--file json|wcl|video]                 a stored run's file path
+  mplus-ref corridor DUNGEON ROUTE RUN_ID [RUN_ID...] [--write]  how the tank of the first run walked a route of the dungeon's guide, how far the
+                              tanks of the others are from it, and the packs all of them stay away from; --write puts the lines in the guide
 
 The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
 (the top keys); `--character` and `--wcl-key` reach lower keys. Responses are cached under $RUNTIME_ROOT/cache/raiderio and
@@ -24,7 +26,10 @@ Players are labelled `Class-Spec n` in every stored file; character names stay i
 import datetime
 import gzip
 import hashlib
+import importlib.machinery
+import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -39,11 +44,14 @@ import click
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "tools" / "lib"))
+sys.path[:0] = [str(HERE), str(ROOT / "tools" / "lib")]
+import corridor as cor  # noqa: E402
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
 
 STORE = ROOT / "docs" / "reference" / "mplus"
 WCL_REF = ROOT / "tools" / "wcl-ref" / "wcl-ref"
+COMPARE = ROOT / "tools" / "mplus-compare" / "mplus-compare"
+GUIDES = ROOT / "dungeon_guides"
 VIDEO_RECON = ROOT / "tools" / "video-recon" / "video-recon"
 RIO_API = "https://raider.io/api/v1/"
 USER_AGENT = "mplus-ref/1 (offline reference tool)"
@@ -801,6 +809,227 @@ def races(run_ids, offline):
                f"({rio.live} live raider.io requests, {rio.cached} cached)")
     if failed:
         raise Fail(f"{failed} runs got no race")
+
+
+# ---------------------------------------------------------------- corridor
+
+def load_tool(name, path):
+    """A tool of this repository as a module."""
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    sys.modules[name] = mod
+    loader.exec_module(mod)
+    return mod
+
+
+def corridor_log(mpc, ref, name, spawns):
+    """A cached Warcraft Logs fight as a `cor.Log`: x, y of an event are world (y, -x)."""
+    actors, _ = ref.master()
+    players, pets, positions = ref.players(), ref.owner(), ref.positions()
+    tanks = ref.by_role("tank")
+    if len(tanks) != 1:
+        raise Fail(f"run {name}: {len(tanks)} tanks in the log")
+    seen = {}
+
+    def note(key, t):
+        a, b = seen.get(key, (t, t))
+        seen[key] = min(a, t), max(b, t)
+    for rows in mpc.ref_player_damage(ref, None, None).values():
+        for t, *_, target in rows:
+            note(target, t)
+    for e in ref.events("DamageTaken", "Friendlies", check=False):
+        source = e.get("sourceID")
+        if e.get("targetID") in players and source not in pets and actors.get(source, {}).get("type") == "NPC":
+            note(f"{source}.{e.get('sourceInstance', 0)}", ref.fs(e["timestamp"]))
+    contacts = []
+    for key, (first, last) in seen.items():
+        if at := mpc.near_sample(positions.get(key), first, math.inf):
+            contacts.append(cor.Contact(actors[int(key.split(".")[0])]["gameID"], first, at[2], -at[1], last))
+    track = {p: [(s[0], s[2], -s[1]) for s in positions.get(f"{p}.0", [])] for p in players}
+    if not track[tanks[0]]:
+        raise Fail(f"run {name}: the cached log has no place of its tank")
+    return cor.Log(name, track.pop(tanks[0]), contacts, spawns, track.values())
+
+
+class Ground:
+    """The heights along a way: of the navmesh surfaces under its points (dev-tools/nav-links' reader) the ones that climb least from point to
+    point and lie nearest the point and the height of the nearest creature spawn. A point with no surface lies between its neighbours; without a
+    navmesh every height is the nearest spawn's."""
+    CLIMB = 1.2      # yards up or down a yard walked: more costs a surface its choice
+    BESIDE = [(0.0, 0.0)] + [(d * math.cos(a * math.pi / 4), d * math.sin(a * math.pi / 4)) for d in (1.5, 3.0) for a in range(8)]
+
+    def __init__(self, mmaps, map_id, spawns):
+        if str(ROOT / "dev-tools" / "nav-links") not in sys.path:
+            sys.path.insert(0, str(ROOT / "dev-tools" / "nav-links"))
+        from navlinks import mesh
+        self.mod, self.spawns = mesh, spawns
+        try:
+            self.mesh = mesh.MapMesh(str(mmaps), map_id)
+        except FileNotFoundError:
+            self.mesh = None
+
+    def surfaces(self, x, y):
+        """{height: yards beside (x, y)} of the navmesh at the point and up to 3 yd beside it."""
+        out = {}
+        for dx, dy in self.BESIDE if self.mesh else ():
+            at = self.mod.world_to_recast((x + dx, y + dy, 0.0))
+            for ref in self.mesh.tiles_for_point(at):
+                tile = self.mesh.tile(ref.x, ref.y)
+                for corners, _, _, kind in tile.polys:
+                    points = [tile.verts[i] for i in corners]
+                    if kind == 0 and len(points) >= 3 and self.mod._point_in_poly(at[0], at[2], points):
+                        height = self.mod._surface_height(at[0], at[2], points)
+                        out.setdefault(round(height if height is not None else sum(p[1] for p in points) / len(points), 1), math.hypot(dx, dy))
+        return out
+
+    def along(self, way):
+        """[(z, whether the navmesh gives it)] of the points of a way."""
+        spawn = [min(self.spawns, key=lambda s: math.dist((s.x, s.y), p)).z for p in way]
+        found = [(i, zs, off) for i, off in enumerate(self.surfaces(*p) for p in way) if (zs := sorted(off))]
+        if not found:
+            return [(z, False) for z in spawn]
+        best = []      # per found point: [(cost of the way so far, the surface before)]
+        for n, (i, zs, off) in enumerate(found):
+            row = []
+            for z in zs:
+                cost, back = .3 * abs(z - spawn[i]) + off[z], None
+                if n:
+                    j, before, _ = found[n - 1]
+                    room = self.CLIMB * sum(math.dist(a, b) for a, b in zip(way[j:i], way[j + 1:i + 1]))
+                    step, back = min((best[-1][k][0] + abs(z - y) + 3 * max(0.0, abs(z - y) - room), k) for k, y in enumerate(before))
+                    cost += step
+                row.append((cost, back))
+            best.append(row)
+        z, k = {}, min(range(len(best[-1])), key=lambda n: best[-1][n][0])
+        for (i, zs, _), row in zip(reversed(found), reversed(best)):
+            z[i], k = zs[k], row[k][1]
+        out, have = [], sorted(z)
+        for i in range(len(way)):
+            a, b = max((j for j in have if j <= i), default=have[0]), min((j for j in have if j >= i), default=have[-1])
+            out.append((z[a] + (z[b] - z[a]) * ((i - a) / (b - a) if b > a else 0), i in z))
+        return out
+
+
+def read_spawns(path):
+    """[Spawn] of a tab-separated file: creature.guid, id, position_x, position_y, position_z."""
+    try:
+        rows = [line.split("\t") for line in Path(path).read_text().splitlines() if line]
+        return [cor.Spawn(int(g), int(e), float(x), float(y), float(z)) for g, e, x, y, z in rows]
+    except ValueError as e:
+        raise Fail(f"{path}: not lines of guid, id, x, y, z ({e})")
+
+
+def corridor_lines(route, rows, packs, ground):
+    """(the guide lines, the points without a navmesh under them)."""
+    lines, off = [], []
+    for number, kind, points in rows:
+        for n, (p, (z, meshed)) in enumerate(zip(points, ground.along([p[:2] for p in points]))):
+            if not meshed:
+                off.append((number, kind, n))
+            lines.append(f"corridor {route} {number} {kind} {n} {p.x:.1f} {p.y:.1f} {z:.1f} {p.half_width:.1f}")
+    for keep, pack, logs in packs:
+        lines.append(f"avoid {route} {math.floor(keep * 10) / 10:.1f} spawn {','.join(str(s.id) for s in pack)} | {len(logs)} logs leave it alone")
+    return lines, off
+
+
+def with_corridor(text, route, lines, head):
+    """The guide's text with the corridor and avoid lines of the route replaced by `lines` under the comment `head`."""
+    mark = f"# corridor of route {route}: "
+    own = re.compile(rf"(?:corridor|avoid) {re.escape(route)} ")
+    kept = [x for x in text.splitlines() if not own.match(x) and not x.startswith(mark)]
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return "\n".join([*kept, "", mark + head, *lines]) + "\n"
+
+
+@cli.command()
+@click.argument("dungeon")
+@click.argument("route")
+@click.argument("run_ids", metavar="RUN_ID...", type=int, nargs=-1, required=True)
+@click.option("--guide", "guide_path", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="the guide file (default: dungeon_guides/DUNGEON.guide)")
+@click.option("--db", help="mysql command prefix of the world DB the spawns are read from (default: the guide compiler's)")
+@click.option("--spawns", "spawn_file", type=click.Path(exists=True, dir_okay=False), help="read the spawns from a file instead: guid, id, x, y, z, tab-separated")
+@click.option("--mmaps", type=click.Path(file_okay=False), help="mmap directory (default: data/mmaps)")
+@click.option("--write", is_flag=True, help="put the lines in the guide, in place of the route's older ones (default: print them)")
+@click.option("--json", "as_json", is_flag=True, help="print the points, packs and notes as JSON")
+def corridor(dungeon, route, run_ids, guide_path, db, spawn_file, mmaps, write, as_json):
+    """The way the tank of the first RUN_ID walked ROUTE (`keystone/NAME` or `keystone`) of the dungeon's guide, per pull: `to` the pull,
+    `drag` to the stand, the `stand`, each point with a half width from the tanks of the other runs; and the packs on no pull with the
+    least distance the tanks keep from them. The runs' logs are read from the Warcraft Logs response cache."""
+    cdg = load_tool("compile_dungeon_guide", ROOT / "tools" / "dungeon-guide" / "compile_dungeon_guide.py")
+    mpc = load_tool("mplus_compare", COMPARE)
+    guide_path = guide_path or GUIDES / f"{dungeon}.guide"
+    if not guide_path.is_file():
+        raise Fail(f"no guide {guide_path}")
+    text, problems = guide_path.read_text(), cdg.Problems()
+    guide = cdg.parse_text(with_corridor(text, route, [], ""), str(guide_path), problems)
+    if guide is None:
+        raise Fail("; ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items))
+    word, _, name = route.partition("/")
+    number = next((r.id for r in guide.named_routes if r.name == name), None) if name else 0
+    pulls = {r.number: r.spawns for r in guide.routes if r.route == number and r.difficulty == cdg.ROUTE_DIFFICULTIES["keystone"]}
+    if word != "keystone" or not pulls:
+        raise Fail(f"{guide_path.name} has no route {route}: " + ", ".join(["keystone", *(f"keystone/{r.name}" for r in guide.named_routes)]))
+    if len(set(run_ids)) != len(run_ids):
+        raise Fail("a run is given twice")
+    if spawn_file:
+        spawns = read_spawns(spawn_file)
+    else:
+        world = cdg.World(db or cdg.cg.tcsnapshot.MYSQL_CMD)
+        try:
+            spawns = [cor.Spawn(g, *spot) for g, spot in world.creature_spots(guide.map_id, None).items()]
+        except cdg.cg.tcworld.DbError as e:
+            raise Fail(str(e))
+    spots = {s.id: s for s in spawns}
+    if missing := [sp for v in pulls.values() for sp in v if sp not in spots]:
+        raise Fail(f"route spawns {', '.join(map(str, missing))} are no creature spawns of map {guide.map_id} in a keystone run")
+    logs = []
+    try:
+        cache = mpc.WclCache(runtime_root() / "cache" / "warcraftlogs")
+        for run in run_ids:
+            _, doc = find_stored(run)
+            if doc["dungeon"]["slug"] != dungeon:
+                raise Fail(f"run {run} is of {doc['dungeon']['slug']}")
+            logs.append(corridor_log(mpc, mpc.resolve_ref(str(run), cache), str(run), spawns))
+    except mpc.Fail as e:
+        raise Fail(str(e))
+    gates = [cor.Gate(*u.frm[:2], *u.to[:2]) for u in guide.uses]
+    rows, notes = cor.corridor(logs, pulls, gates)
+    if not rows:
+        raise Fail(f"no given log fights a pull of {route}")
+    fought = {c.entry for log in logs for c in log.spawn.values()} - {k.entry for k in guide.kills}
+    packs = cor.avoided(logs, spawns, {sp for v in pulls.values() for sp in v}, fought, gates)
+    passed = {p.before_pull: set(p.spawns) for p in guide.passages if p.route == number}
+    stands = {n: points[0][:2] for n, kind, points in rows if kind == "stand"}
+
+    def sleeping(pull):
+        later = cdg.sleeping_later(guide, number, pull, stands)
+        return [spots[sp] for sp in later] + [s for _, pack, _ in packs for s in pack if s.id not in passed.get(pull, ())]
+    rows = cor.narrowed(rows, sleeping)
+    lines, off = corridor_lines(route, rows, packs, Ground(mmaps or cdg._shared(os.path.join("data", "mmaps")), guide.map_id, spawns))
+    if off:
+        notes.append(f"{len(off)} points have no navmesh under them, their height lies between their neighbours': "
+                     + ", ".join(f"{n} {kind} {i}" for n, kind, i in off))
+    head = f"mplus-ref corridor {dungeon} {route} {' '.join(map(str, run_ids))} (the first is the reference; the half widths are from the others)"
+    new = with_corridor(text, route, lines, head)
+    checked = cdg.parse_text(new, str(guide_path), problems)
+    if checked:
+        cdg.check_corridor_world(checked, {s.id: tuple(s[1:]) for s in spawns}, problems)
+    refused = [f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items]
+    if as_json:
+        click.echo(json.dumps(dict(route=route, runs=run_ids, notes=notes, refused=refused,
+                                   points=[dict(pull=n, kind=kind, **p._asdict()) for n, kind, points in rows for p in points],
+                                   avoid=[dict(keep_yd=round(k, 1), spawns=[s.id for s in pack], logs=by) for k, pack, by in packs]), indent=1))
+    elif not write:
+        click.echo("\n".join(lines))
+    for note in notes:
+        click.echo(f"note: {note}", err=True)
+    if refused:
+        raise Fail("the guide compiler refuses these lines, nothing written:\n  " + "\n  ".join(refused))
+    if write:
+        guide_path.write_text(new)
+        click.echo(f"{guide_path}: {len(rows)} ways and stands of {len(stands)} pulls in {sum(x.startswith('corridor') for x in lines)} points, "
+                   f"{len(packs)} packs to stay away from")
 
 
 def main():
