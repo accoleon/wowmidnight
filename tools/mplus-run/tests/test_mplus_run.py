@@ -1,4 +1,5 @@
 """Offline tests of mplus-run: a generated archive of two keys, a data file of its own, a faked command layer for `play`."""
+import functools
 import importlib.machinery
 import importlib.util
 import json
@@ -756,3 +757,34 @@ def test_chance_of_a_difference():
     assert front.chance([1.0] * 4, [9.0] * 4) == pytest.approx(2 / 70)
     assert front.chance([3.0] * 4, [3.0] * 4) == 1
     assert front.chance([1.0, 2.0] * 10, [1.5, 9.0] * 10) == front.chance([1.0, 2.0] * 10, [1.5, 9.0] * 10)
+
+
+PACE = dict(time=80.0, forces=[(30.0, 50), (60.0, 100)], bosses=[40.0, 80.0])
+
+
+def test_a_key_is_out_of_reach_when_the_fastest_pace_no_longer_saves_it():
+    reach = lambda **k: arc.out_of_reach(PACE, 100, 10, 15, **(dict(forces=[], died=[], kills=[]) | k))
+    assert reach() == 30                                     # nothing done: 80 s are still needed
+    assert reach(forces=[(20, 50)]) == 60                    # as far as the log at 30 s
+    assert reach(forces=[(20, 50)], died=[25, 26]) == 30     # two deaths are 30 s
+    assert reach(forces=[(20, 50)], died=[25] * 5) == 25     # five put it out of reach at once
+    assert reach(forces=[(20, 50), (55, 100)], kills=[50, 90]) is None or reach(forces=[(20, 50), (55, 100)], kills=[50, 90]) > 90
+
+
+def test_report_reads_a_key_to_the_second_it_is_out_of_reach(world, monkeypatch):
+    monkeypatch.setattr(mr, "reach_of", lambda dun: functools.partial(arc.out_of_reach, PACE, 108, 0, 15))   # the death at 25 s decides it
+    doc = build(world)
+    assert [(k["result"], k["out_of_reach_s"]) for k in doc["sets"]["set"]["keys"]] == [("given up", 25.0)] * 2
+    assert "out of reach at 25 s" in mr.render(doc, mr.dungeon("test-halls"))
+
+
+def test_play_stops_at_a_key_out_of_reach(slice_root, world):
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("delete from event where type in ('keystone_complete', 'end')")
+    con.commit()
+    con.close()
+    reach = functools.partial(arc.out_of_reach, PACE, 108, 0, 15)
+    plan = make_plan(slice_root, FakeShell(), clock=FakeClock(T0 / 1000 + 40))
+    plan.reach, plan.archive = reach, world / "set.sqlite"
+    state, why = plan.watch(0)
+    assert why is None and [p["out_of_reach_s"] for p in state.values()] == [25.0, 25.0]

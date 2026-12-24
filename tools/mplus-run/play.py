@@ -116,8 +116,9 @@ def settings(paths):
 
 
 class Plan:
-    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time):
+    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None):
         self.root, self.name, self.dun, self.out = root, name, dun, out
+        self.reach = reach   # (key's milestones) -> the second from which it cannot be timed, or None
         self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
         self.shell, self.clock = shell or Shell(root), clock
         if name == "live" or not re.fullmatch(r"[A-Za-z0-9][\w-]*", name):
@@ -335,6 +336,12 @@ class Plan:
                 p |= dict(level=k.level, running_s=now - k.start_ms / 1000)
                 p["result"] = "finished" if p["complete"] else "run ended" if p["ended"] else \
                     "not timed, given up" if p["running_s"] >= self.dun.give_up_s else "running"
+                if p["result"] == "running" and self.reach:
+                    done, _ = db.milestones(k)
+                    if (at := self.reach(**done)) is not None and at <= p["running_s"]:
+                        p |= dict(result=f"out of reach of its limit at {at:.0f} s, given up", out_of_reach_s=at, deaths=len(done["died"]))
+                    if k.label in told:   # given up once: a late kill does not bring it back
+                        p["result"] = state[k.label]["result"]
                 state[k.label] = p
                 if p["result"] != "running" and k.label not in told:
                     told.add(k.label)
