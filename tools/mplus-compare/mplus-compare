@@ -19,6 +19,7 @@
   mplus-compare cooldowns   --ref R --ours DB [...]   the cooldowns the reference casts together, ours beside them
   mplus-compare targets     --ref R --ours DB [...]   what each spec casts by the number of creatures in the fight
   mplus-compare idle        --ref R --ours DB [...]   combat time without an action, and the casts our log leaves out
+  mplus-compare leaves      --ref R --ours DB [...]   what is alive in the fight when the tank leaves it for a pull far away
   mplus-compare all         --ref R --ours DB --out DIR   every analysis, one report bundle
   mplus-compare anchors     --ref R [--ours DB]       the windows each side resolves (the reference's gathers, our chains)
   mplus-compare accept      --ref R --ours DB [--plan FILE] [--json OUT]   pass or fail per acceptance point of our keystone runs
@@ -1300,7 +1301,10 @@ def audit(ctx):
         sec.gap(f"{spec} damage per in-combat second", r_cs, o_cs, "spec /cs", f"audit: {rw.label}")
     rows.append(["party (sum of /cs)", None, None, party_ref, None, None, party_ours or None, ratio(party_ours, party_ref)] + [None] * 5)
     if ctx.ours:
-        sec.headline = {"party ratio": ratio(party_ours, party_ref), **{f"{r[0]} ratio": r[7] for r in rows[:-1]}}
+        # A wipe ends a party's window, so the plain ratio also moves with the place the wipes stand at; the one on packs does so less.
+        packs = [(r[10], r[11]) for r in rows[:-1] if r[10] and r[11]]
+        sec.headline = {"party ratio": ratio(party_ours, party_ref),
+                        "party ratio 7+ tgt": ratio(sum(o for _, o in packs), sum(r for r, _ in packs)) if packs else None, **{f"{r[0]} ratio": r[7] for r in rows[:-1]}}
     else:
         sec.headline = {"party /cs": party_ref, **{f"{r[0]} /cs": r[3] for r in rows[:-1]}}
     sec.table("Per spec, reference against ours pooled over the parties",
@@ -2585,11 +2589,125 @@ def idle(ctx):
     return sec
 
 
+# leaves: a pull is the creatures whose fights begin within PULL_GAP_S of each other; the tank left for it when it was last within a tenth of the
+# way of where it came from, in the LEAVE_BACK_S before. A creature in the fight for FOUGHT_S or more is fought, a younger one is of the gather
+# still being drawn.
+LEAVE_YD, LEAVE_BACK_S, PULL_GAP_S, FOUGHT_S, LEAVE_MIN_HP = 40.0, 25.0, 6.0, 25.0, 3e6
+
+
+def departures(begins, track):
+    """[(leave s, yards, begin s)] of the pulls among the fight begins `begins` that the tank of `track` [(t, x, y), ...] walked more than
+    LEAVE_YD to."""
+    out, last = [], None
+    at = [r[0] for r in track]
+    for t in sorted(begins):
+        new, last = last is None or t - last > PULL_GAP_S, t
+        way = track[bisect.bisect_left(at, t - LEAVE_BACK_S):bisect.bisect_right(at, t + 1.5)] if new else []
+        if len(way) < 3:
+            continue
+        far = [math.dist(r[1:3], way[-1][1:3]) for r in way]
+        if max(far) > LEAVE_YD:
+            out.append((max(r[0] for r, d in zip(way, far) if d >= 0.9 * max(far)), max(far), t))
+    return out
+
+
+def left_alive(creatures, t):
+    """[(name, health share, seconds in the fight)] of `creatures` [(name, begin, end, health(t))] fighting at t."""
+    return [(n, h, t - a) for n, a, b, health in creatures if a < t - 2 and b > t + 0.5 for h in (health(t),) if h > 0]
+
+
+def ref_fighters(ref, lo, hi):
+    """[(name, begin, end, health(t))] of the creatures the party killed: what is left is the damage still to come."""
+    actors, _ = ref.master()
+    pl, hits, begin = ref.players(), defaultdict(list), {}
+    for rows in ref_player_damage(ref, lo, hi).values():
+        for t, _, amount, _, _, key in rows:
+            hits[key].append((t, amount))
+    try:
+        taken = ref.events("DamageTaken", "Friendlies", lo, hi)
+    except Fail:
+        taken = []
+    for e in taken:
+        if e.get("targetID") in pl:
+            begin.setdefault(f'{e.get("sourceID")}.{e.get("sourceInstance", 0)}', ref.fs(e["timestamp"]))
+    out = []
+    for key, rows in hits.items():
+        rows.sort()
+        total = sum(a for _, a in rows)
+        if total < LEAVE_MIN_HP:
+            continue
+        out.append((actors[int(key.split(".")[0])].get("name", "?"), min(rows[0][0], begin.get(key, rows[0][0])), rows[-1][0],
+                    lambda t, rows=rows, total=total: sum(a for u, a in rows if u > t) / total))
+    return out
+
+
+def our_fighters(P, lo, hi):
+    """The same of our party, from its creatures' combat spans and health samples; seconds of the server clock."""
+    out = []
+    for unit, name, a, b in P.db.q("select c.unit, u.name, c.begin_ms, c.end_ms from creature_combat c join unit u on u.id=c.unit where c.run_id=? "
+                                   "and c.instance_id=? and c.begin_ms between ? and ?", P.run, P.instance, lo, hi):
+        hp = P.db.q("select t/1000.0, hp, max_hp from creature_sample where run_id=? and instance_id=? and unit=? and t between ? and ? order by t",
+                    P.run, P.instance, unit, a, b or hi)
+        if hp and hp[0][2] and hp[0][2] >= LEAVE_MIN_HP:
+            out.append((name, a / 1000, (b or hi) / 1000, lambda t, hp=hp: next((h / m for u, h, m in reversed(hp) if u <= t + 0.3), 1.0)))
+    return out
+
+
+def quantile(xs, p):
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(p * len(xs)))] if xs else None
+
+
+def leaves(ctx):
+    sec = Section("leaves", "What is alive in the fight when the tank leaves it for a pull far away")
+    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
+    sec.sources += [f"reference {ctx.ref.label}: DamageDone and DamageTaken/Friendlies, the tank's places, {rw.label}", f"ours {ctx.ours_label()}: "
+                    f"creature_combat, creature_sample, the tank's samples; {len(wp)} parties, {ctx.win.describe()}",
+                    f"a pull whose begin is over {LEAVE_YD:g} yd from where the tank stood in the {LEAVE_BACK_S:g} s before; fought = in the fight for "
+                    f"{FOUGHT_S:g} s or more; creatures of {LEAVE_MIN_HP / 1e6:g}M health or more; health left = the sum of their health shares"]
+    ref_tanks = ctx.ref.by_role("tank")
+    sides = {"reference": [], "ours": []}
+    if ref_tanks:
+        foes = ref_fighters(ctx.ref, rw.lo, rw.hi)
+        track = [r[:3] for r in ctx.ref.positions().get(f"{ref_tanks[0]}.0", [])]
+        sides["reference"] = [("reference", 0, t, yd, left_alive(foes, t)) for t, yd, _ in departures([f[1] for f in foes], track)]
+    for P, w in wp:
+        if P.db.q("select 1 from sqlite_master where name='creature_combat'"):
+            foes = our_fighters(P, w.lo, w.hi)
+            track = [(t / 1000, x, y) for t, x, y in P.db.track(P.tank(), P.run, w.lo, w.hi)]
+            sides["ours"] += [(P.label, P.start / 1000, t, yd, left_alive(foes, t)) for t, yd, _ in departures([f[1] for f in foes], track)]
+    rows, names, over = {}, defaultdict(lambda: {"reference": [], "ours": []}), []
+    for side, got in sides.items():
+        left = [(who, start, t, yd, [c for c in alive if c[2] >= FOUGHT_S], len(alive)) for who, start, t, yd, alive in got if alive]
+        some = [f for *_, f, _ in left if f]
+        health = [sum(h for _, h, _ in f) for f in some]
+        rows[side] = [len(got), len(left), len(some), med([len(f) for f in some]) if some else None, med([max(h for _, h, _ in f) for f in some]) if some else None,
+                      med(health) if health else None, quantile(health, 0.9)]
+        for who, start, t, yd, f, n in left:
+            for name, h, _ in f:
+                names[name][side].append(h)
+            if side == "ours":
+                over.append([who, round(t - start), yd, n, len(f), sum(h for _, h, _ in f),
+                             ", ".join(f"{k} {c}" for k, c in Counter(x[0] for x in f).most_common(4))])
+    what = ["pulls far away", "with a living fight behind", "with fought creatures in it", "fought creatures (median)", "healthiest of them (median)",
+            "fought health left, whole creatures (median)", "the same (nine in ten below)"]
+    sec.table("the tank leaves for a pull far away", ["", "reference", "ours"], [[k, a, b] for k, a, b in zip(what, rows["reference"], rows["ours"])])
+    if rows["reference"][6] is not None and rows["ours"][6] is not None:
+        sec.gap("fought health left behind", rows["reference"][6], rows["ours"][6], "leaves", "leaves", higher_is_better=False)
+    count = {side: max(1, rows[side][1]) for side in sides}
+    kinds = [[n] + [x for side in sides for x in (len(d[side]) / count[side], med(d[side]) if d[side] else None)]
+             for n, d in names.items() if len(d["reference"]) + len(d["ours"]) >= 3]
+    sec.table("fought creatures left behind, by kind", ["creature", "ref a pull", "ref health", "ours a pull", "ours health"], sorted(kinds, key=lambda r: -r[3]))
+    sec.table("our pulls with the most fought health left behind", ["party", "at s", "yd", "alive", "fought", "health left", "fought creatures"],
+              sorted(over, key=lambda r: -r[5])[:15])
+    return sec
+
+
 ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle}
+            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle, "leaves": leaves}
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
-                  "targets": "run", "idle": "run"}
+                  "targets": "run", "idle": "run", "leaves": "run"}
 
 
 # ---------------------------------------------------------------- accept
