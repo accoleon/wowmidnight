@@ -176,9 +176,8 @@ party Kedrelsor,Braevlitoth,Gelvein,Gouglorflun,Tethou
 #   Brelnaek     Warrior      Arms           339
 #   Vishor       Druid        Feral          335
 #   Dredaeteix   Rogue        Outlaw         338
-# races logged (mplus-ref run 26019547): Hegei Dwarf, Brelnaek NightElf, Vishor NightElf, Dredaeteix Dwarf
-# races picked (not the player's): Drarkaek Draenei
-# Drarkaek: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 26019547): Hegei Dwarf, Brelnaek NightElf, Vishor NightElf, Dredaeteix Dwarf, Drarkaek Orc
+# Drarkaek: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Monk-Brewmaster 1
@@ -210,7 +209,7 @@ bot Hegei Dwarf Male Monk Brewmaster 90
   .bots give Hegei 271884 2
 
 # reference-player: Shaman-Restoration 1
-bot Drarkaek Draenei Male Shaman Restoration 90
+bot Drarkaek Orc Male Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMLzMGNLLzMbmxsxixMjhlZZAAwAYmBzMAMGMA
@@ -342,9 +341,8 @@ party Hegei,Drarkaek,Brelnaek,Vishor,Dredaeteix
 #   Tuflashor    Druid        Feral          335
 #   Tretrarreis  Warrior      Arms           339
 #   Saedragliax  Rogue        Outlaw         338
-# races logged (mplus-ref run 26582959): Viadok Dwarf, Tuflashor NightElf, Tretrarreis NightElf, Saedragliax Dwarf
-# races picked (not the player's): Kukokarn Draenei
-# Kukokarn: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 26582959): Viadok Dwarf, Tuflashor NightElf, Tretrarreis NightElf, Saedragliax Dwarf, Kukokarn Orc
+# Kukokarn: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Monk-Brewmaster 1
@@ -376,7 +374,7 @@ bot Viadok Dwarf Female Monk Brewmaster 90
   .bots give Viadok 271884 2
 
 # reference-player: Shaman-Restoration 1
-bot Kukokarn Draenei Female Shaman Restoration 90
+bot Kukokarn Orc Female Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMLzMGNLLzMbmxsxixMjhlZZAAwAYmBzMAMGMA
@@ -507,9 +505,8 @@ party Viadok,Kukokarn,Tuflashor,Tretrarreis,Saedragliax
 #   Shavloshorl  DemonHunter  Havoc          338
 #   Lartrarvlout Rogue        Subtlety       338
 #   Drirodrarm   Warrior      Arms           339
-# races logged (mplus-ref run 26976463): Vlounian NightElf, Shavloshorl NightElf, Lartrarvlout Dwarf, Drirodrarm Dwarf
-# races picked (not the player's): Boutretraer Draenei
-# Boutretraer: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 26976463): Vlounian NightElf, Shavloshorl NightElf, Lartrarvlout Dwarf, Drirodrarm Dwarf, Boutretraer Orc
+# Boutretraer: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Druid-Guardian 1
@@ -544,7 +541,7 @@ bot Vlounian NightElf Female Druid Guardian 90
 
 # reference-player: Shaman-Restoration 1
 # runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
-bot Boutretraer Draenei Male Shaman Restoration 90
+bot Boutretraer Orc Male Shaman Restoration 90
   runes 1279599 1279605 1287555 1279613 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
   gear
@@ -677,9 +674,8 @@ party Vlounian,Boutretraer,Shavloshorl,Lartrarvlout,Drirodrarm
 #   Rarshaethax  Warrior      Arms           339
 #   Flisothar    Rogue        Subtlety       338
 #   Riagarbias   DemonHunter  Havoc          338
-# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf
-# races picked (not the player's): Naeziadrarx Draenei
-# Naeziadrarx: the player is Orc, which cannot join the Alliance group (a group is one faction)
+# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf, Naeziadrarx Orc
+# Naeziadrarx: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
 
 # reference-player: Druid-Guardian 1
@@ -714,7 +710,7 @@ bot Brelgeifous NightElf Male Druid Guardian 90
 
 # reference-player: Shaman-Restoration 1
 # runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
-bot Naeziadrarx Draenei Male Shaman Restoration 90
+bot Naeziadrarx Orc Male Shaman Restoration 90
   runes 1279599 1279605 1287555 1279613 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
   gear
