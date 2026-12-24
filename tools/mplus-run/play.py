@@ -116,8 +116,9 @@ def settings(paths):
 
 
 class Plan:
-    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None):
+    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None, until_s=None):
         self.root, self.name, self.dun, self.out = root, name, dun, out
+        self.until_s = until_s   # a set of one stretch: the second of its clock at which a key is over
         self.reach = reach   # (key's milestones) -> the second from which it cannot be timed, or None
         self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
         self.shell, self.clock = shell or Shell(root), clock
@@ -195,7 +196,7 @@ class Plan:
         print("\n".join(show(self.console(c)) for c in ("server info", "bots perf")))
         print("5. stage the parties")
         print(show(self.stage()))
-        print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {self.dun.give_up_s} s")
+        print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
         print(f"7. save bots-events.sqlite.zst, the server's logs, set.json and MD5SUMS to {self.out}")
         print(f"8. take the containers down\n{show(self.take_down())}" if self.down else "8. leave the containers up (--down takes them down)")
 
@@ -335,7 +336,8 @@ class Plan:
                 p = db.progress(k)
                 p |= dict(level=k.level, running_s=now - k.start_ms / 1000)
                 p["result"] = "finished" if p["complete"] else "run ended" if p["ended"] else \
-                    "not timed, given up" if p["running_s"] >= self.dun.give_up_s else "running"
+                    "not timed, given up" if p["running_s"] >= self.dun.give_up_s else \
+                    f"played to {self.until_s} s" if self.until_s and p["running_s"] >= self.until_s else "running"
                 if p["result"] == "running" and self.reach:
                     done, _ = db.milestones(k)
                     if (at := self.reach(**done)) is not None and at <= p["running_s"]:
@@ -404,7 +406,7 @@ class Plan:
             done.set()
             sampler.join()
             self.say("saving the archive and the logs")
-            self.save(dict(slice=self.name, dungeon=self.dun.key, revision=self.revision, started=int(since), give_up_s=self.dun.give_up_s,
+            self.save(dict(slice=self.name, dungeon=self.dun.key, revision=self.revision, started=int(since), give_up_s=self.dun.give_up_s, until_s=self.until_s,
                            levels=self.keys, keys=state, ended_early=early), since)
             if self.down:
                 self.must(self.take_down(), 300, "taking the containers down")
