@@ -48,6 +48,14 @@ def tank_chance(members):
     return None
 
 
+def next_pull_answer(d):
+    """The answer of a `leftover` row in a word: `27:wind,28:behind` is wind, the reason of the pull that comes next."""
+    if d.get("result") in ("refused", "not_asked", "too_heavy"):
+        why = (d.get("why") or "projection").split(",")[0]
+        return why.split(":")[-1]
+    return {"overlap": "a pull comes", "joined": "a pull comes", "walk_on": "walks to the next pull"}.get(d.get("result"), d.get("result") or "")
+
+
 def event_tables(con):
     """The tables that hold the archive's events."""
     typed = con.execute("select 1 from sqlite_master where type='table' and name='event_row'").fetchone()
@@ -94,6 +102,7 @@ class KeyRows:
     chains: list = field(default_factory=list)
     decisions: list = field(default_factory=list)
     route_pulls: list = field(default_factory=list)  # (t, route pull number)
+    leftover: list = field(default_factory=list)   # (t, what the planner answered to "is the next pull brought to this fight")
     positions: list = field(default_factory=list)   # the tank's (t, x, y)
     casts: dict = field(default_factory=dict)       # (guid, spell) -> seconds
     holds: list = field(default_factory=list)       # (from, to, cause) the party stands for
@@ -355,6 +364,8 @@ class Archive:
             o.decisions.append(Decision(t, d["chain"], d.get("seq"), d["chosen"] + d["beside"], d["proj_death_chance"],
                                         d.get("max_death_chance"), bool(d["forced"]), d.get("reason") or "", d.get("refused") or "",
                                         pull_numbers(d.get("route_pulls")), d["beside"], tank_chance(d.get("members"))))
+        elif f == "pull" and y == "leftover":
+            o.leftover.append((t, next_pull_answer(d)))
         elif f == "pull" and y == "route_pull":
             o.route_pulls.append((t, d.get("route_pull")))
         spell = d.get("spell")
