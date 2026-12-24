@@ -2,7 +2,10 @@
 
 Run: tools/mplus-ref/tests/selftest.sh
 """
+import importlib.machinery
+import importlib.util
 import sys
+import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -75,14 +78,14 @@ def test_a_window_with_no_pull_fought_is_left_out_with_a_note():
 
 def test_writing_replaces_only_the_route_of_the_lines():
     text = "dungeon X\nburst route 4 +0 spec 250 | haste@0.0\nburst route blood/4 +0 spec 250 | haste@0.0\n"
-    new = bst.with_burst(text, "blood", ["burst boss blood/10 +0 spec 65 | haste@0.0"], "h")
+    new = bst.with_windows(text, "blood", ["burst boss blood/10 +0 spec 65 | haste@0.0"], "h")
     assert new == ("dungeon X\nburst route 4 +0 spec 250 | haste@0.0\n\n# burst windows of route blood: h\n"
                    "burst boss blood/10 +0 spec 65 | haste@0.0\n")
-    assert bst.with_burst(new, "blood", ["burst boss blood/10 +0 spec 65 | haste@0.0"], "h") == new
+    assert bst.with_windows(new, "blood", ["burst boss blood/10 +0 spec 65 | haste@0.0"], "h") == new
 
 
-def spell(cooldown=90, effects=(6,), auras=(108,), potion=False, trinket=False):
-    return bs.Spell("n", cooldown, 1, set(effects), set(auras), potion, trinket)
+def spell(cooldown=90, effects=(6,), auras=(108,), potion=False, trinket=False, healthpot=False, heals=False):
+    return bs.Spell("n", cooldown, 1, set(effects), set(auras), potion, trinket, healthpot, heals)
 
 
 def test_which_casts_count():
@@ -95,3 +98,83 @@ def test_which_casts_count():
     assert bs.counted(32182, None) == ("haste", bs.WINDOW)
     assert bs.counted(43265, spell()) is None                            # Death and Decay
     assert bs.counted(280719, spell(cooldown=25)) == (280719, bs.FOLLOW)
+
+
+def test_which_casts_are_defensives_or_healing_cooldowns():
+    for aura in (87, 69, 34, 133, 39, 40, 49, 28):      # damage taken, absorb, maximum health, immunity, dodge, reflection
+        assert bs.guarded(1, spell(auras=(aura,))) == 1
+    assert bs.guarded(1, spell(cooldown=20, auras=(87,))) is None
+    assert bs.guarded(1, spell(effects=(10,), auras=(0,), heals=True)) == 1
+    assert bs.guarded(1, spell(effects=(136,), auras=(0,))) is None                 # heals its caster alone
+    assert bs.guarded(1, spell(auras=(31,))) is None                                # movement
+    assert bs.guarded(1, spell(cooldown=300, effects=(10,), auras=(0,), healthpot=True)) == "healthpot"
+    assert bs.guarded(6262, spell(cooldown=60, effects=(136,), auras=(0,))) == "healthstone"
+    assert bs.guarded(98008, spell(effects=(28,), auras=())) == 98008               # Spirit Link Totem: listed, a summon in the data
+    for listed in (51052, 196718, 62618, 59542):                                    # zones the party stands in, Gift of the Naaru
+        assert bs.guarded(listed, spell(effects=(179,), auras=())) == listed
+    for left_out in (106898, 77761, 212552):                                        # movement
+        assert bs.guarded(left_out, spell(auras=(87,), heals=True)) is None
+    assert bs.guarded(1, None) is None
+
+
+def test_a_burst_cast_is_no_guard_cast():
+    both = spell(auras=(108, 87))
+    assert bs.counted(102558, both) and bs.guarded(102558, both) is None
+    assert not bs.GUARD_INCLUDE & (bs.GUARD_EXCLUDE | set(bs.INCLUDE) | bs.HASTE)
+    assert all(bs.counted(i, spell(auras=(4,), effects=(3,))) is None for i in bs.GUARD_INCLUDE)
+
+
+def use(t, spec, action=1, target=0):
+    return bst.Press(t, spec, action, bs.MEMBER, "n", target)
+
+
+def test_every_guard_use_is_kept_and_a_window_before_its_anchor_has_negative_seconds():
+    presses = [use(43.7, TANK), use(47, TANK), use(49, HEAL, 2, TANK), use(298, ROGUE), use(350, HEAL, "healthpot")]
+    found, notes = bst.anchored(presses, [bst.Boss(10, 300, 400)], [bst.Gather([4], 50.0)], [(49, 4, 500)], every=True)
+    assert not notes
+    assert bst.guide_lines("blood", found, "guard") == [
+        "guard route blood/4 +-7 spec 250 | 1@0.7, 1@4.0  # log 43.0 s; 1 n",
+        "guard route blood/4 +-7 spec 65 | 2@6.0>250  # log 43.0 s; 2 n",
+        "guard boss blood/10 +-2 spec 261 | 1@0.0  # log 298.0 s; 1 n",
+        "guard boss blood/10 +50 spec 65 | healthpot@0.0  # log 350.0 s; healthpot n"]
+
+
+def test_a_guard_use_with_no_pull_fought_is_on_the_pull_nearest_in_time():
+    gathers = [bst.Gather([3], 10.0), bst.Gather([4], 200.0)]
+    found, notes = bst.anchored([use(100, TANK)], [], gathers, [(60, 3, 5), (190, 4, 500)], every=True)
+    assert [(w.anchor_id, w.anchor_s) for w in found] == [(3, 90)] and "anchored on pull 3" in notes[0]
+    # A pull that is in no gather holds no window.
+    found, _ = bst.anchored([use(100, TANK)], [], gathers, [(101, 9, 900), (102, 4, 5)], every=True)
+    assert [(w.anchor_id, w.anchor_s) for w in found] == [(4, -100)]
+    assert bst.anchored([use(100, TANK)], [], [], [], every=True)[0] == []
+
+
+def test_a_guard_use_after_the_last_blow_of_the_run_is_left_out():
+    found, notes = bst.anchored([use(50, TANK), use(90, TANK)], [], [bst.Gather([4], 50.0)], [(60, 4, 5)], every=True)
+    assert [len(w.presses) for w in found] == [1] and "after the party's last blow" in notes[0]
+
+
+def test_writing_guard_lines_leaves_the_burst_lines():
+    text = "burst route blood/4 +0 spec 250 | haste@0.0\nguard route blood/4 +0 spec 250 | 1@0.0\nguard route 4 +0 spec 250 | 1@0.0\n"
+    assert bst.with_windows(text, "blood", ["guard boss blood/10 +0 spec 65 | 1@0.0"], "h", "guard") == (
+        "burst route blood/4 +0 spec 250 | haste@0.0\nguard route 4 +0 spec 250 | 1@0.0\n\n# guard windows of route blood: h\n"
+        "guard boss blood/10 +0 spec 65 | 1@0.0\n")
+
+
+def test_the_run_names_the_member_a_spell_is_cast_on_and_the_long_cooldowns_in_neither_list(monkeypatch):
+    path = str(HERE.parent / "mplus-ref")
+    loader = importlib.machinery.SourceFileLoader("mplus_ref_guard", path)
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_ref_guard", loader))
+    loader.exec_module(tool)
+    facts = {6940: spell(cooldown=120, auras=(81,)), 5: spell(cooldown=300, effects=(10,), auras=(0,), healthpot=True),
+             7: spell(cooldown=45, auras=(31,)), 8: spell(cooldown=5, auras=(31,)), 31884: spell()}
+    monkeypatch.setattr(tool.burst_spells, "load", lambda dbc, ids: {i: facts[i] for i in ids})
+    ref = types.SimpleNamespace(players=lambda: {1: {"spec": "Paladin-Holy"}, 2: {"spec": "DeathKnight-Blood"}})
+    casts = {1: [(10.0, 6940, 2, {}), (11.0, 6940, 1, {}), (12.0, 6940, 99, {}), (13.0, 31884, None, {})],
+             2: [(14.0, 5, 1, {}), (15.0, 7, None, {}), (16.0, 8, None, {})]}
+    mpc = types.SimpleNamespace(ref_player_casts=lambda *_: casts)
+    presses, neither = tool.cooldown_presses(mpc, ref, "x", "guard")
+    assert [(p.t, p.spec, p.action, p.target) for p in presses] == [
+        (10.0, 65, 6940, 250), (11.0, 65, 6940, 0), (12.0, 65, 6940, 0), (14.0, 250, "healthpot", 0)]
+    assert neither == {(7, "n", 45): {"DeathKnight-Blood": 1}}
+    assert [p.action for p in tool.cooldown_presses(mpc, ref, "x", "burst")[0]] == [31884]

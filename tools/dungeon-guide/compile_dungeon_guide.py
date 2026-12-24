@@ -9,7 +9,7 @@ has a file here. The grammar is `tools/dungeon-guide/README.md`. This tool is th
     compile_dungeon_guide.py [--dir dungeon_guides] [--out build/dungeon-guides/bot_dungeon_guides.sql]
                              [--write] [--check] [--offline] [--quiet]
                              [--db "mysql command prefix"] [--dbc DIR] [--mmaps DIR]
-                             [--encounters | --corridor | --burst]
+                             [--encounters | --corridor | --burst | --guard]
 
 It **reports by default and writes nothing**; `--write` writes `--out` (a slice later passes
 `--out <slice tree>/sql/updates/characters/<the file that owns the rows>`); `--check` compiles to a temporary file
@@ -100,10 +100,13 @@ ROUTE_DIFFICULTIES = {"normal": 1, "heroic": 2, "keystone": 8, "mythic": 23}
 # `named_route ... tank SPECIALIZATION`: the ChrSpecialization ids of the tank specializations (Protection Paladin,
 # Protection Warrior, Guardian, Blood, Brewmaster, Vengeance).
 TANK_SPECS = (66, 73, 104, 250, 268, 581)
-# `bot_dungeon_burst`: the anchor and action numbers.
-BURST_ANCHORS = {"route": 0, "boss": 1}
-BURST_ACTIONS = {"potion": 1, "trinket": 2, "haste": 3}
-BURST_USAGE = "burst route [NAME/]PULL | boss [NAME/]ENTRY  +SECONDS spec ID | ACTION@OFFSET[, ...]  # comment"
+# `bot_dungeon_burst` and `bot_dungeon_guard`: the anchor numbers and, by the word of the line, the action numbers.
+WINDOW_ANCHORS = {"route": 0, "boss": 1}
+WINDOW_ACTIONS = {"burst": {"potion": 1, "trinket": 2, "haste": 3},
+                  "guard": {"healthpot": 1, "healthstone": 2}}
+WINDOW_USAGE = {"burst": "burst route [NAME/]PULL | boss [NAME/]ENTRY  +SECONDS spec ID | ACTION@OFFSET[, ...]  # comment",
+                "guard": "guard route [NAME/]PULL | boss [NAME/]ENTRY  +[-]SECONDS spec ID | ACTION@OFFSET[>SPEC][, ...]  # comment"}
+GUARD_BEFORE_S = 600        # a guard window begins at most this long before its anchor
 ROUTE_NAME_MAX = 32  # bot_dungeon_route.name
 CORRIDOR_KINDS = ("to", "drag", "stand")    # bot_dungeon_corridor.kind, in the order they are walked
 CORRIDOR_STEP_YD = 30.0     # two points of a corridor further apart than this are no walk (a gate, a hole in the log)
@@ -244,14 +247,16 @@ class Burst:
     """A `burst route [NAME/]PULL +S spec ID | ACTION@OFFSET, ...` or `burst boss [NAME/]ENTRY +S spec ...` line: what one
     member presses in a burst window, by seconds from the window's start. The window is S seconds after the party's tank comes to
     the stand of the route pull, or after the boss's first blow. `log` (from the comment's `log N s`) is the window's start in
-    the reference log."""
+    the reference log.
+    A `guard` line has the same form for the member's defensives and healing cooldowns: its S may be negative (`+-6`: the window
+    begins 6 s before its anchor), and `ACTION@OFFSET>SPEC` names the member the spell is cast on."""
     line: int
     route: int
     anchor: str
     anchor_id: int
     anchor_s: float
     spec: int
-    actions: list       # (action: `potion`, `trinket`, `haste` or a spell id, offset seconds)
+    actions: list       # (action: a word of WINDOW_ACTIONS or a spell id, offset seconds, the target's specialization or 0)
     log: float | None = None
 
 
@@ -350,6 +355,7 @@ class Guide:
     passages: list = field(default_factory=list)    # Passage, in file order
     corridor: list = field(default_factory=list)    # CorridorPoint, in file order
     bursts: list = field(default_factory=list)      # Burst, in file order
+    guards: list = field(default_factory=list)      # Burst of a `guard` line, in file order
     avoids: list = field(default_factory=list)      # Avoid, in file order
     encounters: list = field(default_factory=list)
     wings: list = field(default_factory=list)       # a raid: its raid finder wing guides (Guide, kind wing)
@@ -506,7 +512,8 @@ def parse_text(text, path, problems):
         if (route, number) not in keystone:
             of = next((f"/{r.name}" for r in guide.named_routes if r.id == route), "")
             problems.add(path, lineno, f"lust route {number} is not a `route keystone{of} {number}` line of the guide")
-    _check_bursts(guide, path, problems, keystone)
+    for word in WINDOW_ACTIONS:
+        _check_windows(guide, word, path, problems, keystone)
     pulled = {(r.difficulty, r.route, r.number) for r in guide.routes}
     for p in guide.passages:
         if (p.difficulty, p.route, p.before_pull) not in pulled:
@@ -530,15 +537,20 @@ def parse_text(text, path, problems):
     return guide if len(problems) == start else None
 
 
-def _check_bursts(guide, path, problems, keystone):
+def window_lines(guide, word):
+    """The guide's `burst` or `guard` lines."""
+    return guide.bursts if word == "burst" else guide.guards
+
+
+def _check_windows(guide, word, path, problems, keystone):
     seen = {}
     bosses = {k.entry for k in guide.kills}
-    for b in guide.bursts:
+    for b in window_lines(guide, word):
         of = next((f"/{r.name}" for r in guide.named_routes if r.id == b.route), "")
         if b.anchor == "route" and (b.route, b.anchor_id) not in keystone:
-            problems.add(path, b.line, f"burst route pull {b.anchor_id} is not a `route keystone{of} {b.anchor_id}` line of the guide")
+            problems.add(path, b.line, f"{word} route pull {b.anchor_id} is not a `route keystone{of} {b.anchor_id}` line of the guide")
         if b.anchor == "boss" and b.anchor_id not in bosses:
-            problems.add(path, b.line, f"burst boss {b.anchor_id} is not the entry of a `kill` line")
+            problems.add(path, b.line, f"{word} boss {b.anchor_id} is not the entry of a `kill` line")
         key = b.route, b.anchor, b.anchor_id, b.anchor_s, b.spec
         if key in seen:
             problems.add(path, b.line, f"specialization {b.spec} already has a line for this window (line {seen[key]})")
@@ -862,8 +874,8 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                 raise _Bad(f"lust route {number} is already given on line {other[0]}")
         g.lusts.append((lineno, number, comment, route))
         return prev
-    if word == "burst":
-        g.bursts.append(_parse_burst(g, rest, lineno))
+    if word in WINDOW_ACTIONS:
+        window_lines(g, word).append(_parse_window(g, word, rest, lineno))
         return prev
     if word == "with":
         if prev not in ("gate", "with"):
@@ -992,14 +1004,15 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         g.avoids.append(Avoid(lineno, route, keep, spawns))
         return prev
     raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, focus, carry_kill, named_route, lust, stand, walk, "
-               "kill, pull, route, passage, corridor, avoid, burst, wing, encounter)")
+               "kill, pull, route, passage, corridor, avoid, burst, guard, wing, encounter)")
 
 
-def _parse_burst(g, rest, lineno):
+def _parse_window(g, word, rest, lineno):
+    words, signed = WINDOW_ACTIONS[word], word == "guard"
     body, _, comment = rest.partition("#")
     m = re.fullmatch(r"\s*(route|boss)\s+(\S+)\s+\+(\S+)\s+spec\s+(\S+)\s*\|(.*)", body)
     if not m:
-        raise _Bad(f"expected `{BURST_USAGE}`")
+        raise _Bad(f"expected `{WINDOW_USAGE[word]}`")
     anchor = m.group(1)
     name, sep, num = m.group(2).rpartition("/")
     route = _route_id(g, name if sep else None)
@@ -1008,17 +1021,24 @@ def _parse_burst(g, rest, lineno):
     spec = _uint(m.group(4), "specialization id")
     if spec not in burst_spells.SPECS.values():
         raise _Bad(f"unknown specialization id {spec}")
-    if not 0 <= anchor_s < 3600:
-        raise _Bad("the seconds after the anchor are 0..3600")
+    first = -GUARD_BEFORE_S if signed else 0
+    if not first <= anchor_s < 3600:
+        raise _Bad(f"the seconds after the anchor are {first}..3600")
     actions = []
     for item in m.group(5).split(","):
-        word, sep, offset = item.strip().partition("@")
-        if not sep or not (word in BURST_ACTIONS or word.isdigit() and int(word)):
-            raise _Bad(f"an action is potion@S, trinket@S, haste@S or SPELL@S, got {item.strip()!r}")
+        action, sep, offset = item.strip().partition("@")
+        if not sep or not (action in words or action.isdigit() and int(action)):
+            raise _Bad(f"an action is {', '.join(f'{w}@S' for w in words)} or SPELL@S, got {item.strip()!r}")
+        target = 0
+        if signed:
+            offset, sep, on = offset.partition(">")
+            target = _uint(on, "target specialization id") if sep else 0
+            if sep and (target not in burst_spells.SPECS.values() or action in words):
+                raise _Bad(f"a spell is cast on a member's specialization id, got {item.strip()!r}")
         at = _num(offset, "offset")
         if not 0 <= at < 600 or actions and at < actions[-1][1]:
             raise _Bad("offsets are 0..600 s and in the order of the casts")
-        actions.append((word if word in BURST_ACTIONS else int(word), at))
+        actions.append((action if action in words else int(action), at, target))
     log = re.search(r"\blog (\d+(?:\.\d+)?) s\b", comment)
     return Burst(lineno, route, anchor, anchor_id, anchor_s, spec, actions, float(log.group(1)) if log else None)
 
@@ -2002,39 +2022,44 @@ def corridor_sql(guides):
     return "-- Generated by tools/dungeon-guide/compile_dungeon_guide.py --corridor. Do not edit: edit the guide's corridor and avoid lines.\n" + "".join(out)
 
 
-def burst_windows(guide):
+def burst_windows(guide, word="burst"):
     """{(route, anchor, anchor id, seconds): [Burst]} in the order of the windows' first lines, the order they are numbered in."""
     out = {}
-    for b in guide.bursts:
+    for b in window_lines(guide, word):
         out.setdefault((b.route, b.anchor, b.anchor_id, b.anchor_s), []).append(b)
     return out
 
 
-def burst_sql(guides):
-    """The rows of `bot_dungeon_burst` (its definition is in the bots_1_schema files); `window` counts from 1 per route."""
-    out = []
+def burst_sql(guides, word="burst"):
+    """The rows of `bot_dungeon_burst` or `bot_dungeon_guard` (their definitions are in the bots_1_schema files); `window` counts
+    from 1 per route."""
+    out, table, words = [], f"bot_dungeon_{word}", WINDOW_ACTIONS[word]
     for g in guides:
         out += [f"-- {g.name} (map {g.map_id}): {_repo_rel(g.path)}\n",
-                f"DELETE FROM `bot_dungeon_burst` WHERE `map_id` = {g.map_id};\n"]
+                f"DELETE FROM `{table}` WHERE `map_id` = {g.map_id};\n"]
         rows, numbers = [], {}
-        for (route, anchor, anchor_id, anchor_s), lines in burst_windows(g).items():
+        for (route, anchor, anchor_id, anchor_s), lines in burst_windows(g, word).items():
             window = numbers[route] = numbers.get(route, 0) + 1
             for b in lines:
-                rows += [f"({g.map_id}, {route}, {window}, {BURST_ANCHORS[anchor]}, {anchor_id}, {fnum(anchor_s)}, {b.spec}, {step}, "
-                         f"{BURST_ACTIONS.get(action, 0)}, {action if isinstance(action, int) else 0}, {round(at * 1000)})"
-                         for step, (action, at) in enumerate(b.actions, 1)]
+                seconds = fnum(anchor_s) if word == "burst" else round(anchor_s * 1000)
+                rows += [f"({g.map_id}, {route}, {window}, {WINDOW_ANCHORS[anchor]}, {anchor_id}, {seconds}, {b.spec}, {step}, "
+                         f"{words.get(action, 0)}, {action if isinstance(action, int) else 0}, "
+                         + (f"{target}, " if word == "guard" else "") + f"{round(at * 1000)})"
+                         for step, (action, at, target) in enumerate(b.actions, 1)]
         if rows:
-            out.append("INSERT INTO `bot_dungeon_burst` (`map_id`, `route`, `window`, `anchor`, `anchor_id`, `anchor_s`, `spec`, "
-                       "`step`, `action`, `spell`, `offset_ms`) VALUES\n" + ",\n".join(rows) + ";\n")
-    return "-- Generated by tools/dungeon-guide/compile_dungeon_guide.py --burst. Do not edit: edit the guide's burst lines.\n" + "".join(out)
+            seconds, target = ("anchor_s", "") if word == "burst" else ("anchor_ms", "`target_spec`, ")
+            out.append(f"INSERT INTO `{table}` (`map_id`, `route`, `window`, `anchor`, `anchor_id`, `{seconds}`, `spec`, "
+                       f"`step`, `action`, `spell`, {target}`offset_ms`) VALUES\n" + ",\n".join(rows) + ";\n")
+    return (f"-- Generated by tools/dungeon-guide/compile_dungeon_guide.py --{word}. Do not edit: edit the guide's {word} lines.\n"
+            + "".join(out))
 
 
-def check_burst_spells(guide, spells, problems):
+def check_burst_spells(guide, spells, problems, word="burst"):
     """Refuses a spell the client data does not know; -> [(path, line, warning)] of a spell pressed again in the reference log
     sooner than its cooldown gives back a charge."""
     warnings, presses = [], {}
-    for b in guide.bursts:
-        for action, at in b.actions:
+    for b in window_lines(guide, word):
+        for action, at, _ in b.actions:
             if not isinstance(action, int):
                 continue
             if action not in spells:
@@ -2612,18 +2637,18 @@ def _shared(rel):
     return here
 
 
-def compile_bursts(srcdir, args, problems, spell_loader=burst_spells.load):
-    """-> (the dungeon guides, sql or None, warnings); a guide without burst lines still deletes its map's rows."""
+def compile_bursts(srcdir, args, problems, spell_loader=burst_spells.load, word="burst"):
+    """-> (the dungeon guides, sql or None, warnings) of the `word` lines; a guide without them still deletes its map's rows."""
     guides = [g for g in load_guides(srcdir, problems) if g.kind == "dungeon"]
     warnings = []
     if not args.offline:
-        spells = spell_loader(args.dbc, {a for g in guides for b in g.bursts for a, _ in b.actions if isinstance(a, int)})
+        spells = spell_loader(args.dbc, {a for g in guides for b in window_lines(g, word) for a, *_ in b.actions if isinstance(a, int)})
         for g in guides:
-            warnings += check_burst_spells(g, spells, problems)
-    return guides, None if problems else burst_sql(guides), warnings
+            warnings += check_burst_spells(g, spells, problems, word)
+    return guides, None if problems else burst_sql(guides, word), warnings
 
 
-def _finish_burst(args, srcdir, guides, sql, warnings, problems):
+def _finish_burst(args, srcdir, guides, sql, warnings, problems, word="burst"):
     for path, line, message in warnings:
         print(f"warning: {_rel(path)}:{line}: {message}")
     if problems:
@@ -2633,11 +2658,11 @@ def _finish_burst(args, srcdir, guides, sql, warnings, problems):
     if not args.quiet:
         print(f"dir   : {_rel(srcdir)}/" + ("  (OFFLINE: no DB2 checks)" if args.offline else ""))
         for g in guides:
-            for route in sorted({b.route for b in g.bursts}):
-                mine = {k: v for k, v in burst_windows(g).items() if k[0] == route}
+            for route in sorted({b.route for b in window_lines(g, word)}):
+                mine = {k: v for k, v in burst_windows(g, word).items() if k[0] == route}
                 print(f"  {g.name} (map {g.map_id}) {_route_text(g, route)}: {len(mine)} windows, {sum(map(len, mine.values()))} "
                       f"lines  {_rel(g.path)}")
-    return _write_or_check(args, sql, os.path.abspath(args.out), sum(bool(g.bursts) for g in guides))
+    return _write_or_check(args, sql, os.path.abspath(args.out), sum(bool(window_lines(g, word)) for g in guides))
 
 
 def compile_guides_dir(srcdir, args, problems, uimap_loader=cg.load_uimap_index, runner=subprocess.run):
@@ -2694,6 +2719,9 @@ def main(argv=None):
     ap.add_argument("--burst", action="store_true",
                     help="compile the burst lines into bot_dungeon_burst instead of the guide steps "
                          "(--out default: build/dungeon-guides/bots_2_data_bot_dungeon_burst.sql)")
+    ap.add_argument("--guard", action="store_true",
+                    help="compile the guard lines into bot_dungeon_guard instead of the guide steps "
+                         "(--out default: build/dungeon-guides/bots_2_data_bot_dungeon_guard.sql)")
     ap.add_argument("--engine", default=None,
                     help="the engine's BotEncounter.cpp whose verb, selector, role and condition names the encounter "
                          "vocabulary is checked against (default: trinitycore/src/server/game/Bots/BotEncounter.cpp when "
@@ -2707,14 +2735,15 @@ def main(argv=None):
     if args.corridor and args.out == ap.get_default("out"):
         args.out = os.path.join(_REPO, "build", "dungeon-guides", "bots_2_data_bot_dungeon_corridor.sql")
 
-    if args.burst and (args.corridor or args.encounters):
-        sys.exit("--burst, --corridor and --encounters write different files: run them apart")
-    if args.burst and args.out == ap.get_default("out"):
-        args.out = os.path.join(_REPO, "build", "dungeon-guides", "bots_2_data_bot_dungeon_burst.sql")
+    window_word = "burst" if args.burst else "guard" if args.guard else None
+    if args.burst + args.guard + args.corridor + args.encounters > 1:
+        sys.exit("--burst, --guard, --corridor and --encounters write different files: run them apart")
+    if window_word and args.out == ap.get_default("out"):
+        args.out = os.path.join(_REPO, "build", "dungeon-guides", f"bots_2_data_bot_dungeon_{window_word}.sql")
 
     if args.check and args.write:
         sys.exit("--check never writes --out; drop --write (or run --write, then --check)")
-    if args.offline and args.write and not args.burst:
+    if args.offline and args.write and not window_word:
         sys.exit("--offline compiles without the world DB: its SQL lacks bot_instance_route rows and is never "
                  "written; drop --offline")
     srcdir = os.path.abspath(args.dir)
@@ -2726,8 +2755,8 @@ def main(argv=None):
     problems = Problems()
     if args.encounters:
         return _finish(args, srcdir, *compile_encounters(srcdir, args, problems), problems)
-    if args.burst:
-        return _finish_burst(args, srcdir, *compile_bursts(srcdir, args, problems), problems)
+    if window_word:
+        return _finish_burst(args, srcdir, *compile_bursts(srcdir, args, problems, word=window_word), problems, window_word)
     if args.corridor:
         guides, sql = compile_corridors(srcdir, args, problems)
         return _finish_corridor(args, srcdir, guides, sql, problems)
