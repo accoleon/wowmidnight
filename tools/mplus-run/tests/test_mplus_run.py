@@ -11,6 +11,7 @@ import threading
 import time
 import types
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -19,6 +20,7 @@ from click.testing import CliRunner
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import archive as arc  # noqa: E402
+import front  # noqa: E402
 import play as player  # noqa: E402
 
 loader = importlib.machinery.SourceFileLoader("mplus_run", str(HERE.parent / "mplus-run"))
@@ -717,3 +719,40 @@ def test_the_answer_of_a_leftover_row():
     assert next_pull_answer(dict(result="refused", why="shelter")) == "shelter"
     assert next_pull_answer(dict(result="too_heavy", boss=1)) == "projection"
     assert next_pull_answer(dict(result="overlap")) == "a pull comes"
+
+
+def test_front_page_splits_every_second_of_a_place_once(world):
+    doc = build(world)
+    for k in doc["sets"]["set"]["keys"]:
+        for p, q in zip(k["split"], k["places"]):
+            assert p["place"] == q["place"] and abs(p["wiped"] + p["out"] + p["fight"] - q["seconds"]) <= 1.5
+    text = mr.render(doc, mr.dungeon("test-halls"))
+    assert "## Front page, +10" in text and text.index("## Front page") < text.index("## Keys of")
+
+
+def test_front_page_names_the_boss_try_that_ended_in_a_wipe():
+    side = SimpleNamespace(n=100, fight=[True] * 50 + [False] * 50)
+    hits = [SimpleNamespace(t=10.0, amount=5), SimpleNamespace(t=45.0, amount=7)]
+    rows = front.split_rows([("a", 0, 60), ("b", None, None)], side, hits, [{"from": 5.0, "until": 40.0}])
+    assert rows == [dict(place="a", finished=True, wiped=35, out=10, fight=15, damage=7)]
+
+
+def test_a_boss_begun_again_ends_the_seconds_of_a_wipe():
+    rows = SimpleNamespace(key=SimpleNamespace(role=lambda r: 1), chains=[], wipes=[30.0], died=[(28.0, 1)], end=200.0,
+                           encounters=[SimpleNamespace(start=20.0), SimpleNamespace(start=75.0)])
+    side = SimpleNamespace(span_at=lambda t: (20.0, 30.0))
+    wipe, = mr.wipe_rows(rows, side, lambda t: "boss")
+    assert (wipe["from"], wipe["until"], wipe["lost"]) == (20.0, 75.0, 55.0)
+
+
+def test_loss_rows_keep_a_place_a_key_did_not_finish():
+    place = lambda done, fight, out, wiped: dict(place="hall", finished=done, fight=fight, out=out, wiped=wiped, damage=fight * 2)
+    keys = [dict(split=[place(True, 30, 5, 0)]), dict(split=[place(False, 10, 0, 40)])]
+    rows = {r["part"]: r["over"] for r in front.loss_rows(keys, dict(split=[place(True, 20, 5, 0)]))}
+    assert rows == {"wiped": 20, "fight": 5, "out": 0}
+
+
+def test_chance_of_a_difference():
+    assert front.chance([1.0] * 4, [9.0] * 4) == pytest.approx(2 / 70)
+    assert front.chance([3.0] * 4, [3.0] * 4) == 1
+    assert front.chance([1.0, 2.0] * 10, [1.5, 9.0] * 10) == front.chance([1.0, 2.0] * 10, [1.5, 9.0] * 10)

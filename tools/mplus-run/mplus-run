@@ -13,6 +13,7 @@
   mplus-run dungeons                                                 the dungeons with a data file, and what each lacks
 """
 import bisect
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -38,6 +39,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
+import front  # noqa: E402
 
 TOOL = "mplus-run"
 DUNGEONS = Path(os.environ.get("MPLUS_RUN_DUNGEONS") or HERE / "dungeons")
@@ -456,8 +458,28 @@ def log_shift(record):
 
 
 def read_log(dun, ref):
-    """The tables of one reference run."""
-    t0 = time.monotonic()
+    """The tables of one reference run, computed once for one state of these tools, the dungeon's file and the stored log."""
+    t0, state = time.monotonic(), hashlib.sha256()
+    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "front.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
+        state.update(f.read_bytes())
+    state.update(repr(sorted((k, str(v)) for k, v in vars(dun).items())).encode())
+    state.update(json.dumps(mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")).record, sort_keys=True).encode())
+    kept = mpc.runtime_root() / "cache" / TOOL / f"log-{ref}.json"
+    try:
+        have = json.loads(kept.read_text())
+        if have["state"] == state.hexdigest():
+            return have["log"], time.monotonic() - t0
+    except (OSError, ValueError, KeyError):
+        pass
+    out = compute_log(dun, ref)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    part = kept.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(dict(state=state.hexdigest(), log=out)))
+    part.replace(kept)
+    return json.loads(json.dumps(out)), time.monotonic() - t0
+
+
+def compute_log(dun, ref):
     r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
     players, owner, (actors, abilities) = r.players(), r.owner(), r.master()
     shift = log_shift(r.record)
@@ -488,10 +510,11 @@ def read_log(dun, ref):
     phases = phase_rows(bounds, side, damage, healed, lambda g: players[g]["spec"], {b["name"] for b in dun.bosses}, forces, need)
     out = dict(run=ref, forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
                heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"]), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
-               spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b) for e, (a, b) in side.boss.items()}, places=place_rows(bounds, side, forces),
+               spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
+               places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, damage),
                struck=struck(damage, list(side.boss.values())), gathers=len(gathers), fight=sum(side.fight),
                out_of_combat=side.n - sum(side.fight))
-    return tidy(out), time.monotonic() - t0
+    return tidy(out)
 
 
 # ---------------------------------------------------------------- one key of ours
@@ -648,6 +671,9 @@ def read_key(dun, spec, runtime, key, span_s, kit):
             waits.append(dict(start=i, seconds=j - i, place=place_at(i), rows=[k for k, _ in top(tank, 3)], reasons=[k for k, _ in top(why, 3)]))
         i = j
     deaths = deaths_table(rows, side, dead, place_at, way, kit, set(dun.creature.values()))
+    for d, (t, guid) in zip(deaths, rows.died):
+        d["tank_yd"] = db.apart(key, t, guid, key.role("tank"))
+    wipes = wipe_rows(rows, side, place_at)
     gathers = gathers_table(rows, side, place_at, key.role("tank"))
     done = rows.complete
     result = "finished" if done else "given up" if span_s and rows.end >= span_s - .5 else "run ended" if rows.run_end else "archive ends"
@@ -656,7 +682,9 @@ def read_key(dun, spec, runtime, key, span_s, kit):
         tries = [e for e in rows.encounters if e.encounter == b["encounter"]]
         kill = next((e for e in tries if e.result == "kill"), None)
         left = [e.health_left for e in tries if e.health_left is not None]
-        bosses.append(dict(name=b["name"], pulls=len(tries), start=tries[0].start if tries else None, killed=kill.end if kill else None,
+        begun = [dict(start=e.start, beside=front.beside(side, e.start, dun.creature.get(b["encounter"])), wipe=any(e.start < w <= (e.end or rows.end) + 5 for w in rows.wipes))
+                 for e in tries]
+        bosses.append(dict(name=b["name"], tries=begun, pulls=len(tries), start=tries[0].start if tries else None, killed=kill.end if kill else None,
                            seconds=kill.end - kill.start if kill else None, least_health_pct=None if kill or not left else min(left)))
     boss_spans = [(e.start, e.end or rows.end) for e in rows.encounters]
     pulls = [n for t, n in rows.route_pulls]
@@ -669,7 +697,7 @@ def read_key(dun, spec, runtime, key, span_s, kit):
         phases=phases, curve=curve_rows(bounds, rows.damage), bands=band_rows(side, rows.damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in rows.damage)), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
         time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
         why_ended=rows.run_end["why"] if rows.run_end and not done else None,
-        deaths=len(rows.died), wipes=wipe_rows(rows, side, place_at),
+        deaths=len(rows.died), wipes=wipes, split=front.split_rows(bounds, side, rows.damage, wipes),
         forces=max((n for _, n, _, _ in rows.forces), default=0), forces_need=rows.forces_need, bosses=bosses,
         bosses_killed=sum(b["killed"] is not None for b in bosses), place=place_at(rows.end), last_pull=pulls[-1] if pulls else None,
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
@@ -679,13 +707,15 @@ def read_key(dun, spec, runtime, key, span_s, kit):
 
 
 def wipe_rows(rows, side, place_at):
-    """One row per wipe. `lost`: the seconds from the start of the fight that ended in it to the tank's next gather (None: there was none)."""
-    out, begins = [], sorted(g["begin"] for g in tank_chains(rows))
+    """One row per wipe. `lost`: the seconds from the start of the fight that ended in it to the tank's next gather or boss (None: there was none)."""
+    # A boss is begun again without a gather.
+    out, begins = [], sorted([g["begin"] for g in tank_chains(rows)] + [e.start for e in rows.encounters])
     for w in rows.wipes:
         deaths = [t for t, _ in rows.died if 0 <= w - t < 40]
         fight = side.span_at(min(deaths)) if deaths else None
         again = next((b for b in begins if b > w), None)
-        out.append(dict(t=w, place=place_at(w), deaths=len(deaths), lost=again - fight[0] if fight and again is not None else None))
+        out.append(dict(t=w, place=place_at(w), deaths=len(deaths), lost=again - fight[0] if fight and again is not None else None,
+                        **{"from": fight[0] if fight else min(deaths, default=w), "until": again if again is not None else rows.end}))
     return out
 
 
@@ -853,6 +883,11 @@ def render(doc, dun):
     names = " / ".join(b["name"] for b in dun.bosses)
     out += table(["key", "set", "finished", "in time", "median s", "deaths", "wipes", "boss kills", "median forces", f"median s: {names}",
                   "mean s: " + " / ".join(CLASSES)], rows)
+    for lv in levels:
+        log = nearest_log(logs, lv)
+        names_of = {str(e): n for k in sets[main]["keys"] for e, n in k["names"].items()} | (logs[log]["names"] if log else {})
+        out += front.section(lv, sets, logs[log] if log else None, main, table, lambda x: doc["spells"].get(str(x), str(x)) if x else "melee",
+                             lambda e: names_of.get(str(e)) or str(e))
     out += [f"## Keys of {main}", ""]
     rows = []
     for k in sets[main]["keys"]:
@@ -872,7 +907,7 @@ def render(doc, dun):
         out += life_section(lv, sets, logs, main)
         out += taken_section(lv, sets, logs, main)
         out += heal_section(lv, sets, logs, main)
-    out += death_section(sets[main]["keys"])
+    out += death_section(sets[main]["keys"], doc["spells"])
     out += gather_section(levels, sets, logs, main)
     out += combat_section(levels, sets, main)
     out += compare_section(doc["compare"], main)
@@ -1025,23 +1060,24 @@ def heal_section(lv, sets, logs, main):
             "set's keys that finished the place.", ""] + table(["place", "", f"log +{log['level']}", main, "ratio"], rows)
 
 
-def death_section(keys):
+def death_section(keys, spells):
+    said = lambda x: spells.get(str(x), str(x)) if x else "melee"
     rows = []
     for k in keys:
         for d in k["deaths_list"]:
             started = "starts" if d["first"] else "follows"
-            lost = ", ".join(f"{x['source']} {x['spell'] or 'melee'} x{x['hits']} {x['pct']:.0f} %" for x in d["lost"][:2])
+            lost = ", ".join(f"{x['source']} {said(x['spell'])} x{x['hits']} {x['pct']:.0f} %" for x in d["lost"][:2])
             state = ", ".join(x for x in (f"tank dead {d['tank_dead_s']:.0f} s" if d["tank_dead_s"] else "",
                                           f"healer dead {d['healer_dead_s']:.0f} s" if d["healer_dead_s"] else "") if x)
             rows.append([f"{k['key']} +{k['level']}", mmss(d["t"]), d["member"], started + (", wipe" if d["wipe"] else ""), d["place"],
-                         d["alive"], f"{d['killer']} {d['spell'] or 'melee'}, {d['killer_pull']}", lost, state or "-",
+                         d["alive"], f"{d['killer']} {said(d['spell'])}, {d['killer_pull']}", lost, state or "-",
                          ", ".join(d["ready"] + [f"healer's {x}" for x in d["external_ready"]]) or "-"])
     out = ["## Deaths", ""]
     if not rows:
         return out + ["None.", ""]
     out += table(["key", "s", "member", "group of deaths", "place", "alive", "killing blow", "lost in 8 s (of maximum health)", "party", "ready, not pressed"], rows)
     wipes = [[f"{k['key']} +{k['level']}", mmss(w["t"]), w["place"], w["deaths"],
-              next((f"{d['member']} at {d['t']:.0f} s to {d['killer']} {d['spell'] or 'melee'}" for d in k["deaths_list"]
+              next((f"{d['member']} at {d['t']:.0f} s to {d['killer']} {said(d['spell'])}" for d in k["deaths_list"]
                     if 0 <= w["t"] - d["t"] < 40), "-")] for k in keys for w in k["wipes"]]
     if wipes:
         out += ["Wipes:", ""] + table(["key", "s", "place", "deaths in the 40 s before", "first of them"], wipes)
@@ -1222,6 +1258,18 @@ def named(spec):
     return (m[1], m[2]) if m else (arc.label_of(arc.split_spec(spec)[0]), spec)
 
 
+def spell_names(doc):
+    """The names of the spells the deaths name: the logs' and the telemetry cache's, SpellName for the rest."""
+    book = mpc.Spells(extra={int(i): n for r in doc["logs"].values() for i, n in r["spells"].items() if n}, db2=False)
+    want = {i for s in doc["sets"].values() for k in s["keys"] for d in k["deaths_list"] for i in [d["spell"], *(x["spell"] for x in d["lost"])] if i}
+    if missing := want - set(book.names):
+        try:
+            book.names.update({r.get("ID"): r.get("Name") for r in db2("SpellName") if r.get("ID") in missing})
+        except Exception as e:   # without DB2 a spell stays its number
+            print(f"{TOOL}: SpellName not read ({e}): spells without a name stay numbers", file=sys.stderr)
+    return {str(i): book.names.get(i, str(i)) for i in sorted(want)}
+
+
 def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
     """report.json as a dict, and the seconds of each part on stderr."""
     clock, runtime = Clock(), mpc.runtime_root()
@@ -1298,6 +1346,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None):
             for f in cut_dir.iterdir():
                 f.unlink()
             cut_dir.rmdir()
+    doc["spells"] = spell_names(doc)
     doc = tidy(doc)
     clock.part("whole report", time.monotonic() - clock.start)
     return doc
@@ -1434,7 +1483,7 @@ def report(archive, dungeon_key, against, out, span, compare, jobs):
     text = render(doc, dun)
     (out / "report.md").write_text(text)
     print(out / "report.md")
-    print("\n".join(text.split("## Keys")[0].splitlines()[4:]))
+    print("\n".join(text.split("## Keys of")[0].splitlines()[4:]))
 
 
 @cli.command()

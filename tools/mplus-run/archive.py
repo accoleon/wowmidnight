@@ -5,6 +5,7 @@ key's start. `Archive.scan` returns the raw rows of one feature and type, for `m
 archive that ends every key at the same second.
 """
 import json
+import math
 import re
 import sqlite3
 import subprocess
@@ -438,6 +439,19 @@ class Archive:
         got["bosses"] = self.con.execute("select count(*) from encounter where run_id=? and instance_id=? and opened_ms>=? and result='kill'",
                                          (key.run, key.instance, key.start_ms)).fetchone()[0]
         return got
+
+    def apart(self, key, second, a, b, within_s=2.5):
+        """The yards between two members at a second, from the last sample of each before it; None without samples."""
+        if a == b or a is None or b is None or not self.typed:
+            return None
+        t, at = key.start_ms + int(second * 1000), []
+        for g in (a, b):
+            row = self.con.execute("select x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? and x is not null order by t desc limit 1",
+                                   (g, key.run, t - int(within_s * 1000), t)).fetchone()
+            if not row:
+                return None
+            at.append(row)
+        return math.dist(*at)
 
     def first_blow(self, key, guid, second, within_s=60):
         """Seconds from `second` to the member's next damage on a creature, or None within `within_s`."""
