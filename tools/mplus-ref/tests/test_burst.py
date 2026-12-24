@@ -110,7 +110,7 @@ def test_which_casts_are_defensives_or_healing_cooldowns():
     assert bs.guarded(1, spell(cooldown=300, effects=(10,), auras=(0,), healthpot=True)) == "healthpot"
     assert bs.guarded(6262, spell(cooldown=60, effects=(136,), auras=(0,))) == "healthstone"
     assert bs.guarded(98008, spell(effects=(28,), auras=())) == 98008               # Spirit Link Totem: listed, a summon in the data
-    for listed in (51052, 196718, 62618, 59542):                                    # zones the party stands in, Gift of the Naaru
+    for listed in (51052, 196718, 62618, 59542, 198103):                            # zones the party stands in, Gift of the Naaru, Earth Elemental
         assert bs.guarded(listed, spell(effects=(179,), auras=())) == listed
     for left_out in (106898, 77761, 212552):                                        # movement
         assert bs.guarded(left_out, spell(auras=(87,), heals=True)) is None

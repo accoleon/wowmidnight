@@ -4834,6 +4834,7 @@ guard boss blood/244100 +181 spec 261 | 31224@16.8  # log 1165.7 s; 31224 Cloak 
 guard boss blood/244100 +227 spec 250 | 55233@0.5  # log 1211.7 s; 55233 Vampiric Blood
 guard boss blood/244100 +244 spec 261 | 5277@0.8  # log 1228.7 s; 5277 Evasion
 guard boss blood/244100 +244 spec 65 | 498@1.3  # log 1228.7 s; 498 Divine Protection
+guard boss blood/244100 +244 spec 262 | 198103@1.7  # log 1228.7 s; 198103 Earth Elemental
 guard boss blood/244100 +244 spec 71 | 118038@2.7  # log 1228.7 s; 118038 Die by the Sword
 guard route blood/31 +-1 spec 250 | healthpot@0.7, 55233@1.0, 48707@2.4  # log 1280.4 s; healthpot Concentrated Silvermoon Health Potion, 55233 Vampiric Blood, 48707 Anti-Magic Shell
 guard route blood/31 +-1 spec 65 | 633@11.3>262  # log 1280.4 s; 633 Lay on Hands
@@ -4871,6 +4872,7 @@ guard boss blood/246404 +96 spec 262 | healthpot@17.1  # log 1683.2 s; healthpot
 guard boss blood/246404 +134 spec 250 | 55233@0.8  # log 1721.2 s; 55233 Vampiric Blood
 guard boss blood/246404 +164 spec 262 | 108271@0.2  # log 1751.2 s; 108271 Astral Shift
 guard boss blood/246404 +164 spec 250 | 55233@9.6  # log 1751.2 s; 55233 Vampiric Blood
+guard boss blood/246404 +189 spec 262 | 198103@0.3  # log 1776.2 s; 198103 Earth Elemental
 guard boss blood/246404 +203 spec 65 | 498@0.0, 6940@23.2>262  # log 1790.2 s; 498 Divine Protection, 6940 Blessing of Sacrifice
 guard boss blood/246404 +203 spec 250 | 55233@9.9, 48707@19.8  # log 1790.2 s; 55233 Vampiric Blood, 48707 Anti-Magic Shell
 guard boss blood/246404 +203 spec 71 | 118038@23.6  # log 1790.2 s; 118038 Die by the Sword

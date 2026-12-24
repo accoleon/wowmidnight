@@ -47,6 +47,7 @@ GUARD_INCLUDE = {61336,         # Survival Instincts: scripted, damage taken
                  33891,         # Incarnation: Tree of Life: a shapeshift that strengthens the druid's heals
                  51052,         # Anti-Magic Zone: the zone takes magic damage off the party in it
                  196718,        # Darkness: the zone lets the party in it avoid damage
+                 198103,        # Earth Elemental: the summon's bond raises its shaman's health
                  62618,         # Power Word: Barrier: the zone takes damage off the party in it
                  28880, 59542, 59543, 59544, 59545, 59547, 59548, 121093, 370626, 416250}      # Gift of the Naaru: heals the member it is cast on
 GUARD_EXCLUDE = {106898, 77761, 77764, 192077,     # Stampeding Roar, Wind Rush Totem: the party's movement
