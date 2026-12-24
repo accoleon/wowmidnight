@@ -119,8 +119,8 @@ The spawns come from the world database (`--db`), or from a file (`--spawns`: gu
 
 - Counted casts: health potions, healthstones, and spells with a cooldown of 25 s or more whose effect in the client data lowers damage
   taken, absorbs, raises maximum health, heals others than the caster or makes immune. `GUARD_INCLUDE` in `tools/lib/burst_spells.py`
-  adds spells that work through a script, a triggered spell or a totem; `GUARD_EXCLUDE` leaves out racials, the party's movement and the
-  spells the party has to stand in. A cast `burst` counts is no guard cast.
+  adds spells that work through a script, a triggered spell or a totem; `GUARD_EXCLUDE` leaves out the spells
+  that only move the party. A cast `burst` counts is no guard cast.
 - Every use is kept, a member's second one and one alone too. Uses less than 12 s apart are one window, one over 30 s is cut at its
   largest gap. Uses after the party's last blow of the run are left out; a note names each.
 - A window that begins before its anchor, while the tank still gathers, has negative seconds: `+-6`. One in whose first 20 s no pull is

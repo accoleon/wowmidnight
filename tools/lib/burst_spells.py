@@ -44,12 +44,13 @@ GUARD_INCLUDE = {61336,         # Survival Instincts: scripted, damage taken
                  98008,         # Spirit Link Totem: the totem lowers damage taken and shares the party's health
                  108280,        # Healing Tide Totem: the totem heals the party
                  64843,         # Divine Hymn: the triggered 64844 heals the party
-                 33891}         # Incarnation: Tree of Life: a shapeshift that strengthens the druid's heals
-GUARD_EXCLUDE = {20594, 65116,  # Stoneform: a racial, the bots' races differ from the log's
-                 28880, 59542, 59543, 59544, 59545, 59547, 59548, 121093, 370626, 416250,      # Gift of the Naaru: a racial
-                 106898, 77761, 77764, 192077,     # Stampeding Roar, Wind Rush Totem: the party's movement
-                 212552,                           # Wraith Walk: movement
-                 51052, 196718, 62618}             # Anti-Magic Zone, Darkness, Power Word: Barrier: the party shelters in them
+                 33891,         # Incarnation: Tree of Life: a shapeshift that strengthens the druid's heals
+                 51052,         # Anti-Magic Zone: the zone takes magic damage off the party in it
+                 196718,        # Darkness: the zone lets the party in it avoid damage
+                 62618,         # Power Word: Barrier: the zone takes damage off the party in it
+                 28880, 59542, 59543, 59544, 59545, 59547, 59548, 121093, 370626, 416250}      # Gift of the Naaru: heals the member it is cast on
+GUARD_EXCLUDE = {106898, 77761, 77764, 192077,     # Stampeding Roar, Wind Rush Totem: the party's movement
+                 212552}                           # Wraith Walk: movement
 HEALTHSTONES = {6262, 452930}   # Healthstone, Demonic Healthstone
 
 MIN_CD_S = 25           # a shorter cooldown is part of the rotation

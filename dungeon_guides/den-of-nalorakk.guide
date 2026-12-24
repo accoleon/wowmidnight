@@ -4729,6 +4729,13 @@ burst boss log-27263458/246404 +200 spec 264 | 378081@16.0  # log 1600.6 s; 3780
 
 
 
+
+
+
+
+
+
+
 # guard windows of route blood: mplus-ref guard 26968381 --route blood
 guard route blood/3 +-10 spec 250 | 55233@0.0, healthpot@8.7, 48792@9.6  # log 34.2 s; 55233 Vampiric Blood, healthpot Concentrated Silvermoon Health Potion, 48792 Icebound Fortitude
 guard route blood/4 +12 spec 71 | 118038@0.8  # log 56.2 s; 118038 Die by the Sword
@@ -4739,8 +4746,8 @@ guard route blood/4 +12 spec 261 | 31224@14.0  # log 56.2 s; 31224 Cloak of Shad
 guard route blood/3 +48 spec 250 | 48707@0.9  # log 92.2 s; 48707 Anti-Magic Shell
 guard route blood/6 +-7 spec 250 | 55233@0.9  # log 125.0 s; 55233 Vampiric Blood
 guard route blood/7 +9 spec 71 | 23920@0.3  # log 141.0 s; 23920 Spell Reflection
+guard route blood/7 +9 spec 250 | 51052@0.6, 55233@11.9  # log 141.0 s; 51052 Anti-Magic Zone, 55233 Vampiric Blood
 guard route blood/7 +9 spec 65 | 498@2.6  # log 141.0 s; 498 Divine Protection
-guard route blood/7 +9 spec 250 | 55233@11.9  # log 141.0 s; 55233 Vampiric Blood
 guard route blood/7 +37 spec 250 | 48707@0.3  # log 169.0 s; 48707 Anti-Magic Shell
 guard route blood/8 +-37 spec 250 | 55233@0.2  # log 202.9 s; 55233 Vampiric Blood
 guard boss blood/241812 +0 spec 250 | 55233@0.6  # log 245.5 s; 55233 Vampiric Blood
@@ -5167,6 +5174,7 @@ guard route log-26976463/7 +60 spec 104 | 61336@0.4  # log 98.2 s; 61336 Surviva
 guard route log-26976463/7 +60 spec 71 | 23920@11.2  # log 98.2 s; 23920 Spell Reflection
 guard route log-26976463/9 +-14 spec 104 | 22812@0.6  # log 129.1 s; 22812 Barkskin
 guard route log-26976463/9 +4 spec 71 | 23920@0.3  # log 147.1 s; 23920 Spell Reflection
+guard route log-26976463/9 +4 spec 577 | 196718@5.4  # log 147.1 s; 196718 Darkness
 guard route log-26976463/9 +4 spec 261 | 31224@6.5  # log 147.1 s; 31224 Cloak of Shadows
 guard route log-26976463/11 +22 spec 104 | 22812@0.8  # log 165.1 s; 22812 Barkskin
 guard route log-26976463/11 +37 spec 71 | 23920@0.2  # log 180.1 s; 23920 Spell Reflection
@@ -5217,7 +5225,7 @@ guard route log-26976463/32 +43 spec 104 | 22812@0.9  # log 883.8 s; 22812 Barks
 guard route log-26976463/32 +65 spec 104 | 61336@0.2  # log 905.8 s; 61336 Survival Instincts
 guard boss log-26976463/244100 +1 spec 104 | 22812@0.3  # log 969.6 s; 22812 Barkskin
 guard boss log-26976463/244100 +44 spec 104 | 22812@0.4  # log 1012.6 s; 22812 Barkskin
-guard boss log-26976463/244100 +44 spec 577 | 198589@10.9  # log 1012.6 s; 198589 Blur
+guard boss log-26976463/244100 +44 spec 577 | 196718@10.9, 198589@10.9  # log 1012.6 s; 196718 Darkness, 198589 Blur
 guard boss log-26976463/244100 +44 spec 71 | 23920@11.6  # log 1012.6 s; 23920 Spell Reflection
 guard boss log-26976463/244100 +72 spec 261 | 31224@0.2  # log 1040.6 s; 31224 Cloak of Shadows
 guard boss log-26976463/244100 +117 spec 71 | 23920@0.8, 97462@1.6  # log 1085.6 s; 23920 Spell Reflection, 97462 Rallying Cry
@@ -5232,6 +5240,7 @@ guard route log-26976463/37 +18 spec 577 | 198589@11.6  # log 1261.2 s; 198589 B
 guard route log-26976463/37 +18 spec 261 | 5277@15.3  # log 1261.2 s; 5277 Evasion
 guard route log-26976463/38 +47 spec 104 | 61336@0.3, 22812@10.8  # log 1290.2 s; 61336 Survival Instincts, 22812 Barkskin
 guard route log-26976463/38 +47 spec 71 | 23920@0.8  # log 1290.2 s; 23920 Spell Reflection
+guard route log-26976463/38 +47 spec 577 | 196718@4.6  # log 1290.2 s; 196718 Darkness
 guard route log-26976463/39 +-8 spec 104 | 22812@0.1  # log 1341.1 s; 22812 Barkskin
 guard route log-26976463/39 +-8 spec 71 | 23920@6.3  # log 1341.1 s; 23920 Spell Reflection
 guard route log-26976463/39 +14 spec 577 | 198589@0.2  # log 1363.1 s; 198589 Blur
@@ -5271,6 +5280,7 @@ guard route log-27177711/7 +68 spec 104 | 61336@0.9  # log 107.7 s; 61336 Surviv
 guard route log-27177711/7 +68 spec 577 | 198589@1.7  # log 107.7 s; 198589 Blur
 guard route log-27177711/7 +68 spec 71 | 23920@6.4  # log 107.7 s; 23920 Spell Reflection
 guard route log-27177711/10 +-4 spec 104 | 22812@0.7  # log 134.6 s; 22812 Barkskin
+guard route log-27177711/10 +-4 spec 577 | 196718@8.9  # log 134.6 s; 196718 Darkness
 guard route log-27177711/10 +-4 spec 71 | 23920@10.0  # log 134.6 s; 23920 Spell Reflection
 guard route log-27177711/11 +23 spec 104 | 61336@0.1, 22812@7.9  # log 161.6 s; 61336 Survival Instincts, 22812 Barkskin
 guard route log-27177711/11 +23 spec 71 | 23920@11.1  # log 161.6 s; 23920 Spell Reflection
@@ -5317,7 +5327,8 @@ guard route log-27177711/32 +65 spec 104 | 61336@1.0, 22812@13.0  # log 892.5 s;
 guard boss log-27177711/244100 +0 spec 104 | 22812@0.2  # log 946.0 s; 22812 Barkskin
 guard boss log-27177711/244100 +0 spec 71 | 23920@5.9  # log 946.0 s; 23920 Spell Reflection
 guard boss log-27177711/244100 +0 spec 264 | 108271@9.6  # log 946.0 s; 108271 Astral Shift
-guard boss log-27177711/244100 +56 spec 71 | 23920@0.6  # log 1002.0 s; 23920 Spell Reflection
+guard boss log-27177711/244100 +54 spec 577 | 196718@0.5  # log 1000.0 s; 196718 Darkness
+guard boss log-27177711/244100 +54 spec 71 | 23920@2.6  # log 1000.0 s; 23920 Spell Reflection
 guard boss log-27177711/244100 +70 spec 104 | 22812@0.5  # log 1016.0 s; 22812 Barkskin
 guard boss log-27177711/244100 +70 spec 71 | 118038@1.5  # log 1016.0 s; 118038 Die by the Sword
 guard boss log-27177711/244100 +86 spec 261 | 31224@0.3  # log 1032.0 s; 31224 Cloak of Shadows
@@ -5331,9 +5342,10 @@ guard route log-27177711/37 +30 spec 104 | 22812@0.5  # log 1242.4 s; 22812 Bark
 guard route log-27177711/37 +30 spec 264 | 98008@0.6  # log 1242.4 s; 98008 Spirit Link Totem
 guard route log-27177711/37 +30 spec 261 | 31224@1.0  # log 1242.4 s; 31224 Cloak of Shadows
 guard route log-27177711/37 +30 spec 71 | 23920@1.4, 118038@1.7  # log 1242.4 s; 23920 Spell Reflection, 118038 Die by the Sword
-guard route log-27177711/37 +55 spec 104 | 61336@1.0, 22812@11.8  # log 1267.4 s; 61336 Survival Instincts, 22812 Barkskin
-guard route log-27177711/37 +55 spec 264 | 108280@2.0  # log 1267.4 s; 108280 Healing Tide Totem
-guard route log-27177711/37 +55 spec 71 | 23920@14.1  # log 1267.4 s; 23920 Spell Reflection
+guard route log-27177711/37 +49 spec 577 | 196718@0.5  # log 1261.4 s; 196718 Darkness
+guard route log-27177711/37 +49 spec 104 | 61336@7.0, 22812@17.8  # log 1261.4 s; 61336 Survival Instincts, 22812 Barkskin
+guard route log-27177711/37 +49 spec 264 | 108280@8.0  # log 1261.4 s; 108280 Healing Tide Totem
+guard route log-27177711/37 +49 spec 71 | 23920@20.1  # log 1261.4 s; 23920 Spell Reflection
 guard route log-27177711/39 +-7 spec 104 | 22812@0.4  # log 1315.6 s; 22812 Barkskin
 guard route log-27177711/39 +-7 spec 71 | 23920@6.8  # log 1315.6 s; 23920 Spell Reflection
 guard route log-27177711/39 +22 spec 71 | 23920@0.3  # log 1344.6 s; 23920 Spell Reflection
@@ -5357,6 +5369,7 @@ guard boss log-27177711/246404 +132 spec 577 | 198589@6.1  # log 1557.6 s; 19858
 guard boss log-27177711/246404 +163 spec 577 | 198589@0.2  # log 1588.6 s; 198589 Blur
 guard boss log-27177711/246404 +189 spec 104 | 22812@0.9  # log 1614.6 s; 22812 Barkskin
 guard boss log-27177711/246404 +202 spec 71 | 23920@0.4, 97462@8.4  # log 1627.6 s; 23920 Spell Reflection, 97462 Rallying Cry
+guard boss log-27177711/246404 +202 spec 577 | 196718@1.6  # log 1627.6 s; 196718 Darkness
 guard boss log-27177711/246404 +202 spec 104 | 61336@19.7  # log 1627.6 s; 61336 Survival Instincts
 
 # guard windows of route log-27217303: mplus-ref guard 27217303 --route log-27217303
@@ -5367,6 +5380,7 @@ guard route log-27217303/8 +-18 spec 71 | 118038@13.2  # log 29.5 s; 118038 Die 
 guard route log-27217303/8 +8 spec 264 | 108280@0.7  # log 55.5 s; 108280 Healing Tide Totem
 guard route log-27217303/8 +21 spec 71 | 23920@0.2  # log 68.5 s; 23920 Spell Reflection
 guard route log-27217303/8 +38 spec 264 | 108271@0.8  # log 85.5 s; 108271 Astral Shift
+guard route log-27217303/8 +38 spec 70 | 59542@1.9  # log 85.5 s; 59542 Gift of the Naaru
 guard route log-27217303/8 +38 spec 104 | 22812@2.4  # log 85.5 s; 22812 Barkskin
 guard route log-27217303/10 +-21 spec 104 | 22812@0.5  # log 124.0 s; 22812 Barkskin
 guard route log-27217303/10 +-21 spec 70 | 403876@10.4  # log 124.0 s; 403876 Divine Protection
@@ -5379,6 +5393,7 @@ guard route log-27217303/11 +56 spec 104 | 22812@0.1  # log 201.0 s; 22812 Barks
 guard boss log-27217303/241812 +8 spec 70 | 403876@0.4  # log 288.9 s; 403876 Divine Protection
 guard boss log-27217303/241812 +8 spec 71 | 118038@0.7  # log 288.9 s; 118038 Die by the Sword
 guard boss log-27217303/241812 +31 spec 71 | 23920@0.0  # log 311.9 s; 23920 Spell Reflection
+guard boss log-27217303/241812 +31 spec 70 | 59542@2.0  # log 311.9 s; 59542 Gift of the Naaru
 guard boss log-27217303/241812 +48 spec 70 | 1022@0.3  # log 328.9 s; 1022 Blessing of Protection
 guard boss log-27217303/241812 +48 spec 104 | 22812@0.4  # log 328.9 s; 22812 Barkskin
 guard boss log-27217303/241812 +48 spec 264 | 108280@1.3  # log 328.9 s; 108280 Healing Tide Totem
@@ -5394,9 +5409,9 @@ guard boss log-27217303/241812 +155 spec 264 | 108271@17.3, 108280@19.3  # log 4
 guard boss log-27217303/241812 +155 spec 70 | 403876@18.0  # log 435.9 s; 403876 Divine Protection
 guard boss log-27217303/241812 +155 spec 261 | 5277@18.8  # log 435.9 s; 5277 Evasion
 guard boss log-27217303/241812 +196 spec 71 | 23920@0.7  # log 476.9 s; 23920 Spell Reflection
+guard boss log-27217303/241812 +196 spec 70 | 59542@5.5, 6940@9.6>264, 642@17.0  # log 476.9 s; 59542 Gift of the Naaru, 6940 Blessing of Sacrifice, 642 Divine Shield
 guard boss log-27217303/241812 +196 spec 104 | 22812@6.8  # log 476.9 s; 22812 Barkskin
 guard boss log-27217303/241812 +196 spec 261 | 31224@7.8  # log 476.9 s; 31224 Cloak of Shadows
-guard boss log-27217303/241812 +196 spec 70 | 6940@9.6>264, 642@17.0  # log 476.9 s; 6940 Blessing of Sacrifice, 642 Divine Shield
 guard boss log-27217303/241812 +196 spec 264 | 98008@17.5  # log 476.9 s; 98008 Spirit Link Totem
 guard boss log-27217303/241812 +236 spec 71 | 23920@0.3  # log 516.9 s; 23920 Spell Reflection
 guard route log-27217303/18 +-65 spec 104 | 22812@0.8  # log 538.7 s; 22812 Barkskin
@@ -5415,6 +5430,7 @@ guard route log-27217303/25 +23 spec 71 | 23920@3.3  # log 724.1 s; 23920 Spell 
 guard route log-27217303/25 +23 spec 104 | 22812@5.8  # log 724.1 s; 22812 Barkskin
 guard route log-27217303/25 +45 spec 71 | 118038@0.1  # log 746.1 s; 118038 Die by the Sword
 guard route log-27217303/25 +45 spec 261 | 31224@2.9  # log 746.1 s; 31224 Cloak of Shadows
+guard route log-27217303/25 +45 spec 70 | 59542@4.2  # log 746.1 s; 59542 Gift of the Naaru
 guard route log-27217303/25 +68 spec 104 | 22812@0.4  # log 769.1 s; 22812 Barkskin
 guard route log-27217303/25 +68 spec 70 | 403876@0.9  # log 769.1 s; 403876 Divine Protection
 guard route log-27217303/25 +68 spec 71 | 23920@1.2  # log 769.1 s; 23920 Spell Reflection
@@ -5423,12 +5439,14 @@ guard route log-27217303/32 +7 spec 71 | 118038@0.0, 97462@11.8  # log 859.9 s; 
 guard route log-27217303/32 +7 spec 70 | 403876@9.0, 642@19.1  # log 859.9 s; 403876 Divine Protection, 642 Divine Shield
 guard route log-27217303/32 +7 spec 261 | 31224@18.5  # log 859.9 s; 31224 Cloak of Shadows
 guard route log-27217303/32 +7 spec 264 | 108271@19.4  # log 859.9 s; 108271 Astral Shift
+guard route log-27217303/32 +48 spec 70 | 59542@0.5  # log 900.9 s; 59542 Gift of the Naaru
 guard boss log-27217303/244100 +0 spec 104 | 22812@0.5  # log 970.6 s; 22812 Barkskin
 guard boss log-27217303/244100 +50 spec 264 | 108271@0.7, 108280@4.4  # log 1020.6 s; 108271 Astral Shift, 108280 Healing Tide Totem
 guard boss log-27217303/244100 +50 spec 70 | 403876@5.6  # log 1020.6 s; 403876 Divine Protection
 guard boss log-27217303/244100 +50 spec 71 | 23920@7.0  # log 1020.6 s; 23920 Spell Reflection
 guard boss log-27217303/244100 +71 spec 71 | 118038@0.5  # log 1041.6 s; 118038 Die by the Sword
 guard boss log-27217303/244100 +83 spec 104 | 22812@1.0  # log 1053.6 s; 22812 Barkskin
+guard boss log-27217303/244100 +83 spec 70 | 59542@1.4  # log 1053.6 s; 59542 Gift of the Naaru
 guard boss log-27217303/244100 +115 spec 71 | 23920@0.9  # log 1085.6 s; 23920 Spell Reflection
 guard boss log-27217303/244100 +115 spec 70 | 403876@3.6  # log 1085.6 s; 403876 Divine Protection
 guard boss log-27217303/244100 +175 spec 264 | 108271@0.7, 98008@7.0  # log 1145.6 s; 108271 Astral Shift, 98008 Spirit Link Totem
@@ -5440,7 +5458,7 @@ guard route log-27217303/37 +-6 spec 264 | 108271@8.6, 108280@13.3  # log 1256.5
 guard route log-27217303/37 +-6 spec 70 | 403876@9.0, 1022@20.8  # log 1256.5 s; 403876 Divine Protection, 1022 Blessing of Protection
 guard route log-27217303/37 +-6 spec 71 | 118038@9.9, 23920@12.8  # log 1256.5 s; 118038 Die by the Sword, 23920 Spell Reflection
 guard route log-27217303/37 +26 spec 104 | 22812@0.7  # log 1288.5 s; 22812 Barkskin
-guard route log-27217303/37 +26 spec 70 | 642@0.7  # log 1288.5 s; 642 Divine Shield
+guard route log-27217303/37 +26 spec 70 | 642@0.7, 59542@12.8  # log 1288.5 s; 642 Divine Shield, 59542 Gift of the Naaru
 guard route log-27217303/37 +26 spec 71 | 23920@10.4, 97462@13.8  # log 1288.5 s; 23920 Spell Reflection, 97462 Rallying Cry
 guard route log-27217303/37 +26 spec 261 | 5277@12.1  # log 1288.5 s; 5277 Evasion
 guard route log-27217303/38 +53 spec 264 | healthpot@0.4  # log 1315.5 s; healthpot Concentrated Silvermoon Health Potion
@@ -5451,7 +5469,7 @@ guard route log-27217303/39 +18 spec 71 | 118038@1.0  # log 1388.8 s; 118038 Die
 guard route log-27217303/39 +18 spec 70 | 403876@11.3  # log 1388.8 s; 403876 Divine Protection
 guard route log-27217303/39 +43 spec 71 | 23920@0.6  # log 1413.8 s; 23920 Spell Reflection
 guard route log-27217303/39 +43 spec 261 | 31224@4.8, 5277@12.2  # log 1413.8 s; 31224 Cloak of Shadows, 5277 Evasion
-guard route log-27217303/39 +43 spec 70 | healthpot@12.4  # log 1413.8 s; healthpot Concentrated Silvermoon Health Potion
+guard route log-27217303/39 +43 spec 70 | 59542@12.2, healthpot@12.4  # log 1413.8 s; 59542 Gift of the Naaru, healthpot Concentrated Silvermoon Health Potion
 guard route log-27217303/39 +79 spec 71 | 23920@0.3  # log 1449.8 s; 23920 Spell Reflection
 guard route log-27217303/39 +79 spec 264 | 98008@1.9  # log 1449.8 s; 98008 Spirit Link Totem
 guard route log-27217303/39 +79 spec 104 | 22812@11.7  # log 1449.8 s; 22812 Barkskin
@@ -5462,7 +5480,8 @@ guard boss log-27217303/246404 +20 spec 70 | 642@11.1  # log 1499.6 s; 642 Divin
 guard boss log-27217303/246404 +62 spec 104 | 22812@0.2  # log 1541.6 s; 22812 Barkskin
 guard boss log-27217303/246404 +62 spec 71 | 118038@8.8  # log 1541.6 s; 118038 Die by the Sword
 guard boss log-27217303/246404 +62 spec 70 | 403876@9.1  # log 1541.6 s; 403876 Divine Protection
-guard boss log-27217303/246404 +88 spec 71 | 23920@0.1  # log 1567.6 s; 23920 Spell Reflection
+guard boss log-27217303/246404 +87 spec 70 | 59542@0.5  # log 1566.6 s; 59542 Gift of the Naaru
+guard boss log-27217303/246404 +87 spec 71 | 23920@1.1  # log 1566.6 s; 23920 Spell Reflection
 guard boss log-27217303/246404 +112 spec 104 | 22812@0.5  # log 1591.6 s; 22812 Barkskin
 guard boss log-27217303/246404 +125 spec 264 | 108271@0.2, healthpot@11.4  # log 1604.6 s; 108271 Astral Shift, healthpot Concentrated Silvermoon Health Potion
 guard boss log-27217303/246404 +125 spec 71 | 97462@11.9  # log 1604.6 s; 97462 Rallying Cry
@@ -5490,7 +5509,8 @@ guard route log-27263458/5 +54 spec 251 | 48707@0.9  # log 88.8 s; 48707 Anti-Ma
 guard route log-27263458/9 +-21 spec 104 | 22812@0.6  # log 105.4 s; 22812 Barkskin
 guard route log-27263458/9 +-2 spec 104 | healthpot@0.6  # log 124.4 s; healthpot Concentrated Silvermoon Health Potion
 guard route log-27263458/11 +21 spec 71 | 23920@0.7  # log 147.4 s; 23920 Spell Reflection
-guard route log-27263458/11 +36 spec 264 | 98008@0.2  # log 162.4 s; 98008 Spirit Link Totem
+guard route log-27263458/11 +21 spec 251 | 51052@7.1  # log 147.4 s; 51052 Anti-Magic Zone
+guard route log-27263458/11 +21 spec 264 | 98008@15.2  # log 147.4 s; 98008 Spirit Link Totem
 guard route log-27263458/13 +-28 spec 104 | 22812@0.6  # log 218.7 s; 22812 Barkskin
 guard boss log-27263458/241812 +6 spec 264 | 108271@0.7  # log 255.1 s; 108271 Astral Shift
 guard boss log-27263458/241812 +6 spec 251 | 48792@1.0  # log 255.1 s; 48792 Icebound Fortitude
@@ -5534,8 +5554,8 @@ guard route log-27263458/25 +42 spec 251 | 48707@6.0  # log 705.7 s; 48707 Anti-
 guard route log-27263458/25 +42 spec 261 | 31224@6.8  # log 705.7 s; 31224 Cloak of Shadows
 guard route log-27263458/29 +-17 spec 104 | 22812@0.2  # log 765.6 s; 22812 Barkskin
 guard route log-27263458/32 +2 spec 71 | 23920@0.1  # log 784.6 s; 23920 Spell Reflection
+guard route log-27263458/32 +2 spec 251 | 51052@1.9, 48707@3.4  # log 784.6 s; 51052 Anti-Magic Zone, 48707 Anti-Magic Shell
 guard route log-27263458/32 +2 spec 264 | 108280@3.3  # log 784.6 s; 108280 Healing Tide Totem
-guard route log-27263458/32 +2 spec 251 | 48707@3.4  # log 784.6 s; 48707 Anti-Magic Shell
 guard route log-27263458/32 +27 spec 264 | 98008@0.7, 108271@8.7  # log 809.6 s; 98008 Spirit Link Totem, 108271 Astral Shift
 guard route log-27263458/32 +27 spec 71 | 23920@1.3, 118038@21.7  # log 809.6 s; 23920 Spell Reflection, 118038 Die by the Sword
 guard route log-27263458/32 +27 spec 104 | 22812@9.1  # log 809.6 s; 22812 Barkskin
