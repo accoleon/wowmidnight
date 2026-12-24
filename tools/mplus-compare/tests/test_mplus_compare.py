@@ -702,3 +702,15 @@ def test_walks_with_fight(mc):
     fights = [(0, 40), (2, 40), (3, 40)]
     assert mc.walks_with_fight(track, fights, 0, 39) == [list(range(11, 20))]
     assert mc.walks_with_fight(track, fights[:2], 0, 39) == []
+
+
+def test_events_keep_the_stacks_of_one_moment(mc, env):
+    """Stacks gained at one timestamp are events of their own; the same event of two overlapping pages is one."""
+    cache = make_cache(env)
+    gained = [{"timestamp": ms(3), "type": "applybuff", "sourceID": 1, "targetID": 1, "abilityGameID": 273947}]
+    gained += [{"timestamp": ms(3), "type": "applybuffstack", "sourceID": 1, "targetID": 1, "abilityGameID": 273947, "stack": n} for n in (2, 3, 4, 5)]
+    for n in (901, 902):
+        page(cache, n, ev_query("Buffs", "Friendlies", ms(0), ms(20)), events(gained))
+    ref = mc.resolve_ref("123", mc.WclCache(cache))
+    got = [e.get("stack") for e in ref.events("Buffs", check=False) if e["abilityGameID"] == 273947]
+    assert got == [None, 2, 3, 4, 5]
