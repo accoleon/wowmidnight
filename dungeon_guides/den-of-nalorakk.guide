@@ -144,7 +144,7 @@ lust route wide/6 | first gather, at its stand
 # too slow for one Shroud over that way. The Shroud is kept for the causeway passage.
 named_route 3 log-26019547 given | raider.io run 26019547, Warcraft Logs 36Q9x2WAbDnG4rBv#28
 pull 3010 of log-26019547 spawn 11000510,11000513,11000473,11000485,11000527,11000506,11000522,11000500,11000520,11000528,11000508,11000514,11000533,11000542,11000543,12197020,11000504 | route log-26019547 pulls 1-8: 17 creatures, 99 forces
-stand chain 3010 tank | the log's tank stands at (4317, -5048) from 32 to 52 s; first hit 22 s
+stand chain 3010 party 4317 -5048 100.3 tag 11000510,11000513,11000527,11000506,11000522,11000528,11000508 | the log's tank stands at (4317, -5048) from 32 to 52 s, 57 yd short of the Keen-Eyed Striker 11000545 that is no pack of the gather, and the party waits there; the Outlaw draws the western packs while the tank walks the eastern side; first hit 22 s
 pull 3100 of log-26019547 spawn 11000525,11000505,11000529,11000530,11000535,11000594,11000603,11000608,11000611,11000613,11000618,11000619,11000620,11000622,11000625 | route log-26019547 pulls 10-13: 15 creatures, 75 forces
 stand chain 3100 tank | the log's tank stands at (4135, -5128) from 132 to 184 s; first hit 122 s
 # route log-26019547 before kill 241812 (The Hoardmonger): 215 forces, 215 of 729 so far; the log's boss fight 268-507 s
@@ -170,7 +170,7 @@ lust route log-26019547/8 | the log's Bloodlust at 34 s, 2 s after the first hit
 # route log-26019547: Rogue-Outlaw casts Placing Offering at 245, 248 s
 named_route 4 log-26582959 given | raider.io run 26582959, Warcraft Logs Rq8vjW6TXLaMwYPA#1
 pull 4010 of log-26582959 spawn 11000510,11000513,11000473,11000485,11000520,11000500,11000527,11000506,11000522,11000514,11000533,11000542,11000543,12197020,11000508,11000528,11000504 | route log-26582959 pulls 1-8: 17 creatures, 99 forces
-stand chain 4010 tank | the log's tank stands at (4301, -5032) from 31 to 54 s; first hit 21 s
+stand chain 4010 party 4301 -5032 100.5 tag 11000510,11000513,11000527,11000506,11000522,11000528,11000508 | the log's tank stands at (4301, -5032) from 31 to 54 s, and the party waits there; the Outlaw draws the western packs while the tank walks the eastern side; first hit 21 s
 pull 4100 of log-26582959 spawn 11000530,11000525,11000529,11000505,11000535,11000608,11000611,11000613,11000618,11000619,11000620,11000622,11000625,11000594,11000603 | route log-26582959 pulls 10-13: 15 creatures, 75 forces
 stand chain 4100 tank | the log's tank stands at (4126, -5110) from 145 to 200 s; first hit 115 s
 # route log-26582959 before kill 241812 (The Hoardmonger): 223 forces, 223 of 729 so far; the log's boss fight 270-508 s
@@ -651,6 +651,7 @@ route keystone/log-26019547 40 spawn 11000460,12197000,12197001,12197002,1219700
 # route log-26019547: the log's Bloodlust at 1454 s, 12 s after the first hit on Nalorakk: the boss's pull plan casts it
 passage keystone/log-26019547 1 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-26019547 2 before 37 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-26019547 3 before 30 spawn 12195069,12195070,12195062,12195063,12195064,12195071,12195072 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4498 -5431.7 94.6 way 4498.5 -5418 89.8 way 4497 -5404.8 87.1 way 4496 -5393 85.3 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 790 s and never fights the two Glacial Revenants; it strikes the Frigid Maulers from north of them
 pull 4360 of log-26582959 spawn 11000483,11000642,11000643,11000644,11000645 | route log-26582959 pulls 36-37: 5 creatures, 46 forces
 stand chain 4360 tank | the log's party leaves the packs alive; they stand on the way
 pull 4380 of log-26582959 spawn 11000470,12197004,12197005,12197006,12197007,11000482,11000486,11000481 | route log-26582959 pulls 38-39: 8 creatures, 85 forces
@@ -665,6 +666,7 @@ route keystone/log-26582959 41 spawn 12197002,11000460,12197000,12197001,1219700
 # route log-26582959: the log's Bloodlust at 1436 s, 12 s after the first hit on Nalorakk: the boss's pull plan casts it
 passage keystone/log-26582959 1 before 36 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-26582959 2 before 38 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-26582959 3 before 31 spawn 12195069,12195070,12195062,12195063,12195064,12195071,12195072 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4498 -5431.7 94.6 way 4498.5 -5418 89.8 way 4497 -5404.8 87.1 way 4496 -5393 85.3 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 781 s and never fights the two Glacial Revenants; it strikes the Frigid Maulers from north of them
 pull 5350 of log-26976463 spawn 11000483,11000642,11000643,11000644,11000645 | route log-26976463 pulls 35-36: 5 creatures, 46 forces
 stand chain 5350 tank | the log's party leaves the packs alive; they stand on the way
 pull 5370 of log-26976463 spawn 12197005,11000470,12197004,12197006,12197007,11000481,11000482,11000486 | route log-26976463 pulls 37-38: 8 creatures, 85 forces
@@ -679,6 +681,7 @@ route keystone/log-26976463 40 spawn 11000460,12197000,12197001,12197002,1219700
 lust route log-26976463/39 | the log's Bloodlust at 1352 s, 5 s after the first hit
 passage keystone/log-26976463 1 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-26976463 2 before 37 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-26976463 3 before 29 spawn 12195069,12195070,12195062,12195063,12195064 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4493 -5447 98.4 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 806 s and never fights the two Glacial Revenants; its tank strikes the Frostfangs beside their walk on the way
 pull 6350 of log-27177711 spawn 11000483,11000642,11000643,11000644,11000645 | route log-27177711 pulls 35-36: 5 creatures, 46 forces
 stand chain 6350 tank | the log's party leaves the packs alive; they stand on the way
 pull 6370 of log-27177711 spawn 12197005,12197006,11000470,12197004,12197007,11000482,11000481,11000486 | route log-27177711 pulls 37-38: 8 creatures, 85 forces
@@ -693,6 +696,7 @@ route keystone/log-27177711 40 spawn 11000460,12197000,12197001,12197002,1219700
 lust route log-27177711/39 | the log's Bloodlust at 1325 s, 4 s after the first hit
 passage keystone/log-27177711 1 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-27177711 2 before 37 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-27177711 3 before 29 spawn 12195069,12195070,12195062,12195063,12195064 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4493 -5447 98.4 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 803 s and never fights the two Glacial Revenants; its tank strikes the Frostfangs beside their walk on the way
 pull 7350 of log-27217303 spawn 11000483,11000642,11000643,11000644,11000645 | route log-27217303 pulls 35-36: 5 creatures, 46 forces
 stand chain 7350 tank | the log's party leaves the packs alive; they stand on the way
 pull 7370 of log-27217303 spawn 12197005,12197004,12197007,11000470,12197006,11000482,11000486,11000481 | route log-27217303 pulls 37-38: 8 creatures, 85 forces
@@ -707,6 +711,7 @@ route keystone/log-27217303 40 spawn 11000460,12197002,12197003,12197000,1219700
 lust route log-27217303/39 | the log's Heroism at 1374 s, 3 s after the first hit
 passage keystone/log-27217303 1 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-27217303 2 before 37 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-27217303 3 before 30 spawn 12195069,12195070,12195071,12195072 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4498 -5431.7 94.6 way 4498.5 -5418 89.8 way 4497 -5404.8 87.1 way 4496 -5393 85.3 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 827 s and never fights the two Glacial Revenants; it strikes the Frigid Maulers from north of them
 pull 8350 of log-27263458 spawn 11000483,11000642,11000643,11000644,11000645 | route log-27263458 pulls 35-36: 5 creatures, 46 forces
 stand chain 8350 tank | the log's party leaves the packs alive; they stand on the way
 pull 8370 of log-27263458 spawn 12197004,12197005,12197006,12197007,11000470,11000482,11000481,11000486 | route log-27263458 pulls 37-38: 8 creatures, 85 forces
@@ -721,6 +726,7 @@ route keystone/log-27263458 40 spawn 11000460,12197002,12197000,12197001,1219700
 lust route log-27263458/39 | the log's Heroism at 1309 s, 2 s after the first hit
 passage keystone/log-27263458 1 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-27263458 2 before 37 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-27263458 3 before 29 spawn 12195069,12195070,12195062,12195063,12195064 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4493 -5447 98.4 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 755 s and never fights the two Glacial Revenants; its tank strikes the Frostfangs beside their walk on the way
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
@@ -818,7 +824,7 @@ corridor keystone/blood 6 to 2 4310.1 -5176.7 100.6 5.0
 corridor keystone/blood 6 to 3 4296.4 -5172.6 100.8 5.0
 corridor keystone/blood 6 to 4 4282.7 -5177.4 100.8 5.0
 corridor keystone/blood 6 to 5 4269.0 -5182.2 98.8 5.0
-corridor keystone/blood 6 to 6 4255.3 -5187.0 99.8 5.0
+corridor keystone/blood 6 to 6 4256.0 -5192.0 99.8 5.0
 corridor keystone/blood 6 to 7 4241.6 -5191.8 100.3 5.0
 corridor keystone/blood 6 to 8 4229.7 -5185.3 98.5 5.0
 corridor keystone/blood 6 to 9 4217.9 -5178.8 100.9 5.0
@@ -855,7 +861,7 @@ corridor keystone/blood 8 drag 9 4187.1 -5171.1 99.9 5.0
 corridor keystone/blood 8 drag 10 4195.7 -5175.4 101.3 5.0
 corridor keystone/blood 8 drag 11 4208.6 -5177.9 101.7 5.0
 corridor keystone/blood 8 drag 12 4221.4 -5180.4 100.4 5.0
-corridor keystone/blood 8 drag 13 4234.3 -5182.9 98.7 5.0
+corridor keystone/blood 8 drag 13 4231.0 -5187.0 98.7 5.0
 corridor keystone/blood 8 drag 14 4240.9 -5195.6 103.4 5.0
 corridor keystone/blood 8 drag 15 4247.5 -5208.3 108.3 5.0
 corridor keystone/blood 8 drag 16 4254.0 -5221.1 109.5 5.0
