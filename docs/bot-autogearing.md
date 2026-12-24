@@ -1,7 +1,7 @@
 # Bot autogearing (design + compiled data)
 
 This file owns the data contract (`tools/gear-compiler/`,
-`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`) and the rules the advisor
+`local_sql_fixes/characters/bots_1_schema_bot_gear_*.sql`) and the rules the advisor
 (`BotGearMgr`; weapon-slot / off-hand / quest-reward rules included) implements.
 **Companion:** [`bot-questing-strategy.md`](bot-questing-strategy.md) — the levelling route work this
 feeds loot into.

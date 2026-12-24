@@ -136,9 +136,9 @@ The compiler resolves the frame to a world position and stores `map_id`/`area_id
 
 * `bot_guide_step`: one denormalized row per step (source, guide, faction, level band, action,
   quest/objective/NPC/item/gameobject, coordinate, `no_walk`, `in_vehicle`), schema in
-  `local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql` and its later
-  `bot_guide_step_*` migrations, imported by `tools/guide-compiler/import-routes.sh`;
-* `bot_guide_map`: the route per race/class/level band (`2026_09_24_02_characters_bot_guide_map.sql`);
+  `local_sql_fixes/characters/bots_1_schema_bot_guide_step.sql`,
+  imported by `tools/guide-compiler/import-routes.sh`;
+* `bot_guide_map`: the route per race/class/level band (`bots_2_data_guide_map.sql`);
 * `character_bot_route`: the per-bot cursor, so a bot resumes after a restart; the quest log is
   persisted by the core.
 

@@ -57,7 +57,7 @@ tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the h
 # in the slice's tree (stacks/active/<name>/tree), edit contrib/bots/rotations/**/*.dsl, then:
 python3 contrib/bots/rotation-dsl/dslcheck.py contrib/bots/rotations/native/73_protection.dsl   # one file
 python3 contrib/bots/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
-python3 contrib/bots/rotation-dsl/compile_dsl.py --migration   # regenerates the one generated file (…_characters_bot_rotation_generated.sql) in place
+python3 contrib/bots/rotation-dsl/compile_dsl.py --migration   # regenerates the one generated file (sql/updates/characters/bots/bots_2_data_bot_rotation_generated.sql) in place
 python3 contrib/bots/rotation-dsl/compile_dsl.py --verify-migrations   # the generated file equals the source
 # from the root repo:
 tools/rotation-dsl/dslview.py --tree <tree> --class paladin   # each rotation as a priority list: Rebuke > Avenging Wrath > ...
