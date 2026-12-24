@@ -230,22 +230,30 @@ def race_of(character):
     return (character.get("race") or {}).get("name")
 
 
+def loadout_of(entry):
+    """What the raider.io record of a roster entry says beside class, spec and race, for `stage-library` to check the log against."""
+    talents = (entry["character"].get("talentLoadout") or {}).get("loadoutText")
+    level = (entry.get("items") or {}).get("item_level_equipped")
+    return dict(({"talents": talents} if talents else {}), **({"item_level": level} if level else {}))
+
+
 def add_races(doc, details):
-    """Set `race` on each roster entry of a stored run from its raider.io record, joined by `Class-Spec n` label; True when a
+    """Set `race`, `talents` and `item_level` on each roster entry of a stored run from its raider.io record, joined by `Class-Spec n` label; True when a
     value changed. Every entry's label, class and spec must be in the record, else Fail and the document is left as it was."""
     labels = roster_labels(details["roster"])
-    by_label = {labels[r["character"]["name"]]: r["character"] for r in details["roster"]}
+    by_label = {labels[r["character"]["name"]]: r for r in details["roster"]}
     found = []
     for entry in doc["roster"]:
-        c = by_label.get(entry["label"])
+        r = by_label.get(entry["label"])
+        c = r and r["character"]
         if c is None or (c["class"]["name"], c["spec"]["name"]) != (entry["class"], entry["spec"]):
             raise Fail(f"run {doc['run_id']}: the raider.io record has no {entry['label']} ({entry['spec']} {entry['class']})")
         if not race_of(c):
             raise Fail(f"run {doc['run_id']}: the raider.io record names no race for {entry['label']}")
-        found.append((entry, race_of(c)))
-    changed = any(entry.get("race") != race for entry, race in found)
-    for entry, race in found:
-        entry["race"] = race
+        found.append((entry, dict(race=race_of(c), **loadout_of(r))))
+    changed = any(entry.get(k) != v for entry, new in found for k, v in new.items())
+    for entry, new in found:
+        entry.update(new)
     return changed
 
 
@@ -364,7 +372,7 @@ def record_of(details, labels, match, others, searched, season, videos_saved, wc
         deaths=anonymize(ld.get("deaths") or [], labels),
         roster=[dict(label=lab, **{"class": r["character"]["class"]["name"]}, spec=r["character"]["spec"]["name"],
                      role=r["character"]["spec"].get("role"),
-                     **({"race": race_of(r["character"])} if race_of(r["character"]) else {})) for r, lab in
+                     **({"race": race_of(r["character"])} if race_of(r["character"]) else {}), **loadout_of(r)) for r, lab in
                 ((r, labels[r["character"]["name"]]) for r in details["roster"])],
         videos=videos, wcl=wcl, clock=clk, pulls=pulls_of(details, clk),
         enemies=[{k: e.get(k) for k in ("npc_id", "name", "count", "enemy_forces_value", "started_at", "finished_at",
@@ -654,6 +662,14 @@ def export_wcl(match, offline):
     raise Fail(f"wcl-ref export stored no reference of {match['report']}#{match['fight']}: {out.strip()[-300:]}")
 
 
+def write_stage(run_id, offline):
+    """The .stage of a stored run's reference: `wcl-ref rebuild`, after the run is stored (its races) and again when a guide gets its route."""
+    try:
+        run_tool([WCL_REF, "rebuild", f"run:{run_id}", "--stage"] + ([] if offline else ["--online"]))
+    except Fail as e:
+        click.echo(f"mplus-ref: run {run_id} has no .stage: {e}", err=True)
+
+
 def fetch_video(run, video, labels):
     """Download the window of a video through `video-recon fetch`; the media entry."""
     start, end = clip_of(run, video)
@@ -731,6 +747,8 @@ def save_run(rio, w, season, run_id, which, no_wcl, offline, logs_only=False):
         for v, old in zip(doc["videos"], json.loads(path.read_text())["videos"]):
             v["media"] = v["media"] or old.get("media")
     write_doc(path, doc)
+    if stem:
+        write_stage(run_id, offline)
     wcl = doc["wcl"]
     click.echo(f"run {run_id}: +{doc['mythic_level']} {doc['dungeon']['name']}, log "
                f"{wcl['report'] + '#' + str(wcl['fight']) if wcl['status'] == 'matched' else wcl['status']}, "
@@ -801,7 +819,7 @@ def path(run_id, kind):
 @click.argument("run_ids", type=int, nargs=-1)
 @click.option("--offline", is_flag=True, help="read only the response cache")
 def races(run_ids, offline):
-    """Add each player's race to stored runs (default: all) from the raider.io record; no other field changes, no video."""
+    """Add each player's race, talents and item level to stored runs (default: all) from the raider.io record; no other field changes, no video."""
     rio = make_rio(offline)
     rows = [find_stored(i) for i in run_ids] if run_ids else stored_runs()
     failed = changed = 0
@@ -813,7 +831,7 @@ def races(run_ids, offline):
         except Fail as e:
             failed += 1
             click.echo(f"mplus-ref: {e}", err=True)
-    click.echo(f"{len(rows)} stored runs: {changed} updated, {len(rows) - changed - failed} already had the races, {failed} failed "
+    click.echo(f"{len(rows)} stored runs: {changed} updated, {len(rows) - changed - failed} already had them, {failed} failed "
                f"({rio.live} live raider.io requests, {rio.cached} cached)")
     if failed:
         raise Fail(f"{failed} runs got no race")
@@ -1131,6 +1149,8 @@ def route(run_id, name, number, also, without, objects, guide_path, db, spawn_fi
     if write:
         guide_path.write_text(new)
         click.echo(f"{guide_path}: route {name}: {len(built.pulls)} pulls, {len(built.gathers)} gathers, {built.forces:.0f} of {need:.0f} forces")
+        if log_of.get("status") == "matched":
+            write_stage(run_id, True)     # its party follows the new route
 
 
 # ---------------------------------------------------------------- burst, guard

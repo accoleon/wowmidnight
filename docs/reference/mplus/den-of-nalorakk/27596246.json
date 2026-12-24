@@ -43,35 +43,45 @@
    "class": "Druid",
    "spec": "Guardian",
    "role": "tank",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMGAAAAAgZsZALbzMYMbDgpAAAAbYmBYxADYxCAzMAG",
+   "item_level": 339.062
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMMsAbwMW0YbAZGYDzMDzyYMaWWmZ2MjZzsYMzYMmlZAAYAMzgZGAGDG",
+   "item_level": 338.688
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxwMbLzMzMjZGzMAAAAAGLzMwEGLbDsAGwMMhMD2AzMMMYWmZbAmZAwMMA",
+   "item_level": 339.062
   },
   {
    "label": "DeathKnight-Frost 1",
    "class": "Death Knight",
    "spec": "Frost",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CsPAAAAAAAAAAAAAAAAAAAAAAMAzMjZMGDzyMzMzMbzY0MjxYYmxgZmZmZmZmZAAAAAAAAAYMbDMgFwywEyYBzMmZGYAYYmBgBD",
+   "item_level": 339.062
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbwAmZwMzA",
+   "item_level": 338.812
   }
  ],
  "videos": [

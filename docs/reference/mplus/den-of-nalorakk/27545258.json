@@ -32,35 +32,45 @@
    "class": "Priest",
    "spec": "Holy",
    "role": "healer",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CEQAAAAAAAAAAAAAAAAAAAAAAwYAAAAAAAMzMmlxMjZGDzALzMzMAAAAGzsMDmZmhZMzAYmCgZWwQYMLDwYgFjZWA0MmZMGMDwMzMwA",
+   "item_level": 331
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Void Elf"
+   "race": "Void Elf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbbjxMjZgZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwY2MMwAziWoFbYGwMDmxA",
+   "item_level": 335
   },
   {
    "label": "Warrior-Protection 1",
    "class": "Warrior",
    "spec": "Protection",
    "role": "tank",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CkEAAAAAAAAAAAAAAAAAAAAAA0yAAAjZYmZmZGzmZmlZMGjGzYYZGzMjZYmBAAAALDAzYAGYDWWMaMDgZJmZDmZmZYsBAzMAAMDMG",
+   "item_level": 314
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
    "role": "dps",
-   "race": "Draenei"
+   "race": "Draenei",
+   "talents": "CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbbzMGjZZbZMmhZAAAAgFzsBDYAzGTIzCAMLzMzgF0GmZbmlZmZmHYMLzyMzywYmZBAYAgZGDDD",
+   "item_level": 335
   },
   {
    "label": "Mage-Arcane 1",
    "class": "Mage",
    "spec": "Arcane",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "C4DAAAAAAAAAAAAAAAAAAAAAAYGmZZmZmFMzQzMGAAAGAwMz0sssMDAEbAAsBzMDbWmxMLzYMzMzMswMzMzMAADAAwAMzAMAYYmZA",
+   "item_level": 336
   }
  ],
  "videos": [],

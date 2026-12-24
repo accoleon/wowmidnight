@@ -6,7 +6,9 @@
 """mplus-run - play a set of full Mythic+ keys on a slice and report it (tools/mplus-run/README.md).
 
 \b
-  mplus-run play SLICE --dungeon KEY --levels 20x4,24x4 --out DIR    check the slice, stage, play, save
+  mplus-run play SLICE --dungeon KEY --levels 20x4,24x4 --out DIR    check the slice, stage, check the bots, play, save
+  mplus-run play SLICE --dungeon KEY --refs RUN,RUN|all --out DIR    the same with the parties of logged raider.io runs
+  mplus-run verify SLICE [--stage FILE | --refs RUN,RUN]             the bots on a slice against the log they were staged from
   mplus-run report ARCHIVE[:RUN] --dungeon KEY [--against NAME=ARCHIVE[:RUN]] --out DIR
                                                                      every table of one set beside older sets and the logs
   mplus-run changes ARCHIVE --feature F --type T [--where k=v]       did a change show: its rows per key, what followed them
@@ -26,6 +28,7 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from collections import Counter, defaultdict
@@ -1671,6 +1674,9 @@ def dungeons():
 @click.option("--dungeon", "dungeon_key", required=True, help="the dungeon's data file (mplus-run dungeons)")
 @click.option("--levels", help="keys per level: 20x4,24x4")
 @click.option("--stage", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="a stage file: with --levels its parties are dealt to the keys in order, over and over; without --levels it is staged as it is")
+@click.option("--refs", metavar="RUN,RUN|all", help="play the parties of these raider.io runs, each on its own route: one key each at its logged level, or with --levels dealt to the "
+              "keys; a run not stored yet is fetched. all: every stored run of the dungeon with a stage, of the levels --levels names")
+@click.option("--verify/--no-verify", default=True, show_default=True, help="stop the set when a staged bot is not the logged player")
 @click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for the archive, the logs and the samples")
 @click.option("--load-max", type=float, default=40, show_default=True, help="the host's one-minute load the set starts below")
 @click.option("--tick-max", type=float, default=200, show_default=True, help="the slice's longest world tick (ms) the set starts below")
@@ -1679,15 +1685,70 @@ def dungeons():
 @click.option("--give-up/--no-give-up", default=True, help="stop watching a key from the second it cannot be timed")
 @click.option("--until", "until_s", type=click.IntRange(min=1), help="play one stretch: every key is over at this second of its clock, and none is given up before")
 @click.option("--dry-run", is_flag=True, help="print each step, run nothing")
-def play(slice_name, dungeon_key, levels, stage, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
+def play(slice_name, dungeon_key, levels, stage, refs, verify, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
     """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs."""
     import play as player
     dun = dungeon(dungeon_key)
-    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up and not until_s else None, until_s=until_s)
+    if refs and stage:
+        raise Fail("--refs and --stage are two sources of the parties: give one")
+    if refs:
+        shell = player.Shell(ROOT)
+        runs = staged_runs(dun, {lv for lv, _ in player.parse_levels(levels)} if levels else None) if refs == "all" else run_ids(refs)
+        print("parties of raider.io runs " + ", ".join(map(str, runs)), flush=True)
+        where = Path(tempfile.mkdtemp(prefix="mplus-run-")) if dry_run else out.resolve()
+        if (where / "bots-events.sqlite.zst").exists():
+            raise Fail(f"{where} holds a set already")
+        stage = player.compose_stages(shell, player.reference_stages(shell, runs), where / "refs.stage")
+    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up and not until_s else None, until_s=until_s, verify=verify)
     if dry_run:
         plan.describe()
     else:
         plan.run()
+
+
+def run_ids(text):
+    """26968381,26019547 -> [26968381, 26019547]"""
+    words = [w.strip() for w in text.split(",") if w.strip()]
+    if not words or not all(w.isdigit() for w in words):
+        raise click.BadParameter(f"--refs takes raider.io run ids, or all, not {text!r}")
+    if len(set(words)) < len(words):
+        raise click.BadParameter(f"--refs {text}: a run twice (--levels deals the parties to more keys)")
+    return [int(w) for w in words]
+
+
+def staged_runs(dun, levels):
+    """The dungeon's stored raider.io runs whose reference has a stage file, of the key levels given."""
+    out = []
+    for path in sorted((ROOT / "docs/reference/mplus").glob("*/*.json")):
+        doc = json.loads(path.read_text())
+        stem = (doc.get("wcl") or {}).get("stem")
+        if doc["dungeon"].get("map_challenge_mode_id") == dun.mode and (not levels or doc["mythic_level"] in levels) \
+                and stem and (ROOT / "docs/reference/wcl" / f"{stem}.stage").is_file():
+            out.append(doc["run_id"])
+    if not out:
+        raise Fail(f"{dun.name} has no stored run with a stage file" + (f" at +{'/'.join(map(str, sorted(levels)))}" if levels else "") + ": tools/mplus-ref/mplus-ref save RUN")
+    return out
+
+
+@cli.command()
+@click.argument("slice_name", metavar="SLICE")
+@click.option("--stage", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="the stage file the bots were made from (default: the slice's last set.stage)")
+@click.option("--refs", metavar="RUN,RUN", help="the raider.io runs whose parties were staged with stack.sh --ref run:RUN, in that order")
+def verify(slice_name, stage, refs):
+    """Compare the bots on a slice with the logged players, field by field. Exit 1 when one differs."""
+    import play as player
+    if refs and stage:
+        raise Fail("--refs and --stage are two sources of the parties: give one")
+    shell = player.Shell(ROOT)
+    with tempfile.TemporaryDirectory() as tmp:
+        if refs:
+            stage = player.compose_stages(shell, player.reference_stages(shell, run_ids(refs)), Path(tmp) / "refs.stage")
+        stage = stage or player.slice_home(ROOT, slice_name) / "stacks/active" / slice_name / "stage/set.stage"
+        if not stage.is_file():
+            raise Fail(f"no {stage}: give --stage FILE or --refs RUN,RUN")
+        code, text = shell.run(player.verify_command(slice_name, stage.resolve()), 300)
+    print(text.rstrip())
+    sys.exit(code)
 
 
 def main():

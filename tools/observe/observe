@@ -1872,8 +1872,9 @@ def console(target, wait, max_bytes, max_lines, line):
 
     The line goes through the server's Remote Access listener over a `docker exec` (its own stdin),
     so the worldserver's console stdin is never touched. Credentials: WOW_RA_USER/WOW_RA_PASS or the
-    git-ignored file tools/observe/ra-credentials writes. With no line, `./stack.sh console <name>`
-    still opens the interactive `docker attach` pty.
+    git-ignored file tools/observe/ra-credentials writes. LINE may hold several lines, separated by
+    newlines: they run in order in one session, which costs one login. With no line,
+    `./stack.sh console <name>` still opens the interactive `docker attach` pty.
     """
     install_stop_handlers()
     op_console(target.prefix, line, wait, max_bytes, max_lines)

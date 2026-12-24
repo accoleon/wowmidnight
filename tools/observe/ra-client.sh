@@ -13,7 +13,7 @@
 #   WOW_RA_PORT   the worldserver's Ra.Port
 #   WOW_RA_USER   an account with SecurityLevel >= Ra.MinLevel and RealmID -1
 #   WOW_RA_PASS   its password
-#   WOW_RA_LINE   the console line to run (may be empty for a prompt round-trip)
+#   WOW_RA_LINE   the console line to run (may be empty for a prompt round-trip); several, one per text line
 #   WOW_RA_TIMEOUT  per-read timeout in seconds (default 30)
 #
 # Protocol (trinitycore/src/server/worldserver/RemoteAccess/RASession.cpp):
@@ -77,10 +77,13 @@ drain_until "Password: " || { printf 'ra-client: no Password prompt: %s\n' "$RA_
 printf '%s\r\n' "$pass" >&3
 drain_until "TC>" || { printf 'ra-client: authentication failed or the server closed: %s\n' "$RA_BUF" >&2; exit 4; }
 
-printf '%s\r\n' "$line" >&3
-drain_until "TC>" || { printf 'ra-client: no prompt after the command: %s\n' "$RA_BUF" >&2; exit 4; }
-# Everything the server sent before the closing prompt is the answer.
-printf '%s' "${RA_BUF%TC>}"
+# Several lines run one after the other in this one session; the answers follow each other.
+while IFS= read -r one || [ -n "$one" ]; do
+    printf '%s\r\n' "$one" >&3
+    drain_until "TC>" || { printf 'ra-client: no prompt after the command: %s\n' "$RA_BUF" >&2; exit 4; }
+    # Everything the server sent before the closing prompt is the answer.
+    printf '%s' "${RA_BUF%TC>}"
+done <<<"$line"
 
 # End the session politely; a failure here does not change the command's result.
 printf 'quit\r\n' >&3

@@ -32,35 +32,45 @@
    "class": "Shaman",
    "spec": "Enhancement",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CcQAAAAAAAAAAAAAAAAAAAAAAMzMzgZmZmZmhZmZAAAAAAAAA2AsZGDbkFYGGawCAzyMmxYZxYjZmtxyMzMzwgZAAmhxMDzEYmBDGDA",
+   "item_level": 333
   },
   {
    "label": "Priest-Discipline 1",
    "class": "Priest",
    "spec": "Discipline",
    "role": "healer",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CAQAAAAAAAAAAAAAAAAAAAAAAADsMDzyMjxMzMMbzgZmZYGAAAAAAAAAAjZWmBjZGMmZATzEzAmZBDhxsMAjBLAAwYmZGDzMAzMzEMD",
+   "item_level": 334
   },
   {
    "label": "Druid-Balance 1",
    "class": "Druid",
    "spec": "Balance",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNjxMD8AmlZmZGLMYMLzsMzCzM2YZmlxMjxGGGgx22MDGz2IwEAAAgFmZmZwmhxYAAYmBLDA",
+   "item_level": 330
   },
   {
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
    "role": "tank",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CoPAAAAAAAAAAAAAAAAAAAAAAwMz2MzwMmZmhZbMz0MLzYMzMGAAAAwMMzMzMjZGDAYmZmZGAAADMwMW0YZDktBsBYGDAAwMDYMA",
+   "item_level": 331
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYGbLzMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 334
   }
  ],
  "videos": [],

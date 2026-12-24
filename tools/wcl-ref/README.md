@@ -7,9 +7,9 @@ is compared with it (`telemetry TARGET encounter ID --ref`) and a slice is stage
 tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D [--size N] [--slug S] [--no-stage] [--offline] [--replace] [--keystone N] [--boss NAME] [--dungeon NAME] [--runs N]
 tools/wcl-ref/wcl-ref export --report CODE --fight ID (--out DIR | --store) [--allow-wipe] [--replace] [--no-stage] [--offline]
 tools/wcl-ref/wcl-ref export ENCOUNTER --ranked N --difficulty D [--rank-by execution|speed|dps] (--out DIR | --store) [--clean] [--default-size] [--replace] [--no-stage] [--offline]
-tools/wcl-ref/wcl-ref rebuild [--stage] [--online]
+tools/wcl-ref/wcl-ref rebuild [REF...] [--stage] [--online]
 tools/wcl-ref/wcl-ref list [ENCOUNTER] [--difficulty D]
-tools/wcl-ref/wcl-ref path ENCOUNTER [--difficulty D] [--ref CODE#FIGHT] [--file stage|json|txt]
+tools/wcl-ref/wcl-ref path ENCOUNTER|run:RUN [--difficulty D] [--ref CODE#FIGHT] [--file stage|json|txt]
 tools/wcl-ref/wcl-ref show ENCOUNTER [--difficulty D] [--ref CODE#FIGHT]
 tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--type T] [--limit N] [--json]
 tools/wcl-ref/wcl-ref casts ENCOUNTER --ability ID[,ID] [--difficulty D] [--ref CODE#FIGHT | --kills N [--rank-by R]] [--json]
@@ -55,7 +55,9 @@ reference, and a reader works from the stored files alone (with `--offline`, no 
   fights; `dps` is `characterRankings(difficulty, metric: dps)`, which orders the logs by their best player's damage per second
   (the order earlier references came from). `players --spec` always reads that spec's character ranking.
 - `./stack.sh stage SLICE --ref ENCOUNTER[@D][:CODE#FIGHT]` (repeatable) and `./stack.sh new ... --ref ...` stage the `.stage`
-  of stored references; several make one raid each in one composed file (`stage-library compose`).
+  of stored references; several make one raid each in one composed file (`stage-library compose`). `--ref run:RUN` names the reference of a
+  stored raider.io run (`docs/reference/mplus`) and stages its party with its key and route; `path run:RUN` and `rebuild run:RUN --stage` take
+  the same word. The prefix keeps a run id apart from an encounter id, and nobody has to look up the report and fight.
 
 - **The kill** of `fetch`: the first ranked kill of the size on the first page of `characterRankings(difficulty, metric: dps)`
   (default order) whose report holds no wipe of the encounter before the kill. `export --ranked` ranks by `--rank-by`
@@ -93,7 +95,7 @@ stored reference of the encounter (a run that compares several kills, each again
 same code as `fetch` (the same schema, `spawns` included); nothing is written under `docs/reference/wcl/` unless `--out` is that directory or `--store` is given.
 
 - `export --report CODE --fight ID --out DIR`: the encounter and difficulty come from the fight (a raid fight, or a whole Mythic+
-  run: its `keystone` is stored, no window and no `.stage`; a dungeon boss is `fetch`). A fight that is not a kill is refused unless `--allow-wipe`; with `--difficulty` given, a fight of another difficulty is refused.
+  run: its `keystone` is stored, no window, and its `.stage` is the party that starts the key; a dungeon boss is `fetch`). A fight that is not a kill is refused unless `--allow-wipe`; with `--difficulty` given, a fight of another difficulty is refused.
 - `export ENCOUNTER --ranked N --difficulty D (--out DIR | --store)`: the ranked kills of the first page of the `--rank-by`
   ranking (the order `spawns --kills` and `events --kills` read), written until N are. `--clean` skips a kill whose report holds a wipe of the
   encounter before it; `--default-size` skips a kill that is not of the difficulty's default size (25 for raid finder). Only
@@ -218,7 +220,7 @@ the hourly reset. Every command prints the points it used. The cooldown lookup (
 answers in `$RUNTIME_ROOT/cache/spell-cooldowns.json` together with the DB2 build (`data/BUILD` and the size and mtime of
 `SpellCooldowns.db2` and `SpellName.db2`); data from another build discards the cache.
 
-`rebuild` rewrites every stored `.json` and `.txt` from the cache alone (`--stage` also the `.stage`, from the
+`rebuild` rewrites every stored `.json` and `.txt`, or those of the references named, from the cache alone (`--stage` also the `.stage`, from the
 stage-library cache); it lists the references whose responses are missing and exits 2. `--online` queries what the cache
 lacks (the stored report and fight, never a new kill) and prints the points spent.
 

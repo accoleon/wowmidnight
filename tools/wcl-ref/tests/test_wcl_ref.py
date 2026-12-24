@@ -826,7 +826,7 @@ def test_export_stores_a_whole_mythic_plus_run_with_its_keystone(ref, tmp_path, 
     put(cache, ref.q_name(12825), {"worldData": {"encounter": {"name": "Den of Nalorakk"}}})
     r = run_cli(ref, "export", "--report", "MP", "--fight", "1", "--store", "--offline", "--cache", str(cache))
     assert r.exception is None, r.exception
-    assert keys == [24] and not stage
+    assert keys == [24] and [a[:2] for a in stage] == [("MP", 1)]     # its party is staged as a raid's kill is
     doc = json.loads((tmp_path / "ref" / "12825-dungeon-mythic-plus-den-of-nalorakk.json").read_text())
     assert (doc["difficulty"], doc["keystone"]) == ("dungeon-mythic-plus", 24)
 
@@ -897,6 +897,47 @@ def test_selecting_a_stored_reference(ref, tmp_path, monkeypatch):
     assert "text BBB" in run_cli(ref, "show", "3470", "--ref", "BBB#47").stdout
     assert run_cli(ref, "path", "3470", "--ref", "BBB#47").stdout.strip() == str(tmp_path / "3470-raid-finder-x-BBB-47.stage")
     assert run_cli(ref, "path", "3470").stdout.strip() == str(tmp_path / "3470-raid-finder-x.stage")
+
+
+def test_a_stored_raider_io_run_names_its_reference(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    for f in list(tmp_path.glob("3470-raid-finder-x-BBB-47.*")):
+        f.rename(tmp_path / ("12825-dungeon-mythic-plus-x-BBB-47" + f.suffix))
+    mplus = tmp_path / "mplus"
+    (mplus / "den").mkdir(parents=True)
+    monkeypatch.setattr(ref, "MPLUS_DIR", mplus)
+    (mplus / "den" / "77.json").write_text(json.dumps(dict(wcl=dict(status="matched", encounter_id=12825, report="BBB", fight=47))))
+    (mplus / "den" / "78.json").write_text(json.dumps(dict(wcl=dict(status="no log"))))
+    stage = tmp_path / "12825-dungeon-mythic-plus-x-BBB-47.stage"
+    assert run_cli(ref, "path", "run:77").stdout.strip() == str(stage)
+    assert "no Warcraft Logs fight" in str(run_cli(ref, "path", "run:78").exception)
+    assert "raider.io run 79 is not stored; tools/mplus-ref/mplus-ref save 79" in str(run_cli(ref, "path", "run:79").exception)
+    assert ref.reference_of("3470@lfr:AAA")["report"] == ref.reference_of("3470")["report"] == "AAA"
+    stage.unlink()
+    assert "wcl-ref rebuild run:77 --stage" in str(run_cli(ref, "path", "run:77").exception)
+    for bad in ("run:x", "nalorakk"):
+        with pytest.raises(ref.Fail):
+            ref.reference_of(bad)
+
+
+def test_rebuild_writes_the_named_references_and_their_stages(ref, tmp_path, monkeypatch):
+    store_two(ref, tmp_path, monkeypatch)
+    for f in tmp_path.glob("*.json"):
+        f.write_text(json.dumps(json.loads(f.read_text()) | dict(keystone=24)))
+    staged = []
+    monkeypatch.setattr(ref, "fetch_fight", lambda w, code, fid, win=None: {})
+    monkeypatch.setattr(ref, "build", lambda enc, diff, size, name, code, fid, d, cd, keystone=None, *a: ("t", dict(report=code, fight=fid, size=size, keystone=keystone)))
+    monkeypatch.setattr(ref, "stage_file", lambda code, fid, out, *a: staged.append((code, out.name)))
+    r = run_cli(ref, "rebuild", "3470:BBB#47", "--stage", "--cache", str(tmp_path / "cache"))
+    assert r.exception is None, r.exception
+    assert staged == [("BBB", "3470-raid-finder-x-BBB-47.stage")]     # a keystone run's too, and no other reference's
+    staged.clear()
+    assert run_cli(ref, "rebuild", "3470", "--cache", str(tmp_path / "cache")).exception is None and not staged
+
+    def refuse(code, *a):
+        raise ref.Fail("cannot be staged as logged")
+    monkeypatch.setattr(ref, "stage_file", refuse)
+    assert "not rebuilt" in str(run_cli(ref, "rebuild", "3470", "--stage", "--cache", str(tmp_path / "cache")).exception)
 
 
 def test_no_default_needs_a_selector(ref, tmp_path, monkeypatch):
@@ -985,6 +1026,11 @@ def test_stack_sh_resolves_references_to_one_composed_file_of_separate_raids(tmp
     raids = [l for l in text.splitlines() if l.startswith("raid ")]
     names = [n for r in raids for n in r[5:].split(",")]
     assert len(raids) == 3 and len(names) == 75 and len({n.lower() for n in names}) == 75
+    party = run("run:26968381")
+    assert party.returncode == 0 and "keystone_route blood" in Path(party.stdout.strip()).read_text()
+    both = Path(run("run:26968381", "3470", "run:27217303").stdout.strip()).read_text()
+    assert (len(re.findall("(?m)^party ", both)), len(re.findall("(?m)^raid ", both))) == (2, 1)
+    assert run("run:1").returncode == 1 and run("run:26968381", "run:26968381").returncode == 1
     assert run("3470", "3470").returncode == 1 and run("3470:ZZZ#1").returncode == 1
 
 

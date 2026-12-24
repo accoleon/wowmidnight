@@ -42,35 +42,45 @@
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Troll"
+   "race": "Troll",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzMjZMsAbwMW0YbAZGYDzMY2mZMaWWmZ2MjZjFjZGDmlZAAYAMzgZGAGDG",
+   "item_level": 323.688
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
    "role": "tank",
-   "race": "Troll"
+   "race": "Troll",
+   "talents": "CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMzyMLmxMLLDMbGGNRzMzyMzMzsMmBAAAAAAjNDYZbmBjZbAMFAAAYDzMALGDDYxCAzMAG",
+   "item_level": 331.5
   },
   {
    "label": "DeathKnight-Unholy 1",
    "class": "Death Knight",
    "spec": "Unholy",
    "role": "dps",
-   "race": "Orc"
+   "race": "Orc",
+   "talents": "CwPAAAAAAAAAAAAAAAAAAAAAAAYmZMjxYY2mxMTjZmxMzYAAAAAAAAYegxwAglZwsZmxMzYgBmxmGLLA2mYDDYGAzMzMjZwMDGzYA",
+   "item_level": 328.875
   },
   {
    "label": "Hunter-BeastMastery 1",
    "class": "Hunter",
    "spec": "Beast Mastery",
    "role": "dps",
-   "race": "Orc"
+   "race": "Orc",
+   "talents": "C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsBzohG2AAwMegZmZZmhZmZGzMYmxMDzMmZmx2MzwYGWGaGAAAAAAAAMPwYmBMzGBMLgtBgB",
+   "item_level": 334.625
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
    "role": "dps",
-   "race": "Orc"
+   "race": "Orc",
+   "talents": "CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZZZMmhBAAAAsYmNYADY2YCZWAgZZmZGjtFTbMzYsMzMzYYZWMWmZGzMLAAzAgZGDDD",
+   "item_level": 307.625
   }
  ],
  "videos": [],

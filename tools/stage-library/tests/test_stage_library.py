@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
@@ -1233,6 +1234,353 @@ class RandPropPointsColumnTest(unittest.TestCase):
         for inv in (13, 14, 21, 22, 23):
             self.assertEqual(sl.RPP_COLUMN[inv], 3, inv)
         self.assertEqual(sl.RPP_COLUMN[16], 2)  # cloak stays on the jewelry column
+
+
+def reference_stage(run):
+    """(stored run, its reference .json path) of a stored raider.io run."""
+    doc = json.loads(next((sl.ROOT / "docs/reference/mplus").glob("*/%d.json" % run)).read_text())
+    return doc, sl.ROOT / "docs/reference/wcl" / (doc["wcl"]["stem"] + ".json")
+
+
+STORED_PARTIES = (26968381, 26019547, 26582959, 26976463, 27177711, 27217303, 27263458)
+
+
+@needs_db2
+class Sources(unittest.TestCase):
+    """from-report says where each value comes from, and stops on what contradicts the log or cannot be staged."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.specs, cls.talents = data()
+        cls.items = sl.PullItems()
+        cls.fx = fixture_fight()
+        cls.players = sl.players_of(cls.fx["player_details"])
+
+    def render(self, change=lambda event, i: None, details=None, roster=None, keystone=None, **kw):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(sl, "keystone_of", lambda dbc, encounter: (2825, 559)):
+            fx = fixture_cache(d)
+            if details:
+                details(fx["player_details"])
+                put_cache(d, sl.q_player_details(fx["code"], fx["fight"]), fx["player_details"])
+            events = [{"type": "combatantinfo", "sourceID": p["id"], "faction": 0, "auras": [], "stamina": 1000, "agility": 500} for p in self.players]
+            for i, e in enumerate(events):
+                change(e, i)
+            put_cache(d, sl.q_combatant_info(fx["code"], fx["fight"]), {"reportData": {"report": {"events": {"data": [e for e in events if e]}}}})
+            base = Path(d) / "mplus"
+            (base / "x").mkdir(parents=True)
+            if roster:
+                (base / "x/77.json").write_text(json.dumps({"run_id": 77, "wcl": {"status": "matched", "report": fx["code"], "fight": fx["fight"]}, "roster": roster}))
+            record = {}
+            text = sl.render_report(sl.Wcl(d, offline=True), self.specs, self.talents, fx["code"], fx["fight"], pull_items=self.items, mplus_dir=base,
+                                    keystone=keystone, sources=record, **kw)
+        return text, record
+
+    def roster(self, **change):
+        out = []
+        for i, p in enumerate(self.players):
+            lo = sl.loadout_of(p, self.specs, self.talents)
+            spec = self.specs.spec[lo["spec"]]
+            race = next(r for r in sl.CLASS_RACES["horde"][spec["class_id"]] if self.specs.allowed(spec["class_id"], r))
+            out.append(dict({"class": self.specs.class_name[spec["class_id"]], "spec": spec["name"], "race": self.specs.race_name[race],
+                             "talents": lo["talents"], "item_level": lo["ilvl"] + .5}, **(change if i == 0 else {})))
+        return out
+
+    def test_every_field_has_a_source(self):
+        text, record = self.render()
+        self.assertRegex(text, r"(?m)^# logged: faction, class, spec, talents, ")
+        self.assertEqual(record["assumed"][:2], ["gender", "race"])
+        for m in record["members"]:
+            self.assertLessEqual({f["source"] for f in m["fields"].values()}, {"logged", "derived", "assumed"})
+            self.assertEqual(m["fields"]["race"]["source"], "assumed")
+        self.assertEqual(text.count("# sheet: item-level "), len(record["members"]))
+
+    def test_a_picked_race_is_of_the_logged_side(self):
+        for side, name in ((0, "alliance"), (1, "horde")):
+            text, _ = self.render(lambda e, i: e.update(faction=1 - side))
+            for line in re.findall(r"(?m)^bot (.*)$", text):
+                self.assertIn(side, {self.specs.race_faction[r] for r in self.specs.race_ids(line.split()[1])}, (name, line))
+
+    def test_a_raider_io_roster_that_fits_is_logged(self):
+        text, record = self.render(roster=self.roster())
+        self.assertEqual({m["fields"]["race"]["source"] for m in record["members"]}, {"logged"})
+        self.assertNotIn("race", record["assumed"])
+
+    def test_a_contradiction_is_an_error(self):
+        lo = sl.loadout_of(self.players[0], self.specs, self.talents)
+        nodes = self.players[0]["combatantInfo"]["talentTree"]
+        fewer = next(t for k in range(len(nodes)) if (t := self.try_encode(lo["spec"], nodes[:k] + nodes[k + 1:])) and t != lo["talents"])
+        for change, message in (({"item_level": lo["ilvl"] + 7}, "item level"), ({"talents": fewer}, "talent nodes"), ({"spec": "Nobody"}, "roster is not the log's")):
+            with self.assertRaisesRegex(sl.StageError, message):
+                self.render(roster=self.roster(**change))
+        with self.assertRaisesRegex(sl.StageError, "a player of the Alliance in the log"):
+            self.render(lambda e, i: e.update(faction=1), roster=self.roster())
+
+    def try_encode(self, spec, tree):
+        try:
+            text = self.talents.encode(spec, tree)
+            self.talents.decode(text, spec)
+            return text
+        except sl.TalentError:
+            return None
+
+    def test_a_player_the_log_does_not_hold_whole_is_an_error(self):
+        def no_talents(details):
+            sl.players_of(details)[0]["combatantInfo"]["talentTree"] = []
+        with self.assertRaisesRegex(sl.StageError, "no talents in the log"):
+            self.render(details=no_talents)
+        with self.assertRaisesRegex(sl.StageError, "no CombatantInfo event"):
+            self.render(lambda e, i: e.clear() if i == 1 else None)
+
+    def test_what_no_line_gives_stops_a_keystone_party_and_is_said_in_a_raid(self):
+        food = lambda e, i: e.update(auras=[{"ability": 1232089, "name": "Well Fed"}]) if i == 0 else None  # noqa: E731
+        text, _ = self.render(food)
+        self.assertIn("# not staged: food: aura 1232089 Well Fed names no food", text)
+        with self.assertRaisesRegex(sl.StageError, "names no food"):
+            self.render(food, keystone=24)
+        vantus = lambda e, i: e.update(auras=[{"ability": 1303171, "name": "Vantus Rune: Tides"}]) if i == 0 else None  # noqa: E731
+        self.assertIn("# not staged: aura 1303171 Vantus Rune: Tides", self.render(vantus, keystone=24)[0])
+
+    def test_a_weapon_enchant_is_an_oil_or_the_classs_own_or_an_error(self):
+        def enchant(n):
+            return lambda e, i: e.update(gear=[{} for _ in range(15)] + [{"temporaryEnchant": n}]) if i == 0 else None
+        oil = next(iter(self.items.oils))
+        self.assertIn("  .bots give %s %d 1" % (sl.bot_names(self.render()[0])[0], self.items.oils[oil]), self.render(enchant(oil))[0])
+        own = self.render(enchant(6498))[1]["members"][0]["fields"]["weapon enchant main_hand"]
+        self.assertEqual((own["value"], own["source"]), (6498, "logged"))
+        with self.assertRaisesRegex(sl.StageError, "temporary enchant 99999999"):
+            self.render(enchant(99999999), keystone=24)
+
+    def test_a_guide_names_the_route_of_a_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.guide").write_text("named_route 1 one tank | raider.io run 771\nnamed_route 2 two given | raider.io run 77, Warcraft Logs X#1\n")
+            self.assertEqual([sl.guide_route(r, d) for r in (77, 771, 7)], ["two", "one", None])
+
+
+@needs_db2
+class StoredParties(unittest.TestCase):
+    """The committed Mythic+ stages are what the command writes."""
+
+    @classmethod
+    def setUpClass(cls):
+        w = sl.make_wcl(True, sl.WCL_CACHE, 0, False)
+        try:
+            for run in STORED_PARTIES:
+                log = reference_stage(run)[0]["wcl"]
+                w.query(sl.q_combatant_info(log["report"], log["fight"]))
+        except sl.StageError as e:
+            raise unittest.SkipTest("the Warcraft Logs responses of the stored parties are not cached on this machine: %s" % e)
+        if not sl.GearStats().have_tables:
+            raise unittest.SkipTest("game tables (data-*/gt) not found")
+        cls.wcl, cls.kinds = w, dict(gear_stats=sl.GearStats(), flasks=sl.Flasks(), potions=sl.Potions(), pull_items=sl.PullItems(), runes=True)
+
+    def test_each_stage_is_the_command_s_output(self):
+        specs, talents = data()
+        for run in STORED_PARTIES:
+            doc, path = reference_stage(run)
+            ref = json.loads(path.read_text())
+            text = sl.render_report(self.wcl, specs, talents, ref["report"], ref["fight"], reference=path.name, ref_players=ref["players"], sources={},
+                                    labels={str(p["actor_id"]): p["name"] for p in ref["players"]}, keystone=doc["mythic_level"], route=sl.guide_route(run), **self.kinds)
+            self.assertEqual(text, path.with_suffix(".stage").read_text(), "tools/wcl-ref/wcl-ref rebuild run:%d --stage" % run)
+
+
+class ComposedParties(unittest.TestCase):
+    def test_the_parties_file_is_the_stored_stages(self):
+        texts = [reference_stage(run)[1].with_suffix(".stage").read_text() for run in STORED_PARTIES + STORED_PARTIES[:1]]
+        self.assertEqual(sl.compose(texts)[0], (sl.ROOT / "tools/mplus-run/dungeons/den-of-nalorakk-parties.stage").read_text(),
+                         "tools/stage-library/stage-library compose of the stored stages")
+
+
+class FakeServer:
+    """Answers tools/observe for the characters of a stage file as a server that staged them right; `edit` changes an answer. The formats are recorded ones."""
+
+    SHEET = ("{n} level 90 spec 264 ilvl {ilvl} | str {strength} agi {agility} sta {stamina} int {intellect} | ap 1017 sp 3736 | health 1041100\n"
+             "  rating crit {crit} (29.54% spell, 29.54% melee) haste {haste} (17.11%, spell haste mult 0.8539) mastery {mastery} (24.98 points) vers {vers} (15.54%) leech 0 (0.00%) avoidance 0\n"
+             "  aura 86100 'Mail Specialization' eff 0 type 137 misc 0 amount 5\n"
+             "  aura 1233713 'Hearty Well Fed' eff 10 type 29 misc -2 amount 50\n"
+             "  aura 1264426 'Void-Touched' eff 0 type 29 misc -2 amount 25\n"
+             "  aura 1235057 'Flask of Thalassian Resistance' eff 0 type 189 misc 1879048192 amount 165\n"
+             "  auras: 206151 'Challenger's Burden', 1233713 'Hearty Well Fed', 1235057 'Flask of Thalassian Resistance', 1264426 'Void-Touched'\n")
+
+    def __init__(self, text, folder, edit=lambda kind, answer: answer):
+        self.text, self.folder, self.edit, self.calls = text, Path(folder), edit, []
+        self.bots, _ = sl.staged_bots(text)
+
+    def saved(self):
+        out = ["# stack: Trinity / 35d767d156f8", ""]
+        for n, b in self.bots.items():
+            out += ["bot %s %s" % (n, " ".join(b["header"])), "  talents " + b["talents"], "  gear"]
+            for slot, g in b["gear"].items():
+                line = "    %s=,id=%d" % (slot, g["id"])
+                for key, name in (("bonus", "bonus_id"), ("gems", "gem_id"), ("crafted stats", "crafted_stats")):
+                    line += ",%s=%s" % (name, "/".join(map(str, g[key]))) if g[key] else ""
+                out.append(line + (",enchant_id=%d" % g["enchant"] if g["enchant"] else "") + ",context=16")
+            out += ["  bags", "    bag1=,id=114821", "    0.0=,id=6948"]
+            out += ["    1.%d=,id=%d,count=%d" % (k, i, c) for k, (i, c) in enumerate(b["gives"].items())]
+            out += ["  skill %d %d/100" % kv for kv in b["skills"].items()] + [""]
+        return "\n".join(out + [l for l in self.text.splitlines() if l.startswith("party ")]) + "\n"
+
+    def __call__(self, args, timeout=60):
+        self.calls.append(args)
+        if args[1] == "stage-save":
+            path = self.folder / "verify.stage"
+            path.write_text(self.edit("save", self.saved()))
+            return 0, "Stage save 'verify.stage' started\nsaved: %s\n" % path
+        if args[1] == "db":
+            rows = ["%s\trune\t%d" % (n, r) for n, b in self.bots.items() for r in b["runes"]]
+            return 0, self.edit("db", "name\trune\tx\n" + "\n".join(rows) + "\n")
+        if args[2] == "saveall":
+            return 0, "All players saved.\n"
+        return 0, "".join(self.sheet(line.split()[-1]) for line in args[-1].splitlines())
+
+    def sheet(self, n):
+        sheet = self.bots[n]["sheet"]
+        rating = sheet["ratings"] or dict.fromkeys(sl.SHEET_KEY, 700)
+        text = self.SHEET.format(n=n, ilvl=sheet["item level"] + .4, vers=rating["versatility"] + 165, **{k: rating[k] for k in ("crit", "haste", "mastery")},
+                                 **{k: v for k, v in sheet["stats"].items() if k != "armor"})
+        slots = {v: k for k, v in sl.SLOT_NAME.items()}
+        text += "".join("  item slot %d %d ilvl %d quality 4 inv 1 squish 2 offsetcurve 88583 bonus 41/1587 | 73=189(pct 5259)\n" % (slots[s], self.bots[n]["gear"][s]["id"], lv)
+                        for s, lv in self.bots[n]["slots"].items())
+        return self.edit("stats " + n, text)
+
+
+@needs_db2
+class Verify(unittest.TestCase):
+    """A slice's characters against the stage file they were made from."""
+
+    TEXT = reference_stage(26582959)[1].with_suffix(".stage").read_text()
+
+    def run_on(self, edit=lambda kind, answer: answer, text=None):
+        with tempfile.TemporaryDirectory() as d:
+            self.server = FakeServer(text or self.TEXT, d, edit)
+            return sl.verify_stage("s1", text or self.TEXT, self.server, data()[1])
+
+    def off(self, edit, text=None):
+        return {r["name"]: r["off"] for r in self.run_on(edit, text) if r["off"]}
+
+    def test_the_staged_party_is_right_and_the_gaps_are_named(self):
+        rows = self.run_on()
+        self.assertEqual([r["off"] for r in rows], [[]] * 5)
+        text = sl.verify_text(rows)
+        self.assertIn("not answered: armor (.bots stats does not print it): every bot", text)
+        self.assertTrue(text.endswith("5 of 5 bots as staged"))
+        self.assertLessEqual({c[1] for c in self.server.calls}, {"console", "stage-save", "db"})
+
+    def test_a_suffixed_set_keeps_its_lines(self):
+        self.assertEqual(self.off(lambda k, a: a, sl.with_suffix(self.TEXT, "aa")), {})
+
+    def test_each_wrong_field_is_named(self):
+        first = sl.bot_names(self.TEXT)[0]
+        bot = sl.staged_bots(self.TEXT)[0][first]
+        head, ring = bot["gear"]["head"], bot["gear"]["finger1"]
+        cases = (
+            ("save", "%s %s" % (first, bot["header"][0]), "%s Draenei" % first, "not %s" % bot["header"][0]),
+            ("save", "head=,id=%d" % head["id"], "head=,id=1", "head id 1, not %d" % head["id"]),
+            ("save", "enchant_id=%d" % ring["enchant"], "enchant_id=1", "finger1 enchant 1, not %d" % ring["enchant"]),
+            ("save", "party %s," % first, "party ", "grouped with nobody"),
+            ("save", "id=271887", "id=1", "item 271887: 0 in the bags"),
+            ("db", "%s\trune\t%d" % (first, bot["runes"][0]), "", "Folio runes"),
+        )
+        for kind, old, new, message in cases:
+            found = self.off(lambda k, a: a.replace(old, new) if k == kind else a)
+            self.assertTrue(any(message in x for lines in found.values() for x in lines), (message, found))
+
+    def test_the_sheet_is_compared(self):
+        n = next(k for k, b in sl.staged_bots(self.TEXT)[0].items() if b["sheet"]["ratings"])
+        crit = sl.staged_bots(self.TEXT)[0][n]["sheet"]["ratings"]["crit"]
+        found = self.off(lambda k, a: a.replace("rating crit %d" % crit, "rating crit %d" % (crit - 60)) if k == "stats " + n else a)
+        self.assertEqual(list(found), [n])
+        self.assertRegex(found[n][0], r"^crit %d, not %d" % (crit - 60, crit))
+        found = self.off(lambda k, a: re.sub(r"sta \d+", "sta 40000", a) if k == "stats " + n else a)
+        self.assertRegex(found[n][0], r"^stamina 40000, not ")
+
+    def test_a_used_consumable_is_no_difference_and_a_missing_one_is(self):
+        flask = 241320
+        drunk = lambda k, a: re.sub(r"(?m)^    1\.\d+=,id=%d.*\n" % flask, "", a) if k == "save" else a  # noqa: E731
+        self.assertEqual(self.off(drunk), {})
+        gone = lambda k, a: re.sub(r"(?m)^.*Flask of Thalassian.*\n", "", a) if k.startswith("stats") else drunk(k, a)  # noqa: E731
+        self.assertTrue(any("item %d" % flask in x for lines in self.off(gone).values() for x in lines))
+
+    def test_a_missing_sheet_is_asked_for_again_and_then_is_a_difference(self):
+        first, second = sl.bot_names(self.TEXT)[:2]
+        asked = []
+
+        def late(kind, answer):
+            if kind == "stats " + second:
+                asked.append(kind)
+            return "" if kind == "stats " + first or kind == "stats " + second and len(asked) == 1 else answer
+
+        self.assertEqual(self.off(late), {first: ["the server gave no stat sheet (.bots stats)"]})
+        lines = [c[-1].splitlines() for c in self.server.calls if "bots stats" in c[-1]]
+        self.assertEqual([len(x) for x in lines], [5, 2, 1])
+
+    def test_a_weapon_oil_is_taken_off_the_ratings(self):
+        n = next(k for k, b in sl.staged_bots(self.TEXT)[0].items() if b["sheet"]["ratings"])
+        oil = sl.GearStats(sl.DB2_DIR).enchant_stats(8052, 0)
+        self.assertTrue(oil)
+        have = sl.staged_bots(self.TEXT)[0][n]["sheet"]["ratings"]
+
+        def oiled(kind, answer):
+            if kind == "db":
+                return answer + "%s\tslot15\t8052\n" % n
+            if kind == "stats " + n:
+                for k, v in oil.items():
+                    answer = answer.replace("%s %d (" % (k, have[k]), "%s %d (" % (k, have[k] + v))
+            return answer
+
+        self.assertEqual(self.off(oiled), {})
+
+    def test_a_recorded_sheet_is_read(self):
+        got = sl.parse_bot_stats((FIXTURES / "bots-stats.txt").read_text())
+        self.assertEqual(got["stats"], {"strength": 270, "agility": 617, "stamina": 52057, "intellect": 3737})
+        self.assertEqual(got["ratings"], {"crit": 1131, "haste": 753, "mastery": 459, "versatility": 856 - 165})     # the flask is off
+        self.assertEqual((got["item level"], got["flat"], got["auras"][1235057]), (338.4, 75, "Flask of Thalassian Resistance"))
+        self.assertEqual(got["slots"]["head"], (271483, 334))
+        self.assertIsNone(sl.parse_bot_stats("no such bot"))
+
+    def test_talents_are_compared_by_node(self):
+        specs, talents = data()
+        bots = sl.staged_bots(self.TEXT)[0]
+        n = next(iter(bots))
+        ref = talents.decode(bots[n]["talents"], next(s for s in specs.spec if specs.spec_word(s) == bots[n]["header"][-2]))
+        with unittest.mock.patch.object(sl, "talent_nodes", lambda t, text: ref["nodes"]):
+            self.assertEqual(self.off(lambda k, a: a), {})
+        node = next(iter(ref["nodes"]))
+        less = {k: v for k, v in ref["nodes"].items() if k != node}
+        answers = iter([ref["nodes"], less])
+        with unittest.mock.patch.object(sl, "talent_nodes", lambda t, text: next(answers)):
+            off, _ = sl.compare_bot(bots[n], dict(bots[n], bags=bots[n]["gives"]), None, None, talents)
+        self.assertRegex(off[0], r"^talent node %d: none, not entry" % node)
+
+    def test_the_checkout_that_holds_the_slice_is_asked(self):
+        with tempfile.TemporaryDirectory() as d:
+            here, main = Path(d) / "worktree", Path(d) / "main"
+            for root in (here, main):
+                (root / "tools/observe").mkdir(parents=True)
+                (root / "tools/observe/observe").write_text("#!/bin/sh\necho %s $1 $2\n" % root.name)
+                (root / "tools/observe/observe").chmod(0o755)
+            (here / "stacks/active/own").mkdir(parents=True)
+            with unittest.mock.patch.multiple(sl, ROOT=here, MAIN=main):
+                self.assertEqual(sl.run_observe(["own", "x"]), (0, "worktree own x\n"))
+                self.assertEqual(sl.run_observe(["other", "x"]), (0, "main other x\n"))
+
+    def test_live_and_a_file_without_bots_are_refused(self):
+        with self.assertRaises(sl.StageError):
+            sl.verify_stage("live", self.TEXT, lambda *a: (0, ""))
+        with self.assertRaises(sl.StageError):
+            sl.verify_stage("s1", "# nothing\n", lambda *a: (0, ""))
+
+    def test_eight_parties_take_under_ten_seconds_with_a_slow_console(self):
+        text = sl.compose([sl.with_suffix(self.TEXT, s) for s in ("aa", "ab", "ac", "ad", "ae", "af", "ag", "ah")])[0]
+        with tempfile.TemporaryDirectory() as d:
+            server = FakeServer(text, d)
+
+            def slow(args, timeout=60):
+                time.sleep(.5)
+                return server(args, timeout)
+            talents, t = data()[1], time.time()
+            rows = sl.verify_stage("s1", text, slow, talents)
+        self.assertEqual((len(rows), [r["off"] for r in rows if r["off"]]), (40, []))
+        self.assertLess(time.time() - t, 10)
 
 
 def run_classes():

@@ -38,35 +38,45 @@
    "class": "Mage",
    "spec": "Arcane",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAEbAAsBzMDbWmxMLzYMzMzMswMzMzMAADAAwAMzAMAYYmZA",
+   "item_level": 333.75
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYmZbZmZmZmZMYMz2AAAAwgxAGzihBGYW0CtYDGwMDmxA",
+   "item_level": 333.5
   },
   {
    "label": "Druid-Restoration 1",
    "class": "Druid",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CkGAAAAAAAAAAAAAAAAAAAAAAMMmZZMjZmxsNMDmNmNbzAAAAAAAAAAglBNbGmmZMjxsMzMzMLzEzAAAAAAAgBAgAAAmtZ2a2mZxGjZgZmFQzAAMzAwA",
+   "item_level": 334.875
   },
   {
    "label": "Paladin-Holy 1",
    "class": "Paladin",
    "spec": "Holy",
    "role": "healer",
-   "race": "Zandalari Troll"
+   "race": "Zandalari Troll",
+   "talents": "CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAAwyMzMjZ2mZmNYMsM2MziZaihxMzwY2yAwAG2AbsMjZWmtZmZrBAAEwCAsZYMjZYGAAzMMjxoB",
+   "item_level": 328
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
    "role": "tank",
-   "race": "Haranir"
+   "race": "Haranir",
+   "talents": "CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWMzMzsMmBAAAAAgZsZALbzMYMLDgpAAAAbYmBYxMDDYxCAzMAG",
+   "item_level": 334.188
   }
  ],
  "videos": [],

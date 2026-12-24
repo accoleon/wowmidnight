@@ -37,35 +37,45 @@
    "class": "Druid",
    "spec": "Feral",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmBzMmZmZmFzYsNzMzYmBAAAglwMbgZmZqZMLjZmZ2GzMAAAAAAYAAAAAamlZZmZGQgFwMPAwCDGAAAzshB",
+   "item_level": 238.688
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
    "role": "dps",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2AbgBMDTIzgNwMDDDmlZ2GgZGAMDDA",
+   "item_level": 313
   },
   {
    "label": "Priest-Discipline 1",
    "class": "Priest",
    "spec": "Discipline",
    "role": "healer",
-   "race": "Dracthyr"
+   "race": "Dracthyr",
+   "talents": "CAQAAAAAAAAAAAAAAAAAAAAAAADsMDWmZMmBmZbmtZmZmxMDAAAAAAAAAghZZGMzMDzYmBMNTMAzsghwYWGgxgFAAYMzYMMzAMzMTwM",
+   "item_level": 290.625
   },
   {
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
    "role": "tank",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "CoPAAAAAAAAAAAAAAAAAAAAAAwMzyMzwMmZmhZZmZmmhZmZmZAAAAAMYmZmZGzMzYAwMzMzMAAAjZbgBsEsMMBGWAMjBAAzMADGA",
+   "item_level": 309.438
   },
   {
    "label": "Mage-Frost 1",
    "class": "Mage",
    "spec": "Frost",
    "role": "dps",
-   "race": "Void Elf"
+   "race": "Void Elf",
+   "talents": "CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzEzMmZmZmZWMzMzMzMzsMTzMbzCAAAaBAA2AAAAAYbZMzMDmtZMzM22AAAAzMYmMGwAYA",
+   "item_level": 332.875
   }
  ],
  "videos": [],

@@ -67,15 +67,16 @@ video. raider.io's own `approximate_relative_*` agree within about a second. A d
 ## The store
 
 - `docs/reference/mplus/<dungeon-slug>/<run id>.json` (git): the run (key, affixes, times, score, `route_key`, `total_enemy_forces`,
-  roster with each player's race, deaths, the enemies killed with their forces and times), the log match, the clock, the boss pulls, the videos. Players are
+  roster with each player's race, talent string and item level, deaths, the enemies killed with their forces and times), the log match, the clock, the boss pulls, the videos. Players are
   `Class-Spec n` labels (the labels of `wcl-ref`); no character name, realm or guild is stored. The `pov` of a video is the label of
   the player who recorded it.
-- `races` adds each player's race to stored runs (all of them without a RUN_ID) from the raider.io record, joined by label, class
+- `races` adds each player's race, talent string and item level to stored runs (all of them without a RUN_ID) from the raider.io record, joined by label, class
   and spec; no other field changes and no video is downloaded. `--offline` reads the response cache only.
 - The Warcraft Logs fight is stored through `wcl-ref export --report CODE --fight ID --store` under `docs/reference/wcl/`
   (`12825-dungeon-mythic-plus-<slug>[-<code>-<fight>]`; the first stored run of a dungeon is the default reference of
   `wcl-ref players|casts|spawns|events 12825 --difficulty dungeon-mythic-plus`; later ones take `--ref CODE#FIGHT`). A Mythic+ fight is
-  stored whole (`keystone` set, no `window_ms`, no `.stage`).
+  stored whole (`keystone` set, no `window_ms`). Its `.stage`, the run's party with its key and route, is written once the run is stored
+  (`wcl-ref rebuild run:RUN --stage`) and again when `route --write` puts its route in the guide.
 - Videos: `video-recon fetch URL --name mplus-<run>-<spec> --start S --end E` into `$RUNTIME_ROOT/reference/media` (outside git): from 10 s
   before the run to the clear time plus 60 s. Twitch VODs expire; save early. `path RUN --file video` prints the files.
 

@@ -148,16 +148,71 @@ def settings(paths):
     return out
 
 
+def reference_stages(shell, runs):
+    """The stage text of each stored raider.io run, through the reference store `stack.sh --ref run:RUN` stages from; a run that is not stored yet is
+    fetched first, and one without a stage gets it."""
+    ref = "tools/wcl-ref/wcl-ref"
+    texts = []
+    for run in runs:
+        find = lambda: shell.run([ref, "path", f"run:{run}"])
+        code, text = find()
+        for missing, make in ((f"raider.io run {run} is not stored", ["tools/mplus-ref/mplus-ref", "save", run, "--logs-only"]),
+                              (".stage is not stored", [ref, "rebuild", f"run:{run}", "--stage"])):
+            if code and missing in text:
+                code, text = shell.run(make, 900)
+                if code:
+                    raise PlayError(f"run {run}: {text.strip()[-600:]}")
+                code, text = find()
+        if code:
+            raise PlayError(f"run {run} has no party to stage: {text.strip()[-400:]}")
+        texts.append(Path(text.strip().splitlines()[-1]).read_text(encoding="utf-8"))
+        if not route_of(texts[-1]):
+            print(f"run {run}: the dungeon's guide has no route of it, so its party takes the default one (tools/mplus-ref/mplus-ref route {run} --write)", flush=True)
+    return texts
+
+
+def compose_stages(shell, texts, out):
+    """`out`, one stage file of the parties, a bot name two of them share respelled in the later one."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    parts = []
+    for i, text in enumerate(texts):
+        parts.append(out.with_name(f"{out.stem}-{i + 1}.stage"))
+        parts[-1].write_text(text, encoding="utf-8")
+    code, text = shell.run(["tools/stage-library/stage-library", "compose", *parts, "--out", out])
+    if code:
+        raise PlayError(f"stage-library compose failed: {text.strip()[-400:]}")
+    for path in parts:
+        path.unlink()
+    return out
+
+
+def verify_command(name, path):
+    """Compares the characters on the slice with the stage file they were made from: exit 1 when one differs."""
+    return ["tools/stage-library/stage-library", "verify", name, path]
+
+
+def slice_home(root, name):
+    """The checkout that holds slice `name`: `root`, or the main checkout for a worktree, which has no slices of its own."""
+    if (root / "stacks" / "active" / name).is_dir():
+        return root
+    parts = root.parts          # a linked worktree lives under <main>/.claude/worktrees/
+    main = Path(*parts[:parts.index(".claude")]) if ".claude" in parts and "worktrees" in parts else root
+    return main if (main / "stacks" / "active" / name).is_dir() else root
+
+
 class Plan:
-    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None, until_s=None):
+    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None, until_s=None, verify=True):
         self.root, self.name, self.dun, self.out = root, name, dun, out
+        self.verify = verify     # compare the staged characters with the stage file before the keys are watched
         self.until_s = until_s   # a set of one stretch: the second of its clock at which a key is over
         self.reach = reach   # (key's milestones) -> the second from which it cannot be timed, or None
         self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
         self.shell, self.clock = shell or Shell(root), clock
         if name == "live" or not re.fullmatch(r"[A-Za-z0-9][\w-]*", name):
             raise PlayError(f"{name!r} is no slice: a set runs on a slice of ./stack.sh list, never on the live stack")
-        self.dir = root / "stacks" / "active" / name
+        self.home = slice_home(root, name)
+        self.stack = "./stack.sh" if self.home == root else self.home / "stack.sh"
+        self.dir = self.home / "stacks" / "active" / name
         self.archive = self.dir / arc.LIVE_FILE
         self.logs = self.archive.parent
         path = stage or dun.path("stage")
@@ -180,7 +235,7 @@ class Plan:
             raise PlayError("--levels names the keys to play, e.g. 20x4,24x4")
         else:
             self.keys, self.suffixes = found, []
-        self.observe = [root / "tools/observe/observe", name]
+        self.observe = [self.home / "tools/observe/observe", name]
         self.set_file = out / "set.stage"
         # The keys are dealt to the file's parties in its order, over and over.
         self.dealt = [i % len(self.parties) for i in range(len(self.keys))]
@@ -189,7 +244,7 @@ class Plan:
     # ---- the commands
 
     def rev(self):
-        return ["./stack.sh", "rev", self.name]
+        return [self.stack, "rev", self.name]
 
     def migrations(self):
         return ["tools/sql-migration/wow-sql-migration", "check", "--tree", self.dir / "tree", "--stack", self.name]
@@ -208,10 +263,10 @@ class Plan:
         return ["tools/stage-library/stage-library", "suffix", self.party_file(i), suffix]
 
     def stage(self):
-        return ["./stack.sh", "stage", self.name, self.set_file]
+        return [self.stack, "stage", self.name, self.set_file]
 
     def take_down(self):
-        return ["./stack.sh", "down", self.name]
+        return [self.stack, "down", self.name]
 
     # ---- the dry run
 
@@ -236,6 +291,9 @@ class Plan:
         print("\n".join(show(self.console(c)) for c in ("server info", "bots perf")))
         print("5. stage the parties")
         print(show(self.stage()))
+        if self.verify:
+            print("  compare every bot with it, and stop when one differs")
+            print(show(verify_command(self.name, self.set_file)))
         print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
         print(f"7. save bots-events.sqlite.zst, the server's logs, set.json and MD5SUMS to {self.out}")
         print(f"8. take the containers down\n{show(self.take_down())}" if self.down else "8. leave the containers up (--down takes them down)")
@@ -444,6 +502,13 @@ class Plan:
             (self.out / "stage.log").write_text(text)
             if code:
                 raise PlayError(f"staging failed (exit {code}), see {self.out / 'stage.log'}: {text.strip()[-400:]}")
+            if self.verify:
+                code, text = self.shell.run(verify_command(self.name, self.set_file), 300)
+                (self.out / "verify.txt").write_text(text)
+                if code:
+                    raise PlayError(("a staged bot is not the logged player" if code == 1 else f"the check of the bots failed (exit {code})") +
+                                    f", see {self.out / 'verify.txt'}; --no-verify plays on:\n{text.strip()[-3000:]}")
+                self.say(text.strip().splitlines()[-1] if text.strip() else "the bots are as staged")
             state, early = self.watch(int(since * 1000))
             self.clock.sleep(AFTER_S)
             done.set()

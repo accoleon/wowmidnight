@@ -48,35 +48,45 @@
    "class": "Death Knight",
    "spec": "Blood",
    "role": "tank",
-   "race": "Tauren"
+   "race": "Tauren",
+   "talents": "CoPAAAAAAAAAAAAAAAAAAAAAAwMzyYGmxMzMMbzMz0MLzMjZmBAAAAwMMzMzMjZGDAYmZmZGAAADMwMW0YZDktBsBYGDAAwMDYMA",
+   "item_level": 332.938
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzMjZMsAbwMW0YbAZGYDzMY2mZMa2WmZ2MjZjFjZGDLzyAAgBwMDmZAYMYA",
+   "item_level": 337.25
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
    "role": "dps",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTIzgNwMDDDmlZ2GgZGAMDDA",
+   "item_level": 334.812
   },
   {
    "label": "Druid-Feral 1",
    "class": "Druid",
    "spec": "Feral",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2M2mZZGzMmZAAAAYJY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBEYBmZGgFGMAAAmZDD",
+   "item_level": 338.688
   },
   {
    "label": "Monk-Windwalker 1",
    "class": "Monk",
    "spec": "Windwalker",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "C0QAAAAAAAAAAAAAAAAAAAAAAMzYMgxYbmx2MAAAAAAAAAAAALDz0MmhhBMMMzMzwsxMDWmJAgFmtxMmZmZAAsYmlZbMBBAMjBwMAjlBiZmZzA",
+   "item_level": 338.25
   }
  ],
  "videos": [],

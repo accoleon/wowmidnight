@@ -43,35 +43,45 @@
    "class": "Priest",
    "spec": "Holy",
    "role": "healer",
-   "race": "Haranir"
+   "race": "Haranir",
+   "talents": "CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZWGzMmZMMDzsMzYGAAAAzYWmBzMzwMMDgZqBwMbYIMmlBYMwiZmZBQzYMGDzMAzMzAD",
+   "item_level": 328.25
   },
   {
    "label": "Hunter-BeastMastery 1",
    "class": "Hunter",
    "spec": "Beast Mastery",
    "role": "dps",
-   "race": "Orc"
+   "race": "Orc",
+   "talents": "C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzohG2AAwMegZmZZmhZmZGzMYmxMDzMmZmx2MzwYGWGaGAAAAAAAAMPwYmBMzGBMLgtBgB",
+   "item_level": 324.938
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
    "role": "tank",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMzsZALbzMYMLDgpAAAAbYmHAYxYYALWAYmBwA",
+   "item_level": 334.312
   },
   {
    "label": "Shaman-Enhancement 1",
    "class": "Shaman",
    "spec": "Enhancement",
    "role": "dps",
-   "race": "Orc"
+   "race": "Orc",
+   "talents": "CcQAAAAAAAAAAAAAAAAAAAAAAMzMzgZmZmZmhZmZAAAAAAAAA2AsZGDbkFYGGawCAzyMMzYZxYjZmtZWMzMzglxMAAzwYmhRgZGMYMA",
+   "item_level": 335.188
   },
   {
    "label": "DemonHunter-Devourer 1",
    "class": "Demon Hunter",
    "spec": "Devourer",
    "role": "dps",
-   "race": "Void Elf"
+   "race": "Void Elf",
+   "talents": "CgcBAAAAAAAAAAAAAAAAAAAAAAAWMmZmZmxMGmBAAAAAAwMGjxMAAAAAAAAMjBjZmZmZmZwMLzwYTLLAIgBYGzMz2Mz0sNz2MDGjB",
+   "item_level": 332.062
   }
  ],
  "videos": [],
