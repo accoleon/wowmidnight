@@ -209,3 +209,41 @@ describe("subagent identity and live routes", () => {
     expect(v("Bash", { command: 'docker stop "wowmidnight-worldserver"' }, sub)).toBe("deny");
   });
 });
+
+describe("stdin guard", () => {
+  test("refuses a cat with nothing to read", () => {
+    for (const c of [
+      "cat > /dev/null",
+      "cat",
+      "cat - > /tmp/x",
+      "cd /tmp/w; cat > /dev/null; timeout 300 python3 wave.py | head -40",
+      "cat > /tmp/w.py <<'E'\nprint(1)\nE\ncd /tmp; cat > /dev/null; python3 w.py",
+      "true || cat >/dev/null 2>&1",
+      "make &&\ncat >> 'a file' && echo x",
+    ])
+      expect([c, verdict(c)]).toEqual([c, "deny"]);
+  });
+
+  test("allows a cat that has an input", () => {
+    for (const c of [
+      "cat notes.txt",
+      "cat 'a file' > b",
+      "cat > /tmp/x <<'E'\ncat > /dev/null\nE",
+      "cat <<E > /tmp/x\na\nE",
+      "cat > /tmp/x <<< text",
+      "cat < a > b",
+      "cat >a <b",
+      "echo a | cat > /tmp/x",
+      "echo a |\n cat",
+      "echo a | \\\n cat > b",
+      "echo a |& cat",
+      "seq 3 | { read x; cat > /tmp/x; }",
+      "seq 3 | (read x; cat)",
+      "seq 3 | while read x; do cat; done",
+      "echo 'x; cat > /dev/null; y'",
+      "docker exec -i c cat > f",
+      "ls; cat a; cat b",
+    ])
+      expect([c, verdict(c)]).toEqual([c, "allow"]);
+  });
+});
