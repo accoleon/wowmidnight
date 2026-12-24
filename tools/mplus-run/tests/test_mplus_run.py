@@ -906,3 +906,14 @@ def test_play_stops_at_a_key_out_of_reach(slice_root, world):
     plan.reach, plan.archive = reach, world / "set.sqlite"
     state, why = plan.watch(0)
     assert why is None and [p["out_of_reach_s"] for p in state.values()] == [25.0, 25.0]
+
+
+def test_front_page_shows_the_damage_ratios_and_the_flagged_uses():
+    ratio = lambda place, spec, ref, value: dict(place=place, spec=spec, ref=ref, ratio=value, seconds=100.0, keys=2)
+    got = dict(log="7", logs="7, 8", flags=[dict(place="hall", spec="Warrior-Arms", what="damage potion", logs="2/2", keys="0/2",
+                                                  flag="logs use it, ours do not")],
+               ratios=[ratio("hall", "Warrior-Arms", 9e6, .75), ratio("hall", "Paladin-Holy", 8e6, 1.0), ratio("start", "Warrior-Arms", 10.0, None)])
+    text = "\n".join(mr.by_place_front(got, "set", 10))
+    assert "| hall | 0.75 | 1.00 | 100 | 2 |" in text and "| start |" not in text
+    assert "| hall | Warrior-Arms | damage potion | 2/2 | 0/2 | logs use it, ours do not |" in text
+    assert mr.by_place_front(None, "set", 10) == []

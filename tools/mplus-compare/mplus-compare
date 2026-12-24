@@ -61,6 +61,18 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles)
 import zstcache  # noqa: E402
+sys.path.insert(0, str(HERE))
+import byplace  # noqa: E402  (the analyses by place of a dungeon)
+
+
+class _Self:
+    """This module for byplace, however it was loaded."""
+
+    def __getattr__(self, name):
+        return globals()[name]
+
+
+byplace.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -3493,8 +3505,37 @@ for _n in ANALYSES:
     make_command(_n)
 
 
+def place_options(f):
+    for o in reversed([click.option("--dungeon", help="the dungeon's data file in tools/mplus-run/dungeons (default: the reference's)"),
+                       click.option("--length", type=click.FloatRange(min=1), default=byplace.LENGTH_S, show_default=True,
+                                    help="abilities and uptime: the seconds from a place's first blow")]):
+        f = o(f)
+    return f
+
+
+def run_places(names, kw, ctx):
+    """The sections of byplace.NAMES asked for, from one read of the logs and keys."""
+    logs, keys = byplace.collect(ctx, kw["dungeon"])
+    return [byplace.sections(n, logs, keys, kw["length"]) for n in names]
+
+
+def make_place_command(name):
+    @cli.command(name, help=f"{name} by place of the dungeon; --more-refs adds logs")
+    @common
+    @place_options
+    def cmd(**kw):
+        ctx = build_ctx(kw, "audit")
+        emit(run_places([name], kw, ctx), kw, ctx)
+    return cmd
+
+
+for _n in byplace.NAMES:
+    make_place_command(_n)
+
+
 @cli.command("all", help="every analysis with its default window (or --window for all); --out writes the bundle")
 @common
+@place_options
 def all_(**kw):
     secs, ctx, failed = [], None, 0
     for name in ANALYSES:
@@ -3512,6 +3553,20 @@ def all_(**kw):
         secs.append(sec)
     if ctx is None:
         raise Fail("no analysis ran")
+    try:
+        byplace.dungeon_file(ctx.ref, kw["dungeon"])
+    except Fail as e:
+        if kw["dungeon"]:
+            raise
+        print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {e}", file=sys.stderr)
+    else:
+        try:
+            secs += run_places(byplace.NAMES, kw, ctx)
+        except Fail as e:
+            failed += 1
+            secs.append(Section("abilities", "abilities, uptime, presses: not run"))
+            secs[-1].notes.append(str(e))
+            print(f"{TOOL}: {', '.join(byplace.NAMES)}: {e}", file=sys.stderr)
     emit(secs, kw, ctx)
     if failed:
         sys.exit(1)

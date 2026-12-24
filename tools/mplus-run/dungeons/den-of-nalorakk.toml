@@ -6,6 +6,8 @@ give_up_s = 2000
 reference = "den-of-nalorakk"
 accept_ref = "26968381"
 pacing_refs = ["22980036", "26968381"]
+# further logs for mplus-compare's uptime and presses
+compare_refs = ["26976463", "26582959", "27177711", "27217303", "27263458"]
 guide = "dungeon_guides/den-of-nalorakk.guide"
 stage = "tools/mplus-run/dungeons/den-of-nalorakk.stage"
 # The Winter Squall's Harsh Winds strike the party before it fights her: she counts from the party's first blow on her.
