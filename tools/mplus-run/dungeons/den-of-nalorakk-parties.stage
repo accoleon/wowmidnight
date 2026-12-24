@@ -935,7 +935,7 @@ bot Zunelr Draenei Female Paladin Retribution 90
   bags
     bag1=,id=114821
   .bots give Zunelr 241324 1
-  .bots give Zunelr 243191 5
+  .bots give Zunelr 243191 1
   .bots give Zunelr 242747 1
   .bots give Zunelr 243734 1
   .bots give Zunelr 241308 2
@@ -1074,7 +1074,7 @@ bot Vlelziavoux Dwarf Female Shaman Restoration 90
   bags
     bag1=,id=114821
   .bots give Vlelziavoux 241324 1
-  .bots give Vlelziavoux 243191 5
+  .bots give Vlelziavoux 243191 1
   .bots give Vlelziavoux 242747 1
   .bots give Vlelziavoux 271887 5
   keystone 586 24
