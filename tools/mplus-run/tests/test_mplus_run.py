@@ -105,7 +105,7 @@ def play_key(db, who, tank, healer, start=T0, slow=False):
     for s in range(0, end + 1):
         add(s, tank, "Movement.pos.at", {}, x=float(5 * min(s, 40)), y=0.0)
     add(5, tank, "Group.pull.capacity", who | dict(result="decide", chain=7, seq=1, chosen=2, beside=0, proj_death_chance=.3, max_death_chance=.2,
-                                                   forced=True, reason="forced", refused="", route_pulls="1.0"))
+                                                   forced=True, reason="forced", refused="", route_pulls="1.0", members="Healer:h:45k:inf:13% Tank:t:371k:22.5:30% "))
     for s in (5, 13, 14):   # one gather begun three times
         add(s, tank, "Group.pull.chain", who | dict(result="begin", chain=7, pack=2))
         add(s + .5 if s > 5 else 12, tank, "Group.pull.chain", who | dict(result="stand", chain=7))
@@ -690,3 +690,9 @@ def test_what_keeps_the_party_alive():
     assert (x["taken"], x["absorbed"]) == (10, 4)
     assert {(r["by"], r["spell"]): r["healed"] for r in x["rows"]} == {("tank", 45470): 5, ("healer", 1): 7, ("others", 2): 1}
     assert mr.heal_rows([("x", 0, 10)], [hit], None, dict().get) == []
+
+
+def test_the_tanks_part_of_a_chance():
+    from archive import tank_chance
+    assert tank_chance("A:d:30k:inf:6% K:t:371k:22.5:30% ") == .3
+    assert tank_chance("A:d:30k:inf:6% ") is None and tank_chance(None) is None
