@@ -683,6 +683,7 @@ def test_by_targets(mc):
 
 def test_idle(mc):
     assert mc.combat_stretches([0, 5, 10, 30, 31]) == [(0, 10)]
-    assert mc.idle_gaps([0, 1, 5], [(0, 10)]) == [(2.2, 2.8), (6.2, 3.8)]
+    assert mc.idle_gaps([(0, 0), (1, 1), (5, 7.5)], [(0, 10)]) == [(2.2, 2.8), (7.5, 2.5)]
+    assert mc.bars([1, 5], [2.3, 9]) == [(1, 2.3), (5, 5)]
     assert mc.idle_gaps([], [(0, 10)]) == [(0, 10)]
     assert mc.uncast_hits([1, 1.1, 5, 9.3], [0.9, 9.6]) == [5]
