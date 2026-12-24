@@ -168,6 +168,8 @@ class Archive:
 
     def __init__(self, spec, runtime=None, live=False):
         path, self.run = split_spec(str(spec))
+        if path.is_dir():       # a set `play` wrote
+            path = next((path / n for n in ("bots-events.sqlite.zst", "bots-events.sqlite") if (path / n).is_file()), path / "bots-events.sqlite.zst")
         if not path.exists():
             raise ArchiveError(f"no archive {path}")
         self.label, self.source = label_of(path), path

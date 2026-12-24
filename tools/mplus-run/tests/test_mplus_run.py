@@ -171,6 +171,16 @@ def test_members_come_from_the_specialization_rows(world):
     assert arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 999) == []
 
 
+def test_an_archive_is_named_by_its_set_directory(world):
+    (world / "played").mkdir()
+    (world / "played" / "bots-events.sqlite").write_bytes((world / "set.sqlite").read_bytes())
+    db = arc.Archive(world / "played")
+    assert db.label == "played" and [k.label for k in db.keys(mr.mpc.SPEC_NAMES, 9)] == ["x1", "x2"]
+    (world / "empty").mkdir()
+    with pytest.raises(arc.ArchiveError, match="no archive"):
+        arc.Archive(world / "empty")
+
+
 def test_a_key_is_read_to_its_completion_or_the_span(world):
     db = arc.Archive(world / "set.sqlite")
     fast, slow = db.keys(mr.mpc.SPEC_NAMES)

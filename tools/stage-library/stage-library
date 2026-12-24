@@ -3130,7 +3130,10 @@ def with_suffix(text, suffix):
         raise StageError("--suffix %r leaves no room for a name (%d characters at most)" % (suffix, NAME_MAX))
 
     def rename(name):
-        return name[:NAME_MAX - len(suffix)] + suffix
+        kept = name[:NAME_MAX - len(suffix)]
+        while len(kept) > 1 and re.search(r"(.)\1\1", (kept[-2:] + suffix).lower()):     # the server refuses three equal letters in a row
+            kept = kept[:-1]
+        return kept + suffix
 
     seen = {}
     out = []
