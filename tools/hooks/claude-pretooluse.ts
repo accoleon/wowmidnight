@@ -14,7 +14,8 @@
  *   * the slice guard (`slice-rules.ts`): the wow_slice `<engine>` rules as refusals - no
  *     characters-DB writes, no `.learn`/`.aura`-style staging outside the task's `## Staging`, no bot
  *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
- *   * a top-level session is never refused by the guard, including one started with an agent definition
+ *   * the stdin guard (`openStdinRefusal`): a `cat` with nothing to read is refused in every session.
+ *   * a top-level session is never refused by the subagent guard, including one started with an agent definition
  *     (its inputs carry `agent_type` but no `agent_id`): its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
  *   * the run guard: every slice/tooling run is attributed to a roadmap item. A `wow_*` Agent call whose
@@ -448,6 +449,26 @@ export function executableText(cmd: string): string {
 }
 
 /**
+ * Stdin-guard: a `cat` that names no file and has no pipe, `<` or heredoc in front of it reads the Bash tool's own
+ * stdin, which never closes: the shell never ends, and the agent that started it stays open on it.
+ * A `cat` inside braces, parentheses or a loop may read a pipe further out and stays allowed.
+ */
+export function openStdinRefusal(cmd: string): string | undefined {
+  const text = executableText(cmd).replace(/\\\n/g, " ");
+  const re = /(^|;|&&|\|\||\||&|\n)[ \t]*cat((?:[ \t]+-)?(?:[ \t]*(?:\d|&)?>{1,2}[|&]?[ \t]*[^\s;&|<>()]+)*)[ \t]*(?=$|[;\n|]|&)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const before = text.slice(0, m.index + m[1]!.length).trimEnd();
+    if (/(?:^|[^|])\|&?$/.test(before)) continue;
+    const opened = (before.match(/[({]/g)?.length ?? 0) > (before.match(/[)}]/g)?.length ?? 0);
+    const looped = (before.match(/\bdo\b/g)?.length ?? 0) > (before.match(/\bdone\b/g)?.length ?? 0);
+    if (opened || looped) continue;
+    return "stdin-guard: `cat" + m[2]!.trimEnd() + "` has no file, pipe or heredoc to read, so the shell waits for input forever and the agent never closes. Remove it, or name its input.";
+  }
+  return undefined;
+}
+
+/**
  * Worktree-guard: a raw `git worktree remove` on a `.claude/worktrees/` or `.omp/worktrees/` path,
  * or a forcing `git branch` delete of a `work/*` / `tooling/*` / `isolate/*` branch, is refused. Those trees and
  * branches belong to `tools/isolate/isolate`, whose `remove` refuses unintegrated commits (and whose
@@ -515,6 +536,8 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     const cmd = String(ti.command ?? "");
     const wt = isolateWorktreeRefusal(cmd);
     if (wt) return { deny: wt };
+    const si = openStdinRefusal(cmd);
+    if (si) return { deny: si };
     const aw = approvalsWriteRefusal(cmd);
     if (aw) return { deny: aw };
     const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader, acceptance);
