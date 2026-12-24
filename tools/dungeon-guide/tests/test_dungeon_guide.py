@@ -1541,7 +1541,7 @@ def test_the_den_file_has_a_given_route_and_its_corridor_for_every_logged_party(
         assert [r.number for r in pulls] == list(range(1, len(pulls) + 1))
         assert {c.pull for c in guide.corridor if c.kind == "stand" and c.route == route.id} == {r.number for r in pulls}
         assert len({sp for r in pulls for sp in r.spawns}) == sum(len(r.spawns) for r in pulls)
-        assert len([p for p in guide.passages if p.route == route.id]) == 2
+        assert len([p for p in guide.passages if p.route == route.id]) == 3
 
 
 GIVEN = (SMALL.replace("kill 10 ", "named_route 3 log-a given | a logged party\nnamed_route 4 log-b given | another\n"
