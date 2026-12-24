@@ -31,6 +31,11 @@ check("a word starting like a level is not one", H.splitLevel("WARNING x").level
 // the committed allowlist
 const allow = H.loadAllowlist(`${repo}/framework/promote-log-allowlist.txt`);
 check("allowlist parses", allow.length > 0, true);
+check("allowlist takes the updater's retired file names", H.scanLog([
+  "WARN >> The file '2026_01_01_00_world_a.sql' was applied to the database, but is missing in your update directory now!",
+  "ERRORCleanup is disabled! There were 854 dirty files applied to your database, but they are now missing in your source directory!",
+  "ERROR>> Applying of file 'a.sql' to database 'world' failed!",
+].join("\n"), allow).offenders.length, 1);
 const log = [
   "INFO  Server up",
   "ERROR AreaTrigger (AreaTriggerCreatePropertiesId: (Id: 33436, IsCustom: 0)) not created. Invalid areatrigger create properties id",

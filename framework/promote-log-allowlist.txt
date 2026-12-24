@@ -70,3 +70,8 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # spawn a migration deleted; the core ignores the row (no spawn, no respawn timer) and keeps it, so the line repeats at
 # every boot until the row is cleared. Only the creature (0) and gameobject (1) types are allowed.
 ^Loading saved respawn time of [0-9]+ for spawnid \([01],[0-9]+\) - spawn does not exist, ignoring$
+
+# The updater names every applied file that is gone from the tree, at each boot, until its `updates` row is deleted:
+# a file renamed or folded into a subject file leaves its row behind. `wow-sql-migration check` lists them.
+^>> The file '[^']+' was applied to the database, but is missing in your update directory now!$
+^Cleanup is disabled! There were [0-9]+ dirty files applied to your database, but they are now missing in your source directory!$
