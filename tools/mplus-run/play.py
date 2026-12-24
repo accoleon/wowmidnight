@@ -365,7 +365,9 @@ class Plan:
             if m := re.fullmatch(r"(?:Server|Bots|DBErrors)\.log(\..+)?", path.name):
                 if m[1] and path.stat().st_mtime < since:
                     continue   # a rolled log of the time before the set
-                subprocess.run(["zstd", "-q", "-f", "-T0", str(path), "-o", str(self.out / f"{path.name}.zst")], check=True)
+                # From standard input: zstd refuses a named file that grows while it is read, and the server still writes its logs.
+                with open(path, "rb") as f:
+                    subprocess.run(["zstd", "-q", "-f", "-T0", "-o", str(self.out / f"{path.name}.zst")], stdin=f, check=True)
         (self.out / "set.json").write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
         names = sorted(p.name for p in self.out.iterdir() if p.is_file() and p.name != "MD5SUMS")
         lines = []
