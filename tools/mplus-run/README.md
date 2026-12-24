@@ -34,11 +34,13 @@ A stopped `play` (Ctrl-C, SIGTERM) kills every process it started and saves noth
 
 Every key of every set is cut at the same second, the give-up time (`--span S` sets another, `--span 0` reads whole keys).
 `report.md` holds the tables to read, `report.json` every row behind them; the same input writes the same bytes. The seconds
-of each part go to stderr.
+of each part go to stderr. A log's tables are computed once and kept under `$RUNTIME_ROOT/cache/mplus-run` until the tool, the data
+file or the log changes.
 
 | table | what a row says |
 |---|---|
 | totals | per level and set: finished, in time, deaths, wipes, forces, boss fights, seconds by class |
+| front page | per level, on one screen: the seconds a key loses to the nearest log per place, split into wipes, time out of combat and time in the fight; one line per wipe (what the first death took, what was alive, the gather, the yards to the tank, what stood ready); what starts the deaths; what else was in the fight as a boss was begun; each mean beside the older sets with the chance that the keys' spread alone makes the difference |
 | keys | time or "not timed", deaths, wipes, boss kills, forces, where the party stood |
 | damage and healing per second of the clock | enemy forces and bosses by the clock; per place, gather and stack apart: seconds, creatures, enemy forces, damage, DPS and HPS of the party and DPS per spec beside the nearest log; the seconds until 25, 50, 75 and 90 % of a place's damage is dealt; DPS by the number of creatures in the fight |
 | seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
