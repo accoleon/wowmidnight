@@ -641,3 +641,17 @@ def test_accept_unusable_input(env):
     make_accept_cache(env)
     r, _ = accept(env, env / "missing.sqlite")
     assert r.returncode == 2 and "no telemetry file" in r.stderr
+
+
+def test_casts_of_one_name_and_triggered_casts(mc):
+    # The log writes the spell and what it triggers under two ids at the same moment.
+    names = {1: "Shuriken Storm", 2: "shuriken storm", 3: "Kick"}.get
+    assert mc.named_casts([(1.0, 1), (1.6, 2), (5.0, 1), (5.0, 2), (5.1, 3), (6.0, 1)], names, 1) == {"shuriken storm": 3, "kick": 1}
+    # Mortal Strike: a third of the casts, as many hits. One cast is about one hit, so the log's other casts are triggered.
+    assert mc.cast_gap(15.3, 5.5, 17.9, 17.7) == (17.9, 17.7)
+    # Damage with no cast of ours at all: the ability is not cast by hand.
+    assert mc.cast_gap(9.3, 0.0, 60.0, 50.0) == (60.0, 50.0)
+    # An area ability that hits more creatures a cast is still cast less.
+    assert mc.cast_gap(8.7, 4.0, 52.0, 50.0) == (8.7, 4.0)
+    assert mc.cast_gap(5.0, 1.8, 5.0, 1.8) == (5.0, 1.8)
+    assert mc.cast_gap(5.0, 1.8, 0.0, 0.0) == (5.0, 1.8)

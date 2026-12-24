@@ -2029,6 +2029,28 @@ def kicks(ctx):
 
 # ---------------------------------------------------------------- census
 
+def named_casts(casts, name, second):
+    """Counter of ability name -> casts of [(t, spell)], `second` the clock's units a second. One id within 0.25 s is one cast; so is another id of
+    the name within 1.5 s: the log writes the spell and what it triggers."""
+    out, last = Counter(), {}
+    for t, s in sorted(casts):
+        n = name(s).lower()
+        at, by = last.get(n, (None, None))
+        if at is None or t - at >= (.25 if s == by else 1.5) * second:
+            out[n] += 1
+            last[n] = (t, s)
+    return out
+
+
+def cast_gap(rcpm, ocpm, rhits, ohits):
+    """(reference, ours) a cast gap is taken from. The log writes the casts a talent triggers as the player's own, ours does not: an ability we cast
+    less, but whose damage events a minute are as many, is triggered. That is told apart only where one cast is about one event, or ours has no
+    cast of an ability it deals damage with."""
+    if ocpm < rcpm and rhits and ohits and (not ocpm or rhits / rcpm < 2) and ohits / rhits > 1.25 * ocpm / rcpm:
+        return rhits, ohits
+    return rcpm, ocpm
+
+
 def census(ctx):
     sec = Section("census", "Every ability's casts per minute per spec, reference against ours")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
@@ -2038,38 +2060,48 @@ def census(ctx):
                     f"ours {ctx.ours_label()}: rotation, heal, cooldown, kick, item, lust, chain and walk casts (the same spell within 0.35 s "
                     f"once); {len(wp)} parties, {ctx.win.describe()}",
                     "cpm = casts per minute of the window; never cast = the reference casts it and ours never does; abilities of "
-                    "the same name merge"]
+                    "the same name merge; hits = its damage events a minute; triggered = the log's casts hold those a talent triggers, the hits compare"]
     rc = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250)
     rmin = (rw.hi - rw.lo) / 60
-    oc, omin = defaultdict(Counter), defaultdict(float)
+    name = ctx.spells.name
+    try:
+        rd = ref_player_damage(ctx.ref, rw.lo, rw.hi)
+    except Fail as e:
+        rd = {}
+        sec.notes.append(f"no damage events of the reference, casts alone compared: {e}")
+    oc, oh, omin, ids = defaultdict(Counter), defaultdict(Counter), defaultdict(float), {}
     for P, w in wp:
         for g, m in P.members.items():
             if m["spec"] in both:
                 omin[m["spec"]] += (w.hi - w.lo) / 60000
-                for t, s, src, d in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES)):
-                    oc[m["spec"]][s] += 1
+                casts = [(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))]
+                ids.update((name(s).lower(), s) for _, s in casts)
+                oc[m["spec"]].update(named_casts(casts, name, 1000))
+                if rd:
+                    oh[m["spec"]].update(name(d[1]).lower() for d in our_damage(P, g, w.lo, w.hi) if d[1] and not d[3])
     never = 0
     for spec in both:
-        r = Counter()
+        r, hits = Counter(), Counter()
         n_ref = max(1, len(ctx.ref_spec(spec)))
         for a in ctx.ref_spec(spec):
-            r.update(s for t, s, _, _ in rc.get(a, []))
-        rn = {ctx.spells.name(s).lower(): s for s in r}
-        merged = Counter()
-        for s, v in oc[spec].items():
-            merged[rn.get(ctx.spells.name(s).lower(), s)] += v
-        rows = []
-        for s in sorted(by_name(set(r) | set(merged)), key=lambda s: -(r.get(s, 0) / (rmin * n_ref) + merged.get(s, 0) / (omin[spec] or 1e9))):
-            rcpm = r.get(s, 0) / (rmin * n_ref)
-            ocpm = merged.get(s, 0) / omin[spec] if omin[spec] else None
+            casts = [(t, s) for t, s, _, _ in rc.get(a, [])]
+            for _, s in casts:
+                ids[name(s).lower()] = s
+            r.update(named_casts(casts, name, 1))
+            hits.update(name(d[1]).lower() for d in rd.get(a, []) if d[1] and not d[3])
+        rows, ours = [], omin[spec] or 1e9
+        for n in sorted(set(r) | set(oc[spec]), key=lambda n: -(r[n] / (rmin * n_ref) + oc[spec][n] / ours)):
+            rcpm, rhits = r[n] / (rmin * n_ref), hits[n] / (rmin * n_ref)
+            ocpm, ohits = (oc[spec][n] / omin[spec], oh[spec][n] / omin[spec]) if omin[spec] else (None, None)
             flag = ""
             if ctx.ours:
-                flag = "never cast" if r.get(s) and not merged.get(s) else "ours-only" if merged.get(s) and not r.get(s) else ""
-                sec.gap(f"{spec} {ctx.spells.name(s)} cpm", rcpm, ocpm or 0.0, f"{spec} cpm", "census")
+                rv, ov = cast_gap(rcpm, ocpm or 0.0, rhits, ohits or 0.0)
+                flag = "triggered" if (rv, ov) != (rcpm, ocpm or 0.0) else "never cast" if r[n] and not oc[spec][n] else "ours-only" if not r[n] else ""
+                sec.gap(f"{spec} {name(ids[n])} {'hits a minute' if flag == 'triggered' else 'cpm'}", rv, ov, f"{spec} cpm", "census")
             never += flag == "never cast"
-            rows.append([s, ctx.spells.name(s)[:36], rcpm, ocpm, ratio(ocpm, rcpm), flag])
+            rows.append([ids[n], name(ids[n])[:36], rcpm, ocpm, ratio(ocpm, rcpm), rhits, ohits, flag])
         sec.table(f"{spec}: casts per minute (reference {rmin:.1f} min; ours {omin[spec]:.1f} party-min)",
-                  ["spell", "ability", "ref cpm", "ours cpm", "ratio", "flag"], rows)
+                  ["spell", "ability", "ref cpm", "ours cpm", "ratio", "ref hits", "ours hits", "flag"], rows)
     if ref_only or ours_only:
         sec.notes.append(f"unmatched specs: reference only {ref_only or '-'}, ours only {ours_only or '-'}")
     if ctx.ours:
