@@ -144,6 +144,8 @@ def world(tmp_path, monkeypatch):
     (dungeons / "bare.toml").write_text('name = "Bare"\nmap = 78\nchallenge_mode = 10\nlimit_s = 50\n[[boss]]\nencounter = 1\nname = "B"\n')
     monkeypatch.setattr(mr, "DUNGEONS", dungeons)
     monkeypatch.setattr(mr, "STORE", tmp_path / "store")
+    monkeypatch.setenv("RUNTIME_ROOT", str(tmp_path / "rt"))   # the report keeps what it computes there
+    (tmp_path / "rt/cache/warcraftlogs").mkdir(parents=True)
     db = Db(tmp_path / "set.sqlite")
     play_key(db, db.party(1, 11, 12, 10), 11, 12)
     play_key(db, db.party(2, 21, 22, 12), 21, 22, slow=True)
@@ -987,3 +989,61 @@ def test_front_page_shows_the_damage_ratios_and_the_flagged_uses():
     assert "| hall | 0.75 | 1.00 | 100 | 2 |" in text and "| start |" not in text
     assert "| hall | Warrior-Arms | damage potion | 2/2 | 0/2 | logs use it, ours do not |" in text
     assert mr.by_place_front(None, "set", 10) == []
+
+
+# ---- deaths per key, target changes, what is kept between runs
+
+def test_a_keys_deaths_stand_beside_an_older_sets(world):
+    doc = build(world, against=(f"old={world / 'set.sqlite'}",))
+    k = doc["sets"]["set"]["keys"][0]
+    assert k["first_wipe"] is None and k["swings"] == [] and [d["t"] for d in k["deaths_list"]] == [25]
+    part = mr.render(doc, mr.dungeon("test-halls")).split("## Deaths of each key")[1].split("\n## ")[0]
+    assert "| x1 | +10 | set | 70 | 1 | 25 | - | Guard" in part and "| x1 | +10 | old | 70 | 1 | 25 | - | Guard" in part
+
+
+def test_the_first_wipe_of_a_key_is_named_from_its_first_death(world):
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,11,'Combat','death','died','','{}')", (T0 + 26500,))
+    con.commit()
+    con.close()
+    doc = build(world)
+    assert doc["sets"]["set"]["keys"][0]["first_wipe"] == [25, 26.5]
+    assert "| 25-26 |" in mr.render(doc, mr.dungeon("test-halls"))
+
+
+def test_the_swing_table_sums_a_spec_over_the_keys(world):
+    m = dict(minutes=1.0, changes=4, back=1, kicks=2, off=1, turned=1)
+    key = lambda why: dict(swings=[dict(spec="Rogue-Outlaw", role="dps", log=m, ours=m | {"changes": 8}, why=why)], no_swings=["Paladin-Holy"])  # noqa: E731
+    text = "\n".join(mr.swing_section({"aa": dict(keys=[key({"drop: x": 6, "no target row": 2}), key({"drop: x": 8})])}, "aa"))
+    assert "| Rogue-Outlaw | log beside aa | 2 | 4.0 | 1.0 | 4 | 2 | 2 |" in text and "| Rogue-Outlaw | aa | 2 | 8.0 | 1.0 | 4 | 2 | 2 |" in text
+    assert "| Rogue-Outlaw | aa | drop: x | 14 | 88 % |" in text and "No row by this measure for: Paladin-Holy." in text
+
+
+def test_a_report_is_the_same_with_and_without_what_it_kept(world):
+    dun = mr.dungeon("test-halls")
+    make = lambda cache: mr.build_report(dun, str(world / "set.sqlite"), (), world / "out", 90.0, compare=False, jobs=2, cache=cache)  # noqa: E731
+    kept = world / "rt/cache/mplus-run/results"
+    fresh = json.dumps(make(False))
+    assert not kept.exists()
+    first = json.dumps(make(True))
+    files = {f.name: f.stat().st_mtime_ns for f in kept.iterdir()}
+    again = json.dumps(make(True))
+    assert fresh == first == again and files and {f.name: f.stat().st_mtime_ns for f in kept.iterdir()} == files
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("update event set t=t+1000 where type='died'")
+    con.commit()
+    con.close()
+    assert json.dumps(make(True)) != again      # another archive is another result
+
+
+def test_accept_is_run_once_for_one_input(world, monkeypatch):
+    runs = world / "runs"
+    fake = world / "compare"
+    fake.write_text("#!/bin/sh\nfor a; do last=$a; done\necho run >> " + str(runs) + "\necho failed points\necho '{\"count\": 1}' > \"$last\"\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(mr, "COMPARE", fake)
+    path = world / "kept/accept.pickle"
+    got = [mr.results.through(path, mr.run_accept, ["--ref", "5"], "ours.sqlite", 100) for _ in range(2)]
+    assert got[0] == got[1] == (1, "failed points\n", '{"count": 1}\n') and runs.read_text() == "run\n"
+    path.write_bytes(b"cut off")
+    assert mr.results.through(path, mr.run_accept, ["--ref", "5"], "ours.sqlite", 100) == got[0] and runs.read_text() == "run\nrun\n"

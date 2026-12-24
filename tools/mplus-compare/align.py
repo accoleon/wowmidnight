@@ -5,6 +5,10 @@ began at another second of the key. The sections: the life of every creature of 
 the creatures its casts named, its casts in order and its damage on each watched entry; and per member and ability what it did to each
 watched entry until the logged creature of `--on` was dead, the largest missing damage first.
 
+Also: each member's first damage after the party's first damage of `--window` (the pull), and whether the tank had struck that creature
+by then; the party's damage in the first `--first` seconds after the first hit on the first creature of `--on`, that creature's death
+and the casts of its `--casts-of` abilities; and how often each member changes its target (swings.py).
+
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 from collections import Counter, defaultdict
@@ -13,6 +17,8 @@ MC = None
 SOURCES = ("rotation", "heal", "cooldown", "kick", "item", "lust")
 OTHER = "others"
 OPENING_S = 15      # the seconds from second 0 in which the casts' aims are counted
+FIRST_S = 35        # the default seconds of the first damage on the creature of `--on`
+CAST_GAP_S = 5      # rows of one ability of one creature this far apart are one cast; its ticks are closer
 
 
 def first_life(lives, on):
@@ -31,7 +37,8 @@ def lives_of(hits):
 
 def shifted(side, zero):
     """The side with second 0 at `zero`."""
-    return dict(side, zero=zero, hits=[(h[0] - zero, *h[1:]) for h in side["hits"]], casts=[(c[0] - zero, *c[1:]) for c in side["casts"]])
+    return dict(side, zero=zero, hits=[(h[0] - zero, *h[1:]) for h in side["hits"]], casts=[(c[0] - zero, *c[1:]) for c in side["casts"]],
+                died={k: t - zero for k, t in side.get("died", {}).items()}, of=[(t - zero, *x) for t, *x in side.get("of", [])])
 
 
 def in_order(casts, names):
@@ -51,25 +58,58 @@ def aimed(casts, label):
     return ", ".join(f"{n} {k}" for k, n in got.most_common(3))
 
 
-def ref_side(ref, lo, hi):
+def ref_events(ref, data_type, hostility, lo, hi, notes):
+    try:
+        return ref.events(data_type, hostility, lo, hi)
+    except MC.Fail as e:
+        notes.append(str(e))
+        return []
+
+
+def ref_side(ref, lo, hi, on=None, casts_of=()):
     actors, _ = ref.master()
     entry = lambda key: (actors.get(int(str(key).split(".")[0])) or {}).get("gameID")  # noqa: E731
     players = ref.players()
     hits = [(t, a, s, amount, entry(key), key) for a, rows in MC.ref_player_damage(ref, lo, hi).items() for t, s, amount, _, _, key in rows]
     casts = [(t, a, s, entry(target) if target in actors and target not in players else None)
              for a, rows in MC.ref_player_casts(ref, lo, hi, dedupe_ms=250).items() for t, s, target, _ in rows]
+    notes, died, of = [], {}, []
+    for e in ref_events(ref, "Deaths", "Enemies", lo, hi, notes) if on else []:
+        if e["type"] == "death" and entry(e.get("targetID")) == on:
+            died.setdefault(f'{e["targetID"]}.{e.get("targetInstance", 0)}', ref.fs(e["timestamp"]))
+    for data_type, hostility in (("Casts", "Enemies"), ("DamageTaken", "Friendlies"), ("Healing", "Enemies")) if casts_of else ():
+        for e in ref_events(ref, data_type, hostility, lo, hi, notes):
+            if e.get("abilityGameID") in casts_of and entry(e.get("sourceID")) == on:
+                of.append((ref.fs(e["timestamp"]), e["abilityGameID"], f'{e["sourceID"]}.{e.get("sourceInstance", 0)}'))
     return {"label": ref.label, "members": {a: p["spec"] for a, p in players.items()}, "hits": sorted(hits, key=lambda h: h[0]),
-            "casts": sorted(casts, key=lambda c: c[0]), "names": {a.get("gameID"): a.get("name") for a in actors.values() if a.get("gameID")}}
+            "casts": sorted(casts, key=lambda c: c[0]), "names": {a.get("gameID"): a.get("name") for a in actors.values() if a.get("gameID")},
+            "tank": next((a for a, p in players.items() if p["role"] == "tank"), None), "died": died, "of": sorted(of), "notes": notes}
 
 
-def our_side(P, lo, hi):
+def our_side(P, lo, hi, on=None, casts_of=()):
     a, b = P.start + int(lo * 1000), P.start + int(hi * 1000)
     hits, casts = [], []
     for g in P.members:
         hits += [((t - P.start) / 1000, g, s, amount, entry, guid) for t, s, amount, _, guid, entry in MC.our_damage(P, g, a, b)]
         casts += [((t - P.start) / 1000, g, s, d.get("target_entry")) for t, s, _, d in MC.dedupe_casts(MC.our_casts(P, g, a, b, SOURCES))]
+    second = lambda t: (t - P.start) / 1000  # noqa: E731
+    died, of = {}, []
+    if on:
+        for t, _, d in P.db.rows(list(P.members), "damage", "done", a, b, P.run):
+            if d.get("killed") and d.get("target_entry") == on:
+                died.setdefault(d.get("target_guid", ""), second(t))
+    if casts_of:
+        for t, _, d in P.db.rows(list(P.members), "damage", "taken", a, b, P.run):
+            if d.get("spell") in casts_of and d.get("source_entry") == on:
+                of.append((second(t), d["spell"], d.get("source_guid", "")))
+        low = {(entry, lo_): guid for guid, entry, lo_ in P.db.q("select guid, entry, low from unit where entry=?", on)} \
+            if P.db.q("select 1 from sqlite_master where name='unit'") else {}
+        for t, _, _, d in P.db.kind_rows("Combat", "timeline", ("enemy_cast_begin", "enemy_cast", "enemy_heal"), a, b, P.run):
+            if d.get("spell") in casts_of and d.get("caster_entry") == on and d.get("instance_id") == P.instance:
+                of.append((second(t), d["spell"], low.get((on, d.get("caster_guid")), "")))
     return {"label": P.label, "members": {g: m["spec"] for g, m in P.members.items()}, "hits": sorted(hits, key=lambda h: h[0]),
-            "casts": sorted(casts, key=lambda c: c[0]), "names": {}}
+            "casts": sorted(casts, key=lambda c: c[0]), "names": {}, "tank": P.tank(), "died": died, "of": sorted(of),
+            "notes": []}
 
 
 def per_ability(side, member, watched, length, name):
@@ -93,23 +133,108 @@ def opening_aims(side, member, label):
     return n, {k: v / n for k, v in got.most_common()}
 
 
-def section(ref, parties, spells, on, watched, before, after, step, key_window):
+def first_damage(sides, label):
+    """Rows of each member's first damage, ours and its logged player, from the first damage of its side."""
+    rows, tags = [], []
+    for side in sides:
+        done = [h for h in side["hits"] if h[3] > 0]
+        first, tank = {}, {}
+        for h in done:
+            first.setdefault(h[1], h)
+            if h[1] == side.get("tank"):
+                tank.setdefault(h[5], h[0])
+        tags.append((min((h[0] for h in done), default=None), first, tank))
+    for member, spec in sorted(sides[0]["members"].items(), key=lambda x: x[1]):
+        for i, (side, (tag, first, tank)) in enumerate(zip(sides, tags)):
+            for m in [member] if not i else [g for g, sp in side["members"].items() if sp == spec]:
+                who, h = "log" if not i else side["label"], first.get(m)
+                if h is None:
+                    rows.append([spec, who, "-", "-", "-", "-"])
+                    continue
+                struck = "-" if m == side.get("tank") or side.get("tank") is None else "yes" if tank.get(h[5], h[0] + 1) <= h[0] else "no"
+                rows.append([spec, who, f"{h[0] + side['zero']:.1f}", f"{h[0] - tag:.1f}", label(h[4]), struck])
+    return rows
+
+
+def first_seconds(sides, on, seconds):
+    """(rows of the party's damage in the first `seconds` after the first hit on the creature of `on`, the creature of each side)."""
+    lives = [lives_of(s["hits"]) for s in sides]
+    keys = [min((k for k, v in x.items() if v[0] == on), key=lambda k: x[k][1], default=None) for x in lives]
+    totals = []
+    for side in sides:
+        total, on_it = Counter(), Counter()
+        for t, m, _, amount, _, key in side["hits"]:
+            if 0 <= t < seconds:
+                total[m] += amount
+                if key == keys[len(totals)]:
+                    on_it[m] += amount
+        totals.append((total, on_it))
+    rows = [["party", "log" if not i else s["label"], sum(t.values()) / 1e3, sum(o.values()) / 1e3] for i, (s, (t, o)) in enumerate(zip(sides, totals))]
+    for member, spec in sorted(sides[0]["members"].items(), key=lambda x: x[1]):
+        for i, (side, (total, on_it)) in enumerate(zip(sides, totals)):
+            for m in [member] if not i else [g for g, sp in side["members"].items() if sp == spec]:
+                rows.append([spec, "log" if not i else side["label"], total[m] / 1e3, on_it[m] / 1e3])
+    return rows, keys
+
+
+def cast_seconds(of, spell, key):
+    """The seconds at which a creature's ability began: its rows, those CAST_GAP_S apart or closer taken as one cast."""
+    out, last = [], None
+    for t, s, k in of:
+        if s == spell and k == key:
+            if last is None or t - last > CAST_GAP_S:
+                out.append(t)
+            last = t
+    return out
+
+
+def swing_tables(sec, ref, parties, start, hi, until):
+    """Each member's target changes beside its logged player, from second `start` of the key to `until`, else to our party's first
+    wipe, else to `hi`."""
+    rows, why, without = [], [], []
+    for P in parties:
+        deaths = [((t - P.start) / 1000, g) for g, times in P.deaths.items() for t in times]
+        revived = [((t - P.start) / 1000, g) for t, g, _ in P.db.rows(list(P.members), "death", "revived", P.start, P.start + int(1e8), P.run)]
+        wipe = MC.swings.first_wipe(deaths, revived, set(P.members), float("inf"))
+        end = MC.swings.span_end(until, wipe and wipe[0], hi)
+        players = ref.players()
+        for g, m in sorted(P.members.items(), key=lambda x: x[1]["spec"]):
+            logged = next((a for a, p in players.items() if p["spec"] == m["spec"]), None)
+            if logged is None or m["role"] == "healer" or m["spec"] in MC.swings.NO_MEASURE:
+                without.append(m["spec"])
+                continue
+            ours, kicks, assist = MC.swings.our_side(P.db.q, P.run, g, P.start, end)
+            log = MC.swings.log_side(ref, logged, m["spec"], end)
+            a = MC.swings.measure([x for x in log[0] if x[0] >= start], [x for x in log[1] if x[0] >= start])
+            b = MC.swings.measure([x for x in ours if x[0] >= start], [x for x in kicks if x[0] >= start])
+            if not a or not b:
+                without.append(f"{m['spec']} (no swing in {'the log' if not a else P.label})")
+                continue
+            rows += [[m["spec"], "log", f"{start:g}-{end:.0f}", *MC.swings.rates(a)], [m["spec"], P.label, f"{start:g}-{end:.0f}", *MC.swings.rates(b)]]
+            why += [[m["spec"], P.label, reason, n] for reason, n in sorted(MC.swings.reasons(b["pairs"], assist).items(), key=lambda x: (-x[1], x[0]))]
+    if without:
+        sec.notes.append("no target changes by the auto attack for: " + ", ".join(dict.fromkeys(without)))
+    sec.table("target changes by the auto attack, key seconds", ["spec", "side", "s", *MC.swings.COLUMNS], rows)
+    sec.table("our target changes by the reason of the target row before them", ["spec", "side", "reason", "changes"], why)
+
+
+def section(ref, parties, spells, on, watched, before, after, step, key_window, first_s=FIRST_S, casts_of=(), until=None):
     sec = MC.Section("align", "One stretch of the key, member beside member on one clock")
     lo, hi = key_window
-    r = ref_side(ref, lo, hi)
+    r = ref_side(ref, lo, hi, on, casts_of)
     label = lambda e: r["names"].get(e) or str(e)  # noqa: E731
+    name = lambda s: "Auto Attack" if not s or s in (1, 6603, 75) else spells.name(s)  # noqa: E731
     zero = first_life(lives_of(r["hits"]), on)
     if zero is None:
         raise MC.Fail(f"the reference hits no creature {on} from {lo:g} to {hi:g} s")
     sides, dead = [shifted(r, zero[0])], zero[1] - zero[0]
     for P in parties:
-        ours = our_side(P, lo, hi)
+        ours = our_side(P, lo, hi, on, casts_of)
         at = first_life(lives_of(ours["hits"]), on)
         if at is None:
             sec.notes.append(f"{P.label}: no hit on {label(on)} from {lo:g} to {hi:g} s")
         else:
             sides.append(shifted(ours, at[0]))
-    name = lambda s: "Auto Attack" if not s or s in (1, 6603, 75) else spells.name(s)  # noqa: E731
     sec.sources += [f"second 0 = the first hit on {label(on)} ({on}); damage and casts of the party from {lo:g} to {hi:g} s of the key, pets with their owner",
                     f"abilities: seconds 0 to {dead:.0f}, when the logged {label(on)} took its last hit; damage in thousands"]
     rows = []
@@ -119,6 +244,21 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window):
             if entry in watched and a <= after:
                 rows.append([label(entry), who, a + side["zero"], a, b, b - a, total / 1e3])
     sec.table("life of the watched creatures", ["creature", "side", "key s", "first hit", "last hit", "lived", "damage k"], rows)
+    sec.notes += [n for s in sides for n in s.get("notes", [])]
+    sec.table(f"first damage after the pull (the first damage of each side from {lo:g} to {hi:g} s of the key)",
+              ["spec", "side", "key s", "s after the pull", "creature struck", "tank had struck it"], first_damage(sides, label))
+    got, keys = first_seconds(sides, on, first_s)
+    sec.table(f"damage in the first {first_s:g} s after the first hit on {label(on)}", ["member", "side", "all k", f"on {label(on)} k"], got)
+    rows = []
+    for i, (side, key) in enumerate(zip(sides, keys)):
+        began = [cast_seconds(side.get("of", []), s, key) for s in casts_of]
+        died = side.get("died", {}).get(key)
+        rows.append(["log" if not i else side["label"], f"{side['zero']:.1f}", "-" if died is None else f"{died:.1f}",
+                     *[", ".join(f"{t:.0f}" for t in x) or "-" for x in began]])
+    sec.table(f"{label(on)}: its death and casts, seconds after the first hit on it",
+              ["side", "first hit, key s", "died", *[f"{name(s)} ({s})" for s in casts_of]], rows)
+    if parties:
+        swing_tables(sec, ref, parties, lo, hi, until)
     whole, tables = [], []
     for member, spec in sorted(r["members"].items(), key=lambda x: x[1]):
         pairs = [(sides[0], member)] + [(s, g) for s in sides[1:] for g, sp in s["members"].items() if sp == spec]
