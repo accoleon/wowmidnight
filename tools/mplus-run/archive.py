@@ -26,7 +26,7 @@ Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
 Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original absorbed", defaults=(0, 0))   # original: before absorbs, 0 when avoided
 Engaged = namedtuple("Engaged", "t creature spawn entry name")
 Chain = namedtuple("Chain", "t guid result chain pack alive")
-Decision = namedtuple("Decision", "t chain seq creatures chance limit forced reason refused pulls")
+Decision = namedtuple("Decision", "t chain seq creatures chance limit forced reason refused pulls beside tank_chance", defaults=(0, None))
 Encounter = namedtuple("Encounter", "encounter name start end result health_left")
 Row = namedtuple("Row", "t guid feature type d")
 
@@ -37,6 +37,15 @@ FEATURES = ("damage", "heal", "death", "wipe", "run", "pull", "rotation", "coold
 
 # The tables of an archive whose hits and heals are typed columns: `event` is then a view over them. Each has run_id, t, guid.
 TYPED_EVENTS = ("damage_done", "heal_done", "damage_taken", "damage_white", "damage_pet_white", "heal_projection")
+
+
+def tank_chance(members):
+    """The tank's own part of a decision's death chance: `Name:t:371k:22.5:30%` in its list of members."""
+    for word in (members or "").split():
+        part = word.split(":")
+        if len(part) == 5 and part[1] == "t" and part[4].endswith("%"):
+            return float(part[4][:-1]) / 100
+    return None
 
 
 def event_tables(con):
@@ -345,7 +354,7 @@ class Archive:
         elif f == "pull" and y == "capacity" and result == "decide":
             o.decisions.append(Decision(t, d["chain"], d.get("seq"), d["chosen"] + d["beside"], d["proj_death_chance"],
                                         d.get("max_death_chance"), bool(d["forced"]), d.get("reason") or "", d.get("refused") or "",
-                                        pull_numbers(d.get("route_pulls"))))
+                                        pull_numbers(d.get("route_pulls")), d["beside"], tank_chance(d.get("members"))))
         elif f == "pull" and y == "route_pull":
             o.route_pulls.append((t, d.get("route_pull")))
         spell = d.get("spell")
