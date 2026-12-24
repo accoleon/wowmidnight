@@ -4501,16 +4501,16 @@ burst boss log-27177711/246404 +192 spec 104 | 204066@20.3  # log 1617.6 s; 2040
 burst boss log-27177711/246404 +192 spec 264 | 378081@26.8  # log 1617.6 s; 378081 Nature's Swiftness
 
 # burst windows of route log-27217303: mplus-ref burst 27217303 --route log-27217303
-burst route log-27217303/8 +0 spec 264 | 378081@0.0, haste@0.0  # log 47.5 s; 378081 Nature's Swiftness, haste Heroism
-burst route log-27217303/8 +0 spec 104 | 204066@0.0, 102558@0.0, potion@0.0, trinket@0.0  # log 47.5 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
-burst route log-27217303/8 +0 spec 70 | potion@0.0, 31884@0.0, trinket@0.0, 255937@0.0  # log 47.5 s; potion Potion of Recklessness, 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
-burst route log-27217303/8 +0 spec 261 | potion@0.0, 426591@0.0, 121471@0.0, trinket@0.0, 185313@0.0, 280719@0.0  # log 47.5 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
-burst route log-27217303/8 +0 spec 71 | potion@0.0, 107574@0.0, 167105@0.0, 227847@0.0  # log 47.5 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
-burst route log-27217303/8 +10 spec 71 | 227847@0.8, 167105@14.5  # log 57.5 s; 227847 Bladestorm, 167105 Colossus Smash
-burst route log-27217303/8 +10 spec 70 | 255937@11.7  # log 57.5 s; 255937 Wake of Ashes
-burst route log-27217303/8 +10 spec 261 | 185313@13.3, 280719@14.5, 426591@25.7  # log 57.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
-burst route log-27217303/8 +10 spec 264 | trinket@13.5, potion@20.1  # log 57.5 s; trinket Unstable Felheart Crystal, potion Liquid Luster
-burst route log-27217303/8 +10 spec 104 | 204066@17.0  # log 57.5 s; 204066 Lunar Beam
+burst route log-27217303/8 +0 spec 264 | 378081@4.0, haste@5.6  # log 29.3 s; 378081 Nature's Swiftness, haste Heroism
+burst route log-27217303/8 +0 spec 104 | 204066@5.0, 102558@6.7, potion@6.7, trinket@6.7  # log 29.3 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst route log-27217303/8 +0 spec 70 | potion@6.0, 31884@8.8, trinket@8.9, 255937@9.6  # log 29.3 s; potion Potion of Recklessness, 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/8 +0 spec 261 | potion@7.0, 426591@7.2, 121471@7.5, trinket@7.5, 185313@7.5, 280719@8.2  # log 29.3 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/8 +0 spec 71 | potion@9.4, 107574@10.6, 167105@10.8, 227847@13.5  # log 29.3 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/8 +28 spec 71 | 227847@0.8, 167105@14.5  # log 57.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-27217303/8 +28 spec 70 | 255937@11.7  # log 57.5 s; 255937 Wake of Ashes
+burst route log-27217303/8 +28 spec 261 | 185313@13.3, 280719@14.5, 426591@25.7  # log 57.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route log-27217303/8 +28 spec 264 | trinket@13.5, potion@20.1  # log 57.5 s; trinket Unstable Felheart Crystal, potion Liquid Luster
+burst route log-27217303/8 +28 spec 104 | 204066@17.0  # log 57.5 s; 204066 Lunar Beam
 burst route log-27217303/10 +0 spec 104 | 204066@0.0, 102558@0.0, trinket@0.0  # log 145.0 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
 burst route log-27217303/10 +0 spec 70 | 31884@0.0, trinket@0.0, 255937@0.0  # log 145.0 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
 burst route log-27217303/10 +0 spec 261 | 426591@0.0, 121471@0.0, trinket@0.0, 185313@0.0, 280719@0.0  # log 145.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
