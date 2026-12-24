@@ -191,3 +191,11 @@ def test_command_line(mc, tmp_path):
     assert r.returncode == 0 and "Warrior-Arms: Avatar" in r.stdout
     r = subprocess.run([sys.executable, str(CLI), "uptime", *args, "--dungeon", "none"], capture_output=True, text=True, env=os.environ)
     assert r.returncode == 2 and "no dungeon data file" in r.stderr
+
+
+def test_a_key_is_paired_with_the_log_it_was_played_after(mc):
+    side = lambda label, **more: dict(label=label, wipes=[], places={"pack": [0, 50]}, **more)
+    logs = [side("one"), side("two")]
+    found = lambda key: [(j["label"], n) for j, _, _, _, n in mc.byplace.pairs(logs, [key], "pack", 100)]
+    assert found(side("key", own="two")) == [("two", 50)]
+    assert found(side("key", own=None)) == found(side("key", own="unread")) == [("one", 50), ("two", 50)]

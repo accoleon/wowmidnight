@@ -236,11 +236,11 @@ def test_focus_refusals(new, fragment):
 def test_den_lust_rows():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert [(r, n) for _l, n, _c, r in guide.lusts] == [(0, 7), (1, 4), (2, 6), (0, 20), (1, 21), (2, 23), (1, 32), (2, 35)]
+    assert [(r, n) for _l, n, _c, r in guide.lusts if r < 3] == [(0, 7), (1, 4), (2, 6), (0, 20), (1, 21), (2, 23), (1, 32), (2, 35)]
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust`" in sql
     rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_lust")]
-    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows] == [
+    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows if int(l.split("(2825,8,")[1].split(",")[0]) < 3] == [
         "(2825,8,0,7", "(2825,8,1,4", "(2825,8,2,6", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,2,23", "(2825,8,1,32", "(2825,8,2,35"]
 
 
@@ -1050,7 +1050,7 @@ def test_den_route_lines():
     assert len(own) == 27 and sum(len(r.spawns) for r in own) == 105
     named = [r for r in guide.routes if r.route == 1]
     assert len(named) == 32 and sum(len(r.spawns) for r in named) == 102
-    assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes] == [(1, "blood", 250), (2, "wide", 250)]
+    assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes if r.tank_spec] == [(1, "blood", 250), (2, "wide", 250)]
     wide = [r for r in guide.routes if r.route == 2]
     assert len(wide) == 36 and sum(len(r.spawns) for r in wide) == 101
     assert {r.difficulty for r in guide.routes} == {8}
@@ -1419,5 +1419,41 @@ def test_the_den_file_has_a_corridor_for_every_pull_of_its_blood_route():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
     route = next(r.id for r in guide.named_routes if r.name == "blood")
-    assert {c.pull for c in guide.corridor if c.kind == "stand"} == {r.number for r in guide.routes if r.route == route and r.difficulty == 8}
+    assert {c.pull for c in guide.corridor if c.kind == "stand" and c.route == route} == {r.number for r in guide.routes if r.route == route and r.difficulty == 8}
     assert guide.avoids
+
+
+def test_the_den_file_has_a_given_route_and_its_corridor_for_every_logged_party():
+    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
+    assert not problems
+    given = [r for r in guide.named_routes if not r.tank_spec]
+    assert [r.name for r in given] == [f"log-{n}" for n in (26019547, 26582959, 26976463, 27177711, 27217303, 27263458)]
+    for route in given:
+        pulls = [r for r in guide.routes if r.route == route.id]
+        assert [r.number for r in pulls] == list(range(1, len(pulls) + 1))
+        assert {c.pull for c in guide.corridor if c.kind == "stand" and c.route == route.id} == {r.number for r in pulls}
+        assert len({sp for r in pulls for sp in r.spawns}) == sum(len(r.spawns) for r in pulls)
+        assert len([p for p in guide.passages if p.route == route.id]) == 2
+
+
+GIVEN = (SMALL.replace("kill 10 ", "named_route 3 log-a given | a logged party\nnamed_route 4 log-b given | another\n"
+                                   "route keystone/log-a 1 spawn 5001 | first\nroute keystone/log-b 1 spawn 5002 | first\nkill 10 ", 1))
+
+
+def test_a_given_route_names_no_tank_specialization():
+    guide, problems = parse(GIVEN)
+    assert not problems
+    assert [(r.id, r.name, r.tank_spec, r.seconds) for r in guide.named_routes] == [(3, "log-a", 0, 0), (4, "log-b", 0, 0)]
+
+
+@pytest.mark.parametrize("line", ["named_route 3 log-a given seconds 5 | x", "named_route 3 log-a tank 0 | x", "named_route 3 log-a | x"])
+def test_a_named_route_is_given_or_has_a_tank_specialization(line):
+    _guide, problems = parse(GIVEN.replace("named_route 3 log-a given | a logged party", line))
+    assert problems
+
+
+def test_the_pulls_carried_into_one_boss_do_not_sleep_beside_each_other():
+    text = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 into 10 | a\nroute keystone 2 spawn 5002 into 10 | b\nroute keystone 3 spawn 5003 | c\nkill 10 ", 1)
+    guide, problems = parse(text)
+    assert not problems
+    assert cdg.sleeping_later(guide, 0, 1) == {5003: 3}

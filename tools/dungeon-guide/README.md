@@ -40,6 +40,7 @@ kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to wh
 focus 241869 [ENTRY...] | comment        # the creature of a pack the damage dealers stay on until it is dead
 carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
 named_route ID NAME tank SPECIALIZATION [seconds N] | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
+named_route ID NAME given | comment   # a route only a party that was given it by name follows
 lust route [NAME/]7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
@@ -71,7 +72,8 @@ summoner, before every other choice by cost. The tank keeps its threat rules. Wh
 
 `named_route` adds a Mythic Keystone route beside the guide's own. ID starts at 1; NAME is lower-case letters, digits and
 hyphens, at most 32 characters, not `default` or `auto`; SPECIALIZATION is a tank's ChrSpecialization id (66, 73, 104, 250,
-268, 581). The ID and name are each used once per guide, and the route has at least one `route keystone/NAME` line. Chain ids
+268, 581). `given` in place of `tank SPECIALIZATION` makes a route no party follows by itself (`tank_spec` 0): a stage file's
+`keystone_route NAME` gives it, and a party without one keeps the route it had. The ID and name are each used once per guide, and the route has at least one `route keystone/NAME` line. Chain ids
 are unique across all routes. Several routes for one specialization each carry `seconds N`, the projected time of the key on
 that route. A party follows the route it was given, else the one of its tank's specialization with the fewest seconds whose
 passages it can open, else the guide's own. A passage past creatures of none of the route's pulls is open to a party when it

@@ -284,10 +284,13 @@ def stay(side, place):
 
 
 def pairs(logs, keys, place, length):
-    """[(log, key, log from, key from, seconds)]: every log with every key that reached the place, over one length for both."""
-    out = []
+    """[(log, key, log from, key from, seconds)]: every log with every key that reached the place, over one length for both. A key
+    played after one of the logs (`own`) is paired with that log alone."""
+    out, labels = [], {j["label"] for j in logs}
     for k in keys:
         for j in logs:
+            if k.get("own") in labels and j["label"] != k["own"]:
+                continue
             x, y = stay(j, place), stay(k, place)
             if x and y:
                 out.append((j, k, x[0], y[0], min(length, x[1] - x[0], y[1] - y[0])))

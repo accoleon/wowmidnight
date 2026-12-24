@@ -17,6 +17,8 @@
   mplus-ref path RUN_ID [--file json|wcl|video]                 a stored run's file path
   mplus-ref corridor DUNGEON ROUTE RUN_ID [RUN_ID...] [--write]  how the tank of the first run walked a route of the dungeon's guide, how far the
                               tanks of the others are from it, and the packs all of them stay away from; --write puts the lines in the guide
+  mplus-ref route RUN_ID --name NAME --id N [--write]           the route a stored run played as lines of the dungeon's guide: pulls, gathers with their
+                              stands, packs carried into a boss, Bloodlusts, passages, forces; --write puts them in the guide
 
 The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
 (the top keys); `--character` and `--wcl-key` reach lower keys. Responses are cached under $RUNTIME_ROOT/cache/raiderio and
@@ -46,6 +48,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tools" / "lib")]
 import corridor as cor  # noqa: E402
+import route as rte  # noqa: E402
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
 
 STORE = ROOT / "docs" / "reference" / "mplus"
@@ -822,14 +825,11 @@ def load_tool(name, path):
     return mod
 
 
-def corridor_log(mpc, ref, name, spawns):
-    """A cached Warcraft Logs fight as a `cor.Log`."""
+def creatures_of(mpc, ref):
+    """[rte.Creature] of a cached Warcraft Logs fight: every creature that exchanged a blow with the party and has a place in the log."""
     actors, _ = ref.master()
     players, pets, positions = ref.players(), ref.owner(), ref.positions()
-    tanks = ref.by_role("tank")
-    if len(tanks) != 1:
-        raise Fail(f"run {name}: {len(tanks)} tanks in the log")
-    seen = {}
+    seen, died = {}, {}
 
     def note(key, t):
         a, b = seen.get(key, (t, t))
@@ -841,14 +841,28 @@ def corridor_log(mpc, ref, name, spawns):
         source = e.get("sourceID")
         if e.get("targetID") in players and source not in pets and actors.get(source, {}).get("type") == "NPC":
             note(f"{source}.{e.get('sourceInstance', 0)}", ref.fs(e["timestamp"]))
-    contacts = []
+    for e in ref.events("Deaths", "Enemies", check=False):
+        if e["type"] == "death":
+            died.setdefault(f"{e.get('targetID')}.{e.get('targetInstance', 0)}", ref.fs(e["timestamp"]))
+    out = []
     for key, (first, last) in seen.items():
         if at := mpc.near_sample(positions.get(key), first, math.inf):
-            contacts.append(cor.Contact(actors[int(key.split(".")[0])]["gameID"], first, at[2], -at[1], last))
+            out.append(rte.Creature(key, actors[int(key.split(".")[0])]["gameID"], first, at[2], -at[1], last, died.get(key)))
+    return out
+
+
+def corridor_log(mpc, ref, name, spawns, creatures=None):
+    """A cached Warcraft Logs fight as a `cor.Log` whose creatures are paired as `rte.paired` does."""
+    tanks = ref.by_role("tank")
+    if len(tanks) != 1:
+        raise Fail(f"run {name}: {len(tanks)} tanks in the log")
+    creatures = creatures_of(mpc, ref) if creatures is None else creatures
     track = {p: [s[:3] for s in samples] for p, samples in cor.tracks(ref).items()}
     if not track[tanks[0]]:
         raise Fail(f"run {name}: the cached log has no place of its tank")
-    return cor.Log(name, track.pop(tanks[0]), contacts, spawns, track.values())
+    log = cor.Log(name, track.pop(tanks[0]), [], [], track.values())
+    log.spawn = rte.paired(creatures, [s for s in spawns if s.entry in {c.entry for c in creatures}])
+    return log
 
 
 class Ground:
@@ -919,6 +933,16 @@ def read_spawns(path):
         raise Fail(f"{path}: not lines of guid, id, x, y, z ({e})")
 
 
+def map_spawns(cdg, map_id, spawn_file, db):
+    """[Spawn] of a dungeon in a keystone run, from a file or the world DB."""
+    if spawn_file:
+        return read_spawns(spawn_file)
+    try:
+        return [cor.Spawn(g, *spot) for g, spot in cdg.World(db or cdg.cg.tcsnapshot.MYSQL_CMD).creature_spots(map_id, None).items()]
+    except cdg.cg.tcworld.DbError as e:
+        raise Fail(str(e))
+
+
 def corridor_lines(route, rows, packs, ground):
     """(the guide lines, the points without a navmesh under them)."""
     lines, off = [], []
@@ -972,14 +996,7 @@ def corridor(dungeon, route, run_ids, guide_path, db, spawn_file, mmaps, write, 
         raise Fail(f"{guide_path.name} has no route {route}: " + ", ".join(["keystone", *(f"keystone/{r.name}" for r in guide.named_routes)]))
     if len(set(run_ids)) != len(run_ids):
         raise Fail("a run is given twice")
-    if spawn_file:
-        spawns = read_spawns(spawn_file)
-    else:
-        world = cdg.World(db or cdg.cg.tcsnapshot.MYSQL_CMD)
-        try:
-            spawns = [cor.Spawn(g, *spot) for g, spot in world.creature_spots(guide.map_id, None).items()]
-        except cdg.cg.tcworld.DbError as e:
-            raise Fail(str(e))
+    spawns = map_spawns(cdg, guide.map_id, spawn_file, db)
     spots = {s.id: s for s in spawns}
     if missing := [sp for v in pulls.values() for sp in v if sp not in spots]:
         raise Fail(f"route spawns {', '.join(map(str, missing))} are no creature spawns of map {guide.map_id} in a keystone run")
@@ -1030,6 +1047,85 @@ def corridor(dungeon, route, run_ids, guide_path, db, spawn_file, mmaps, write, 
         guide_path.write_text(new)
         click.echo(f"{guide_path}: {len(rows)} ways and stands of {len(stands)} pulls in {sum(x.startswith('corridor') for x in lines)} points, "
                    f"{len(packs)} packs to stay away from")
+
+
+@cli.command()
+@click.argument("run_id", type=int)
+@click.option("--name", required=True, help="the route's name in the guide")
+@click.option("--id", "number", required=True, type=click.IntRange(min=3), help="the route's id in the guide; its pull chains are id * 1000 + pull * 10")
+@click.option("--also", multiple=True, metavar="SPAWN[,SPAWN]", help="spawns the run's party passes unfought and ours fights: a pull where its tank came nearest to them (repeatable)")
+@click.option("--without", metavar="SPAWN[,SPAWN]", help="spawns that are left out of the route although the run's party killed them")
+@click.option("--objects", metavar="SPELL[,SPELL]", help="spells used on the dungeon's objects (offerings, incense): who cast them when, as a comment")
+@click.option("--guide", "guide_path", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="the guide file (default: dungeon_guides/DUNGEON.guide)")
+@click.option("--db", help="mysql command prefix of the world DB the spawns are read from (default: the guide compiler's)")
+@click.option("--spawns", "spawn_file", type=click.Path(exists=True, dir_okay=False), help="read the spawns from a file instead: guid, id, x, y, z, tab-separated")
+@click.option("--write", is_flag=True, help="put the lines in the guide, in place of the route's older ones (default: print them)")
+@click.option("--json", "as_json", is_flag=True, help="print the pulls, gathers and notes as JSON")
+def route(run_id, name, number, also, without, objects, guide_path, db, spawn_file, write, as_json):
+    """The route a stored run played, as lines of the dungeon's guide: its pulls in the order of their first blows with the spawns that
+    died, the packs fought at one stand as a `pull` chain, those carried into a boss, the Bloodlusts, the passages of the guide it also
+    takes. No party follows the route by itself (`named_route ... given`): a bot stage names it. The log is read from the Warcraft Logs response cache."""
+    cdg, mpc = load_tool("compile_dungeon_guide", ROOT / "tools" / "dungeon-guide" / "compile_dungeon_guide.py"), load_tool("mplus_compare", COMPARE)
+    _, doc = find_stored(run_id)
+    guide_path = guide_path or GUIDES / f"{doc['dungeon']['slug']}.guide"
+    if not guide_path.is_file():
+        raise Fail(f"no guide {guide_path}")
+    problems, refuse = cdg.Problems(), lambda: "\n  ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items)
+    text = guide_path.read_text()
+    guide = cdg.parse_text(text, str(guide_path), problems)
+    if guide is None:
+        raise Fail(refuse())
+    spawns = map_spawns(cdg, guide.map_id, spawn_file, db)
+    ids = lambda words: {cdg._uint(x, "id", 2 ** 64) for x in ",".join(words).split(",") if x}
+    also, without, objects = ids(also), ids([without or ""]), ids([objects or ""])
+    if missing := (also | without) - {s.id for s in spawns}:
+        raise Fail(f"no creature spawns of map {guide.map_id}: {', '.join(map(str, sorted(missing)))}")
+    try:
+        ref = mpc.resolve_ref(str(run_id), mpc.WclCache(runtime_root() / "cache" / "warcraftlogs"))
+        creatures = creatures_of(mpc, ref)
+        log = corridor_log(mpc, ref, str(run_id), spawns, creatures)
+        forces, need = mpc.ref_forces(ref)
+        actors, spells = ref.master()
+        players = ref.players()
+        casts = [(ref.fs(e["timestamp"]), e["abilityGameID"], players[e["sourceID"]]["spec"]) for e in ref.events("Casts", "Friendlies", check=False)
+                 if e["type"] == "cast" and e.get("sourceID") in players]
+    except mpc.Fail as e:
+        raise Fail(str(e))
+    bosses = [rte.Boss(k.entry, min(c.t for c in fought), max(c.last for c in fought)) for k in guide.kills if (fought := [c for c in creatures if c.entry == k.entry])]
+    fighting = [c for c in creatures if c.entry in forces and c.entry not in {k.entry for k in guide.kills}]
+    names = {a["gameID"]: a["name"] for a in actors.values() if a.get("gameID")}
+    built = rte.built(log, fighting, spawns, bosses, forces, [(t, s) for t, s, _ in casts if s in rte.LUSTS], also,
+                      [p for p in guide.passages if p.difficulty == cdg.ROUTE_DIFFICULTIES["keystone"]], without)
+    used = {}
+    for t, spell, spec in casts:
+        if spell in objects:
+            used.setdefault((sum(b.last < t for b in bosses), spell, spec), []).append(t)
+    offerings = [(v[0], f"{spec} casts {spells.get(spell, spell)} at {', '.join(f'{t:.0f}' for t in v)} s") for (_, spell, spec), v in used.items()]
+    spot = {s.id: s for s in spawns}
+    notes = [f"{names.get(c.entry, c.entry)} died at {c.died:.0f} s, first struck at ({c.x:.0f}, {c.y:.0f}) at {c.t:.0f} s: no spawn for it" for c in built.lost]
+    for t, pack, yd in rte.concealed(log.track, [t for t, s, _ in casts if s == rte.CONCEAL], [s for s in spawns if s.entry in forces and forces[s.entry]], log.spawn):
+        notes.append(f"concealed at {t:.0f} s: passes {', '.join(str(s.id) for s in pack)} ({names.get(pack[0].entry, pack[0].entry)}) at {yd:.0f} yd"
+                     + (", a pull of this route" if {s.id for s in pack} & {sp for p in built.pulls for sp in p.spawns} else ""))
+    by_boss = rte.guide_lines(name, number, built, spawns, names, forces, bosses, need, offerings)
+    log_of = ref.record.get("wcl") or {}
+    head = [f"named_route {number} {name} given | raider.io run {run_id}" + (f", Warcraft Logs {log_of['report']}#{log_of['fight']}" if log_of.get("report") else "")]
+    if built.forces < need:
+        notes.append(f"the route gives {built.forces:.0f} of the {need:.0f} forces the key needs")
+    new = rte.with_route(text, name, head, by_boss)
+    checked = cdg.parse_text(new, str(guide_path), problems)
+    if as_json:
+        click.echo(json.dumps(dict(run=run_id, route=name, forces=built.forces, need=need, notes=notes, bosses=[b._asdict() for b in bosses],
+                                   pulls=[dict(p._asdict(), forces=sum(forces.get(spot[sp].entry, 0) for sp in p.spawns)) for p in built.pulls],
+                                   gathers=[g._asdict() for g in built.gathers], lusts=[x._asdict() for x in built.lusts]), indent=1))
+    elif not write:
+        click.echo("\n".join([*head, *(line for lines in by_boss.values() for line in lines)]))
+    for note in notes:
+        click.echo(f"note: {note}", err=True)
+    if checked is None:
+        raise Fail("the guide compiler refuses these lines, nothing written:\n  " + refuse())
+    if write:
+        guide_path.write_text(new)
+        click.echo(f"{guide_path}: route {name}: {len(built.pulls)} pulls, {len(built.gathers)} gathers, {built.forces:.0f} of {need:.0f} forces")
 
 
 def main():

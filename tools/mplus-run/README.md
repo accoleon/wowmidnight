@@ -22,6 +22,9 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
 2. Waits, with a deadline (`--wait`), for a host load under `--load-max` and a longest world tick under `--tick-max`.
 3. Writes `set.stage`: the dungeon's one-party stage file once per key, with a name suffix (`aa`, `ab`, ... per level) and
    the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
+   A file of several parties deals them to the keys in their order, over and over: with
+   `dungeons/den-of-nalorakk-parties.stage` (seven logged groups, the eighth again the first) `--levels 24x8` plays each once. `set.json`
+   names each key's route.
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
 5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
@@ -64,6 +67,10 @@ dead, or 60 s after the last one stood up), **draw** (the tank's chain from its 
 finished it. The time of a key is the server's, with the death penalties in it; every other second is counted from the key's
 start without them.
 
+A key on a route with `corridor` lines is compared with the run those were read from (its *own log*), every other key with the log nearest to its level. A
+set whose keys have different own logs gets the section *Each key beside its own log*: the result, the seconds lost and the largest losses, and the seconds per
+place, per key. `mplus-compare` then judges each group of keys by its own log.
+
 ## changes
 
 Rows of one feature and type (`tools/telemetry/telemetry` lists them), per level and key. `--where` tests a field (`=` with
@@ -85,7 +92,7 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 | `reference`, `accept_ref`, `pacing_refs` | the `docs/reference/mplus` directory, the run `mplus-compare` judges by, the runs whose seconds stand beside ours |
 | `compare_refs` | further runs `mplus-compare`'s `uptime` and `presses` read beside `accept_ref` |
 | `guide` | the dungeon guide with the `route keystone` lines (spawns of every route pull) |
-| `stage` | the one-party stage file |
+| `stage` | the one-party stage file; `dungeons/KEY/RUN.stage` holds the party of one logged run, `dungeons/KEY-parties.stage` all of them |
 | `strikes_from_afar` | creatures whose blows land before the party fights them |
 | `[[boss]]` | `encounter` (DungeonEncounter id), `creature`; `name` only where DB2 has none |
 | `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it. The first place starts at 0 |
