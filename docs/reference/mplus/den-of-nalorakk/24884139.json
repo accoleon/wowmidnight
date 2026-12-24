@@ -43,35 +43,45 @@
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Undead"
+   "race": "Undead",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZgZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAziWoNbYGwMDmxA",
+   "item_level": 335.188
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Vulpera"
+   "race": "Vulpera",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzMjZMsAbwMW0YbAZGYDzMY2mZMa2WmZ2MjZjFjZGDLzyMAAMAmZwMDADYA",
+   "item_level": 333.688
   },
   {
    "label": "Paladin-Retribution 1",
    "class": "Paladin",
    "spec": "Retribution",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmx2Y2GmZbGjxYYGLsBgZZ2mZmtGEAAwCgBAjZ2AmxMzGwMzwYGDG",
+   "item_level": 335.625
   },
   {
    "label": "Druid-Guardian 1",
    "class": "Druid",
    "spec": "Guardian",
    "role": "tank",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZbGGNRmZWMzMzsMmZAAAAAwgZsZALbzMYMLDgpAAAAbYGALGDDYxCAzMAG",
+   "item_level": 334
   },
   {
    "label": "DemonHunter-Havoc 1",
    "class": "Demon Hunter",
    "spec": "Havoc",
    "role": "dps",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "CEkAAAAAAAAAAAAAAAAAAAAAAYmZGzMz2MmZmxYmMmZAAAAAAAzixsNDzMwMWmZmZYmBzyALzmZMMLaaMzMmxGAAAwAAAAYmBDAAAAD",
+   "item_level": 331.5
   }
  ],
  "videos": [],

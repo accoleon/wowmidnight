@@ -206,6 +206,7 @@ def test_save_run_with_log_and_video(mp, details, tmp_path, monkeypatch):
     assert doc["wcl"]["report"] == "One" and doc["wcl"]["stem"].startswith("12825-")
     assert [bool(v["media"]) for v in doc["videos"]] == [True, False]
     assert doc["videos"][0]["media"]["file"] == "mplus-1-rogue-outlaw-9-s1-e2.mp4"
+    assert calls.pop()[1:] == ["rebuild", f"run:{details['keystone_run_id']}", "--stage", "--online"]     # its party, once the run is stored
     assert len(calls) == 1 and "--no-cookies" in calls[0] and calls[0][2].startswith("https://www.twitch.tv/videos/")
     assert doc["pulls"][0]["video_start_s"]
 
@@ -215,12 +216,18 @@ def test_save_run_logs_only(mp, details, tmp_path, monkeypatch):
     monkeypatch.setattr(mp, "ROOT", tmp_path)
     monkeypatch.setattr(mp, "dungeon_encounter", lambda w, name: 12825)
     monkeypatch.setattr(mp, "export_wcl", lambda match, offline: ("12825-dungeon-mythic-plus-den-of-nalorakk", ""))
-    monkeypatch.setattr(mp, "run_tool", lambda cmd: (_ for _ in ()).throw(AssertionError("no tool call for a video")))
+    calls = []
+
+    def fake_tool(cmd):
+        calls.append(cmd[1])
+        raise mp.Fail("cannot be staged as logged")
+    monkeypatch.setattr(mp, "run_tool", fake_tool)
     novideo = dict(details, videos=[])
     rio = mp.Rio(tmp_path / "cache", transport=FakeTransport((200, {}, json.dumps(novideo).encode())), pace=0)
     path = mp.save_run(rio, FakeWcl(mp, details, [report(mp, details, "One", 500)]), "season-mn-2", details["keystone_run_id"],
                        "all", False, False, True)
     doc = json.loads(path.read_text())
+    assert calls == ["rebuild"]     # no tool call for a video, and a refused stage keeps the run
     assert doc["videos"] == [] and doc["wcl"]["status"] == "matched" and doc["wcl"]["report"] == "One"
     assert doc["clock"]["source"] == "warcraftlogs"
     with pytest.raises(mp.Fail):
@@ -312,6 +319,16 @@ def test_races_fills_stored_runs_from_the_cache(mp, details, tmp_path, monkeypat
     before = path.read_bytes()
     assert "0 updated, 0 already" not in cli.invoke(mp.cli, ["races", "--offline"]).output
     assert [r["race"] for r in json.loads(path.read_text())["roster"]][0] == "Dwarf"
+
+
+def test_the_roster_keeps_talents_and_item_level(mp, details):
+    d = dict(details, roster=[dict(r, items=dict(item_level_equipped=330.5 + i), character=dict(r["character"], race=dict(name="Dwarf"), talentLoadout=dict(loadoutText=f"C{i}")))
+                        for i, r in enumerate(details["roster"])])
+    doc = mp.record_of(d, mp.roster_labels(d["roster"]), None, [], None, "s", {}, None)
+    assert [(r["talents"], r["item_level"]) for r in doc["roster"]] == [(f"C{i}", 330.5 + i) for i in range(5)]
+    assert not mp.add_races(doc, d)
+    doc["roster"][0]["talents"] = "old"
+    assert mp.add_races(doc, d) and doc["roster"][0]["talents"] == "C0"
 
 
 def test_add_races_refuses_another_roster(mp, details):

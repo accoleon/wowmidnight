@@ -32,6 +32,7 @@ No player name is written to a file: bot names are generated, headers carry item
 """
 
 import gzip
+import functools
 import hashlib
 import itertools
 import json
@@ -39,8 +40,11 @@ import math
 import os
 import re
 import string
+import subprocess
 import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -113,14 +117,16 @@ def sha_int(*parts):
 # Client data (DB2)
 # ---------------------------------------------------------------------------
 
-def open_db2(dbc):
+@functools.lru_cache(maxsize=None)
+def _db2_table(name, directory):
     sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
     from wowdb2 import open_table  # noqa: E402
+    return open_table(name, directory=directory)
 
-    def table(name):
-        return open_table(name, directory=str(dbc))
 
-    return table
+def open_db2(dbc):
+    """`table(name)` of a DB2 directory; a table is read once per process."""
+    return lambda name: _db2_table(name, str(dbc))
 
 
 class Specs:
@@ -246,7 +252,7 @@ def stored_roster(code, fight, base=None):
 def join_races(specs, roster, players, evidence):
     """{player index: race word} of the players whose logged race is certain. `players` is [(index, spec id)], `roster` the
     stored run's entries, `evidence(index)` -> (race word of a racial the player cast or None, has The Human Spirit: True,
-    False or None), asked only for players of one class and spec whose logged races differ."""
+    False or None, the player's side 0 Alliance, 1 Horde or None), asked only for players of one class and spec whose logged races differ."""
     logged = defaultdict(list)
     for r in roster:
         logged[word(r["class"]), word(r["spec"])].append(word(r["race"]) if r.get("race") else None)
@@ -280,6 +286,8 @@ def join_races(specs, roster, players, evidence):
             for i in list(open_):
                 spirit = known[i][1]
                 fits = {r for r in races if spirit is None or (r == "Human") == spirit}
+                if len(known[i]) > 2 and known[i][2] is not None:
+                    fits = {r for r in fits if known[i][2] in {specs.race_faction[x] for x in specs.race_ids(r)}}
                 if len(set(races)) == 1:
                     fits = set(races)
                 if len(fits) == 1:
@@ -1007,7 +1015,7 @@ class GearStats:
     def converted_pairs(self, event, class_id, stat_rune=None, level=MAX_LEVEL, human=None):
         """The secondary stat pair of each class piece (armor of one class: the set and its cloak, wrist, waist and feet; a piece converted from another item keeps that item's stat types, which no
         bonus id names) and each unlogged crafted item, read from a CombatantInfo event: the pairs that make gear, enchants, gems, flask and
-        weapon oil equal the logged sheet. Short buffs at the pull are taken off first: the sheet's sum does not depend on the pairs,
+        weapon oil equal the logged sheet; `bare` is that sheet without the consumables and short buffs of the pull. Short buffs at the pull are taken off first: the sheet's sum does not depend on the pairs,
         so the sum left over names them. {"pairs": {slot: [stat ids]}, "buffs": [names], "error": largest error or None}; "error" None
         when no set of buffs and pairs meets the sheet, and then no pair is written. `human` True or False is a logged race: the
         fit takes The Human Spirit off the sheet or leaves it out; None tries both."""
@@ -1018,18 +1026,17 @@ class GearStats:
         gear = [dict(g, slot=g.get("slot", i)) for i, g in enumerate(event.get("gear") or [])]
         total, unlogged = self.gear_only(gear, class_id, level)
         self.coefficient(0)
-        flask = None
+        flask, eaten = None, []     # the ratings of the flask, the food and the weapon oils at the pull
         for a in event.get("auras") or []:
             if a.get("ability") in self.flask:
                 flask = self.flask[a["ability"]]
-                total[flask[0]] = total.get(flask[0], 0) + round_half_up(self.scaled(flask[1], 295))
+                eaten.append({flask[0]: round_half_up(self.scaled(flask[1], 295))})
             elif a.get("ability") in self.food:
-                stat = self.food[a["ability"]]
-                total[stat] = total.get(stat, 0) + FOOD_RATING
-        for g in gear:
-            if g.get("temporaryEnchant") and g.get("id"):
-                for k, v in self.enchant_stats(g["temporaryEnchant"], class_id, level).items():
-                    total[k] = total.get(k, 0) + v
+                eaten.append({self.food[a["ability"]]: FOOD_RATING})
+        eaten += [self.enchant_stats(g["temporaryEnchant"], class_id, level) for g in gear if g.get("temporaryEnchant") and g.get("id")]
+        for stats in eaten:
+            for k, v in stats.items():
+                total[k] = total.get(k, 0) + v
         pieces = []
         for g in gear:
             row = self.sparse.get(g.get("id")) if g.get("id") else None
@@ -1054,9 +1061,10 @@ class GearStats:
                 total[k] -= v
         while len(pieces) > MAX_FIT_PIECES and pieces[-1][1]:
             pieces.pop()
+        used = {k: sum(e.get(k, 0) for e in eaten) for k in names}
         left = {k: sheet[k] - total.get(k, 0) for k in names}
         budget = sum(sum(c[0][1]) for _, _, c in pieces)
-        result = {"pairs": {}, "buffs": [], "error": None, "left": left, "over": sum(left.values()) - budget}
+        result = {"pairs": {}, "buffs": [], "error": None, "bare": None, "left": left, "over": sum(left.values()) - budget}
         if len(pieces) > MAX_FIT_PIECES:
             return result
         sums, cost = np.zeros((1, 4), int), np.zeros(1, int)
@@ -1068,6 +1076,24 @@ class GearStats:
             sums = (sums[:, None] + step[None]).reshape(-1, 4)
             cost = (cost[:, None] + np.array([bool(now) and stats != now for stats, _ in choices], int)[None]).reshape(-1)
         best = None
+        by_first = np.argsort(sums[:, 0], kind="stable")
+        first = sums[by_first, 0]
+
+        def fitting(want):
+            """(rows within FIT_SLACK of the least error, their errors, the least error), or None when it is over FIT_LIMIT. A row's error is
+            at least that of its first stat, so only the rows whose first stat is near `want` are read, more of them until the least error is sure."""
+            reach = 8
+            while True:
+                rows = np.sort(by_first[np.searchsorted(first, want[0] - reach):np.searchsorted(first, want[0] + reach, side="right")])
+                error = np.abs(sums[rows] - want).max(1)
+                least = int(error.min()) if len(rows) else None
+                if least is not None and least + FIT_SLACK <= reach:
+                    near = error <= least + FIT_SLACK
+                    return rows[near], error[near], least
+                if reach > FIT_LIMIT + FIT_SLACK:
+                    return None
+                reach *= 2
+
         spirit = {k: round_half_up(sheet[k] - sheet[k] / HUMAN_SPIRIT) for k in names}
         candidates = [(buffs + extra, amounts, less) for buffs, amounts in self.buff_sets(gear, stat_rune, flask)
                       for extra, less, is_human in (([], {}, False), (["The Human Spirit"], spirit, True))
@@ -1079,13 +1105,17 @@ class GearStats:
             want = np.array([left[k] - amounts.get(k, 0) - less.get(k, 0) for k in names])
             if abs(int(want.sum()) - budget) > SHEET_TOLERANCE:
                 continue
-            error = np.abs(sums - want).max(1)
-            near = np.where(error <= error.min() + FIT_SLACK)[0]
-            at = near[np.lexsort((error[near], cost[near]))[0]]
-            if best is None or error.min() < best[0]:
-                best = (int(error.min()), buffs, int(at), int(error[at]), unlikely)
+            found = fitting(want)
+            if not found:
+                best = best or (math.inf, [], 0, math.inf, unlikely, {}, {})
+                continue
+            rows, error, least = found
+            at = np.lexsort((error, cost[rows]))[0]
+            if best is None or least < best[0]:
+                best = (least, buffs, int(rows[at]), int(error[at]), unlikely, amounts, less)
         if best and best[3] <= FIT_LIMIT:
-            result.update(buffs=best[1], error=best[3])
+            result.update(buffs=best[1], error=best[3], bare={k: round_half_up(
+                sheet[k] - (used[k] + best[5].get(k, 0)) * (HUMAN_SPIRIT if any(best[6].values()) else 1)) for k in names})
             at, picked = best[2], []
             for _, _, choices in reversed(pieces):
                 at, k = divmod(at, len(choices))
@@ -1221,27 +1251,36 @@ def rune_events(wcl, code, fight):
 ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_POTION, ITEM_SUBCLASS_FLASK = 0, 1, 3
 
 
+@functools.lru_cache(maxsize=4)
+def consumables(dbc=DB2_DIR):
+    """`{item id: (subclass, name, expansion, item level, stack size)}` of the items of class 0 (consumable), and `[(on-use spell id, item id)]` of them."""
+    table = open_db2(dbc)
+    effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}  # `records` leaves out the copied rows
+    sparse, items = table("ItemSparse").by_id, {}
+    for i, row in table("Item").by_id.items():
+        if row["ClassID"] == ITEM_CLASS_CONSUMABLE and i in sparse:
+            r = sparse[i]
+            items[i] = (row["SubclassID"], r["Display"], r["ExpansionID"], r["ItemLevel"], r["Stackable"])
+    uses = [(effect.get(r["ItemEffectID"]), r["ItemID"]) for r in table("ItemXItemEffect").records]
+    return items, [(spell, i) for spell, i in uses if spell and i in items]
+
+
 class Flasks:
     """`{aura spell id: flask item id}` from DB2: ItemEffect.SpellID of an item of class 0 (consumable), subclass 3 (flask).
     The crafted qualities of one flask are separate items of the same name and expansion, and only one of them has an
     ItemEffect row; the item is the one of the highest ItemSparse.ItemLevel among those."""
 
     def __init__(self, dbc=DB2_DIR):
-        table = open_db2(dbc)
-        effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}  # `records` leaves out the copied rows
-        item = table("Item").by_id
-        sparse = {r.id: (r["Display"], r["ExpansionID"], r["ItemLevel"]) for r in table("ItemSparse").records}
-        flask = {i: sparse[i] for i, row in item.items()
-                 if i in sparse and row["ClassID"] == ITEM_CLASS_CONSUMABLE and row["SubclassID"] == ITEM_SUBCLASS_FLASK}
+        items, uses = consumables(dbc)
+        flask = {i: row[1:4] for i, row in items.items() if row[0] == ITEM_SUBCLASS_FLASK}
         best = {}
         for i, (name, expansion, level) in flask.items():
             key = (name, expansion)
             if key not in best or (level, i) > (flask[best[key]][2], best[key]):
                 best[key] = i
         self.item = {}
-        for r in table("ItemXItemEffect").records:
-            spell, i = effect.get(r["ItemEffectID"]), r["ItemID"]
-            if spell and i in flask:
+        for spell, i in uses:
+            if i in flask:
                 self.item.setdefault(spell, best[flask[i][:2]])
 
     def of_auras(self, auras):
@@ -1260,20 +1299,14 @@ class Potions:
     lowest id of those."""
 
     def __init__(self, dbc=DB2_DIR):
-        table = open_db2(dbc)
-        effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}  # `records` leaves out the copied rows
-        item = table("Item").by_id
-        level = {r.id: r["ItemLevel"] for r in table("ItemSparse").records}
+        items, uses = consumables(dbc)
         self.item = {}
-        for r in table("ItemXItemEffect").records:
-            spell, row = effect.get(r["ItemEffectID"]), item.get(r["ItemID"])
-            if not spell or not row or row["ClassID"] != ITEM_CLASS_CONSUMABLE or row["SubclassID"] != ITEM_SUBCLASS_POTION:
-                continue
-            if r["ItemID"] not in level:
+        for spell, i in uses:
+            if items[i][0] != ITEM_SUBCLASS_POTION:
                 continue
             had = self.item.get(spell)
-            if had is None or (level[r["ItemID"]], -r["ItemID"]) > (level[had], -had):
-                self.item[spell] = r["ItemID"]
+            if had is None or (items[i][3], -i) > (items[had][3], -had):
+                self.item[spell] = i
 
     def of_casts(self, cast_counts):
         """`[(potion item id, uses)]` of a reference player's `cast_counts` ({spell id: {"n": uses}}), in spell order."""
@@ -1285,7 +1318,9 @@ class Potions:
         return found
 
 
-FOOD_AURAS = {1285644: 242747}     # Hearty Well Fed -> Hearty Royal Roast: the aura names no item, and every hearty food gives this one
+# Hearty Well Fed -> Hearty Royal Roast: the client data ties no food to a food aura, and this one raises the primary stat and Stamina as the aura does
+FOOD_AURAS = {1285644: 242747}
+ITEM_SUBCLASS_FOOD = 5
 ENCHANT_ITEM_TEMPORARY = 54        # SpellEffect.Effect
 WEAPON_SLOTS = (15, 16)
 
@@ -1298,22 +1333,28 @@ class PullItems:
     OTHER = 8       # Item.SubclassID of oils and augment runes
 
     def __init__(self, dbc=DB2_DIR):
-        table = open_db2(dbc)
-        effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}
-        item, level = table("Item").by_id, {r.id: r["ItemLevel"] for r in table("ItemSparse").records}
+        items, uses = consumables(dbc)
+        level = {i: row[3] for i, row in items.items()}
         # a rune that does not stack is a lasting one: a player carries one, and its use does not take it
-        self.single = {r.id for r in table("ItemSparse").records if r["Stackable"] == 1}
+        self.single = {i for i, row in items.items() if row[4] == 1}
         spells = {}
-        for r in table("ItemXItemEffect").records:
-            spell, row = effect.get(r["ItemEffectID"]), item.get(r["ItemID"])
-            if spell and row and r["ItemID"] in level and (row["ClassID"], row["SubclassID"]) == (ITEM_CLASS_CONSUMABLE, self.OTHER):
+        for spell, i in uses:
+            if items[i][0] == self.OTHER:
                 had = spells.get(spell)
-                if had is None or (level[r["ItemID"]], -r["ItemID"]) > (level[had], -had):
-                    spells[spell] = r["ItemID"]
-        self.runes, self.oils = spells, {}
-        for r in table("SpellEffect").records:
+                if had is None or (level[i], -i) > (level[had], -had):
+                    spells[spell] = i
+        self.runes, self.oils, self.imbues = spells, {}, {}
+        # every consumable a player uses in a fight and the stage gives no item for: neither potion, flask, food nor `runes`
+        self.other = {spell: items[i][1] for spell, i in sorted(uses) if items[i][0] not in (ITEM_SUBCLASS_FLASK, ITEM_SUBCLASS_POTION, ITEM_SUBCLASS_FOOD)
+                      and spell not in spells}
+        names = open_db2(dbc)("SpellName").by_id
+        for r in open_db2(dbc)("SpellEffect").records:
+            if r["Effect"] != ENCHANT_ITEM_TEMPORARY:
+                continue
             i = spells.get(r["SpellID"])
-            if i and r["Effect"] == ENCHANT_ITEM_TEMPORARY:
+            if i is None:
+                self.imbues.setdefault(r["EffectMiscValue1"], names[r["SpellID"]]["Name"] if r["SpellID"] in names else "spell %d" % r["SpellID"])
+            else:
                 had = self.oils.get(r["EffectMiscValue1"])
                 if had is None or (level[i], -i) > (level[had], -had):
                     self.oils[r["EffectMiscValue1"]] = i
@@ -1635,9 +1676,197 @@ def group_lines(wcl, specs, code, fight, wcl_difficulty, encounter):
 # from-report
 # ---------------------------------------------------------------------------
 
+GUIDE_DIR = ROOT / "dungeon_guides"
+FACTION_NAMES = ("Alliance", "Horde")
+PET_CLASSES = ("Hunter", "Warlock")
+SOURCED = ("race", "faction", "class", "spec", "talents", "item ids, bonus ids, enchants and gems", "item level")
+# aura types and the misc values of the log's sheet a server character is compared on
+SHEET_STATS = ("strength", "agility", "intellect", "stamina", "armor")
+PERCENT_BUFFS = {21562: ("stamina", 5), 1459: ("intellect", 3)}    # Power Word: Fortitude, Arcane Intellect: percent of the stat
+
+
+def stored_run(code, fight, base=None):
+    """The stored mplus-ref document whose Warcraft Logs fight this is, or None."""
+    for path in sorted(Path(base or MPLUS_DIR).glob("*/*.json")):
+        doc = json.loads(path.read_text())
+        log = doc.get("wcl") or {}
+        if log.get("status") == "matched" and any((m["report"], m["fight"]) == (code, fight) for m in [log] + (log.get("other_logs") or [])):
+            return doc
+    return None
+
+
+def guide_route(run_id, guides=None):
+    """The route name a dungeon guide gives raider.io run `run_id` (`named_route N NAME ... | raider.io run RUN`), or None."""
+    for path in sorted(Path(guides or GUIDE_DIR).glob("*.guide")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"named_route\s+\d+\s+([\w-]+)", line)
+            if m and re.search(r"raider\.io run %d\b" % run_id, line):
+                return m[1]
+    return None
+
+
+def check_roster(specs, talents, run, members):
+    """Raise StageError when the stored raider.io roster contradicts the log: `members` [(label, spec id, talents, item level)]; an entry is
+    compared on what it stores (`talents`, `item_level`)."""
+    left = list(run["roster"])
+
+    def wrong(entry, spec, text, ilvl):
+        out = []
+        if entry.get("talents") and text:
+            theirs, ours = talents.decode(entry["talents"], spec)["nodes"], talents.decode(text, spec)["nodes"]
+            differ = sorted(n for n in set(theirs) | set(ours) if theirs.get(n) != ours.get(n))
+            if differ:
+                out.append("talent nodes " + ",".join(map(str, differ)))
+        if entry.get("item_level") and math.floor(entry["item_level"]) != math.floor(ilvl):
+            out.append("item level %s in raider.io, %s in the log" % (num(entry["item_level"]), num(ilvl)))
+        return out
+
+    for label, spec, text, ilvl in members:
+        key = specs.class_word(spec), specs.spec_word(spec)
+        same = [(wrong(r, spec, text, ilvl), n) for n, r in enumerate(left) if (word(r["class"]), word(r["spec"])) == key]
+        if not same:
+            raise StageError("mplus-ref run %s has no %s %s left for %s: the roster is not the log's" % (run["run_id"], *key, label))
+        bad, n = min(same, key=lambda x: (len(x[0]), x[1]))
+        if bad:
+            raise StageError("mplus-ref run %s contradicts the log for %s: %s" % (run["run_id"], label, "; ".join(bad)))
+        left.pop(n)
+    if left:
+        raise StageError("mplus-ref run %s has %d players the log lacks" % (run["run_id"], len(left)))
+
+
+def bare_stats(event):
+    """The log's strength ... armor at the pull, less the percent of the raid buffs in PERCENT_BUFFS."""
+    out = {k: event[k] for k in SHEET_STATS if event.get(k) is not None}
+    for a in event.get("auras") or []:
+        stat, percent = PERCENT_BUFFS.get(a.get("ability"), (None, 0))
+        if stat in out:
+            out[stat] = round_half_up(out[stat] / (1 + percent / 100))
+    return out
+
+
+def source_lines(entry):
+    """The comment lines above one bot: what of it is derived, assumed or not staged, and the sheet `verify` compares."""
+    out = ["# %s: %s" % (kind, text) for kind in ("derived", "assumed", "not staged") for text in entry[kind]]
+    sheet = entry["sheet"]
+    if sheet:
+        text = " ".join("%s %d" % (k, sheet["stats"][k]) for k in SHEET_STATS if k in sheet["stats"])
+        if sheet["ratings"]:
+            text += " | " + " ".join("%s %d" % kv for kv in sheet["ratings"].items()) + " within %d" % sheet["error"]
+        if entry["effects"]:
+            out.append("# consumables: " + ", ".join("%d %s %d" % x for x in entry["effects"]))
+        if entry["slots"]:
+            out.append("# item-levels: " + " ".join("%s=%d" % kv for kv in entry["slots"].items()))
+        out.append("# sheet: item-level %s %s%s" % (num(entry["item_level"]), text, " | flat %d" % sheet["flat"] if sheet["flat"] else ""))
+    return out
+
+
+def member_sources(specs, b, pull_items, runes_logged, rune_uses, keyed, holder):
+    """Where the fields of one staged member come from: {"name", "label", "fields": {field: {"source", "value", ...}}, "derived", "assumed", "not staged":
+    [text], "auras", "sheet"}. A thing of the pull or the fight that the stage cannot hold raises StageError when `keyed`."""
+    lo, pull, fit = b["lo"], b["pull"], b["fit"]
+    out = {"name": b["name"], "label": b["label"], "item_level": lo["ilvl"], "derived": [], "assumed": [], "not staged": [], "fields": {}, "sheet": None,
+           "slots": {WCL_SLOT[g["slot"]]: g["itemLevel"] for g in lo["gear"] if g.get("id") and g.get("itemLevel") and WCL_SLOT.get(g.get("slot"), "tabard") not in ("tabard", "shirt")},
+           "effects": []}     # (item id, "aura" or "enchant", what the item leaves on the bot when it is used)
+    fields = out["fields"]
+    auras = [(a.get("ability"), a.get("name") or "", a.get("source")) for a in pull.get("auras") or []]
+
+    def put(field, source, value, text=None, **more):
+        fields[field] = dict(source=source, value=value, **more)
+        if text and source != "logged":
+            out[source].append(text)
+
+    def cannot(text, harmless=False):
+        if keyed and not harmless:
+            raise StageError("%s cannot be staged as logged: %s" % (b["label"] or b["name"], text))
+        out["not staged"].append(text)
+
+    put("race", "logged" if b["logged"] else "assumed", b["race"], "race %s: %s" % (
+        b["race"], "the log gives the side only" if pull.get("faction") in (0, 1) else "the log has none"))
+    put("gender", "assumed", b["gender"])
+    for field, value in (("class", b["class"]), ("spec", b["spec_name"]), ("talents", lo["talents"]), ("item level", num(lo["ilvl"])),
+                         ("gear", gear_lines(lo["gear"]))):
+        put(field, "logged", value)
+
+    pairs = {slot: pair for slot, (pair, _) in (b["marks"] or {}).items() if pair}
+    if fit and fit["error"] is not None:
+        if pairs:
+            put("crafted stats", "derived", pairs, "crafted stats of %s: within %d of the logged sheet%s" % (
+                ", ".join(pairs), fit["error"], ", which also holds " + ", ".join(fit["buffs"]) if fit["buffs"] else ""), error=fit["error"])
+    elif pairs or b["crafted"]:
+        if not pairs:
+            cannot("a crafted item's two stats: the log does not name them and its sheet does not tell them")
+        else:
+            put("crafted stats", "assumed", pairs, "crafted stats of %s: the two largest ratings the logged sheet holds beside the other gear; no set of buffs "
+                "and pairs meets the sheet" % ", ".join(pairs))
+    if not fit or fit["error"] is None:
+        out["assumed"].append("the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet")
+
+    if b["runes"]:
+        noted = b["runes"][1]
+        put("Folio runes", "assumed" if noted else "logged", b["runes"][0], error=noted or None)
+        out["assumed"] += noted
+    elif not runes_logged:
+        put("Folio runes", "assumed", None, "Folio runes: the fight logs no rune event, the spec's default build")
+    if pull_items:
+        given = dict(b["items"])
+        for spell, name, _ in auras:
+            if spell in pull_items.runes and pull_items.runes[spell] in given:
+                item = pull_items.runes[spell]
+                put("augment rune", "logged", item)
+                out["effects"].append((item, "aura", spell))
+                if given[item] > 1:
+                    out["assumed"].append("%d of augment rune %d: the log shows one at the pull, and a death takes it" % (given[item], item))
+            elif spell in FOOD_AURAS:
+                put("food", "assumed", FOOD_AURAS[spell], "food %d: aura %d %s names no food" % (FOOD_AURAS[spell], spell, name))
+                out["effects"].append((FOOD_AURAS[spell], "aura", spell))
+            elif "Well Fed" in name:
+                cannot("food: aura %d %s names no food" % (spell, name))
+            elif "Vantus Rune" in name:
+                cannot("aura %d %s: it works against one raid boss, and no line gives it" % (spell, name), harmless=True)
+            elif "Augment" in name and spell not in pull_items.runes:
+                cannot("aura %d %s: no item gives it" % (spell, name))
+        for n, g in enumerate(pull.get("gear") or []):
+            enchant = g.get("temporaryEnchant") or 0
+            if not enchant:
+                continue
+            slot = WCL_SLOT.get(n, str(n))
+            if n in WEAPON_SLOTS and enchant in pull_items.oils:
+                put("oil " + slot, "logged", pull_items.oils[enchant])
+                out["effects"].append((pull_items.oils[enchant], "enchant", enchant))
+            elif enchant in pull_items.imbues:
+                put("weapon enchant " + slot, "logged", enchant, note="%s: the bot casts its own" % pull_items.imbues[enchant])
+            else:
+                cannot("temporary enchant %d on the %s: no item and no spell gives it" % (enchant, slot))
+        for spell, c in sorted(b["cast"].items(), key=lambda kv: int(kv[0])):
+            if int(spell) in pull_items.other:
+                cannot("%s %d, used %d times: no line gives it" % (pull_items.other[int(spell)], int(spell), int(c.get("n") or 1)), harmless=True)
+    if b["flasks"]:
+        put("flask", "logged", b["flasks"])
+        out["effects"] += [(item, "aura", spell) for spell, item in b["flask_auras"]]
+    out["effects"] = list(dict.fromkeys(out["effects"]))
+    if b["potions"]:
+        put("potions", "logged", [list(x) for x in b["potions"]])
+    for skill, name in b["skills"]:
+        put("profession", "derived", [skill, 100], "profession %s: the player used an object that needs it; its points are not logged" % name)
+    if any(g.get("id") and WCL_SLOT.get(g.get("slot")) == "tabard" for g in lo["gear"]):
+        cannot("the tabard: it has no stats", harmless=True)
+    if b["class"] in PET_CLASSES:
+        put("pet", "assumed", None, "the pet: the log does not name it, the bot calls its own")
+    if keyed and holder:
+        put("keystone holder", "assumed", True, "the keystone: the log does not name its holder, the healer has it")
+    # the auras are kept in the record: who gave each; the raid buffs and class auras come from the bots' own casts
+    out["auras"] = [dict(id=i, name=n, own=src == b["id"]) for i, n, src in auras]
+    stats = bare_stats(pull)
+    if stats:
+        fed = any(i in FOOD_AURAS for i, _, _ in auras)
+        augmented = bool(pull_items) and any(i in pull_items.runes for i, _, _ in auras)
+        out["sheet"] = dict(stats=stats, ratings=fit["bare"] if fit else None, error=fit["error"] if fit else None, flat=50 * fed + 25 * augmented)
+    return out
+
+
 def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
                   gear_stats=None, runes=False, ref_players=None, flasks=None, potions=None, mplus_dir=None, pull_items=None, keystone=None,
-                  route=None, rune_uses=5):
+                  route=None, rune_uses=5, sources=None):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
     the bot's line). `runes` adds each bot's `runes` line, read from the fight's Omnium Folio rune events; a fight with no
@@ -1649,6 +1878,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     `pull_items` (a PullItems) adds the augment rune (`rune_uses` of it), the food and the weapon oil of the pull. `keystone`, a key level, makes the group one that starts a key of the
     logged dungeon: its `keystone` and `instance` lines, `keystone_route` with `route`, the runes that leave no event, and the profession of a
     player that used an object of the dungeon with it.
+    `sources`, a dict, is filled with where every field of every member comes from (`logged`, `derived` or `assumed`), and the file says it above each
+    bot; what the log shows and the stage cannot hold is an error for a keystone party and a `# not staged:` line for a raid.
     A stored mplus-ref run of this report and fight under `mplus_dir` gives the players' races (`join_races`); the rest are
     picked (`race_for`), and the header says which is which."""
     code = valid_code(code)
@@ -1662,30 +1893,37 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         raise StageError("fight %d of %s has no players" % (fight, code))
     rune_log = rune_events(wcl, code, fight) if runes else []
     pulls = pull_events(wcl, code, fight) if flasks or gear_stats or pull_items else {}
+    run = stored_run(code, fight, mplus_dir) if sources is not None else None
     keyed = keystone_of(specs.dbc, f.get("encounterID")) if keystone else None
     drank = {p["name"]: potions.of_casts(p.get("cast_counts")) for p in ref_players or []} if potions else {}
     staged = {}
     for i, p in enumerate(players):
         lo = loadout_of(p, specs, talents)
+        if sources is not None and (lo is None or not lo["talents"] or p.get("id") not in pulls):
+            raise StageError("fight %d of %s: %s cannot be staged: %s" % (fight, code, (labels or {}).get(str(p.get("id"))) or "player %d" % (i + 1),
+                             "no specialization or fewer than %d items in the log" % MIN_GEAR_SLOTS if lo is None else
+                             lo["talents_why"] or "no CombatantInfo event at the pull"))
         if lo is None:
             continue
         pull = pulls.get(p.get("id"), {})
         build = rune_build(rune_log, p.get("id")) if rune_log else None
-        if build and keystone:
+        if build and (keystone or sources is not None):
             build = with_eventless_runes(build)
         stat_rune = next((RUNE_BUFF_STAT[b] for b, passive in RUNE_STAT_BUFFS.items() if build and passive in build[0]), None)
         staged[i] = (lo, pull, build, stat_rune)
 
     casts = {p["name"]: p.get("cast_counts") or {} for p in ref_players or []}
 
+    side = {i: 1 - s[1]["faction"] for i, s in staged.items() if s[1].get("faction") in (0, 1)}     # CombatantInfo: 1 Alliance, 0 Horde
+
     def evidence(i):
         if i not in staged:
-            return None, None
+            return None, None, None
         lo, pull, _, stat_rune = staged[i]
         cast = casts.get((labels or {}).get(str(players[i].get("id"))), {})
         racial = next((specs.racial_spells[int(s)] for s in cast if int(s) in specs.racial_spells), None)
         fit = gear_stats and gear_stats.converted_pairs(pull, specs.spec[lo["spec"]]["class_id"], stat_rune, level)
-        return racial, "The Human Spirit" in fit["buffs"] if fit and fit["error"] is not None else None
+        return racial, "The Human Spirit" in fit["buffs"] if fit and fit["error"] is not None else None, side.get(i)
 
     run_id, roster = stored_roster(code, fight, mplus_dir)
     logged = join_races(specs, roster, [(i, s) for i, p in enumerate(players) if (s := player_spec(p, specs))], evidence)
@@ -1695,7 +1933,15 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         if not specs.race_ids(race, class_id):
             raise StageError("mplus-ref run %s logs a %s %s: the DB2 files (CharBaseInfo) give the class no such race"
                              % (run_id, race, specs.class_word(spec_id)))
+        if i in side and side[i] not in {specs.race_faction[r] for r in specs.race_ids(race, class_id)}:
+            raise StageError("mplus-ref run %s logs a %s for a player of the %s in the log" % (run_id, race, FACTION_NAMES[side[i]]))
     faction = group_faction(specs, [logged[i] for i in staged if i in logged], code, fight)
+    if not logged and side:
+        horde = sum(side.values())
+        faction = "horde" if 2 * horde > len(side) else "alliance" if 2 * horde < len(side) else faction
+    if run and sources is not None:
+        check_roster(specs, talents, run, [((labels or {}).get(str(players[i].get("id"))) or "player %d" % (i + 1), s[0]["spec"], s[0]["talents"], s[0]["ilvl"])
+                                           for i, s in staged.items()])
     used = set()
     bots = []
     for i, p in enumerate(players):
@@ -1705,26 +1951,29 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         spec = lo["spec"]
         class_id = specs.spec[spec]["class_id"]
         name = gen_name("%s|%d|%d" % (code, fight, i), used, avoid=[p.get("name", "")])
-        marks, human = None, logged[i] == "Human" if i in logged else None
+        marks, fit, human = None, None, logged[i] == "Human" if i in logged else None
         if gear_stats:
             fit = gear_stats.converted_pairs(pull, class_id, stat_rune, level, human)
             marks = fitted_marks(fit, crafted_marks(gear_stats.crafted_pairs(cinfo(p), class_id, level, bool(human))))
             if human is None and fit and fit["error"] is not None:
                 human = "The Human Spirit" in fit["buffs"]
-        race, gender = race_for(specs, faction, class_id, code, fight, i, human)
-        other_side = False
+        own = FACTION_NAMES[side[i]].lower() if i in side else faction
+        race, gender = race_for(specs, own, class_id, code, fight, i, human)
         if i in logged:
             race = logged[i]
-            other_side = all(specs.race_faction[r] != FACTION_SIDE[faction] for r in specs.race_ids(race, class_id))
+        other_side = all(specs.race_faction[r] != FACTION_SIDE[faction] for r in specs.race_ids(race, class_id))
         cast = casts.get((labels or {}).get(str(p.get("id"))), {})
         bots.append({"name": name, "items": pull_items.of_pull(pull, rune_uses) if pull_items else [],
                      "skills": [(skill, word_) for spell, (skill, word_, without) in USE_NEEDS_SKILL.items()
                                 if keystone and str(spell) in cast and specs.class_word(spec) not in without],
                      "logged": i in logged, "other_side": other_side, "label": (labels or {}).get(str(p.get("id"))),
                      "flasks": flasks.of_auras(pull.get("auras")) if flasks else [],
+                     "flask_auras": [(a["ability"], flasks.item[a["ability"]]) for a in pull.get("auras") or [] if a.get("ability") in flasks.item] if flasks else [],
                      "potions": drank.get((labels or {}).get(str(p.get("id"))), []),
                      "runes": build, "race": race, "gender": gender,
-                     "faction": faction.capitalize() if both_factions(specs, race) else None,
+                     "id": p.get("id"), "pull": pull, "fit": fit, "cast": cast, "crafted": bool(gear_stats and gear_stats.gear_only(cinfo(p)["gear"], class_id, level)[1])
+                     if gear_stats and gear_stats.have_tables else False,
+                     "faction": own.capitalize() if both_factions(specs, race) else None,
                      "class": specs.class_word(spec),
                      "spec": specs.spec_word(spec), "spec_name": specs.spec[spec]["name"], "lo": lo,
                      "marks": marks})
@@ -1766,13 +2015,29 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     lines.append("# bot names are generated; no player name is in this file")
     lines.append("")
     holder = next((b for b in bots if specs.spec[b["lo"]["spec"]]["role"] == 1), bots[0])
+    entries = {}
+    if sources is not None:
+        for b in bots:
+            entries[b["name"]] = member_sources(specs, b, pull_items, bool(rune_log), rune_uses, bool(keyed), b is holder)
+        assumed = ["gender"] + ([] if run and run.get("roster") else ["race"] if picked else [])
+        if keyed and not route:
+            assumed.append("route (%s)" % ("no guide has one of run %s" % run["run_id"] if run else "no stored raider.io run of the fight"))
+        if keyed and level != MAX_LEVEL:
+            raise StageError("a keystone party is of level %d" % MAX_LEVEL)
+        sources.update(report=code, fight=fight, encounter=f.get("encounterID"), run=run and run["run_id"], keystone=keystone, route=route,
+                       logged=list(SOURCED), assumed=assumed, members=list(entries.values()))
+        lines[-1:] = ["# logged: %s; derived, assumed and not staged values are named above each bot" % ", ".join(
+                          x for x in SOURCED if not (picked and x == "race")),
+                      "# assumed for every bot: %s" % ", ".join(assumed), ""]
     for b in bots:
         if b["label"]:
             lines.append("# reference-player: %s" % b["label"])
         if b["label"] in off:
             lines.append("# finder_role %s: %s" % off[b["label"]])
         words = [b["name"], b["race"]] + ([b["faction"]] if b["faction"] else []) + [b["gender"].capitalize(), b["class"], b["spec"]]
-        if b["runes"]:
+        if sources is not None:
+            lines.extend(source_lines(entries[b["name"]]))
+        elif b["runes"]:
             lines.extend("# runes: " + n for n in b["runes"][1])
         lines.append("bot %s %d" % (" ".join(words), level))
         if b["label"] in off:
@@ -2958,6 +3223,300 @@ def compose(texts):
     return "\n".join(out), renamed
 
 
+# ---------------------------------------------------------------------------
+# verify: a slice's characters against the stage file they were made from
+# ---------------------------------------------------------------------------
+
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+VERIFY_JOBS = 16
+TEMP_ENCHANT_FIELD = 4      # item_instance.enchantments holds (id duration charges) per enchantment slot, the temporary one second
+RATING_NAME = {"crit": "crit", "haste": "haste", "mastery": "mastery", "vers": "versatility"}
+RATING_ROUNDING = 5         # each item, gem and enchant is rounded on its own: the server's sum and the log's differ by up to this
+STAMINA_OFF = 0.01          # the same gear gives the logged Stamina within 0.1 percent; one missing item is over 3 percent
+# The logged primary stat can hold a trinket's or a weapon enchant's effect at the pull that a staged bot has not (up to 5.2 percent on the parties measured)
+PRIMARY_OFF = (-0.01, 0.07)
+ALL_RUNES = sorted({i for _, group in RUNE_TIERS for i in group.values()})
+
+
+def staged_bots(text):
+    """({bot name: its fields}, [set of names of a party or raid]) of a stage file of bots: one `from-report` wrote or `stage-save` saved."""
+    bots, groups, above, bot, part = {}, [], [], None, None
+    for raw in text.splitlines():
+        code = raw.partition(" #")[0].rstrip() if not raw.startswith("#") else ""
+        if raw.startswith("#"):
+            above.append(raw[1:].strip())
+            continue
+        words = code.split()
+        if not words:
+            bot = part = None
+            continue
+        if not raw[:1].isspace():
+            bot = part = None
+            if words[0] == "bot":
+                bot = bots[words[1]] = {"header": words[2:], "gear": {}, "bags": defaultdict(int), "gives": defaultdict(int), "skills": {}, "runes": None,
+                                        "talents": None, "keystone": None, "label": None, "sheet": None, "slots": {}, "effects": []}
+                for line in above:
+                    key, _, value = line.partition(": ")
+                    if key == "reference-player":
+                        bot["label"] = value
+                    elif key == "sheet":
+                        bot["sheet"] = parse_sheet(value)
+                    elif key == "item-levels":
+                        bot["slots"] = {k: int(v) for k, v in (x.split("=") for x in value.split())}
+                    elif key == "consumables":
+                        bot["effects"] = [(int(i), kind, int(n)) for i, kind, n in (x.split() for x in value.split(", "))]
+            elif words[0] in ("party", "raid"):
+                groups.append({n for n in "".join(words[1:]).split(",") if n})
+            elif words[0] in ("include", "template", "defaults"):
+                raise StageError("verify reads a file of bots and groups, not one with `%s`" % words[0])
+            above = []
+            continue
+        above = []
+        if bot is None:
+            continue
+        slot = re.match(r"([\w.]+)=[^,]*,(.*)$", words[0])
+        if words[0] in ("gear", "bags"):
+            part = words[0]
+        elif slot and part:
+            f = dict(x.partition("=")[::2] for x in slot[2].split(","))
+            if part == "gear":
+                ids = lambda k: [int(x) for x in re.split(r"[/:]", f.get(k) or "") if x]  # noqa: E731
+                bot["gear"][slot[1]] = {"id": int(f["id"]), "bonus": sorted(set(ids("bonus_id"))), "enchant": int(f.get("enchant_id") or 0),
+                                        "gems": ids("gem_id"), "crafted stats": ids("crafted_stats")}
+            elif "." in slot[1] or not slot[1].startswith("bag"):
+                bot["bags"][int(f["id"])] += int(f.get("count") or 1)
+        elif words[:2] == [".bots", "give"]:
+            bot["gives"][int(words[3])] += int(words[4])
+        elif words[0] == "runes":
+            bot["runes"] = [int(x) for x in words[1:] if x.isdigit()]
+        elif words[0] == "skill":
+            bot["skills"][int(words[1])] = int(words[2].partition("/")[0])
+        elif words[0] in ("talents", "keystone"):
+            bot[words[0]] = " ".join(words[1:])
+    return bots, groups
+
+
+def parse_sheet(value):
+    """The `# sheet:` line of `source_lines` as {"item level", "stats": {}, "ratings": {}, "error", "flat"}."""
+    out = {"stats": {}, "ratings": {}, "error": 0, "flat": 0}
+    for part in value.split(" | "):
+        words = part.split()
+        for k, v in zip(words[::2], words[1::2]):
+            if k == "item-level":
+                out["item level"] = float(v)
+            elif k in ("within", "flat"):
+                out["error" if k == "within" else "flat"] = int(v)
+            else:
+                out["stats" if k in SHEET_STATS else "ratings"][k] = int(v)
+    return out
+
+
+def parse_bot_stats(text):
+    """The answer of `.bots stats <bot>`: {"item level", "stats", "ratings" (without its rating auras), "flat" (the primary stat of the food and the
+    augment rune), "auras": {id: name}, "slots": {slot: (item id, item level)}}, or None when the server gave no sheet."""
+    head = re.search(r"level \d+ spec \d+ ilvl ([\d.]+) \| str (\d+) agi (\d+) sta (\d+) int (\d+) ", text)
+    rating = re.search(r"rating crit (-?\d+) .*?haste (-?\d+) .*?mastery (-?\d+) .*?vers (-?\d+) ", text)
+    if not head or not rating:
+        return None
+    out = {"item level": float(head[1]), "stats": dict(zip(("strength", "agility", "stamina", "intellect"), map(int, head.groups()[1:]))),
+           "ratings": dict(zip(("crit", "haste", "mastery", "versatility"), map(int, rating.groups()))), "flat": 0, "auras": {}, "slots": {}}
+    for m in re.finditer(r"^\s*aura (\d+) '(.*)' eff \d+ type (\d+) misc (-?\d+) amount (-?[\d.]+)", text, re.M):
+        spell, kind, misc, amount = int(m[1]), int(m[3]), int(m[4]), float(m[5])
+        out["auras"][spell] = m[2]
+        if kind == AURA_MOD_RATING:
+            for mask, stat in RATING_MASK_STAT.items():
+                if misc & mask:
+                    out["ratings"][stat] -= round_half_up(amount)
+        elif kind == 29 and misc == -2:
+            out["flat"] += int(amount)
+        if spell in PERCENT_BUFFS and kind == 137:
+            stat = PERCENT_BUFFS[spell][0]
+            out["stats"][stat] = round_half_up(out["stats"][stat] / (1 + amount / 100))
+    if line := re.search(r"^\s*auras: (.*)$", text, re.M):
+        out["auras"].update((int(i), n) for i, n in re.findall(r"(\d+) '(.*?)'(?:, |$)", line[1]))
+    for m in re.finditer(r"^\s*item slot (\d+) (\d+) ilvl (\d+)", text, re.M):
+        if int(m[1]) in SLOT_NAME:
+            out["slots"][SLOT_NAME[int(m[1])]] = (int(m[2]), int(m[3]))
+    return out
+
+
+def talent_nodes(talents, text):
+    reader = BitReader(text)
+    reader.read(8)
+    return talents.decode(text, reader.read(16))["nodes"]
+
+
+def compare_bot(want, have, stats, rows, talents):
+    """(differences, things the server did not answer) of one staged bot: `want` its block of the stage file, `have` its saved block, `stats` its
+    `parse_bot_stats`, `rows` {"runes": set, "enchants": {slot: temporary enchant}} of the characters database."""
+    if have is None:
+        return ["the server has no such character online"], []
+    off, open_ = [], []
+    plain = lambda words: sorted(re.sub(r"\W", "", w).lower() for w in words)  # noqa: E731
+    if plain(want["header"]) != plain(have["header"]):
+        off.append("%s, not %s" % (" ".join(have["header"]), " ".join(want["header"])))
+    if want["talents"]:
+        if not have["talents"]:
+            off.append("no talents")
+        else:
+            a, b = talent_nodes(talents, want["talents"]), talent_nodes(talents, have["talents"])
+            for n in sorted(set(a) | set(b)):
+                if a.get(n) != b.get(n):
+                    off.append("talent node %d: %s, not %s" % (n, *("entry %d rank %d" % x if x else "none" for x in (b.get(n), a.get(n)))))
+    for slot in [x for x in SLOT_ORDER if x in want["gear"] or x in have["gear"]]:
+        a, b = want["gear"].get(slot), have["gear"].get(slot)
+        if not a or not b:
+            off.append("%s: %s" % (slot, "empty, not item %d" % a["id"] if a else "item %d, not empty" % b["id"]))
+            continue
+        for key in a:
+            if a[key] != b[key] and not (key == "crafted stats" and not a[key]):
+                show = lambda v: "/".join(map(str, v)) if isinstance(v, list) else str(v)  # noqa: E731
+                off.append("%s %s %s, not %s" % (slot, key, show(b[key]) or "none", show(a[key]) or "none"))
+    for skill, points in want["skills"].items():
+        if have["skills"].get(skill, 0) < points:
+            off.append("profession %d at %d, not %d" % (skill, have["skills"].get(skill, 0), points))
+    if want["runes"] is not None:
+        if rows is None or not rows["runes"] and want["runes"]:
+            open_.append("Folio runes (not in the characters database)")
+        elif rows["runes"] != set(want["runes"]):
+            off.append("Folio runes %s, not %s" % (" ".join(map(str, sorted(rows["runes"]))) or "none", " ".join(map(str, sorted(want["runes"]))) or "none"))
+    if want["keystone"]:
+        open_.append("the keystone's level (the key's own events have it)")
+
+    auras = stats["auras"] if stats else {}
+    effects = defaultdict(list)
+    for item, kind, value in want["effects"]:
+        effects[item].append((kind, value))
+    for item, n in want["gives"].items():
+        left = n - have["bags"].get(item, 0)
+        if left <= 0:
+            continue
+        used = effects.get(item)
+        on = [k == "aura" and (v in auras or v in FOOD_AURAS and any("Well Fed" in x for x in auras.values()))
+              or k == "enchant" and rows is not None and v in rows["enchants"].values() for k, v in used or []]
+        if used and not any(on):
+            off.append("item %d: %d of %d in the bags and nothing of it on the bot" % (item, n - left, n))
+        elif not used and left > 1:     # a potion drunk since the staging is no difference
+            off.append("item %d: %d in the bags, not %d" % (item, n - left, n))
+
+    if not stats:
+        return off, open_ + ["the stat sheet (.bots stats)"]
+    for slot, level in want["slots"].items():
+        if slot in stats["slots"] and stats["slots"][slot][1] != level:
+            off.append("%s item level %d, not %d" % (slot, stats["slots"][slot][1], level))
+    sheet = want["sheet"]
+    if not sheet:
+        return off, open_ + ["the logged sheet (the stage file has no `# sheet:` line)"]
+    if math.floor(stats["item level"]) != math.floor(sheet["item level"]):
+        off.append("worn item level %s, not %s" % (num(stats["item level"]), num(sheet["item level"])))
+    if sheet["ratings"]:
+        limit = sheet["error"] + RATING_ROUNDING
+        off += ["%s %d, not %d (limit %d)" % (k, stats["ratings"][k], v, limit) for k, v in sheet["ratings"].items() if abs(stats["ratings"][k] - v) > limit]
+    else:
+        open_.append("crit, haste, mastery, versatility (no set of buffs meets the logged sheet)")
+    logged = {k: v for k, v in sheet["stats"].items() if k in stats["stats"]}
+    primary = max((k for k in logged if k != "stamina"), key=logged.get, default=None)
+    if primary:
+        ours = stats["stats"][primary] + sheet["flat"] - stats["flat"]
+        gap = (logged[primary] - ours) / logged[primary]
+        if not PRIMARY_OFF[0] <= gap <= PRIMARY_OFF[1]:
+            off.append("%s %d, not %d (%+.1f%%)" % (primary, ours, logged[primary], -100 * gap))
+    if "stamina" in logged and abs(stats["stats"]["stamina"] / logged["stamina"] - 1) > STAMINA_OFF:
+        off.append("stamina %d, not %d" % (stats["stats"]["stamina"], logged["stamina"]))
+    if "armor" in sheet["stats"]:
+        open_.append("armor (.bots stats does not print it)")
+    return off, open_
+
+
+def run_observe(args, timeout=60):
+    """(exit code, output) of one tools/observe call."""
+    try:
+        p = subprocess.run([str(OBSERVE), *args], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, "no answer within %d s" % timeout
+    return p.returncode, p.stdout + (p.stderr if p.returncode else "")
+
+
+def character_rows(observe, target, names, want_runes):
+    """{name: {"runes", "enchants"}} from the characters database, once the server has written what `saveall` asked for; {} when it never has."""
+    listed = ",".join("'%s'" % n for n in names)
+    sql = ("SELECT c.name, 'rune', CAST(s.spell AS CHAR) FROM characters c JOIN character_spell s ON s.guid = c.guid WHERE c.name IN (%s) AND s.spell IN (%s) "
+           "UNION ALL SELECT c.name, CONCAT('slot', i.slot), SUBSTRING_INDEX(SUBSTRING_INDEX(ii.enchantments, ' ', %d), ' ', -1) FROM characters c "
+           "JOIN character_inventory i ON i.guid = c.guid AND i.bag = 0 AND i.slot IN (15, 16) JOIN item_instance ii ON ii.guid = i.item WHERE c.name IN (%s)"
+           % (listed, ",".join(map(str, ALL_RUNES)), TEMP_ENCHANT_FIELD, listed))
+    out = {}
+    for attempt in range(4):
+        if attempt:
+            time.sleep(0.7)
+        code, text = observe([target, "db", sql])
+        if code:
+            raise StageError("the characters database of %s did not answer: %s" % (target, text.strip()[-300:]))
+        out = {n: {"runes": set(), "enchants": {}} for n in names}
+        for line in text.splitlines():
+            f = line.split("\t")
+            if len(f) == 3 and f[0] in out and f[2].isdigit():
+                if f[1] == "rune":
+                    out[f[0]]["runes"].add(int(f[2]))
+                elif int(f[2]):
+                    out[f[0]]["enchants"][f[1]] = int(f[2])
+        if all(out[n]["runes"] for n in want_runes):
+            break
+    return out
+
+
+def verify_stage(target, text, observe=run_observe, talents=None):
+    """[{"name", "label", "off": [differences], "open": [not answered]}] of every bot of a stage file text on slice `target`. Read-only, but for the
+    `saveall` that makes the server write its characters."""
+    if target == "live":
+        raise StageError("verify reads a slice's staged characters, never the live stack")
+    bots, groups = staged_bots(text)
+    if not bots:
+        raise StageError("the stage file has no bot")
+    names = list(bots)
+    code, answer = observe([target, "console", "saveall"])
+    if code:
+        raise StageError("slice %s did not answer: %s" % (target, answer.strip()[-300:]))
+
+    def saved():
+        code, answer = observe([target, "stage-save", "verify.stage", ",".join(names)], 90)
+        path = re.search(r"^saved: (\S+)", answer, re.M)
+        if code or not path:
+            raise StageError("stage-save of the %d characters failed: %s" % (len(names), answer.strip()[-400:]))
+        return staged_bots(Path(path[1]).read_text(encoding="utf-8"))
+
+    with ThreadPoolExecutor(VERIFY_JOBS) as pool:
+        save = pool.submit(saved)
+        rows = pool.submit(character_rows, observe, target, names, [n for n in names if bots[n]["runes"]])
+        sheets = {n: pool.submit(observe, [target, "console", "bots stats " + n]) for n in names}
+        talents = talents or Talents()
+        (have, together), rows = save.result(), rows.result()
+        sheets = {n: parse_bot_stats(job.result()[1]) for n, job in sheets.items()}
+    out = []
+    for n, want in bots.items():
+        off, open_ = compare_bot(want, have.get(n), sheets[n], rows.get(n), talents)
+        group = next((g for g in groups if n in g), None)
+        if group and n in have:
+            with_ = next((g for g in together if n in g), {n})
+            if with_ != group:
+                off.append("grouped with %s, not %s" % (",".join(sorted(with_ - {n})) or "nobody", ",".join(sorted(group - {n}))))
+        out.append({"name": n, "label": want["label"], "off": off, "open": open_})
+    return out
+
+
+def verify_text(rows):
+    """One line per bot that is right, else its differences; the things the server did not answer once, with the bots."""
+    lines, open_ = [], defaultdict(list)
+    for r in rows:
+        who = "%s (%s)" % (r["name"], r["label"]) if r["label"] else r["name"]
+        lines.append("%s: %s" % (who, "%d differences" % len(r["off"]) if r["off"] else "as staged"))
+        lines += ["  " + x for x in r["off"]]
+        for x in r["open"]:
+            open_[x].append(r["name"])
+    lines += ["not answered: %s: %s" % (x, "every bot" if len(names) == len(rows) else ", ".join(names)) for x, names in open_.items()]
+    bad = sum(bool(r["off"]) for r in rows)
+    return "\n".join(lines + ["%d of %d bots as staged" % (len(rows) - bad, len(rows))])
+
+
 def stage_paths(args, library):
     out = []
     for a in args or [str(library)]:
@@ -3062,17 +3621,27 @@ def main():
     @click.option("--potions/--no-potions", default=True, show_default=True,
                   help="with --labels and --reference-file, write `.bots give <bot> <potion item> <uses>` for each potion the bot's "
                        "reference player drank in the fight")
-    @click.option("--pull-items/--no-pull-items", default=False, show_default=True,
+    @click.option("--pull-items/--no-pull-items", default=True, show_default=True,
                   help="write `.bots give` lines for the augment rune, the food and the weapon oils a player had at the pull")
-    @click.option("--keystone", type=click.IntRange(2, 99), help="the party starts a key of this level in the logged dungeon: its keystone and "
-                  "instance lines, the runes that leave no event, and --pull-items")
-    @click.option("--route", help="with --keystone: the route of the dungeon's guide the party follows (`keystone_route`)")
+    @click.option("--keystone", type=click.IntRange(2, 99), help="the party starts a key of this level in the logged dungeon (default for a keystone "
+                  "run: the logged level, from its stored raider.io run or --reference-file)")
+    @click.option("--route", help="the route of the dungeon's guide the party follows (`keystone_route`; default: the guide's route of the stored raider.io run)")
+    @click.option("--json", "record", type=click.Path(dir_okay=False), help="also write where each field of each member comes from (logged, derived, assumed) here")
     @with_common
-    def from_report(code, fight, out, level, reference, labels, reference_file, runes, flasks, potions, pull_items, keystone, route, offline, cache, reserve, wait,
+    def from_report(code, fight, out, level, reference, labels, reference_file, runes, flasks, potions, pull_items, keystone, route, record, offline, cache, reserve, wait,
                     dbc):
         """One logged fight as a stage file: a bot per player and a raid (or party) block."""
+        doc = json.loads(Path(reference_file).read_text()) if reference_file else {}
+        run = stored_run(code, fight)
+        if run and keystone is None:
+            keystone = run["mythic_level"]
+        keystone = keystone or doc.get("keystone")
+        route = route or (guide_route(run["run_id"]) if run else None)
         if route and not keystone:
             raise StageError("--route needs --keystone LEVEL")
+        if keystone and keystone != doc.get("keystone", keystone):
+            print("stage-library: +%d, the log is of a +%d" % (keystone, doc["keystone"]), file=sys.stderr)
+        sources = {}
         wcl = make_wcl(offline, cache, reserve, wait)
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
         text = render_report(wcl, specs, talents, code, fight, level, reference=reference,
@@ -3080,8 +3649,10 @@ def main():
                              gear_stats=GearStats(Path(dbc)), runes=runes,
                              flasks=Flasks(Path(dbc)) if flasks else None,
                              potions=Potions(Path(dbc)) if potions and reference_file else None,
-                             ref_players=json.loads(Path(reference_file).read_text()).get("players") if reference_file else None,
-                             pull_items=PullItems(Path(dbc)) if pull_items or keystone else None, keystone=keystone, route=route)
+                             ref_players=doc.get("players"),
+                             pull_items=PullItems(Path(dbc)) if pull_items else None, keystone=keystone, route=route, sources=sources)
+        if record:
+            Path(record).write_text(json.dumps(sources, indent=1, sort_keys=True) + "\n")
         if out:
             Path(out).write_text(text)
         else:
@@ -3158,6 +3729,18 @@ def main():
         bad = [f for f in found if f.ack is None and f.kind in kinds]
         if bad:
             print("stage-library: %d finding(s) of kind %s: the file is refused" % (len(bad), "/".join(kinds)), file=sys.stderr)
+            sys.exit(1)
+
+    @cli.command("verify")
+    @click.argument("target", metavar="SLICE")
+    @click.argument("file", type=click.Path(dir_okay=False, exists=True))
+    @click.option("--json", "as_json", is_flag=True, help="one JSON document")
+    def verify(target, file, as_json):
+        """Compare the characters on SLICE with the stage file FILE they were staged from: race, talents node by node, every item with its bonus ids,
+        enchant, gems, crafted stats and item level, Folio runes, consumables, group, and the stat sheet with the log's. Exit 1 when one differs."""
+        rows = verify_stage(target, Path(file).read_text(encoding="utf-8"))
+        print(json.dumps(rows, indent=1) if as_json else verify_text(rows))
+        if any(r["off"] for r in rows):
             sys.exit(1)
 
     @cli.command("suffix")

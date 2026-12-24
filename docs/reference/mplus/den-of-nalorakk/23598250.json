@@ -43,35 +43,45 @@
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Goblin"
+   "race": "Goblin",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzMjZMsAbwMW0YbAZGYDzMY2mZMa2WmZ2MjBMzMjxsMLGAAGAzMYmBgBMA",
+   "item_level": 330.125
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 334
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbbzMGjZZbZMmhZAAAAgFzsBDYAzGTIzCAMLzMzYstYajZGjlZMzMjZxyMzywYmZBAYAgZGDDD",
+   "item_level": 332.125
   },
   {
    "label": "DeathKnight-Blood 1",
    "class": "Death Knight",
    "spec": "Blood",
    "role": "tank",
-   "race": "Undead"
+   "race": "Undead",
+   "talents": "CoPAAAAAAAAAAAAAAAAAAAAAAwMzyMzMmxMzMMbzMz0MLmZMzMAAAAAmxMzMzMDzYAAzMzMzAAAYgBmxiGLbgsNgNAzYGAAwMDgB",
+   "item_level": 325.938
   },
   {
    "label": "Rogue-Subtlety 2",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZgZmZGzMbzYmZbbMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 296.5
   }
  ],
  "videos": [],

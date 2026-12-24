@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -527,7 +528,7 @@ class FakeShell:
         self.calls, self.on_stage, self.stopped = [], on_stage, False
         self.answers = {"rev": (0, "rev ok: s1 runs abc123 (its tree HEAD)\n"), "check": (0, "world files=3 applied=3 pending=0 newest=x\n"),
                         "count": (1, "0\n"), "bots perf": (0, "BOTPERF world_tick bots=1 max_us=5430 core_pct=4\n"),
-                        "server info": (0, "TrinityCore rev. abc123\nUpdate time diff: 12ms.\n"), "restart": (0, ""), "down": (0, "")} | answers
+                        "server info": (0, "TrinityCore rev. abc123\nUpdate time diff: 12ms.\n"), "restart": (0, ""), "down": (0, ""), "verify": (0, "10 of 10 bots as staged\n")} | answers
 
     def run(self, args, timeout=120):
         args = [str(a) for a in args]
@@ -669,6 +670,65 @@ def test_play_saves_and_fails_when_a_key_never_starts(slice_root):
     with pytest.raises(player.PlayError, match="the set is not whole"):
         make_plan(slice_root, FakeShell(staged(slice_root, clock, fast_only=True)), clock=clock).run()
     assert (slice_root / "out/bots-events.sqlite.zst").exists()
+
+
+def test_play_stops_when_a_staged_bot_differs(slice_root):
+    clock = FakeClock(time.time())
+    shell = FakeShell(staged(slice_root, clock), verify=(1, "Tankaaa: 1 differences\n  Draenei, not Orc\n9 of 10 bots as staged\n"))
+    with pytest.raises(player.PlayError, match="(?s)not the logged player.*Draenei, not Orc"):
+        make_plan(slice_root, shell, clock=clock).run()
+    check = next(c for c in shell.calls if "verify" in c)
+    assert check == ["tools/stage-library/stage-library", "verify", "s1", str(slice_root / "out/set.stage")]
+    assert shell.calls.index(check) > next(i for i, c in enumerate(shell.calls) if "stage" in c)
+    assert "Draenei, not Orc" in (slice_root / "out/verify.txt").read_text() and not (slice_root / "out/set.json").exists()
+
+
+def test_refs_go_through_the_reference_store(tmp_path):
+    """A stored run's stage is read; a run not stored is fetched, one without a stage gets it."""
+    class Store:
+        def __init__(self):
+            self.calls, self.saved, self.staged = [], {1, 2}, {1}
+
+        def run(self, args, timeout=120):
+            args = [str(a) for a in args]
+            self.calls.append(args[1:])
+            run = int(re.search(r"\d+$", args[2])[0]) if args[1] != "compose" else 0
+            if args[1] == "path":
+                if run not in self.saved:
+                    return 2, f"wcl-ref: raider.io run {run} is not stored; tools/mplus-ref/mplus-ref save {run}"
+                if run not in self.staged:
+                    return 2, f"wcl-ref: x.stage is not stored; wcl-ref rebuild run:{run} --stage"
+                (tmp_path / f"{run}.stage").write_text(STAGE + f"  keystone_route r{run}\n")
+                return 0, f"{tmp_path}/{run}.stage\n"
+            if args[1] == "save":
+                if run == 9:
+                    return 2, "no whole-run Warcraft Logs fight found"
+                self.saved.add(run)
+            elif args[1] == "rebuild":
+                self.staged.add(run)
+            else:
+                Path(args[-1]).write_text("".join(Path(p).read_text() for p in args[2:-2]))
+            return 0, ""
+    store = Store()
+    texts = player.reference_stages(store, [1, 2, 3])
+    assert [player.route_of(t) for t in texts] == ["r1", "r2", "r3"]
+    assert [c[:2] for c in store.calls if c[0] != "path"] == [["rebuild", "run:2"], ["save", "3"], ["rebuild", "run:3"]]
+    out = player.compose_stages(store, texts, tmp_path / "set/refs.stage")
+    assert out.read_text() == "".join(texts) and [p.name for p in out.parent.iterdir()] == ["refs.stage"]
+    with pytest.raises(player.PlayError, match="run 9: no whole-run"):
+        player.reference_stages(store, [9])
+    assert mr.run_ids("26968381, 27217303") == [26968381, 27217303]
+    for bad in ("blood", "", "1,1"):
+        with pytest.raises(mr.click.BadParameter):
+            mr.run_ids(bad)
+
+
+def test_refs_all_takes_the_stored_runs_with_a_stage():
+    den = mr.Dungeon(HERE.parent / "dungeons" / "den-of-nalorakk.toml")
+    runs = mr.staged_runs(den, {24})
+    assert len(runs) == 7 and 26968381 in runs and mr.staged_runs(den, None) == runs
+    with pytest.raises(mr.Fail, match=r"no stored run with a stage file at \+30"):
+        mr.staged_runs(den, {30})
 
 
 def test_play_stops_on_a_failed_stage(slice_root):

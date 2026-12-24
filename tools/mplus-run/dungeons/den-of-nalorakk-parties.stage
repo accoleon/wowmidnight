@@ -9,9 +9,18 @@
 #   Tethou       Rogue        Subtlety       338
 # races logged (mplus-ref run 26968381): Kedrelsor Dwarf, Braevlitoth Dwarf, Gelvein NightElf, Gouglorflun Dwarf, Tethou Dwarf
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: DeathKnight-Blood 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of chest, legs, shoulder: within 1 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 2615 agility 513 intellect 334 stamina 80348 armor 8938 | crit 990 haste 1103 mastery 899 versatility 196 within 1 | flat 75
 bot Kedrelsor Dwarf Male DeathKnight Blood 90
   runes 1279599 1279605 1287555 1279609 1279614
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyYGmxMzMMbzMz0MbzMjZmBAAAAwMMzMzMjZGDAYmZmZGAAADMwMW0YZDw2A2AMjBAAYmBMGA
@@ -42,6 +51,14 @@ bot Kedrelsor Dwarf Male DeathKnight Blood 90
   .bots give Kedrelsor 271884 4
 
 # reference-player: Paladin-Holy 1
+# derived: crafted stats of legs, shoulder, hands: within 2 of the logged sheet, which also holds Liquid Luster (item level 295)
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241320 aura 1235057
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=341
+# sheet: item-level 338 strength 679 agility 215 intellect 3802 stamina 48202 armor 4778 | crit 839 haste 1311 mastery 474 versatility 619 within 2 | flat 75
 bot Braevlitoth Dwarf Female Paladin Holy 90
   runes 1279599 1279603 1287555 1279613 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -73,6 +90,14 @@ bot Braevlitoth Dwarf Female Paladin Holy 90
   keystone 586 24
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, legs: within 1 of the logged sheet, which also holds stat rune haste x1 (Folio item level 306), Devastating Power x5
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303186 Vantus Rune: Zul'jan: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 338 strength 3247 agility 430 intellect 422 stamina 49893 armor 2856 | crit 1139 haste 904 mastery 837 versatility 107 within 1 | flat 75
 bot Gelvein NightElf Male Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -102,7 +127,13 @@ bot Gelvein NightElf Male Warrior Arms 90
   .bots give Gelvein 271884 2
 
 # reference-player: Shaman-Elemental 1
-# runes: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# derived: crafted stats of feet, chest, legs, shoulder: within 3 of the logged sheet
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 241326 aura 1235111
+# item-levels: head=334 neck=344 shoulder=344 chest=344 waist=331 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=331 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 269 agility 636 intellect 3893 stamina 52100 armor 3040 | crit 720 haste 794 mastery 1272 versatility 221 within 3 | flat 75
 bot Gouglorflun Dwarf Male Shaman Elemental 90
   runes 1279599 1279603 1287555 1279610 1279615
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmlZmZwCaDzsNzyMmZegxsMLzMLDjZmFAgZMAmZMMMA
@@ -132,7 +163,16 @@ bot Gouglorflun Dwarf Male Shaman Elemental 90
   .bots give Gouglorflun 271884 2
 
 # reference-player: Rogue-Subtlety 1
-# runes: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# derived: crafted stats of head, chest, hands, shoulder: within 1 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 517 agility 2809 intellect 421 stamina 45480 armor 1203 | crit 1026 haste 832 mastery 1189 versatility 144 within 1 | flat 75
 bot Tethou Dwarf Female Rogue Subtlety 90
   runes 1279599 1279603 1287555 1279612 1279615
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -176,11 +216,19 @@ party Kedrelsor,Braevlitoth,Gelvein,Gouglorflun,Tethou
 #   Brelnaek     Warrior      Arms           339
 #   Vishor       Druid        Feral          335
 #   Dredaeteix   Rogue        Outlaw         338
-# races logged (mplus-ref run 26019547): Hegei Dwarf, Brelnaek NightElf, Vishor NightElf, Dredaeteix Dwarf, Drarkaek Orc
+# races logged (mplus-ref run 26019547): Hegei Dwarf, Drarkaek Orc, Brelnaek NightElf, Vishor NightElf, Dredaeteix Dwarf
 # Drarkaek: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: Monk-Brewmaster 1
+# derived: crafted stats of chest, head, waist, hands, shoulder: within 2 of the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 242747 aura 1285644, 237371 enchant 7905, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=331 trinket1=341 trinket2=341 back=334 main_hand=341
+# sheet: item-level 335 strength 269 agility 2520 intellect 619 stamina 66483 armor 1803 | crit 1337 haste 105 mastery 523 versatility 1155 within 2 | flat 50
 bot Hegei Dwarf Male Monk Brewmaster 90
   runes 1279599 1279603 1287555 1279613 1279614
   talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGGzyMzGzMjBAAAAAAYZBzEzMwMM2gxMzMDzmtZGjlhltHYbb2wsAAALzy0ysNzyAAAAYYDMzAmGDAAYA
@@ -209,6 +257,15 @@ bot Hegei Dwarf Male Monk Brewmaster 90
   .bots give Hegei 271884 2
 
 # reference-player: Shaman-Restoration 1
+# derived: crafted stats of feet, chest, legs, hands: within 4 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# not staged: the tabard: it has no stats
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241320 aura 1235057
+# item-levels: head=334 neck=344 shoulder=344 chest=344 waist=334 legs=344 feet=334 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 270 agility 617 intellect 3762 stamina 52083 armor 3044 | crit 1154 haste 621 mastery 634 versatility 624 within 4 | flat 75
 bot Drarkaek Orc Male Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -241,6 +298,12 @@ bot Drarkaek Orc Male Shaman Restoration 90
   keystone 586 24
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, legs, head, shoulder: within 4 of the logged sheet, which also holds Liquid Luster (item level 278), Venomcursed Ascendance haste, Devastating Power x7
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 3238 agility 430 intellect 422 stamina 49976 armor 2856 | crit 960 haste 1063 mastery 830 versatility 185 within 4 | flat 75
 bot Brelnaek NightElf Male Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYGzAAAAMMNMzYmZzMzMzwMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -269,6 +332,12 @@ bot Brelnaek NightElf Male Warrior Arms 90
   .bots give Brelnaek 271884 3
 
 # reference-player: Druid-Feral 1
+# derived: crafted stats of head, chest, legs, hands: within 2 of the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=331 main_hand=341
+# sheet: item-level 335 strength 265 agility 2676 intellect 620 stamina 47337 armor 1234 | crit 772 haste 901 mastery 1316 versatility 164 within 2 | flat 75
 bot Vishor NightElf Female Druid Feral 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2M2mZZGzMmZAAAAYLY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBAsAzMDwCDGAAAzshB
@@ -298,6 +367,13 @@ bot Vishor NightElf Female Druid Feral 90
   .bots give Vishor 271884 1
 
 # reference-player: Rogue-Outlaw 1
+# derived: crafted stats of head, hands: within 21 of the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: the tabard: it has no stats
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241320 aura 1235057
+# item-levels: head=344 neck=344 shoulder=331 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=344
+# sheet: item-level 338 strength 517 agility 3035 intellect 421 stamina 47746 armor 1200 | crit 1003 haste 926 mastery 514 versatility 566 within 21 | flat 75
 bot Dredaeteix Dwarf Female Rogue Outlaw 90
   runes 1279599 1279603 1287555 1279613 1279614
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMzMzsNzMzMzMjFwMbTLD2mBAAAAAMWmZmhZGzsYmZ2GAAAAGDAGzihBGYWYhWYjBYmBzgB
@@ -341,11 +417,19 @@ party Hegei,Drarkaek,Brelnaek,Vishor,Dredaeteix
 #   Tuflashor    Druid        Feral          335
 #   Tretrarreis  Warrior      Arms           339
 #   Saedragliax  Rogue        Outlaw         338
-# races logged (mplus-ref run 26582959): Viadok Dwarf, Tuflashor NightElf, Tretrarreis NightElf, Saedragliax Dwarf, Kukokarn Orc
+# races logged (mplus-ref run 26582959): Viadok Dwarf, Kukokarn Orc, Tuflashor NightElf, Tretrarreis NightElf, Saedragliax Dwarf
 # Kukokarn: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: Monk-Brewmaster 1
+# derived: crafted stats of chest, head, waist, hands, shoulder: within 2 of the logged sheet, which also holds Liquid Luster (item level 278)
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 242747 aura 1285644, 237371 enchant 7905, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341
+# sheet: item-level 335 strength 269 agility 2520 intellect 619 stamina 66597 armor 1803 | crit 1154 haste 215 mastery 818 versatility 963 within 2 | flat 50
 bot Viadok Dwarf Female Monk Brewmaster 90
   runes 1279599 1279603 1287555 1279613 1279614
   talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGGzyMzGzMjBAAAAAAYZBzEzMwMM2gxMzMDzmtZGjlhltHYbb2wsAAALzy0ysNzyAAAAYYDMzAmGDAAYA
@@ -374,6 +458,15 @@ bot Viadok Dwarf Female Monk Brewmaster 90
   .bots give Viadok 271884 2
 
 # reference-player: Shaman-Restoration 1
+# derived: crafted stats of feet, chest, legs, hands: within 4 of the logged sheet, which also holds Liquid Luster (item level 295)
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: the keystone: the log does not name its holder, the healer has it
+# not staged: the tabard: it has no stats
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 241320 aura 1235057
+# item-levels: head=334 neck=344 shoulder=344 chest=344 waist=334 legs=344 feet=334 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 270 agility 617 intellect 3762 stamina 52083 armor 3044 | crit 1154 haste 621 mastery 634 versatility 624 within 4 | flat 75
 bot Kukokarn Orc Female Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -406,6 +499,12 @@ bot Kukokarn Orc Female Shaman Restoration 90
   keystone 586 24
 
 # reference-player: Druid-Feral 1
+# derived: crafted stats of head, chest, legs, hands: within 2 of the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=331 main_hand=341
+# sheet: item-level 335 strength 265 agility 2676 intellect 620 stamina 45516 armor 1234 | crit 772 haste 901 mastery 1316 versatility 164 within 2 | flat 75
 bot Tuflashor NightElf Female Druid Feral 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2M2mZZGzMmZAAAAYLY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBAsAzMDwCDGAAAzshB
@@ -434,6 +533,14 @@ bot Tuflashor NightElf Female Druid Feral 90
   .bots give Tuflashor 241288 5
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, legs, shoulder: within 5 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 3238 agility 430 intellect 422 stamina 49976 armor 2856 | crit 1099 haste 986 mastery 830 versatility 123 within 5 | flat 75
 bot Tretrarreis NightElf Female Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -463,6 +570,13 @@ bot Tretrarreis NightElf Female Warrior Arms 90
   .bots give Tretrarreis 271884 3
 
 # reference-player: Rogue-Outlaw 1
+# derived: crafted stats of head, legs: within 22 of the logged sheet, which also holds Devastating Power x9
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241320 aura 1235057
+# item-levels: head=344 neck=344 shoulder=331 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=344
+# sheet: item-level 338 strength 517 agility 3035 intellect 421 stamina 47746 armor 1200 | crit 1012 haste 926 mastery 514 versatility 582 within 22 | flat 75
 bot Saedragliax Dwarf Female Rogue Outlaw 90
   runes 1279599 1279603 1287555 1279613 1279614
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMzMzsNzMzMzMjFwMbTLD2mBAAAAAMLLzMzwMjZWMzMbDAAAAjBAjZxwADMLsQLsxAMzgBG
@@ -505,12 +619,22 @@ party Viadok,Kukokarn,Tuflashor,Tretrarreis,Saedragliax
 #   Shavloshorl  DemonHunter  Havoc          338
 #   Lartrarvlout Rogue        Subtlety       338
 #   Drirodrarm   Warrior      Arms           339
-# races logged (mplus-ref run 26976463): Vlounian NightElf, Shavloshorl NightElf, Lartrarvlout Dwarf, Drirodrarm Dwarf, Boutretraer Orc
+# races logged (mplus-ref run 26976463): Vlounian NightElf, Boutretraer Orc, Shavloshorl NightElf, Lartrarvlout Dwarf, Drirodrarm Dwarf
 # Boutretraer: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: Druid-Guardian 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of head, shoulder, waist, hands: within 6 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=331 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=331 main_hand=344
+# sheet: item-level 336 strength 265 agility 2564 intellect 620 stamina 67637 armor 3969 | crit 1139 haste 1110 mastery 655 versatility 260 within 6 | flat 75
 bot Vlounian NightElf Female Druid Guardian 90
   runes 1279599 1279605 1287555 1279610 1279614
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMMAAAAAgZsZAbbzMYMLDgJAAAgNMzAsYgBsYBgZGAD
@@ -540,7 +664,15 @@ bot Vlounian NightElf Female Druid Guardian 90
   .bots give Vlounian 271884 2
 
 # reference-player: Shaman-Restoration 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of chest, legs, hands: within 6 of the logged sheet, which also holds Liquid Luster (item level 278)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# not staged: the tabard: it has no stats
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
+# sheet: item-level 335 strength 270 agility 617 intellect 3504 stamina 50304 armor 3018 | crit 1394 haste 514 mastery 351 versatility 845 within 6 | flat 75
 bot Boutretraer Orc Male Shaman Restoration 90
   runes 1279599 1279605 1287555 1279613 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
@@ -571,6 +703,14 @@ bot Boutretraer Orc Male Shaman Restoration 90
   keystone 586 24
 
 # reference-player: DemonHunter-Havoc 1
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303186 Vantus Rune: Zul'jan: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 513 agility 2948 intellect 620 stamina 45479 armor 1203 | flat 75
 bot Shavloshorl NightElf Female DemonHunter Havoc 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYGMzMz2MmZmZGzkxMDAAAAAAY2MmtBzMz2MzYZmxMWmZYsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
@@ -600,6 +740,13 @@ bot Shavloshorl NightElf Female DemonHunter Havoc 90
   .bots give Shavloshorl 241288 6
 
 # reference-player: Rogue-Subtlety 1
+# derived: crafted stats of head, legs, chest, shoulder: within 19 of the logged sheet, which also holds stat rune mastery x1 (Folio item level 306), Devastating Power x1
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=331 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=341
+# sheet: item-level 338 strength 517 agility 2965 intellect 421 stamina 45474 armor 1201 | crit 822 haste 763 mastery 1412 versatility 192 within 19 | flat 75
 bot Lartrarvlout Dwarf Female Rogue Subtlety 90
   runes 1279599 1279603 1287555 1279612 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -633,6 +780,12 @@ bot Lartrarvlout Dwarf Female Rogue Subtlety 90
   .bots give Lartrarvlout 271884 1
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, shoulder, hands: within 5 of the logged sheet
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 3242 agility 426 intellect 421 stamina 49977 armor 2856 | crit 1160 haste 809 mastery 946 versatility 123 within 5 | flat 75
 bot Drirodrarm Dwarf Female Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -674,12 +827,20 @@ party Vlounian,Boutretraer,Shavloshorl,Lartrarvlout,Drirodrarm
 #   Rarshaethax  Warrior      Arms           339
 #   Flisothar    Rogue        Subtlety       338
 #   Riagarbias   DemonHunter  Havoc          338
-# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf, Naeziadrarx Orc
+# races logged (mplus-ref run 27177711): Brelgeifous NightElf, Naeziadrarx Orc, Rarshaethax Dwarf, Flisothar Dwarf, Riagarbias NightElf
 # Naeziadrarx: Orc, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: Druid-Guardian 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of head, chest, shoulder, waist, hands: within 3 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=331 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 337 strength 265 agility 2577 intellect 620 stamina 68160 armor 3992 | crit 1083 haste 1089 mastery 738 versatility 261 within 3 | flat 75
 bot Brelgeifous NightElf Male Druid Guardian 90
   runes 1279599 1279605 1287555 1279610 1279614
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMMAAAAAgZsZAbbzMYMLDgJAAAgNMzAsYgBsYBgZGAD
@@ -709,7 +870,15 @@ bot Brelgeifous NightElf Male Druid Guardian 90
   .bots give Brelgeifous 271884 1
 
 # reference-player: Shaman-Restoration 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of head, shoulder: within 7 of the logged sheet, which also holds Liquid Luster (item level 278)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# not staged: the tabard: it has no stats
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
+# sheet: item-level 335 strength 270 agility 617 intellect 3504 stamina 50304 armor 3018 | crit 1394 haste 521 mastery 351 versatility 862 within 7 | flat 75
 bot Naeziadrarx Orc Male Shaman Restoration 90
   runes 1279599 1279605 1287555 1279613 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
@@ -741,6 +910,12 @@ bot Naeziadrarx Orc Male Shaman Restoration 90
   keystone 586 24
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, shoulder, hands: within 5 of the logged sheet
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 3242 agility 426 intellect 421 stamina 49977 armor 2856 | crit 1160 haste 809 mastery 946 versatility 123 within 5 | flat 75
 bot Rarshaethax Dwarf Male Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -771,6 +946,13 @@ bot Rarshaethax Dwarf Male Warrior Arms 90
   .bots give Rarshaethax 271887 1
 
 # reference-player: Rogue-Subtlety 1
+# derived: crafted stats of head, legs, chest, shoulder: within 19 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=331 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=341
+# sheet: item-level 338 strength 517 agility 2820 intellect 421 stamina 45474 armor 1201 | crit 822 haste 763 mastery 1412 versatility 192 within 19 | flat 75
 bot Flisothar Dwarf Female Rogue Subtlety 90
   runes 1279599 1279603 1287555 1279612 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -802,6 +984,12 @@ bot Flisothar Dwarf Female Rogue Subtlety 90
   .bots give Flisothar 241288 5
 
 # reference-player: DemonHunter-Havoc 1
+# derived: crafted stats of legs, head, chest, hands, shoulder: within 3 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 513 agility 2933 intellect 620 stamina 45123 armor 1195 | crit 1032 haste 747 mastery 1148 versatility 108 within 3 | flat 75
 bot Riagarbias NightElf Male DemonHunter Havoc 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYGMzMz2MmZmZGzkxMDAAAAAAY2MmtBzMz2MzYZmxMWmZYsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
@@ -846,9 +1034,18 @@ party Brelgeifous,Naeziadrarx,Rarshaethax,Flisothar,Riagarbias
 #   Zeiriam      Warrior      Arms           339
 # races logged (mplus-ref run 27217303): Dialeiselth NightElf, Dabom Dwarf, Zunelr Draenei, Braegle Dwarf, Zeiriam NightElf
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: Druid-Guardian 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of head, chest, hands: within 11 of the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: the tabard: it has no stats
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241320 aura 1235057
+# item-levels: head=344 neck=344 shoulder=331 chest=334 waist=344 legs=344 feet=331 wrist=334 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 265 agility 2615 intellect 620 stamina 69595 armor 4070 | crit 725 haste 1260 mastery 945 versatility 257 within 11 | flat 75
 bot Dialeiselth NightElf Male Druid Guardian 90
   runes 1279599 1279605 1287555 1279609 1279614
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZbAMBAAAshZGgFjhBsYBgZGAD
@@ -878,6 +1075,13 @@ bot Dialeiselth NightElf Male Druid Guardian 90
   .bots give Dialeiselth 271887 6
 
 # reference-player: Shaman-Restoration 1
+# derived: crafted stats of head, shoulder, hands: within 5 of the logged sheet
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
+# sheet: item-level 335 strength 269 agility 618 intellect 3690 stamina 50172 armor 3018 | crit 1323 haste 594 mastery 105 versatility 956 within 5 | flat 75
 bot Dabom Dwarf Female Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMbzMGNLLzMbmxsxixMjxYWmBAgBwMDmZAYAD
@@ -908,6 +1112,15 @@ bot Dabom Dwarf Female Shaman Restoration 90
   keystone 586 24
 
 # reference-player: Paladin-Retribution 1
+# derived: crafted stats of chest, legs, head, hands: within 3 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# not staged: the tabard: it has no stats
+# consumables: 243191 aura 1234969, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=331 trinket1=344 trinket2=344 back=344 main_hand=344
+# sheet: item-level 339 strength 2878 agility 246 intellect 678 stamina 50132 armor 3214 | crit 951 haste 852 mastery 1276 versatility 107 within 3 | flat 75
 bot Zunelr Draenei Female Paladin Retribution 90
   runes 1279599 1279604 1287555 1279612 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -939,6 +1152,14 @@ bot Zunelr Draenei Female Paladin Retribution 90
   .bots give Zunelr 271884 1
 
 # reference-player: Rogue-Subtlety 1
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 517 agility 2819 intellect 421 stamina 45480 armor 1203 | flat 75
 bot Braegle Dwarf Male Rogue Subtlety 90
   runes 1279599 1279603 1287555 1279612 1279614
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGbTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNYAzMYmZA
@@ -970,7 +1191,13 @@ bot Braegle Dwarf Male Rogue Subtlety 90
   .bots give Braegle 271884 1
 
 # reference-player: Warrior-Arms 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of legs, head, hands: within 2 of the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 339 strength 3244 agility 430 intellect 422 stamina 50102 armor 2826 | crit 1184 haste 854 mastery 893 versatility 107 within 2 | flat 75
 bot Zeiriam NightElf Female Warrior Arms 90
   runes 1279599 1279605 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGmZbZmZmZYGzMAAAAAGLzMwEGLbDsAGwMMBmBbgZGGGMLzsNAzMAYGGA
@@ -1014,8 +1241,16 @@ party Dialeiselth,Dabom,Zunelr,Braegle,Zeiriam
 #   Natheilil    DeathKnight  Frost          339
 # races logged (mplus-ref run 27263458): Taborl NightElf, Vlelziavoux Dwarf, Lishia NightElf, Heitriarors Dwarf, Natheilil Dwarf
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: Druid-Guardian 1
+# derived: crafted stats of head, chest, shoulder, hands: within 21 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 339 strength 265 agility 2615 intellect 620 stamina 69633 armor 4074 | crit 744 haste 1303 mastery 945 versatility 196 within 21 | flat 75
 bot Taborl NightElf Female Druid Guardian 90
   runes 1279599 1279603 1287555 1279609 1279614
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMGAAAAAgZsZALbzMYMbDgJAAAgNMzAsYgBsYBgZGAD
@@ -1045,6 +1280,14 @@ bot Taborl NightElf Female Druid Guardian 90
   .bots give Taborl 271884 3
 
 # reference-player: Shaman-Restoration 1
+# derived: crafted stats of feet, chest, legs: within 4 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# not staged: the tabard: it has no stats
+# consumables: 242747 aura 1285644, 243191 aura 1234969, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=344 chest=344 waist=334 legs=344 feet=334 wrist=331 hands=331 finger1=334 finger2=334 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=341
+# sheet: item-level 338 strength 269 agility 618 intellect 3751 stamina 52162 armor 3077 | crit 1193 haste 482 mastery 589 versatility 833 within 4 | flat 75
 bot Vlelziavoux Dwarf Female Shaman Restoration 90
   runes 1279599 1279603 1287555 1279609 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -1076,7 +1319,13 @@ bot Vlelziavoux Dwarf Female Shaman Restoration 90
   keystone 586 24
 
 # reference-player: Warrior-Arms 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of legs, head, hands: within 2 of the logged sheet
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 339 strength 3244 agility 430 intellect 422 stamina 50102 armor 2826 | crit 1184 haste 854 mastery 893 versatility 107 within 2 | flat 75
 bot Lishia NightElf Male Warrior Arms 90
   runes 1279599 1279605 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -1107,6 +1356,14 @@ bot Lishia NightElf Male Warrior Arms 90
   .bots give Lishia 271884 2
 
 # reference-player: Rogue-Subtlety 1
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 517 agility 2809 intellect 421 stamina 45480 armor 1203 | flat 75
 bot Heitriarors Dwarf Male Rogue Subtlety 90
   runes 1279599 1279603 1287555 1279612 1279614
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGbTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNYAzMYmZA
@@ -1138,7 +1395,14 @@ bot Heitriarors Dwarf Male Rogue Subtlety 90
   .bots give Heitriarors 271884 1
 
 # reference-player: DeathKnight-Frost 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of chest, head, shoulder: within 5 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=331 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=344
+# sheet: item-level 339 strength 2912 agility 543 intellect 354 stamina 54104 armor 2729 | crit 1123 haste 738 mastery 1217 versatility 107 within 5 | flat 75
 bot Natheilil Dwarf Female DeathKnight Frost 90
   runes 1279599 1279605 1287555 1279612 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -1184,9 +1448,18 @@ party Taborl,Vlelziavoux,Lishia,Heitriarors,Natheilil
 #   Tethou       Rogue        Subtlety       338
 # races logged (mplus-ref run 26968381): Kedrelsor Dwarf, Braevlitoth Dwarf, Gelvein NightElf, Gouglorflun Dwarf, Tethou Dwarf
 # bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
 
 # reference-player: DeathKnight-Blood 1
-# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# derived: crafted stats of chest, legs, shoulder: within 1 of the logged sheet, which also holds Liquid Luster (item level 295)
+# assumed: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
+# sheet: item-level 339 strength 2615 agility 513 intellect 334 stamina 80348 armor 8938 | crit 990 haste 1103 mastery 899 versatility 196 within 1 | flat 75
 bot Kedrelsora Dwarf Male DeathKnight Blood 90
   runes 1279599 1279605 1287555 1279609 1279614
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyYGmxMzMMbzMz0MbzMjZmBAAAAwMMzMzMjZGDAYmZmZGAAADMwMW0YZDw2A2AMjBAAYmBMGA
@@ -1217,6 +1490,14 @@ bot Kedrelsora Dwarf Male DeathKnight Blood 90
   .bots give Kedrelsora 271884 4
 
 # reference-player: Paladin-Holy 1
+# derived: crafted stats of legs, shoulder, hands: within 2 of the logged sheet, which also holds Liquid Luster (item level 295)
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 241320 aura 1235057
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=341
+# sheet: item-level 338 strength 679 agility 215 intellect 3802 stamina 48202 armor 4778 | crit 839 haste 1311 mastery 474 versatility 619 within 2 | flat 75
 bot Braevlitotha Dwarf Female Paladin Holy 90
   runes 1279599 1279603 1287555 1279613 1279614
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
@@ -1248,6 +1529,14 @@ bot Braevlitotha Dwarf Female Paladin Holy 90
   keystone 586 24
 
 # reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, legs: within 1 of the logged sheet, which also holds stat rune haste x1 (Folio item level 306), Devastating Power x5
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303186 Vantus Rune: Zul'jan: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 338 strength 3247 agility 430 intellect 422 stamina 49893 armor 2856 | crit 1139 haste 904 mastery 837 versatility 107 within 1 | flat 75
 bot Gelveina NightElf Male Warrior Arms 90
   runes 1279599 1279603 1287555 1279610 1279614
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
@@ -1277,7 +1566,13 @@ bot Gelveina NightElf Male Warrior Arms 90
   .bots give Gelveina 271884 2
 
 # reference-player: Shaman-Elemental 1
-# runes: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# derived: crafted stats of feet, chest, legs, shoulder: within 3 of the logged sheet
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# consumables: 242747 aura 1285644, 259085 aura 1264426, 241326 aura 1235111
+# item-levels: head=334 neck=344 shoulder=344 chest=344 waist=331 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=331 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 269 agility 636 intellect 3893 stamina 52100 armor 3040 | crit 720 haste 794 mastery 1272 versatility 221 within 3 | flat 75
 bot Gouglorfluna Dwarf Male Shaman Elemental 90
   runes 1279599 1279603 1287555 1279610 1279615
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmlZmZwCaDzsNzyMmZegxsMLzMLDjZmFAgZMAmZMMMA
@@ -1307,7 +1602,16 @@ bot Gouglorfluna Dwarf Male Shaman Elemental 90
   .bots give Gouglorfluna 271884 2
 
 # reference-player: Rogue-Subtlety 1
-# runes: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# derived: crafted stats of head, chest, hands, shoulder: within 1 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# assumed: food 242747: aura 1285644 Hearty Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 259085 aura 1264426, 242747 aura 1285644, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 517 agility 2809 intellect 421 stamina 45480 armor 1203 | crit 1026 haste 832 mastery 1189 versatility 144 within 1 | flat 75
 bot Tethoua Dwarf Female Rogue Subtlety 90
   runes 1279599 1279603 1287555 1279612 1279615
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it

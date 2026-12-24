@@ -30,35 +30,45 @@
    "class": "Monk",
    "spec": "Brewmaster",
    "role": "tank",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGPwYWM2mxMDAAAAAAALLYEmBmhxmZMmZmZMzywMmZZYZzy2sNMLAAwysMtMbzsMAAQAmhNwMDYaMAAgB",
+   "item_level": 335
   },
   {
    "label": "Paladin-Holy 1",
    "class": "Paladin",
    "spec": "Holy",
    "role": "healer",
-   "race": "Zandalari Troll"
+   "race": "Zandalari Troll",
+   "talents": "CEEAAAAAAAAAAAAAAAAAAAAAAAAAgZBAmBAA2GzMzMjZmZBmBLjNzsY0EzyMmZGGzWGAGA2AbsMzMzysNzMbNAAgAWYhZwGwwgZAAMzwMGjGA",
+   "item_level": 301
   },
   {
    "label": "Hunter-BeastMastery 1",
    "class": "Hunter",
    "spec": "Beast Mastery",
    "role": "dps",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsBzohG2AAwMegZmZZmhZmZGzMYmxMDzMmZmx2MzwYGWGaGAAAAAAAAMPwYmBMzGBMLgtBgB",
+   "item_level": 284
   },
   {
    "label": "Shaman-Enhancement 1",
    "class": "Shaman",
    "spec": "Enhancement",
    "role": "dps",
-   "race": "Dark Iron Dwarf"
+   "race": "Dark Iron Dwarf",
+   "talents": "CcQAAAAAAAAAAAAAAAAAAAAAAMzMjZgxwAzYAAAAAAAAAgFYDmxiGbDgZC2AwyDAAADwYAAAADAQAAAA",
+   "item_level": 309
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2AbgBMDTIzgNwMDDDmlZ2GgZGAMDDA",
+   "item_level": 334
   }
  ],
  "videos": [],

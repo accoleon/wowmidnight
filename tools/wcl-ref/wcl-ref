@@ -7,10 +7,11 @@
 
   wcl-ref fetch ENCOUNTER --difficulty D [--size N]   pick the reference kill, write docs/reference/wcl/<stem>.json, .txt, .stage
                                                       (refuses to replace a stored reference without --replace)
-  wcl-ref rebuild [--stage] [--online]                rewrite every stored reference from the response cache (--online: query what it lacks)
+  wcl-ref rebuild [REF...] [--stage] [--online]       rewrite the stored references (default: all) from the response cache (--online: query
+                                                      what it lacks); REF is ENCOUNTER[@D][:CODE#FIGHT] or run:RUN, a stored raider.io run
   wcl-ref export ENCOUNTER --ranked N --difficulty D --store   store the top N ranked kills as further references (skips a stored kill)
   wcl-ref list [ENCOUNTER] [--difficulty D]           the stored references: code#fight, rank, length, size, the default
-  wcl-ref path ENCOUNTER [--ref CODE#FIGHT] [--file stage|json|txt]   a stored reference's file path
+  wcl-ref path ENCOUNTER|run:RUN [--ref CODE#FIGHT] [--file stage|json|txt]   a stored reference's file path
   wcl-ref show ENCOUNTER [--difficulty D] [--ref CODE#FIGHT]   print the stored text
   wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kills N] [--type T] [--json]
                                                       the events of abilities in the stored kill (or the first N ranked kills): a timeline per kill, a summary per ability
@@ -47,6 +48,7 @@ import statistics
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import click
@@ -57,7 +59,9 @@ sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
 
 REF_DIR = ROOT / "docs" / "reference" / "wcl"
+MPLUS_DIR = ROOT / "docs" / "reference" / "mplus"   # the stored raider.io runs (tools/mplus-ref)
 STAGE_LIBRARY = ROOT / "tools" / "stage-library" / "stage-library"
+STAGE_JOBS = 7   # stages `rebuild` writes side by side offline
 COOLDOWN_MS = wcllib.COOLDOWN_MS
 ROLES = wcllib.ROLES
 TANKS, HEALERS = wcllib.TANK_SPECS, wcllib.HEALER_SPECS
@@ -1023,6 +1027,27 @@ def stored_reference(enc, difficulty, selector=None):
     return row["path"], row["difficulty"], json.loads(row["path"].read_text())
 
 
+def run_reference(run_id):
+    """The stored reference (a stored_references row) of a stored raider.io run (tools/mplus-ref)."""
+    found = sorted(MPLUS_DIR.glob(f"*/{run_id}.json"))
+    if not found:
+        raise Fail(f"raider.io run {run_id} is not stored; tools/mplus-ref/mplus-ref save {run_id} --logs-only")
+    log = json.loads(found[0].read_text())["wcl"]
+    if log.get("status") != "matched":
+        raise Fail(f"raider.io run {run_id} has no Warcraft Logs fight ({log.get('status')})")
+    return wcllib.resolve_reference(log["encounter_id"], "dungeon-mythic-plus", f"{log['report']}#{log['fight']}", REF_DIR, Fail)
+
+
+def reference_of(text):
+    """The stored reference a word names: ENCOUNTER[@D][:CODE#FIGHT], the form `stack.sh --ref` takes, or run:RUN."""
+    if m := re.fullmatch(r"run:(\d+)", text):
+        return run_reference(int(m[1]))
+    m = re.fullmatch(r"(\d+)(?:@([^:]+))?(?::(.+))?", text)
+    if not m:
+        raise Fail(f"{text!r} is no reference: use ENCOUNTER[@D][:CODE#FIGHT] or run:RUN")
+    return wcllib.resolve_reference(int(m[1]), wcllib.difficulty_name(m[2], Fail) if m[2] else None, m[3], REF_DIR, Fail)
+
+
 def ref_option(f):
     """--ref SELECTOR: which stored reference of the encounter (default: its default one)."""
     return click.option("--ref", "selector", metavar="CODE#FIGHT",
@@ -1522,8 +1547,8 @@ def export(encounter, code, fid, ranked, rank_by, difficulty, out, store, replac
                 raise Fail(f"{code}#{fid} is not an encounter fight")
             level = None
             if fight["difficulty"] == 10 and (level := report_of(w, q_keystone(code, fid))["fights"][0]["keystoneLevel"]):
-                # a Mythic+ run: one fight for the whole dungeon, stored whole (no .stage); Mythic 0 carries no keystone level
-                diff, no_stage = "dungeon-mythic-plus", True
+                # a Mythic+ run: one fight for the whole dungeon, stored whole; Mythic 0 carries no keystone level
+                diff = "dungeon-mythic-plus"
             elif fight["difficulty"] == 10:   # a Mythic 0 boss fight
                 diff = "dungeon-mythic"
             else:
@@ -1590,20 +1615,21 @@ def export(encounter, code, fid, ranked, rank_by, difficulty, out, store, replac
 
 
 @cli.command()
+@click.argument("references", metavar="[REF]...", nargs=-1)
 @click.option("--stage", is_flag=True, help="also rewrite each .stage from the stage-library cache")
 @click.option("--online", is_flag=True, help="query the responses the cache lacks (the stored report and fight, never a new kill)")
 @common_options
-def rebuild(stage, online, cache, reserve, wait):
-    """Rewrite every stored reference from its stored report and fight.
+def rebuild(references, stage, online, cache, reserve, wait):
+    """Rewrite the stored references REF (ENCOUNTER[@D][:CODE#FIGHT] or run:RUN; default: all) from their stored report and fight.
 
     Without --online the response cache alone answers (no query; exit 2 when a response is missing); --online queries
     what the cache lacks and prints the points spent."""
-    files = sorted(REF_DIR.glob("*.json"))
+    files = list(dict.fromkeys(reference_of(r)["path"] for r in references)) or sorted(REF_DIR.glob("*.json"))
     if not files:
         raise Fail(f"no reference in {REF_DIR}")
     w = make_client(cache, reserve, wait, not online)
     cooldowns = make_cooldowns()
-    missing = []
+    missing, stages = [], []
     for f in files:
         enc, difficulty = parse_stem(f.stem)
         old = json.loads(f.read_text())
@@ -1616,16 +1642,26 @@ def rebuild(stage, online, cache, reserve, wait):
             text, doc = build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns, old.get("keystone"), window,
                               pooled, pool)
             write(f.with_suffix(""), text, doc)
-            if stage and not window and not old.get("keystone"):
-                stage_file(old["report"], old["fight"], f.with_suffix(".stage"), not online, w.cache, reserve, wait, doc)
-            print(f"{f.stem}.json, .txt" + (", .stage" if stage else ""))
+            if stage and not window:   # a window of a dungeon run is no fight of its own to stage
+                stages.append((f, (old["report"], old["fight"], f.with_suffix(".stage"), not online, w.cache, reserve, wait, doc)))
+            else:
+                print(f"{f.stem}.json, .txt")
         except Fail as e:
             print(f"wcl-ref: {f.stem}: {e}", file=sys.stderr)
             missing.append(f.stem)
+    # A stage is one process that reads the client tables once. Offline they run side by side; online one at a time, for the points.
+    with ThreadPoolExecutor(1 if online else STAGE_JOBS) as pool:
+        for f, job in [(f, pool.submit(stage_file, *args)) for f, args in stages]:
+            try:
+                job.result()
+                print(f"{f.stem}.json, .txt, .stage")
+            except Fail as e:
+                print(f"wcl-ref: {f.stem}: {e}", file=sys.stderr)
+                missing.append(f.stem)
     cooldowns.save()
     print(w.points_line())
     if missing:
-        raise Fail("not rebuilt (responses missing from the cache): " + ", ".join(missing))
+        raise Fail("not rebuilt (the reason of each is above): " + ", ".join(missing))
 
 
 @cli.command()
@@ -1669,16 +1705,22 @@ def list_(encounter, difficulty):
 
 
 @cli.command("path")
-@click.argument("encounter", type=int)
+@click.argument("reference", metavar="ENCOUNTER|run:RUN")
 @difficulty_option()
 @ref_option
 @click.option("--file", "kind", default="stage", show_default=True, help="print this file of the reference: stage, json or txt")
-def path_(encounter, difficulty, selector, kind):
-    """Print the path of a stored reference's file (the .stage by default; exit 2 when it is not stored)."""
-    row = wcllib.resolve_reference(encounter, difficulty, selector, REF_DIR, Fail)
+def path_(reference, difficulty, selector, kind):
+    """Print the path of a stored reference's file (the .stage by default; exit 2 when it is not stored). run:RUN names the reference
+    of a stored raider.io run (tools/mplus-ref)."""
+    if reference.isdigit():
+        row = wcllib.resolve_reference(int(reference), difficulty, selector, REF_DIR, Fail)
+    elif difficulty or selector:
+        raise Fail("--difficulty and --ref go with an ENCOUNTER")
+    else:
+        row = reference_of(reference)
     f = row["path"].with_suffix("." + kind)
     if not f.exists():
-        raise Fail(f"{f.name} is not stored")
+        raise Fail(f"{f.name} is not stored" + (f"; wcl-ref rebuild {reference} --stage" if kind == "stage" else ""))
     print(f)
 
 

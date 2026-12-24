@@ -32,35 +32,45 @@
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Orc"
+   "race": "Orc",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDIzAbYmZYWmZMaWWmZ2MjZjFjZGDLzyAAgBwMDmZAYMYA",
+   "item_level": 338.438
   },
   {
    "label": "Monk-Brewmaster 1",
    "class": "Monk",
    "spec": "Brewmaster",
    "role": "tank",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGGzyMzGzMjBAAAAAAYZBzEzMwMM2gxMzMDzmtZGjlhltHYbb2wsAAALzy0ysNzyAAABwwGYmBMNGAAwA",
+   "item_level": 335.812
   },
   {
    "label": "Warrior-Arms 1",
    "class": "Warrior",
    "spec": "Arms",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTIzgNwMDDDmlZ2GgZGAMDDA",
+   "item_level": 339.062
   },
   {
    "label": "Rogue-Outlaw 1",
    "class": "Rogue",
    "spec": "Outlaw",
    "role": "dps",
-   "race": "Dwarf"
+   "race": "Dwarf",
+   "talents": "CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMzMzsNzMzMzMjFwMbTLD2mBAAAAAMLLzMzwMjZWMzMbDAAAAjBAjZxwQGYWYhWYjBYmBDMA",
+   "item_level": 338.875
   },
   {
    "label": "Druid-Feral 1",
    "class": "Druid",
    "spec": "Feral",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2M2mZZGzMmZAAAAYLY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBEYBmZGgFGMAAAmZDD",
+   "item_level": 335.812
   }
  ],
  "videos": [

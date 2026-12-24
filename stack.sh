@@ -12,7 +12,7 @@
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch
-#                   --stage FILE [--suffix X]   |   --ref ENCOUNTER[@D][:CODE#FIGHT] ... [--suffix X]
+#                   --stage FILE [--suffix X]   |   --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN ... [--suffix X]
 #                   --bots N          the pool size (default 2): sets Bot.AutoLogin.Min, and
 #                                     Bot.AutoLogin.Max too unless --max overrides it. It sets a
 #                                     COUNT, not a choice: the pool keeps the first min(Max, enabled
@@ -68,10 +68,11 @@
 #   ./stack.sh console <name> [ "<line>" ] attach the worldserver pty console; with a line it goes
 #                                          through tools/observe/observe <name> console instead
 #   ./stack.sh stage <name> <file> [--timeout S] [--suffix X]
-#   ./stack.sh stage <name> --ref ENCOUNTER[@D][:CODE#FIGHT] [--ref ...] [--timeout S] [--suffix X]
+#   ./stack.sh stage <name> --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN [--ref ...] [--timeout S] [--suffix X]
 #                                          the .stage of a stored Warcraft Logs reference (`wcl-ref list`):
 #                                          the encounter's default, or the stored kill code#fight (@D names
-#                                          the difficulty when several are stored). Several --ref stage
+#                                          the difficulty when several are stored); run:RUN is a stored
+#                                          raider.io run, its party with its key and route. Several --ref stage
 #                                          one raid each, in one file (`stage-library compose`; a bot name
 #                                          two references share is respelled in the later one).
 #                                          run a stage file (`.bots` lines) on the slice: `stage-library
@@ -676,7 +677,7 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--stage FILE | --ref ENCOUNTER[@D][:CODE#FIGHT]... [--suffix X]]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--stage FILE | --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN... [--suffix X]]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
@@ -703,7 +704,7 @@ cmd_new() {
             --fresh)           fresh=1 ;;
             --no-sweep)        do_sweep=0 ;;
             --stage)           stage_file="${2:?--stage needs a file}"; shift ;;
-            --ref)             stage_refs+=("${2:?--ref needs ENCOUNTER[@D][:CODE#FIGHT]}"); shift ;;
+            --ref)             stage_refs+=("${2:?--ref needs ENCOUNTER[@D][:CODE#FIGHT]|run:RUN}"); shift ;;
             --suffix)          stage_suffix="${2:?--suffix needs letters}"; shift ;;
             *) die "unknown option for new: $1" ;;
         esac; shift
@@ -1527,7 +1528,7 @@ stage_suffixed() {
     printf '%s\n' "$out"
 }
 
-# stage_ref_file <ENCOUNTER[@D][:CODE#FIGHT]>... - print the path of the stage file of the stored Warcraft Logs reference
+# stage_ref_file <ENCOUNTER[@D][:CODE#FIGHT]|run:RUN>... - print the path of the stage file of the stored Warcraft Logs reference
 # (`wcl-ref path`): the stored .stage of one, or the composed file of several (one raid per reference, a shared bot
 # name respelled in the later one; written to a new temporary directory); else say why on stderr, rc 1.
 stage_ref_file() {
@@ -1535,10 +1536,12 @@ stage_ref_file() {
     for sel in "$@"; do
         case "$seen" in *" $sel "*) printf 'error: --ref %s is given twice\n' "$sel" >&2; return 1 ;; esac
         seen="$seen$sel "
+        case "$sel" in run:*)   # a stored raider.io run: its Mythic+ party with its key and route
+            paths+=("$("$ROOT/tools/wcl-ref/wcl-ref" path "$sel")") || return 1; continue ;; esac
         enc="${sel%%:*}"; pick=""; diff=""
         case "$sel" in *:*) pick="${sel#*:}" ;; esac
         case "$enc" in *@*) diff="${enc#*@}"; enc="${enc%%@*}" ;; esac
-        case "$enc" in ''|*[!0-9]*) printf 'error: --ref %s: use ENCOUNTER[@difficulty][:CODE#FIGHT]\n' "$sel" >&2; return 1 ;; esac
+        case "$enc" in ''|*[!0-9]*) printf 'error: --ref %s: use ENCOUNTER[@difficulty][:CODE#FIGHT] or run:RUN\n' "$sel" >&2; return 1 ;; esac
         paths+=("$("$ROOT/tools/wcl-ref/wcl-ref" path "$enc" ${diff:+--difficulty "$diff"} ${pick:+--ref "$pick"})") || return 1
     done
     if [ "${#paths[@]}" = 1 ]; then printf '%s\n' "${paths[0]}"; return 0; fi
@@ -1565,10 +1568,10 @@ cmd_stage() {
     local name="${1:-}" file="" tmo=600 suffix="" refs=()
     shift 2>/dev/null || true
     case "${1:-}" in -*) ;; ?*) file="$1"; shift ;; esac
-    local usage="usage: stack.sh stage <name> <file> [--timeout S] [--suffix X] | stack.sh stage <name> --ref ENCOUNTER[@D][:CODE#FIGHT]... [--timeout S] [--suffix X]"
+    local usage="usage: stack.sh stage <name> <file> [--timeout S] [--suffix X] | stack.sh stage <name> --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN... [--timeout S] [--suffix X]"
     while [ $# -gt 0 ]; do
         case "$1" in
-            --ref) refs+=("${2:-}"); [ -n "${2:-}" ] || { echo "error: --ref needs ENCOUNTER[@D][:CODE#FIGHT] ($usage)" >&2; exit 2; }; shift 2 ;;
+            --ref) refs+=("${2:-}"); [ -n "${2:-}" ] || { echo "error: --ref needs ENCOUNTER[@D][:CODE#FIGHT]|run:RUN ($usage)" >&2; exit 2; }; shift 2 ;;
             --suffix) suffix="${2:-}"; stage_suffix_ok "$suffix" || exit 2; shift 2 2>/dev/null || { echo "error: --suffix needs letters ($usage)" >&2; exit 2; } ;;
             --timeout) tmo="${2:-}"; shift 2 2>/dev/null || { echo "error: --timeout needs seconds ($usage)" >&2; exit 2; } ;;
             *) echo "error: unknown argument '$1' ($usage)" >&2; exit 2 ;;

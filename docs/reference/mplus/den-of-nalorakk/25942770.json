@@ -34,35 +34,45 @@
    "class": "Warlock",
    "spec": "Destruction",
    "role": "dps",
-   "race": "Gnome"
+   "race": "Gnome",
+   "talents": "CsQAAAAAAAAAAAAAAAAAAAAAAwMegZGNbmZ2mZGzysZmZmFzMLLjBAAzYMzMbgxMGWIDsNsQjFGAAYMDDAwMDwYGzYDAAwMzMAA4BGG",
+   "item_level": 300.562
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Human"
+   "race": "Human",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZMMzMzwMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 282.812
   },
   {
    "label": "Mage-Arcane 1",
    "class": "Mage",
    "spec": "Arcane",
    "role": "dps",
-   "race": "Void Elf"
+   "race": "Void Elf",
+   "talents": "C4DAAAAAAAAAAAAAAAAAAAAAAMzwMLzMzsgZGamxAAAwAAmZmmlltZAgYDAgNYmZYzyMmZZGjZmZmhFmxMPwMAADAAwAMzAmBADzMD",
+   "item_level": 334.375
   },
   {
    "label": "Druid-Restoration 1",
    "class": "Druid",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Worgen"
+   "race": "Worgen",
+   "talents": "CkGAAAAAAAAAAAAAAAAAAAAAAMMmZZMjZmxsNMMzsMsZbGAAAAAAAAAAsMoZzw0MjZwsYmZmZZm8AzAAAAAAAgBAgAAAmtZ2a2mZxGjZGYmFQzAAMzAwA",
+   "item_level": 303
   },
   {
    "label": "Monk-Brewmaster 1",
    "class": "Monk",
    "spec": "Brewmaster",
    "role": "tank",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGGzyMzGzMjBAAAAAAYZBzEzMwMM2MwMzMjZ2YmxYZYZ7B22mNMLAAwysMtMbzsMAAQAMsAmZATjBAAMA",
+   "item_level": 332.562
   }
  ],
  "videos": [],

@@ -36,35 +36,45 @@
    "class": "Death Knight",
    "spec": "Blood",
    "role": "tank",
-   "race": "Blood Elf"
+   "race": "Blood Elf",
+   "talents": "CoPAAAAAAAAAAAAAAAAAAAAAAwMzyYGmxMzMMbzMz0MLzMjZmBAAAAwMMzMzMzYmZAAzMzMzAAAYgBmxiGLbgsNgNAzYAAAmZAjB",
+   "item_level": 288.125
   },
   {
    "label": "Rogue-Subtlety 1",
    "class": "Rogue",
    "spec": "Subtlety",
    "role": "dps",
-   "race": "Night Elf"
+   "race": "Night Elf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYGbLzMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 335.125
   },
   {
    "label": "Druid-Balance 1",
    "class": "Druid",
    "spec": "Balance",
    "role": "dps",
-   "race": "Tauren"
+   "race": "Tauren",
+   "talents": "CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNjxMDwsMzMzMYwYWmZZmFmZsxyMLjZGjNMMAjttZGMmtRgJAAAALMzMzgNjZMGAAmZwyA",
+   "item_level": 311.812
   },
   {
    "label": "Shaman-Elemental 1",
    "class": "Shaman",
    "spec": "Elemental",
    "role": "dps",
-   "race": "Tauren"
+   "race": "Tauren",
+   "talents": "CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbbzMGjZZbZMmhZAAAAgFzsBDYAzGTIzCAMbzMzYstYajZGjlZmZGjZxyMzywYmZBAYAgZGDDD",
+   "item_level": 295.5
   },
   {
    "label": "Shaman-Restoration 1",
    "class": "Shaman",
    "spec": "Restoration",
    "role": "healer",
-   "race": "Troll"
+   "race": "Troll",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMMsAbwMW0YbAZGYDzMDzyMzMaWWmZYGDWmxMzDMYWmBAgBwMDmZAYMYA",
+   "item_level": 249.812
   }
  ],
  "videos": [],

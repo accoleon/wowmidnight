@@ -5,12 +5,14 @@ sets and the reference logs, `changes` answers whether a change showed. No run w
 
 ```
 tools/mplus-run/mplus-run play SLICE --dungeon den-of-nalorakk --levels 20x4,24x4 --out DIR [--down] [--dry-run]
+tools/mplus-run/mplus-run play SLICE --dungeon den-of-nalorakk --refs all --levels 24x8 --out DIR
+tools/mplus-run/mplus-run verify SLICE [--stage FILE | --refs RUN,RUN]
 tools/mplus-run/mplus-run report DIR/bots-events.sqlite.zst --dungeon den-of-nalorakk --against old=ARCHIVE:RUN --out DIR/report
 tools/mplus-run/mplus-run changes ARCHIVE --feature pull --type chain --where result=draw --by with --by spell
 tools/mplus-run/mplus-run dungeons
 ```
 
-Exit codes: 0 done, 2 an unusable input, a failed check or a set that is not whole, 130 stopped.
+Exit codes: 0 done, 1 `verify` found a bot that differs, 2 an unusable input, a failed check or a set that is not whole, 130 stopped.
 
 ## play
 
@@ -24,7 +26,11 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
    the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
    A file of several parties deals them to the keys in their order, over and over: with
    `dungeons/den-of-nalorakk-parties.stage` (seven logged groups, the eighth again the first) `--levels 24x8` plays each once. `set.json`
-   names each key's route.
+   names each key's route. `--refs RUN,RUN` takes the parties of logged raider.io runs from the reference store instead (`wcl-ref path
+   run:RUN`, the files `stack.sh --ref run:RUN` stages), each on its own route: one key each at its logged level, or dealt over the keys of
+   `--levels`. `--refs all` is every stored run of the dungeon that has a stage, of the levels `--levels` names. A run that is not stored is fetched
+   (`mplus-ref save RUN --logs-only`). After the staging `stage-library verify` compares every bot with its logged player (`verify.txt`), and a
+   difference stops the set; `--no-verify` leaves it out.
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
 5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
@@ -92,7 +98,7 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 | `reference`, `accept_ref`, `pacing_refs` | the `docs/reference/mplus` directory, the run `mplus-compare` judges by, the runs whose seconds stand beside ours |
 | `compare_refs` | further runs `mplus-compare`'s `uptime` and `presses` read beside `accept_ref` |
 | `guide` | the dungeon guide with the `route keystone` lines (spawns of every route pull) |
-| `stage` | the one-party stage file; `dungeons/KEY/RUN.stage` holds the party of one logged run, `dungeons/KEY-parties.stage` all of them |
+| `stage` | the one-party stage file; the party of a logged run is the `.stage` of its reference (`wcl-ref path run:RUN`), `dungeons/KEY-parties.stage` holds several, written by `stage-library compose` |
 | `strikes_from_afar` | creatures whose blows land before the party fights them |
 | `[[boss]]` | `encounter` (DungeonEncounter id), `creature`; `name` only where DB2 has none |
 | `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it. The first place starts at 0 |

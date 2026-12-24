@@ -3,7 +3,8 @@
 Writes **stage files** (the structured format `.bots stage` runs to create and gear bots) from Warcraft Logs.
 
 ```
-tools/stage-library/stage-library from-report <code> --fight <id> [--no-runes] [--no-flasks] [--out F] [--reference NAME.json] [--labels FILE]
+tools/stage-library/stage-library from-report <code> --fight <id> [--no-runes] [--no-flasks] [--out F] [--reference NAME.json] [--labels FILE] [--json F]
+tools/stage-library/stage-library verify SLICE FILE [--json]
 tools/stage-library/stage-library suffix FILE X [--out F]
 tools/stage-library/stage-library build --zone 53 [--difficulty raid-finder,raid-normal,raid-heroic,raid-mythic] [--fights N] [--pages N] [--wait]
 tools/stage-library/stage-library readme
@@ -20,31 +21,44 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
 - Races: Warcraft Logs names none. A stored `mplus-ref` run (`docs/reference/mplus`) that names the report and fight (its log or
   one of its `other_logs`) gives each player's race, joined by class and spec. Two players of one class and spec with different
   races are told apart by a racial they cast (`--labels` with `--reference-file`) or by The Human Spirit in the sheet; else both
-  are picked. A group is one faction: it takes the side of most logged players, and a player of the other side gets a picked
-  race and a header line naming the logged one. A logged race the class cannot have (CharBaseInfo) is an error. Without a
-  logged race the race is picked from the class's races, Human or not by The Human Spirit in the sheet. The header lists which
+  are picked. A group can hold both factions, as in the log: a player of the other side is staged as logged, a header line names it, and
+  `stack.sh` sets `AllowTwoSide.Interaction.Group` on the slice. A logged race the class cannot have (CharBaseInfo), or one of the side the
+  player's CombatantInfo does not name, is an error. Without a logged race the race is picked from the class's races of the player's logged
+  side, Human or not by The Human Spirit in the sheet. The header lists which
   races are logged and which are picked. With a logged race the sheet fit takes The Human Spirit off for a Human only.
 - `flasks`: a player with a flask aura in its CombatantInfo at the pull (the aura's spell is an `ItemEffect` of a consumable item of
   subclass 3, found through `ItemXItemEffect`) gets `  .bots give <bot> <item> 1` in its bot block; a player with none gets no line.
-  `--no-flasks` skips it (one extra events query). Augment runes, food and weapon oils: `--pull-items`.
+  `--no-flasks` skips it (one extra events query).
 - `runes`: each bot gets the `runes` line of its player (`--no-runes` skips it; one extra events query). The line is read
   from the rune events (ability ids filtered in one paged events query) the player is the source of, tier by tier: Core
   Rune (Unleashed Fire 1286970/1263002, Void-Touched Orbs 1286716/1286721 or the orb aura 1287425), Self-Mending heal
   1287908 or Void-Tainted Shell 1287955, Lingering ticks and heal 1287663/1287665 (3 or more), the self-applied stat buff
   (1287772 Critical Power, 1287774 Burning Haste, 1287771 Masterful Cunning, 1287770 Versatile Warrior), Echoes 1289063,
-  else Overload when the Core Rune hit is above 4500 unmitigated (the heal half above 9500 when no hit is logged; a `# runes:`
-  comment says so). A player with no rune event gets `runes none`; a fight with no rune event at all gets no line. Lynxlike
-  Reflexes and Residual Energy leave no event and are written with `--keystone` only. Auras other players received do not count.
-- `--pull-items`: `.bots give` lines for the augment rune (five, one is lost at each death), the food and the weapon oil or whetstone of each
-  weapon the player had at the pull (`PullItems`). Hearty Well Fed names no food: Hearty Royal Roast 242747 is written for it.
-- `--keystone LEVEL [--route NAME]`: the party starts a key of the logged dungeon. It implies `--pull-items` and writes the tank's `keystone` line, the
-  party's `instance` line and, with `--route`, its `keystone_route` (a `named_route` of the dungeon's guide). A tier of Omnium Folio runes the log shows
-  nothing of, in a build it shows otherwise, gets the rune that leaves no event (Lynxlike Reflexes, Residual Energy), with a `# runes:` comment. A player that used an
-  object of the dungeon which asks for a profession (`USE_NEEDS_SKILL`) gets its `skill` line.
-
-  ```
-  tools/stage-library/stage-library from-report nMqTCFLx9XH31vG6 --fight 14 --keystone 24 --route blood --offline --out F
-  ```
+  else Overload when the Core Rune hit is above 4500 unmitigated (the heal half above 9500 when no hit is logged; an `# assumed:`
+  comment says so). A player with no rune event gets `runes none`; a fight with no rune event at all gets no line. A tier the log shows
+  nothing of, in a build it shows otherwise, gets the rune that leaves no event (Lynxlike Reflexes, Residual Energy), as `# assumed:`. Auras other players received do not count.
+- `--pull-items` (on): `.bots give` lines for the augment rune (five, one is lost at each death; one of a lasting rune), the food and the weapon
+  oil or whetstone of each weapon the player had at the pull (`PullItems`). Hearty Well Fed names no food: Hearty Royal Roast 242747 is
+  written for it. A class's own weapon enchant (Earthliving, Flametongue, a rite) gets no line: the bot casts it.
+- A keystone run is staged as the party that starts its key: the healer's `keystone` line, the party's `instance` line and its
+  `keystone_route`. The level comes from the stored raider.io run of the fight (else `--reference-file`), the route from the `named_route` of a
+  dungeon guide that names the run; `--keystone` and `--route` replace them. A player that used an object of the dungeon which asks for a
+  profession (`USE_NEEDS_SKILL`) gets its `skill` line.
+- Where each value comes from is in the file. The header lists what is logged. Above each bot, `# derived:` names a value computed
+  from the log with its error (crafted stats within N of the sheet), `# assumed:` one the log cannot say (the food, a rune that leaves no event, the
+  keystone's holder), `# not staged:` what the log shows and no line gives (a tabard, a Vantus Rune). `# consumables:`, `# item-levels:` and
+  `# sheet:` are what `verify` compares: what each consumable leaves on the bot, the item level per slot, and the log's sheet with its ratings freed of
+  flask, food, oil and short buffs. `--json F` writes the same per field, with the auras of the pull.
+- Errors, not replacements: a player without specialization, talents, gear or a CombatantInfo event; a stored raider.io roster that names another race, talent
+  or item level than the log; for a keystone party also a consumable of the pull that no item gives and a crafted item whose stats
+  cannot be told. A raid's file says the last two as `# not staged:`, so that a stored raid reference stays usable.
+- `verify SLICE FILE`: compares the characters on a slice with the file they were staged from, one line per bot that is right, else its
+  differences; exit 1 when one differs, 2 when the slice does not answer. It reads them with `observe`: `stage-save` (race, class, spec, level, talents node by
+  node, every item with bonus ids, enchant, gems and crafted stats, bags, professions, group), `.bots stats` (item level per slot, the sheet) and
+  the characters database after a `saveall` (Folio runes, temporary weapon enchants). Tolerances: a rating the fit's error plus 5 (each item
+  is rounded on its own), Stamina 1 percent (one item is over 3), the primary stat 1 percent above to 7 percent below the log's, which can hold a
+  trinket's effect at the pull. What the server does not answer (armor) is listed as `not answered`. A consumable already used counts as there when its effect is
+  on the bot.
 - Crafted items the log does not fully record: a gear entry whose ItemSparse has crafted stat slots (`StatModifierBonusStat`
   24/25) and whose bonus ids hold no ItemBonus type-25 row gets `# crafted-stats-unlogged` at the end of its slot line (an
   item with a type-25 row stages exactly from its bonus ids). When the logged combatant stat sheet (`combatantInfo.stats`:
