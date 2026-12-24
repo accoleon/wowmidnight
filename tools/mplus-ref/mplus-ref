@@ -47,6 +47,8 @@ import click
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tools" / "lib")]
+import burst as bst  # noqa: E402
+import burst_spells  # noqa: E402
 import corridor as cor  # noqa: E402
 import route as rte  # noqa: E402
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
@@ -1126,6 +1128,96 @@ def route(run_id, name, number, also, without, objects, guide_path, db, spawn_fi
     if write:
         guide_path.write_text(new)
         click.echo(f"{guide_path}: route {name}: {len(built.pulls)} pulls, {len(built.gathers)} gathers, {built.forces:.0f} of {need:.0f} forces")
+
+
+# ---------------------------------------------------------------- burst
+
+def burst_presses(mpc, ref, dbc):
+    """[bst.Press] of the run's counted casts, a repeat of one cast within 1.5 s left out."""
+    players = ref.players()
+    casts = [(t, pid, spell) for pid, rows in mpc.ref_player_casts(ref, None, None, 1500).items() for t, spell, *_ in rows]
+    ids = {burst_spells.SPELL_AS.get(spell, spell) for *_, spell in casts}
+    facts = burst_spells.load(dbc, ids)
+    out = []
+    for t, pid, spell in sorted(casts):
+        book = burst_spells.SPELL_AS.get(spell, spell)
+        if got := burst_spells.counted(book, facts.get(book)):
+            label = players[pid]["spec"]
+            if label not in burst_spells.SPECS:
+                raise Fail(f"unknown specialization {label!r} in the log")
+            name = facts[book].name if book in facts else str(book)
+            out.append(bst.Press(t, burst_spells.SPECS[label], *got, name))
+    return out
+
+
+@cli.command()
+@click.argument("run_id", type=int)
+@click.option("--route", default="keystone", show_default=True, help="the route variant of the guide (a named_route's NAME; `keystone`: the route with no name)")
+@click.option("--guide", "guide_path", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="the guide file (default: dungeon_guides/DUNGEON.guide of the run)")
+@click.option("--db", help="mysql command prefix of the world DB the spawns are read from (default: the guide compiler's)")
+@click.option("--spawns", "spawn_file", type=click.Path(exists=True, dir_okay=False), help="read the spawns from a file instead: guid, id, x, y, z, tab-separated")
+@click.option("--dbc", type=click.Path(file_okay=False), help="client DB2 directory (default: data/dbc/enUS)")
+@click.option("--write", is_flag=True, help="put the lines in the guide, in place of the route's older ones (default: print them)")
+def burst(run_id, route, guide_path, db, spawn_file, dbc, write):
+    """The burst windows of the stored run RUN_ID as `burst` lines of a route of the dungeon's guide: per window and member its
+    potions, raid haste, on-use trinkets and major cooldowns with their seconds from the window's start, the window anchored on
+    the stand of a route pull or on a boss's first blow. The log is read from the Warcraft Logs response cache."""
+    cdg = load_tool("compile_dungeon_guide", ROOT / "tools" / "dungeon-guide" / "compile_dungeon_guide.py")
+    mpc = load_tool("mplus_compare", COMPARE)
+    _, doc = find_stored(run_id)
+    guide_path = guide_path or GUIDES / f"{doc['dungeon']['slug']}.guide"
+    if not guide_path.is_file():
+        raise Fail(f"no guide {guide_path}")
+    name = "" if route == "keystone" else route.removeprefix("keystone/")
+    text, problems = guide_path.read_text(), cdg.Problems()
+    guide = cdg.parse_text(bst.with_burst(text, name, [], ""), str(guide_path), problems)
+    if guide is None:
+        raise Fail("; ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items))
+    number = next((r.id for r in guide.named_routes if r.name == name), None) if name else 0
+    pulls = {r.number: r.spawns for r in guide.routes if r.route == number and r.difficulty == cdg.ROUTE_DIFFICULTIES["keystone"]}
+    if not pulls:
+        raise Fail(f"{guide_path.name} has no route {route}: " + ", ".join(["keystone", *(r.name for r in guide.named_routes)]))
+    if spawn_file:
+        spawns = read_spawns(spawn_file)
+    else:
+        world = cdg.World(db or cdg.cg.tcsnapshot.MYSQL_CMD)
+        try:
+            spawns = [cor.Spawn(g, *spot) for g, spot in world.creature_spots(guide.map_id, None).items()]
+        except cdg.cg.tcworld.DbError as e:
+            raise Fail(str(e))
+    try:
+        ref = mpc.resolve_ref(str(run_id), mpc.WclCache(runtime_root() / "cache" / "warcraftlogs"))
+        log = corridor_log(mpc, ref, str(run_id), spawns)
+        presses = burst_presses(mpc, ref, dbc or cdg._shared(os.path.join("data", "dbc", "enUS")))
+        damage = [(t, target, amount) for rows in mpc.ref_player_damage(ref, None, None).values()
+                  for t, _, amount, _, _, target in rows]
+        actors, _ = ref.master()
+    except mpc.Fail as e:
+        raise Fail(str(e))
+    of_spawn = {sp: n for n, v in pulls.items() for sp in v}
+    of_key = {c.key: of_spawn[sp] for sp, c in log.spawn.items() if sp in of_spawn}
+    hits = [(t, of_key[key], amount) for t, key, amount in damage if key in of_key]
+    bosses = []
+    for kill in guide.kills:
+        blows = [t for t, key, _ in damage if actors[int(key.split(".")[0])].get("gameID") == kill.entry]
+        if blows:
+            bosses.append(bst.Boss(kill.entry, min(blows), max(blows)))
+    gathers = [bst.Gather(g.pulls, g.came) for g in log.gathers(log.visits(pulls))]
+    found, notes = bst.anchored(presses, bosses, gathers, hits)
+    if not found:
+        raise Fail(f"run {run_id} has no burst window on {route}")
+    lines = bst.guide_lines(name, found)
+    new = bst.with_burst(text, name, lines, f"mplus-ref burst {run_id} --route {route}")
+    if cdg.parse_text(new, str(guide_path), problems) is None:
+        raise Fail("the guide compiler refuses these lines, nothing written:\n  "
+                   + "\n  ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items))
+    for note in notes:
+        click.echo(f"note: {note}", err=True)
+    if write:
+        guide_path.write_text(new)
+        click.echo(f"{guide_path}: {len(found)} windows in {len(lines)} lines")
+    else:
+        click.echo("\n".join(lines))
 
 
 def main():

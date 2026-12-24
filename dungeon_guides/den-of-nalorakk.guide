@@ -3853,3 +3853,871 @@ avoid keystone/log-27263458 15.0 spawn 12195073 | 7 logs leave it alone
 avoid keystone/log-27263458 20.1 spawn 12195074 | 7 logs leave it alone
 avoid keystone/log-27263458 22.9 spawn 12195075 | 7 logs leave it alone
 avoid keystone/log-27263458 44.3 spawn 12195076 | 7 logs leave it alone
+
+# burst windows of route blood: mplus-ref burst 26968381 --route blood
+burst route blood/4 +0 spec 65 | trinket@0.0, 31884@2.7, potion@2.7, 432459@12.5  # log 44.2 s; trinket Soulcoiler Ritual Vessel, 31884 Avenging Wrath, potion Light's Potential, 432459 Holy Bulwark
+burst route blood/4 +0 spec 71 | potion@0.0, 167105@4.8, 107574@5.1, 227847@5.7  # log 44.2 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/4 +0 spec 262 | haste@0.8, 191634@2.0, 114050@2.1, 443454@2.1, potion@2.6  # log 44.2 s; haste Heroism, 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness, potion Light's Potential
+burst route blood/4 +0 spec 250 | potion@1.5, trinket@1.7, 49028@1.8, 46585@12.1  # log 44.2 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon, 46585 Raise Dead
+burst route blood/4 +0 spec 261 | 426591@3.8, potion@5.5, 121471@5.9, trinket@5.9, 185313@6.1, 280719@8.1  # log 44.2 s; 426591 Goremaw's Bite, potion Potion of Recklessness, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/7 +0 spec 262 | 191634@0.0, 443454@8.1  # log 132.0 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst route blood/7 +0 spec 65 | 31884@5.2, 432459@9.8  # log 132.0 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst route blood/7 +0 spec 71 | 167105@5.6, 107574@6.1, 227847@6.7  # log 132.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/7 +0 spec 250 | trinket@5.7, 49028@6.1  # log 132.0 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/7 +0 spec 261 | 426591@7.5, 121471@8.8, trinket@8.8, 185313@8.8, 280719@9.0  # log 132.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/7 +20 spec 261 | 185313@0.0, 280719@8.2, 426591@33.3  # log 152.0 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route blood/7 +20 spec 71 | 227847@3.5, 167105@20.5  # log 152.0 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/7 +20 spec 65 | trinket@10.1, 432459@25.0  # log 152.0 s; trinket Soulcoiler Ritual Vessel, 432459 Holy Bulwark
+burst route blood/7 +20 spec 262 | 191634@14.0, 114050@14.5, 443454@18.5  # log 152.0 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/241812 +0 spec 262 | 191634@0.0, 443454@0.0  # log 245.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/241812 +0 spec 71 | 167105@0.9, 107574@1.3, 227847@3.2  # log 245.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +0 spec 250 | 49028@1.2, trinket@1.2  # log 245.5 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst boss blood/241812 +0 spec 261 | 426591@1.3, 121471@2.2, trinket@2.2, 185313@2.3, 280719@2.4  # log 245.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +0 spec 65 | 432459@2.3, 31884@5.3  # log 245.5 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/241812 +20 spec 71 | 227847@0.2, 167105@16.4  # log 265.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss blood/241812 +20 spec 261 | 185313@8.6, 280719@8.9, 426591@26.4  # log 265.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/241812 +20 spec 65 | 432459@11.6, trinket@25.3  # log 265.5 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst boss blood/241812 +20 spec 250 | 46585@12.6  # log 265.5 s; 46585 Raise Dead
+burst boss blood/241812 +20 spec 262 | 191634@23.1, 114050@23.3, 443454@23.3  # log 265.5 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/241812 +85 spec 262 | 191634@0.3, 443454@20.5  # log 330.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/241812 +85 spec 250 | trinket@7.6, 49028@7.7, potion@15.8  # log 330.5 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon, potion Liquid Luster
+burst boss blood/241812 +85 spec 261 | 426591@9.8, 121471@10.6, trinket@10.6, 185313@10.7, 280719@10.8, potion@20.7  # log 330.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique, potion Potion of Recklessness
+burst boss blood/241812 +85 spec 65 | 31884@12.3, 432459@20.4  # log 330.5 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst boss blood/241812 +85 spec 71 | 167105@16.0, 227847@18.3  # log 330.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/241812 +123 spec 71 | potion@0.9, 167105@9.6, 107574@9.9, 227847@19.1  # log 368.5 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +123 spec 261 | 185313@8.5, 280719@8.7, 426591@18.9  # log 368.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/241812 +123 spec 262 | 191634@10.5, 443454@12.8, potion@13.5  # log 368.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness, potion Light's Potential
+burst boss blood/241812 +123 spec 65 | 432459@22.7  # log 368.5 s; 432459 Holy Bulwark
+burst boss blood/241812 +123 spec 250 | 46585@31.2  # log 368.5 s; 46585 Raise Dead
+burst boss blood/241812 +157 spec 65 | 432459@0.7, trinket@10.4  # log 402.5 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst boss blood/241812 +157 spec 71 | 167105@7.5, 227847@11.0  # log 402.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/241812 +157 spec 261 | 280719@10.6  # log 402.5 s; 280719 Secret Technique
+burst boss blood/241812 +157 spec 262 | 191634@13.7, 443454@16.6, 114050@16.8  # log 402.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness, 114050 Ascendance
+burst boss blood/241812 +184 spec 250 | 49028@0.0, trinket@0.0  # log 429.5 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst boss blood/241812 +184 spec 261 | 426591@2.9, 121471@3.7, trinket@3.7, 185313@3.8, 280719@3.9  # log 429.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/241812 +184 spec 65 | 432459@5.3, 31884@17.0  # log 429.5 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/241812 +184 spec 71 | 167105@7.6, 107574@8.0, 227847@11.2  # log 429.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/241812 +184 spec 262 | 443454@22.0  # log 429.5 s; 443454 Ancestral Swiftness
+burst route blood/14 +0 spec 65 | 432459@0.0, trinket@0.0, 31884@2.1, potion@2.1  # log 539.0 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel, 31884 Avenging Wrath, potion Light's Potential
+burst route blood/14 +0 spec 250 | 49028@0.0, trinket@0.0  # log 539.0 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst route blood/14 +0 spec 261 | 426591@0.2, 121471@0.9, trinket@0.9, 185313@1.1, 280719@1.2  # log 539.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/14 +0 spec 262 | 191634@1.7, 114050@1.8, 443454@1.8  # log 539.0 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst route blood/14 +0 spec 71 | 167105@2.9, 107574@3.4, 227847@4.0  # log 539.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/21 +0 spec 65 | 432459@0.0, 31884@11.5  # log 679.4 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst route blood/21 +0 spec 250 | potion@1.4, trinket@3.5, 49028@3.6, 46585@3.8  # log 679.4 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon, 46585 Raise Dead
+burst route blood/21 +0 spec 71 | potion@5.5, 167105@11.2, 107574@11.7, 227847@12.1  # log 679.4 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/21 +0 spec 262 | 191634@5.7, haste@5.9, 114050@6.2, 443454@6.2, potion@7.7  # log 679.4 s; 191634 Stormkeeper, haste Heroism, 114050 Ascendance, 443454 Ancestral Swiftness, potion Light's Potential
+burst route blood/21 +0 spec 261 | potion@7.4, 426591@8.6, 121471@9.4, trinket@9.4, 185313@9.5, 280719@9.6  # log 679.4 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/21 +17 spec 261 | 185313@0.9, 280719@7.8  # log 696.4 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/21 +17 spec 71 | 227847@6.1, 167105@28.4  # log 696.4 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/21 +17 spec 65 | 432459@7.4, trinket@20.8  # log 696.4 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst route blood/21 +17 spec 262 | 443454@20.5, 191634@25.6  # log 696.4 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/23 +0 spec 250 | trinket@0.3, 49028@0.6  # log 778.0 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/23 +0 spec 261 | 426591@3.9, 121471@4.7, trinket@4.7, 185313@4.8, 280719@5.0  # log 778.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/23 +0 spec 262 | 443454@4.7  # log 778.0 s; 443454 Ancestral Swiftness
+burst route blood/23 +0 spec 71 | 167105@4.8, 107574@5.1, 227847@6.0  # log 778.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/23 +0 spec 65 | 31884@6.1, 432459@10.5  # log 778.0 s; 31884 Avenging Wrath, 432459 Holy Bulwark
+burst route blood/27 +0 spec 65 | trinket@0.0  # log 847.5 s; trinket Soulcoiler Ritual Vessel
+burst route blood/27 +0 spec 261 | 185313@1.8, 280719@1.9  # log 847.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/27 +0 spec 262 | 191634@2.0, 114050@2.0, 443454@2.0  # log 847.5 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst route blood/27 +0 spec 71 | 167105@3.0, 107574@3.5, 227847@5.4  # log 847.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/27 +22 spec 250 | trinket@0.6, 49028@0.8  # log 869.5 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/27 +22 spec 71 | 227847@3.4, 167105@16.5  # log 869.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/27 +22 spec 261 | 426591@3.7, 121471@4.4, trinket@4.4, 185313@4.5, 280719@4.7  # log 869.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/27 +22 spec 65 | 31884@8.1, potion@8.1, 432459@16.5  # log 869.5 s; 31884 Avenging Wrath, potion Light's Potential, 432459 Holy Bulwark
+burst route blood/27 +22 spec 262 | 443454@11.9, 191634@17.2  # log 869.5 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/27 +78 spec 71 | 167105@0.8, 227847@6.6  # log 925.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route blood/27 +78 spec 262 | 191634@1.4, 443454@17.5  # log 925.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst route blood/27 +78 spec 261 | 426591@2.9, 185313@5.1, 280719@5.3  # log 925.5 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/27 +78 spec 65 | 432459@6.6  # log 925.5 s; 432459 Holy Bulwark
+burst route blood/27 +78 spec 250 | 46585@9.8  # log 925.5 s; 46585 Raise Dead
+burst boss blood/244100 +0 spec 65 | 432459@0.0, 31884@4.4  # log 984.7 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/244100 +0 spec 250 | potion@1.6, trinket@3.1, 49028@3.2  # log 984.7 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/244100 +0 spec 71 | potion@1.7, 167105@2.0, 107574@2.5, 227847@4.8  # log 984.7 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/244100 +0 spec 261 | potion@3.1, 426591@3.8, 121471@4.5, trinket@4.5, 185313@4.6, 280719@4.8  # log 984.7 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +0 spec 262 | potion@5.5, 191634@6.9, 114050@7.0, 443454@7.0  # log 984.7 s; potion Light's Potential, 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/244100 +63 spec 65 | 432459@1.0  # log 1047.7 s; 432459 Holy Bulwark
+burst boss blood/244100 +63 spec 262 | 191634@3.5, 443454@8.6  # log 1047.7 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/244100 +63 spec 71 | 167105@5.4, 107574@5.8, 227847@6.5  # log 1047.7 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/244100 +63 spec 261 | 185313@7.6, 280719@7.8  # log 1047.7 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +63 spec 250 | 46585@10.3  # log 1047.7 s; 46585 Raise Dead
+burst boss blood/244100 +93 spec 250 | 49028@0.3, trinket@0.3  # log 1077.7 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst boss blood/244100 +93 spec 261 | 121471@2.0, trinket@2.0, 185313@13.6, 280719@20.7, 426591@46.3  # log 1077.7 s; 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/244100 +93 spec 71 | 167105@6.0, 227847@13.5, 107574@39.7  # log 1077.7 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss blood/244100 +93 spec 65 | 432459@6.5, 31884@24.4  # log 1077.7 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/244100 +93 spec 262 | 443454@9.1, 191634@33.8, 114050@37.1  # log 1077.7 s; 443454 Ancestral Swiftness, 191634 Stormkeeper, 114050 Ascendance
+burst boss blood/244100 +170 spec 71 | 167105@0.1, 227847@2.4, 107574@21.7  # log 1154.7 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss blood/244100 +170 spec 65 | trinket@4.9, 432459@21.1, 31884@40.5  # log 1154.7 s; trinket Soulcoiler Ritual Vessel, 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/244100 +170 spec 250 | 49028@13.5, trinket@13.5, 46585@27.5  # log 1154.7 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek, 46585 Raise Dead
+burst boss blood/244100 +170 spec 261 | 426591@14.7, 121471@15.7, trinket@15.7, 185313@15.8, 280719@16.0  # log 1154.7 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/244100 +170 spec 262 | 443454@28.4, 191634@32.5  # log 1154.7 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/31 +0 spec 65 | 432459@0.0, 31884@14.9, potion@14.9  # log 1281.4 s; 432459 Holy Bulwark, 31884 Avenging Wrath, potion Light's Potential
+burst route blood/31 +0 spec 262 | 191634@0.2, 114050@0.4, 443454@0.4  # log 1281.4 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst route blood/31 +0 spec 250 | trinket@0.5, 49028@0.7  # log 1281.4 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/31 +0 spec 71 | 167105@5.6, 107574@6.1, 227847@6.7  # log 1281.4 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/31 +0 spec 261 | 426591@6.3, 121471@7.2, trinket@7.2, 185313@7.3, 280719@7.4  # log 1281.4 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/31 +27 spec 71 | 227847@0.2, 167105@13.1  # log 1308.4 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route blood/31 +27 spec 261 | 185313@2.4, 280719@2.5, 426591@24.3  # log 1308.4 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route blood/31 +27 spec 262 | 443454@4.6, 191634@9.7  # log 1308.4 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst route blood/31 +27 spec 250 | 46585@5.3  # log 1308.4 s; 46585 Raise Dead
+burst route blood/32 +0 spec 261 | 185313@0.0, 280719@0.0, potion@17.5, 426591@19.1, 121471@19.8, trinket@19.8  # log 1360.5 s; 185313 Shadow Dance, 280719 Secret Technique, potion Liquid Luster, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route blood/32 +0 spec 262 | 443454@0.0, 191634@4.9, haste@5.0, potion@15.4  # log 1360.5 s; 443454 Ancestral Swiftness, 191634 Stormkeeper, haste Heroism, potion Light's Potential
+burst route blood/32 +0 spec 250 | potion@0.0, trinket@11.6, 49028@11.7  # log 1360.5 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst route blood/32 +0 spec 71 | potion@0.0, 167105@3.2, 107574@3.3, 227847@4.4  # log 1360.5 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/32 +0 spec 65 | 432459@0.0, trinket@2.1, 31884@27.6  # log 1360.5 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel, 31884 Avenging Wrath
+burst route blood/33 +70 spec 261 | 185313@0.2, 280719@0.3  # log 1430.5 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/33 +70 spec 250 | 46585@7.4  # log 1430.5 s; 46585 Raise Dead
+burst route blood/33 +70 spec 71 | 167105@9.0, 107574@9.6, 227847@10.2  # log 1430.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route blood/33 +70 spec 65 | 432459@14.2  # log 1430.5 s; 432459 Holy Bulwark
+burst route blood/33 +70 spec 262 | 191634@16.6, 443454@22.0  # log 1430.5 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst route blood/34 +27 spec 250 | 49028@0.8, trinket@0.8  # log 1463.7 s; 49028 Dancing Rune Weapon, trinket Voracious Heart of Ula'tek
+burst route blood/34 +27 spec 65 | 432459@3.3, 31884@17.2, trinket@20.6  # log 1463.7 s; 432459 Holy Bulwark, 31884 Avenging Wrath, trinket Soulcoiler Ritual Vessel
+burst route blood/34 +27 spec 71 | 167105@7.7, 227847@10.0  # log 1463.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route blood/34 +27 spec 261 | 426591@23.0, 121471@23.7, trinket@23.7, 185313@24.6, 280719@24.7  # log 1463.7 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route blood/34 +27 spec 262 | 443454@31.7, 191634@34.1  # log 1463.7 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst boss blood/246404 +2 spec 261 | 426591@0.1, 121471@7.7, trinket@7.7, 185313@7.8, 280719@7.9  # log 1589.2 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +2 spec 250 | trinket@2.9, 49028@2.9  # log 1589.2 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/246404 +2 spec 262 | 191634@6.9, 114050@7.8, 443454@7.8  # log 1589.2 s; 191634 Stormkeeper, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/246404 +2 spec 65 | 432459@8.5, 31884@15.1, potion@15.1, trinket@25.0  # log 1589.2 s; 432459 Holy Bulwark, 31884 Avenging Wrath, potion Light's Potential, trinket Soulcoiler Ritual Vessel
+burst boss blood/246404 +2 spec 71 | 167105@8.9, 107574@9.2, 227847@15.8  # log 1589.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +41 spec 262 | 443454@0.4, 191634@5.2  # log 1628.2 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst boss blood/246404 +41 spec 65 | 432459@1.7  # log 1628.2 s; 432459 Holy Bulwark
+burst boss blood/246404 +41 spec 250 | 46585@1.7  # log 1628.2 s; 46585 Raise Dead
+burst boss blood/246404 +41 spec 71 | 167105@3.7, 227847@7.2  # log 1628.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +41 spec 261 | 426591@6.1, 185313@7.6, 280719@7.8  # log 1628.2 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +68 spec 65 | 432459@0.8  # log 1655.2 s; 432459 Holy Bulwark
+burst boss blood/246404 +68 spec 261 | 185313@0.9, 280719@1.0  # log 1655.2 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +68 spec 71 | potion@2.6, 167105@9.4, 107574@10.0, 227847@10.5  # log 1655.2 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +68 spec 250 | potion@5.9  # log 1655.2 s; potion Liquid Luster
+burst boss blood/246404 +68 spec 262 | 443454@8.9  # log 1655.2 s; 443454 Ancestral Swiftness
+burst boss blood/246404 +87 spec 262 | 191634@0.9, 443454@20.6  # log 1674.2 s; 191634 Stormkeeper, 443454 Ancestral Swiftness
+burst boss blood/246404 +87 spec 250 | trinket@8.8, 49028@8.9  # log 1674.2 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/246404 +87 spec 261 | potion@13.2, 426591@13.5, 121471@14.1, trinket@14.1, 185313@14.3, 280719@14.5  # log 1674.2 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss blood/246404 +87 spec 65 | 432459@17.2, 31884@22.4  # log 1674.2 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/246404 +87 spec 71 | 167105@23.0, 227847@24.1  # log 1674.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss blood/246404 +124 spec 261 | 185313@0.4, 280719@0.7, 426591@21.5  # log 1711.2 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss blood/246404 +124 spec 262 | 191634@6.9, potion@7.4, 114050@11.8, 443454@15.3  # log 1711.2 s; 191634 Stormkeeper, potion Light's Potential, 114050 Ascendance, 443454 Ancestral Swiftness
+burst boss blood/246404 +124 spec 71 | 167105@15.9, 107574@16.6, 227847@17.3  # log 1711.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss blood/246404 +124 spec 65 | 432459@24.4, trinket@29.9  # log 1711.2 s; 432459 Holy Bulwark, trinket Soulcoiler Ritual Vessel
+burst boss blood/246404 +166 spec 71 | 167105@0.2, 227847@5.8, 107574@31.2  # log 1753.2 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss blood/246404 +166 spec 262 | 443454@4.9, 191634@14.3  # log 1753.2 s; 443454 Ancestral Swiftness, 191634 Stormkeeper
+burst boss blood/246404 +166 spec 65 | 432459@7.9, 31884@44.5  # log 1753.2 s; 432459 Holy Bulwark, 31884 Avenging Wrath
+burst boss blood/246404 +166 spec 250 | trinket@21.4, 49028@21.6  # log 1753.2 s; trinket Voracious Heart of Ula'tek, 49028 Dancing Rune Weapon
+burst boss blood/246404 +166 spec 261 | 426591@25.1, 121471@25.8, trinket@25.8, 185313@25.9, 280719@26.1  # log 1753.2 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+
+# burst windows of route log-26019547: mplus-ref burst 26019547 --route log-26019547
+burst route log-26019547/7 +0 spec 264 | 378081@0.0, haste@2.3  # log 31.6 s; 378081 Nature's Swiftness, haste Bloodlust
+burst route log-26019547/7 +0 spec 260 | 315341@0.0, potion@1.2, 13750@1.5  # log 31.6 s; 315341 Between the Eyes, potion Liquid Luster, 13750 Adrenaline Rush
+burst route log-26019547/7 +0 spec 268 | trinket@0.0, potion@0.4  # log 31.6 s; trinket Voracious Heart of Ula'tek, potion Light's Potential
+burst route log-26019547/7 +0 spec 103 | 102543@2.0, 5217@2.0, trinket@2.0, potion@2.0  # log 31.6 s; 102543 Incarnation: Avatar of Ashamane, 5217 Tiger's Fury, trinket Voracious Heart of Ula'tek, potion Potion of Recklessness
+burst route log-26019547/7 +0 spec 71 | potion@3.7, 167105@5.3, 107574@5.5, 227847@6.2  # log 31.6 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26019547/7 +25 spec 260 | 315341@0.7  # log 56.6 s; 315341 Between the Eyes
+burst route log-26019547/7 +25 spec 264 | trinket@4.6, 33697@11.9, potion@16.5  # log 56.6 s; trinket Soulcoiler Ritual Vessel, 33697 Blood Fury, potion Liquid Luster
+burst route log-26019547/7 +25 spec 71 | 227847@6.3, 167105@14.0  # log 56.6 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-26019547/7 +25 spec 103 | 5217@7.9  # log 56.6 s; 5217 Tiger's Fury
+burst route log-26019547/7 +25 spec 268 | 322109@10.6  # log 56.6 s; 322109 Touch of Death
+burst route log-26019547/10 +0 spec 260 | 315341@0.0, 13750@2.7  # log 131.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26019547/10 +0 spec 268 | trinket@4.9  # log 131.9 s; trinket Voracious Heart of Ula'tek
+burst route log-26019547/10 +0 spec 103 | 102543@6.7, trinket@6.7, 5217@6.7  # log 131.9 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26019547/10 +0 spec 71 | 167105@8.6, 107574@8.7, 227847@9.8  # log 131.9 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26019547/13 +45 spec 71 | 167105@0.4, 227847@25.0  # log 176.9 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26019547/13 +45 spec 260 | 315341@2.5, 13750@20.1  # log 176.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26019547/13 +45 spec 268 | 322109@13.9  # log 176.9 s; 322109 Touch of Death
+burst route log-26019547/13 +45 spec 103 | 5217@22.8  # log 176.9 s; 5217 Tiger's Fury
+burst boss log-26019547/241812 +0 spec 260 | 315341@0.0, 13750@5.9  # log 267.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/241812 +0 spec 268 | trinket@0.0  # log 267.9 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/241812 +0 spec 103 | 102543@1.4, trinket@1.4, 5217@1.4  # log 267.9 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26019547/241812 +0 spec 71 | 107574@2.9, 167105@2.9, 227847@4.1  # log 267.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/241812 +0 spec 264 | 378081@8.6  # log 267.9 s; 378081 Nature's Swiftness
+burst boss log-26019547/241812 +32 spec 103 | 5217@0.7  # log 299.9 s; 5217 Tiger's Fury
+burst boss log-26019547/241812 +32 spec 260 | 315341@3.2, 13750@22.2  # log 299.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/241812 +32 spec 71 | 167105@4.7, 227847@13.9  # log 299.9 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/241812 +32 spec 264 | 33697@20.1  # log 299.9 s; 33697 Blood Fury
+burst boss log-26019547/241812 +64 spec 103 | 5217@0.5, 102543@31.2, potion@31.2, trinket@31.2  # log 331.9 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek
+burst boss log-26019547/241812 +64 spec 260 | 315341@2.1, potion@13.5, 13750@19.9  # log 331.9 s; 315341 Between the Eyes, potion Liquid Luster, 13750 Adrenaline Rush
+burst boss log-26019547/241812 +64 spec 71 | potion@3.6, 167105@4.2, 107574@4.5, 227847@5.4  # log 331.9 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26019547/241812 +64 spec 264 | 378081@22.2, trinket@23.1  # log 331.9 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-26019547/241812 +64 spec 268 | trinket@29.4, potion@30.0  # log 331.9 s; trinket Voracious Heart of Ula'tek, potion Light's Potential
+burst boss log-26019547/241812 +154 spec 260 | 315341@0.0  # log 421.9 s; 315341 Between the Eyes
+burst boss log-26019547/241812 +154 spec 103 | 5217@1.6  # log 421.9 s; 5217 Tiger's Fury
+burst boss log-26019547/241812 +154 spec 71 | 167105@5.6  # log 421.9 s; 167105 Colossus Smash
+burst boss log-26019547/241812 +154 spec 264 | potion@14.3  # log 421.9 s; potion Liquid Luster
+burst boss log-26019547/241812 +179 spec 260 | 315341@0.9, 13750@3.8  # log 446.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/241812 +179 spec 268 | trinket@6.3  # log 446.9 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/241812 +179 spec 103 | 102543@8.9, 5217@8.9, trinket@8.9  # log 446.9 s; 102543 Incarnation: Avatar of Ashamane, 5217 Tiger's Fury, trinket Voracious Heart of Ula'tek
+burst boss log-26019547/241812 +179 spec 71 | 167105@11.0, 107574@11.7, 227847@12.2  # log 446.9 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26019547/241812 +202 spec 260 | 315341@0.4, 13750@14.7  # log 469.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/241812 +202 spec 264 | trinket@5.4, 33697@10.2  # log 469.9 s; trinket Soulcoiler Ritual Vessel, 33697 Blood Fury
+burst boss log-26019547/241812 +202 spec 71 | 167105@13.9, 227847@17.1  # log 469.9 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/241812 +202 spec 103 | 5217@16.0  # log 469.9 s; 5217 Tiger's Fury
+burst route log-26019547/19 +2 spec 260 | 315341@0.9, 13750@3.9  # log 527.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26019547/19 +2 spec 103 | 5217@5.7, 102543@23.7, trinket@23.7  # log 527.5 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek
+burst route log-26019547/19 +2 spec 71 | 107574@7.5, 167105@7.6, 227847@8.8  # log 527.5 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26019547/19 +2 spec 268 | trinket@17.6  # log 527.5 s; trinket Voracious Heart of Ula'tek
+burst route log-26019547/26 +0 spec 260 | 315341@0.0, 13750@0.0, potion@5.0  # log 670.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst route log-26019547/26 +0 spec 103 | 5217@0.0, 102543@19.2, potion@19.2, trinket@19.2  # log 670.0 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek
+burst route log-26019547/26 +0 spec 268 | trinket@0.0, potion@1.9  # log 670.0 s; trinket Voracious Heart of Ula'tek, potion Light's Potential
+burst route log-26019547/26 +0 spec 264 | 378081@3.7, haste@7.5, trinket@17.3  # log 670.0 s; 378081 Nature's Swiftness, haste Bloodlust, trinket Soulcoiler Ritual Vessel
+burst route log-26019547/26 +0 spec 71 | potion@13.3, 167105@15.4, 107574@15.4, 227847@16.3  # log 670.0 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26019547/32 +0 spec 260 | 13750@0.0, 315341@0.0  # log 817.7 s; 13750 Adrenaline Rush, 315341 Between the Eyes
+burst route log-26019547/32 +0 spec 268 | trinket@0.0  # log 817.7 s; trinket Voracious Heart of Ula'tek
+burst route log-26019547/32 +0 spec 103 | 5217@0.0, 102543@11.4, trinket@11.4  # log 817.7 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek
+burst route log-26019547/32 +0 spec 71 | 107574@0.0, 167105@0.0, 227847@0.0  # log 817.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26019547/32 +0 spec 264 | 378081@6.1  # log 817.7 s; 378081 Nature's Swiftness
+burst route log-26019547/32 +22 spec 260 | 315341@0.1, 13750@9.1  # log 839.7 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26019547/32 +22 spec 103 | 5217@1.0  # log 839.7 s; 5217 Tiger's Fury
+burst route log-26019547/32 +22 spec 264 | trinket@2.6  # log 839.7 s; trinket Soulcoiler Ritual Vessel
+burst route log-26019547/32 +22 spec 71 | 167105@9.4, 227847@12.8  # log 839.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/244100 +2 spec 260 | 315341@0.5, 13750@8.4  # log 926.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/244100 +2 spec 264 | 378081@2.3  # log 926.5 s; 378081 Nature's Swiftness
+burst boss log-26019547/244100 +2 spec 71 | 167105@7.4, 227847@9.7  # log 926.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/244100 +2 spec 268 | trinket@8.0  # log 926.5 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/244100 +22 spec 103 | 102543@0.4, 5217@0.4, trinket@0.4  # log 946.5 s; 102543 Incarnation: Avatar of Ashamane, 5217 Tiger's Fury, trinket Voracious Heart of Ula'tek
+burst boss log-26019547/244100 +22 spec 260 | 315341@5.2, 13750@17.8, potion@33.0  # log 946.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst boss log-26019547/244100 +22 spec 71 | 227847@10.4, 167105@23.0, 107574@23.3  # log 946.5 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst boss log-26019547/244100 +22 spec 268 | potion@26.6  # log 946.5 s; potion Light's Potential
+burst boss log-26019547/244100 +22 spec 264 | 33697@32.1  # log 946.5 s; 33697 Blood Fury
+burst boss log-26019547/244100 +67 spec 264 | trinket@0.7, 378081@11.4  # log 991.5 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst boss log-26019547/244100 +67 spec 260 | 315341@1.3, 13750@5.4  # log 991.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/244100 +67 spec 71 | 167105@10.0, 227847@12.4  # log 991.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/244100 +67 spec 103 | 5217@16.4  # log 991.5 s; 5217 Tiger's Fury
+burst boss log-26019547/244100 +98 spec 260 | 315341@0.6, 13750@19.7  # log 1022.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/244100 +98 spec 268 | trinket@2.3  # log 1022.5 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/244100 +98 spec 71 | potion@8.5, 107574@9.4, 167105@9.5, 227847@22.9  # log 1022.5 s; potion Liquid Luster, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/244100 +98 spec 103 | 102543@18.0, potion@18.0, trinket@18.0, 5217@18.0  # log 1022.5 s; 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26019547/244100 +154 spec 260 | 315341@0.7, 13750@22.3  # log 1078.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/244100 +154 spec 71 | 107574@13.2, 167105@13.4, 227847@15.7  # log 1078.5 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/244100 +154 spec 103 | 5217@22.0  # log 1078.5 s; 5217 Tiger's Fury
+burst boss log-26019547/244100 +154 spec 264 | 378081@28.6  # log 1078.5 s; 378081 Nature's Swiftness
+burst boss log-26019547/244100 +154 spec 268 | trinket@38.2  # log 1078.5 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/244100 +199 spec 260 | 315341@0.5, 13750@5.4  # log 1123.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/244100 +199 spec 71 | 167105@1.1, 227847@16.6  # log 1123.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/244100 +199 spec 103 | 102543@8.0, trinket@8.0, 5217@8.0  # log 1123.5 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26019547/37 +0 spec 260 | 13750@0.8, 315341@5.0  # log 1222.9 s; 13750 Adrenaline Rush, 315341 Between the Eyes
+burst route log-26019547/37 +0 spec 103 | 102543@4.1, trinket@4.1, 5217@4.1  # log 1222.9 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26019547/37 +0 spec 264 | 378081@6.7, 33697@15.9  # log 1222.9 s; 378081 Nature's Swiftness, 33697 Blood Fury
+burst route log-26019547/37 +0 spec 71 | 107574@7.7, 167105@7.7, 227847@8.8  # log 1222.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26019547/37 +0 spec 268 | trinket@8.9  # log 1222.9 s; trinket Voracious Heart of Ula'tek
+burst route log-26019547/37 +42 spec 264 | trinket@0.6, 378081@29.0  # log 1264.9 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-26019547/37 +42 spec 71 | 167105@1.2, 227847@5.6  # log 1264.9 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26019547/37 +42 spec 260 | 13750@4.6, 315341@5.6  # log 1264.9 s; 13750 Adrenaline Rush, 315341 Between the Eyes
+burst route log-26019547/37 +42 spec 268 | potion@14.3  # log 1264.9 s; potion Light's Potential
+burst route log-26019547/37 +42 spec 103 | 5217@22.7  # log 1264.9 s; 5217 Tiger's Fury
+burst route log-26019547/39 +0 spec 260 | 315341@0.0, 13750@3.0, potion@3.4  # log 1320.4 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst route log-26019547/39 +0 spec 71 | 107574@4.8, 167105@5.3, 227847@7.6, potion@13.1  # log 1320.4 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm, potion Liquid Luster
+burst route log-26019547/39 +0 spec 103 | 102543@6.7, 5217@6.7, trinket@6.7  # log 1320.4 s; 102543 Incarnation: Avatar of Ashamane, 5217 Tiger's Fury, trinket Voracious Heart of Ula'tek
+burst route log-26019547/39 +0 spec 268 | 322109@19.4, trinket@23.1  # log 1320.4 s; 322109 Touch of Death, trinket Voracious Heart of Ula'tek
+burst route log-26019547/39 +61 spec 260 | 315341@0.4, 13750@17.4  # log 1381.4 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26019547/39 +61 spec 103 | 5217@5.9  # log 1381.4 s; 5217 Tiger's Fury
+burst route log-26019547/39 +61 spec 71 | 107574@8.0, 167105@8.1, 227847@10.5  # log 1381.4 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26019547/39 +61 spec 264 | trinket@20.1  # log 1381.4 s; trinket Soulcoiler Ritual Vessel
+burst boss log-26019547/246404 +1 spec 260 | 315341@0.7, 13750@11.4  # log 1442.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/246404 +1 spec 103 | 5217@1.7, 102543@9.5, potion@9.5, trinket@9.5  # log 1442.8 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek
+burst boss log-26019547/246404 +1 spec 264 | 378081@9.0, haste@11.3  # log 1442.8 s; 378081 Nature's Swiftness, haste Bloodlust
+burst boss log-26019547/246404 +1 spec 71 | 167105@14.5, 107574@14.6, 227847@15.3  # log 1442.8 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26019547/246404 +1 spec 268 | trinket@17.2  # log 1442.8 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/246404 +28 spec 260 | 315341@0.6, 13750@17.3  # log 1469.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/246404 +28 spec 71 | 227847@5.3, 167105@17.3  # log 1469.8 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-26019547/246404 +28 spec 103 | 5217@6.4  # log 1469.8 s; 5217 Tiger's Fury
+burst boss log-26019547/246404 +28 spec 264 | 33697@18.9  # log 1469.8 s; 33697 Blood Fury
+burst boss log-26019547/246404 +64 spec 103 | 5217@0.4  # log 1505.8 s; 5217 Tiger's Fury
+burst boss log-26019547/246404 +64 spec 260 | 315341@2.8, 13750@13.4  # log 1505.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/246404 +64 spec 264 | potion@6.5, 378081@16.3, trinket@17.3  # log 1505.8 s; potion Liquid Luster, 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-26019547/246404 +64 spec 71 | 167105@12.5, 107574@12.8, 227847@14.8  # log 1505.8 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26019547/246404 +94 spec 103 | 5217@0.7, 102543@7.2, trinket@7.2  # log 1535.8 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek
+burst boss log-26019547/246404 +94 spec 260 | 315341@5.4, 13750@27.6  # log 1535.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/246404 +94 spec 71 | 167105@12.7, 227847@16.2  # log 1535.8 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/246404 +94 spec 268 | trinket@14.8  # log 1535.8 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/246404 +131 spec 260 | 315341@0.4, 13750@10.1  # log 1572.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/246404 +131 spec 71 | 167105@10.7, 107574@10.7, 227847@12.9  # log 1572.8 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26019547/246404 +131 spec 268 | potion@11.1  # log 1572.8 s; potion Light's Potential
+burst boss log-26019547/246404 +131 spec 264 | 378081@20.0  # log 1572.8 s; 378081 Nature's Swiftness
+burst boss log-26019547/246404 +131 spec 103 | 5217@24.1  # log 1572.8 s; 5217 Tiger's Fury
+burst boss log-26019547/246404 +158 spec 260 | 315341@0.8, 13750@12.2, potion@25.6  # log 1599.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst boss log-26019547/246404 +158 spec 71 | 167105@15.0, 227847@17.1  # log 1599.8 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26019547/246404 +158 spec 264 | 33697@18.0  # log 1599.8 s; 33697 Blood Fury
+burst boss log-26019547/246404 +158 spec 103 | 5217@28.0  # log 1599.8 s; 5217 Tiger's Fury
+burst boss log-26019547/246404 +192 spec 103 | 102543@0.3, trinket@0.3, 5217@24.7  # log 1633.8 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26019547/246404 +192 spec 260 | 315341@0.3, 13750@13.0  # log 1633.8 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26019547/246404 +192 spec 71 | 107574@8.5, 167105@8.7, potion@9.3, 227847@17.5  # log 1633.8 s; 107574 Avatar, 167105 Colossus Smash, potion Liquid Luster, 227847 Bladestorm
+burst boss log-26019547/246404 +192 spec 268 | trinket@9.4  # log 1633.8 s; trinket Voracious Heart of Ula'tek
+burst boss log-26019547/246404 +192 spec 264 | trinket@10.5, 378081@21.1  # log 1633.8 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+
+# burst windows of route log-26582959: mplus-ref burst 26582959 --route log-26582959
+burst route log-26582959/6 +2 spec 268 | trinket@0.9, potion@4.4  # log 29.0 s; trinket Voracious Heart of Ula'tek, potion Light's Potential
+burst route log-26582959/6 +2 spec 264 | 378081@2.2, haste@5.3, trinket@7.2  # log 29.0 s; 378081 Nature's Swiftness, haste Bloodlust, trinket Soulcoiler Ritual Vessel
+burst route log-26582959/6 +2 spec 260 | 315341@2.4, potion@3.8, 13750@4.0  # log 29.0 s; 315341 Between the Eyes, potion Liquid Luster, 13750 Adrenaline Rush
+burst route log-26582959/6 +2 spec 71 | potion@5.3, 167105@6.7, 107574@6.7, 227847@7.5  # log 29.0 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26582959/6 +2 spec 103 | 102543@7.0, potion@7.0, trinket@7.0, 5217@7.0  # log 29.0 s; 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26582959/6 +14 spec 260 | 315341@0.7, 13750@6.2  # log 41.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/6 +14 spec 71 | 227847@5.8, 167105@27.0  # log 41.0 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-26582959/6 +14 spec 264 | potion@14.1, 33697@18.8  # log 41.0 s; potion Liquid Luster, 33697 Blood Fury
+burst route log-26582959/6 +14 spec 268 | 322109@21.2  # log 41.0 s; 322109 Touch of Death
+burst route log-26582959/6 +14 spec 103 | 5217@27.7  # log 41.0 s; 5217 Tiger's Fury
+burst route log-26582959/10 +0 spec 260 | 315341@0.0, 13750@0.0  # log 145.1 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/10 +0 spec 268 | trinket@0.0  # log 145.1 s; trinket Voracious Heart of Ula'tek
+burst route log-26582959/10 +0 spec 103 | 102543@0.0, trinket@0.0, 5217@0.0  # log 145.1 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26582959/10 +0 spec 71 | 167105@0.0, 227847@0.0  # log 145.1 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26582959/12 +6 spec 260 | 315341@0.2, 13750@5.9  # log 151.1 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/12 +6 spec 71 | 227847@4.7, 167105@12.3, 107574@12.5  # log 151.1 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst route log-26582959/12 +6 spec 264 | trinket@6.5, 378081@12.9  # log 151.1 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-26582959/12 +6 spec 103 | 5217@8.6  # log 151.1 s; 5217 Tiger's Fury
+burst route log-26582959/12 +31 spec 260 | 315341@0.2, 13750@11.2  # log 176.1 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/12 +31 spec 264 | 33697@12.8  # log 176.1 s; 33697 Blood Fury
+burst route log-26582959/12 +31 spec 268 | 322109@13.3  # log 176.1 s; 322109 Touch of Death
+burst route log-26582959/12 +31 spec 103 | 5217@15.4  # log 176.1 s; 5217 Tiger's Fury
+burst route log-26582959/12 +31 spec 71 | 167105@16.4, 227847@18.6  # log 176.1 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26582959/241812 +0 spec 260 | 315341@0.0, 13750@1.8  # log 270.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/241812 +0 spec 268 | trinket@0.3  # log 270.2 s; trinket Voracious Heart of Ula'tek
+burst boss log-26582959/241812 +0 spec 103 | 102543@2.0, trinket@2.0, 5217@2.0  # log 270.2 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26582959/241812 +0 spec 71 | 167105@4.7, 107574@4.9, 227847@5.8  # log 270.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26582959/241812 +0 spec 264 | 378081@9.1  # log 270.2 s; 378081 Nature's Swiftness
+burst boss log-26582959/241812 +14 spec 260 | 315341@0.9, 13750@5.2  # log 284.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/241812 +14 spec 71 | 227847@15.6, 167105@24.9  # log 284.2 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-26582959/241812 +14 spec 103 | 5217@18.5  # log 284.2 s; 5217 Tiger's Fury
+burst boss log-26582959/241812 +14 spec 264 | trinket@20.3  # log 284.2 s; trinket Soulcoiler Ritual Vessel
+burst boss log-26582959/241812 +45 spec 71 | 227847@0.1  # log 315.2 s; 227847 Bladestorm
+burst boss log-26582959/241812 +45 spec 260 | 315341@0.7, 13750@5.5  # log 315.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/241812 +45 spec 264 | 33697@6.5  # log 315.2 s; 33697 Blood Fury
+burst boss log-26582959/241812 +62 spec 103 | 5217@0.5  # log 332.2 s; 5217 Tiger's Fury
+burst boss log-26582959/241812 +62 spec 260 | 315341@1.4, potion@9.2  # log 332.2 s; 315341 Between the Eyes, potion Liquid Luster
+burst boss log-26582959/241812 +62 spec 71 | potion@4.0, 167105@9.7, 107574@10.0  # log 332.2 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar
+burst boss log-26582959/241812 +78 spec 264 | 378081@0.8, potion@16.0  # log 348.2 s; 378081 Nature's Swiftness, potion Liquid Luster
+burst boss log-26582959/241812 +78 spec 260 | 315341@4.9, 13750@5.4  # log 348.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/241812 +78 spec 71 | 227847@11.7, 167105@26.2  # log 348.2 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-26582959/241812 +78 spec 268 | potion@14.9, trinket@15.1  # log 348.2 s; potion Light's Potential, trinket Voracious Heart of Ula'tek
+burst boss log-26582959/241812 +78 spec 103 | 102543@20.5, potion@20.5, trinket@20.5, 5217@20.5  # log 348.2 s; 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26582959/241812 +156 spec 260 | 315341@0.3, 13750@24.1  # log 426.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/241812 +156 spec 103 | 5217@2.8, 102543@33.1, trinket@33.1  # log 426.2 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek
+burst boss log-26582959/241812 +156 spec 71 | 167105@7.0, 227847@14.9, 107574@35.7  # log 426.2 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss log-26582959/241812 +156 spec 268 | trinket@28.5  # log 426.2 s; trinket Voracious Heart of Ula'tek
+burst boss log-26582959/241812 +208 spec 260 | 315341@0.3, 13750@9.3  # log 478.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/241812 +208 spec 71 | 167105@9.9, 227847@16.5  # log 478.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26582959/241812 +208 spec 264 | 33697@11.4  # log 478.2 s; 33697 Blood Fury
+burst boss log-26582959/241812 +208 spec 103 | 5217@11.7  # log 478.2 s; 5217 Tiger's Fury
+burst boss log-26582959/241812 +208 spec 268 | 322109@29.5  # log 478.2 s; 322109 Touch of Death
+burst route log-26582959/20 +0 spec 260 | 315341@0.0, 13750@0.0  # log 548.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/20 +0 spec 71 | 107574@0.0, 167105@0.0, 227847@0.0  # log 548.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26582959/20 +0 spec 103 | 5217@0.0, 102543@1.6, trinket@1.6  # log 548.9 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek
+burst route log-26582959/20 +0 spec 264 | 378081@0.0, trinket@0.9  # log 548.9 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst route log-26582959/20 +0 spec 268 | trinket@0.0  # log 548.9 s; trinket Voracious Heart of Ula'tek
+burst route log-26582959/25 +0 spec 260 | 315341@0.0, 13750@0.0, potion@3.7  # log 679.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst route log-26582959/25 +0 spec 264 | haste@0.0, trinket@0.2, 378081@2.0  # log 679.9 s; haste Bloodlust, trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-26582959/25 +0 spec 268 | trinket@1.7, potion@2.2  # log 679.9 s; trinket Voracious Heart of Ula'tek, potion Light's Potential
+burst route log-26582959/25 +0 spec 71 | potion@3.9, 167105@4.3, 107574@4.7, 227847@5.2  # log 679.9 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26582959/25 +0 spec 103 | 102543@4.2, trinket@4.2, 5217@4.2, potion@4.2  # log 679.9 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury, potion Potion of Recklessness
+burst route log-26582959/23 +13 spec 260 | 315341@0.7, 13750@11.2  # log 692.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/23 +13 spec 264 | potion@3.6  # log 692.9 s; potion Liquid Luster
+burst route log-26582959/23 +13 spec 71 | 227847@14.3, 167105@21.8  # log 692.9 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-26582959/23 +13 spec 103 | 5217@21.5  # log 692.9 s; 5217 Tiger's Fury
+burst route log-26582959/27 +40 spec 260 | 315341@0.8, 13750@14.8  # log 719.9 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/27 +40 spec 264 | 33697@6.1  # log 719.9 s; 33697 Blood Fury
+burst route log-26582959/27 +40 spec 71 | 227847@6.3, 167105@26.3, 107574@26.7  # log 719.9 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst route log-26582959/27 +40 spec 268 | 322109@12.5  # log 719.9 s; 322109 Touch of Death
+burst route log-26582959/27 +40 spec 103 | 5217@26.2  # log 719.9 s; 5217 Tiger's Fury
+burst route log-26582959/33 +0 spec 260 | 315341@0.0, 13750@14.9  # log 796.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/33 +0 spec 71 | 167105@4.8, 227847@5.9, 107574@42.6  # log 796.5 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst route log-26582959/33 +0 spec 103 | 102543@7.6, trinket@7.6, 5217@7.6  # log 796.5 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26582959/33 +0 spec 264 | 378081@9.3, trinket@24.0  # log 796.5 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst route log-26582959/33 +0 spec 268 | trinket@9.4, 322109@33.2  # log 796.5 s; trinket Voracious Heart of Ula'tek, 322109 Touch of Death
+burst boss log-26582959/244100 +0 spec 260 | 13750@0.0, 315341@0.0  # log 920.2 s; 13750 Adrenaline Rush, 315341 Between the Eyes
+burst boss log-26582959/244100 +0 spec 268 | trinket@2.9  # log 920.2 s; trinket Voracious Heart of Ula'tek
+burst boss log-26582959/244100 +0 spec 71 | 167105@3.3, 107574@3.3, 227847@4.4  # log 920.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26582959/244100 +0 spec 103 | 102543@5.8, 5217@5.8, trinket@5.8  # log 920.2 s; 102543 Incarnation: Avatar of Ashamane, 5217 Tiger's Fury, trinket Voracious Heart of Ula'tek
+burst boss log-26582959/244100 +0 spec 264 | 33697@11.8  # log 920.2 s; 33697 Blood Fury
+burst boss log-26582959/244100 +24 spec 260 | 315341@0.4, 13750@3.6  # log 944.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/244100 +24 spec 264 | trinket@2.6  # log 944.2 s; trinket Soulcoiler Ritual Vessel
+burst boss log-26582959/244100 +24 spec 71 | 227847@5.4, 167105@13.0  # log 944.2 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-26582959/244100 +24 spec 103 | 5217@11.8  # log 944.2 s; 5217 Tiger's Fury
+burst boss log-26582959/244100 +45 spec 71 | 227847@0.4, potion@20.9, 167105@24.7, 107574@24.8  # log 965.2 s; 227847 Bladestorm, potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar
+burst boss log-26582959/244100 +45 spec 260 | 315341@0.7, 13750@14.3, potion@21.4  # log 965.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst boss log-26582959/244100 +45 spec 264 | 378081@9.6  # log 965.2 s; 378081 Nature's Swiftness
+burst boss log-26582959/244100 +45 spec 103 | 5217@21.0  # log 965.2 s; 5217 Tiger's Fury
+burst boss log-26582959/244100 +45 spec 268 | potion@28.6  # log 965.2 s; potion Light's Potential
+burst boss log-26582959/244100 +85 spec 260 | 315341@0.5, 13750@12.4  # log 1005.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/244100 +85 spec 264 | potion@6.1  # log 1005.2 s; potion Liquid Luster
+burst boss log-26582959/244100 +85 spec 268 | trinket@8.5  # log 1005.2 s; trinket Voracious Heart of Ula'tek
+burst boss log-26582959/244100 +85 spec 103 | 5217@11.6, 102543@12.3, potion@12.3, trinket@12.3  # log 1005.2 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek
+burst boss log-26582959/244100 +85 spec 71 | 227847@16.3, 167105@20.9  # log 1005.2 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-26582959/244100 +118 spec 260 | 315341@0.9, 13750@9.9  # log 1038.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/244100 +118 spec 264 | 378081@1.1, trinket@35.4  # log 1038.2 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-26582959/244100 +118 spec 103 | 5217@8.6  # log 1038.2 s; 5217 Tiger's Fury
+burst boss log-26582959/244100 +118 spec 71 | 167105@17.4, 107574@17.5, 227847@20.9  # log 1038.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26582959/244100 +162 spec 71 | 167105@0.6, 227847@4.0  # log 1082.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26582959/244100 +162 spec 260 | 315341@3.2, 13750@13.0  # log 1082.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/244100 +162 spec 268 | 322109@7.0  # log 1082.2 s; 322109 Touch of Death
+burst boss log-26582959/244100 +182 spec 264 | 378081@0.5  # log 1102.2 s; 378081 Nature's Swiftness
+burst boss log-26582959/244100 +182 spec 260 | 315341@2.1, 13750@23.8  # log 1102.2 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/244100 +182 spec 103 | 102543@5.4, trinket@5.4, 5217@5.4  # log 1102.2 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26582959/244100 +182 spec 71 | 167105@7.2, 107574@7.7, 227847@14.0  # log 1102.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26582959/38 +0 spec 260 | 13750@0.0, 315341@6.8  # log 1206.3 s; 13750 Adrenaline Rush, 315341 Between the Eyes
+burst route log-26582959/38 +0 spec 103 | 102543@1.5, 5217@1.5, trinket@1.5  # log 1206.3 s; 102543 Incarnation: Avatar of Ashamane, 5217 Tiger's Fury, trinket Voracious Heart of Ula'tek
+burst route log-26582959/38 +0 spec 71 | 107574@3.4, 167105@3.4, 227847@4.5  # log 1206.3 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26582959/38 +0 spec 264 | 378081@4.9  # log 1206.3 s; 378081 Nature's Swiftness
+burst route log-26582959/38 +0 spec 268 | trinket@9.6  # log 1206.3 s; trinket Voracious Heart of Ula'tek
+burst route log-26582959/38 +16 spec 260 | 315341@0.3, 13750@19.9  # log 1222.3 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/38 +16 spec 71 | 227847@5.6, 167105@23.0  # log 1222.3 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-26582959/38 +16 spec 264 | 33697@13.3  # log 1222.3 s; 33697 Blood Fury
+burst route log-26582959/38 +16 spec 103 | 5217@16.3  # log 1222.3 s; 5217 Tiger's Fury
+burst route log-26582959/38 +46 spec 260 | 315341@0.3, 13750@25.7  # log 1252.3 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/38 +46 spec 264 | trinket@4.0, 378081@25.8  # log 1252.3 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-26582959/38 +46 spec 71 | 227847@6.4  # log 1252.3 s; 227847 Bladestorm
+burst route log-26582959/38 +46 spec 268 | 322109@15.9  # log 1252.3 s; 322109 Touch of Death
+burst route log-26582959/38 +46 spec 103 | 5217@17.4  # log 1252.3 s; 5217 Tiger's Fury
+burst route log-26582959/39 +86 spec 260 | 315341@0.6, potion@3.9  # log 1292.3 s; 315341 Between the Eyes, potion Liquid Luster
+burst route log-26582959/40 +3 spec 71 | 107574@0.3, 167105@0.4, potion@0.9, 227847@1.5  # log 1304.5 s; 107574 Avatar, 167105 Colossus Smash, potion Liquid Luster, 227847 Bladestorm
+burst route log-26582959/40 +3 spec 260 | 315341@1.4, 13750@7.3  # log 1304.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/40 +3 spec 103 | 102543@2.6, trinket@2.6, 5217@2.6  # log 1304.5 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst route log-26582959/40 +3 spec 268 | potion@2.6, trinket@12.8  # log 1304.5 s; potion Light's Potential, trinket Voracious Heart of Ula'tek
+burst route log-26582959/40 +3 spec 264 | potion@15.3  # log 1304.5 s; potion Liquid Luster
+burst route log-26582959/40 +64 spec 71 | 227847@0.9, 167105@25.9  # log 1365.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-26582959/40 +64 spec 103 | 5217@1.6  # log 1365.5 s; 5217 Tiger's Fury
+burst route log-26582959/40 +64 spec 260 | 315341@3.6, 13750@22.5  # log 1365.5 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst route log-26582959/40 +64 spec 264 | trinket@13.2  # log 1365.5 s; trinket Soulcoiler Ritual Vessel
+burst route log-26582959/40 +64 spec 268 | 322109@18.1  # log 1365.5 s; 322109 Touch of Death
+burst boss log-26582959/246404 +2 spec 268 | trinket@0.1  # log 1426.0 s; trinket Voracious Heart of Ula'tek
+burst boss log-26582959/246404 +2 spec 260 | 315341@0.8, 13750@18.9  # log 1426.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/246404 +2 spec 264 | 378081@6.9, haste@10.4  # log 1426.0 s; 378081 Nature's Swiftness, haste Bloodlust
+burst boss log-26582959/246404 +2 spec 103 | 102543@10.2, potion@10.2, trinket@10.2, 5217@10.2  # log 1426.0 s; 102543 Incarnation: Avatar of Ashamane, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26582959/246404 +2 spec 71 | 167105@11.7, 107574@11.7, 227847@12.6  # log 1426.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26582959/246404 +40 spec 260 | 315341@0.8, 13750@13.5  # log 1464.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/246404 +40 spec 103 | 5217@2.8  # log 1464.0 s; 5217 Tiger's Fury
+burst boss log-26582959/246404 +40 spec 71 | 167105@4.4, 227847@6.1  # log 1464.0 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26582959/246404 +40 spec 264 | 33697@6.7  # log 1464.0 s; 33697 Blood Fury
+burst boss log-26582959/246404 +66 spec 268 | 322109@0.4  # log 1490.0 s; 322109 Touch of Death
+burst boss log-26582959/246404 +66 spec 260 | 315341@1.3, 13750@18.8  # log 1490.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/246404 +66 spec 103 | 5217@8.8  # log 1490.0 s; 5217 Tiger's Fury
+burst boss log-26582959/246404 +66 spec 71 | 167105@9.3, 107574@9.5, 227847@11.5  # log 1490.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26582959/246404 +66 spec 264 | trinket@15.3, 378081@22.0  # log 1490.0 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst boss log-26582959/246404 +99 spec 260 | 315341@0.3, 13750@17.2  # log 1523.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush
+burst boss log-26582959/246404 +99 spec 103 | 102543@6.1, trinket@6.1, 5217@6.1  # log 1523.0 s; 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek, 5217 Tiger's Fury
+burst boss log-26582959/246404 +99 spec 71 | 167105@6.5, 227847@8.7  # log 1523.0 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26582959/246404 +99 spec 268 | trinket@7.2  # log 1523.0 s; trinket Voracious Heart of Ula'tek
+burst boss log-26582959/246404 +164 spec 260 | 315341@0.9, 13750@21.5, potion@21.8  # log 1588.0 s; 315341 Between the Eyes, 13750 Adrenaline Rush, potion Liquid Luster
+burst boss log-26582959/246404 +164 spec 103 | 5217@1.9, 102543@33.7, trinket@33.7  # log 1588.0 s; 5217 Tiger's Fury, 102543 Incarnation: Avatar of Ashamane, trinket Voracious Heart of Ula'tek
+burst boss log-26582959/246404 +164 spec 71 | 167105@2.4, 227847@15.6, potion@27.1, 107574@28.1  # log 1588.0 s; 167105 Colossus Smash, 227847 Bladestorm, potion Liquid Luster, 107574 Avatar
+burst boss log-26582959/246404 +164 spec 264 | 378081@11.6, trinket@37.5  # log 1588.0 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-26582959/246404 +164 spec 268 | potion@31.5, trinket@40.9  # log 1588.0 s; potion Light's Potential, trinket Voracious Heart of Ula'tek
+
+# burst windows of route log-26976463: mplus-ref burst 26976463 --route log-26976463
+burst route log-26976463/7 +0 spec 577 | 258920@0.0, potion@3.4, 198013@3.6, 258860@6.5  # log 38.2 s; 258920 Immolation Aura, potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break
+burst route log-26976463/7 +0 spec 71 | potion@0.0, 167105@2.2, 107574@2.5, 227847@6.8  # log 38.2 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26976463/7 +0 spec 104 | 204066@0.0, 102558@0.4, potion@0.4, trinket@0.4  # log 38.2 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst route log-26976463/7 +0 spec 261 | 426591@0.0, potion@0.0, 185313@0.4, 280719@0.4, 121471@0.4, trinket@0.4  # log 38.2 s; 426591 Goremaw's Bite, potion Light's Potential, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-26976463/7 +0 spec 264 | potion@0.1, haste@0.4, 378081@0.9  # log 38.2 s; potion Liquid Luster, haste Bloodlust, 378081 Nature's Swiftness
+burst route log-26976463/9 +0 spec 261 | 185313@0.0, 280719@0.0, 426591@11.3, 121471@12.4, trinket@12.4  # log 143.1 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-26976463/9 +0 spec 577 | 258920@0.0, 198013@7.9, 258860@10.4  # log 143.1 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-26976463/9 +0 spec 104 | 102558@2.7, trinket@2.7  # log 143.1 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-26976463/9 +0 spec 71 | 167105@3.8, 227847@8.7  # log 143.1 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26976463/241812 +1 spec 104 | 204066@0.1, 102558@1.5, trinket@1.6  # log 274.0 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-26976463/241812 +1 spec 264 | trinket@0.5  # log 274.0 s; trinket Soulcoiler Ritual Vessel
+burst boss log-26976463/241812 +1 spec 71 | 167105@1.1, 107574@1.4, 227847@6.0  # log 274.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/241812 +1 spec 261 | 426591@1.7, 185313@2.7, 121471@2.7, 280719@2.7, trinket@2.7  # log 274.0 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 121471 Shadow Blades, 280719 Secret Technique, trinket Voracious Heart of Ula'tek
+burst boss log-26976463/241812 +1 spec 577 | 258860@3.6, 198013@5.9  # log 274.0 s; 258860 Essence Break, 198013 Eye Beam
+burst boss log-26976463/241812 +26 spec 577 | 198013@0.9, 258860@8.7, 258920@13.1  # log 299.0 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-26976463/241812 +26 spec 71 | 167105@10.0, 227847@24.3  # log 299.0 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-26976463/241812 +26 spec 261 | 185313@15.2, 280719@15.2, 426591@23.4  # log 299.0 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-26976463/241812 +26 spec 104 | 204066@15.5  # log 299.0 s; 204066 Lunar Beam
+burst boss log-26976463/241812 +26 spec 264 | 33697@23.6  # log 299.0 s; 33697 Blood Fury
+burst boss log-26976463/241812 +61 spec 261 | 185313@0.0, 280719@0.0  # log 334.0 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/241812 +61 spec 577 | 258920@0.8, 258860@5.0, potion@8.3, 198013@12.2  # log 334.0 s; 258920 Immolation Aura, 258860 Essence Break, potion Potion of Recklessness, 198013 Eye Beam
+burst boss log-26976463/241812 +61 spec 71 | potion@2.2, 167105@7.7, 107574@7.9, 227847@11.2  # log 334.0 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/241812 +61 spec 264 | potion@7.2, 378081@15.2  # log 334.0 s; potion Liquid Luster, 378081 Nature's Swiftness
+burst boss log-26976463/241812 +61 spec 104 | 204066@22.0  # log 334.0 s; 204066 Lunar Beam
+burst boss log-26976463/241812 +93 spec 577 | 198013@0.7, 258860@3.2, 258920@16.0  # log 366.0 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-26976463/241812 +93 spec 71 | 227847@5.0, 167105@13.9, 107574@46.1  # log 366.0 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst boss log-26976463/241812 +93 spec 261 | 426591@11.5, potion@11.9, 185313@12.5, 121471@12.5, trinket@12.5, 280719@12.5  # log 366.0 s; 426591 Goremaw's Bite, potion Light's Potential, 185313 Shadow Dance, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst boss log-26976463/241812 +93 spec 104 | potion@14.9, trinket@14.9, 102558@15.1, 204066@31.5  # log 366.0 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 102558 Incarnation: Guardian of Ursoc, 204066 Lunar Beam
+burst boss log-26976463/241812 +93 spec 264 | trinket@31.5  # log 366.0 s; trinket Soulcoiler Ritual Vessel
+burst boss log-26976463/241812 +184 spec 261 | 185313@0.3, 280719@0.3, 426591@23.7, 121471@24.7, trinket@24.7  # log 457.0 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst boss log-26976463/241812 +184 spec 577 | 258860@4.6, 258920@18.7, 198013@21.7  # log 457.0 s; 258860 Essence Break, 258920 Immolation Aura, 198013 Eye Beam
+burst boss log-26976463/241812 +184 spec 71 | 167105@9.7, 107574@9.8, 227847@12.1  # log 457.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/241812 +184 spec 104 | 204066@21.9  # log 457.0 s; 204066 Lunar Beam
+burst boss log-26976463/241812 +184 spec 264 | 33697@25.9  # log 457.0 s; 33697 Blood Fury
+burst route log-26976463/15 +21 spec 577 | 198013@0.2, 258860@12.5, 258920@16.8  # log 566.6 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst route log-26976463/15 +21 spec 71 | 227847@4.5, 167105@19.3  # log 566.6 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-26976463/15 +21 spec 261 | 426591@6.4, 121471@7.4, trinket@7.4, 185313@7.4, 280719@7.4  # log 566.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-26976463/15 +21 spec 104 | 204066@11.0  # log 566.6 s; 204066 Lunar Beam
+burst route log-26976463/21 +0 spec 261 | 185313@0.0, 280719@0.0, potion@3.6, 426591@5.1, 121471@8.2, trinket@8.2  # log 709.6 s; 185313 Shadow Dance, 280719 Secret Technique, potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-26976463/21 +0 spec 71 | potion@0.0, 167105@3.9, 107574@4.2, 227847@7.5  # log 709.6 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26976463/21 +0 spec 104 | 102558@0.0, potion@0.0, trinket@0.0, 204066@5.0  # log 709.6 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-26976463/21 +0 spec 577 | potion@1.5, 198013@2.2, 258860@5.2, 258920@16.8  # log 709.6 s; potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst route log-26976463/21 +0 spec 264 | potion@1.5, haste@1.9  # log 709.6 s; potion Liquid Luster, haste Bloodlust
+burst route log-26976463/30 +0 spec 577 | 258920@0.0, 198013@6.0, 258860@7.5  # log 840.8 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-26976463/30 +0 spec 71 | 227847@0.0, 167105@17.5, 107574@17.6  # log 840.8 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst route log-26976463/30 +0 spec 104 | 102558@0.7, trinket@0.7, 204066@21.7  # log 840.8 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-26976463/30 +0 spec 264 | 378081@6.0, 33697@7.6  # log 840.8 s; 378081 Nature's Swiftness, 33697 Blood Fury
+burst route log-26976463/30 +0 spec 261 | 426591@9.1, 121471@9.9, trinket@10.0, 185313@10.0, 280719@10.0  # log 840.8 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/244100 +1 spec 261 | 426591@0.7, 121471@1.6, trinket@1.6, 185313@1.6, 280719@1.7  # log 969.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/244100 +1 spec 104 | 102558@1.6, trinket@1.6, 204066@15.1  # log 969.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-26976463/244100 +1 spec 71 | 167105@8.8, 107574@9.0, 227847@13.5  # log 969.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/244100 +1 spec 577 | 198013@11.2, 258860@19.6  # log 969.6 s; 198013 Eye Beam, 258860 Essence Break
+burst boss log-26976463/244100 +30 spec 577 | 258920@0.9, 198013@10.1, potion@12.9, 258860@20.9  # log 998.6 s; 258920 Immolation Aura, 198013 Eye Beam, potion Potion of Recklessness, 258860 Essence Break
+burst boss log-26976463/244100 +30 spec 71 | 227847@4.6, 167105@14.7  # log 998.6 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-26976463/244100 +30 spec 261 | 185313@7.6, 280719@7.6, 426591@19.0  # log 998.6 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-26976463/244100 +30 spec 104 | 204066@26.2  # log 998.6 s; 204066 Lunar Beam
+burst boss log-26976463/244100 +30 spec 264 | 378081@26.8  # log 998.6 s; 378081 Nature's Swiftness
+burst boss log-26976463/244100 +62 spec 577 | 258920@0.4, 198013@18.2, 258860@20.4  # log 1030.6 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-26976463/244100 +62 spec 71 | potion@6.5, 167105@15.9, 107574@16.2, 227847@19.5  # log 1030.6 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/244100 +62 spec 261 | 185313@15.1, 280719@15.1  # log 1030.6 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/244100 +95 spec 104 | 102558@0.1, potion@0.1, trinket@0.1, 204066@1.9  # log 1063.6 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-26976463/244100 +95 spec 577 | 198013@5.2, 258920@14.9, 258860@20.9  # log 1063.6 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst boss log-26976463/244100 +95 spec 261 | 426591@5.6, 121471@6.4, trinket@6.4, 185313@6.5, 280719@6.6, potion@6.6  # log 1063.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique, potion Light's Potential
+burst boss log-26976463/244100 +95 spec 71 | 167105@18.1, 227847@19.2  # log 1063.6 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26976463/37 +0 spec 104 | 204066@0.0, 102558@0.0, trinket@0.0  # log 1243.2 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-26976463/37 +0 spec 261 | 185313@0.0, 280719@0.0, 426591@14.1, 121471@15.1, trinket@15.1  # log 1243.2 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-26976463/37 +0 spec 577 | 198013@0.8, 258860@2.4  # log 1243.2 s; 198013 Eye Beam, 258860 Essence Break
+burst route log-26976463/37 +0 spec 71 | 167105@5.4, 107574@5.9, 227847@9.0  # log 1243.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-26976463/37 +23 spec 261 | 185313@0.2, 280719@16.3  # log 1266.2 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route log-26976463/37 +23 spec 264 | potion@3.6, trinket@5.3, 378081@13.4  # log 1266.2 s; potion Liquid Luster, trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-26976463/37 +23 spec 577 | 258920@7.6, 198013@12.6, 258860@14.1  # log 1266.2 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-26976463/37 +23 spec 104 | 204066@10.9  # log 1266.2 s; 204066 Lunar Beam
+burst route log-26976463/37 +23 spec 71 | 167105@15.5, 227847@19.5  # log 1266.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-26976463/39 +0 spec 261 | 426591@0.3, 121471@1.1, trinket@1.1, 185313@1.1, 280719@1.2  # log 1349.1 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-26976463/39 +0 spec 104 | 102558@0.7, trinket@0.7, 204066@8.5  # log 1349.1 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-26976463/39 +0 spec 577 | 198013@1.2, 258860@2.9, potion@3.6, 258920@8.6  # log 1349.1 s; 198013 Eye Beam, 258860 Essence Break, potion Potion of Recklessness, 258920 Immolation Aura
+burst route log-26976463/39 +0 spec 264 | haste@3.0  # log 1349.1 s; haste Bloodlust
+burst route log-26976463/39 +0 spec 71 | potion@13.8  # log 1349.1 s; potion Liquid Luster
+burst boss log-26976463/246404 +3 spec 261 | 426591@0.1, potion@0.8, 121471@1.1, trinket@1.1, 185313@1.1, 280719@1.1  # log 1459.0 s; 426591 Goremaw's Bite, potion Light's Potential, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/246404 +3 spec 104 | 204066@0.3, 102558@5.8, potion@5.8, trinket@5.8  # log 1459.0 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-26976463/246404 +3 spec 71 | 167105@0.8, 107574@1.0, 227847@3.1  # log 1459.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/246404 +3 spec 577 | 198013@4.5, 258860@6.7  # log 1459.0 s; 198013 Eye Beam, 258860 Essence Break
+burst boss log-26976463/246404 +60 spec 577 | 198013@0.6, 258860@17.9, 258920@28.5  # log 1516.0 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-26976463/246404 +60 spec 71 | 167105@15.0, 107574@15.4, 227847@22.1  # log 1516.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/246404 +60 spec 264 | 33697@27.6  # log 1516.0 s; 33697 Blood Fury
+burst boss log-26976463/246404 +60 spec 104 | 204066@29.4  # log 1516.0 s; 204066 Lunar Beam
+burst boss log-26976463/246404 +60 spec 261 | 426591@35.0, 121471@36.0, trinket@36.0, 185313@36.0, 280719@36.0  # log 1516.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/246404 +183 spec 577 | 258920@1.0, 198013@13.0, potion@14.5, 258860@18.9  # log 1639.0 s; 258920 Immolation Aura, 198013 Eye Beam, potion Potion of Recklessness, 258860 Essence Break
+burst boss log-26976463/246404 +183 spec 261 | 426591@9.1, 121471@10.0, trinket@10.0, 185313@10.0, 280719@10.1  # log 1639.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-26976463/246404 +183 spec 264 | trinket@17.0, 378081@34.2  # log 1639.0 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst boss log-26976463/246404 +183 spec 71 | potion@24.0, 167105@24.4, 107574@24.8, 227847@28.0  # log 1639.0 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-26976463/246404 +183 spec 104 | 204066@28.5  # log 1639.0 s; 204066 Lunar Beam
+
+# burst windows of route log-27177711: mplus-ref burst 27177711 --route log-27177711
+burst route log-27177711/7 +0 spec 577 | 258920@0.0, potion@3.8, 198013@5.1, 258860@7.5  # log 39.7 s; 258920 Immolation Aura, potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break
+burst route log-27177711/7 +0 spec 71 | potion@0.0, 167105@5.1, 107574@5.3, 227847@7.8  # log 39.7 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27177711/7 +0 spec 104 | 204066@0.0, 102558@0.0, potion@0.0, trinket@0.0  # log 39.7 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst route log-27177711/7 +0 spec 261 | potion@0.0, 426591@0.0, 185313@1.0, 121471@1.0, trinket@1.0, 280719@1.7  # log 39.7 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 185313 Shadow Dance, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst route log-27177711/7 +0 spec 264 | potion@0.0, haste@0.0, 378081@0.0, trinket@6.0  # log 39.7 s; potion Liquid Luster, haste Bloodlust, 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst route log-27177711/7 +31 spec 261 | 185313@0.1, 280719@0.1, 426591@17.3  # log 70.7 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route log-27177711/7 +31 spec 71 | 167105@3.7, 227847@6.7  # log 70.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27177711/7 +31 spec 264 | 33697@3.9  # log 70.7 s; 33697 Blood Fury
+burst route log-27177711/7 +31 spec 577 | 258920@4.0, 198013@5.5, 258860@10.1  # log 70.7 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27177711/7 +31 spec 104 | 204066@7.4  # log 70.7 s; 204066 Lunar Beam
+burst route log-27177711/9 +0 spec 261 | 185313@0.0, 280719@0.0, 426591@17.1, 121471@18.2, trinket@18.2  # log 138.6 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27177711/9 +0 spec 577 | 258920@0.0, 198013@1.4, 258860@3.9  # log 138.6 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27177711/9 +0 spec 104 | 204066@0.0, 102558@2.3, trinket@2.3  # log 138.6 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27177711/9 +0 spec 71 | 167105@3.3, 107574@3.3, 227847@9.1  # log 138.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/241812 +0 spec 261 | 426591@0.8, 121471@1.7, trinket@1.7, 185313@1.7, 280719@1.8  # log 264.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27177711/241812 +0 spec 104 | 204066@1.0, 102558@2.4, trinket@2.4  # log 264.6 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/241812 +0 spec 264 | trinket@1.4  # log 264.6 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27177711/241812 +0 spec 71 | 167105@2.6, 107574@2.9, 227847@6.1  # log 264.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/241812 +0 spec 577 | 198013@3.4, 258860@6.3, 258920@12.6  # log 264.6 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-27177711/241812 +55 spec 577 | 198013@0.8, 258920@10.9, 258860@15.6, potion@24.4  # log 319.6 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break, potion Potion of Recklessness
+burst boss log-27177711/241812 +55 spec 261 | 185313@13.2, 280719@13.2  # log 319.6 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27177711/241812 +55 spec 71 | potion@15.2, 167105@16.3, 107574@16.7, 227847@19.8  # log 319.6 s; potion Potion of Recklessness, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/241812 +55 spec 264 | 378081@18.9  # log 319.6 s; 378081 Nature's Swiftness
+burst boss log-27177711/241812 +55 spec 104 | 204066@27.2  # log 319.6 s; 204066 Lunar Beam
+burst boss log-27177711/241812 +90 spec 577 | 258920@0.4, 198013@10.2, 258860@11.6  # log 354.6 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27177711/241812 +90 spec 261 | potion@2.8, 426591@3.1, 185313@4.4, 280719@4.4, 121471@4.4, trinket@4.4  # log 354.6 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/241812 +90 spec 104 | 102558@13.5, potion@13.5, trinket@13.5  # log 354.6 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/241812 +90 spec 71 | 167105@13.6, 227847@16.9  # log 354.6 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27177711/241812 +120 spec 577 | 198013@0.2, 258860@22.3, 258920@26.8  # log 384.6 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-27177711/241812 +120 spec 104 | 204066@3.4  # log 384.6 s; 204066 Lunar Beam
+burst boss log-27177711/241812 +120 spec 264 | trinket@8.4  # log 384.6 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27177711/241812 +120 spec 261 | 185313@13.2, 280719@13.2, 426591@21.5  # log 384.6 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-27177711/241812 +120 spec 71 | 167105@14.3, 107574@14.7  # log 384.6 s; 167105 Colossus Smash, 107574 Avatar
+burst boss log-27177711/241812 +191 spec 71 | 167105@0.8, 107574@1.0, 227847@29.1  # log 455.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/241812 +191 spec 577 | 198013@2.2, 258860@12.8, 258920@16.5  # log 455.6 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-27177711/241812 +191 spec 261 | 185313@8.2, 280719@15.7  # log 455.6 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27177711/241812 +191 spec 104 | 204066@15.4  # log 455.6 s; 204066 Lunar Beam
+burst boss log-27177711/241812 +191 spec 264 | 33697@20.5  # log 455.6 s; 33697 Blood Fury
+burst route log-27177711/15 +0 spec 577 | 258920@0.0, 198013@0.0, 258860@0.0  # log 559.7 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27177711/15 +0 spec 104 | 204066@0.0, 102558@0.0, trinket@0.0  # log 559.7 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27177711/15 +0 spec 264 | potion@0.0  # log 559.7 s; potion Liquid Luster
+burst route log-27177711/15 +0 spec 71 | 167105@0.0, 107574@0.0, 227847@0.0  # log 559.7 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27177711/15 +0 spec 261 | 185313@0.0, 280719@0.0  # log 559.7 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27177711/17 +0 spec 577 | 198013@0.0, 258920@0.0, 258860@0.0  # log 559.7 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst route log-27177711/17 +0 spec 71 | 227847@0.0, 167105@1.9  # log 559.7 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-27177711/17 +0 spec 261 | 426591@0.0, 185313@0.0, 280719@0.0, 121471@0.0, trinket@0.0  # log 559.7 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27177711/17 +0 spec 264 | trinket@0.0  # log 559.7 s; trinket Soulcoiler Ritual Vessel
+burst route log-27177711/17 +0 spec 104 | 204066@0.0  # log 559.7 s; 204066 Lunar Beam
+burst route log-27177711/27 +0 spec 577 | 258920@0.0, potion@3.9, 198013@4.3, 258860@13.5  # log 671.4 s; 258920 Immolation Aura, potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break
+burst route log-27177711/27 +0 spec 261 | potion@0.8, 426591@1.1, 185313@2.3, 280719@2.3, 121471@2.3, trinket@2.3  # log 671.4 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27177711/27 +0 spec 264 | haste@0.9  # log 671.4 s; haste Bloodlust
+burst route log-27177711/27 +0 spec 104 | 102558@4.8, potion@4.8, trinket@4.8, 204066@14.4  # log 671.4 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27177711/27 +0 spec 71 | 167105@6.1, 107574@6.4, potion@7.6, 227847@8.1  # log 671.4 s; 167105 Colossus Smash, 107574 Avatar, potion Potion of Recklessness, 227847 Bladestorm
+burst route log-27177711/32 +0 spec 104 | 204066@0.4, 102558@2.1, trinket@2.1  # log 827.5 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27177711/32 +0 spec 264 | 378081@4.3, potion@10.2  # log 827.5 s; 378081 Nature's Swiftness, potion Liquid Luster
+burst route log-27177711/32 +0 spec 577 | 198013@4.4, 258860@6.0, 258920@13.4  # log 827.5 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst route log-27177711/32 +0 spec 71 | 167105@4.5, 107574@4.8, 227847@8.0  # log 827.5 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27177711/32 +0 spec 261 | 426591@5.0, 121471@6.0, trinket@6.0, 185313@6.0, 280719@6.8  # log 827.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27177711/32 +32 spec 577 | 198013@0.2, 258920@3.1, 258860@4.0  # log 859.5 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst route log-27177711/32 +32 spec 71 | 167105@6.0, 227847@11.9  # log 859.5 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27177711/32 +32 spec 264 | trinket@7.9  # log 859.5 s; trinket Soulcoiler Ritual Vessel
+burst route log-27177711/32 +32 spec 104 | 204066@9.4  # log 859.5 s; 204066 Lunar Beam
+burst route log-27177711/32 +32 spec 261 | 426591@18.0, 185313@19.0, 280719@19.1  # log 859.5 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27177711/244100 +0 spec 577 | 258920@0.0, 198013@8.3, 258860@10.5  # log 946.0 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27177711/244100 +0 spec 261 | 426591@3.0, 185313@4.0, 280719@4.0, 121471@4.0, trinket@4.0  # log 946.0 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/244100 +0 spec 104 | 204066@3.2, 102558@5.6, trinket@5.6  # log 946.0 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/244100 +0 spec 71 | 167105@4.5, 227847@14.9  # log 946.0 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27177711/244100 +23 spec 261 | 280719@0.4, 185313@17.2, 426591@27.1  # log 969.0 s; 280719 Secret Technique, 185313 Shadow Dance, 426591 Goremaw's Bite
+burst boss log-27177711/244100 +23 spec 577 | potion@7.5, 258920@11.1, 198013@17.1, 258860@18.5  # log 969.0 s; potion Potion of Recklessness, 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27177711/244100 +23 spec 71 | potion@14.0, 167105@15.9, 107574@16.2, 227847@18.3  # log 969.0 s; potion Potion of Recklessness, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/244100 +23 spec 104 | 204066@21.4  # log 969.0 s; 204066 Lunar Beam
+burst boss log-27177711/244100 +82 spec 577 | 198013@0.6, 258920@4.3, 258860@22.8  # log 1028.0 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst boss log-27177711/244100 +82 spec 104 | 204066@8.1, 102558@19.5, potion@19.5, trinket@19.5  # log 1028.0 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/244100 +82 spec 71 | 227847@8.3, 167105@28.4, 107574@28.7  # log 1028.0 s; 227847 Bladestorm, 167105 Colossus Smash, 107574 Avatar
+burst boss log-27177711/244100 +82 spec 261 | 426591@16.5, 185313@17.7, 280719@17.7, 121471@17.7, trinket@17.7, potion@17.9  # log 1028.0 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, potion Potion of Recklessness
+burst boss log-27177711/244100 +82 spec 264 | trinket@34.0  # log 1028.0 s; trinket Soulcoiler Ritual Vessel
+burst route log-27177711/37 +0 spec 577 | 258920@0.0, 198013@4.6, 258860@6.1  # log 1212.4 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27177711/37 +0 spec 104 | 204066@0.0, 102558@2.6, trinket@2.6  # log 1212.4 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27177711/37 +0 spec 264 | potion@0.4, trinket@3.9, 378081@15.7  # log 1212.4 s; potion Liquid Luster, trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27177711/37 +0 spec 261 | 426591@1.8, 185313@3.7, 280719@3.7, 121471@3.7, trinket@3.7  # log 1212.4 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27177711/37 +0 spec 71 | 167105@6.1, 107574@6.3, 227847@10.9  # log 1212.4 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27177711/39 +0 spec 577 | 258860@0.0, 258920@0.0, potion@8.9, 198013@10.1  # log 1322.6 s; 258860 Essence Break, 258920 Immolation Aura, potion Potion of Recklessness, 198013 Eye Beam
+burst route log-27177711/39 +0 spec 264 | 378081@0.0, haste@2.8, trinket@13.8  # log 1322.6 s; 378081 Nature's Swiftness, haste Bloodlust, trinket Soulcoiler Ritual Vessel
+burst route log-27177711/39 +0 spec 104 | 102558@1.5, trinket@1.5, 204066@14.2  # log 1322.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27177711/39 +0 spec 261 | 426591@2.6, 185313@3.6, 121471@3.6, trinket@3.6, 280719@3.6  # log 1322.6 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst route log-27177711/39 +0 spec 71 | potion@3.1, 167105@4.8, 107574@5.2, 227847@6.6  # log 1322.6 s; potion Potion of Recklessness, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/246404 +0 spec 577 | 258920@0.0, 198013@3.4, 258860@6.0  # log 1425.6 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27177711/246404 +0 spec 261 | potion@2.5, 426591@2.8, 121471@3.8, trinket@3.8, 185313@3.8, 280719@3.8  # log 1425.6 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27177711/246404 +0 spec 71 | 167105@3.3, 107574@3.7, 227847@6.8  # log 1425.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/246404 +0 spec 104 | 204066@7.3, 102558@17.6, potion@17.6, trinket@17.6  # log 1425.6 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/246404 +95 spec 577 | 198013@0.1, 258860@5.3  # log 1520.6 s; 198013 Eye Beam, 258860 Essence Break
+burst boss log-27177711/246404 +95 spec 261 | 426591@10.6, 185313@11.6, 121471@11.6, trinket@11.6, 280719@11.6  # log 1520.6 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst boss log-27177711/246404 +95 spec 71 | 167105@10.9, 227847@12.0  # log 1520.6 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27177711/246404 +95 spec 264 | potion@11.8  # log 1520.6 s; potion Liquid Luster
+burst boss log-27177711/246404 +192 spec 577 | 258920@0.8, 258860@7.6, 198013@13.8, potion@16.1  # log 1617.6 s; 258920 Immolation Aura, 258860 Essence Break, 198013 Eye Beam, potion Potion of Recklessness
+burst boss log-27177711/246404 +192 spec 71 | potion@9.0, 167105@12.3, 107574@12.5, 227847@15.8  # log 1617.6 s; potion Potion of Recklessness, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27177711/246404 +192 spec 261 | 426591@14.7, 185313@15.7, 280719@15.7, 121471@15.8, trinket@15.8  # log 1617.6 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst boss log-27177711/246404 +192 spec 104 | 204066@20.3  # log 1617.6 s; 204066 Lunar Beam
+burst boss log-27177711/246404 +192 spec 264 | 378081@26.8  # log 1617.6 s; 378081 Nature's Swiftness
+
+# burst windows of route log-27217303: mplus-ref burst 27217303 --route log-27217303
+burst route log-27217303/8 +0 spec 264 | 378081@0.0, haste@0.0  # log 47.5 s; 378081 Nature's Swiftness, haste Heroism
+burst route log-27217303/8 +0 spec 104 | 204066@0.0, 102558@0.0, potion@0.0, trinket@0.0  # log 47.5 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst route log-27217303/8 +0 spec 70 | potion@0.0, 31884@0.0, trinket@0.0, 255937@0.0  # log 47.5 s; potion Potion of Recklessness, 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/8 +0 spec 261 | potion@0.0, 426591@0.0, 121471@0.0, trinket@0.0, 185313@0.0, 280719@0.0  # log 47.5 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/8 +0 spec 71 | potion@0.0, 107574@0.0, 167105@0.0, 227847@0.0  # log 47.5 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/8 +10 spec 71 | 227847@0.8, 167105@14.5  # log 57.5 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-27217303/8 +10 spec 70 | 255937@11.7  # log 57.5 s; 255937 Wake of Ashes
+burst route log-27217303/8 +10 spec 261 | 185313@13.3, 280719@14.5, 426591@25.7  # log 57.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route log-27217303/8 +10 spec 264 | trinket@13.5, potion@20.1  # log 57.5 s; trinket Unstable Felheart Crystal, potion Liquid Luster
+burst route log-27217303/8 +10 spec 104 | 204066@17.0  # log 57.5 s; 204066 Lunar Beam
+burst route log-27217303/10 +0 spec 104 | 204066@0.0, 102558@0.0, trinket@0.0  # log 145.0 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27217303/10 +0 spec 70 | 31884@0.0, trinket@0.0, 255937@0.0  # log 145.0 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/10 +0 spec 261 | 426591@0.0, 121471@0.0, trinket@0.0, 185313@0.0, 280719@0.0  # log 145.0 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/10 +0 spec 71 | 107574@0.0, 167105@0.0, 227847@0.0  # log 145.0 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/241812 +0 spec 104 | 102558@0.9, trinket@0.9  # log 280.9 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27217303/241812 +0 spec 261 | 426591@1.0, 121471@1.4, 185313@1.4, trinket@1.4, 280719@2.0  # log 280.9 s; 426591 Goremaw's Bite, 121471 Shadow Blades, 185313 Shadow Dance, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst boss log-27217303/241812 +0 spec 71 | 107574@2.5, 167105@2.7, 227847@6.2  # log 280.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/241812 +0 spec 70 | 31884@3.2, trinket@3.5, 255937@4.1  # log 280.9 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/241812 +0 spec 264 | trinket@8.6, 378081@10.9  # log 280.9 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst boss log-27217303/241812 +63 spec 261 | 185313@0.8, 280719@1.1  # log 343.9 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/241812 +63 spec 70 | potion@1.4, 31884@1.7, 255937@2.5  # log 343.9 s; potion Potion of Recklessness, 31884 Avenging Wrath, 255937 Wake of Ashes
+burst boss log-27217303/241812 +63 spec 71 | potion@1.7, 107574@2.2, 167105@2.3, 227847@5.8  # log 343.9 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/241812 +63 spec 104 | 204066@5.3  # log 343.9 s; 204066 Lunar Beam
+burst boss log-27217303/241812 +63 spec 264 | trinket@13.9, 378081@14.3  # log 343.9 s; trinket Unstable Felheart Crystal, 378081 Nature's Swiftness
+burst boss log-27217303/241812 +92 spec 261 | potion@0.4, 426591@0.7, 121471@0.9, trinket@0.9, 185313@0.9, 280719@1.7  # log 372.9 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/241812 +92 spec 70 | 255937@3.9  # log 372.9 s; 255937 Wake of Ashes
+burst boss log-27217303/241812 +92 spec 71 | 167105@5.0, 227847@8.4  # log 372.9 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/241812 +92 spec 104 | 102558@12.3, potion@12.3, trinket@12.3, 204066@16.3  # log 372.9 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-27217303/241812 +92 spec 264 | potion@16.7  # log 372.9 s; potion Liquid Luster
+burst boss log-27217303/241812 +121 spec 261 | 185313@0.7, 280719@0.8, 426591@17.1  # log 401.9 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-27217303/241812 +121 spec 70 | 31884@4.3, trinket@4.6, 255937@5.1  # log 401.9 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/241812 +121 spec 71 | 107574@7.2, 167105@7.4, 227847@11.9  # log 401.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/241812 +121 spec 264 | trinket@9.4  # log 401.9 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27217303/241812 +162 spec 71 | 227847@0.9, 107574@22.9, 167105@23.1  # log 442.9 s; 227847 Bladestorm, 107574 Avatar, 167105 Colossus Smash
+burst boss log-27217303/241812 +162 spec 264 | trinket@13.3  # log 442.9 s; trinket Unstable Felheart Crystal
+burst boss log-27217303/241812 +162 spec 261 | 426591@22.1, 121471@23.5, 185313@23.5, trinket@23.5, 280719@24.1  # log 442.9 s; 426591 Goremaw's Bite, 121471 Shadow Blades, 185313 Shadow Dance, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst boss log-27217303/241812 +162 spec 70 | 31884@24.0, 255937@24.8  # log 442.9 s; 31884 Avenging Wrath, 255937 Wake of Ashes
+burst boss log-27217303/241812 +162 spec 104 | 204066@26.4  # log 442.9 s; 204066 Lunar Beam
+burst route log-27217303/18 +0 spec 104 | 102558@0.0, trinket@0.0, 204066@0.0  # log 603.7 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27217303/18 +0 spec 71 | 107574@0.0, 167105@0.0, 227847@0.0  # log 603.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/18 +0 spec 261 | 426591@0.0, 121471@0.0, 185313@0.0, trinket@0.0, 280719@0.0  # log 603.7 s; 426591 Goremaw's Bite, 121471 Shadow Blades, 185313 Shadow Dance, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst route log-27217303/18 +0 spec 70 | 31884@0.0, trinket@0.0, 255937@0.0  # log 603.7 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/18 +0 spec 264 | trinket@0.0  # log 603.7 s; trinket Soulcoiler Ritual Vessel
+burst route log-27217303/20 +3 spec 261 | potion@0.5, 426591@1.4, 121471@1.7, trinket@1.7, 185313@1.7, 280719@2.4  # log 704.1 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/20 +3 spec 71 | potion@0.5, 107574@2.9, 167105@3.0, 227847@5.8  # log 704.1 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/20 +3 spec 264 | haste@1.9, potion@2.5, trinket@11.9  # log 704.1 s; haste Heroism, potion Liquid Luster, trinket Soulcoiler Ritual Vessel
+burst route log-27217303/20 +3 spec 104 | 204066@2.4, potion@8.6  # log 704.1 s; 204066 Lunar Beam, potion Liquid Luster
+burst route log-27217303/20 +3 spec 70 | potion@4.2, 31884@4.7, trinket@5.0, 255937@5.4  # log 704.1 s; potion Light's Potential, 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/25 +47 spec 71 | 227847@0.8, 107574@20.3, 167105@20.6  # log 748.1 s; 227847 Bladestorm, 107574 Avatar, 167105 Colossus Smash
+burst route log-27217303/25 +47 spec 261 | 185313@5.1, 280719@6.2  # log 748.1 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/25 +47 spec 264 | 378081@7.2, trinket@14.6  # log 748.1 s; 378081 Nature's Swiftness, trinket Unstable Felheart Crystal
+burst route log-27217303/25 +47 spec 70 | 31884@26.0, 255937@26.8  # log 748.1 s; 31884 Avenging Wrath, 255937 Wake of Ashes
+burst route log-27217303/25 +47 spec 104 | 204066@40.7  # log 748.1 s; 204066 Lunar Beam
+burst route log-27217303/32 +0 spec 264 | trinket@0.0, 378081@3.8  # log 852.9 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27217303/32 +0 spec 104 | 204066@0.8, 102558@2.5, trinket@2.5  # log 852.9 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27217303/32 +0 spec 70 | 31884@5.0, trinket@5.1, 255937@5.7  # log 852.9 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/32 +0 spec 71 | 107574@5.2, 167105@5.5, 227847@8.8  # log 852.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/32 +0 spec 261 | 426591@7.1, 121471@7.4, trinket@7.4, 185313@7.4, 280719@8.1  # log 852.9 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/32 +65 spec 70 | 31884@0.2, 255937@0.9  # log 917.9 s; 31884 Avenging Wrath, 255937 Wake of Ashes
+burst route log-27217303/32 +65 spec 261 | 185313@3.8, 280719@7.0  # log 917.9 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/32 +65 spec 264 | 378081@4.1  # log 917.9 s; 378081 Nature's Swiftness
+burst route log-27217303/32 +65 spec 71 | 107574@5.2, 167105@5.5, 227847@16.2  # log 917.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/32 +65 spec 104 | 204066@19.9  # log 917.9 s; 204066 Lunar Beam
+burst boss log-27217303/244100 +4 spec 104 | 102558@0.6, trinket@0.6, 204066@5.3  # log 974.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-27217303/244100 +4 spec 261 | 426591@1.7, 121471@2.0, trinket@2.0, 185313@2.0, 280719@2.7  # log 974.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/244100 +4 spec 70 | 31884@4.4, trinket@4.7, 255937@5.2  # log 974.6 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/244100 +4 spec 71 | 107574@11.1, 167105@11.2, 227847@12.4  # log 974.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/244100 +56 spec 104 | 204066@0.1  # log 1026.6 s; 204066 Lunar Beam
+burst boss log-27217303/244100 +56 spec 70 | potion@15.0, 31884@15.2, 255937@16.0  # log 1026.6 s; potion Light's Potential, 31884 Avenging Wrath, 255937 Wake of Ashes
+burst boss log-27217303/244100 +56 spec 261 | 185313@16.1, 280719@16.4  # log 1026.6 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/244100 +56 spec 264 | trinket@17.7  # log 1026.6 s; trinket Unstable Felheart Crystal
+burst boss log-27217303/244100 +56 spec 71 | potion@26.0, 107574@26.4, 167105@26.6  # log 1026.6 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash
+burst boss log-27217303/244100 +90 spec 71 | 227847@0.8, 167105@23.2  # log 1060.6 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-27217303/244100 +90 spec 104 | 204066@9.0, 102558@19.9, potion@19.9, trinket@19.9  # log 1060.6 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-27217303/244100 +90 spec 261 | potion@10.4, 426591@10.7, 121471@11.0, trinket@11.0, 185313@11.0, 280719@11.7  # log 1060.6 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/244100 +90 spec 70 | 255937@12.3  # log 1060.6 s; 255937 Wake of Ashes
+burst boss log-27217303/244100 +90 spec 264 | potion@18.6, trinket@19.0  # log 1060.6 s; potion Liquid Luster, trinket Soulcoiler Ritual Vessel
+burst boss log-27217303/244100 +122 spec 264 | 378081@0.6  # log 1092.6 s; 378081 Nature's Swiftness
+burst boss log-27217303/244100 +122 spec 261 | 185313@8.0, 280719@8.1, 426591@24.0  # log 1092.6 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-27217303/244100 +122 spec 70 | 31884@10.0, trinket@10.1, 255937@10.7  # log 1092.6 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/244100 +122 spec 104 | 204066@18.4  # log 1092.6 s; 204066 Lunar Beam
+burst boss log-27217303/244100 +122 spec 71 | 107574@19.8, 167105@20.0, 227847@25.7  # log 1092.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/244100 +169 spec 71 | 167105@0.2, 107574@25.2, 227847@26.6  # log 1139.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27217303/244100 +169 spec 104 | 204066@14.7  # log 1139.6 s; 204066 Lunar Beam
+burst boss log-27217303/244100 +169 spec 264 | 378081@15.7, trinket@29.9  # log 1139.6 s; 378081 Nature's Swiftness, trinket Unstable Felheart Crystal
+burst boss log-27217303/244100 +169 spec 70 | 31884@23.9, 255937@24.7  # log 1139.6 s; 31884 Avenging Wrath, 255937 Wake of Ashes
+burst boss log-27217303/244100 +169 spec 261 | 426591@32.3, 185313@32.5, 280719@33.3  # log 1139.6 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/37 +0 spec 104 | trinket@0.0, 102558@0.0, 204066@1.5  # log 1262.5 s; trinket Voracious Heart of Ula'tek, 102558 Incarnation: Guardian of Ursoc, 204066 Lunar Beam
+burst route log-27217303/37 +0 spec 71 | 107574@1.9, 167105@2.1, 227847@9.0  # log 1262.5 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27217303/37 +0 spec 264 | 378081@3.0  # log 1262.5 s; 378081 Nature's Swiftness
+burst route log-27217303/37 +0 spec 70 | 31884@3.2, trinket@3.3, 255937@4.0  # log 1262.5 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst route log-27217303/37 +0 spec 261 | 426591@3.8, 121471@4.0, trinket@4.0, 185313@4.0, 280719@4.7  # log 1262.5 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27217303/37 +24 spec 261 | 185313@0.8, 280719@1.2, 426591@25.2  # log 1286.5 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route log-27217303/37 +24 spec 264 | trinket@7.4  # log 1286.5 s; trinket Soulcoiler Ritual Vessel
+burst route log-27217303/37 +24 spec 70 | 255937@10.7, 31884@40.9  # log 1286.5 s; 255937 Wake of Ashes, 31884 Avenging Wrath
+burst route log-27217303/37 +24 spec 71 | 167105@10.9, 227847@13.1, 107574@43.9  # log 1286.5 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst route log-27217303/37 +24 spec 104 | 204066@19.9  # log 1286.5 s; 204066 Lunar Beam
+burst route log-27217303/39 +0 spec 71 | 167105@0.0, potion@6.8, 107574@18.1, 227847@19.3  # log 1370.8 s; 167105 Colossus Smash, potion Potion of Recklessness, 107574 Avatar, 227847 Bladestorm
+burst route log-27217303/39 +0 spec 264 | haste@3.2, potion@16.2, 378081@22.0  # log 1370.8 s; haste Heroism, potion Liquid Luster, 378081 Nature's Swiftness
+burst route log-27217303/39 +0 spec 261 | potion@6.7, 426591@6.9, 121471@7.2, 185313@7.2, trinket@7.3, 280719@8.0  # log 1370.8 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, 185313 Shadow Dance, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst route log-27217303/39 +0 spec 104 | 102558@12.5, potion@12.5, trinket@12.5, 204066@27.3  # log 1370.8 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27217303/39 +0 spec 70 | potion@18.4, 31884@19.0, trinket@19.1, 255937@19.8  # log 1370.8 s; potion Potion of Recklessness, 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/246404 +1 spec 70 | 31884@0.9, trinket@1.0, 255937@1.7  # log 1480.6 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/246404 +1 spec 71 | 107574@1.4, 167105@1.5, 227847@2.7  # log 1480.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/246404 +1 spec 261 | 426591@1.4, 121471@1.7, trinket@1.7, 185313@1.7, 280719@2.4  # log 1480.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/246404 +1 spec 104 | 204066@5.8  # log 1480.6 s; 204066 Lunar Beam
+burst boss log-27217303/246404 +1 spec 264 | 378081@8.7  # log 1480.6 s; 378081 Nature's Swiftness
+burst boss log-27217303/246404 +87 spec 264 | 378081@0.2, trinket@0.9  # log 1566.6 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-27217303/246404 +87 spec 104 | 204066@4.2  # log 1566.6 s; 204066 Lunar Beam
+burst boss log-27217303/246404 +87 spec 70 | 255937@7.9  # log 1566.6 s; 255937 Wake of Ashes
+burst boss log-27217303/246404 +87 spec 71 | 167105@13.1, 227847@14.2  # log 1566.6 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/246404 +87 spec 261 | 426591@15.0, 121471@15.3, trinket@15.3, 185313@15.3, 280719@16.0  # log 1566.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/246404 +120 spec 104 | 102558@0.6, trinket@0.6, 204066@16.7  # log 1599.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-27217303/246404 +120 spec 70 | 31884@7.7, trinket@8.0, 255937@8.5  # log 1599.6 s; 31884 Avenging Wrath, trinket Voracious Heart of Ula'tek, 255937 Wake of Ashes
+burst boss log-27217303/246404 +120 spec 71 | 107574@11.5, 167105@11.7, 227847@14.0  # log 1599.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27217303/246404 +120 spec 261 | 185313@17.6, 280719@18.1  # log 1599.6 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/246404 +156 spec 261 | 185313@0.5, 280719@1.0  # log 1635.6 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/246404 +156 spec 70 | 255937@3.9, 31884@33.2  # log 1635.6 s; 255937 Wake of Ashes, 31884 Avenging Wrath
+burst boss log-27217303/246404 +156 spec 71 | 167105@6.8, 227847@17.2, 107574@33.6  # log 1635.6 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss log-27217303/246404 +156 spec 264 | trinket@7.1  # log 1635.6 s; trinket Unstable Felheart Crystal
+burst boss log-27217303/246404 +156 spec 104 | 204066@20.9  # log 1635.6 s; 204066 Lunar Beam
+burst boss log-27217303/246404 +189 spec 71 | 167105@1.0, potion@27.8, 227847@29.9  # log 1668.6 s; 167105 Colossus Smash, potion Potion of Recklessness, 227847 Bladestorm
+burst boss log-27217303/246404 +189 spec 70 | 255937@1.0, potion@40.9  # log 1668.6 s; 255937 Wake of Ashes, potion Potion of Recklessness
+burst boss log-27217303/246404 +189 spec 261 | potion@13.4, 426591@14.0, 121471@14.2, trinket@14.2, 185313@14.2, 280719@15.0  # log 1668.6 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27217303/246404 +189 spec 264 | potion@22.4, 378081@27.7, trinket@32.6  # log 1668.6 s; potion Liquid Luster, 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-27217303/246404 +189 spec 104 | potion@22.9, trinket@22.9, 204066@28.6  # log 1668.6 s; potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+
+# burst windows of route log-27263458: mplus-ref burst 27263458 --route log-27263458
+burst route log-27263458/7 +0 spec 264 | 378081@0.0, haste@1.5, potion@2.5  # log 34.8 s; 378081 Nature's Swiftness, haste Heroism, potion Liquid Luster
+burst route log-27263458/7 +0 spec 104 | 102558@0.0, trinket@0.0, potion@0.2, 204066@1.7  # log 34.8 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, potion Liquid Luster, 204066 Lunar Beam
+burst route log-27263458/7 +0 spec 251 | potion@1.5, 47568@1.7, trinket@2.0, 51271@2.0, 439843@2.0, 46585@2.0, 1249658@2.1  # log 34.8 s; potion Potion of Recklessness, 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa
+burst route log-27263458/7 +0 spec 261 | potion@2.8, 426591@6.3, 121471@6.9, trinket@6.9, 185313@6.9, 280719@7.3  # log 34.8 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27263458/7 +0 spec 71 | potion@4.1, 107574@4.7, 167105@4.8, 227847@7.5  # log 34.8 s; potion Potion of Recklessness, 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27263458/9 +0 spec 104 | 204066@0.0, 102558@0.1, trinket@0.1  # log 126.4 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27263458/9 +0 spec 251 | 47568@0.0, trinket@1.4, 46585@1.4, 51271@1.4, 1249658@1.4, 439843@1.6  # log 126.4 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 46585 Raise Dead, 51271 Pillar of Frost, 1249658 Breath of Sindragosa, 439843 Reaper's Mark
+burst route log-27263458/9 +0 spec 261 | 185313@0.0, 280719@0.0, 121471@16.0, trinket@16.0  # log 126.4 s; 185313 Shadow Dance, 280719 Secret Technique, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27263458/9 +0 spec 264 | trinket@0.0  # log 126.4 s; trinket Soulcoiler Ritual Vessel
+burst route log-27263458/9 +0 spec 71 | 107574@0.5, 167105@0.8, 227847@3.2  # log 126.4 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/241812 +0 spec 104 | 204066@0.0, 102558@0.0, trinket@0.0  # log 249.1 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27263458/241812 +0 spec 261 | 426591@0.3, 121471@1.0, trinket@1.0, 185313@1.0, 280719@1.4  # log 249.1 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/241812 +0 spec 251 | 47568@0.4, trinket@0.7, 51271@0.7, 46585@0.8, 439843@0.8, 1249658@0.9  # log 249.1 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 46585 Raise Dead, 439843 Reaper's Mark, 1249658 Breath of Sindragosa
+burst boss log-27263458/241812 +0 spec 71 | 107574@1.5, 167105@1.7, 227847@5.1  # log 249.1 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/241812 +0 spec 264 | 378081@9.9  # log 249.1 s; 378081 Nature's Swiftness
+burst boss log-27263458/241812 +31 spec 251 | 47568@0.9, 51271@16.6, 439843@16.6  # log 280.1 s; 47568 Empower Rune Weapon, 51271 Pillar of Frost, 439843 Reaper's Mark
+burst boss log-27263458/241812 +31 spec 71 | 167105@5.1, 227847@6.2  # log 280.1 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/241812 +31 spec 104 | 204066@6.8  # log 280.1 s; 204066 Lunar Beam
+burst boss log-27263458/241812 +31 spec 264 | trinket@7.9  # log 280.1 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27263458/241812 +31 spec 261 | 426591@15.3, 185313@16.4, 280719@16.7  # log 280.1 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/241812 +66 spec 71 | 167105@0.8, 227847@1.9  # log 315.1 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/241812 +66 spec 251 | 47568@3.4, potion@26.8, trinket@27.2, 51271@27.2, 46585@27.2, 439843@27.2, 1249658@27.2  # log 315.1 s; 47568 Empower Rune Weapon, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 46585 Raise Dead, 439843 Reaper's Mark, 1249658 Breath of Sindragosa
+burst boss log-27263458/241812 +66 spec 264 | 378081@6.7, trinket@16.9, potion@39.4  # log 315.1 s; 378081 Nature's Swiftness, trinket Unstable Felheart Crystal, potion Liquid Luster
+burst boss log-27263458/241812 +66 spec 104 | 204066@15.7, 102558@29.3, trinket@29.3, potion@29.5  # log 315.1 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, potion Liquid Luster
+burst boss log-27263458/241812 +66 spec 261 | potion@26.8, 426591@27.1, 121471@27.4, trinket@27.4, 185313@27.4, 280719@28.1  # log 315.1 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/241812 +119 spec 251 | 47568@0.0, 439843@19.7, 51271@19.7  # log 368.1 s; 47568 Empower Rune Weapon, 439843 Reaper's Mark, 51271 Pillar of Frost
+burst boss log-27263458/241812 +119 spec 261 | 185313@4.2, 280719@4.8, 426591@19.3  # log 368.1 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-27263458/241812 +119 spec 71 | 107574@9.5, 167105@9.9, 227847@11.1, potion@18.0  # log 368.1 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm, potion Potion of Recklessness
+burst boss log-27263458/241812 +119 spec 104 | 204066@21.0  # log 368.1 s; 204066 Lunar Beam
+burst boss log-27263458/241812 +169 spec 251 | 47568@0.2, trinket@14.8, 51271@14.8, 439843@14.8, 46585@14.8, 1249658@14.8  # log 418.1 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa
+burst boss log-27263458/241812 +169 spec 104 | 204066@12.4  # log 418.1 s; 204066 Lunar Beam
+burst boss log-27263458/241812 +169 spec 71 | 107574@13.3, 167105@13.5, 227847@18.2  # log 418.1 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/241812 +169 spec 261 | 426591@14.5, 121471@14.9, trinket@14.9, 185313@14.9, 280719@15.5  # log 418.1 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27263458/17 +0 spec 104 | 102558@0.0, trinket@5.0, 204066@8.0  # log 512.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27263458/17 +0 spec 251 | 47568@0.7, trinket@11.1, 46585@11.1, 51271@11.1, 439843@11.2, 1249658@11.2  # log 512.6 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 46585 Raise Dead, 51271 Pillar of Frost, 439843 Reaper's Mark, 1249658 Breath of Sindragosa
+burst route log-27263458/17 +0 spec 261 | 185313@1.1, 280719@1.2, 426591@20.0, 121471@20.4, trinket@20.4  # log 512.6 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27263458/17 +0 spec 71 | 107574@6.8, 167105@7.1, 227847@9.4  # log 512.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27263458/16 +40 spec 251 | 47568@0.3, 51271@19.1, 439843@19.1  # log 549.7 s; 47568 Empower Rune Weapon, 51271 Pillar of Frost, 439843 Reaper's Mark
+burst route log-27263458/16 +40 spec 71 | 167105@2.1, 227847@21.8, 107574@34.6  # log 549.7 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst route log-27263458/16 +40 spec 261 | 185313@5.1, 280719@6.0, 426591@30.6  # log 549.7 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route log-27263458/16 +40 spec 264 | trinket@8.8  # log 549.7 s; trinket Soulcoiler Ritual Vessel
+burst route log-27263458/16 +40 spec 104 | 204066@11.8  # log 549.7 s; 204066 Lunar Beam
+burst route log-27263458/27 +1 spec 104 | 102558@0.0, trinket@0.0, potion@0.3, 204066@3.8  # log 664.7 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, potion Liquid Luster, 204066 Lunar Beam
+burst route log-27263458/27 +1 spec 264 | haste@1.4, 378081@5.0  # log 664.7 s; haste Heroism, 378081 Nature's Swiftness
+burst route log-27263458/27 +1 spec 251 | potion@2.5, 47568@2.7, trinket@3.4, 51271@3.4, 46585@3.4, 439843@3.4, 1249658@3.4  # log 664.7 s; potion Potion of Recklessness, 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 46585 Raise Dead, 439843 Reaper's Mark, 1249658 Breath of Sindragosa
+burst route log-27263458/27 +1 spec 261 | potion@3.9, 426591@4.3, 121471@4.7, 185313@4.7, trinket@4.7, 280719@5.3  # log 664.7 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, 185313 Shadow Dance, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst route log-27263458/27 +1 spec 71 | 107574@5.1, 167105@5.2, 227847@6.1  # log 664.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27263458/27 +19 spec 251 | 47568@0.1, 51271@31.5, 439843@31.7  # log 682.7 s; 47568 Empower Rune Weapon, 51271 Pillar of Frost, 439843 Reaper's Mark
+burst route log-27263458/27 +19 spec 71 | 227847@11.6, potion@15.3, 167105@18.3  # log 682.7 s; 227847 Bladestorm, potion Potion of Recklessness, 167105 Colossus Smash
+burst route log-27263458/27 +19 spec 261 | 185313@14.9, 280719@15.1, 426591@31.4  # log 682.7 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst route log-27263458/27 +19 spec 104 | 204066@31.4  # log 682.7 s; 204066 Lunar Beam
+burst route log-27263458/29 +0 spec 71 | 167105@0.0, 227847@4.8, 107574@19.9  # log 782.6 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst route log-27263458/29 +0 spec 264 | potion@0.2, 378081@1.6, trinket@16.3  # log 782.6 s; potion Liquid Luster, 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst route log-27263458/29 +0 spec 104 | 102558@0.4, trinket@0.4, 204066@1.7  # log 782.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27263458/29 +0 spec 251 | trinket@5.0, 46585@5.0, 51271@5.0, 1249658@5.0, 439843@5.2, 47568@6.8  # log 782.6 s; trinket Voracious Heart of Ula'tek, 46585 Raise Dead, 51271 Pillar of Frost, 1249658 Breath of Sindragosa, 439843 Reaper's Mark, 47568 Empower Rune Weapon
+burst route log-27263458/29 +0 spec 261 | 426591@6.1, 121471@6.3, trinket@6.3, 185313@6.3, 280719@7.1  # log 782.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/244100 +2 spec 251 | 47568@0.3, trinket@0.9, 51271@0.9, 439843@0.9, 46585@0.9, 1249658@0.9  # log 916.8 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa
+burst boss log-27263458/244100 +2 spec 261 | 426591@0.4, 121471@1.0, trinket@1.1, 185313@1.1, 280719@1.4  # log 916.8 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/244100 +2 spec 104 | 102558@0.5, trinket@0.5, 204066@3.4  # log 916.8 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-27263458/244100 +2 spec 71 | 107574@1.6, 167105@1.8, 227847@5.3  # log 916.8 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/244100 +90 spec 104 | 204066@0.1, 102558@7.5, trinket@7.5, potion@8.0  # log 1004.8 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, potion Liquid Luster
+burst boss log-27263458/244100 +90 spec 261 | potion@4.5, 426591@4.8, 121471@5.1, trinket@5.2, 185313@5.2, 280719@5.8  # log 1004.8 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/244100 +90 spec 251 | potion@5.0, 47568@5.3, trinket@5.5, 51271@5.5, 439843@5.5, 46585@5.5, 1249658@5.7  # log 1004.8 s; potion Potion of Recklessness, 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa
+burst boss log-27263458/244100 +90 spec 71 | 167105@9.2, potion@9.6, 227847@10.4  # log 1004.8 s; 167105 Colossus Smash, potion Potion of Recklessness, 227847 Bladestorm
+burst boss log-27263458/244100 +157 spec 71 | 167105@0.2, 227847@8.9, 107574@27.0  # log 1071.8 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss log-27263458/244100 +157 spec 251 | 47568@2.0, trinket@30.2, 51271@30.2, 439843@30.2, 46585@30.2, 1249658@30.2  # log 1071.8 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa
+burst boss log-27263458/244100 +157 spec 261 | 185313@6.3, 280719@6.4, 426591@32.9, 121471@33.1, trinket@33.2  # log 1071.8 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst boss log-27263458/244100 +157 spec 104 | 204066@14.5  # log 1071.8 s; 204066 Lunar Beam
+burst boss log-27263458/244100 +157 spec 264 | trinket@21.4, 378081@25.4  # log 1071.8 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27263458/37 +0 spec 251 | 47568@0.0, trinket@4.6, 51271@4.6, 46585@4.6, 439843@4.6, 1249658@4.6  # log 1201.4 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 46585 Raise Dead, 439843 Reaper's Mark, 1249658 Breath of Sindragosa
+burst route log-27263458/37 +0 spec 104 | 102558@0.0, trinket@0.0, 204066@4.2  # log 1201.4 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27263458/37 +0 spec 264 | 378081@0.0, potion@0.5  # log 1201.4 s; 378081 Nature's Swiftness, potion Liquid Luster
+burst route log-27263458/37 +0 spec 261 | 426591@2.2, 121471@2.6, trinket@2.6, 185313@2.6, 280719@3.2  # log 1201.4 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27263458/37 +0 spec 71 | 107574@4.4, 167105@4.7, 227847@6.9  # log 1201.4 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27263458/39 +1 spec 104 | 102558@0.3, trinket@0.3, 204066@2.8, potion@4.9  # log 1308.0 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam, potion Liquid Luster
+burst route log-27263458/39 +1 spec 71 | 107574@0.7, 167105@0.9, 227847@2.9, potion@7.6  # log 1308.0 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm, potion Potion of Recklessness
+burst route log-27263458/39 +1 spec 264 | haste@1.0, trinket@12.5, 378081@19.1  # log 1308.0 s; haste Heroism, trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27263458/39 +1 spec 251 | 47568@1.4, trinket@1.6, 51271@1.6, 439843@1.6, 46585@1.6, 1249658@1.6, potion@3.8  # log 1308.0 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa, potion Potion of Recklessness
+burst route log-27263458/39 +1 spec 261 | potion@1.8, 426591@2.0, 121471@2.2, trinket@2.2, 185313@2.2, 280719@3.0  # log 1308.0 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/246404 +1 spec 251 | 47568@1.0, trinket@13.1, 51271@13.1, 46585@13.1, 439843@13.1, 1249658@13.1  # log 1401.6 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 46585 Raise Dead, 439843 Reaper's Mark, 1249658 Breath of Sindragosa
+burst boss log-27263458/246404 +1 spec 71 | 107574@2.4, 167105@2.7, 227847@3.8  # log 1401.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/246404 +1 spec 261 | 426591@8.4, 121471@8.7, 185313@8.7, trinket@8.7, 280719@9.4  # log 1401.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, 185313 Shadow Dance, trinket Voracious Heart of Ula'tek, 280719 Secret Technique
+burst boss log-27263458/246404 +1 spec 264 | 378081@12.0  # log 1401.6 s; 378081 Nature's Swiftness
+burst boss log-27263458/246404 +1 spec 104 | 204066@12.5  # log 1401.6 s; 204066 Lunar Beam
+burst boss log-27263458/246404 +95 spec 251 | 47568@0.4, trinket@10.6, 51271@10.6, 46585@10.6, 1249658@10.6, 439843@10.8  # log 1495.6 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 46585 Raise Dead, 1249658 Breath of Sindragosa, 439843 Reaper's Mark
+burst boss log-27263458/246404 +95 spec 71 | 167105@4.4, 227847@6.7  # log 1495.6 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/246404 +95 spec 261 | 426591@6.2, 121471@6.5, trinket@6.5, 185313@6.5, 280719@7.2  # log 1495.6 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/246404 +95 spec 104 | 204066@15.9  # log 1495.6 s; 204066 Lunar Beam
+burst boss log-27263458/246404 +116 spec 251 | 47568@0.9  # log 1516.6 s; 47568 Empower Rune Weapon
+burst boss log-27263458/246404 +116 spec 264 | potion@5.9  # log 1516.6 s; potion Liquid Luster
+burst boss log-27263458/246404 +116 spec 71 | 107574@12.8, 167105@13.3, 227847@21.4  # log 1516.6 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27263458/246404 +116 spec 261 | 185313@14.6, 280719@14.7, 426591@30.3  # log 1516.6 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-27263458/246404 +116 spec 104 | 102558@19.4, trinket@19.4  # log 1516.6 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27263458/246404 +200 spec 104 | 204066@0.2, potion@12.5, trinket@27.4  # log 1600.6 s; 204066 Lunar Beam, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-27263458/246404 +200 spec 251 | 47568@0.7, trinket@1.0, 51271@1.1, 439843@1.1, 46585@1.1, 1249658@1.1, potion@12.7  # log 1600.6 s; 47568 Empower Rune Weapon, trinket Voracious Heart of Ula'tek, 51271 Pillar of Frost, 439843 Reaper's Mark, 46585 Raise Dead, 1249658 Breath of Sindragosa, potion Potion of Recklessness
+burst boss log-27263458/246404 +200 spec 261 | potion@9.9, 426591@10.8, 121471@11.1, trinket@11.1, 185313@11.1, 280719@11.8  # log 1600.6 s; potion Potion of Recklessness, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27263458/246404 +200 spec 71 | 107574@11.6, 167105@11.7, potion@15.7, 227847@16.3  # log 1600.6 s; 107574 Avatar, 167105 Colossus Smash, potion Potion of Recklessness, 227847 Bladestorm
+burst boss log-27263458/246404 +200 spec 264 | 378081@16.0  # log 1600.6 s; 378081 Nature's Swiftness
