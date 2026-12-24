@@ -181,10 +181,8 @@ route keystone 21 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12
 # The references that fight it leave route pulls 23 and 25 (40 forces) instead.
 pull 1100 of blood spawn 12195014,12195003,12195006,12195005,12195004,12195007,12195089,12195090,12195020,12195019,12195021,12195015,12195016,12195017,12195028,12195027 | route blood pulls 10-15
 stand chain 1100 tank | the tank stands at (4246, -5452) from 534 to 631 s
-pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056 | route blood pulls 17-21
-stand chain 1160 tank | the tank walks east through the packs and stands at (4424, -5508) from 677 to 768 s
-pull 1230 of blood spawn 12195060,12195059,12195061,12195092,12195091,12195065,12195064,12195062,12195063 | route blood pulls 23 and 24
-stand chain 1230 tank | the tank stands at (4458, -5457) from 777 to 832 s
+pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195060,12195059,12195061,12195092,12195091,12195065 | route blood pulls 17-23
+stand chain 1160 tank | the snow field as one gather: five of six logged tanks fight it near (4500, -5540) from 54 s after the first hit; the party stands where the tank ends its draw, clear of the patrols
 pull 1250 of blood spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route blood pulls 25-28
 stand chain 1250 tank | the tank stands at (4517, -5303) from 843 to 940 s
 # route blood before kill 244100 (Sentinel of Winter): 371 forces
@@ -520,10 +518,10 @@ corridor keystone/blood 17 to 20 4261.6 -5614.4 73.4 3.0
 corridor keystone/blood 17 to 21 4270.5 -5610.7 73.4 3.5
 corridor keystone/blood 17 to 22 4278.9 -5603.3 73.2 4.4
 corridor keystone/blood 17 to 23 4287.4 -5595.9 73.2 4.7
-corridor keystone/blood 17 stand 0 4424.7 -5507.6 98.0 5.0
+corridor keystone/blood 17 stand 0 4500.0 -5540.0 100.0 5.0
 corridor keystone/blood 18 to 0 4287.4 -5595.9 73.2 3.0
 corridor keystone/blood 18 to 1 4299.6 -5587.4 73.2 3.0
-corridor keystone/blood 18 stand 0 4424.7 -5507.6 98.0 5.0
+corridor keystone/blood 18 stand 0 4500.0 -5540.0 100.0 5.0
 corridor keystone/blood 19 to 0 4299.6 -5587.4 73.2 3.0
 corridor keystone/blood 19 to 1 4307.8 -5585.3 73.2 3.0
 corridor keystone/blood 19 to 2 4316.1 -5583.2 73.2 3.0
@@ -532,14 +530,14 @@ corridor keystone/blood 19 to 4 4331.2 -5589.1 74.4 3.0
 corridor keystone/blood 19 to 5 4338.2 -5592.8 74.9 4.3
 corridor keystone/blood 19 to 6 4343.6 -5601.5 75.5 6.6
 corridor keystone/blood 19 to 7 4349.1 -5610.2 76.9 12.0
-corridor keystone/blood 19 stand 0 4424.7 -5507.6 98.0 5.0
+corridor keystone/blood 19 stand 0 4500.0 -5540.0 100.0 5.0
 corridor keystone/blood 20 to 0 4350.3 -5611.6 77.0 12.0
 corridor keystone/blood 20 to 1 4353.3 -5599.4 77.3 4.0
 corridor keystone/blood 20 to 2 4356.4 -5587.3 78.1 5.0
 corridor keystone/blood 20 to 3 4364.1 -5584.4 80.3 3.0
 corridor keystone/blood 20 to 4 4373.2 -5585.5 81.5 11.4
 corridor keystone/blood 20 to 5 4382.3 -5586.6 83.7 12.0
-corridor keystone/blood 20 stand 0 4424.7 -5507.6 98.0 5.0
+corridor keystone/blood 20 stand 0 4500.0 -5540.0 100.0 5.0
 corridor keystone/blood 21 to 0 4382.3 -5586.6 83.7 12.0
 corridor keystone/blood 21 to 1 4388.8 -5577.6 86.8 12.0
 corridor keystone/blood 21 to 2 4395.2 -5568.6 89.0 11.3
@@ -549,19 +547,25 @@ corridor keystone/blood 21 to 5 4404.8 -5542.5 95.8 7.5
 corridor keystone/blood 21 to 6 4411.6 -5535.7 98.8 3.9
 corridor keystone/blood 21 to 7 4416.0 -5526.4 99.7 8.3
 corridor keystone/blood 21 to 8 4420.3 -5517.0 99.0 12.0
-corridor keystone/blood 21 stand 0 4424.7 -5507.6 98.0 5.0
+corridor keystone/blood 21 stand 0 4500.0 -5540.0 100.0 5.0
 corridor keystone/blood 23 to 0 4424.7 -5507.6 98.0 12.0
 corridor keystone/blood 23 to 1 4434.6 -5511.7 98.2 11.6
 corridor keystone/blood 23 to 2 4444.6 -5515.8 99.1 6.2
 corridor keystone/blood 23 to 3 4454.5 -5519.9 98.6 4.1
-corridor keystone/blood 23 to 4 4468.9 -5521.6 98.7 3.0
-corridor keystone/blood 23 to 5 4468.1 -5511.3 98.4 9.0
-corridor keystone/blood 23 to 6 4461.1 -5498.8 97.6 3.0
-corridor keystone/blood 23 to 7 4454.2 -5486.2 97.2 3.0
-corridor keystone/blood 23 stand 0 4458.0 -5456.9 96.8 5.0
-corridor keystone/blood 24 to 0 4454.2 -5486.2 97.2 3.0
-corridor keystone/blood 24 to 1 4452.5 -5477.6 96.2 3.0
-corridor keystone/blood 24 to 2 4450.9 -5469.1 95.5 3.0
+corridor keystone/blood 23 to 4 4468.9 -5521.6 98.7 5.0
+corridor keystone/blood 23 to 5 4480.0 -5528.5 99.0 5.0
+corridor keystone/blood 23 to 6 4489.0 -5535.0 99.5 6.0
+corridor keystone/blood 23 to 7 4500.0 -5540.0 100.0 12.0
+corridor keystone/blood 23 stand 0 4500.0 -5540.0 100.0 5.0
+corridor keystone/blood 24 to 0 4500.0 -5540.0 100.0 12.0
+corridor keystone/blood 24 to 1 4489.0 -5535.0 99.5 6.0
+corridor keystone/blood 24 to 2 4480.0 -5528.5 99.0 5.0
+corridor keystone/blood 24 to 3 4468.9 -5521.6 98.7 3.0
+corridor keystone/blood 24 to 4 4468.1 -5511.3 98.4 9.0
+corridor keystone/blood 24 to 5 4461.1 -5498.8 97.6 3.0
+corridor keystone/blood 24 to 6 4454.2 -5486.2 97.2 3.0
+corridor keystone/blood 24 to 7 4452.5 -5477.6 96.2 3.0
+corridor keystone/blood 24 to 8 4450.9 -5469.1 95.5 3.0
 corridor keystone/blood 24 drag 0 4450.9 -5469.1 95.5 3.0
 corridor keystone/blood 24 drag 1 4458.0 -5456.9 96.8 12.0
 corridor keystone/blood 24 stand 0 4458.0 -5456.9 96.8 5.0
