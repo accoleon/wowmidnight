@@ -151,7 +151,8 @@ class NamedRoute:
     """A `named_route ID NAME tank SPECIALIZATION [seconds N] | comment` line: another Mythic Keystone route of the dungeon, followed
     by the parties whose tank has that specialization (ChrSpecialization id). Of several routes for one specialization a party
     follows the one with the fewest seconds (N: the projected time of the key on it) whose passages it can open. `route keystone/NAME`, `pull CHAIN of NAME` and
-    `lust route NAME/PULL` lines belong to it; the lines without a name belong to the guide's own route (id 0)."""
+    `lust route NAME/PULL` lines belong to it; the lines without a name belong to the guide's own route (id 0). `named_route ID NAME
+    given | comment` is a route no specialization follows by itself (`tank_spec` 0): only a party that was given it by name does."""
     line: int
     id: int
     name: str
@@ -588,16 +589,17 @@ def _check_corridor(guide, path, problems):
 
 def sleeping_later(guide, route, pull, stands=None):
     """{spawn: route pull} of the creatures of the route that a tank on its way to or at `pull` leaves asleep: those of later pulls,
-    without the pulls gathered with it (one `pull` chain, or one stand) and the creatures a passage to it leads past. `stands`
+    without the pulls gathered with it (one `pull` chain, one stand, or carried into the same boss) and the creatures a passage to it leads past. `stands`
     {pull: (x, y)} stands for the guide's own `stand` lines."""
     if stands is None:
         stands = {n: kinds["stand"][0].point[:2] for (of, n), kinds in corridor_ways(guide).items() if of == route and "stand" in kinds}
     keystone = ROUTE_DIFFICULTIES["keystone"]
-    own = next((set(r.spawns) for r in guide.routes if (r.difficulty, r.route, r.number) == (keystone, route, pull)), set())
+    here = next((r for r in guide.routes if (r.difficulty, r.route, r.number) == (keystone, route, pull)), None)
+    own, into = (set(here.spawns), here.into) if here else (set(), 0)
     with_it = {sp for p in guide.pulls if p.route == route and own & set(p.spawns) for sp in p.spawns}
     passed = {sp for p in guide.passages if (p.difficulty, p.route, p.before_pull) == (keystone, route, pull) for sp in p.spawns}
     return {sp: r.number for r in guide.routes if r.difficulty == keystone and r.route == route and r.number > pull
-            and not (r.number in stands and stands.get(pull) == stands[r.number]) for sp in r.spawns if sp not in with_it | passed}
+            and not (into and r.into == into) and not (r.number in stands and stands.get(pull) == stands[r.number]) for sp in r.spawns if sp not in with_it | passed}
 
 
 def check_corridor_world(guide, spots, problems):
@@ -832,19 +834,20 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         return prev
     if word == "named_route":
         head, comment = _split_label(rest)
-        m = re.fullmatch(r"(\d+)\s+([a-z][a-z0-9-]*)\s+tank\s+(\d+)(?:\s+seconds\s+(\d+))?", head)
+        m = re.fullmatch(r"(\d+)\s+([a-z][a-z0-9-]*)\s+(?:given|tank\s+(\d+)(?:\s+seconds\s+(\d+))?)", head)
         if not m or int(m.group(1)) == 0 or m.group(2) in ("default", "auto"):
-            raise _Bad("expected `named_route ID NAME tank SPECIALIZATION_ID [seconds N] | comment` (ID from 1; not default or auto)")
+            raise _Bad("expected `named_route ID NAME tank SPECIALIZATION_ID [seconds N] | comment` or `named_route ID NAME given | comment` (ID from 1; not default or auto)")
         if len(m.group(2)) > ROUTE_NAME_MAX:
             raise _Bad(f"a route name is at most {ROUTE_NAME_MAX} characters")
-        if int(m.group(3)) not in TANK_SPECS:
+        spec = int(m.group(3) or 0)
+        if spec and spec not in TANK_SPECS or m.group(3) and not spec:
             raise _Bad(f"{m.group(3)} is not a tank specialization id ({', '.join(map(str, TANK_SPECS))})")
         for other in g.named_routes:
             if other.id == int(m.group(1)) or other.name == m.group(2):
                 raise _Bad(f"its id or name is already given on line {other.line}")
-            if other.tank_spec == int(m.group(3)) and not (other.seconds and m.group(4)):
+            if spec and other.tank_spec == spec and not (other.seconds and m.group(4)):
                 raise _Bad(f"its tank specialization is already given on line {other.line}: each of the two lines needs `seconds N`")
-        g.named_routes.append(NamedRoute(lineno, int(m.group(1)), m.group(2), int(m.group(3)), comment, int(m.group(4) or 0)))
+        g.named_routes.append(NamedRoute(lineno, int(m.group(1)), m.group(2), spec, comment, int(m.group(4) or 0)))
         return prev
     if word == "lust":
         head, comment = _split_label(rest)
@@ -1836,7 +1839,7 @@ NAMED_ROUTE_SQL = (
     "  `difficulty_id` INT UNSIGNED NOT NULL COMMENT 'DifficultyID; 8 = Mythic Keystone',\n"
     "  `route` INT UNSIGNED NOT NULL COMMENT 'the id in the route column of the route, chain and lust tables; from 1',\n"
     "  `name` VARCHAR(32) NOT NULL,\n"
-    "  `tank_spec` INT UNSIGNED NOT NULL COMMENT 'the parties with a tank of this specialization (ChrSpecialization) follow it',\n"
+    "  `tank_spec` INT UNSIGNED NOT NULL COMMENT 'the parties with a tank of this specialization (ChrSpecialization) follow it; 0 = only a party given it by name',\n"
     "  `seconds` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the projected time of the key on the route; the lowest of a specialization is followed',\n"
     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
     "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`),\n"

@@ -348,7 +348,8 @@ def test_log_shift_takes_the_paid_penalty_out():
         mr.log_shift(record(60, 1))
 
 
-def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
+def fake_log(monkeypatch):
+    """Every stored run is one log of the test dungeon: trash from 10 s, the boss from 40 s of its key."""
     ev = lambda t, target, source=1, **k: dict(timestamp=t * 1000, type="damage", sourceID=source, targetID=target, **k)
 
     class Log:
@@ -362,11 +363,65 @@ def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
     monkeypatch.setattr(mr.mpc, "resolve_ref", lambda *_: Log())
     monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: [ev(t, 7) for t in range(17, 38, 4)] + [ev(t, 8) for t in range(47, 71, 3)])
     monkeypatch.setattr(mr.mpc, "ref_gathers", lambda *_: [1])
+
+
+def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
+    fake_log(monkeypatch)
     dun = mr.dungeon("test-halls")
     dun.places[1]["log_fight_s"] = {"5": 17}
     log, _ = mr.read_log(dun, "5")
     assert [(p["place"], p["seconds"]) for p in log["places"]] == [("start", 10.0), ("hall", 30.0), ("The Boss", 21.0)]
     assert log["struck"]["median"] == 1
+
+
+def on_routes(world, *names):
+    (world / "cache/warcraftlogs").mkdir(parents=True)
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("update event set payload=json_set(payload, '$.level', 10) where type='keystone'")
+    for instance, name in enumerate(names, 1):
+        con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,?,'Group','pull','route','',?)",
+                    (T0 + 3000, instance * 10 + 1, json.dumps(dict(instance_id=instance, difficulty=8, route_name=name))))
+    con.commit()
+    con.close()
+
+
+def test_a_key_is_compared_with_the_log_of_its_route(world, monkeypatch):
+    fake_log(monkeypatch)
+    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: {"one": "5", "two": "6"}.get(route))
+    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5", "6"])
+    monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
+    on_routes(world, "one", "two")
+    doc, dun = build(world), mr.dungeon("test-halls")
+    assert {k["key"]: k["own_log"] for k in doc["sets"]["set"]["keys"]} == {"x1": "5", "x2": "6"} and set(doc["logs"]) == {"5", "6"}
+    views = mr.own_views(doc, dun, 10)
+    assert [(title, [k["key"] for k in sets["set"]["keys"]], list(logs)) for title, sets, logs in views] == \
+        [(", x1 beside their log 5", ["x1"], ["5"]), (", x2 beside their log 6", ["x2"], ["6"])]
+    text = mr.render(doc, dun)
+    assert "## Each key beside its own log, +10" in text and "## Seconds per place, +10, x1 beside their log 5" in text and "| x2 | two |" in text
+    keys = arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)
+    assert mr.compare_groups(dun, keys) == [(10, "10-5", ["--ref", "5", "--level", "10", "--party", "x1"]), (10, "10-6", ["--ref", "6", "--level", "10", "--party", "x2"])]
+
+
+def test_a_set_on_one_route_keeps_the_report_of_one_log(world, monkeypatch):
+    fake_log(monkeypatch)
+    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: "5" if route == "one" else None)
+    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
+    on_routes(world, "one", "one")
+    doc, dun = build(world), mr.dungeon("test-halls")
+    text = mr.render(doc, dun)
+    assert set(doc["logs"]) == {"5"} and "Each key beside its own log" not in text and "log +11" in text and "## Seconds per place, +10\n" in text
+    assert mr.compare_groups(dun, arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)) == [(10, "10", ["--ref", "5", "--level", "10"])]
+
+
+def test_the_log_of_a_route_is_the_first_of_its_corridor(world):
+    with open(world / "test.guide", "a") as f:
+        f.write("# corridor of route keystone/other: mplus-ref corridor test-halls keystone/other 7 8 (the first is the reference)\n")
+    (world / "store/test-halls").mkdir(parents=True)
+    dun = mr.dungeon("test-halls")
+    assert dun.own_log("other") is None     # not stored
+    (world / "store/test-halls/7.json").write_text("{}")
+    assert dun.own_log("other") == "7" and dun.own_log("default") is None
 
 
 # ---- changes
@@ -434,10 +489,22 @@ def test_the_repository_data_files_load():
         d = mr.Dungeon(path)
         assert d.name and d.map and d.mode
     den = mr.Dungeon(HERE.parent / "dungeons" / "den-of-nalorakk.toml")
-    for name in ("blood", "wide"):
+    for name in {n for p in den.places for n in p.get("pulls", {})}:
         pulls = set(den.route(name).values())
         assert pulls and all(set(p["pulls"][name]) <= pulls for p in den.places if "pulls" in p)
     assert player.stage_keys(den.path("stage").read_text(), den.mode) == [20]
+
+
+def test_every_party_of_the_den_plays_the_route_of_its_log():
+    den = mr.Dungeon(HERE.parent / "dungeons" / "den-of-nalorakk.toml")
+    text = (HERE.parent / "dungeons" / "den-of-nalorakk-parties.stage").read_text()
+    parties = player.split_parties(text)
+    assert len(parties) == 8 and len(player.stage_keys(text, den.mode)) == 8
+    for party in parties:
+        route = player.route_of(party)
+        run = next(line.split("run ")[1].split(")")[0] for line in party.splitlines() if line.startswith("# races logged"))
+        assert den.own_log(route) == run and set(den.route(route).values())
+        assert all(route in p["pulls"] and (run in p.get("log_fight_s", {}) or p.get("creatures")) for p in den.places if "pulls" in p)
 
 
 # ---- play
@@ -643,6 +710,48 @@ def test_levels_and_stage_files(world):
     assert "keystone 9 17   # the key" in player.set_level(STAGE, 17)
 
 
+TWO = """# a head line
+
+# the first party's tank
+bot Tanka
+  keystone 9 10
+bot Heala
+party Tanka,Heala
+  keystone_route one   # its log's
+
+# the second party's
+bot Tankb
+  keystone 9 10
+bot Healb
+party Tankb,Healb
+  keystone_route two
+"""
+
+
+def test_a_file_of_several_parties_splits(slice_root):
+    a, b = player.split_parties(TWO)
+    assert "Tankb" not in a and "Tanka" not in b and a.count("keystone 9 10") == b.count("keystone 9 10") == 1
+    assert "# the first party's tank\nbot Tanka" in a and "# the second party's" in b and "second" not in a and a.startswith("# a head line")
+    assert [player.route_of(x) for x in (a, b, STAGE)] == ["one", "two", ""]
+    with pytest.raises(player.PlayError, match="names no bot of the file: Ghost"):
+        player.split_parties(TWO.replace("party Tankb,", "party Ghost,"))
+
+
+def test_levels_deal_the_parties_of_a_file_to_the_keys(slice_root, capsys):
+    (slice_root / "two.stage").write_text(TWO)
+    shell = FakeShell()
+    plan = make_plan(slice_root, shell, "10x3,12x1", stage=slice_root / "two.stage")
+    assert plan.keys == [10, 10, 10, 12] and plan.routes == ["one", "two", "one", "two"]
+    plan.describe()
+    assert "route two" in capsys.readouterr().out and not (slice_root / "out").exists()
+    (slice_root / "out").mkdir()
+    plan.compose()
+    assert [c[-2:] for c in shell.calls] == [[str(slice_root / f"out/party-{n}.stage"), s] for n, s in ((1, "aa"), (2, "ab"), (1, "ac"), (2, "ba"))]
+    assert player.route_of((slice_root / "out/party-2.stage").read_text()) == "two"
+    whole = make_plan(slice_root, shell, None, stage=slice_root / "two.stage")
+    assert whole.compose() == TWO and whole.routes == ["one", "two"]
+
+
 def test_an_interrupted_command_leaves_no_process(tmp_path):
     shell = player.Shell(tmp_path)
     got = []
@@ -797,3 +906,14 @@ def test_play_stops_at_a_key_out_of_reach(slice_root, world):
     plan.reach, plan.archive = reach, world / "set.sqlite"
     state, why = plan.watch(0)
     assert why is None and [p["out_of_reach_s"] for p in state.values()] == [25.0, 25.0]
+
+
+def test_front_page_shows_the_damage_ratios_and_the_flagged_uses():
+    ratio = lambda place, spec, ref, value: dict(place=place, spec=spec, ref=ref, ratio=value, seconds=100.0, keys=2)
+    got = dict(log="7", logs="7, 8", flags=[dict(place="hall", spec="Warrior-Arms", what="damage potion", logs="2/2", keys="0/2",
+                                                  flag="logs use it, ours do not")],
+               ratios=[ratio("hall", "Warrior-Arms", 9e6, .75), ratio("hall", "Paladin-Holy", 8e6, 1.0), ratio("start", "Warrior-Arms", 10.0, None)])
+    text = "\n".join(mr.by_place_front(got, "set", 10))
+    assert "| hall | 0.75 | 1.00 | 100 | 2 |" in text and "| start |" not in text
+    assert "| hall | Warrior-Arms | damage potion | 2/2 | 0/2 | logs use it, ours do not |" in text
+    assert mr.by_place_front(None, "set", 10) == []

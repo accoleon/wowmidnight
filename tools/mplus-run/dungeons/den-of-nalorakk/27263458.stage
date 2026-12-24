@@ -1,0 +1,169 @@
+# stage-library from-report: report 87RHznXKB94bpfDg, fight 57
+# reference: 12825-dungeon-mythic-plus-den-of-nalorakk-87RHznXKB94bpfDg-57.json
+# encounter: Den of Nalorakk (12825), difficulty: difficulty 10, kill, 5 players
+# bot item level (Warcraft Logs average equipped):
+#   Taborl       Druid        Guardian       339
+#   Vlelziavoux  Shaman       Restoration    338
+#   Lishia       Warrior      Arms           339
+#   Heitriarors  Rogue        Subtlety       338
+#   Natheilil    DeathKnight  Frost          339
+# races logged (mplus-ref run 27263458): Taborl NightElf, Vlelziavoux Dwarf, Lishia NightElf, Heitriarors Dwarf, Natheilil Dwarf
+# bot names are generated; no player name is in this file
+
+# reference-player: Druid-Guardian 1
+bot Taborl NightElf Female Druid Guardian 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMGAAAAAgZsZALbzMYMbDgJAAAgNMzAsYgBsYBgZGAD
+  gear
+    head=,id=271528,bonus_id=13335/41/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240910,crafted_stats=36/49 # stats-from-sheet (within 21; off the sheet: Liquid Luster (item level 295))
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240910
+    shoulder=,id=271526,bonus_id=12854/13694/13697/1587,enchant_id=8031,crafted_stats=36/32 # stats-from-sheet (within 21; off the sheet: Liquid Luster (item level 295))
+    back=,id=268253,bonus_id=41/13662/13335/13848
+    chest=,id=271531,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987,crafted_stats=36/49 # stats-from-sheet (within 21; off the sheet: Liquid Luster (item level 295))
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240906
+    hands=,id=271529,bonus_id=12854/13691/13697/1587,enchant_id=8729,crafted_stats=36/40 # stats-from-sheet (within 21; off the sheet: Liquid Luster (item level 295))
+    waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240910
+    legs=,id=271527,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
+    finger1=,id=273792,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240910
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240910
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270175,bonus_id=6652/13335/13848
+    main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Taborl 241326 1
+  .bots give Taborl 259085 5
+  .bots give Taborl 242747 1
+  .bots give Taborl 243734 1
+  .bots give Taborl 271887 6
+  .bots give Taborl 271884 3
+
+# reference-player: Shaman-Restoration 1
+bot Vlelziavoux Dwarf Female Shaman Restoration 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
+  talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMMsAbwMW0YbAMDshZmhZZmxoZZZmZzMmNWMmZMGzyMAAMAmZwMDAjBD
+  gear
+    head=,id=271483,bonus_id=13335/40/12854/13696/13695/13692/13698/1587,enchant_id=8017,gem_id=240914
+    neck=,id=268265,bonus_id=42/13668/13335/13848/13987,gem_id=240969/240906
+    shoulder=,id=271481,bonus_id=6652/13335/13848/13694/13697/1597,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271486,bonus_id=13335/13846/43/13848/13690/13698/1597,enchant_id=8013,crafted_stats=49/32 # stats-from-sheet (within 4)
+    shirt=,id=10055
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8795/13836/13696,gem_id=240914
+    hands=,id=244583,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836
+    waist=,id=268216,bonus_id=6652/13696/13662/13335/13695/12854,gem_id=240898
+    legs=,id=271482,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=7937,crafted_stats=49/40 # stats-from-sheet (within 4)
+    feet=,id=271440,bonus_id=40/13662/13335/10844/12854,enchant_id=7993,crafted_stats=32/40 # crafted-stats-unlogged; stats-from-sheet (within 4)
+    finger1=,id=272148,bonus_id=13668/12854,enchant_id=7997,gem_id=240914
+    finger2=,id=251148,bonus_id=13440/6652/13668/12699/12854,enchant_id=7997,gem_id=240890
+    trinket1=,id=270162,bonus_id=6652/13335/12856
+    trinket2=,id=250255,bonus_id=6652/12856
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
+  .bots give Vlelziavoux 241324 1
+  .bots give Vlelziavoux 243191 5
+  .bots give Vlelziavoux 242747 1
+  .bots give Vlelziavoux 271887 5
+  keystone 586 24
+
+# reference-player: Warrior-Arms 1
+# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+bot Lishia NightElf Male Warrior Arms 90
+  runes 1279599 1279605 1287555 1279610 1279614
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
+  gear
+    head=,id=271456,bonus_id=13334/6652/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240890,crafted_stats=36/32 # stats-from-sheet (within 2)
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240890
+    shoulder=,id=271454,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271459,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987
+    shirt=,id=4330
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240890
+    hands=,id=271457,bonus_id=6652/13335/12854/13691/13697/1587,enchant_id=8729,crafted_stats=36/49 # stats-from-sheet (within 2)
+    waist=,id=268259,bonus_id=41/13696/13662/13335/13848/13695,gem_id=240890
+    legs=,id=271455,bonus_id=6652/13335/13708/13848/13693/13698/1597,enchant_id=8159,crafted_stats=32/36 # stats-from-sheet (within 2)
+    feet=,id=237828,bonus_id=12214/12497/13751/14001/8960/12384/8790/13836,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240890
+    finger2=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240890
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=40/13335/13848
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Lishia 241324 1
+  .bots give Lishia 259085 5
+  .bots give Lishia 242747 1
+  .bots give Lishia 243734 1
+  .bots give Lishia 241288 6
+  .bots give Lishia 271884 2
+
+# reference-player: Rogue-Subtlety 1
+bot Heitriarors Dwarf Male Rogue Subtlety 90
+  runes 1279599 1279603 1287555 1279612 1279614
+  talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGbTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNYAzMYmZA
+  gear
+    head=,id=271875,bonus_id=40/13696/13662/13335/13848/13847/13695,enchant_id=7961,gem_id=240898
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240967/240918
+    shoulder=,id=271508,bonus_id=6652/13335/13694/13697/12854,enchant_id=8031
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271513,bonus_id=6652/13335/12854/14049/13690/13698/1587,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=244576,bonus_id=12214/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240900
+    hands=,id=271511,bonus_id=6652/13335/13691/13697/12854
+    waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240898
+    legs=,id=271509,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=268261,bonus_id=6652/13662/13335/12854,enchant_id=7963
+    finger1=,id=268249,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240898
+    finger2=,id=281029,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240908
+    trinket1=,id=270175,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=6652/13335/12856
+    main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Heitriarors 241322 1
+  .bots give Heitriarors 259085 5
+  .bots give Heitriarors 242747 1
+  .bots give Heitriarors 243734 2
+  .bots give Heitriarors 241288 6
+  .bots give Heitriarors 271884 1
+
+# reference-player: DeathKnight-Frost 1
+# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+bot Natheilil Dwarf Female DeathKnight Frost 90
+  runes 1279599 1279605 1287555 1279612 1279614
+  skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
+  talents CsPAAAAAAAAAAAAAAAAAAAAAAMAzMjZMGDzyMzMzMbzY0MjxYYmxgZmZmZmZmZAAAAAAAAAYMbDMgFwywEYsgZGzMDMAMMzAwgB
+  gear
+    head=,id=271474,bonus_id=13334/6652/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240892,crafted_stats=32/36 # stats-from-sheet (within 5)
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240892/240983
+    shoulder=,id=271472,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8001,crafted_stats=49/32 # stats-from-sheet (within 5)
+    back=,id=268253,bonus_id=42/13662/13335/13848
+    chest=,id=271477,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 5)
+    shirt=,id=268274
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/13454/8960/8791/13836/13696,gem_id=240892
+    hands=,id=271475,bonus_id=13335/13691/6652/13697/12854
+    waist=,id=268259,bonus_id=6652/13695/13662/13335/13848,gem_id=240892
+    legs=,id=271473,bonus_id=6652/13335/13708/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=268245,bonus_id=6652/13662/13334/12854,enchant_id=7963
+    finger1=,id=281029,bonus_id=41/13668/13334/12854,enchant_id=7967,gem_id=240892
+    finger2=,id=251513,bonus_id=12214/13667/8960/12497/13751/14001/13836,enchant_id=7967,gem_id=240892
+    trinket1=,id=270175,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=3368
+    off_hand=,id=268202,bonus_id=6652/13335/13848/13847,enchant_id=3847
+  bags
+    bag1=,id=114821
+  .bots give Natheilil 241326 1
+  .bots give Natheilil 259085 5
+  .bots give Natheilil 242747 1
+  .bots give Natheilil 243734 2
+  .bots give Natheilil 241288 6
+
+party Taborl,Vlelziavoux,Lishia,Heitriarors,Natheilil
+  instance 2825 mythic
+  keystone_route log-27263458

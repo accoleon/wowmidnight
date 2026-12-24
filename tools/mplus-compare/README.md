@@ -10,6 +10,7 @@ tools/mplus-compare/mplus-compare audit       --ref 26582959 --ours ARCHIVE --wi
 tools/mplus-compare/mplus-compare survival    --ref 26582959 --ours ARCHIVE                 # gather:1 by default
 tools/mplus-compare/mplus-compare tank-position --ref 26582959 --window gather:1            # reference side; ours has no positions
 tools/mplus-compare/mplus-compare all         --ref 26582959 --ours ARCHIVE --out DIR       # report.md + report.json
+tools/mplus-compare/mplus-compare abilities   --ref 26968381 --ours ARCHIVE[:RUN] [--more-refs ID,...] [--length 100]   # also uptime, presses
 tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN] [--limit-sec 1921] [--plan FILE] [--json OUT]
 ```
 
@@ -30,7 +31,8 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `idle` | the share of combat without an action, over the fight and after each cooldown; our hits that have no cast row, counted as actions |
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
-| `all` | every analysis above (`tank-position` only when a cached page carries positions); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
+| `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
+| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
 
@@ -43,7 +45,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
   `--party SUFFIX,...` select them. Members' specs come from `Combat.spec.spec_set`, roles from the spec. Ours is
   matched to the reference by spec; `tank-gather` falls back to the tank role when no party has the reference
   tank's spec, and says so.
-- `--more-refs ID,...`: further logs for `targets`' tables of what the dealers aim at. They are read whole; a pair is listed when three logs
+- `--more-refs ID,...`: further logs for the analyses [by place](#by-place), and for `targets`' tables of what the dealers aim at. They are read whole; a pair is listed when three logs
   or more hold ten casts on it and each lies ten points off an even split on the same side.
 - `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. Ours' gather is the K-th `Group.pull.chain` whose begin
   row holds `--gather-min` creatures or more, at its tank's `stand` row; the reference's is the K-th cluster of
@@ -61,6 +63,36 @@ shortfall leads; a term where ours is ahead is not listed.
 
 A window the cached pages do not cover stops the command with exit 2 and names the data type and the cached span;
 `all` prints the other analyses and exits 1.
+
+## By place
+
+The places, and where each begins in a key or a log, are `mplus-run`'s: the `[[place]]` rows of the dungeon's data file
+(`--dungeon KEY`; default: the file whose `reference` directory holds the `--ref` run), read by
+`tools/mplus-run/places.py`. A log whose creatures do not tell a place's start takes it from `log_fight_s`; without one the
+place, and the one before it, are left out for that log. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`;
+logs and keys are read in parallel.
+
+Ratios are taken over a window that begins at the place's first blow on both sides and is equally long on both: `--length`
+seconds (100), cut at the end of the shorter side (its next place, the first wipe of ours in the place, or the end of the
+key). Every log is paired with every key that reached the place and holds the spec, and a value is the mean over the pairs;
+the tables state the length, the keys and the logs.
+
+- **`abilities`**: damage, share of the spec's damage, hits and damage a hit, reference against ours, ranked by the damage
+  missing. Damage is amount plus absorbed on creatures, pets on their owner; ours is `damage_done`, which holds the white
+  hits (`Melee`; `damage_white` and `damage_pet_white` describe the same swings and are not added). Abilities merge by
+  name (the logs' ability lists, the telemetry name cache, DB2 SpellName). `(creature's spell)` marks damage a member deals
+  with a spell the creatures use on the party.
+- **`uptime`**: buffs whose share differs by 10 points or more. A share is of the seconds in which the member itself deals
+  damage, those with the buff up at a blow: the log's from the `buffs` field of its damage events, ours from `member_aura`.
+  Only buffs both sides record are compared: a name no `buffs` field of the logs read holds is listed in a note (more logs
+  in `--more-refs` make the field's set surer), and a name the field holds that no key's `member_aura` ever does (a debuff,
+  a passive, or one ours lacks) has its own table. The damage potions are one buff, Bloodlust, Heroism and their like one.
+- **`presses`**: the second and place of every use of a damage potion, raid haste and major cooldown (`MAJOR` in
+  `byplace.py`), a line per log and per key of ours, and by place the share of logs and of keys that used it there. Ours are
+  the `cast_verified`, `cast_unverified` (not-cast reasons left out), `heal`, `cooldown`, `consumable`, `trinket` and
+  `lust_order` rows; `rotation.cast` rows are notes about casts, not uses. One member's rows of one of them within 10 s are
+  one use. A place where more than half of one side uses something and fewer than half of the other is flagged and listed
+  first.
 
 ## Acceptance
 

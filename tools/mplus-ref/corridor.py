@@ -108,7 +108,8 @@ class Log:
         return middle, next((t for t, u, v in points if math.dist((u, v), middle) <= STAND_YD), a)
 
     def gathers(self, visits):
-        """The visits grouped by the stand they are fought at: a pull begun while the one before it lives, and fought at the same place."""
+        """The visits grouped by the stand they are fought at: a pull begun while the one before it lives, and fought at the same place.
+        The stand of a group ends with the next group's first blow, whatever of it still lives."""
         groups = []
         for v in visits:
             place = self.stand(v.last, v.end)[0]
@@ -122,7 +123,7 @@ class Log:
         out, leave = [], self.track[0][0]
         for i, (group, end, _) in enumerate(groups):
             came, after = max(v.last for v in group), groups[i + 1][0][0].first if i + 1 < len(groups) else math.inf
-            stand, at = self.stand(came, max(came, end))
+            stand, at = self.stand(came, min(max(came, end), after) if after > came else max(came, end))
             out.append(Gather([v.pull for v in group], leave, stand, at))
             near = [t for t, x, y in between(self.track, came, after) if math.dist((x, y), stand) <= STAND_YD]
             leave = near[-1] if near else came

@@ -102,6 +102,39 @@ def stage_keys(text, mode):
     return levels
 
 
+def split_parties(text):
+    """One stage text per `party` line of a stage file: the party's block and the `bot` blocks it names, each with the comments and blank lines above it.
+    A line of another kind before the first bot or party stays with every one."""
+    blocks, head = [], []
+    for line in text.splitlines():
+        if re.match(r"(bot|party|raid)[ \t]", line):
+            above = blocks[-1][1] if blocks else head
+            cut = len(above)
+            while cut and (not above[cut - 1].strip() or above[cut - 1].startswith("#")):
+                cut -= 1
+            blocks.append((line, above[cut:] + [line]))
+            del above[cut:]
+        elif blocks:
+            blocks[-1][1].append(line)
+        else:
+            head.append(line)
+    name = lambda line: line.partition("#")[0].split()[1]
+    bots, out = {name(first): lines for first, lines in blocks if first.startswith("bot")}, []
+    for first, lines in blocks:
+        if first.startswith("party"):
+            named = [n for n in "".join(first.partition("#")[0].split()[1:]).split(",") if n]
+            if missing := [n for n in named if n not in bots]:
+                raise PlayError(f"the stage file's {first!r} names no bot of the file: {', '.join(missing)}")
+            out.append("\n".join([*head, *(line for n in named for line in bots[n]), *lines]) + "\n")
+    return out
+
+
+def route_of(text):
+    """The route a party's stage text gives it by name, "" without one."""
+    m = re.search(r"^\s*keystone_route[ \t]+([\w-]+)", text, re.M)
+    return m[1] if m else ""
+
+
 def set_level(text, level):
     return re.sub(r"^(\s*keystone[ \t]+\d+[ \t]+)\d+", rf"\g<1>{level}", text, flags=re.M)
 
@@ -139,10 +172,8 @@ class Plan:
             raise PlayError(f"{path} holds {parties} parties and {len(found)} keystones")
         if not dun.give_up_s:
             raise PlayError(f"{dun.name} has no key limit and no give_up_s")
-        self.whole = not levels
+        self.whole, self.parties = not levels, split_parties(self.text) if parties > 1 else [self.text]
         if levels:
-            if len(found) > 1:
-                raise PlayError(f"{path} holds {len(found)} parties: --levels copies a file of one party")
             self.keys = [lv for lv, n in parse_levels(levels) for _ in range(n)]
             self.suffixes = [f"{chr(97 + i)}{chr(97 + j)}" for i, (_, n) in enumerate(parse_levels(levels)) for j in range(n)]
         elif len(found) == 1 and not stage:
@@ -151,6 +182,9 @@ class Plan:
             self.keys, self.suffixes = found, []
         self.observe = [root / "tools/observe/observe", name]
         self.set_file = out / "set.stage"
+        # The keys are dealt to the file's parties in its order, over and over.
+        self.dealt = [i % len(self.parties) for i in range(len(self.keys))]
+        self.routes = [route_of(self.parties[i]) for i in self.dealt]
 
     # ---- the commands
 
@@ -166,8 +200,12 @@ class Plan:
     def console(self, line):
         return [*self.observe, "console", line]
 
-    def suffixed(self, suffix):
-        return ["tools/stage-library/stage-library", "suffix", self.party, suffix]
+    def party_file(self, i):
+        """The stage file of the file's party `i`: the file itself when it holds one."""
+        return self.party if len(self.parties) == 1 else self.out / f"party-{i + 1}.stage"
+
+    def suffixed(self, suffix, i=0):
+        return ["tools/stage-library/stage-library", "suffix", self.party_file(i), suffix]
 
     def stage(self):
         return ["./stack.sh", "stage", self.name, self.set_file]
@@ -188,8 +226,10 @@ class Plan:
         print(f"2. wait up to {self.wait_s} s for a host load under {self.load_max:g} and a longest world tick under {self.tick_max:g} ms")
         print(show(self.console("bots perf")))
         print(f"3. write {self.set_file}")
-        for suffix, lv in zip(self.suffixes, self.keys):
-            print(show(self.suffixed(suffix)) + f"   (+{lv})")
+        if self.suffixes and len(self.parties) > 1:
+            print(f"  one file for each of the {len(self.parties)} parties of {self.party}, dealt to the keys in order")
+        for suffix, lv, i, route in zip(self.suffixes, self.keys, self.dealt, self.routes):
+            print(show(self.suffixed(suffix, i)) + f"   (+{lv}" + (f", route {route})" if route else ")"))
         if self.whole:
             print(f"  a copy of {self.party}")
         print(f"4. sample while the keys run, to {self.out}/tick.txt every {TICK_S} s and perf.txt every {PERF_S} s")
@@ -306,7 +346,10 @@ class Plan:
     def compose(self):
         if self.whole:
             return self.text
-        return "\n".join(set_level(self.must(self.suffixed(s), 60, "stage-library suffix"), lv) for s, lv in zip(self.suffixes, self.keys))
+        if len(self.parties) > 1:
+            for i in set(self.dealt):
+                self.party_file(i).write_text(self.parties[i], encoding="utf-8")
+        return "\n".join(set_level(self.must(self.suffixed(s, i), 60, "stage-library suffix"), lv) for s, lv, i in zip(self.suffixes, self.keys, self.dealt))
 
     def sample(self, done):
         """The tick and performance samples, until `done`."""
@@ -407,7 +450,7 @@ class Plan:
             sampler.join()
             self.say("saving the archive and the logs")
             self.save(dict(slice=self.name, dungeon=self.dun.key, revision=self.revision, started=int(since), give_up_s=self.dun.give_up_s, until_s=self.until_s,
-                           levels=self.keys, keys=state, ended_early=early), since)
+                           levels=self.keys, routes=self.routes, keys=state, ended_early=early), since)
             if self.down:
                 self.must(self.take_down(), 300, "taking the containers down")
             self.say(f"saved to {self.out}")

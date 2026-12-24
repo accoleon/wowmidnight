@@ -1,0 +1,167 @@
+# stage-library from-report: report GLnc8tjfHygRvNd4, fight 13
+# reference: 12825-dungeon-mythic-plus-den-of-nalorakk-GLnc8tjfHygRvNd4-13.json
+# encounter: Den of Nalorakk (12825), difficulty: difficulty 10, kill, 5 players
+# bot item level (Warcraft Logs average equipped):
+#   Dialeiselth  Druid        Guardian       339
+#   Dabom        Shaman       Restoration    335
+#   Zunelr       Paladin      Retribution    339
+#   Braegle      Rogue        Subtlety       338
+#   Zeiriam      Warrior      Arms           339
+# races logged (mplus-ref run 27217303): Dialeiselth NightElf, Dabom Dwarf, Zunelr Draenei, Braegle Dwarf, Zeiriam NightElf
+# bot names are generated; no player name is in this file
+
+# reference-player: Druid-Guardian 1
+# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+bot Dialeiselth NightElf Male Druid Guardian 90
+  runes 1279599 1279605 1287555 1279609 1279614
+  talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZbAMBAAAshZGgFjhBsYBgZGAD
+  gear
+    head=,id=271528,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240914,crafted_stats=36/49 # stats-from-sheet (within 11)
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240914/240914
+    shoulder=,id=244572,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=8031
+    back=,id=268253,bonus_id=41/13662/13335/13848
+    chest=,id=271531,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987,crafted_stats=36/49 # stats-from-sheet (within 11)
+    shirt=,id=52019
+    wrist=,id=268240,bonus_id=42/13696/13662/13335/13695/12854,gem_id=240914
+    hands=,id=271529,bonus_id=12854/13691/13697/1587,enchant_id=8727,crafted_stats=36/40 # stats-from-sheet (within 11)
+    waist=,id=268256,bonus_id=42/13696/13662/13335/13848/13695,gem_id=240914
+    legs=,id=271527,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240983
+    finger2=,id=273792,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240914
+    trinket1=,id=270175,bonus_id=41/13335/13848
+    trinket2=,id=281215,bonus_id=42/13334/12856
+    main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Dialeiselth 241320 1
+  .bots give Dialeiselth 259085 5
+  .bots give Dialeiselth 242747 1
+  .bots give Dialeiselth 243734 1
+  .bots give Dialeiselth 271887 6
+
+# reference-player: Shaman-Restoration 1
+bot Dabom Dwarf Female Shaman Restoration 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMbzMGNLLzMbmxsxixMjxYWmBAgBwMDmZAYAD
+  gear
+    head=,id=271483,bonus_id=6652/13335/12854/13696/13692/13698/1587,enchant_id=8017,crafted_stats=32/40 # stats-from-sheet (within 5)
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240914/240890
+    shoulder=,id=271481,bonus_id=6652/12854/13440/13694/13697/1587,enchant_id=8001,crafted_stats=36/40 # stats-from-sheet (within 5)
+    back=,id=268248,bonus_id=6652/13662/13335/12854
+    chest=,id=271486,bonus_id=6652/12854/13440/13690/13698/1587,enchant_id=8013
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8795/13836/13696,gem_id=240890
+    hands=,id=271484,bonus_id=6652/13335/12854/13691/13697/1587,crafted_stats=40/32 # stats-from-sheet (within 5)
+    waist=,id=268216,bonus_id=6652/13696/13662/13334/12854/13695,gem_id=240910
+    legs=,id=272251,bonus_id=13662/12854,enchant_id=7937
+    feet=,id=244577,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836,enchant_id=7963
+    finger1=,id=268252,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240969
+    finger2=,id=251148,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240916
+    trinket1=,id=270162,bonus_id=6652/13334/12856
+    trinket2=,id=250255,bonus_id=13440/6652/12699/12856
+    main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
+    off_hand=,id=159664,bonus_id=6652/12856
+  bags
+    bag1=,id=114821
+  .bots give Dabom 241320 1
+  .bots give Dabom 259085 5
+  .bots give Dabom 242747 1
+  .bots give Dabom 271887 6
+  .bots give Dabom 271884 2
+  keystone 586 24
+
+# reference-player: Paladin-Retribution 1
+bot Zunelr Draenei Female Paladin Retribution 90
+  runes 1279599 1279604 1287555 1279612 1279614
+  skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmZ2Gz2wMbzYMGDzYhNAMLz2Mzs1AAAALAGAMmZDYGzMbAzMDjhBD
+  gear
+    head=,id=271465,bonus_id=13334/6652/12854/14049/13696/13695/13692/13698/1587,enchant_id=8017,gem_id=240892,crafted_stats=36/49 # stats-from-sheet (within 3)
+    neck=,id=268265,bonus_id=40/13668/13335/13848/13987,gem_id=240983/240892
+    shoulder=,id=271463,bonus_id=6652/13694/13697/12854,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271468,bonus_id=13335/41/13848/13690/13698/1597,enchant_id=7987,crafted_stats=36/49 # stats-from-sheet (within 3)
+    wrist=,id=237834,bonus_id=12214/13695/12497/13751/14001/13454/8960/8793/13836/13696,gem_id=240892
+    hands=,id=271466,bonus_id=12854/13691/13697/1587,crafted_stats=32/36 # stats-from-sheet (within 3)
+    waist=,id=268259,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240892
+    legs=,id=271464,bonus_id=6652/13335/13708/13848/13693/13698/1597,enchant_id=8159,crafted_stats=49/36 # stats-from-sheet (within 3)
+    feet=,id=268260,bonus_id=6652/13662/13335/12854,enchant_id=7963
+    finger1=,id=281029,bonus_id=41/13668/13334/12854,enchant_id=7967,gem_id=240892
+    finger2=,id=251513,bonus_id=12214/13667/8960/12497/13751/14001/13836,enchant_id=7967,gem_id=240892
+    trinket1=,id=270173,bonus_id=42/13335/13848
+    trinket2=,id=270175,bonus_id=6652/13335/13848
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Zunelr 241324 1
+  .bots give Zunelr 243191 5
+  .bots give Zunelr 242747 1
+  .bots give Zunelr 243734 1
+  .bots give Zunelr 241308 2
+  .bots give Zunelr 241288 4
+  .bots give Zunelr 271884 1
+
+# reference-player: Rogue-Subtlety 1
+bot Braegle Dwarf Male Rogue Subtlety 90
+  runes 1279599 1279603 1287555 1279612 1279614
+  talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGbTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNYAzMYmZA
+  gear
+    head=,id=271875,bonus_id=40/13696/13662/13335/13848/13847/13695,enchant_id=7961,gem_id=240898
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240898
+    shoulder=,id=271508,bonus_id=6652/13335/13694/13697/12854,enchant_id=8031
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271513,bonus_id=6652/13335/12854/14049/13690/13698/1587,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=244576,bonus_id=12214/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240900
+    hands=,id=271511,bonus_id=6652/13335/13691/13697/12854
+    waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240898
+    legs=,id=271509,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=268261,bonus_id=6652/13662/13335/12854,enchant_id=7963
+    finger1=,id=268249,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240898
+    finger2=,id=281029,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240908
+    trinket1=,id=270175,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=6652/13335/12856
+    main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Braegle 241322 1
+  .bots give Braegle 259085 5
+  .bots give Braegle 242747 1
+  .bots give Braegle 243734 2
+  .bots give Braegle 241288 6
+  .bots give Braegle 271884 1
+
+# reference-player: Warrior-Arms 1
+# runes: Lynxlike Reflexes 1279605: the log shows no tier 2 rune, and it is the one that leaves no event
+bot Zeiriam NightElf Female Warrior Arms 90
+  runes 1279599 1279605 1287555 1279610 1279614
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGmZbZmZmZYGzMAAAAAGLzMwEGLbDsAGwMMBmBbgZGGGMLzsNAzMAYGGA
+  gear
+    head=,id=271456,bonus_id=13334/6652/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240890,crafted_stats=36/32 # stats-from-sheet (within 2)
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240890
+    shoulder=,id=271454,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271459,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987
+    shirt=,id=4330
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240890
+    hands=,id=271457,bonus_id=6652/13335/12854/13691/13697/1587,enchant_id=8729,crafted_stats=36/49 # stats-from-sheet (within 2)
+    waist=,id=268259,bonus_id=41/13696/13662/13335/13848/13695,gem_id=240890
+    legs=,id=271455,bonus_id=6652/13335/13708/13848/13693/13698/1597,enchant_id=8159,crafted_stats=32/36 # stats-from-sheet (within 2)
+    feet=,id=237828,bonus_id=12214/12497/13751/14001/8960/12384/8790/13836,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240890
+    finger2=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240890
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=40/13335/13848
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Zeiriam 241324 1
+  .bots give Zeiriam 259085 5
+  .bots give Zeiriam 242747 1
+  .bots give Zeiriam 243734 1
+  .bots give Zeiriam 241288 6
+
+party Dialeiselth,Dabom,Zunelr,Braegle,Zeiriam
+  instance 2825 mythic
+  keystone_route log-27217303

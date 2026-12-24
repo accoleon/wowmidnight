@@ -49,6 +49,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as _wcl  # noqa: E402  (the shared Warcraft Logs client)
 
+CARRY_BAG = 114821      # Hexweave Bag, 30 slots
+
 
 def main_checkout():
     """The main checkout: a linked worktree lives under <main>/.claude/worktrees/."""
@@ -1283,6 +1285,80 @@ class Potions:
         return found
 
 
+FOOD_AURAS = {1285644: 242747}     # Hearty Well Fed -> Hearty Royal Roast: the aura names no item, and every hearty food gives this one
+ENCHANT_ITEM_TEMPORARY = 54        # SpellEffect.Effect
+WEAPON_SLOTS = (15, 16)
+
+
+class PullItems:
+    """The other consumables a player's CombatantInfo shows at the pull. `runes` `{aura: augment rune item}`: ItemEffect.SpellID of a consumable of no
+    potion, flask or food subclass; `oils` `{temporary enchant: item}`: the consumable whose spell puts it on a weapon. Of the items of one
+    aura or enchant the highest ItemSparse.ItemLevel, the lowest id of those."""
+
+    OTHER = 8       # Item.SubclassID of oils and augment runes
+
+    def __init__(self, dbc=DB2_DIR):
+        table = open_db2(dbc)
+        effect = {i: r["SpellID"] for i, r in table("ItemEffect").by_id.items()}
+        item, level = table("Item").by_id, {r.id: r["ItemLevel"] for r in table("ItemSparse").records}
+        spells = {}
+        for r in table("ItemXItemEffect").records:
+            spell, row = effect.get(r["ItemEffectID"]), item.get(r["ItemID"])
+            if spell and row and r["ItemID"] in level and (row["ClassID"], row["SubclassID"]) == (ITEM_CLASS_CONSUMABLE, self.OTHER):
+                had = spells.get(spell)
+                if had is None or (level[r["ItemID"]], -r["ItemID"]) > (level[had], -had):
+                    spells[spell] = r["ItemID"]
+        self.runes, self.oils = spells, {}
+        for r in table("SpellEffect").records:
+            i = spells.get(r["SpellID"])
+            if i and r["Effect"] == ENCHANT_ITEM_TEMPORARY:
+                had = self.oils.get(r["EffectMiscValue1"])
+                if had is None or (level[i], -i) > (level[had], -had):
+                    self.oils[r["EffectMiscValue1"]] = i
+
+    def of_pull(self, event, rune_uses):
+        """`[(item id, count)]`: the augment rune (`rune_uses` of them: it is lost at death), the food, an oil for each weapon that had one."""
+        auras, gear = [a.get("ability") for a in event.get("auras") or []], event.get("gear") or []
+        found = [(i, rune_uses) for i in dict.fromkeys(self.runes[a] for a in auras if a in self.runes)]
+        found += [(i, 1) for i in dict.fromkeys(FOOD_AURAS[a] for a in auras if a in FOOD_AURAS)]
+        oils = [self.oils[g["temporaryEnchant"]] for n, g in enumerate(gear) if n in WEAPON_SLOTS and g.get("temporaryEnchant") in self.oils]
+        return found + [(i, oils.count(i)) for i in dict.fromkeys(oils)]
+
+
+# A use of a dungeon's object in the log, and the profession a character that is no Druid needs for it: Burn Incense lights the Warding Incense
+# of Den of Nalorakk (PlayerCondition 149611: Bear Form, or 25 Midnight Alchemy).
+USE_NEEDS_SKILL = {1271538: (2906, "Midnight Alchemy", ("Druid",))}
+# The rune of a tier that leaves no event: with a rune of every other tier in the log and none of this one, it is the one the player had.
+EVENTLESS_RUNES = {1279605: ("tier 2", "Lynxlike Reflexes"), 1279615: ("capstone", "Residual Energy")}
+
+
+def with_eventless_runes(build):
+    """A `rune_build` with the runes that leave no event in the tiers the log shows nothing of."""
+    ids, notes = build
+    tiers = {word: set(runes.values()) for word, runes in RUNE_TIERS}
+    if not ids or any("cannot be sized" in n for n in notes):
+        return build
+    ids, notes = list(ids), list(notes)
+    for rune, (tier, name) in EVENTLESS_RUNES.items():
+        if not tiers[tier] & set(ids):
+            ids.append(rune)
+            notes.append("%s %d: the log shows no %s rune, and it is the one that leaves no event" % (name, rune, tier))
+    order = [i for _, runes in RUNE_TIERS for i in runes.values()]
+    return sorted(ids, key=order.index), notes
+
+
+KEYSTONE_ENCOUNTERS = 10000     # Warcraft Logs numbers a keystone run's encounter this much over the dungeon's map
+
+
+def keystone_of(dbc, encounter):
+    """(map, challenge mode) of a logged keystone run."""
+    map_id = (encounter or 0) - KEYSTONE_ENCOUNTERS
+    mode = next((r.id for r in open_db2(dbc)("MapChallengeMode").records if r["MapID"] == map_id), None)
+    if not mode:
+        raise StageError("encounter %s is no keystone run: MapChallengeMode has no map %d" % (encounter, map_id))
+    return map_id, mode
+
+
 def q_combatant_info(code, fight):
     return ('{ reportData { report(code: "%s") { events(dataType: CombatantInfo, fightIDs: [%d], limit: 1000) { data } } } }'
             % (code, fight))
@@ -1558,7 +1634,8 @@ def group_lines(wcl, specs, code, fight, wcl_difficulty, encounter):
 # ---------------------------------------------------------------------------
 
 def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
-                  gear_stats=None, runes=False, ref_players=None, flasks=None, potions=None, mplus_dir=None):
+                  gear_stats=None, runes=False, ref_players=None, flasks=None, potions=None, mplus_dir=None, pull_items=None, keystone=None,
+                  route=None, rune_uses=5):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
     the bot's line). `runes` adds each bot's `runes` line, read from the fight's Omnium Folio rune events; a fight with no
@@ -1567,6 +1644,9 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     gets a `finder_role` line and a `#` comment with the evidence. `flasks` (a Flasks) adds a `.bots give <bot> <item> 1` line
     for each flask aura its player had at the pull (CombatantInfo). `potions` (a Potions) with `labels` and `ref_players` adds a
     `.bots give <bot> <item> <uses>` line for each potion its reference player drank in the fight (its `cast_counts`).
+    `pull_items` (a PullItems) adds the augment rune (`rune_uses` of it), the food and the weapon oil of the pull. `keystone`, a key level, makes the group one that starts a key of the
+    logged dungeon: its `keystone` and `instance` lines, `keystone_route` with `route`, the runes that leave no event, and the profession of a
+    player that used an object of the dungeon with it.
     A stored mplus-ref run of this report and fight under `mplus_dir` gives the players' races (`join_races`); the rest are
     picked (`race_for`), and the header says which is which."""
     code = valid_code(code)
@@ -1579,7 +1659,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     if not players:
         raise StageError("fight %d of %s has no players" % (fight, code))
     rune_log = rune_events(wcl, code, fight) if runes else []
-    pulls = pull_events(wcl, code, fight) if flasks or gear_stats else {}
+    pulls = pull_events(wcl, code, fight) if flasks or gear_stats or pull_items else {}
+    keyed = keystone_of(specs.dbc, f.get("encounterID")) if keystone else None
     drank = {p["name"]: potions.of_casts(p.get("cast_counts")) for p in ref_players or []} if potions else {}
     staged = {}
     for i, p in enumerate(players):
@@ -1588,6 +1669,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             continue
         pull = pulls.get(p.get("id"), {})
         build = rune_build(rune_log, p.get("id")) if rune_log else None
+        if build and keystone:
+            build = with_eventless_runes(build)
         stat_rune = next((RUNE_BUFF_STAT[b] for b, passive in RUNE_STAT_BUFFS.items() if build and passive in build[0]), None)
         staged[i] = (lo, pull, build, stat_rune)
 
@@ -1633,7 +1716,11 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
                 race = logged[i]
             else:
                 other_side = logged[i]
-        bots.append({"name": name, "logged": i in logged and not other_side, "other_side": other_side, "label": (labels or {}).get(str(p.get("id"))),
+        cast = casts.get((labels or {}).get(str(p.get("id"))), {})
+        bots.append({"name": name, "items": pull_items.of_pull(pull, rune_uses) if pull_items else [],
+                     "skills": [(skill, word_) for spell, (skill, word_, without) in USE_NEEDS_SKILL.items()
+                                if keystone and str(spell) in cast and specs.class_word(spec) not in without],
+                     "logged": i in logged and not other_side, "other_side": other_side, "label": (labels or {}).get(str(p.get("id"))),
                      "flasks": flasks.of_auras(pull.get("auras")) if flasks else [],
                      "potions": drank.get((labels or {}).get(str(p.get("id"))), []),
                      "runes": build, "race": race, "gender": gender,
@@ -1678,6 +1765,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         lines.append("# finder_role: %s" % off_note)
     lines.append("# bot names are generated; no player name is in this file")
     lines.append("")
+    holder = next((b for b in bots if specs.spec[b["lo"]["spec"]]["role"] == 1), bots[0])
     for b in bots:
         if b["label"]:
             lines.append("# reference-player: %s" % b["label"])
@@ -1691,13 +1779,21 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             lines.append("  finder_role %s" % off[b["label"]][0])
         if b["runes"]:
             lines.append("  runes " + (" ".join(str(i) for i in b["runes"][0]) or "none"))
+        lines.extend("  skill %d 100/100           # %s: the player used an object of the dungeon with it" % s for s in b["skills"])
         lines.extend(block_lines(b["spec_name"], b["lo"], b["marks"])[1:])
+        if b["flasks"] or b["items"] or b["potions"]:
+            lines.extend(["  bags", "    bag1=,id=%d" % CARRY_BAG])      # the backpack alone does not hold every player's consumables
         lines.extend("  .bots give %s %d 1" % (b["name"], i) for i in b["flasks"])
-        lines.extend("  .bots give %s %d %d" % (b["name"], i, n) for i, n in b["potions"])
+        lines.extend("  .bots give %s %d %d" % (b["name"], i, n) for i, n in b["items"] + b["potions"])
+        if keyed and b is holder:
+            lines.append("  keystone %d %d" % (keyed[1], keystone))
         lines.append("")
     names = ",".join(b["name"] for b in bots)
     lines.append(("party " if len(bots) <= 5 else "raid ") + names)
-    lines += group_lines(wcl, specs, code, fight, f["difficulty"], f.get("encounterID"))
+    if keyed:
+        lines += ["  instance %d mythic" % keyed[0]] + (["  keystone_route " + route] if route else [])
+    else:
+        lines += group_lines(wcl, specs, code, fight, f["difficulty"], f.get("encounterID"))
     return "\n".join(lines) + "\n"
 
 
@@ -2966,10 +3062,17 @@ def main():
     @click.option("--potions/--no-potions", default=True, show_default=True,
                   help="with --labels and --reference-file, write `.bots give <bot> <potion item> <uses>` for each potion the bot's "
                        "reference player drank in the fight")
+    @click.option("--pull-items/--no-pull-items", default=False, show_default=True,
+                  help="write `.bots give` lines for the augment rune, the food and the weapon oils a player had at the pull")
+    @click.option("--keystone", type=click.IntRange(2, 99), help="the party starts a key of this level in the logged dungeon: its keystone and "
+                  "instance lines, the runes that leave no event, and --pull-items")
+    @click.option("--route", help="with --keystone: the route of the dungeon's guide the party follows (`keystone_route`)")
     @with_common
-    def from_report(code, fight, out, level, reference, labels, reference_file, runes, flasks, potions, offline, cache, reserve, wait,
+    def from_report(code, fight, out, level, reference, labels, reference_file, runes, flasks, potions, pull_items, keystone, route, offline, cache, reserve, wait,
                     dbc):
         """One logged fight as a stage file: a bot per player and a raid (or party) block."""
+        if route and not keystone:
+            raise StageError("--route needs --keystone LEVEL")
         wcl = make_wcl(offline, cache, reserve, wait)
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
         text = render_report(wcl, specs, talents, code, fight, level, reference=reference,
@@ -2977,7 +3080,8 @@ def main():
                              gear_stats=GearStats(Path(dbc)), runes=runes,
                              flasks=Flasks(Path(dbc)) if flasks else None,
                              potions=Potions(Path(dbc)) if potions and reference_file else None,
-                             ref_players=json.loads(Path(reference_file).read_text()).get("players") if reference_file else None)
+                             ref_players=json.loads(Path(reference_file).read_text()).get("players") if reference_file else None,
+                             pull_items=PullItems(Path(dbc)) if pull_items or keystone else None, keystone=keystone, route=route)
         if out:
             Path(out).write_text(text)
         else:

@@ -22,6 +22,9 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
 2. Waits, with a deadline (`--wait`), for a host load under `--load-max` and a longest world tick under `--tick-max`.
 3. Writes `set.stage`: the dungeon's one-party stage file once per key, with a name suffix (`aa`, `ab`, ... per level) and
    the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
+   A file of several parties deals them to the keys in their order, over and over: with
+   `dungeons/den-of-nalorakk-parties.stage` (seven logged groups, the eighth again the first) `--levels 24x8` plays each once. `set.json`
+   names each key's route.
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
 5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
@@ -45,7 +48,7 @@ file or the log changes.
 | table | what a row says |
 |---|---|
 | totals | per level and set: finished, in time, deaths, wipes, forces, boss fights, seconds by class |
-| front page | per level, on one screen: the seconds a key loses to the nearest log per place, split into wipes, time out of combat and time in the fight; one line per wipe (what the first death took, what was alive, the gather, the yards to the tank, what stood ready); what starts the deaths; what else was in the fight as a boss was begun; each mean beside the older sets with the chance that the keys' spread alone makes the difference |
+| front page | per level: damage by spec and place, ours / the `accept_ref` log, and the potions, raid haste and cooldowns that the set and the logs use in different places (`mplus-compare`'s `abilities` and `presses`); the seconds a key loses to the nearest log per place, split into wipes, time out of combat and time in the fight; one line per wipe (what the first death took, what was alive, the gather, the yards to the tank, what stood ready); what starts the deaths; what else was in the fight as a boss was begun; each mean beside the older sets with the chance that the keys' spread alone makes the difference |
 | keys | time or "not timed", deaths, wipes, boss kills, forces, where the party stood |
 | damage and healing per second of the clock | enemy forces and bosses by the clock; per place, gather and stack apart: seconds, creatures, enemy forces, damage, DPS and HPS of the party and DPS per spec beside the nearest log; the seconds until 25, 50, 75 and 90 % of a place's damage is dealt; DPS by the number of creatures in the fight |
 | seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses |
@@ -56,13 +59,17 @@ file or the log changes.
 | what keeps the party alive | per place: damage taken, absorbed and healed a second by healer, tank and others, the largest healing spells, beside the log |
 | gathers | packs, draws, creatures struck; the planner's death chance against the deaths; the tank's part against its deaths; what a wipe costs; its reasons with what they cost, and each risky gather |
 | seconds out of combat | by cause, and the longest waits with the tank's rows and the reasons |
-| mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report |
+| mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report, with the full `abilities`, `uptime` and `presses` tables in `compare-LEVEL/report.md` (`abilities` against `accept_ref`, the other two against it and `compare_refs`) |
 
 A second is one of: **fight** (a blow between the party and a creature it struck, gaps up to 5 s closed), **recover** (a member
 dead, or 60 s after the last one stood up), **draw** (the tank's chain from its begin to its stand), **walk** (the tank over
 2 yd/s), **wait**. A **place** runs from its first blow to the first blow of the next one; its mean takes the keys that
 finished it. The time of a key is the server's, with the death penalties in it; every other second is counted from the key's
 start without them.
+
+A key on a route with `corridor` lines is compared with the run those were read from (its *own log*), every other key with the log nearest to its level. A
+set whose keys have different own logs gets the section *Each key beside its own log*: the result, the seconds lost and the largest losses, and the seconds per
+place, per key. `mplus-compare` then judges each group of keys by its own log.
 
 ## changes
 
@@ -83,8 +90,9 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 | `give_up_s` | seconds at which a key is given up (default: the limit plus 4 %) |
 | `limit_s` | the key limit, only where DB2 has none |
 | `reference`, `accept_ref`, `pacing_refs` | the `docs/reference/mplus` directory, the run `mplus-compare` judges by, the runs whose seconds stand beside ours |
+| `compare_refs` | further runs `mplus-compare`'s `uptime` and `presses` read beside `accept_ref` |
 | `guide` | the dungeon guide with the `route keystone` lines (spawns of every route pull) |
-| `stage` | the one-party stage file |
+| `stage` | the one-party stage file; `dungeons/KEY/RUN.stage` holds the party of one logged run, `dungeons/KEY-parties.stage` all of them |
 | `strikes_from_afar` | creatures whose blows land before the party fights them |
 | `[[boss]]` | `encounter` (DungeonEncounter id), `creature`; `name` only where DB2 has none |
 | `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it. The first place starts at 0 |
@@ -93,6 +101,7 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 
 ## Files
 
-`archive.py` is the one module that knows the event archive's tables, rows and payload fields; `play.py` plays a set;
+`archive.py` is the module that knows the event archive's tables, rows and payload fields; `places.py` reads a data file's places and
+finds where each begins (shared with `mplus-compare`); `play.py` plays a set;
 `offroute.py` holds the walk against the corridor and what woke a pack; `mplus-run` holds the tables and the commands. Tests: `tools/mplus-run/tests/selftest.sh` (generated archives, a faked command
 layer).
