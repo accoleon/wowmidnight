@@ -49,6 +49,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as _wcl  # noqa: E402  (the shared Warcraft Logs client)
 
+CARRY_BAG = 114821      # Hexweave Bag, 30 slots
+
 
 def main_checkout():
     """The main checkout: a linked worktree lives under <main>/.claude/worktrees/."""
@@ -1779,6 +1781,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             lines.append("  runes " + (" ".join(str(i) for i in b["runes"][0]) or "none"))
         lines.extend("  skill %d 100/100           # %s: the player used an object of the dungeon with it" % s for s in b["skills"])
         lines.extend(block_lines(b["spec_name"], b["lo"], b["marks"])[1:])
+        if b["flasks"] or b["items"] or b["potions"]:
+            lines.extend(["  bags", "    bag1=,id=%d" % CARRY_BAG])      # the backpack alone does not hold every player's consumables
         lines.extend("  .bots give %s %d 1" % (b["name"], i) for i in b["flasks"])
         lines.extend("  .bots give %s %d %d" % (b["name"], i, n) for i, n in b["items"] + b["potions"])
         if keyed and b is holder:

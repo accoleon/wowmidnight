@@ -32,6 +32,8 @@ bot Kedrelsor Dwarf Male DeathKnight Blood 90
     trinket1=,id=270175,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=42/13335/12856
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=6241
+  bags
+    bag1=,id=114821
   .bots give Kedrelsor 241324 1
   .bots give Kedrelsor 259085 5
   .bots give Kedrelsor 242747 1
@@ -61,6 +63,8 @@ bot Braevlitoth Dwarf Female Paladin Holy 90
     trinket2=,id=270171,bonus_id=6652/13334/12856
     main_hand=,id=268211,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
   .bots give Braevlitoth 241320 1
   .bots give Braevlitoth 259085 5
   .bots give Braevlitoth 242747 1
@@ -88,6 +92,8 @@ bot Gelvein NightElf Male Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13335/12856
     trinket2=,id=270173,bonus_id=6652/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Gelvein 241324 1
   .bots give Gelvein 259085 5
   .bots give Gelvein 242747 1
@@ -117,6 +123,8 @@ bot Gouglorflun Dwarf Male Shaman Elemental 90
     trinket2=,id=270164,bonus_id=6652/13335/12856
     main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8791/13836
+  bags
+    bag1=,id=114821
   .bots give Gouglorflun 241326 1
   .bots give Gouglorflun 259085 5
   .bots give Gouglorflun 242747 1
@@ -146,6 +154,8 @@ bot Tethou Dwarf Female Rogue Subtlety 90
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Tethou 241322 1
   .bots give Tethou 259085 5
   .bots give Tethou 242747 1
@@ -191,6 +201,8 @@ bot Hegei Dwarf Male Monk Brewmaster 90
     trinket1=,id=270175,bonus_id=6652/13334/13696/12856
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Hegei 241320 1
   .bots give Hegei 242747 1
   .bots give Hegei 237371 1
@@ -220,6 +232,8 @@ bot Drarkaek Draenei Male Shaman Restoration 90
     trinket2=,id=281215,bonus_id=40/13334/12856
     main_hand=,id=271092,bonus_id=43/13335/13848,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8795/13836
+  bags
+    bag1=,id=114821
   .bots give Drarkaek 241320 1
   .bots give Drarkaek 259085 5
   .bots give Drarkaek 242747 1
@@ -247,6 +261,8 @@ bot Brelnaek NightElf Male Warrior Arms 90
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268213,bonus_id=41/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Brelnaek 241324 1
   .bots give Brelnaek 259085 5
   .bots give Brelnaek 242747 1
@@ -273,6 +289,8 @@ bot Vishor NightElf Female Druid Feral 90
     trinket1=,id=270175,bonus_id=40/13334/13696/12856
     trinket2=,id=281215,bonus_id=42/13334/12856
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Vishor 241322 1
   .bots give Vishor 259085 5
   .bots give Vishor 242747 1
@@ -302,6 +320,8 @@ bot Dredaeteix Dwarf Female Rogue Outlaw 90
     trinket2=,id=270173,bonus_id=42/13335/13848
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=271093,bonus_id=42/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Dredaeteix 241320 1
   .bots give Dredaeteix 259085 5
   .bots give Dredaeteix 242747 1
@@ -347,6 +367,8 @@ bot Viadok Dwarf Female Monk Brewmaster 90
     trinket1=,id=270175,bonus_id=6652/13334/13696/12856
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Viadok 241320 1
   .bots give Viadok 242747 1
   .bots give Viadok 237371 1
@@ -376,6 +398,8 @@ bot Kukokarn Draenei Female Shaman Restoration 90
     trinket2=,id=281215,bonus_id=40/13334/12856
     main_hand=,id=271092,bonus_id=43/13335/13848,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8795/13836
+  bags
+    bag1=,id=114821
   .bots give Kukokarn 241320 1
   .bots give Kukokarn 259085 5
   .bots give Kukokarn 242747 1
@@ -403,6 +427,8 @@ bot Tuflashor NightElf Female Druid Feral 90
     trinket1=,id=270175,bonus_id=40/13334/13696/12856
     trinket2=,id=281215,bonus_id=42/13334/12856
     main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Tuflashor 241322 1
   .bots give Tuflashor 259085 5
   .bots give Tuflashor 242747 1
@@ -429,6 +455,8 @@ bot Tretrarreis NightElf Female Warrior Arms 90
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268213,bonus_id=41/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Tretrarreis 241324 1
   .bots give Tretrarreis 259085 5
   .bots give Tretrarreis 242747 1
@@ -458,6 +486,8 @@ bot Saedragliax Dwarf Female Rogue Outlaw 90
     trinket2=,id=270173,bonus_id=42/13335/13848
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=271093,bonus_id=42/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Saedragliax 241320 1
   .bots give Saedragliax 259085 5
   .bots give Saedragliax 242747 1
@@ -503,6 +533,8 @@ bot Vlounian NightElf Female Druid Guardian 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Vlounian 241324 1
   .bots give Vlounian 259085 5
   .bots give Vlounian 242747 1
@@ -533,6 +565,8 @@ bot Boutretraer Draenei Male Shaman Restoration 90
     trinket2=,id=270171,bonus_id=6652/13334/12856
     main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
     off_hand=,id=251196,bonus_id=13440/6652/12699/12856
+  bags
+    bag1=,id=114821
   .bots give Boutretraer 241320 1
   .bots give Boutretraer 259085 5
   .bots give Boutretraer 242747 1
@@ -560,6 +594,8 @@ bot Shavloshorl NightElf Female DemonHunter Havoc 90
     trinket2=,id=270173,bonus_id=6652/13335/13848
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237840,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Shavloshorl 241326 1
   .bots give Shavloshorl 259085 5
   .bots give Shavloshorl 242747 1
@@ -589,6 +625,8 @@ bot Lartrarvlout Dwarf Female Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=40/13334/12856
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=275070,bonus_id=6652/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Lartrarvlout 241326 1
   .bots give Lartrarvlout 259085 5
   .bots give Lartrarvlout 242747 1
@@ -618,6 +656,8 @@ bot Drirodrarm Dwarf Female Warrior Arms 90
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Drirodrarm 241324 1
   .bots give Drirodrarm 259085 5
   .bots give Drirodrarm 242747 1
@@ -663,6 +703,8 @@ bot Brelgeifous NightElf Male Druid Guardian 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Brelgeifous 241324 1
   .bots give Brelgeifous 259085 5
   .bots give Brelgeifous 242747 1
@@ -693,6 +735,8 @@ bot Naeziadrarx Draenei Male Shaman Restoration 90
     trinket2=,id=270171,bonus_id=6652/13334/12856
     main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
     off_hand=,id=251196,bonus_id=13440/6652/12699/12856
+  bags
+    bag1=,id=114821
   .bots give Naeziadrarx 241320 1
   .bots give Naeziadrarx 259085 5
   .bots give Naeziadrarx 242747 1
@@ -721,6 +765,8 @@ bot Rarshaethax Dwarf Male Warrior Arms 90
     trinket1=,id=270173,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Rarshaethax 241324 1
   .bots give Rarshaethax 259085 5
   .bots give Rarshaethax 242747 1
@@ -751,6 +797,8 @@ bot Flisothar Dwarf Female Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=40/13334/12856
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=275070,bonus_id=6652/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Flisothar 241326 1
   .bots give Flisothar 259085 5
   .bots give Flisothar 242747 1
@@ -778,6 +826,8 @@ bot Riagarbias NightElf Male DemonHunter Havoc 90
     trinket2=,id=270173,bonus_id=6652/13335/13848
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237840,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Riagarbias 241326 1
   .bots give Riagarbias 259085 5
   .bots give Riagarbias 242747 1
@@ -823,6 +873,8 @@ bot Dialeiselth NightElf Male Druid Guardian 90
     trinket1=,id=270175,bonus_id=41/13335/13848
     trinket2=,id=281215,bonus_id=42/13334/12856
     main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Dialeiselth 241320 1
   .bots give Dialeiselth 259085 5
   .bots give Dialeiselth 242747 1
@@ -850,6 +902,8 @@ bot Dabom Dwarf Female Shaman Restoration 90
     trinket2=,id=250255,bonus_id=13440/6652/12699/12856
     main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
     off_hand=,id=159664,bonus_id=6652/12856
+  bags
+    bag1=,id=114821
   .bots give Dabom 241320 1
   .bots give Dabom 259085 5
   .bots give Dabom 242747 1
@@ -878,6 +932,8 @@ bot Zunelr Draenei Female Paladin Retribution 90
     trinket1=,id=270173,bonus_id=42/13335/13848
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Zunelr 241324 1
   .bots give Zunelr 243191 5
   .bots give Zunelr 242747 1
@@ -908,6 +964,8 @@ bot Braegle Dwarf Male Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=6652/13335/12856
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Braegle 241322 1
   .bots give Braegle 259085 5
   .bots give Braegle 242747 1
@@ -937,6 +995,8 @@ bot Zeiriam NightElf Female Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270173,bonus_id=40/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Zeiriam 241324 1
   .bots give Zeiriam 259085 5
   .bots give Zeiriam 242747 1
@@ -979,6 +1039,8 @@ bot Taborl NightElf Female Druid Guardian 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Taborl 241326 1
   .bots give Taborl 259085 5
   .bots give Taborl 242747 1
@@ -1009,6 +1071,8 @@ bot Vlelziavoux Dwarf Female Shaman Restoration 90
     trinket2=,id=250255,bonus_id=6652/12856
     main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
   .bots give Vlelziavoux 241324 1
   .bots give Vlelziavoux 243191 5
   .bots give Vlelziavoux 242747 1
@@ -1037,6 +1101,8 @@ bot Lishia NightElf Male Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270173,bonus_id=40/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Lishia 241324 1
   .bots give Lishia 259085 5
   .bots give Lishia 242747 1
@@ -1066,6 +1132,8 @@ bot Heitriarors Dwarf Male Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=6652/13335/12856
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Heitriarors 241322 1
   .bots give Heitriarors 259085 5
   .bots give Heitriarors 242747 1
@@ -1097,6 +1165,8 @@ bot Natheilil Dwarf Female DeathKnight Frost 90
     trinket2=,id=281215,bonus_id=6652/13334/12856
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=3368
     off_hand=,id=268202,bonus_id=6652/13335/13848/13847,enchant_id=3847
+  bags
+    bag1=,id=114821
   .bots give Natheilil 241326 1
   .bots give Natheilil 259085 5
   .bots give Natheilil 242747 1
@@ -1141,6 +1211,8 @@ bot Kedrelsora Dwarf Male DeathKnight Blood 90
     trinket1=,id=270175,bonus_id=6652/13335/13848
     trinket2=,id=281215,bonus_id=42/13335/12856
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=6241
+  bags
+    bag1=,id=114821
   .bots give Kedrelsora 241324 1
   .bots give Kedrelsora 259085 5
   .bots give Kedrelsora 242747 1
@@ -1170,6 +1242,8 @@ bot Braevlitotha Dwarf Female Paladin Holy 90
     trinket2=,id=270171,bonus_id=6652/13334/12856
     main_hand=,id=268211,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
   .bots give Braevlitotha 241320 1
   .bots give Braevlitotha 259085 5
   .bots give Braevlitotha 242747 1
@@ -1197,6 +1271,8 @@ bot Gelveina NightElf Male Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13335/12856
     trinket2=,id=270173,bonus_id=6652/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Gelveina 241324 1
   .bots give Gelveina 259085 5
   .bots give Gelveina 242747 1
@@ -1226,6 +1302,8 @@ bot Gouglorfluna Dwarf Male Shaman Elemental 90
     trinket2=,id=270164,bonus_id=6652/13335/12856
     main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8791/13836
+  bags
+    bag1=,id=114821
   .bots give Gouglorfluna 241326 1
   .bots give Gouglorfluna 259085 5
   .bots give Gouglorfluna 242747 1
@@ -1255,6 +1333,8 @@ bot Tethoua Dwarf Female Rogue Subtlety 90
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Tethoua 241322 1
   .bots give Tethoua 259085 5
   .bots give Tethoua 242747 1

@@ -32,6 +32,8 @@ bot Dialeiselth NightElf Male Druid Guardian 90
     trinket1=,id=270175,bonus_id=41/13335/13848
     trinket2=,id=281215,bonus_id=42/13334/12856
     main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Dialeiselth 241320 1
   .bots give Dialeiselth 259085 5
   .bots give Dialeiselth 242747 1
@@ -59,6 +61,8 @@ bot Dabom Dwarf Female Shaman Restoration 90
     trinket2=,id=250255,bonus_id=13440/6652/12699/12856
     main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
     off_hand=,id=159664,bonus_id=6652/12856
+  bags
+    bag1=,id=114821
   .bots give Dabom 241320 1
   .bots give Dabom 259085 5
   .bots give Dabom 242747 1
@@ -87,6 +91,8 @@ bot Zunelr Draenei Female Paladin Retribution 90
     trinket1=,id=270173,bonus_id=42/13335/13848
     trinket2=,id=270175,bonus_id=6652/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Zunelr 241324 1
   .bots give Zunelr 243191 5
   .bots give Zunelr 242747 1
@@ -117,6 +123,8 @@ bot Braegle Dwarf Male Rogue Subtlety 90
     trinket2=,id=281215,bonus_id=6652/13335/12856
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Braegle 241322 1
   .bots give Braegle 259085 5
   .bots give Braegle 242747 1
@@ -146,6 +154,8 @@ bot Zeiriam NightElf Female Warrior Arms 90
     trinket1=,id=281215,bonus_id=6652/13334/12856
     trinket2=,id=270173,bonus_id=40/13335/13848
     main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
   .bots give Zeiriam 241324 1
   .bots give Zeiriam 259085 5
   .bots give Zeiriam 242747 1
