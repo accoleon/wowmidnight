@@ -1,7 +1,9 @@
-"""Which casts belong to a party's burst windows (`mplus-ref burst`, `compile_dungeon_guide.py --burst`).
+"""Which casts belong to a party's burst windows (`mplus-ref burst`, `compile_dungeon_guide.py --burst`), and which are its
+defensives and healing cooldowns (`mplus-ref guard`, `compile_dungeon_guide.py --guard`).
 
 A cast counts from the client data: an on-use trinket, a damage potion, a raid haste, or a spell with a cooldown of MIN_CD_S or
-more and an offensive effect. The lists below are the one place that overrides the data.
+more and an offensive effect. A guard cast is a health potion, a healthstone, or a spell with that cooldown whose effect lowers damage
+taken, absorbs, raises maximum health, heals the party or makes immune. The lists below are the one place that overrides the data.
 """
 import sys
 from collections import namedtuple
@@ -33,6 +35,24 @@ EXCLUDE = {43265,               # Death and Decay
            114018,              # Shroud of Concealment
            5394, 98008, 108280, 444995, 1267068}            # healing totems: the data only says they summon
 
+# Guard spells whose effect the data does not show: scripted, in a spell they trigger, or done by a totem.
+GUARD_INCLUDE = {61336,         # Survival Instincts: scripted, damage taken
+                 115203,        # Fortifying Brew: scripted, maximum health and damage taken
+                 198589,        # Blur: the triggered 212800 has the dodge and the damage taken
+                 97462,         # Rallying Cry: scripted, the party's maximum health
+                 31821,         # Aura Mastery: strengthens the paladin's aura for the party
+                 98008,         # Spirit Link Totem: the totem lowers damage taken and shares the party's health
+                 108280,        # Healing Tide Totem: the totem heals the party
+                 64843,         # Divine Hymn: the triggered 64844 heals the party
+                 33891,         # Incarnation: Tree of Life: a shapeshift that strengthens the druid's heals
+                 51052,         # Anti-Magic Zone: the zone takes magic damage off the party in it
+                 196718,        # Darkness: the zone lets the party in it avoid damage
+                 62618,         # Power Word: Barrier: the zone takes damage off the party in it
+                 28880, 59542, 59543, 59544, 59545, 59547, 59548, 121093, 370626, 416250}      # Gift of the Naaru: heals the member it is cast on
+GUARD_EXCLUDE = {106898, 77761, 77764, 192077,     # Stampeding Roar, Wind Rush Totem: the party's movement
+                 212552}                           # Wraith Walk: movement
+HEALTHSTONES = {6262, 452930}   # Healthstone, Demonic Healthstone
+
 MIN_CD_S = 25           # a shorter cooldown is part of the rotation
 WINDOW_CD_S = 60        # a counted spell this long (or a potion, trinket or haste) makes a window
 
@@ -41,6 +61,11 @@ OFFENSE_EFFECTS = {2, 28}                                               # damage
 OFFENSE_AURAS = {23, 29, 79, 99, 108, 137, 138, 189, 193, 319, 342}      # periodic trigger, stats, damage done, haste, modifiers
 OTHER_EFFECTS = {10, 38, 68, 98, 130, 136}                              # heal, dispel, interrupt, knock back, threat, percent heal
 OTHER_AURAS = {5, 7, 12, 26, 27, 39, 47, 49, 69, 118}                   # control, immunity, avoidance, absorb, healing taken
+# What makes a spell a guard: damage taken, reflection, parry, dodge, block, absorb, shared damage, spell and area avoidance;
+# maximum health; immunity to a school or to damage.
+GUARD_AURAS = {14, 28, 47, 49, 51, 69, 81, 87, 186, 229, 310} | {34, 133, 230, 250} | {39, 40}
+HEAL_EFFECTS, HEAL_AURAS = {10, 67, 136}, {8, 20}                       # heal, heal to full, percent heal; the same over time
+SELF_TARGET = 1                                                         # SpellEffect.ImplicitTarget: the caster
 
 # `Class-Spec` of a Warcraft Logs player -> ChrSpecialization id.
 SPECS = {"Warrior-Arms": 71, "Warrior-Fury": 72, "Warrior-Protection": 73, "Paladin-Holy": 65, "Paladin-Protection": 66,
@@ -53,8 +78,9 @@ SPECS = {"Warrior-Arms": 71, "Warrior-Fury": 72, "Warrior-Protection": 73, "Pala
          "Druid-Guardian": 104, "Druid-Restoration": 105, "DemonHunter-Havoc": 577, "DemonHunter-Vengeance": 581,
          "DemonHunter-Devourer": 1480, "Evoker-Devastation": 1467, "Evoker-Preservation": 1468, "Evoker-Augmentation": 1473}
 
-# name, cooldown in seconds (recovery, category or charge), charges, SpellEffect effects and auras, the item that casts it.
-Spell = namedtuple("Spell", "name cooldown charges effects auras potion trinket")
+# name, cooldown in seconds (recovery, category or charge), charges, SpellEffect effects and auras, the item that casts it, whether
+# it is a health potion, whether it heals others than its caster.
+Spell = namedtuple("Spell", "name cooldown charges effects auras potion trinket healthpot heals", defaults=(False, False))
 
 
 def counted(spell_id, spell):
@@ -79,6 +105,24 @@ def counted(spell_id, spell):
     return spell_id, WINDOW if spell.cooldown >= WINDOW_CD_S else MEMBER
 
 
+def guarded(spell_id, spell):
+    """The guard action of a cast under its spellbook id: `healthpot`, `healthstone` or the spell id; None for any other cast, one
+    of a burst window included."""
+    if spell_id in HEALTHSTONES:
+        return "healthstone"
+    if spell_id in GUARD_EXCLUDE or counted(spell_id, spell):
+        return None
+    if spell_id in GUARD_INCLUDE:
+        return spell_id
+    if spell is None:
+        return None
+    if spell.healthpot:
+        return "healthpot"
+    if spell.cooldown < MIN_CD_S:
+        return None
+    return spell_id if spell.auras & GUARD_AURAS or spell.heals else None
+
+
 def load(dbc, ids):
     """{spell id: Spell} of the ids the client data (`dbc`: a DB2 directory) knows."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dev-tools" / "wowdb2"))
@@ -101,22 +145,27 @@ def load(dbc, ids):
         if (i := r.get("SpellID")) in ids and (c := categories.get(r.get("ChargeCategory"))):
             cooldown[i] = max(cooldown[i], c.get("ChargeRecoveryTime"))
             charges[i] = max(charges[i], c.get("MaxCharges"))
-    effects, auras = {i: set() for i in ids}, {i: set() for i in ids}
+    effects, auras, heals = {i: set() for i in ids}, {i: set() for i in ids}, set()
     for r in rows("SpellEffect"):
         if (i := r.get("SpellID")) in ids:
             effects[i].add(r.get("Effect"))
             auras[i].add(r.get("EffectAura"))
+            if (r.get("Effect") in HEAL_EFFECTS or r.get("EffectAura") in HEAL_AURAS) and r.get("ImplicitTarget1") != SELF_TARGET:
+                heals.add(i)
     of_effect = {r.id: r.get("SpellID") for r in rows("ItemEffect") if r.get("SpellID") in ids}
     items = {r.id: r for r in rows("Item")}
-    potion, trinket = set(), set()
+    potion, trinket, healthpot = set(), set(), set()
     for r in rows("ItemXItemEffect"):
         spell, item = of_effect.get(r.get("ItemEffectID")), items.get(r.get("ItemID"))
         if spell is None or item is None:
             continue
         if item.get("InventoryType") == 12:
             trinket.add(spell)
-        # A damage potion: a potion that gives an aura and restores neither health nor mana.
-        elif (item.get("ClassID"), item.get("SubclassID")) == (0, 1) and 6 in effects[spell] \
-                and not effects[spell] & {10, 30} and not auras[spell] & {18, 24, 85}:
-            potion.add(spell)
-    return {i: Spell(n, cooldown[i] / 1000, charges[i], effects[i], auras[i], i in potion, i in trinket) for i, n in names.items()}
+        elif (item.get("ClassID"), item.get("SubclassID")) == (0, 1):
+            # A damage potion: a potion that gives an aura and restores neither health nor mana.
+            if 6 in effects[spell] and not effects[spell] & {10, 30} and not auras[spell] & {18, 24, 85}:
+                potion.add(spell)
+            elif effects[spell] & HEAL_EFFECTS:
+                healthpot.add(spell)
+    return {i: Spell(n, cooldown[i] / 1000, charges[i], effects[i], auras[i], i in potion, i in trinket, i in healthpot, i in heals)
+            for i, n in names.items()}
