@@ -687,3 +687,11 @@ def test_idle(mc):
     assert mc.bars([1, 5], [2.3, 9]) == [(1, 2.3), (5, 5)]
     assert mc.idle_gaps([], [(0, 10)]) == [(0, 10)]
     assert mc.uncast_hits([1, 1.1, 5, 9.3], [0.9, 9.6]) == [5]
+
+
+def test_leaves(mc):
+    track = [(t, 0.0, 0.0) for t in range(20)] + [(20 + i, 10.0 * i, 0.0) for i in range(7)] + [(t, 60.0, 0.0) for t in range(27, 60)]
+    # The first creature of the far pack begins at 26, sixty yards on; the tank stood until 20. The ones met at the stand are no departure.
+    assert mc.departures([5, 6, 26, 28, 50], track) == [(20, 60.0, 26)]
+    foes = [("Mauler", 0, 40, lambda t: 0.3), ("Yearling", 12, 40, lambda t: 0.9), ("Striker", 0, 18, lambda t: 0.1), ("Next", 26, 60, lambda t: 1.0)]
+    assert mc.left_alive(foes, 20) == [("Mauler", 0.3, 20), ("Yearling", 0.9, 8)]
