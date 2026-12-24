@@ -3472,12 +3472,19 @@ def character_rows(observe, target, names, want_runes):
     return out
 
 
-def verify_stage(target, text, observe=run_observe, talents=None, gear_stats=None, pause_s=2.0):
-    """`read_stage`, and when a bot differs once more: a bot that is using an item or taking on an aura as it is read is read between two states,
-    so a difference is one that stands in both readings."""
+# The seconds between the readings of a bot that differs: a meal gives its aura after about 10 s, and a weapon oil is in the stat sheet before the
+# characters database has it.
+READ_AGAIN_S = (2.0, 5.0, 8.0, 10.0)
+
+
+def verify_stage(target, text, observe=run_observe, talents=None, gear_stats=None, pauses_s=READ_AGAIN_S):
+    """`read_stage`, and again after each of `pauses_s` while a bot differs: a bot that is using an item or taking on an aura as it is read is read
+    between two states, so a difference is one of a bot that no reading found as staged."""
     talents, gear_stats = talents or Talents(), gear_stats or GearStats(DB2_DIR)
     rows = read_stage(target, text, observe, talents, gear_stats)
-    if any(r["off"] for r in rows):
+    for pause_s in pauses_s:
+        if not any(r["off"] for r in rows):
+            break
         time.sleep(pause_s)
         again = {r["name"]: r for r in read_stage(target, text, observe, talents, gear_stats)}
         rows = [again[r["name"]] if r["off"] and not again[r["name"]]["off"] else r for r in rows]
