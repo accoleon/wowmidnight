@@ -673,3 +673,16 @@ def test_beside(mc):
     assert mc.beside([10, 100, 200], [8, 104, 199], 3, 3) == 2 / 3
     assert mc.beside([10, 100, 200], [8, 101, 199], 3, 0) == 2 / 3
     assert mc.beside([], [8], 3, 3) is None
+
+
+def test_by_targets(mc):
+    others = [(10, "a"), (10, "b"), (10, "c"), (30, "a")]
+    got = mc.by_targets([(10.3, "Storm"), (30, "Storm"), (60, "Storm")], [(10, "Storm", 5), (12, "Storm", 7), (30, "Storm", 1), (60, "Storm", 9)], others)
+    assert got == {"Storm": [[1, 1], [0, 0], [1, 12], [0, 0], [0, 0], [0, 0]]}
+
+
+def test_idle(mc):
+    assert mc.combat_stretches([0, 5, 10, 30, 31]) == [(0, 10)]
+    assert mc.idle_gaps([0, 1, 5], [(0, 10)]) == [(2.2, 2.8), (6.2, 3.8)]
+    assert mc.idle_gaps([], [(0, 10)]) == [(0, 10)]
+    assert mc.uncast_hits([1, 1.1, 5, 9.3], [0.9, 9.6]) == [5]

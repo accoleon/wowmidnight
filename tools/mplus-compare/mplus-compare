@@ -17,6 +17,8 @@
   mplus-compare buffs       --ref R --ours DB [...]   every buff each player holds: applications, time up, what only one side has
   mplus-compare healing     --ref R --ours DB [...]   heals given and absorbs held, per player and spell
   mplus-compare cooldowns   --ref R --ours DB [...]   the cooldowns the reference casts together, ours beside them
+  mplus-compare targets     --ref R --ours DB [...]   what each spec casts by the number of creatures in the fight
+  mplus-compare idle        --ref R --ours DB [...]   combat time without an action, and the casts our log leaves out
   mplus-compare all         --ref R --ours DB --out DIR   every analysis, one report bundle
   mplus-compare anchors     --ref R [--ours DB]       the windows each side resolves (the reference's gathers, our chains)
   mplus-compare accept      --ref R --ours DB [--plan FILE] [--json OUT]   pass or fail per acceptance point of our keystone runs
@@ -2360,10 +2362,206 @@ def cooldowns(ctx):
 
 
 
+# creatures the other members strike within TARGETS_S of a cast, in groups; our log writes a cast up to CAST_LATE_S after its hits; an
+# ability is listed when the reference or ours casts it this often a minute
+TARGET_GROUPS = ((1, "1"), (2, "2"), (4, "3-4"), (6, "5-6"), (9, "7-9"), (10 ** 9, "10+"))
+TARGETS_S, CAST_LATE_S, HIT_AFTER_S, TARGETS_CPM = 2.0, 0.5, 15.0, 0.5
+
+
+def target_group(count):
+    return next(i for i, (top, _) in enumerate(TARGET_GROUPS) if count <= top)
+
+
+def by_targets(casts, own, others):
+    """{ability: [[casts, damage] per TARGET_GROUPS]} of `casts` [(t s, ability)], the member's hits `own` [(t, ability, amount)] and the
+    other members' hits `others` [(t, target)]: the count is of creatures the others strike, so that the cast does not choose its own group.
+    A hit belongs to the last cast of its ability. Casts at a time nobody else strikes anything are left out."""
+    others = sorted(others)
+    at = [h[0] for h in others]
+    out, times = {}, defaultdict(list)
+    for t, n in sorted(casts):
+        near = {h[1] for h in others[bisect.bisect_left(at, t - TARGETS_S):bisect.bisect_right(at, t + TARGETS_S)]}
+        group = target_group(len(near)) if near else None
+        times[n].append((t, group))
+        if group is not None:
+            out.setdefault(n, [[0, 0] for _ in TARGET_GROUPS])[group][0] += 1
+    for t, n, amount in own:
+        i = bisect.bisect_right(times.get(n, []), (t + CAST_LATE_S, len(TARGET_GROUPS))) - 1
+        if i >= 0 and times[n][i][1] is not None and t - times[n][i][0] <= HIT_AFTER_S:
+            out[n][times[n][i][1]][1] += amount
+    return out
+
+
+def targets(ctx):
+    sec = Section("targets", "What each spec casts by the number of creatures in the fight, and what a cast deals there")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    wp = window_parties(ctx)
+    both, _, _ = ctx.specs()
+    name = ctx.spells.name
+    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
+                    f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
+                    f"creatures = those the other four strike within {TARGETS_S:g} s of the cast; share = of the spec's listed casts at that number; "
+                    f"listed = damages, and cast {TARGETS_CPM:g} times a minute or more by either side"]
+    rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
+    names = [n for _, n in TARGET_GROUPS]
+
+    def add(into, got):
+        for n, groups in got.items():
+            row = into.setdefault(n, [[0, 0] for _ in TARGET_GROUPS])
+            for have, more in zip(row, groups):
+                have[0] += more[0]
+                have[1] += more[1]
+    for spec in both:
+        a = ctx.ref_spec(spec)[0]
+        ref, ours, minutes = {}, {}, [(rw.hi - rw.lo) / 60, 0]
+        add(ref, by_targets([(t, name(s)) for t, s, _, _ in rc.get(a, [])], [(d[0], name(d[1]), d[2]) for d in rd.get(a, [])],
+                            [(d[0], d[5]) for k, hits in rd.items() if k != a for d in hits]))
+        for P, w in wp:
+            for g, m in P.members.items():
+                if m["spec"] != spec:
+                    continue
+                minutes[1] += (w.hi - w.lo) / 60000
+                add(ours, by_targets([(t / 1000, name(s)) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))],
+                                     [(d[0] / 1000, name(d[1]), d[2]) for d in our_damage(P, g, w.lo, w.hi)],
+                                     [(d[0] / 1000, d[4]) for k in P.members if k != g for d in our_damage(P, k, w.lo, w.hi)]))
+        count = lambda side, n: sum(c for c, _ in side.get(n, []))
+        listed = [n for n in {**ref, **ours} if any(d for side in (ref, ours) for _, d in side.get(n, []))
+                  and any(mins and count(side, n) / mins >= TARGETS_CPM for side, mins in zip((ref, ours), minutes))]
+        listed.sort(key=lambda n: -count(ref, n))
+        share_rows, deal_rows = [], []
+        for n in listed:
+            shares, deals = [n], [n]
+            for i, group in enumerate(names):
+                pair, dealt = [], []
+                for side in (ref, ours):
+                    total = sum(side[x][i][0] for x in listed if x in side)
+                    c, d = side[n][i] if n in side else (0, 0)
+                    pair.append(f"{c / total:.2f}" if total else "-")
+                    dealt.append(f"{d / c / 1000:.0f}k" if c >= 5 else "-")
+                shares.append(" / ".join(pair))
+                deals.append(" / ".join(dealt))
+            share_rows.append(shares)
+            deal_rows.append(deals)
+        sec.table(f"{spec}: share of the casts by creatures in the fight, reference / ours", ["ability"] + names, share_rows)
+        sec.table(f"{spec}: damage a cast by creatures in the fight, reference / ours", ["ability"] + names, deal_rows)
+    return sec
+
+
+# idle: a member without an action for longer than the global cooldown; the party's combat is the seconds anybody strikes, gaps up to
+# COMBAT_GAP_S bridged, stretches of COMBAT_MIN_S or more. A hit within HIT_NEAR_S of a cast is that cast's; an ability whose reference hits
+# are its casts' in OWN_HITS of the cases strikes at the cast; when our log has under ROWS_LACK of its casts a minute, a hit of ours without
+# a cast row is a cast our log leaves out.
+IDLE_GCD_S, COMBAT_GAP_S, COMBAT_MIN_S, HIT_NEAR_S, OWN_HITS, ROWS_LACK, IDLE_WINDOW_S = 1.2, 6, 8, 0.6, 0.9, 0.6, 20.0
+
+
+def combat_stretches(times):
+    out = []
+    for t in sorted({int(t) for t in times}):
+        if out and t - out[-1][1] <= COMBAT_GAP_S:
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return [(a, b) for a, b in out if b - a >= COMBAT_MIN_S]
+
+
+def idle_gaps(times, stretches):
+    """[(start, seconds)] inside `stretches` more than a global cooldown after the last of `times` and before the next one."""
+    out, at = [], sorted(times)
+    for a, b in stretches:
+        i = bisect.bisect_right(at, a)
+        prev = at[i - 1] if i else a - IDLE_GCD_S
+        for t in at[i:bisect.bisect_right(at, b)] + [b]:
+            start = max(a, prev + IDLE_GCD_S)
+            if t > start:
+                out.append((start, t - start))
+            prev = t
+    return out
+
+
+def uncast_hits(hits, casts):
+    """The distinct times of `hits` with none of `casts` within HIT_NEAR_S."""
+    casts, out = sorted(casts), []
+    for t in sorted(hits):
+        i = bisect.bisect_left(casts, t - HIT_NEAR_S)
+        if (i == len(casts) or casts[i] > t + HIT_NEAR_S) and (not out or t - out[-1] > HIT_NEAR_S):
+            out.append(t)
+    return out
+
+
+def idle(ctx):
+    sec = Section("idle", "Combat time without an action, over the fight and inside each cooldown, and the casts our log leaves out")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    wp = window_parties(ctx)
+    both, _, _ = ctx.specs()
+    name = ctx.spells.name
+    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
+                    f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
+                    f"idle = combat seconds more than {IDLE_GCD_S:g} s after an action; action = a cast, but no cooldown or defensive cast between "
+                    f"two actions of the reference (it shares no global cooldown); inside = the {IDLE_WINDOW_S:g} s after the cooldown's cast; no cast "
+                    f"row = hits of ours without a cast within {HIT_NEAR_S:g} s, of an ability that strikes at its cast in {OWN_HITS:.0%} of the reference's hits "
+                    f"and has under {ROWS_LACK:.0%} of its casts a minute in our log: "
+                    "counted as actions"]
+    rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
+    ref_combat = combat_stretches([d[0] for hits in rd.values() for d in hits])
+
+    def grouped(rows):
+        out = defaultdict(list)
+        for t, n in rows:
+            out[n].append(t)
+        return out
+    rows, inside, left_out = [], [], []
+    for spec in both:
+        a = ctx.ref_spec(spec)[0]
+        ref_at, ref_hits = grouped((t, name(s)) for t, s, _, _ in rc.get(a, [])), grouped((d[0], name(d[1])) for d in rd.get(a, []))
+        every = sorted((t, n) for n, ts in ref_at.items() for t in ts)
+        # an ability cast within half a second of the cast before it, as a rule, waits for no global cooldown
+        near = Counter(n for (t, _), (u, n) in zip(every, every[1:]) if u - t < 0.5)
+        free = {n for n, ts in ref_at.items() if near[n] >= 0.4 * len(ts)}
+        strikes = {n for n, ts in ref_hits.items() if n in ref_at and len(uncast_hits(ts, ref_at[n])) <= (1 - OWN_HITS) * len(ts)}
+        ref_times = [t for t, n in every if n not in free]
+        total = lambda gaps: sum(g for _, g in gaps)
+        length = lambda stretches: sum(b - x for x, b in stretches)
+        cross = lambda one, two: [(max(x, u), min(y, v)) for x, y in one for u, v in two if min(y, v) > max(x, u)]
+        mine = [(P, w, g, grouped((t / 1000, name(s)) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))))
+                for P, w in wp for g, m in P.members.items() if m["spec"] == spec]
+        ours_min, ref_min = sum(w.hi - w.lo for _, w, _, _ in mine) / 60000, (rw.hi - rw.lo) / 60
+        # ticks and echoes strike without a cast on both sides: only an ability our log has clearly fewer casts of lacks rows
+        strikes = {n for n in strikes if ours_min and sum(len(at.get(n, [])) for *_, at in mine) / ours_min < ROWS_LACK * len(ref_at[n]) / ref_min}
+        ours, missing = [], Counter()
+        for P, w, g, at in mine:
+            combat = combat_stretches([d[0] / 1000 for k in P.members for d in our_damage(P, k, w.lo, w.hi)])
+            hits = grouped((d[0] / 1000, name(d[1])) for d in our_damage(P, g, w.lo, w.hi) if name(d[1]) in strikes)
+            extra = {n: uncast_hits(ts, at.get(n, [])) for n, ts in hits.items()}
+            for n, ts in extra.items():
+                missing[n] += len(ts)
+            ours.append((at, [t for n, ts in at.items() if n not in free for t in ts] + [t for ts in extra.values() for t in ts], combat))
+        r = total(idle_gaps(ref_times, ref_combat)) / length(ref_combat)
+        span = sum(length(c) for _, _, c in ours)
+        o = sum(total(idle_gaps(t, c)) for _, t, c in ours) / span if span else None
+        rows.append([spec, r, o, ratio(o, r)])
+        if ctx.ours:
+            sec.gap(f"{spec} idle share of combat", r, o, f"{spec} idle", "idle")
+        minutes = (rw.hi - rw.lo) / 60
+        for n, ts in ref_at.items():
+            if len(ts) < COOLDOWN_CASTS or len(ts) / minutes > COOLDOWN_CPM:
+                continue
+            spans = cross([(t, t + IDLE_WINDOW_S) for t in ts], ref_combat)
+            spells = [(t, cross([(x, x + IDLE_WINDOW_S) for x in at.get(n, [])], c)) for at, t, c in ours]
+            seconds = sum(length(c) for _, c in spells)
+            if spans and seconds:
+                inside.append([spec, n, total(idle_gaps(ref_times, spans)) / length(spans), sum(total(idle_gaps(t, c)) for t, c in spells) / seconds])
+        left_out += [[spec, n, c, sum(len(at.get(n, [])) for at, _, _ in ours)] for n, c in missing.most_common() if c >= 5]
+    sec.table("idle share of combat", ["spec", "reference", "ours", "ratio"], rows)
+    sec.table("idle share of the seconds after a cooldown", ["spec", "cooldown", "reference", "ours"], sorted(inside, key=lambda r: r[2] - r[3]))
+    sec.table("our hits with no cast row (counted as actions)", ["spec", "ability", "hits without a cast", "cast rows"], left_out)
+    return sec
+
+
 ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns}
+            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle}
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "tank-gather": "gather:1",
-                  "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run"}
+                  "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
+                  "targets": "run", "idle": "run"}
 
 
 # ---------------------------------------------------------------- accept
