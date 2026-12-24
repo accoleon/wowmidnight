@@ -361,6 +361,7 @@ def fake_log(monkeypatch):
         players = staticmethod(lambda: {1: {"spec": "DeathKnight-Blood", "role": "tank"}})
         owner = staticmethod(dict)
         master = staticmethod(lambda: ({7: dict(gameID=TRASH), 8: dict(gameID=BOSS)}, {}))
+        positions = staticmethod(dict)
         events = staticmethod(lambda kind, *_: [ev(18, 1, source=7)] if kind == "DamageTaken" else [])
 
     monkeypatch.setattr(mr.mpc, "resolve_ref", lambda *_: Log())
@@ -918,7 +919,7 @@ def test_front_page_splits_every_second_of_a_place_once(world):
         for p, q in zip(k["split"], k["places"]):
             assert p["place"] == q["place"] and abs(p["wiped"] + p["out"] + p["fight"] - q["seconds"]) <= 1.5
     text = mr.render(doc, mr.dungeon("test-halls"))
-    assert "## Front page, +10" in text and text.index("## Front page") < text.index("## Keys of")
+    assert "## Front page, +10" in text and text.index("## Keys of") < text.index("## Front page")
 
 
 def test_front_page_names_the_boss_try_that_ended_in_a_wipe():

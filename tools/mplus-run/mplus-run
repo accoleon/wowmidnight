@@ -42,6 +42,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
+import behind  # noqa: E402
 import front  # noqa: E402
 import offroute  # noqa: E402
 import places  # noqa: E402
@@ -392,7 +393,7 @@ def log_pages(r):
 def read_log(dun, ref):
     """The tables of one reference run, computed once for one state of these tools, the dungeon's file and the stored log."""
     t0, state = time.monotonic(), hashlib.sha256()
-    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
+    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", HERE / "behind.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(repr(sorted((k, str(v)) for k, v in vars(dun).items())).encode())
     fight = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
@@ -497,7 +498,15 @@ def compute_log(dun, ref):
     for t, n in sorted(forces):
         total += n
         clock.append((t, total))
-    out = dict(run=ref, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
+    try:
+        casts = defaultdict(list)
+        for e in r.events("Casts", "Friendlies"):
+            if e["type"] == "cast" and e.get("sourceID") in players and e.get("abilityGameID") not in mpc.NOT_A_CAST:
+                casts[e["sourceID"]].append((r.fs(e["timestamp"]) + shift, e["abilityGameID"], bool(e.get("fake"))))
+        presses = [(a, p["spec"], behind.pressed(p["spec"], casts[a])) for a, p in sorted(players.items())]
+    except mpc.Fail:
+        presses = []
+    out = dict(run=ref, timeline=behind.log_timeline(damage), presses=presses, blows=side.blows, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
                heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"]), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
                spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
                places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, damage),
@@ -506,7 +515,54 @@ def compute_log(dun, ref):
     return tidy(out)
 
 
+def log_contacts(ref):
+    """[(entry, second, x, y)] of the creatures of a stored log the party struck: where each was at its first blow."""
+    r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    actors, _ = r.master()
+    positions, first = r.positions(), {}
+    for rows in mpc.ref_player_damage(r, None, None).values():
+        for t, *_, target in rows:
+            first[target] = min(t, first.get(target, t))
+    out = []
+    for target, t in sorted(first.items()):
+        entry = actors.get(int(target.split(".")[0]), {}).get("gameID")
+        at = mpc.near_sample(positions.get(target), t, math.inf)
+        if entry and at:
+            out.append((entry, t, at[2], -at[1]))
+    return out
+
+
 # ---------------------------------------------------------------- one key of ours
+
+def fought_rows(dun, db, key, rows, side):
+    """One row per spawn the party struck: when its fight began, the seconds it was fought, its health, where it stood and why it was pulled."""
+    by = defaultdict(list)
+    for e in rows.engaged:
+        if e.spawn and e.entry not in set(dun.creature.values()) and e.creature in side.life:
+            by[e.spawn].append(e)
+    begun = {e.creature: e for e in db.fight_begins(key, [v[0] for v in by.values()])}
+    out = []
+    for spawn, got in sorted(by.items()):
+        e = got[0]
+        chosen = next((p for p in reversed(rows.pulled) if p[1] == spawn and p[0] <= e.t + 1), None)
+        way = any(a[1] == "way_pull" and a[3] == spawn and a[0] <= e.t for a in rows.approaches) or bool(chosen) and any(
+            kind == "pull.chain" and result == "way_pull" and 0 <= chosen[0] - t <= 1 for t, _, kind, result, _ in rows.reasons)
+        why = ["way_pull"] if way else []
+        why += [f"route_pull{' added' if chosen[2] else ''}"] if chosen else []
+        where = begun.get(e.creature, e)
+        out.append(dict(spawn=spawn, entry=e.entry, name=e.name, t=e.t, x=where.x, y=where.y, reason=", ".join(why) or "joined, no pull row",
+                        seconds=sum(b - a for g in {x.creature for x in got} for a, b in side.life.get(g, ())), health=db.max_health(key, e.creature)))
+    return out
+
+
+def our_presses(db, key, rows, side, dead):
+    P = mpc.Party(mpc.Ours(str(db.path)), key.run, key.group, key.start_ms, key.level, key.instance)
+    P.members = key.members
+    lo, hi = key.start_ms, key.start_ms + int(rows.end * 1000)
+    casts = lambda g: mpc.dedupe_casts(mpc.our_casts(P, g, lo, hi, ("rotation", "heal", "cooldown", "item", "lust", "kick")))
+    members = [(g, m["spec"], behind.pressed(m["spec"], [((t - lo) / 1000, s, False) for t, s, _, _ in casts(g) if isinstance(s, int)]))
+               for g, m in sorted(key.members.items())]
+    return behind.press_rows(members, side.blows, dead)
 
 def second_classes(rows, side, dead):
     """One of CLASSES per second. Fight; else recover: a member dead, or RECOVER_S after the last one stood up; else draw: the
@@ -732,6 +788,10 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
         waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
     out["off_route"] = off_route(dun, db, key, rows, way, dead, boss_spans, place_at)
+    out["bins"] = behind.our_bins(rows.damage, rows.positions, {e.creature: e.spawn for e in rows.engaged}, rows.end)
+    out["holdups"] = behind.holdups(rows, rows.approaches, rows.end)
+    out["fought"] = fought_rows(dun, db, key, rows, side)
+    out["presses"] = our_presses(db, key, rows, side, dead)
     wipe = mpc.swings.first_wipe(rows.died, rows.revived, set(key.members), rows.end)
     out["first_wipe"] = list(wipe) if wipe else None
     try:
@@ -959,6 +1019,23 @@ def own_log_section(lv, doc):
         ["key"] + list(dict.fromkeys(p["place"] for q in keys for p in q["places"])), places)
 
 
+def behind_sections(doc, dun, levels):
+    """Damage over the clock, the pulls no log makes and the presses: the short tables first, then key by key."""
+    sets, logs, main = doc["sets"], doc["logs"], doc["main"]
+    pacing = {r: logs[r] for r in dun.pacing_refs if r in logs}
+    top, full, presses, presses_full = [], [], [], []
+    for lv in levels:
+        keys = [k for k in sets[main]["keys"] if k["level"] == lv]
+        beside = {k["key"]: (r, logs[r]) for k in keys if (r := k["own_log"] if k["own_log"] in logs else nearest_log(pacing, lv))}
+        names = {str(e): n for k in keys for e, n in k["names"].items()} | {e: n for _, log in beside.values() for e, n in log["names"].items()}
+        names |= {str(f["entry"]): f["name"] for k in keys for f in k["fought"]}
+        a, b = behind.damage_sections(lv, keys, beside, names, table)
+        c, d = behind.press_sections(lv, keys, beside, table)
+        top, full, presses, presses_full = top + a, full + b, presses + c, presses_full + d
+    pulls = behind.pull_section(sets[main]["keys"], sets, main, set(doc["unlogged"]), table) if doc["unlogged"] is not None else []
+    return top + pulls + presses + full + presses_full
+
+
 def render(doc, dun):
     """report.md: the totals, the keys, where the time went, what killed, the planner, the pointers."""
     sets, logs, main = doc["sets"], doc["logs"], doc["main"]
@@ -982,6 +1059,19 @@ def render(doc, dun):
     out += table(["key", "set", "finished", "in time", "median s", "deaths", "wipes", "boss kills", "median forces", f"median s: {names}",
                   "mean s: " + " / ".join(CLASSES)], rows)
     views = {lv: own_views(doc, dun, lv) for lv in levels}
+    keys_part, rows = [f"## Keys of {main}", ""], []
+    for k in sets[main]["keys"]:
+        boss = " / ".join(f"{b['killed']:.0f} ({b['seconds']:.0f})" if b["killed"] else "not reached" if not b["pulls"] else
+                          f"{num(b['least_health_pct'])} % left" if b["least_health_pct"] is not None else "in the fight at the end" for b in k["bosses"])
+        at = "" if k["result"] == "finished" else f"{k['place']}, pull {k['last_pull']}"
+        rows.append([k["key"], f"+{k['level']}", key_result(k), k["deaths"], ", ".join(f"{w['t']:.0f}" for w in k["wipes"]) or "-", boss,
+                     f"{k['forces']}/{k['forces_need']}", at])
+    keys_part += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "where it stood"], rows)
+    if len(sets) > 1:
+        keys_part += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else f"no, {k['forces']} forces") +
+                           f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") for k in s["keys"] if k["level"] == lv)]
+                           for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
+    out += keys_part + behind_sections(doc, dun, levels)
     for lv in levels:
         log = nearest_log(views[lv][0][2], lv) if len(views[lv]) == 1 else None
         names_of = {str(e): n for k in sets[main]["keys"] for e, n in k["names"].items()} | (logs[log]["names"] if log else {})
@@ -991,19 +1081,6 @@ def render(doc, dun):
             page[2:2] = by_place_front(doc["byplace"].get(str(lv)), main, lv)
         out += page
         out += own_log_section(lv, doc)
-    out += [f"## Keys of {main}", ""]
-    rows = []
-    for k in sets[main]["keys"]:
-        boss = " / ".join(f"{b['killed']:.0f} ({b['seconds']:.0f})" if b["killed"] else "not reached" if not b["pulls"] else
-                          f"{num(b['least_health_pct'])} % left" if b["least_health_pct"] is not None else "in the fight at the end" for b in k["bosses"])
-        at = "" if k["result"] == "finished" else f"{k['place']}, pull {k['last_pull']}"
-        rows.append([k["key"], f"+{k['level']}", key_result(k), k["deaths"], ", ".join(f"{w['t']:.0f}" for w in k["wipes"]) or "-", boss,
-                     f"{k['forces']}/{k['forces_need']}", at])
-    out += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "where it stood"], rows)
-    if len(sets) > 1:
-        out += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else f"no, {k['forces']} forces") +
-                     f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") for k in s["keys"] if k["level"] == lv)]
-                     for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
     out += key_deaths_section(sets, doc["spells"])
     out += swing_section(sets, main)
     for lv in levels:
@@ -1522,6 +1599,9 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
             continue
         clock.part(f"  log {r}", took)
     state = inputs_state(dun) if cache else None
+    if str(CORRIDOR.parent) not in sys.path:
+        sys.path.append(str(CORRIDOR.parent))
+    import corridor as cor
     archives = {name: results.file_hash(db.source) for name, (db, _) in opened.items()} if cache else {}
     kept = lambda kind, *parts: runtime / "cache" / TOOL / "results" / f"{kind}-{results.digest(state, parts)}.pickle" if cache else None  # noqa: E731
     clock.part("hashed what the results come from")
@@ -1557,6 +1637,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
         side_refs = [r for r in dict.fromkeys([dun.accept_ref, *dun.compare_refs, *own.values()]) if r in dun.records()] if bundles and dun.places else []
         notes += [f"log {r} is not stored: left out of uptime and presses" for r in dun.compare_refs if bundles and r not in dun.records()]
         with ProcessPoolExecutor(jobs, mp_context=fork) as pool:
+            contact_jobs = {r: pool.submit(results.through, kept("contacts", r), log_contacts, r) for r in dun.records()}
             responses = str(runtime / "cache" / "warcraftlogs")
             side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, responses) for r in side_refs}
             key_jobs = {}
@@ -1608,6 +1689,17 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
             runs = sorted({k.run for k in keys})
             doc["sets"][name] = dict(archive=str(db.source), runs=runs, build=db.build(runs[0]), levels=by, keys=rows)
+        contacts, unread = [], []
+        for r, j in contact_jobs.items():
+            try:
+                contacts.append(j.result())
+            except mpc.Fail:
+                unread.append(r)
+        if unread:
+            notes.append(f"logs {', '.join(unread)} cannot be read: their creatures do not count for *Pulls no log makes*")
+        every = [k for s in doc["sets"].values() for k in s["keys"]]
+        doc["unlogged"] = sorted(behind.unlogged(every, [c for c in contacts if c], cor.match_spawns)) if any(contacts) else None
+        clock.part("matched the logs' creatures to the spawns")
         clock.at = time.monotonic()
         doc["compare"] = dict(accept=finish_accept(running, out), gaps=gaps) if running else None
         if running:
@@ -1757,7 +1849,8 @@ def report(archive, dungeon_key, against, out, span, compare, give_up, jobs, cac
     text = render(doc, dun)
     (out / "report.md").write_text(text)
     print(out / "report.md")
-    print("\n".join(text.split("## Keys of")[0].splitlines()[4:]))
+    marks = [m for m in ("## Damage over the clock, key by key", "## Presses, key by key") if m in text]
+    print("\n".join(text.split(marks[0] if marks else "## Keys of")[0].splitlines()[4:]))
 
 
 @cli.command()
