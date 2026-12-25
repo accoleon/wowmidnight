@@ -18,6 +18,7 @@
   mplus-compare buffs       --ref R --ours DB [...]   every buff each player holds: applications, time up, what only one side has
   mplus-compare healing     --ref R --ours DB [...]   heals given and absorbs held, per player and spell
   mplus-compare cooldowns   --ref R --ours DB [...]   the cooldowns the reference casts together, ours beside them
+  mplus-compare timeline    --ours DB [...]           each member beside the logged one of its spec by phase, its log chosen by route
   mplus-compare targets     --ref R --ours DB [...]   what each spec casts by the number of creatures in the fight
   mplus-compare idle        --ref R --ours DB [...]   combat time without an action, and the casts our log leaves out
   mplus-compare leaves      --ref R --ours DB [...]   what is alive in the fight when the tank leaves it for a pull far away
@@ -66,6 +67,7 @@ sys.path.insert(0, str(HERE))
 import align  # noqa: E402  (one stretch, member beside member)
 import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
+import timeline  # noqa: E402  (each member beside the logged one by phase)
 
 
 class _Self:
@@ -75,7 +77,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -3704,6 +3706,34 @@ def align_(on, watch, lead, span, step, first_s, casts_of, until, **kw):
     lo, hi = [float(x) for x in kw["window"].split("-")] if kw["window"] else (0.0, 300.0)
     watched = list(dict.fromkeys([on, *(int(x) for x in (watch or "").split(",") if x.strip())]))
     emit([align.section(ctx.ref, ctx.parties, ctx.spells, on, watched, lead, span, step, (lo, hi), first_s, casts_of, until)], kw, ctx)
+
+
+@cli.command("timeline", help="each member of our keys beside the logged member of its spec, by phase (draw, stand, walk, boss): distance to the tank, yards, "
+                              "seconds without a cast, movement abilities; offerings; the answers to harmful abilities; the largest differences ranked. Each key is "
+                              "compared with the log its route was read from, as mplus-run report does")
+@click.option("--ours", "ours_specs", multiple=True, required=True, help="bots-events .sqlite or .sqlite.zst, or a set's directory, optionally PATH:RUN (repeatable)")
+@click.option("--ref", help="compare every key with this log: a stored mplus-ref run id, or CODE#FIGHT")
+@click.option("--dungeon", help="the dungeon's data file in tools/mplus-run/dungeons (default: the keys' own)")
+@click.option("--party", help="only these party suffixes (comma-separated)")
+@click.option("--level", type=int, help="only keys of this level")
+@click.option("--top", type=click.IntRange(min=1), default=30, show_default=True, help="rows of the ranked list")
+@click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
+@click.option("--json", "as_json", is_flag=True, help="print the result as JSON")
+@click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here; the ranked list is printed")
+def timeline_(ours_specs, ref, dungeon, party, level, top, cache, as_json, out):
+    doc = timeline.analyse(*timeline.collect(ours_specs, ref, dungeon, set(party.split(",")) if party else None, level, cache))
+    if out:
+        meta = {"ref": "each key's log", "ours": list(ours_specs), "command": " ".join([TOOL] + sys.argv[1:]), "clock": doc["clocks"]}
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / "report.md").write_text(render_markdown(timeline.sections(doc, top), meta))
+        (Path(out) / "report.json").write_text(json.dumps(doc, indent=1))
+    if as_json:
+        print(json.dumps(doc, indent=1))
+    else:
+        secs = timeline.sections(doc, top, per_key=False)
+        render_text(secs[:1] if out else secs, sys.stdout)
+        if out:
+            print(f"report: {Path(out) / 'report.md'}")
 
 
 @cli.command(help="the reference's players and gathers, and each party's chains")
