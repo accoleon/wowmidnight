@@ -148,10 +148,11 @@ def section(level, sets, log, main, table, spell, creature):
     if starts:
         out += ["What else was in the fight as a boss was begun:", ""] + table(["boss", "log", "ours"], starts)
     for name, s in sets.items():
-        old = [k for k in s["keys"] if k["level"] == level]
-        if name == main or not old:
+        # A key the server stopped under has no time and no end of its own.
+        new, old = ([k for k in have if k["level"] == level and k["result"] != "server stopped"] for have in (keys, s["keys"]))
+        if name == main or not old or not new:
             continue
-        out += [f"Mean a key against {name} ({len(keys)} and {len(old)} keys). By chance: how often a random deal of these keys into two sets differs as "
+        out += [f"Mean a key against {name} ({len(new)} and {len(old)} keys). By chance: how often a random deal of these keys into two sets differs as "
                 "much; above 10 % the difference is not shown to be real.", ""]
-        out += table(["", main, name, "by chance"], [[r["measure"], f"{r['new']:.2f}", f"{r['old']:.2f}", f"{100 * r['chance']:.0f} %"] for r in change_table(keys, old)])
+        out += table(["", main, name, "by chance"], [[r["measure"], f"{r['new']:.2f}", f"{r['old']:.2f}", f"{100 * r['chance']:.0f} %"] for r in change_table(new, old)])
     return out

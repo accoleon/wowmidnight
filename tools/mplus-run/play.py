@@ -12,6 +12,7 @@ import signal
 import subprocess
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import psutil
@@ -208,6 +209,7 @@ class Plan:
         self.reach = reach   # (key's milestones) -> the second from which it cannot be timed, or None
         self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
         self.shell, self.clock = shell or Shell(root), clock
+        self.crash = None
         if name == "live" or not re.fullmatch(r"[A-Za-z0-9][\w-]*", name):
             raise PlayError(f"{name!r} is no slice: a set runs on a slice of ./stack.sh list, never on the live stack")
         self.home = slice_home(root, name)
@@ -295,6 +297,8 @@ class Plan:
             print("  compare every bot with it, and stop when one differs")
             print(show(verify_command(self.name, self.set_file)))
         print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
+        print("  a server that starts again meanwhile (a new run of the archive, or a new start time of its container) ends the set at once: "
+              "it is saved, the keys still running are \"server stopped\", and the exit code is 2")
         print(f"7. save bots-events.sqlite.zst, the server's logs, set.json and MD5SUMS to {self.out}")
         print(f"8. take the containers down\n{show(self.take_down())}" if self.down else "8. leave the containers up (--down takes them down)")
 
@@ -319,6 +323,12 @@ class Plan:
 
     def restart(self):
         return ["docker", "restart", f"wow-{self.name}-worldserver"]
+
+    def inspect(self):
+        return ["docker", "inspect", "-f", "{{.State.StartedAt}}", f"wow-{self.name}-worldserver"]
+
+    def coredumps(self, since_s, until_s):
+        return ["coredumpctl", "list", "--no-pager", f"--since=@{since_s}", f"--until=@{until_s}", "worldserver"]
 
     def config_files(self):
         return [f for f in (self.dir / "configs/worldserver.conf", *sorted((self.dir / "configs/bots.d").glob("*.conf"))) if f.is_file()]
@@ -425,26 +435,75 @@ class Plan:
                     f.writelines(f"{now} {line.strip()}\n" for line in text.splitlines() if "BOTPERF" in line)
             done.wait(TICK_S)
 
-    def watch(self, since_ms):
-        """Follow the keys until each is over. {key label: its last state}, and why the watch ended early."""
+    def started_at(self):
+        """When the server's container started, "" when docker does not say."""
+        try:
+            code, text = self.shell.run(self.inspect(), 30)
+        except OSError:
+            return ""
+        return "" if code else text.strip()
+
+    def boot(self):
+        """The server that runs now: its run of the archive and its container's start."""
+        db = arc.Archive(self.archive, live=True)
+        run = db.last_run()
+        db.con.close()
+        return run, self.started_at()
+
+    def restarted(self, db, boot):
+        """(the last row of the server of `boot`, the start of the one after it) in ms when the server has started again, else None."""
+        run, started = boot
+        again = db.restart_ms(run)
+        if again is None:
+            now = self.started_at()
+            if not (started and now and now != started):
+                return None
+            try:
+                again = int(datetime.fromisoformat(now).timestamp() * 1000)
+            except ValueError:
+                again = int(self.clock.time() * 1000)
+        return db.newest_ms(run) or again, again
+
+    def judge(self, db, k, running_s, old):
+        """The state of a key at second `running_s` of its clock. `old`: the state it was given up with, which a late kill does not change."""
+        p = db.progress(k)
+        p |= dict(level=k.level, running_s=running_s)
+        p["result"] = "finished" if p["complete"] else "run ended" if p["ended"] else \
+            "not timed, given up" if running_s >= self.dun.give_up_s else \
+            f"played to {self.until_s} s" if self.until_s and running_s >= self.until_s else "running"
+        if p["result"] == "running" and self.reach:
+            done, _ = db.milestones(k)
+            if (at := self.reach(**done)) is not None and at <= running_s:
+                p |= dict(result=f"out of reach of its limit at {at:.0f} s, given up", out_of_reach_s=at, deaths=len(done["died"]))
+            if old and "out_of_reach_s" in old:
+                p |= {f: old[f] for f in ("result", "out_of_reach_s", "deaths")}
+        return p
+
+    def watch(self, since_ms, boot=None):
+        """Follow the keys until each is over. {key label: its last state}, and why the watch ended early. A server that started
+        again since `boot` ends the watch: a key that was not over then is "server stopped", and `self.crash` holds the two times."""
         begun, keys, state, told = self.clock.time(), [], {}, set()
+        boot, self.crash = boot or self.boot(), None
         while True:
             db = arc.Archive(self.archive, live=True)
             now = self.clock.time()
             if len(keys) < len(self.keys):
                 keys = [k for k in db.keys(self.spec_names, self.dun.mode) if k.start_ms >= since_ms]
+            if crash := self.restarted(db, boot):
+                self.crash = crash
+                for k in keys:
+                    last = db.last_ms(k.run, k.members)
+                    at = (last - k.start_ms) / 1000 if last else 0.0
+                    p = self.judge(db, k, at, state.get(k.label) if k.label in told else None)
+                    if p["result"] == "running":
+                        p |= dict(result=f"server stopped at {at:.0f} s", server_stopped_s=at)
+                    state[k.label] = p
+                    self.say(f"{k.label} +{k.level}: {p['result']}, forces {p['forces']}/{p['need']}, bosses {p['bosses']}")
+                db.con.close()
+                clock = lambda ms: time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(ms / 1000))
+                return state, f"the server stopped (a crash or a restart): its last row is of {clock(crash[0])}, a new server started {clock(crash[1])}"
             for k in keys:
-                p = db.progress(k)
-                p |= dict(level=k.level, running_s=now - k.start_ms / 1000)
-                p["result"] = "finished" if p["complete"] else "run ended" if p["ended"] else \
-                    "not timed, given up" if p["running_s"] >= self.dun.give_up_s else \
-                    f"played to {self.until_s} s" if self.until_s and p["running_s"] >= self.until_s else "running"
-                if p["result"] == "running" and self.reach:
-                    done, _ = db.milestones(k)
-                    if (at := self.reach(**done)) is not None and at <= p["running_s"]:
-                        p |= dict(result=f"out of reach of its limit at {at:.0f} s, given up", out_of_reach_s=at, deaths=len(done["died"]))
-                    if k.label in told:   # given up once: a late kill does not bring it back
-                        p["result"] = state[k.label]["result"]
+                p = self.judge(db, k, now - k.start_ms / 1000, state.get(k.label) if k.label in told else None)
                 state[k.label] = p
                 if p["result"] != "running" and k.label not in told:
                     told.add(k.label)
@@ -479,6 +538,16 @@ class Plan:
                 lines.append(f"{hashlib.file_digest(f, 'md5').hexdigest()}  {n}\n")
         (self.out / "MD5SUMS").write_text("".join(lines))
 
+    def say_coredumps(self):
+        """What coredumpctl lists from a minute before the server's last row to two minutes after the new start; nothing without the command."""
+        crashed, again = self.crash
+        try:
+            _, text = self.shell.run(self.coredumps(crashed // 1000 - 60, again // 1000 + 120), 60)
+        except OSError:
+            return
+        if text.strip():
+            print(f"coredumpctl list:\n{text.strip()}", flush=True)
+
     def run(self):
         self.require_slice()
         if (self.out / "bots-events.sqlite.zst").exists():
@@ -494,7 +563,7 @@ class Plan:
             self.wait_quiet()
             self.out.mkdir(parents=True, exist_ok=True)
             self.set_file.write_text(self.compose(), encoding="utf-8")
-            since = self.clock.time()
+            since, boot = self.clock.time(), self.boot()
             sampler = threading.Thread(target=self.sample, args=(done,), daemon=True)
             sampler.start()
             self.say(f"staging {len(self.keys)} parties")
@@ -509,7 +578,9 @@ class Plan:
                     raise PlayError(("a staged bot is not the logged player" if code == 1 else f"the check of the bots failed (exit {code})") +
                                     f", see {self.out / 'verify.txt'}; --no-verify plays on:\n{text.strip()[-3000:]}")
                 self.say(text.strip().splitlines()[-1] if text.strip() else "the bots are as staged")
-            state, early = self.watch(int(since * 1000))
+            state, early = self.watch(int(since * 1000), boot)
+            if self.crash:
+                self.say(f"SERVER STOPPED: {early}")
             self.clock.sleep(AFTER_S)
             done.set()
             sampler.join()
@@ -519,6 +590,8 @@ class Plan:
             if self.down:
                 self.must(self.take_down(), 300, "taking the containers down")
             self.say(f"saved to {self.out}")
+            if self.crash:
+                self.say_coredumps()
             print(f"next: tools/mplus-run/mplus-run report {self.out / 'bots-events.sqlite.zst'} --dungeon {self.dun.key} --out {self.out / 'report'}")
             if early:
                 raise PlayError(f"the set is not whole: {early}")

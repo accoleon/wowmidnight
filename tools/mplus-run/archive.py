@@ -556,9 +556,19 @@ class Archive:
         """When the server that writes the archive started."""
         return self.con.execute("select max(started_ms) from run").fetchone()[0] or 0
 
-    def newest_ms(self):
-        rows = [self.con.execute(f"select id, t from {table} order by id desc limit 1").fetchone() for table in self.tables]
-        return max(filter(None, rows))[1]
+    def newest_ms(self, run=None):
+        """The time of the row written last, of one run when given; None when that run has no row."""
+        where, args = (" where run_id=?", (run,)) if run else ("", ())
+        rows = [self.con.execute(f"select id, t from {table}{where} order by id desc limit 1", args).fetchone() for table in self.tables]
+        return max(filter(None, rows), default=(None, None))[1]
+
+    def last_run(self):
+        return self.con.execute("select max(run_id) from run").fetchone()[0] or 0
+
+    def restart_ms(self, run):
+        """When the server started again after a run: the start of the run that follows it, None without one."""
+        row = self.con.execute("select started_ms from run where run_id>? order by run_id limit 1", (run,)).fetchone()
+        return row[0] if row else None
 
 
 def cut_copy(archive, keys, span_s, out):

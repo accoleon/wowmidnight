@@ -34,6 +34,10 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
 5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
+   A server that starts again while keys run (a new row in the archive's `run` table, or a new start time of the slice's
+   worldserver container) ends the watch at once. The set is still saved (step 6, the logs the old server rolled among them), each key
+   not yet over is "server stopped at N s" in `set.json` (N: its clock at its last row), the crash is printed with its time and
+   the `coredumpctl list` lines of that time where the command exists, and `play` exits 2.
    `--until S` plays one stretch: every key is over at second S of its clock ("played to S s") and none is given up before; with a
    stage file that starts past a boss (`cleared` in docs/bot-stage-files.md) a set of one place takes minutes.
 6. Saves `bots-events.sqlite.zst`, the server's logs, `set.json` (the keys with their results) and `MD5SUMS`. `--down` then
@@ -47,6 +51,9 @@ Every key of every set is cut at the same second, the give-up time (`--span S` s
 A key is given up sooner, in `play` and in `report` by the same rule, at the second from which it cannot be timed: its clock, the penalty
 of its deaths (`death_penalty_s`, 15) and the seconds the fastest log of `pacing_refs` still needed with the same enemy forces and bosses
 dead are together over the limit by more than `spare_s` (120). `--no-give-up` leaves the rule out.
+A key that had not ended when the archive's `run` table goes on to a later run is "server stopped at N s": the totals
+count it under "server stopped", not among the keys finished of so many, the means against older sets leave it out, and a line at the
+top names it.
 `report.md` holds the tables to read (totals, the keys, damage by place and part, pulls no log makes, presses, the last also key by key, then the front page and the rest), `report.json` every row behind them; the same input writes the same bytes. The seconds
 of each part go to stderr. A log's tables are computed once and kept under `$RUNTIME_ROOT/cache/mplus-run` until the tool, the data
 file or the log changes. So are the tables of each key and every `mplus-compare` result (`cache/mplus-run/results`), by the archive's

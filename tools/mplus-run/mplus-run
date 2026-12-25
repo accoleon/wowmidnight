@@ -799,7 +799,10 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     spawn_of = {e.creature: e.spawn for e in rows.engaged}
     for p in phases:
         p |= behind.walked(rows.damage, rows.positions, spawn_of, p["start"], p["start"] + p["seconds"])
-    out = dict(
+    again = db.restart_ms(key.run) if result == "archive ends" else None
+    if again:
+        result = "server stopped"
+    out = dict(server_restart_ms=again,
         pace=pace_rows([(t, n) for t, _, n, _ in rows.forces], rows.forces_need, [b["killed"] for b in bosses if b["killed"]], rows.end),
         heals=heal_rows(bounds, rows.taken, healed, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, rows.damage), taken=taken_rows(bounds, rows.taken, lambda g: key.members.get(g, {}).get("role"), side.n), names={str(x.entry): x.name for x in rows.taken if x.entry},
         phases=phases, curve=curve_rows(bounds, rows.damage), bands=band_rows(side, rows.damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in rows.damage)), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
@@ -884,7 +887,7 @@ def mean_of(values):
 def level_summary(keys):
     fin = [k for k in keys if k["result"] == "finished"]
     out = dict(
-        keys=len(keys), finished=len(fin), in_time=sum(k["in_time"] for k in keys), median_time=median([k["time"] for k in fin]),
+        keys=len(keys), finished=len(fin), server_stopped=sum(k["result"] == "server stopped" for k in keys), in_time=sum(k["in_time"] for k in keys), median_time=median([k["time"] for k in fin]),
         deaths=sum(k["deaths"] for k in keys), wipes=sum(len(k["wipes"]) for k in keys), forces=median([k["forces"] for k in keys]),
         bosses_killed=sum(k["bosses_killed"] for k in keys))
     out["boss_seconds"] = {b["name"]: median([x["seconds"] for k in keys for x in k["bosses"] if x["name"] == b["name"] and x["seconds"]])
@@ -985,9 +988,22 @@ def mmss(t):
 def key_result(k):
     if k["result"] == "finished":
         return f"{k['time']:.0f} s, {'in time' if k['in_time'] else 'over time'}"
+    if k["result"] == "server stopped":
+        return f"server stopped at {k['end']:.0f} s"
     if k["result"] == "given up":
         return f"not timed, {'out of reach' if k['out_of_reach_s'] else 'given up'} at {k['end']:.0f} s"
     return f"not timed, {k['result']} at {k['end']:.0f} s" + (f" ({k['why_ended']})" if k["why_ended"] else "")
+
+
+def stopped_lines(sets):
+    """One line per set with keys the server stopped under."""
+    out = []
+    for name, s in sets.items():
+        if keys := [k for k in s["keys"] if k["result"] == "server stopped"]:
+            again = ", ".join(time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(ms / 1000)) for ms in sorted({k["server_restart_ms"] for k in keys}))
+            out += [f"**Server stopped** in {name} (a new server started {again}): " + ", ".join(f"{k['key']} at {k['end']:.0f} s" for k in keys) +
+                    ". These keys had not ended: they count as server stopped, not as given up or untimed.", ""]
+    return out
 
 
 def seconds_so_far(row, key):
@@ -1175,17 +1191,19 @@ def render(doc, dun):
                  f"needed from there are over the limit by more than {num(g['spare_s'])} s")
     out += [f"Limit {num(doc['limit_s'])} s; {span}. A second counts as fight when a blow falls between the party and a creature it "
             "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
+    out += stopped_lines(sets)
     out += [f"- {x['lead']['clock']}" for x in logs.values() if x["lead"]["clock"]] + [""] if logs else []
     out += ["## Totals", ""]
     rows = []
+    stopped = any(t["server_stopped"] for s in sets.values() for t in s["levels"].values())
     for lv in levels:
         for n, s in sets.items():
             if t := s["levels"].get(str(lv)):
                 boss = " / ".join(num(x) for x in t["boss_seconds"].values())
-                rows.append([f"+{lv}", n, f"{t['finished']}/{t['keys']}", t["in_time"], num(t["median_time"]), t["deaths"], t["wipes"],
+                rows.append([f"+{lv}", n, f"{t['finished']}/{t['keys'] - t['server_stopped']}", *([t["server_stopped"]] if stopped else []), t["in_time"], num(t["median_time"]), t["deaths"], t["wipes"],
                              t["bosses_killed"], num(t["forces"]), boss, " / ".join(num(t["classes"][c]) for c in CLASSES)])
     names = " / ".join(b["name"] for b in dun.bosses)
-    out += table(["key", "set", "finished", "in time", "median s", "deaths", "wipes", "boss kills", "median forces", f"median s: {names}",
+    out += table(["key", "set", "finished", *(["server stopped"] if stopped else []), "in time", "median s", "deaths", "wipes", "boss kills", "median forces", f"median s: {names}",
                   "mean s: " + " / ".join(CLASSES)], rows)
     views = {lv: own_views(doc, dun, lv) for lv in levels}
     keys_part, rows = [f"## Keys of {main}", ""], []
@@ -1197,7 +1215,8 @@ def render(doc, dun):
                      f"{k['forces']}/{k['forces_need']}", at])
     keys_part += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "where it stood"], rows)
     if len(sets) > 1:
-        keys_part += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else f"no, {k['forces']} forces") +
+        keys_part += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else
+                           f"{key_result(k) if k['result'] == 'server stopped' else 'no'}, {k['forces']} forces") +
                            f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") for k in s["keys"] if k["level"] == lv)]
                            for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
     out += keys_part + behind_sections(doc, dun, levels, views)
@@ -2074,7 +2093,8 @@ def dungeons():
 @click.option("--until", "until_s", type=click.IntRange(min=1), help="play one stretch: every key is over at this second of its clock, and none is given up before")
 @click.option("--dry-run", is_flag=True, help="print each step, run nothing")
 def play(slice_name, dungeon_key, levels, stage, refs, verify, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
-    """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs."""
+    """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs. A server
+    that starts again while keys run ends the set, which is saved with those keys as "server stopped"; exit code 2."""
     import play as player
     dun = dungeon(dungeon_key)
     if refs and stage:

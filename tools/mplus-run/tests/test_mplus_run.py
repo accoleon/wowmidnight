@@ -624,7 +624,8 @@ class FakeShell:
         self.calls, self.on_stage, self.stopped = [], on_stage, False
         self.answers = {"rev": (0, "rev ok: s1 runs abc123 (its tree HEAD)\n"), "check": (0, "world files=3 applied=3 pending=0 newest=x\n"),
                         "count": (1, "0\n"), "bots perf": (0, "BOTPERF world_tick bots=1 max_us=5430 core_pct=4\n"),
-                        "server info": (0, "TrinityCore rev. abc123\nUpdate time diff: 12ms.\n"), "restart": (0, ""), "down": (0, ""), "verify": (0, "10 of 10 bots as staged\n")} | answers
+                        "server info": (0, "TrinityCore rev. abc123\nUpdate time diff: 12ms.\n"), "restart": (0, ""), "down": (0, ""), "verify": (0, "10 of 10 bots as staged\n"),
+                        "inspect": (0, "2026-01-01T00:00:00.123456789Z\n"), "list": (0, "TIME PID SIG EXE\nThu 18:08:54 493904 SIGSEGV /usr/local/bin/worldserver\n")} | answers
 
     def run(self, args, timeout=120):
         args = [str(a) for a in args]
@@ -1144,3 +1145,137 @@ def test_accept_is_run_once_for_one_input(world, monkeypatch):
     assert got[0] == got[1] == (1, "failed points\n", '{"count": 1}\n') and runs.read_text() == "run\n"
     path.write_bytes(b"cut off")
     assert mr.results.through(path, mr.run_accept, ["--ref", "5"], "ours.sqlite", 100) == got[0] and runs.read_text() == "run\nrun\n"
+
+
+# ---- a server that starts again
+
+def crash(path, again_ms):
+    """A new server's run row and a row of it, as the archive has them after a restart."""
+    con = sqlite3.connect(path)
+    con.execute("insert into run values (2, ?, 'abc123', '')", (again_ms,))
+    con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (2, ?, null, 'Group', 'run', 'boot', '', '{}')", (again_ms + 60,))
+    con.commit()
+    con.close()
+
+
+def one_done_one_running(root, clock):
+    """The first key of `staged` is complete at 70 s; the second writes its last row at 80 s, then the server starts again."""
+    def write():
+        start = int(clock.time() * 1000) + 1000
+        archive = root / "stacks/active/s1" / player.arc.LIVE_FILE
+        db = Db.__new__(Db)
+        db.con = sqlite3.connect(archive)
+        play_key(db, db.party(1, 11, 12, 10, start=start), 11, 12, start=start)
+        db.party(2, 21, 22, 12, start=start)
+        for s in range(0, 81, 5):
+            db.add(s, 21, "Movement.pos.at", {}, start=start)
+        db.close()
+        crash(archive, start + 130000)
+        (root / "stacks/active/s1/logs/worldserver/Server.log.2026-12-25_02-08-55").write_text("the old server\n")
+    return write
+
+
+def test_play_stops_at_once_when_the_server_starts_again(slice_root, capsys):
+    clock = FakeClock(time.time())
+    begun = clock.now
+    shell = FakeShell(one_done_one_running(slice_root, clock))
+    with pytest.raises(player.PlayError, match="not whole: the server stopped"):
+        make_plan(slice_root, shell, clock=clock).run()
+    out = slice_root / "out"
+    doc = json.loads((out / "set.json").read_text())
+    assert {k: v["result"] for k, v in doc["keys"].items()} == {"x1": "finished", "x2": "server stopped at 80 s"}
+    assert doc["keys"]["x2"]["server_stopped_s"] == 80 and "server_stopped_s" not in doc["keys"]["x1"]
+    assert "server stopped" in doc["ended_early"] and clock.now - begun < 20
+    assert {"bots-events.sqlite.zst", "Server.log.zst", "Server.log.2026-12-25_02-08-55.zst", "MD5SUMS"} <= {p.name for p in out.iterdir()}
+    text = capsys.readouterr().out
+    assert "SERVER STOPPED" in text and "SIGSEGV" in text
+    assert next(c for c in shell.calls if c[0] == "coredumpctl")[-1] == "worldserver"
+
+
+def test_play_sees_a_new_container_start_without_a_run_row(slice_root):
+    clock = FakeClock(time.time())
+    started = iter(["2026-01-01T00:00:00.5Z"])
+
+    class Shell(FakeShell):
+        def run(self, args, timeout=120):
+            if "inspect" in args:
+                return 0, next(started, "2026-01-01T00:30:00.123456789Z")
+            if args[0] == "coredumpctl":
+                raise FileNotFoundError(args[0])   # no such command: the set is saved all the same
+            return super().run(args, timeout)
+
+    def write():
+        staged(slice_root, clock)()
+        con = sqlite3.connect(slice_root / "stacks/active/s1" / player.arc.LIVE_FILE)
+        con.execute("delete from event where t > ?", (int(clock.time() * 1000) + 61000,))   # the last rows: second 60 of the keys
+        con.commit()
+        con.close()
+
+    with pytest.raises(player.PlayError, match="not whole: the server stopped"):
+        make_plan(slice_root, Shell(write), clock=clock).run()
+    keys = json.loads((slice_root / "out/set.json").read_text())["keys"]
+    assert len(keys) == 2 and all(k["result"].startswith("server stopped at ") for k in keys.values())
+
+
+def test_a_restart_by_play_itself_and_earlier_runs_are_no_crash(slice_root):
+    """Runs of the boots before the keys, the last of them from the restart of step 1."""
+    archive = slice_root / "stacks/active/s1" / player.arc.LIVE_FILE
+    con = sqlite3.connect(archive)
+    con.execute("update run set started_ms=1")
+    con.commit()
+    con.close()
+    conf = slice_root / "stacks/active/s1/configs/bots.d/bots.conf"
+    conf.write_text(conf.read_text().replace("GatherLearn = 0", "GatherLearn = 1"))
+    clock = FakeClock(time.time())
+
+    class Shell(FakeShell):
+        def run(self, args, timeout=120):
+            if "restart" in args:
+                con = sqlite3.connect(archive)
+                con.execute("insert into run values (2, ?, 'abc123', '')", (int(time.time() * 1000) + 5000,))
+                con.commit()
+                con.close()
+            return super().run(args, timeout)
+
+    def write():
+        start = int(clock.time() * 1000) + 1000
+        db = Db.__new__(Db)
+        db.con = sqlite3.connect(archive)
+        for n, level, guid in ((1, 10, 11), (2, 12, 21)):
+            who = db.party(n, guid, guid + 1, level, start=start)
+            db.add(70, guid, "Group.run.keystone_complete", who | dict(elapsed_ms=70000, limit_ms=100000, in_time=True), start=start)
+        db.con.execute("update event set run_id=2")
+        db.close()
+
+    shell = Shell(write)
+    make_plan(slice_root, shell, clock=clock).run()
+    doc = json.loads((slice_root / "out/set.json").read_text())
+    assert doc["ended_early"] is None and {k["result"] for k in doc["keys"].values()} == {"finished"}
+    assert ["docker", "restart", "wow-s1-worldserver"] in shell.calls and not any(c[0] == "coredumpctl" for c in shell.calls)
+
+
+def test_report_names_the_keys_the_server_stopped_under(world):
+    con = sqlite3.connect(world / "set.sqlite")
+    con.execute("delete from event where t > ? and guid in (21, 22)", (T0 + 80000,))
+    con.execute("update encounter set ended_ms=null, result=null where instance_id=2")
+    con.commit()
+    con.close()
+    (world / "before.sqlite").write_bytes((world / "set.sqlite").read_bytes())
+    crash(world / "set.sqlite", T0 + 130000)
+    doc = build(world, against=[f"old={world / 'before.sqlite'}"])
+    fast, slow = doc["sets"]["set"]["keys"]
+    assert (fast["result"], slow["result"], slow["end"]) == ("finished", "server stopped", 80)
+    assert doc["sets"]["set"]["levels"]["12"]["server_stopped"] == 1
+    assert [k["result"] for k in doc["sets"]["old"]["keys"]] == ["finished", "archive ends"]
+    text = mr.render(doc, mr.dungeon("test-halls"))
+    assert "**Server stopped** in set" in text.split("## Totals")[0] and "x2 at 80 s" in text
+    assert "| server stopped at 80 s |" in text and "| +12 | set | 0/0 | 1 |" in text and "| +12 | old | 0/1 | 0 |" in text
+    assert "Mean a key against old" in text.split("## Front page, +10")[1].split("## Front page, +12")[0]
+    assert "Mean a key against old" not in text.split("## Front page, +12")[1].split("\n## ")[0]
+
+
+def test_report_keeps_a_key_given_up_before_the_server_stopped(world):
+    crash(world / "set.sqlite", T0 + 200000)
+    doc = build(world)
+    assert [k["result"] for k in doc["sets"]["set"]["keys"]] == ["finished", "given up"]
+    assert "Server stopped" not in mr.render(doc, mr.dungeon("test-halls"))
