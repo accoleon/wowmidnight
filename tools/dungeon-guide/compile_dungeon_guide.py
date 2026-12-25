@@ -106,7 +106,7 @@ WINDOW_ACTIONS = {"burst": {"potion": 1, "trinket": 2, "haste": 3},
                   "guard": {"healthpot": 1, "healthstone": 2}}
 WINDOW_USAGE = {"burst": "burst route [NAME/]PULL | boss [NAME/]ENTRY  +SECONDS spec ID | ACTION@OFFSET[, ...]  # comment",
                 "guard": "guard route [NAME/]PULL | boss [NAME/]ENTRY  +[-]SECONDS spec ID | ACTION@OFFSET[>SPEC][, ...]  # comment"}
-STRIKE_USAGE = "strike route [NAME/]FIRST-LAST spec ID | ENTRY SECONDS[, ...]  # comment"
+STRIKE_USAGE = "strike route [NAME/]FIRST-LAST spec ID | ENTRY SECONDS[ dead][, ...]  # comment"
 GUARD_BEFORE_S = 600        # a guard window begins at most this long before its anchor
 ROUTE_NAME_MAX = 32  # bot_dungeon_route.name
 CORRIDOR_KINDS = ("to", "drag", "stand")    # bot_dungeon_corridor.kind, in the order they are walked
@@ -270,7 +270,7 @@ class Strike:
     pull: int
     last: int
     spec: int
-    steps: list         # (creature entry, seconds)
+    steps: list         # (creature entry, seconds, whether it stays until the creature is dead)
 
 
 @dataclass
@@ -1042,14 +1042,15 @@ def _parse_strike(g, rest, lineno):
     steps = []
     for item in m.group(4).split(","):
         t = item.split()
-        if len(t) != 2:
-            raise _Bad(f"a step is ENTRY SECONDS, got {item.strip()!r}")
+        dead = t[2:] == ["dead"]
+        if len(t) != 2 + dead:
+            raise _Bad(f"a step is ENTRY SECONDS[ dead], got {item.strip()!r}")
         entry, lasts = _uint(t[0], "creature entry"), _num(t[1], "seconds")
         if not entry or not 0 < lasts < 600:
             raise _Bad(f"a step is a creature entry and 0..600 s, got {item.strip()!r}")
         if steps and steps[-1][0] == entry:
             raise _Bad(f"two steps in a row on {entry} are one")
-        steps.append((entry, lasts))
+        steps.append((entry, lasts, dead))
     for s in g.strikes:
         if (s.route, s.spec) == (route, spec) and s.pull <= last and pull <= s.last:
             raise _Bad(f"spec {spec} already has a strike line for a pull of {pull}-{last} (line {s.line})")
@@ -2109,10 +2110,10 @@ def strike_sql(guides):
     for g in guides:
         out += [f"-- {g.name} (map {g.map_id}): {_repo_rel(g.path)}\n",
                 f"DELETE FROM `bot_dungeon_strike` WHERE `map_id` = {g.map_id};\n"]
-        rows = [f"({g.map_id}, {s.route}, {s.pull}, {s.last}, {s.spec}, {step}, {entry}, {round(lasts * 1000)})"
-                for s in g.strikes for step, (entry, lasts) in enumerate(s.steps, 1)]
+        rows = [f"({g.map_id}, {s.route}, {s.pull}, {s.last}, {s.spec}, {step}, {entry}, {round(lasts * 1000)}, {int(dead)})"
+                for s in g.strikes for step, (entry, lasts, dead) in enumerate(s.steps, 1)]
         if rows:
-            out.append("INSERT INTO `bot_dungeon_strike` (`map_id`, `route`, `pull`, `last_pull`, `spec`, `step`, `entry`, `lasts_ms`) VALUES\n"
+            out.append("INSERT INTO `bot_dungeon_strike` (`map_id`, `route`, `pull`, `last_pull`, `spec`, `step`, `entry`, `lasts_ms`, `to_death`) VALUES\n"
                        + ",\n".join(rows) + ";\n")
     return "".join(out)
 

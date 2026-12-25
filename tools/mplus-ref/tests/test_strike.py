@@ -50,3 +50,10 @@ def test_a_line_names_the_gather_and_each_steps_share():
     found = {71: stk.steps(attacks((A, 0, 10), (B, 10, 30))), 262: []}
     assert stk.guide_lines("log-1", stage, found, {A: "Tender"}) == [
         "strike route log-1/1-3 spec 71 | 11 10.0, 12 19.0  # log 0.0 s; Tender 10 of 10, 12 20 of 20"]
+
+
+def test_a_turn_from_a_dead_creature_ends_its_step_with_the_death_the_last_step_has_none():
+    rows = [a._replace(unit=str(a.entry)) for a in attacks((A, 0, 10), (B, 10, 20), (C, 20, 30))]
+    found = stk.steps(rows, {"11": 10.5, "12": 40.0, "13": 30.0})
+    assert [s.dead for s in found] == [True, False, False]
+    assert "11 10.0 dead, 12 10.0, 13 9.0" in stk.guide_lines("", stk.Stage(frozenset({1}), 0.0, 40.0), {71: found}, {})[0]

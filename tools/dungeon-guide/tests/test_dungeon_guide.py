@@ -1532,7 +1532,7 @@ def test_guard_and_burst_write_different_files():
 
 
 STRIKES = BURSTS + (
-    "strike route blood/4-4 spec 71 | 241814 28.5, 241808 24.5  # log 44.5 s; Earthwhisper Tender 16 of 16\n"
+    "strike route blood/4-4 spec 71 | 241814 28.5 dead, 241808 24.5  # log 44.5 s; Earthwhisper Tender 16 of 16\n"
     "strike route blood/4-4 spec 262 | 241813 57.2\n")
 
 
@@ -1544,7 +1544,7 @@ def test_strike_rows_are_the_steps_of_each_member(tmp_path):
     assert "--strike" in lines[0]
     assert lines[2] == "DELETE FROM `bot_dungeon_strike` WHERE `map_id` = 900;"
     assert [x.rstrip(",;") for x in lines[4:]] == [
-        "(900, 1, 4, 4, 71, 1, 241814, 28500)", "(900, 1, 4, 4, 71, 2, 241808, 24500)", "(900, 1, 4, 4, 262, 1, 241813, 57200)"]
+        "(900, 1, 4, 4, 71, 1, 241814, 28500, 1)", "(900, 1, 4, 4, 71, 2, 241808, 24500, 0)", "(900, 1, 4, 4, 262, 1, 241813, 57200, 0)"]
 
 
 @pytest.mark.parametrize("line, fragment", [
@@ -1553,6 +1553,7 @@ def test_strike_rows_are_the_steps_of_each_member(tmp_path):
     ("strike route blood/4 spec 250 | 1 5", "expected `strike route"),
     ("strike route blood/4-4 spec 999 | 1 5", "unknown specialization id 999"),
     ("strike route blood/4-4 spec 250 | 1@5", "a step is ENTRY SECONDS"),
+    ("strike route blood/4-4 spec 250 | 1 5 alive", "a step is ENTRY SECONDS"),
     ("strike route blood/4-4 spec 250 | 1 0", "a creature entry and 0..600 s"),
     ("strike route blood/4-4 spec 250 | 1 5, 1 6", "two steps in a row on 1 are one"),
     ("strike route blood/4-4 spec 71 | 1 5", "already has a strike line for a pull of 4-4"),

@@ -1232,7 +1232,8 @@ def strike_lines(mpc, ref, name, gathers, bosses, of_key):
     """([line], [note]) of `strike`."""
     actors, _ = ref.master()
     names = {a["gameID"]: a["name"] for a in actors.values() if a.get("gameID")}
-    attack = lambda t, key: stk.Attack(t, actors[int(key.split(".")[0])].get("gameID"), of_key.get(key))  # noqa: E731
+    attack = lambda t, key: stk.Attack(t, actors[int(key.split(".")[0])].get("gameID"), of_key.get(key), key)  # noqa: E731
+    deaths = {f'{e["targetID"]}.{e.get("targetInstance", 0)}': ref.fs(e["timestamp"]) for e in ref.events("Deaths", "Enemies", check=False) if e.get("targetID")}
     damage, casts = mpc.ref_player_damage(ref, None, None), mpc.ref_player_casts(ref, None, None, 250)
     attacks, notes = {}, []
     for pid, player in ref.players().items():
@@ -1251,7 +1252,7 @@ def strike_lines(mpc, ref, name, gathers, bosses, of_key):
         attacks[spec] = rows
     lines = []
     for stage in stk.stages(gathers, bosses):
-        by_spec = {spec: stk.steps([a for a in rows if stage.start <= a.t < stage.end and a.pull in stage.pulls]) for spec, rows in attacks.items()}
+        by_spec = {spec: stk.steps([a for a in rows if stage.start <= a.t < stage.end and a.pull in stage.pulls], deaths) for spec, rows in attacks.items()}
         lines += stk.guide_lines(name, stage, by_spec, names)
         for spec, found in by_spec.items():
             if not found:

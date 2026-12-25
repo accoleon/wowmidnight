@@ -137,7 +137,7 @@ prints (or with `--write` puts in the guide) the `strike` lines of `tools/dungeo
   Retribution Paladin) is read by its casts at creatures. Only attacks on creatures of the gather's own route pulls count, from the tank's
   stand to its next stand or a boss's first blow.
 - A step is a turn to a kind that lasts 4 s and has 3 attacks. A shorter one (an interrupt, a stop, a step out of reach) is left out and its
-  time goes to the step before it. Beside each step stand its attacks on the kind of all the member's attacks in those seconds.
+  time goes to the step before it. A step is `dead` when the creature the member struck last was dead as it turned to the next kind. Beside each step stand its attacks on the kind of all the member's attacks in those seconds.
 - A gather with too few attacks of a member has no line for it; a note names it. Of two members of one specialization the first is read.
 
 ## The route
