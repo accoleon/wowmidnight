@@ -808,15 +808,97 @@ def test_play_saves_and_fails_when_a_key_never_starts(slice_root):
     assert (slice_root / "out/bots-events.sqlite.zst").exists()
 
 
-def test_play_stops_when_a_staged_bot_differs(slice_root):
+DIFFERS = "Tankaaa (Warrior-Protection 1): 1 differences\n  versatility 63, not 0 (limit 9)\n9 of 10 bots as staged\n"
+
+
+class Verifies(FakeShell):
+    """`stage-library verify` gives the answers in turn, the last one from then on."""
+
+    def __init__(self, on_stage, *answers):
+        super().__init__(on_stage)
+        self.verifies, self.compared = list(answers), []
+
+    def run(self, args, timeout=120):
+        args = [str(a) for a in args]
+        if "verify" not in args:
+            return super().run(args, timeout)
+        self.calls.append(args)
+        self.compared.append(Path(args[-1]).read_text())
+        return self.verifies.pop(0) if len(self.verifies) > 1 else self.verifies[0]
+
+
+def checked_set(slice_root, *answers):
     clock = FakeClock(time.time())
-    shell = FakeShell(staged(slice_root, clock), verify=(1, "Tankaaa: 1 differences\n  Draenei, not Orc\n9 of 10 bots as staged\n"))
-    with pytest.raises(player.PlayError, match="(?s)not the logged player.*Draenei, not Orc"):
-        make_plan(slice_root, shell, clock=clock).run()
+    shell = Verifies(staged(slice_root, clock), *answers)
+    return shell, make_plan(slice_root, shell, clock=clock)
+
+
+def test_a_passing_difference_is_compared_again_and_does_not_count(slice_root):
+    shell, plan = checked_set(slice_root, (1, DIFFERS), (0, "5 of 5 bots as staged\n"))
+    plan.run()
+    assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is True
     check = next(c for c in shell.calls if "verify" in c)
     assert check == ["tools/stage-library/stage-library", "verify", "s1", str(slice_root / "out/set.stage")]
     assert shell.calls.index(check) > next(i for i, c in enumerate(shell.calls) if "stage" in c)
-    assert "Draenei, not Orc" in (slice_root / "out/verify.txt").read_text() and not (slice_root / "out/set.json").exists()
+    # Only the party of the bot that differs, whole, is compared again.
+    assert len(shell.compared) == 2 and "Tankaaa" in shell.compared[1] and "Tankaba" not in shell.compared[1]
+    assert shell.compared[1].count("\nparty ") == 1
+    assert "versatility 63" in (slice_root / "out/verify.txt").read_text()
+
+
+def test_a_lasting_difference_plays_the_set_and_is_named(slice_root):
+    shell, plan = checked_set(slice_root, (1, DIFFERS))
+    with pytest.raises(player.BotsError, match="set is saved, but a staged bot is not the logged player: Tankaaa: versatility 63") as e:
+        plan.run()
+    assert e.value.exit_code == player.EXIT_BOTS and "\n" not in e.value.reason
+    assert 2 < len(shell.compared) <= 1 + player.RECHECK_S // player.RECHECK_PAUSE_S
+    doc = json.loads((slice_root / "out/set.json").read_text())
+    assert doc["bots_checked"] == {"differ": {"Tankaaa": ["versatility 63, not 0 (limit 9)"]}}
+    assert doc["ended_early"] is None and doc["keys"]["x1"]["result"] == "finished"
+    assert mr.bots_checked(slice_root / "out/bots-events.sqlite.zst") == doc["bots_checked"]
+
+
+@pytest.mark.parametrize("answer", [(124, "no answer within 300 s"), (1, "Traceback (most recent call last):\nKeyError: 'x'\n")])
+def test_a_check_without_an_answer_plays_the_set_and_is_named(slice_root, answer):
+    shell, plan = checked_set(slice_root, answer)
+    with pytest.raises(player.BotsError, match="the check of the bots gave no answer"):
+        plan.run()
+    assert len(shell.compared) > 1
+    assert "unanswered" in json.loads((slice_root / "out/set.json").read_text())["bots_checked"]
+
+
+def test_a_check_that_answers_the_second_time_counts(slice_root):
+    shell, plan = checked_set(slice_root, (2, "stage-library: slice s1 did not answer"), (0, "10 of 10 bots as staged\n"))
+    plan.run()
+    assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is True
+
+
+def test_the_keys_are_read_while_the_bots_are_compared(slice_root, monkeypatch):
+    read = threading.Event()
+
+    class Waits(Verifies):
+        def run(self, args, timeout=120):
+            if "verify" in [str(a) for a in args]:
+                assert read.wait(20), "the keys are not read while the bots are compared"
+            return super().run(args, timeout)
+
+    clock = FakeClock(time.time())
+    plan = make_plan(slice_root, Waits(staged(slice_root, clock), (0, "")), clock=clock)
+    watch = plan.judge
+    monkeypatch.setattr(plan, "judge", lambda *a: (read.set(), watch(*a))[1])
+    plan.run()
+    assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is True
+
+
+@pytest.mark.parametrize("error, code", [(player.BotsError("the set is saved, but x"), 3),
+                                         (player.PlayError("staging failed (exit 1)", "7 ok, 1 failed"), 2)])
+def test_a_stop_exits_with_its_code_and_its_reason_last(monkeypatch, capsys, error, code):
+    def stop(**_):
+        raise error
+    monkeypatch.setattr(mr.cli, "main", stop)
+    with pytest.raises(SystemExit) as e:
+        mr.main()
+    assert e.value.code == code and capsys.readouterr().err.splitlines()[-1] == f"mplus-run: {error.reason}"
 
 
 def test_refs_go_through_the_reference_store(tmp_path):
@@ -948,7 +1030,7 @@ def test_play_checks_the_bots_only_when_every_party_is_prepared(slice_root, caps
         keystone_row(slice_root, start, "G2", "gathering", 1)
 
     clock = Clock(clock.time())
-    with pytest.raises(player.PlayError, match="not the logged player"):
+    with pytest.raises(player.PlayError):   # no key row: the set is not whole
         make_plan(slice_root, Shell(stage), clock=clock).run()
     assert checked and later <= checked[0] < later + 2 * player.POLL_S
     out = capsys.readouterr().out
@@ -958,8 +1040,8 @@ def test_play_checks_the_bots_only_when_every_party_is_prepared(slice_root, caps
 def test_play_checks_the_bots_as_they_are_after_the_preparation_limit(slice_root, capsys):
     clock = FakeClock(time.time())
     begun = clock.time()
-    shell = FakeShell(verify=(1, "Tankaaa: 1 differences\n"))
-    with pytest.raises(player.PlayError, match="not the logged player"):
+    shell = FakeShell(lambda: keystone_row(slice_root, int(begun * 1000) + 1000, "G1", "gathering", 1), verify=(1, "Tankaaa: 1 differences\n"))
+    with pytest.raises(player.PlayError, match="(?s)not the logged player.*not whole|not whole.*not the logged player"):
         make_plan(slice_root, shell, clock=clock).run()
     assert clock.time() - begun >= player.PREP_S
     assert f"0 of 2 parties are prepared (after {player.PREP_S} s)" in capsys.readouterr().out
@@ -982,6 +1064,14 @@ def test_report_names_the_unchecked_set(world):
     doc = build(world)
     assert doc["unchecked"] == ["set"]
     assert "**The bots were not checked** in set" in mr.render(doc, mr.dungeon("test-halls"))
+
+
+def test_the_report_warns_of_a_bot_that_differed(world):
+    (world / "set.json").write_text('{"bots_checked": {"differ": {"Diatorar": ["versatility 63, not 0 (limit 9)"]}}}')
+    doc = build(world)
+    assert doc["unchecked"] == [] and list(doc["bots_differ"]) == ["set"]
+    lines = mr.render(doc, mr.dungeon("test-halls")).splitlines()
+    assert lines[2] == "**Warning: a bot was not its logged player** in set: Diatorar: versatility 63, not 0 (limit 9)."
 
 
 def test_play_stops_on_a_failed_stage(slice_root):

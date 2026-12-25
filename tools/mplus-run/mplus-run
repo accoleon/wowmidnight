@@ -6,7 +6,7 @@
 """mplus-run - play a set of full Mythic+ keys on a slice and report it (tools/mplus-run/README.md).
 
 \b
-  mplus-run play SLICE --dungeon KEY --levels 20x4,24x4 --out DIR    check the slice, stage, check the bots, play, save
+  mplus-run play SLICE --dungeon KEY --levels 20x4,24x4 --out DIR    check the slice, stage, play, check the bots, save
   mplus-run play SLICE --dungeon KEY --refs RUN,RUN|all --out DIR    the same with the parties of logged raider.io runs
   mplus-run verify SLICE [--stage FILE | --refs RUN,RUN]             the bots on a slice against the log they were staged from
   mplus-run report ARCHIVE[:RUN] --dungeon KEY [--against NAME=ARCHIVE[:RUN]] --out DIR
@@ -1052,6 +1052,18 @@ def stopped_lines(sets):
     return out
 
 
+def differ_lines(sets):
+    """The warning for each set whose bots `play` found different from their logged players, or could not compare."""
+    out = []
+    for name, found in sets.items():
+        if "unanswered" in found:
+            out += [f"**Warning: the check of the bots gave no answer** in {name} ({found['unanswered']}): they are not known to be the logged players.", ""]
+        else:
+            who = "; ".join(f"{bot}: {', '.join(d)}" for bot, d in found["differ"].items())
+            out += [f"**Warning: a bot was not its logged player** in {name}: {who}.", ""]
+    return out
+
+
 def unchecked_lines(names):
     """The sets `play --no-verify` wrote."""
     return [f"**The bots were not checked** in {', '.join(names)} (`play --no-verify`): no bot was compared with its logged player.", ""] if names else []
@@ -1254,6 +1266,7 @@ def render(doc, dun):
     sets, logs, main = doc["sets"], doc["logs"], doc["main"]
     levels = sorted({int(lv) for s in sets.values() for lv in s["levels"]})
     out = [f"# {dun.name}: {main}" + (f" against {', '.join(n for n in sets if n != main)}" if len(sets) > 1 else ""), ""]
+    out += differ_lines(doc["bots_differ"])
     span = f"every key is cut at {doc['span_s']:.0f} s" if doc["span_s"] else "every key is read to its end"
     if g := doc["gives_up"]:
         span += (f", and before that at the second from which it cannot be timed: its clock, {num(g['death_s'])} s a death and what the fastest log of its level still "
@@ -1814,9 +1827,10 @@ def spell_names(doc):
 
 
 def bots_checked(archive):
-    """False when the set beside the archive says its bots were not compared with their logged players."""
+    """`bots_checked` of the set.json beside the archive: False when its bots were not compared with their logged players, a dict of
+    what the comparison found wrong, else True."""
     path = archive.parent / "set.json"
-    return not path.is_file() or json.loads(path.read_text()).get("bots_checked") is not False
+    return json.loads(path.read_text()).get("bots_checked", True) if path.is_file() else True
 
 
 def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True, cache=True):
@@ -1954,7 +1968,8 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
                 clock.part("counted abilities, uptime and presses", counted)
                 clock.part("waited for mplus-compare's analyses", waited - counted)
         doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if any(map(reach, levels)) else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes, byplace=by_place,
-                   unchecked=[n for n, (db, _) in opened.items() if not bots_checked(db.source)])
+                   unchecked=[n for n, (db, _) in opened.items() if bots_checked(db.source) is False],
+                   bots_differ={n: found for n, (db, _) in opened.items() if isinstance(found := bots_checked(db.source), dict)})
         for name, (db, keys) in opened.items():
             rows = [r | dict(log=c["log"], log_own=c["own"], log_shares=c["shared"]) for r, _, _ in read[name] for c in [chosen(r["route"], r["level"], r["members"])]]
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
@@ -2172,7 +2187,7 @@ def dungeons():
 @click.option("--stage", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="a stage file: with --levels its parties are dealt to the keys in order, over and over; without --levels it is staged as it is")
 @click.option("--refs", metavar="RUN,RUN|all", help="play the parties of these raider.io runs, each on its own route: one key each at its logged level, or with --levels dealt to the "
               "keys; a run not stored yet is fetched. all: every stored run of the dungeon with a stage, of the levels --levels names")
-@click.option("--verify/--no-verify", default=True, show_default=True, help="stop the set when a staged bot is not the logged player, checked once the parties are prepared")
+@click.option("--verify/--no-verify", default=True, show_default=True, help="compare every staged bot with its logged player once the parties are prepared")
 @click.option("--stage-timeout", "stage_s", type=click.IntRange(min=1, max=3000), help="seconds the staging may take (default: 75 a party, at least 600)")
 @click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for the archive, the logs and the samples")
 @click.option("--load-max", type=float, default=40, show_default=True, help="the host's one-minute load the set starts below")
@@ -2184,7 +2199,11 @@ def dungeons():
 @click.option("--dry-run", is_flag=True, help="print each step, run nothing")
 def play(slice_name, dungeon_key, levels, stage, refs, verify, stage_s, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
     """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs. A server
-    that starts again while keys run ends the set, which is saved with those keys as "server stopped"; exit code 2."""
+    that starts again while keys run ends the set, which is saved with those keys as "server stopped"; exit code 2.
+
+    A bot that differs from its logged player on every reading does not stop the keys: the set is played and saved, set.json
+    (bots_checked) and the report name the difference, and the exit code is 3; the same when the check gives no answer. Every stop
+    prints its reason on stderr as the last line."""
     import play as player
     dun = dungeon(dungeon_key)
     if refs and stage:
@@ -2260,8 +2279,10 @@ def main():
     except (click.exceptions.Abort, KeyboardInterrupt):
         sys.exit(130)
     except (Fail, mpc.Fail, arc.ArchiveError, sqlite3.Error, OSError) as e:
-        print(f"{TOOL}: {e}", file=sys.stderr)
-        sys.exit(2)
+        if detail := getattr(e, "detail", ""):
+            print(detail, file=sys.stderr)
+        print(f"{TOOL}: {getattr(e, 'reason', e)}", file=sys.stderr)
+        sys.exit(getattr(e, "exit_code", 2))
 
 
 if __name__ == "__main__":

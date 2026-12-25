@@ -32,10 +32,21 @@ STAGE_MAX_S = 3000                     # `stack.sh stage --timeout` takes no mor
 STAGE_OVERHEAD_S = 300                 # what `stack.sh stage` does around its own wait
 PREP_S = 300       # after the staging every party is through its preparation for the key within this many seconds
 ROTATION_SCRIPT = "contrib/bots/rotation-dsl/compile_dsl.py"
+RECHECK_S, RECHECK_PAUSE_S = 60, 10   # a bot that differs is compared again, for this long after the first answer, with this pause before each time
+EXIT_BOTS = 3      # the set is whole and saved, but a staged bot differs from its logged player or the check gave no answer
 
 
 class PlayError(arc.ArchiveError):
-    pass
+    """`reason` is one line, printed last; `detail` is what stands above it."""
+    exit_code = 2
+
+    def __init__(self, reason, detail=""):
+        super().__init__(f"{reason}:\n{detail}" if detail else reason)
+        self.reason, self.detail = reason, detail
+
+
+class BotsError(PlayError):
+    exit_code = EXIT_BOTS
 
 
 class Shell:
@@ -202,6 +213,20 @@ def verify_command(name, path):
     return ["tools/stage-library/stage-library", "verify", name, path]
 
 
+def differences(code, text):
+    """{bot: [its differences]} from an answer of `stage-library verify`, {} when every bot is as staged, None when it gave no answer."""
+    if code == 0:
+        return {}
+    found = re.finditer(r"^(\S+)(?: \([^\n]*\))?: \d+ differences$((?:\n  .*)*)", text, re.M)
+    return ({m[1]: [line.strip() for line in m[2].splitlines() if line] for m in found} or None) if code == 1 else None
+
+
+def parties_with(text, names):
+    """The parties of a stage text that hold one of `names`, whole: a bot's group is compared with all of its members."""
+    held = [p for p in split_parties(text) if any(re.search(rf"^bot[ \t]+{re.escape(n)}(?!\S)", p, re.M) for n in names)]
+    return "".join(held) or text
+
+
 def slice_home(root, name):
     """The checkout that holds slice `name`: `root`, or the main checkout for a worktree, which has no slices of its own."""
     if (root / "stacks" / "active" / name).is_dir():
@@ -309,8 +334,10 @@ class Plan:
         print("5. stage the parties")
         print(show(self.stage()))
         if self.verify:
-            print(f"  wait up to {PREP_S} s until every party is through its preparation for the key, then compare every bot with it, and stop when one differs")
+            print(f"  wait up to {PREP_S} s until every party is through its preparation for the key, then compare every bot with it while the keys are read; "
+                  f"compare those that differ again for {RECHECK_S} s")
             print(show(verify_command(self.name, self.set_file)))
+            print(f"  a difference that stays is in set.json and the report, and the exit code is {EXIT_BOTS}")
         else:
             print("  the bots are not checked (--no-verify)")
         print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
@@ -327,7 +354,7 @@ class Plan:
     def must(self, args, timeout, what):
         code, text = self.shell.run(args, timeout)
         if code:
-            raise PlayError(f"{what} failed (exit {code}): {text.strip()[-600:]}")
+            raise PlayError(f"{what} failed (exit {code})", text.strip()[-600:])
         return text
 
     def require_slice(self):
@@ -444,6 +471,44 @@ class Plan:
                 told = True
                 self.say(f"waiting for the parties to prepare ({ready} of {len(self.keys)})")
             self.clock.sleep(POLL_S)
+
+    def check_bots(self, result, done):
+        """Compares the staged bots with the stage file into `result["bots"]`: True, or {"differ": {bot: [differences]}}, or
+        {"unanswered": why}. A passing aura reads as a difference, so the bots that differ are compared again, and only one that
+        differs every time counts. Runs beside the watch of the keys."""
+        def compare(path):
+            code, text = self.shell.run(verify_command(self.name, path), 300)
+            with open(self.out / "verify.txt", "a") as f:
+                f.write(f"---- {time.strftime('%H:%M:%S')} {path.name}, exit {code}\n{text.rstrip()}\n")
+            return code, text, differences(code, text)
+
+        code, text, found = compare(self.set_file)
+        until = self.clock.time() + RECHECK_S
+        while found != {} and self.clock.time() < until and not done.is_set():
+            self.say("the check of the bots gave no answer: again" if found is None else f"comparing again: {', '.join(found)}")
+            self.clock.sleep(RECHECK_PAUSE_S)
+            if found is None:
+                code, text, found = compare(self.set_file)
+                continue
+            path = self.out / "verify-again.stage"
+            path.write_text(parties_with(self.set_file.read_text(encoding="utf-8"), found), encoding="utf-8")
+            again = compare(path)[2]
+            if again is not None:
+                found = {n: again[n] for n in found if n in again}
+        if found is None:
+            last = text.strip().splitlines()[-1] if text.strip() else "no text"
+            result["bots"] = {"unanswered": f"exit {code}: {last}"}
+        else:
+            result["bots"] = {"differ": found} if found else True
+        self.say("the bots are as staged" if result["bots"] is True else self.bots_line(result["bots"]))
+
+    def bots_line(self, bots):
+        """One line on what the check of the bots found wrong."""
+        if "unanswered" in bots:
+            why = f"the check of the bots gave no answer ({bots['unanswered']})"
+        else:
+            why = "a staged bot is not the logged player: " + "; ".join(f"{n}: {', '.join(d)}" for n, d in bots["differ"].items())
+        return f"{why}; see {self.out / 'verify.txt'}"
 
     def tick_ms(self):
         code, text = self.shell.run(self.console("bots perf"))
@@ -606,11 +671,12 @@ class Plan:
             raise PlayError(f"{self.out} holds a set already")
         # Both by hand: a process a script starts in the background ignores SIGINT unless it asks for it.
         handlers = {sig: signal.signal(sig, self._interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
-        done, sampler = threading.Event(), None
+        done, sampler, checker = threading.Event(), None, None
         try:
             self.ready_settings()
             if bad := self.preflight():
-                raise PlayError("the slice is not ready:\n  " + "\n  ".join(bad))
+                failed = ", ".join(dict.fromkeys(b.split(":", 1)[0] for b in bad))
+                raise PlayError(f"the slice is not ready (failed: {failed})", "  " + "\n  ".join(bad))
             self.say(self.revision)
             self.wait_quiet()
             self.out.mkdir(parents=True, exist_ok=True)
@@ -622,42 +688,47 @@ class Plan:
             code, text = self.shell.run(self.stage(), self.stage_s + STAGE_OVERHEAD_S)
             (self.out / "stage.log").write_text(text)
             if code:
-                raise PlayError(f"staging failed (exit {code}), see {self.out / 'stage.log'}: {text.strip()[-400:]}")
+                raise PlayError(f"staging failed (exit {code}), see {self.out / 'stage.log'}", text.strip()[-400:])
+            checked = {"bots": False}
             if self.verify:
                 self.wait_prepared(int(since * 1000), boot)
-                code, text = self.shell.run(verify_command(self.name, self.set_file), 300)
-                (self.out / "verify.txt").write_text(text)
-                if code:
-                    raise PlayError(("a staged bot is not the logged player" if code == 1 else f"the check of the bots failed (exit {code})") +
-                                    f", see {self.out / 'verify.txt'}; --no-verify plays on:\n{text.strip()[-3000:]}")
-                self.say(text.strip().splitlines()[-1] if text.strip() else "the bots are as staged")
+                (self.out / "verify.txt").write_text("")
+                checked["bots"] = {"unanswered": "the check ended with an error"}
+                checker = threading.Thread(target=self.check_bots, args=(checked, done), daemon=True)
+                checker.start()
             else:
                 self.say("the bots are NOT checked (--no-verify)")
             state, early = self.watch(int(since * 1000), boot)
             if self.crash:
                 self.say(f"SERVER STOPPED: {early}")
             self.clock.sleep(AFTER_S)
+            if checker:
+                checker.join()
             done.set()
             sampler.join()
             self.say("saving the archive and the logs")
             self.save(dict(slice=self.name, dungeon=self.dun.key, revision=self.revision, started=int(since), give_up_s=self.dun.give_up_s, until_s=self.until_s,
-                           levels=self.keys, routes=self.routes, keys=state, ended_early=early, bots_checked=self.verify), since)
+                           levels=self.keys, routes=self.routes, keys=state, ended_early=early, bots_checked=checked["bots"]), since)
             if self.down:
                 self.must(self.take_down(), 300, "taking the containers down")
             self.say(f"saved to {self.out}")
             if self.crash:
                 self.say_coredumps()
             print(f"next: tools/mplus-run/mplus-run report {self.out / 'bots-events.sqlite.zst'} --dungeon {self.dun.key} --out {self.out / 'report'}")
+            wrong = self.bots_line(checked["bots"]) if isinstance(checked["bots"], dict) else ""
             if early:
-                raise PlayError(f"the set is not whole: {early}")
+                raise PlayError(f"the set is not whole: {early}", wrong)
+            if wrong:
+                raise BotsError(f"the set is saved, but {wrong}")
         except KeyboardInterrupt:
             print("stopped: nothing is saved, and the staged parties play on in the slice until it goes down", flush=True)
             raise
         finally:
             done.set()
             self.shell.stop()
-            if sampler:
-                sampler.join()
+            for thread in (sampler, checker):
+                if thread:
+                    thread.join()
             for sig, handler in handlers.items():
                 signal.signal(sig, handler)
 
