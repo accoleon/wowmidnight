@@ -10,6 +10,7 @@
   mplus-compare survival    --ref R --ours DB [...]   the tank: damage taken, avoidance, absorbs, the Stagger-like pool, healing received
   mplus-compare gather      --ref R --ours DB [...]   gather-to-stack: first damage from the stand, burst casts and their targets, compaction
   mplus-compare healer      --ref R --ours DB [...]   the healer: per-second timeline, heal targets, proactive casts, the projection check
+  mplus-compare mana        --ref R --ours DB [...]   the healer's mana every 10 s beside the logged one's, and the casts it went to
   mplus-compare tank-gather --ref R --ours DB [...]   the tank's gather kit: casts per category, walk speed, sustain
   mplus-compare tank-position --ref R [--ours DB]     the tank's speed and direction against its facing, and the pack around it, per 0.5 s
   mplus-compare kicks       --ref R --ours DB [...]   enemy casts begun, interrupted, stopped, completed per caster
@@ -1063,7 +1064,7 @@ VERIFY_MAX_MS = 6000
 
 def our_casts(P, guid, lo, hi, sources=("rotation", "heal")):
     """[(t ms, spell, source, payload)] of one member. rotation: cast_verified / cast_unverified minus the not-cast reasons;
-    heal: a Combat.heal.cast of a spell with no rotation row; cooldown; kick (the spec's interrupt); item (trinket and
+    heal: a Combat.heal.cast of a spell with no rotation row, and the controller's heals ahead of a blow, which have none; cooldown; kick (the spec's interrupt); item (trinket and
     consumable used); lust; chain (the gather's draw, tag_cast and ring rows with cast_result 0); walk (move_ability ok).
     A rotation row is written when the cast was verified: its time is `read_ms` before the row, when the cast began."""
     o = P.db
@@ -1078,6 +1079,7 @@ def our_casts(P, guid, lo, hi, sources=("rotation", "heal")):
         for t, g, d in o.rows([guid], "heal", "cast", lo, hi, P.run):
             if d.get("spell") not in verified:
                 out.append((t, d.get("spell"), "heal", d))
+        out += [(t, d.get("spell"), "heal", d) for t, g, d in o.rows([guid], "rotation", "blow_heal", lo, hi, P.run) if d.get("what") == "cast"]
     if "cooldown" in sources:
         out += [(t, d.get("spell"), "cooldown", d) for t, g, d in o.rows([guid], "cooldown", "cast", lo, hi, P.run)]
     if "kick" in sources or "lust" in sources:
@@ -1746,6 +1748,81 @@ def healer(ctx):
                         "actual removed %": tank_stand[8], "projected 0": tank_stand[9]}
     sec.headline.update({"proactive share ref": ratio(rp[0], rp[1]), "proactive share ours": ratio(op[0], op[1])})
     return sec
+
+
+# ---------------------------------------------------------------- the healer's mana
+
+MANA_STEP_S = 10
+
+
+def mana_series(rows, lo, hi):
+    """{step: the last mana share read by its end} of [(second, share)], one reading held until the next."""
+    out, last, i = {}, None, 0
+    for s in range(int(lo), math.ceil(hi), MANA_STEP_S):
+        while i < len(rows) and rows[i][0] < min(s + MANA_STEP_S, hi):
+            last = rows[i][1]
+            i += 1
+        out[s] = last
+    return out
+
+
+def mana(ctx):
+    """The healer's mana beside the logged healer's, and what each spent it on. A cast's cost is the one the log reports for the spell."""
+    sec = Section("mana", "Healer's mana: the reading every 10 s, and the casts it went to")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    hs = ctx.ref.by_role("healer")
+    wp = [(P, w) for P, w in window_parties(ctx) if P.by_role("healer")]
+    sec.sources += [f"reference {ctx.ref.label}: the mana (classResources) of Casts/Friendlies, {rw.lo:g}-{rw.hi:g} s",
+                    f"ours {ctx.ours_label()}: `power_before` of the healer's verified casts, its Combat.heal.done; {len(wp)} parties"]
+    if not hs:
+        sec.notes.append("the reference has no healer")
+        return sec
+    rmana, cost, rcasts, rheal = [], defaultdict(list), Counter(), Counter()
+    for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi):
+        if e.get("sourceID") != hs[0] or e["type"] != "cast" or e.get("abilityGameID") in NOT_A_CAST:
+            continue
+        for r in e.get("classResources") or []:
+            if r.get("type") == 0 and r.get("max"):
+                rmana.append((ctx.ref.fs(e["timestamp"]) - rw.stand, r["amount"] / r["max"]))
+                if r.get("cost"):
+                    cost[e["abilityGameID"]].append(r["cost"] / r["max"])
+        rcasts[e["abilityGameID"]] += 1
+    for e in ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi):
+        if e.get("sourceID") == hs[0] and e["type"] in ("heal", "absorbed"):
+            rheal[e["abilityGameID"]] += e.get("amount", 0)
+    price = {s: med(xs) for s, xs in cost.items()}
+    lo, hi = rw.lo - rw.stand, rw.hi - rw.stand
+    rs, ours, ocasts, oheal, lived = mana_series(rmana, lo, hi), [], Counter(), Counter(), 0.0
+    for P, w in wp:
+        H = P.by_role("healer")[0]
+        end = min(x for x in (w.hi, P.first_death(H, w.lo)) if x)
+        lived += (end - w.lo) / 1000
+        casts = our_casts(P, H, w.lo, end)
+        top = max((d["power_before"] for t, s, src, d in with_mana(casts)), default=0)
+        ours.append((P, mana_series([((t - w.stand) / 1000, d["power_before"] / top) for t, s, src, d in with_mana(casts)], lo,
+                                    (end - w.stand) / 1000)))
+        ocasts.update(s for t, s, src, d in casts)
+        for t, g, d in P.db.rows([H], "heal", "done", w.lo, end, P.run):
+            oheal[d.get("spell")] += d.get("effective") or 0
+    sec.table(f"Mana, % of the most held, at the end of each {MANA_STEP_S} s (a party's column ends with its healer's death)",
+              ["s", "reference", *(P.suffix or P.group for P, _ in ours)],
+              [[f"{s:+d}", None if v is None else round(100 * v), *(None if x.get(s) is None else round(100 * x[s]) for _, x in ours)] for s, v in rs.items()])
+    dur = rw.hi - rw.lo
+    rows = []
+    for spell in set(rcasts) | set(ocasts):
+        rn, on = 60 * rcasts[spell] / dur, 60 * ocasts[spell] / lived if lived else None
+        pc = price.get(spell)
+        rows.append([ctx.spells.name(spell), spell, rn, on, None if pc is None else 100 * pc, None if pc is None else 100 * pc * rn,
+                     None if pc is None or on is None else 100 * pc * on, rheal[spell] / dur, oheal[spell] / lived if lived else None])
+    rows.sort(key=lambda r: -max(r[5] or 0, r[6] or 0, (r[2] + (r[3] or 0)) / 1000))
+    sec.table("Casts and mana a minute (cost: % of the full mana; no cost: free, or no cast of it in the reference)",
+              ["spell", "id", "ref casts", "our casts", "cost %", "ref mana %", "our mana %", "ref healing /s", "our healing /s"], rows)
+    sec.headline = {"mana spent % a minute ref": sum(r[5] or 0 for r in rows), "mana spent % a minute ours": sum(r[6] or 0 for r in rows)}
+    return sec
+
+
+def with_mana(casts):
+    return [c for c in casts if c[2] == "rotation" and (c[3].get("power_before") or 0) > 0]
 
 
 # ---------------------------------------------------------------- tank gather
@@ -2919,9 +2996,9 @@ def follow(ctx):
     return sec
 
 
-ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
+ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
             "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle, "leaves": leaves, "follow": follow}
-DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "tank-gather": "gather:1",
+DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
                   "targets": "run", "idle": "run", "leaves": "run", "follow": "run"}
 

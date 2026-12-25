@@ -703,6 +703,23 @@ def test_by_targets(mc):
     assert got == {"Storm": [[1, 1], [0, 0], [1, 12], [0, 0], [0, 0], [0, 0]]}
 
 
+def test_mana_series_holds_a_reading_until_the_next(mc):
+    assert mc.mana_series([(1, 0.9), (8, 0.8), (25, 0.5)], 0, 30) == {0: 0.8, 10: 0.8, 20: 0.5}
+    assert mc.mana_series([(12, 0.7)], 0, 20) == {0: None, 10: 0.7}
+    # A window that ends before the step does keeps the readings after it out.
+    assert mc.mana_series([(3, 0.6), (7, 0.4)], 0, 5) == {0: 0.6}
+
+
+def test_our_casts_count_the_heals_ahead_of_a_blow(mc):
+    class Db:
+        def rows(self, guids, feature, types, lo, hi, run):
+            if feature == "rotation" and types == "blow_heal":
+                return [(5, 1, {"what": "cast", "spell": 8004}), (6, 1, {"what": "drops_cast", "spell": 8004})]
+            return []
+    party = type("P", (), {"db": Db(), "run": 1})()
+    assert [(t, s) for t, s, _, _ in mc.our_casts(party, 1, 0, 10)] == [(5, 8004)]
+
+
 def test_idle(mc):
     assert mc.combat_stretches([0, 5, 10, 30, 31]) == [(0, 10)]
     assert mc.idle_gaps([(0, 0), (1, 1), (5, 7.5)], [(0, 10)]) == [(2.2, 2.8), (7.5, 2.5)]
