@@ -337,3 +337,33 @@ def test_add_races_refuses_another_roster(mp, details):
     with pytest.raises(mp.Fail, match="Mage-Frost 1"):
         mp.add_races(doc, d)
     assert "race" not in doc["roster"][0]
+
+
+def test_cache_events_pages_the_whole_fight(mp):
+    wcl = dict(report="AbC", fight=3, report_start_ms=1_000_000, fight_start_ms=1_008_000, fight_end_ms=1_020_000)
+    asked = []
+
+    class Fake:
+        def query(self, q):
+            asked.append(q)
+            if "events(" not in q:
+                return {}
+            first = "dataType: DamageDone, hostilityType: Friendlies" in q and "startTime: 8000," in q
+            return {"reportData": {"report": {"events": {"data": [{}, {}], "nextPageTimestamp": 12_000 if first else None}}}}
+
+    got = mp.cache_events(Fake(), wcl)
+    assert got[("DamageDone", "Friendlies")] == (2, 4) and got[("Deaths", "Enemies")] == (1, 2)
+    assert len(got) == len(mp.EVENT_PAGES) and all("endTime: 20000" in q for q in asked if "events(" in q)
+    assert sum("startTime: 12000" in q for q in asked) == 1
+    assert any("masterData" in q for q in asked) and any("playerDetails(fightIDs: [3])" in q for q in asked)
+
+
+def test_cache_events_stops_on_a_page_that_does_not_advance(mp):
+    wcl = dict(report="AbC", fight=3, report_start_ms=0, fight_start_ms=8_000, fight_end_ms=20_000)
+
+    class Stuck:
+        def query(self, q):
+            return {"reportData": {"report": {"events": {"data": [], "nextPageTimestamp": 8_000}}}}
+
+    with pytest.raises(mp.Fail):
+        mp.cache_events(Stuck(), wcl)

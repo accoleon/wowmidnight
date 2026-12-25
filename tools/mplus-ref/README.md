@@ -15,6 +15,7 @@ tools/mplus-ref/mplus-ref save DUNGEON --best N [find options] [--video ...]
 tools/mplus-ref/mplus-ref list [DUNGEON]
 tools/mplus-ref/mplus-ref show RUN_ID
 tools/mplus-ref/mplus-ref races [RUN_ID...] [--offline]
+tools/mplus-ref/mplus-ref events RUN_ID... [--offline] [--reserve N] [--wait]
 tools/mplus-ref/mplus-ref path RUN_ID [--file json|wcl|video]
 tools/mplus-ref/mplus-ref corridor DUNGEON ROUTE RUN_ID... [--guide F] [--db CMD | --spawns TSV] [--mmaps DIR] [--write] [--json]
 ```
@@ -80,6 +81,8 @@ the key's timer, as our own keys count; `key_lead` in `tools/lib/wcl.py` is the 
   `wcl-ref players|casts|spawns|events 12825 --difficulty dungeon-mythic-plus`; later ones take `--ref CODE#FIGHT`). A Mythic+ fight is
   stored whole (`keystone` set, no `window_ms`). Its `.stage`, the run's party with its key and route, is written once the run is stored
   (`wcl-ref rebuild run:RUN --stage`) and again when `route --write` puts its route in the guide.
+- `events` reads every event page of the runs' logs, the actors and the specs into the Warcraft Logs response cache. `save` does not:
+  `route`, `corridor`, `burst`, `guard`, `strike` and `mplus-compare` read a saved run only after it. A stopped read resumes from the cache.
 - Videos: `video-recon fetch URL --name mplus-<run>-<spec> --start S --end E` into `$RUNTIME_ROOT/reference/media` (outside git): from 10 s
   before the run to the clear time plus 60 s. Twitch VODs expire; save early. `path RUN --file video` prints the files.
 

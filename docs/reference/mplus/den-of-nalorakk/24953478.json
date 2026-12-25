@@ -1,0 +1,1267 @@
+{
+ "schema": 1,
+ "run_id": 24953478,
+ "season": "season-mn-2",
+ "dungeon": {
+  "name": "Den of Nalorakk",
+  "slug": "den-of-nalorakk",
+  "short_name": "DON",
+  "wow_instance_id": 2825,
+  "map_challenge_mode_id": 586,
+  "keystone_timer_ms": 1920999,
+  "num_bosses": 3
+ },
+ "mythic_level": 20,
+ "completed_at": "2026-11-06T21:48:16.000Z",
+ "clear_time_ms": 1571781,
+ "keystone_time_ms": 1920999,
+ "num_chests": 1,
+ "score": 491.8,
+ "affixes": [
+  "Tyrannical",
+  "Fortified",
+  "Xal'atath's Guile"
+ ],
+ "logged_run_id": 7852811,
+ "route_key": "DMiAiHC",
+ "total_enemy_forces": 729,
+ "deaths": [
+  {
+   "logged_encounter_id": null,
+   "character_id": 309236193,
+   "approximate_died_at": 642536
+  }
+ ],
+ "roster": [
+  {
+   "label": "Shaman-Enhancement 1",
+   "class": "Shaman",
+   "spec": "Enhancement",
+   "role": "dps",
+   "race": "Orc",
+   "talents": "CcQAAAAAAAAAAAAAAAAAAAAAAMzMzgZmZmZmhZmZAAAAAAAAA2AsZGDbkFYGGawCAzyMmxYZxYjZmtxyMzMzglxMAAzwYmhRgZGMYMA",
+   "item_level": 335.75
+  },
+  {
+   "label": "Paladin-Holy 1",
+   "class": "Paladin",
+   "spec": "Holy",
+   "role": "healer",
+   "race": "Dwarf",
+   "talents": "CEEAAAAAAAAAAAAAAAAAAAAAAAAAgZBAmBAYwywwMzyMzsMYMsMzmZWMaixMmZGGzWGAGA2AbsZmBABAMzsss0yMDbshBbMYGGmBwMDAzYMaA",
+   "item_level": 332.688
+  },
+  {
+   "label": "Rogue-Subtlety 1",
+   "class": "Rogue",
+   "spec": "Subtlety",
+   "role": "dps",
+   "race": "Dwarf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 335.188
+  },
+  {
+   "label": "Druid-Guardian 1",
+   "class": "Druid",
+   "spec": "Guardian",
+   "role": "tank",
+   "race": "Night Elf",
+   "talents": "CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYbbmBjZZAMFAAAYDzMALGDDYxCAzMAG",
+   "item_level": 335
+  },
+  {
+   "label": "Warrior-Arms 1",
+   "class": "Warrior",
+   "spec": "Arms",
+   "role": "dps",
+   "race": "Human",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFz8AzMzAAAAMMNMGzMbmZmZGzMmZAAAAAMWmZgJMW2GYBMgZYCZGsBmZYYwsY2GgZGAMDDA",
+   "item_level": 332.75
+  }
+ ],
+ "videos": [],
+ "wcl": {
+  "status": "matched",
+  "encounter_id": 12825,
+  "stem": "12825-dungeon-mythic-plus-den-of-nalorakk-9yP1v4J3YmMKpBr7-14",
+  "report": "9yP1v4J3YmMKpBr7",
+  "fight": 14,
+  "end_delta_s": 0.953,
+  "report_start_ms": 1793991544381,
+  "fight_start_ms": 1794000131994,
+  "fight_end_ms": 1794001696953,
+  "keystone_level": 20,
+  "keystone_time_ms": 1571781,
+  "keystone_time_delta_ms": 0,
+  "other_logs": [
+   {
+    "report": "fvkq7AtbT9Xj13zg",
+    "fight": 18,
+    "end_delta_s": 0.953
+   },
+   {
+    "report": "VwYRmDTFxvG1NtbQ",
+    "fight": 1,
+    "end_delta_s": 3.402
+   }
+  ],
+  "reports_searched": 5
+ },
+ "clock": {
+  "run_start_utc": "2026-11-06T21:22:04.219Z",
+  "fight_start_utc": "2026-11-06T21:22:11.994Z",
+  "fight_start_minus_run_start_s": 7.775,
+  "source": "warcraftlogs",
+  "video_s_at_fight_start": {}
+ },
+ "pulls": [
+  {
+   "boss": "The Hoardmonger",
+   "wow_encounter_id": 3207,
+   "ordinal": 0,
+   "status": "finished",
+   "is_success": true,
+   "pull_started_at": "2026-11-06T21:25:55.457Z",
+   "pull_ended_at": "2026-11-06T21:29:10.898Z",
+   "duration_ms": 195441,
+   "fight_start_s": 223.463,
+   "fight_end_s": 418.904,
+   "video_start_s": {}
+  },
+  {
+   "boss": "Sentinel of Winter",
+   "wow_encounter_id": 3208,
+   "ordinal": 1,
+   "status": "finished",
+   "is_success": true,
+   "pull_started_at": "2026-11-06T21:36:10.779Z",
+   "pull_ended_at": "2026-11-06T21:39:41.733Z",
+   "duration_ms": 210954,
+   "fight_start_s": 838.785,
+   "fight_end_s": 1049.739,
+   "video_start_s": {}
+  },
+  {
+   "boss": "Nalorakk",
+   "wow_encounter_id": 3209,
+   "ordinal": 2,
+   "status": "finished",
+   "is_success": true,
+   "pull_started_at": "2026-11-06T21:45:19.326Z",
+   "pull_ended_at": "2026-11-06T21:48:16.737Z",
+   "duration_ms": 177374,
+   "fight_start_s": 1387.332,
+   "fight_end_s": 1564.743,
+   "video_start_s": {}
+  }
+ ],
+ "enemies": [
+  {
+   "npc_id": 244889,
+   "name": "Loa Speaker Nanea",
+   "count": 1,
+   "enemy_forces_value": 35,
+   "started_at": "2026-11-06T21:45:04.102Z",
+   "finished_at": "2026-11-06T21:45:04.102Z",
+   "approximate_relative_ended_at": 1362762
+  },
+  {
+   "npc_id": 272074,
+   "name": "Volatile Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:44:26.530Z",
+   "finished_at": "2026-11-06T21:44:26.530Z",
+   "approximate_relative_ended_at": 1325190
+  },
+  {
+   "npc_id": 272074,
+   "name": "Volatile Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:44:24.400Z",
+   "finished_at": "2026-11-06T21:44:24.400Z",
+   "approximate_relative_ended_at": 1323060
+  },
+  {
+   "npc_id": 272074,
+   "name": "Volatile Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:44:21.324Z",
+   "finished_at": "2026-11-06T21:44:21.324Z",
+   "approximate_relative_ended_at": 1319984
+  },
+  {
+   "npc_id": 272074,
+   "name": "Volatile Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:43:55.992Z",
+   "finished_at": "2026-11-06T21:43:55.992Z",
+   "approximate_relative_ended_at": 1294652
+  },
+  {
+   "npc_id": 272074,
+   "name": "Volatile Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:43:51.797Z",
+   "finished_at": "2026-11-06T21:43:51.797Z",
+   "approximate_relative_ended_at": 1290457
+  },
+  {
+   "npc_id": 272074,
+   "name": "Volatile Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:43:48.919Z",
+   "finished_at": "2026-11-06T21:43:48.919Z",
+   "approximate_relative_ended_at": 1287579
+  },
+  {
+   "npc_id": 245148,
+   "name": "Grizzled Warbringer",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:43:28.131Z",
+   "finished_at": "2026-11-06T21:43:28.131Z",
+   "approximate_relative_ended_at": 1266791
+  },
+  {
+   "npc_id": 245146,
+   "name": "Grizzled Warbringer",
+   "count": 1,
+   "enemy_forces_value": 25,
+   "started_at": "2026-11-06T21:43:28.070Z",
+   "finished_at": "2026-11-06T21:43:28.070Z",
+   "approximate_relative_ended_at": 1266730
+  },
+  {
+   "npc_id": 245148,
+   "name": "Grizzled Warbringer",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:43:18.921Z",
+   "finished_at": "2026-11-06T21:43:18.921Z",
+   "approximate_relative_ended_at": 1257581
+  },
+  {
+   "npc_id": 245146,
+   "name": "Grizzled Warbringer",
+   "count": 1,
+   "enemy_forces_value": 25,
+   "started_at": "2026-11-06T21:43:18.867Z",
+   "finished_at": "2026-11-06T21:43:18.867Z",
+   "approximate_relative_ended_at": 1257527
+  },
+  {
+   "npc_id": 245139,
+   "name": "Stormbound Mystic",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:42:59.787Z",
+   "finished_at": "2026-11-06T21:42:59.787Z",
+   "approximate_relative_ended_at": 1238447
+  },
+  {
+   "npc_id": 245145,
+   "name": "Bonded Beasttamer",
+   "count": 1,
+   "enemy_forces_value": 6,
+   "started_at": "2026-11-06T21:42:22.731Z",
+   "finished_at": "2026-11-06T21:42:22.731Z",
+   "approximate_relative_ended_at": 1201391
+  },
+  {
+   "npc_id": 245145,
+   "name": "Bonded Beasttamer",
+   "count": 1,
+   "enemy_forces_value": 6,
+   "started_at": "2026-11-06T21:42:21.709Z",
+   "finished_at": "2026-11-06T21:42:21.709Z",
+   "approximate_relative_ended_at": 1200369
+  },
+  {
+   "npc_id": 245145,
+   "name": "Bonded Beasttamer",
+   "count": 1,
+   "enemy_forces_value": 6,
+   "started_at": "2026-11-06T21:42:20.627Z",
+   "finished_at": "2026-11-06T21:42:20.627Z",
+   "approximate_relative_ended_at": 1199287
+  },
+  {
+   "npc_id": 245143,
+   "name": "Ruthless Totemcaller",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:42:17.958Z",
+   "finished_at": "2026-11-06T21:42:17.958Z",
+   "approximate_relative_ended_at": 1196618
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:42:15.253Z",
+   "finished_at": "2026-11-06T21:42:15.253Z",
+   "approximate_relative_ended_at": 1193913
+  },
+  {
+   "npc_id": 245143,
+   "name": "Ruthless Totemcaller",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:42:12.370Z",
+   "finished_at": "2026-11-06T21:42:12.370Z",
+   "approximate_relative_ended_at": 1191030
+  },
+  {
+   "npc_id": 245190,
+   "name": "Loyal Saberfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:42:09.178Z",
+   "finished_at": "2026-11-06T21:42:09.178Z",
+   "approximate_relative_ended_at": 1187838
+  },
+  {
+   "npc_id": 245190,
+   "name": "Loyal Saberfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:42:00.604Z",
+   "finished_at": "2026-11-06T21:42:00.604Z",
+   "approximate_relative_ended_at": 1179264
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 3,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:41:58.709Z",
+   "finished_at": "2026-11-06T21:41:59.422Z",
+   "approximate_relative_ended_at": 1178082
+  },
+  {
+   "npc_id": 245139,
+   "name": "Stormbound Mystic",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:41:57.776Z",
+   "finished_at": "2026-11-06T21:41:57.776Z",
+   "approximate_relative_ended_at": 1176436
+  },
+  {
+   "npc_id": 245190,
+   "name": "Loyal Saberfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:41:56.477Z",
+   "finished_at": "2026-11-06T21:41:56.477Z",
+   "approximate_relative_ended_at": 1175137
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:41:44.001Z",
+   "finished_at": "2026-11-06T21:41:44.124Z",
+   "approximate_relative_ended_at": 1162784
+  },
+  {
+   "npc_id": 245139,
+   "name": "Stormbound Mystic",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:41:43.079Z",
+   "finished_at": "2026-11-06T21:41:43.079Z",
+   "approximate_relative_ended_at": 1161739
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:41:30.005Z",
+   "finished_at": "2026-11-06T21:41:30.005Z",
+   "approximate_relative_ended_at": 1148665
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:41:27.169Z",
+   "finished_at": "2026-11-06T21:41:27.197Z",
+   "approximate_relative_ended_at": 1145857
+  },
+  {
+   "npc_id": 245148,
+   "name": "Grizzled Warbringer",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:41:09.252Z",
+   "finished_at": "2026-11-06T21:41:09.252Z",
+   "approximate_relative_ended_at": 1127912
+  },
+  {
+   "npc_id": 245143,
+   "name": "Ruthless Totemcaller",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:41:09.217Z",
+   "finished_at": "2026-11-06T21:41:09.217Z",
+   "approximate_relative_ended_at": 1127877
+  },
+  {
+   "npc_id": 245146,
+   "name": "Grizzled Warbringer",
+   "count": 1,
+   "enemy_forces_value": 25,
+   "started_at": "2026-11-06T21:41:09.217Z",
+   "finished_at": "2026-11-06T21:41:09.217Z",
+   "approximate_relative_ended_at": 1127877
+  },
+  {
+   "npc_id": 245143,
+   "name": "Ruthless Totemcaller",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:41:05.700Z",
+   "finished_at": "2026-11-06T21:41:05.700Z",
+   "approximate_relative_ended_at": 1124360
+  },
+  {
+   "npc_id": 245145,
+   "name": "Bonded Beasttamer",
+   "count": 1,
+   "enemy_forces_value": 6,
+   "started_at": "2026-11-06T21:41:04.459Z",
+   "finished_at": "2026-11-06T21:41:04.459Z",
+   "approximate_relative_ended_at": 1123119
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:40:58.988Z",
+   "finished_at": "2026-11-06T21:40:59.785Z",
+   "approximate_relative_ended_at": 1118445
+  },
+  {
+   "npc_id": 245190,
+   "name": "Loyal Saberfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:40:53.001Z",
+   "finished_at": "2026-11-06T21:40:53.001Z",
+   "approximate_relative_ended_at": 1111661
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:40:42.326Z",
+   "finished_at": "2026-11-06T21:40:42.326Z",
+   "approximate_relative_ended_at": 1100986
+  },
+  {
+   "npc_id": 248666,
+   "name": "Magma Totem",
+   "count": 3,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:40:27.404Z",
+   "finished_at": "2026-11-06T21:40:28.028Z",
+   "approximate_relative_ended_at": 1086688
+  },
+  {
+   "npc_id": 244100,
+   "name": "Sentinel of Winter",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:39:41.730Z",
+   "finished_at": "2026-11-06T21:39:41.730Z",
+   "approximate_relative_ended_at": 1040390
+  },
+  {
+   "npc_id": 244759,
+   "name": "Fractured Shivercore",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:39:01.842Z",
+   "finished_at": "2026-11-06T21:39:01.842Z",
+   "approximate_relative_ended_at": 1000502
+  },
+  {
+   "npc_id": 244759,
+   "name": "Fractured Shivercore",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:38:52.457Z",
+   "finished_at": "2026-11-06T21:38:52.457Z",
+   "approximate_relative_ended_at": 991117
+  },
+  {
+   "npc_id": 244759,
+   "name": "Fractured Shivercore",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:38:01.431Z",
+   "finished_at": "2026-11-06T21:38:01.431Z",
+   "approximate_relative_ended_at": 940091
+  },
+  {
+   "npc_id": 244759,
+   "name": "Fractured Shivercore",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:37:51.235Z",
+   "finished_at": "2026-11-06T21:37:51.235Z",
+   "approximate_relative_ended_at": 929895
+  },
+  {
+   "npc_id": 241872,
+   "name": "Frigid Mauler",
+   "count": 1,
+   "enemy_forces_value": 9,
+   "started_at": "2026-11-06T21:37:25.587Z",
+   "finished_at": "2026-11-06T21:37:25.587Z",
+   "approximate_relative_ended_at": 904247
+  },
+  {
+   "npc_id": 244759,
+   "name": "Fractured Shivercore",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:37:04.051Z",
+   "finished_at": "2026-11-06T21:37:04.051Z",
+   "approximate_relative_ended_at": 882711
+  },
+  {
+   "npc_id": 241872,
+   "name": "Frigid Mauler",
+   "count": 1,
+   "enemy_forces_value": 9,
+   "started_at": "2026-11-06T21:37:03.020Z",
+   "finished_at": "2026-11-06T21:37:03.020Z",
+   "approximate_relative_ended_at": 881680
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:36:52.954Z",
+   "finished_at": "2026-11-06T21:36:52.954Z",
+   "approximate_relative_ended_at": 871614
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:36:50.834Z",
+   "finished_at": "2026-11-06T21:36:50.834Z",
+   "approximate_relative_ended_at": 869494
+  },
+  {
+   "npc_id": 244759,
+   "name": "Fractured Shivercore",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:36:48.343Z",
+   "finished_at": "2026-11-06T21:36:48.343Z",
+   "approximate_relative_ended_at": 867003
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:36:47.773Z",
+   "finished_at": "2026-11-06T21:36:47.773Z",
+   "approximate_relative_ended_at": 866433
+  },
+  {
+   "npc_id": 241911,
+   "name": "Terra Rumbler",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:35:32.574Z",
+   "finished_at": "2026-11-06T21:35:32.574Z",
+   "approximate_relative_ended_at": 791234
+  },
+  {
+   "npc_id": 241869,
+   "name": "Avatar of Determination",
+   "count": 1,
+   "enemy_forces_value": 28,
+   "started_at": "2026-11-06T21:35:29.094Z",
+   "finished_at": "2026-11-06T21:35:29.094Z",
+   "approximate_relative_ended_at": 787754
+  },
+  {
+   "npc_id": 246591,
+   "name": "Glacial Tomb",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:35:21.773Z",
+   "finished_at": "2026-11-06T21:35:21.773Z",
+   "approximate_relative_ended_at": 780433
+  },
+  {
+   "npc_id": 246591,
+   "name": "Glacial Tomb",
+   "count": 4,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:35:20.542Z",
+   "finished_at": "2026-11-06T21:35:21.088Z",
+   "approximate_relative_ended_at": 779748
+  },
+  {
+   "npc_id": 241872,
+   "name": "Frigid Mauler",
+   "count": 1,
+   "enemy_forces_value": 9,
+   "started_at": "2026-11-06T21:35:14.349Z",
+   "finished_at": "2026-11-06T21:35:14.349Z",
+   "approximate_relative_ended_at": 773009
+  },
+  {
+   "npc_id": 241872,
+   "name": "Frigid Mauler",
+   "count": 1,
+   "enemy_forces_value": 9,
+   "started_at": "2026-11-06T21:35:13.035Z",
+   "finished_at": "2026-11-06T21:35:13.035Z",
+   "approximate_relative_ended_at": 771695
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:35:04.839Z",
+   "finished_at": "2026-11-06T21:35:04.839Z",
+   "approximate_relative_ended_at": 763499
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:35:01.469Z",
+   "finished_at": "2026-11-06T21:35:01.469Z",
+   "approximate_relative_ended_at": 760129
+  },
+  {
+   "npc_id": 246591,
+   "name": "Glacial Tomb",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:35:00.803Z",
+   "finished_at": "2026-11-06T21:35:00.954Z",
+   "approximate_relative_ended_at": 759614
+  },
+  {
+   "npc_id": 241876,
+   "name": "Glacial Revenant",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:34:57.841Z",
+   "finished_at": "2026-11-06T21:34:57.841Z",
+   "approximate_relative_ended_at": 756501
+  },
+  {
+   "npc_id": 250478,
+   "name": "The Winter Squall",
+   "count": 1,
+   "enemy_forces_value": 50,
+   "started_at": "2026-11-06T21:34:51.822Z",
+   "finished_at": "2026-11-06T21:34:51.822Z",
+   "approximate_relative_ended_at": 750482
+  },
+  {
+   "npc_id": 246591,
+   "name": "Glacial Tomb",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:34:42.522Z",
+   "finished_at": "2026-11-06T21:34:42.904Z",
+   "approximate_relative_ended_at": 741564
+  },
+  {
+   "npc_id": 246591,
+   "name": "Glacial Tomb",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:34:40.868Z",
+   "finished_at": "2026-11-06T21:34:41.451Z",
+   "approximate_relative_ended_at": 740111
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 2,
+   "enemy_forces_value": 10,
+   "started_at": "2026-11-06T21:34:01.060Z",
+   "finished_at": "2026-11-06T21:34:01.203Z",
+   "approximate_relative_ended_at": 699863
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:33:55.289Z",
+   "finished_at": "2026-11-06T21:33:55.289Z",
+   "approximate_relative_ended_at": 693949
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:33:51.075Z",
+   "finished_at": "2026-11-06T21:33:51.075Z",
+   "approximate_relative_ended_at": 689735
+  },
+  {
+   "npc_id": 241876,
+   "name": "Glacial Revenant",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:33:50.639Z",
+   "finished_at": "2026-11-06T21:33:50.639Z",
+   "approximate_relative_ended_at": 689299
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:33:46.023Z",
+   "finished_at": "2026-11-06T21:33:46.023Z",
+   "approximate_relative_ended_at": 684683
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:33:44.618Z",
+   "finished_at": "2026-11-06T21:33:44.618Z",
+   "approximate_relative_ended_at": 683278
+  },
+  {
+   "npc_id": 241876,
+   "name": "Glacial Revenant",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:33:41.177Z",
+   "finished_at": "2026-11-06T21:33:41.177Z",
+   "approximate_relative_ended_at": 679837
+  },
+  {
+   "npc_id": 241872,
+   "name": "Frigid Mauler",
+   "count": 1,
+   "enemy_forces_value": 9,
+   "started_at": "2026-11-06T21:32:56.112Z",
+   "finished_at": "2026-11-06T21:32:56.112Z",
+   "approximate_relative_ended_at": 634772
+  },
+  {
+   "npc_id": 241911,
+   "name": "Terra Rumbler",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:32:53.548Z",
+   "finished_at": "2026-11-06T21:32:53.548Z",
+   "approximate_relative_ended_at": 632208
+  },
+  {
+   "npc_id": 241876,
+   "name": "Glacial Revenant",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:32:53.547Z",
+   "finished_at": "2026-11-06T21:32:53.547Z",
+   "approximate_relative_ended_at": 632207
+  },
+  {
+   "npc_id": 241872,
+   "name": "Frigid Mauler",
+   "count": 1,
+   "enemy_forces_value": 9,
+   "started_at": "2026-11-06T21:32:48.386Z",
+   "finished_at": "2026-11-06T21:32:48.386Z",
+   "approximate_relative_ended_at": 627046
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 3,
+   "enemy_forces_value": 15,
+   "started_at": "2026-11-06T21:32:25.133Z",
+   "finished_at": "2026-11-06T21:32:25.911Z",
+   "approximate_relative_ended_at": 604571
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:32:24.746Z",
+   "finished_at": "2026-11-06T21:32:24.746Z",
+   "approximate_relative_ended_at": 603406
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:32:23.054Z",
+   "finished_at": "2026-11-06T21:32:23.054Z",
+   "approximate_relative_ended_at": 601714
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:32:21.367Z",
+   "finished_at": "2026-11-06T21:32:21.367Z",
+   "approximate_relative_ended_at": 600027
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:32:20.588Z",
+   "finished_at": "2026-11-06T21:32:20.588Z",
+   "approximate_relative_ended_at": 599248
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:32:19.369Z",
+   "finished_at": "2026-11-06T21:32:19.369Z",
+   "approximate_relative_ended_at": 598029
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:32:18.377Z",
+   "finished_at": "2026-11-06T21:32:18.377Z",
+   "approximate_relative_ended_at": 597037
+  },
+  {
+   "npc_id": 241911,
+   "name": "Terra Rumbler",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:32:16.534Z",
+   "finished_at": "2026-11-06T21:32:16.534Z",
+   "approximate_relative_ended_at": 595194
+  },
+  {
+   "npc_id": 241874,
+   "name": "Frostfang",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:32:12.589Z",
+   "finished_at": "2026-11-06T21:32:12.589Z",
+   "approximate_relative_ended_at": 591249
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:31:36.844Z",
+   "finished_at": "2026-11-06T21:31:37.072Z",
+   "approximate_relative_ended_at": 555732
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:31:35.617Z",
+   "finished_at": "2026-11-06T21:31:35.742Z",
+   "approximate_relative_ended_at": 554402
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:30:53.481Z",
+   "finished_at": "2026-11-06T21:30:53.481Z",
+   "approximate_relative_ended_at": 512141
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:30:45.194Z",
+   "finished_at": "2026-11-06T21:30:45.194Z",
+   "approximate_relative_ended_at": 503854
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:30:41.333Z",
+   "finished_at": "2026-11-06T21:30:41.333Z",
+   "approximate_relative_ended_at": 499993
+  },
+  {
+   "npc_id": 241814,
+   "name": "Earthwhisper Tender",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:30:38.061Z",
+   "finished_at": "2026-11-06T21:30:38.061Z",
+   "approximate_relative_ended_at": 496721
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:30:36.069Z",
+   "finished_at": "2026-11-06T21:30:36.069Z",
+   "approximate_relative_ended_at": 494729
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:30:31.743Z",
+   "finished_at": "2026-11-06T21:30:31.743Z",
+   "approximate_relative_ended_at": 490403
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:30:30.601Z",
+   "finished_at": "2026-11-06T21:30:30.601Z",
+   "approximate_relative_ended_at": 489261
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 2,
+   "enemy_forces_value": 10,
+   "started_at": "2026-11-06T21:30:29.528Z",
+   "finished_at": "2026-11-06T21:30:30.283Z",
+   "approximate_relative_ended_at": 488943
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:30:26.078Z",
+   "finished_at": "2026-11-06T21:30:26.078Z",
+   "approximate_relative_ended_at": 484738
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:30:21.288Z",
+   "finished_at": "2026-11-06T21:30:21.288Z",
+   "approximate_relative_ended_at": 479948
+  },
+  {
+   "npc_id": 241814,
+   "name": "Earthwhisper Tender",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:30:16.970Z",
+   "finished_at": "2026-11-06T21:30:16.970Z",
+   "approximate_relative_ended_at": 475630
+  },
+  {
+   "npc_id": 241814,
+   "name": "Earthwhisper Tender",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:29:57.576Z",
+   "finished_at": "2026-11-06T21:29:57.576Z",
+   "approximate_relative_ended_at": 456236
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:29:55.143Z",
+   "finished_at": "2026-11-06T21:29:55.143Z",
+   "approximate_relative_ended_at": 453803
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 3,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:29:51.610Z",
+   "finished_at": "2026-11-06T21:29:52.160Z",
+   "approximate_relative_ended_at": 450820
+  },
+  {
+   "npc_id": 241812,
+   "name": "The Hoardmonger",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:29:10.895Z",
+   "finished_at": "2026-11-06T21:29:10.895Z",
+   "approximate_relative_ended_at": 409555
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:26:45.153Z",
+   "finished_at": "2026-11-06T21:26:45.153Z",
+   "approximate_relative_ended_at": 263813
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:26:42.495Z",
+   "finished_at": "2026-11-06T21:26:42.495Z",
+   "approximate_relative_ended_at": 261155
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:26:04.906Z",
+   "finished_at": "2026-11-06T21:26:05.025Z",
+   "approximate_relative_ended_at": 223685
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:25:10.138Z",
+   "finished_at": "2026-11-06T21:25:10.138Z",
+   "approximate_relative_ended_at": 168798
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:25:08.069Z",
+   "finished_at": "2026-11-06T21:25:08.069Z",
+   "approximate_relative_ended_at": 166729
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:25:06.095Z",
+   "finished_at": "2026-11-06T21:25:06.095Z",
+   "approximate_relative_ended_at": 164755
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:25:05.935Z",
+   "finished_at": "2026-11-06T21:25:05.935Z",
+   "approximate_relative_ended_at": 164595
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:25:03.925Z",
+   "finished_at": "2026-11-06T21:25:03.925Z",
+   "approximate_relative_ended_at": 162585
+  },
+  {
+   "npc_id": 245855,
+   "name": "Spirit of Hunger",
+   "count": 1,
+   "enemy_forces_value": 25,
+   "started_at": "2026-11-06T21:25:00.333Z",
+   "finished_at": "2026-11-06T21:25:00.333Z",
+   "approximate_relative_ended_at": 158993
+  },
+  {
+   "npc_id": 241814,
+   "name": "Earthwhisper Tender",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:24:52.937Z",
+   "finished_at": "2026-11-06T21:24:52.937Z",
+   "approximate_relative_ended_at": 151597
+  },
+  {
+   "npc_id": 245567,
+   "name": "Starvation Effigy",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:24:38.366Z",
+   "finished_at": "2026-11-06T21:24:38.366Z",
+   "approximate_relative_ended_at": 137026
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:24:25.092Z",
+   "finished_at": "2026-11-06T21:24:25.440Z",
+   "approximate_relative_ended_at": 124100
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:24:20.239Z",
+   "finished_at": "2026-11-06T21:24:20.715Z",
+   "approximate_relative_ended_at": 119375
+  },
+  {
+   "npc_id": 245567,
+   "name": "Starvation Effigy",
+   "count": 1,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:24:10.653Z",
+   "finished_at": "2026-11-06T21:24:10.653Z",
+   "approximate_relative_ended_at": 109313
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:23:40.897Z",
+   "finished_at": "2026-11-06T21:23:40.897Z",
+   "approximate_relative_ended_at": 79557
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 1,
+   "enemy_forces_value": 7,
+   "started_at": "2026-11-06T21:23:38.432Z",
+   "finished_at": "2026-11-06T21:23:38.432Z",
+   "approximate_relative_ended_at": 77092
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:23:38.018Z",
+   "finished_at": "2026-11-06T21:23:38.018Z",
+   "approximate_relative_ended_at": 76678
+  },
+  {
+   "npc_id": 241816,
+   "name": "Keen-Eyed Striker",
+   "count": 2,
+   "enemy_forces_value": 14,
+   "started_at": "2026-11-06T21:23:33.740Z",
+   "finished_at": "2026-11-06T21:23:33.768Z",
+   "approximate_relative_ended_at": 72428
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:23:33.740Z",
+   "finished_at": "2026-11-06T21:23:33.740Z",
+   "approximate_relative_ended_at": 72400
+  },
+  {
+   "npc_id": 241808,
+   "name": "Territorial Matriarch",
+   "count": 1,
+   "enemy_forces_value": 8,
+   "started_at": "2026-11-06T21:23:32.949Z",
+   "finished_at": "2026-11-06T21:23:32.949Z",
+   "approximate_relative_ended_at": 71609
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 2,
+   "enemy_forces_value": 10,
+   "started_at": "2026-11-06T21:23:30.532Z",
+   "finished_at": "2026-11-06T21:23:31.352Z",
+   "approximate_relative_ended_at": 70012
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:23:25.862Z",
+   "finished_at": "2026-11-06T21:23:25.862Z",
+   "approximate_relative_ended_at": 64522
+  },
+  {
+   "npc_id": 241813,
+   "name": "Thornclaw Gatherer",
+   "count": 1,
+   "enemy_forces_value": 5,
+   "started_at": "2026-11-06T21:23:23.739Z",
+   "finished_at": "2026-11-06T21:23:23.739Z",
+   "approximate_relative_ended_at": 62399
+  },
+  {
+   "npc_id": 241814,
+   "name": "Earthwhisper Tender",
+   "count": 2,
+   "enemy_forces_value": 14,
+   "started_at": "2026-11-06T21:23:14.183Z",
+   "finished_at": "2026-11-06T21:23:14.426Z",
+   "approximate_relative_ended_at": 53086
+  },
+  {
+   "npc_id": 241809,
+   "name": "Curious Yearling",
+   "count": 2,
+   "enemy_forces_value": 0,
+   "started_at": "2026-11-06T21:23:03.703Z",
+   "finished_at": "2026-11-06T21:23:03.977Z",
+   "approximate_relative_ended_at": 42637
+  }
+ ]
+}
