@@ -37,8 +37,10 @@ def hit(t, n, target="a"):
 def test_a_logs_seconds_and_how_far_behind_a_key_is():
     timeline = behind.log_timeline([hit(2, 100), hit(2.5, 50, "b"), hit(32, 100), hit(33, 100), hit(62, 100)], lambda g: "A")
     assert timeline["2"] == [2, {str(TRASH): 150}, {"A": 150}]
-    got = behind.log_window(dict(timeline=timeline, idle={"A": [1, 30, 33, 60]}), 30.4, 30)
+    log = dict(timeline=timeline, idle={"A": [1, 30, 33, 60]}, alive=[1] * 70, killed=[2.5, 33], reach=dict(forces=[[2.5, 5], [33, 15]]), forces_need=100)
+    got = behind.log_window(log, 30.4, 30)
     assert (got["damage"], got["struck_s"], got["specs"], got["idle"], got["by"]) == (200, 2 / 30, {"A": 200}, {"A": 2}, {str(TRASH): 200})
+    assert (got["alive"], got["killed"], got["forces_pct"]) == (1, 1, 10)
     # At 90 s a key has 350, which the log had at 33 s.
     assert behind.log_clock(timeline, 350, 90) == (450, 57)
     assert behind.log_clock(timeline, 1000, 90) == (450, None)

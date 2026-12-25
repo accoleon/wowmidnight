@@ -90,7 +90,8 @@ def log_timeline(damage, spec_of):
 
 
 def log_window(log, start, seconds):
-    """A log's `seconds` from second `start`: its damage, by entry and by spec, the creatures struck per second and the idle seconds per spec."""
+    """A log's `seconds` from second `start`: its damage, by entry and by spec, the creatures struck per second, those in the fight and those
+    killed, the enemy forces added and the idle seconds per spec."""
     lo, hi = round(start), round(start + seconds)
     by, specs, struck = Counter(), Counter(), 0
     for s in range(lo, hi):
@@ -98,7 +99,11 @@ def log_window(log, start, seconds):
             struck += got[0]
             by.update(got[1])
             specs.update(got[2])
+    alive, forces, need = log["alive"][lo:hi], log["reach"]["forces"], log["forces_need"]
+    had = lambda t: next((total for u, total in reversed(forces) if u < t), 0)
     return dict(start=start, seconds=seconds, damage=sum(by.values()), struck_s=struck / max(1, hi - lo), by=dict(by), specs=dict(specs),
+                alive=sum(alive) / max(1, len(alive)), killed=bisect.bisect_left(log["killed"], start + seconds) - bisect.bisect_left(log["killed"], start),
+                forces_pct=100 * (had(start + seconds) - had(start)) / need if need else None,
                 idle={spec: bisect.bisect_left(v, hi) - bisect.bisect_left(v, lo) for spec, v in log["idle"].items()}, dead={})
 
 

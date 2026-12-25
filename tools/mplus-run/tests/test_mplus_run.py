@@ -411,7 +411,8 @@ def test_a_key_is_compared_with_the_log_of_its_route(world, monkeypatch):
     assert [(title, [k["key"] for k in sets["set"]["keys"]], list(logs)) for title, sets, logs in views] == \
         [(", x1 beside their log 5", ["x1"], ["5"]), (", x2 beside their log 6", ["x2"], ["6"])]
     text = mr.render(doc, dun)
-    assert "## Each key beside its own log, +10" in text and "## Seconds per place, +10, x1 beside their log 5" in text and "| x2 | two |" in text
+    assert "## Each key beside its own log, +10" in text and "## Seconds per place, +10" not in text and "| x2 | two |" in text
+    assert "| key | set | The Boss |" in text and "| x2 | set | 41 to 90 (0; 1.0) / 21 (0; 1.0) |" in text
     keys = arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)
     assert mr.compare_groups(dun, keys) == [(10, "10-5", ["--ref", "5", "--level", "10", "--party", "x1"]), (10, "10-6", ["--ref", "6", "--level", "10", "--party", "x2"])]
 
@@ -452,6 +453,8 @@ def test_damage_by_place_and_part():
     assert pace["300"] == dict(forces_pct=5, bosses=0, over=False) and pace["600"] == dict(forces_pct=20, bosses=1, over=True)
     assert (gather["phase"], gather["seconds"], gather["damage"], gather["struck_s"]) == ("gather", 10, 100, .1)
     assert (stack["phase"], stack["offset"], stack["seconds"], stack["damage"], stack["specs"]) == ("stack", 10, 30, 800, {"A": 100, "B": 700})
+    _, forced = mr.phase_rows([("x", 0, 40), ("open", 41, None)], side, damage, spec, set(), forces=[(5, 10), (20, 30)], need=200)
+    assert (forced["killed"], forced["forces_pct"], stack["forces_pct"]) == (1, 15, None)
     assert gather["finished"] and not stack["running"]
     (boss,) = mr.phase_rows([("x", 0, 40)], side, damage, spec, {"x"})
     assert (boss["phase"], boss["damage"]) == ("boss", 900)
@@ -479,6 +482,7 @@ def log_of_a_place():
                                              damage=damage, struck_s=1.0, specs={"A": damage}, idle={}, dead={})
     timeline = {str(s): [2, {"7": 30}, {"A": 30}] for s in range(100, 160)}
     return dict(phases=[part("gather", 100, 300), part("stack", 110, 300)], timeline=timeline, idle={"A": [101, 125]},
+                alive=[0] * 100 + [4] * 60, killed=[105, 121, 149, 150], reach=dict(forces=[[105, 10], [121, 30], [150, 40]]), forces_need=200,
                 taken=[dict(place="hall", start=100, seconds=20, rows=[dict(to="tank", entry=9, spell=5, hits=20, damage=2000)])],
                 hits=[[s, "tank", 9, 5, 1, 100] for s in range(100, 160)])
 
@@ -488,11 +492,15 @@ def test_the_log_beside_a_part_we_finished_and_one_we_did_not():
     ours = dict(place="hall", phase="gather", offset=0, seconds=20, finished=True, damage=200)
     beside = mr.part_beside(ours, log)
     # The log's own part: 30 a second, which over our 20 s is 600.
-    assert (beside["seconds"], beside["damage"], mr.lost_damage(ours, beside)) == (10, 300, 400)
+    assert (beside["seconds"], beside["damage"], mr.seconds_lost(ours, beside)) == (10, 300, 10)
     # Not finished: the same seconds from the log's arrival, past its own place when ours is longer.
     ours = dict(place="hall", phase="stack", offset=20, seconds=30, finished=False, damage=200)
     beside = mr.part_beside(ours, log)
-    assert (beside["start"], beside["seconds"], beside["damage"], beside["idle"]["A"], mr.lost_damage(ours, beside)) == (120, 30, 900, 1, 700)
+    assert (beside["start"], beside["seconds"], beside["damage"], beside["idle"]["A"]) == (120, 30, 900, 1)
+    assert (beside["alive"], beside["killed"], beside["forces_pct"]) == (4, 2, 10)
+    # 700 short of the log's 30 a second.
+    assert mr.seconds_lost(ours, beside) == pytest.approx(700 / 30)
+    assert mr.seconds_lost(ours, beside | dict(damage=0)) is None
     assert mr.part_beside(ours | dict(place="other"), log) is None
 
 
@@ -523,6 +531,20 @@ def test_the_report_shows_the_place_a_key_did_not_finish(world, monkeypatch):
     assert "| x2 |" in text.split("## Damage by place and part, +12")[1].split("### beside")[0]
     taken = text.split("## Damage taken by place, +12")[1].split("\n## ")[0]
     assert "| The Boss, 41 s to 90 | tank | all | - | 1.0 / 0 / 0.0 | - |" in taken
+
+
+def test_report_json_leaves_out_what_the_logs_hold_by_the_second(world, monkeypatch):
+    fake_log(monkeypatch)
+    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
+    (world / "cache/warcraftlogs").mkdir(parents=True)
+    file = world / "dungeons/test-halls.toml"
+    file.write_text(file.read_text().replace("limit_s = 100\n", 'limit_s = 100\npacing_refs = ["5"]\n'))
+    monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: [dict(timestamp=17000, type="damage", sourceID=1, targetID=7, amount=5)])
+    doc = build(world)
+    log = mr.written(doc)["logs"]["5"]
+    assert set(mr.PER_SECOND) <= set(doc["logs"]["5"]) and not set(mr.PER_SECOND) & set(log)
+    assert {len(v) for v in log["timeline"].values()} == {2} and {len(v) for v in doc["logs"]["5"]["timeline"].values()} == {3}
 
 
 def test_the_seconds_of_a_place_beside_each_keys_own_log_name_an_unfinished_one():

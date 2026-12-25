@@ -65,6 +65,7 @@ REPEAT_S = 5         # a chain that begins again this soon after its last row is
 WAIT_S = 20          # a wait this long is listed
 PEAK_SHARE = .9                     # a gather is assembled when this share of its most creatures stand in the fight
 LOSSES = 3           # the places and parts of a key whose loss is explained
+PER_SECOND = ("hits", "idle", "alive", "killed")   # what a log holds by the second for the report's tables and report.json leaves out
 SHARES = (.25, .5, .75, .9)
 SMALL = 4            # creatures: a fight the next pull could come to
 RISKY = .25
@@ -233,11 +234,12 @@ def idle_seconds(side, damage, lo, hi):
     return out
 
 
-def phase_rows(bounds, side, damage, spec_of, bosses, dead=()):
+def phase_rows(bounds, side, damage, spec_of, bosses, dead=(), forces=(), need=0):
     """The party's damage in every place a side has entered: `gather` from the place's first blow to the second PEAK_SHARE of its most
     creatures stand in the fight at once, `stack` from there to the next place; a boss is one part. A place not finished is read to the
-    end of the side, its last part `running`. `offset`: the seconds of the place before the part. `idle`: `idle_seconds` by spec; `dead`:
-    those of them in one of its deaths (guid, from, to). The same rule reads ours and the log."""
+    end of the side, its last part `running`. `offset`: the seconds of the place before the part. `alive`: the creatures in the fight on
+    average. `forces`: (t, enemy forces of a kill), as a share of the `need` of the key. `idle`: `idle_seconds` by spec; `dead`: those of
+    them in one of its deaths (guid, from, to). The same rule reads ours and the log."""
     out = []
     dt = [x.t for x in damage]
     still = idle_seconds(side, damage, 0, side.n)
@@ -259,8 +261,11 @@ def phase_rows(bounds, side, damage, spec_of, bosses, dead=()):
                 there = seconds[bisect.bisect_left(seconds, int(lo)):bisect.bisect_left(seconds, int(hi))]
                 idle[spec_of(g)] += len(there)
                 down[spec_of(g)] += sum(dead_for(dead, g, i) is not None for i in there)
+            fought = [len(side.alive[i]) for i in range(int(lo), min(side.n, max(int(lo) + 1, int(hi))))]
             out.append(dict(place=name, phase=phase, start=lo, offset=lo - a, seconds=hi - lo, finished=done, running=not done and hi == b,
-                            damage=sum(by.values()), struck_s=len(struck_now) / (hi - lo), specs=dict(by), idle=dict(idle), dead=dict(down)))
+                            damage=sum(by.values()), struck_s=len(struck_now) / (hi - lo), specs=dict(by), idle=dict(idle), dead=dict(down),
+                            alive=sum(fought) / max(1, len(fought)), killed=sum(lo <= t < hi for t in side.killed.values()),
+                            forces_pct=100 * sum(n for t, n in forces if lo <= t < hi) / need if need else None))
     return out
 
 
@@ -506,7 +511,7 @@ def compute_log(dun, ref):
         healed = None
     damage.sort(key=lambda x: x.t)
     spec_of = lambda g: players[g]["spec"]
-    phases = phase_rows(bounds, side, damage, spec_of, {b["name"] for b in dun.bosses})
+    phases = phase_rows(bounds, side, damage, spec_of, {b["name"] for b in dun.bosses}, forces=forces, need=need)
     idle = defaultdict(list)
     for g, seconds in idle_seconds(side, damage, 0, side.n).items():
         idle[spec_of(g)] += seconds
@@ -522,7 +527,7 @@ def compute_log(dun, ref):
         presses = [(a, p["spec"], behind.pressed(p["spec"], casts[a])) for a, p in sorted(players.items())]
     except mpc.Fail:
         presses = []
-    out = dict(run=ref, timeline=behind.log_timeline(damage, spec_of), idle={s: sorted(v) for s, v in idle.items()}, hits=taken_seconds(taken, lambda g: players[g]["role"]), presses=presses, blows=side.blows, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
+    out = dict(run=ref, timeline=behind.log_timeline(damage, spec_of), idle={s: sorted(v) for s, v in idle.items()}, alive=[len(x) for x in side.alive], killed=sorted(side.killed.values()), hits=taken_seconds(taken, lambda g: players[g]["role"]), presses=presses, blows=side.blows, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
                heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"], side.n), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
                spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
                places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, damage),
@@ -789,7 +794,8 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     boss_spans = [(e.start, e.end or rows.end) for e in rows.encounters]
     pulls = [n for t, n in rows.route_pulls]
     healed = [(t, g, n, spell) for t, target, n, g, spell in rows.healed if target in key.members]
-    phases = phase_rows(bounds, side, rows.damage, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses}, dead)
+    phases = phase_rows(bounds, side, rows.damage, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses}, dead,
+                        [(t, n) for t, _, n, _ in rows.forces], rows.forces_need)
     spawn_of = {e.creature: e.spawn for e in rows.engaged}
     for p in phases:
         p |= behind.walked(rows.damage, rows.positions, spawn_of, p["start"], p["start"] + p["seconds"])
@@ -1007,24 +1013,38 @@ def own_views(doc, dun, lv):
     return out
 
 
-def own_log_section(lv, doc):
-    """Each key of the main set beside its own log, when the keys of the level were played after different logs."""
-    keys = [k for k in doc["sets"][doc["main"]]["keys"] if k["level"] == lv]
+def own_log_section(lv, doc, dun):
+    """Each key of the main set beside its own log, and the seconds per place of every set's keys, when the keys of the level were played
+    after different logs."""
+    sets, logs, main = doc["sets"], doc["logs"], doc["main"]
+    keys = [k for k in sets[main]["keys"] if k["level"] == lv]
     if len({k["own_log"] for k in keys}) < 2:
         return []
-    rows, places = [], []
+    rows = []
     for k in keys:
-        log = doc["logs"].get(k["own_log"])
+        log = logs.get(k["own_log"])
         lost = [r for r in front.loss_rows([k], log) if r["over"] >= 1] if log else []
         rows.append([k["key"], k["route"], ", ".join(k["members"]), f"{k['own_log']} (+{log['level']}, {log['time']:.0f} s)" if log else "-", key_result(k),
                      f"{sum(r['over'] for r in lost):.0f}", "; ".join(f"{r['place']}, {front.KINDS[r['part']]} {r['over']:.0f}" for r in lost[:3]) or "-"])
-        if log:
-            there = {p["place"]: p for p in log["places"] if p["finished"]}
-            places.append([k["key"]] + [f"{seconds_so_far(p, k)} / {there[name]['seconds']:.0f}" if (p := next((p for p in k["places"] if p["place"] == name), None)) and name in there
-                                        else "-" for name in dict.fromkeys(p["place"] for q in keys for p in q["places"])])
+    near = nearest_log({r: logs[r] for r in dun.pacing_refs if r in logs}, lv)
+    order = [k["key"] for k in keys]
+    every = sorted(((k, n) for n in sorted(sets, key=lambda n: n != main) for k in sets[n]["keys"] if k["level"] == lv),
+                   key=lambda x: order.index(x[0]["key"]) if x[0]["key"] in order else len(order))
+    beside = [logs.get(k["own_log"]) or logs.get(near) for k, _ in every]
+    names = list(dict.fromkeys(p["place"] for source in [*(x for x in beside if x), *(k for k, _ in every)] for p in source["places"]))
+    cell = lambda p, seconds: f"{seconds} ({p['out_of_combat']:.0f}; {p['alive']:.1f})" if p else "-"
+    places = []
+    for (k, name_of), log in zip(every, beside):
+        row = [k["key"], name_of]
+        for place in names:
+            ours = next((p for p in k["places"] if p["place"] == place), None)
+            theirs = next((p for p in (log or {}).get("places", []) if p["place"] == place and p["finished"]), None)
+            row.append("-" if not ours and not theirs else f"{cell(ours, ours and seconds_so_far(ours, k))} / {cell(theirs, theirs and seconds_so_far(theirs, k))}")
+        places.append(row)
     return [f"## Each key beside its own log, +{lv}", "", "A party staged as the group of a logged run, on that run's route, is compared with that run.", ""] + table(
-        ["key", "route", "party", "log", "result", "s lost to the log", "the largest losses, s"], rows) + ["Seconds per place, the key / its log; `to`: the key has not finished the place at that second of its clock:", ""] + table(
-        ["key"] + list(dict.fromkeys(p["place"] for q in keys for p in q["places"])), places)
+        ["key", "route", "party", "log", "result", "s lost to the log", "the largest losses, s"], rows) + [
+        "Seconds per place, the key / its log (of those out of combat; creatures in the fight on average); `to`: the key has not finished the place at "
+        "that second of its clock:", ""] + table(["key", "set"] + names, places)
 
 
 def part_beside(row, log):
@@ -1037,9 +1057,12 @@ def part_beside(row, log):
     return None if arrival is None else behind.log_window(log, arrival + row["offset"], row["seconds"])
 
 
-def lost_damage(ours, log):
-    """What the log's damage a second would have dealt in our seconds, less ours."""
-    return log["damage"] * ours["seconds"] / log["seconds"] - ours["damage"]
+def seconds_lost(ours, log):
+    """The seconds a part of ours lost to the log's: of a place we finished, our seconds less the log's; of one we have not, the damage we
+    are short of over the same seconds at the log's damage a second there. None when the log dealt nothing in them."""
+    if ours["finished"]:
+        return ours["seconds"] - log["seconds"]
+    return (log["damage"] - ours["damage"]) * log["seconds"] / log["damage"] if log["damage"] else None
 
 
 def parts_beside(lv, sets, logs, main):
@@ -1055,21 +1078,24 @@ def parts_beside(lv, sets, logs, main):
                         out[p["place"], p["phase"]][name][p["finished"]].append((k, p, part_beside(p, logs[near])))
 
     def lost(item):
-        have = [lost_damage(p, x) for pairs in item[1].get(main, {}).values() for _, p, x in pairs if x]
+        have = [n for pairs in item[1].get(main, {}).values() for _, p, x in pairs if x and (n := seconds_lost(p, x)) is not None]
         return -statistics.mean(have) if have else math.inf
 
     return near, dict(sorted(out.items(), key=lost))
 
 
 def part_cells(pairs):
-    """seconds, damage M, damage a second M, creatures struck a second, each ours / log, and the damage lost M: the means over the keys."""
+    """seconds, damage M, damage a second M, creatures struck a second, creatures in the fight, creatures killed and enemy forces added,
+    each ours / log, and the seconds lost: the means over the keys."""
     ours, logged = [p for _, p, _ in pairs], [(p, x) for _, p, x in pairs if x]
     seconds = mean_of(p["seconds"] for p in ours)
     to = {f"{k['end']:.0f}" for k, p, _ in pairs if p["running"]}
     both = lambda of, d: f"{num(mean_of(of(p) for p in ours), d)} / {num(mean_of(of(x) for _, x in logged), d)}"
+    lost = mean_of(seconds_lost(p, x) for p, x in logged)
     return [f"{seconds:.0f}" + (f" to {', '.join(sorted(to))}" if to else "") + f" / {num(mean_of(x['seconds'] for _, x in logged))}",
             both(lambda p: p["damage"] / 1e6, 0), both(lambda p: p["damage"] / p["seconds"] / 1e6, 2), both(lambda p: p["struck_s"], 1),
-            "-" if not logged else str(round(mean_of(lost_damage(p, x) / 1e6 for p, x in logged)))]
+            both(lambda p: p["alive"], 1), both(lambda p: p["killed"], 0), both(lambda p: p["forces_pct"], 1),
+            "-" if lost is None else str(round(lost))]
 
 
 def damage_section(lv, views, logs, main, names):
@@ -1096,10 +1122,12 @@ def damage_section(lv, views, logs, main, names):
                     rows.append([place if first else "", phase if first else "", name + short, *part_cells(pairs)])
                     first = False
         parts += [f"### {title.lstrip(', ') or f'beside log {near}'}", ""] + table(
-            ["place", "part", "set", "seconds, ours / log", "damage M, ours / log", "DPS M, ours / log", "struck per s, ours / log", "lost M"], rows)
+            ["place", "part", "set", "seconds, ours / log", "damage M, ours / log", "DPS M, ours / log", "struck per s, ours / log",
+             "creatures in the fight, ours / log", "killed, ours / log", "enemy forces added, % of the need, ours / log", "s lost"], rows)
         worst = []
         for k in (k for k in sets[main]["keys"] if k["level"] == lv):
-            have = [(lost_damage(p, x), p, x) for by_set in groups.values() for pairs in by_set.get(main, {}).values() for q, p, x in pairs if q is k and x]
+            have = [(n, p, x) for by_set in groups.values() for pairs in by_set.get(main, {}).values() for q, p, x in pairs
+                    if q is k and x and (n := seconds_lost(p, x)) is not None]
             worst += [(n, k, p, x) for n, p, x in sorted((h for h in have if h[0] > 0), key=lambda h: -h[0])[:LOSSES]]
         if worst:
             parts += [f"The {LOSSES} largest losses of each key:", ""] + table(
@@ -1113,8 +1141,9 @@ def damage_section(lv, views, logs, main, names):
            "Party damage on creatures (pets with their owners) beside the log each key is compared with. `gather`: from the place's first blow until "
            "90 % of its most creatures stand in the fight; `stack`: from there to the next place. Every second counts, out of combat too. A place a key "
            "finished is beside the log's own place; a place it has not finished (`to`: the second of its clock it is read to) is beside the same "
-           "seconds from the log's own arrival there. `lost M`: the damage the log's DPS would have dealt in our seconds, less ours. The rows of a "
-           "place and part are ordered by the loss of " + main + ". `s behind`: the second a key is read to less the second its log had dealt as much.", ""]
+           "seconds from the log's own arrival there. `s lost`: of a finished place, our seconds less the log's; of one not finished, the damage we are "
+           "short of over those seconds, at the log's DPS there. Creatures in the fight are the average over the part's seconds. The rows of a "
+           "place and part are ordered by the seconds " + main + " lost. `s behind`: the second a key is read to less the second its log had dealt as much.", ""]
     return out + table(["set", "key", "log", "damage M, ours / log", "DPS M, ours / log", "to s", "s behind"], clock) + parts
 
 
@@ -1179,12 +1208,13 @@ def render(doc, dun):
         if page:
             page[2:2] = by_place_front(doc["byplace"].get(str(lv)), main, lv)
         out += page
-        out += own_log_section(lv, doc)
+        out += own_log_section(lv, doc, dun)
     out += key_deaths_section(sets, doc["spells"])
     out += swing_section(sets, main)
     for lv in levels:
         for title, mine, near in views[lv]:
-            for part in (place_section, member_section, life_section, taken_section, heal_section):
+            # With a log per key the seconds per place stand in *Each key beside its own log*.
+            for part in (*([place_section] if len(views[lv]) == 1 else []), member_section, life_section, taken_section, heal_section):
                 if rows := part(lv, mine, near, main):
                     out += [rows[0] + title, *rows[1:]]
         out += offroute.section(lv, sets, main, table, lambda x: f"{doc['spells'].get(str(x), 'spell')} ({x})" if x else "melee", doc["route_logs"])
@@ -1547,6 +1577,13 @@ def compare_section(compare, main):
 
 
 # ---------------------------------------------------------------- mplus-compare, the pool, the clock
+
+def written(doc):
+    """report.json's dict: `doc` without what the logs hold by the second."""
+    logs = {r: {k: v for k, v in log.items() if k not in PER_SECOND} | {"timeline": {s: v[:2] for s, v in log["timeline"].items()}}
+            for r, log in doc["logs"].items()}
+    return doc | {"logs": logs}
+
 
 class Clock:
     def __init__(self):
@@ -1970,12 +2007,12 @@ def report(archive, dungeon_key, against, out, span, compare, give_up, jobs, cac
     os.nice(max(0, NICE - os.nice(0)))
     dun = dungeon(dungeon_key)
     doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs, give_up, cache)
-    (out / "report.json").write_text(json.dumps(doc, indent=1) + "\n")
+    (out / "report.json").write_text(json.dumps(written(doc), indent=1) + "\n")
     text = render(doc, dun)
     (out / "report.md").write_text(text)
     print(out / "report.md")
-    marks = [m for m in ("## Damage over the clock, key by key", "## Presses, key by key") if m in text]
-    print("\n".join(text.split(marks[0] if marks else "## Keys of")[0].splitlines()[4:]))
+    key_by_key = "## Presses, key by key"
+    print("\n".join(text.split(key_by_key if key_by_key in text else "## Keys of")[0].splitlines()[4:]))
 
 
 @cli.command()
