@@ -12,7 +12,9 @@ tools/mplus-run/mplus-run changes ARCHIVE --feature pull --type chain --where re
 tools/mplus-run/mplus-run dungeons
 ```
 
-Exit codes: 0 done, 1 `verify` found a bot that differs, 2 an unusable input, a failed check or a set that is not whole, 130 stopped.
+Exit codes: 0 done, 1 `verify` found a bot that differs, 2 an unusable input, a failed check or a set that is not whole, 3 a set
+`play` saved whole with a bot that differs from its logged player or without an answer of the check, 130 stopped. A stop prints its reason on stderr as
+the last line; a caller that pipes the output (`| tee`) needs `set -o pipefail` to get the code.
 
 ## play
 
@@ -34,8 +36,10 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
    `--levels`. `--refs all` is every stored run of the dungeon that has a stage, of the levels `--levels` names. A run that is not stored is fetched
    (`mplus-ref save RUN --logs-only`). `stack.sh stage` gets 75 s a party, at least 600 s (`--stage-timeout S` sets another limit).
    After the staging `play` waits, at most 300 s, until every party is through its preparation for the key (its `Group.run.keystone`
-   rows reach the ready check or a later step), then `stage-library verify` compares every bot with its logged player (`verify.txt`), and a
-   difference stops the set. The server starts each key itself and nothing holds it: a party that was ready before the others, or before
+   rows reach the ready check or a later step), then `stage-library verify` compares every bot with its logged player (`verify.txt`) while the keys
+   are read. The parties of the bots that differ are compared again for about 60 s, and only a bot that differs every time counts (a passing aura does
+   not). Such a difference, or a check that never answers, does not stop the set: it is played to its end, `set.json` (`bots_checked`) and the
+   top of the report name it, and `play` exits 3. The server starts each key itself and nothing holds it: a party that was ready before the others, or before
    the staging returned, is in its key while it is compared. `--no-verify` leaves the check out, and `set.json` (`bots_checked`) and the
    report say that the bots were not checked.
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
