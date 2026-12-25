@@ -204,6 +204,13 @@ class Archive:
         row = self.con.execute("select build from run where run_id=?", (run,)).fetchone()
         return row[0] if row else ""
 
+    def prepared_parties(self, run, since_ms):
+        """{(group, instance)} of a run whose preparation for the key is over since `since_ms`: the party's ready check or a
+        later step of the key's start has a row, or the party goes on without a key."""
+        over = ("ready_check", "countdown", "insert", "running", "skipped")
+        return {(d.get("group"), d.get("instance_id")) for t, _, d in self._kind("Group", "run", "keystone", run)
+                if t >= since_ms and d.get("result") in over}
+
     def keys(self, spec_names, challenge_mode=None):
         """The keystone runs, in the order of level and label. `spec_names`: ChrSpecialization id -> "Class-Spec"."""
         runs = [r for (r,) in self.con.execute("select run_id from run order by run_id") if self.run in (None, r)]

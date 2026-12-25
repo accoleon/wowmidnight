@@ -88,6 +88,9 @@ Per database, over the whole scan set, recursively, only `*.sql`
   `unguarded-guide-ddl` (characters only): a pending file that adds a column to a table in `stack.sh`'s
   `GUIDE_TABLES` without reading `information_schema`, or creates one without `IF NOT EXISTS`. The slice guide
   import gives a slice live's guide tables before its first boot, so that file fails the boot.
+  `rotations` (once for the tree, whatever `--db` names): in a tree that holds `contrib/bots/rotation-dsl/compile_dsl.py`,
+  its `--verify-migrations` refuses the generated rotation SQL (stale rows, listed; remedy: its `--migration`).
+  A tree without the script gets the line `rotations not checked` and is not blocked.
 * **warnings** — `drift`: an applied row whose file is present but whose recorded
   hash differs from `sha1(file)` (the updater re-applies a changed file next boot);
   `orphan`: an applied row whose file is gone from every stream;
@@ -101,7 +104,7 @@ Default database set: the known databases (`world`, `characters`, `auth`,
 `hotfixes`) that have at least one scanned stream directory present.
 
 Human output: one `files= applied= pending= newest=` line per db, one line per
-finding (`BLOCKER duplicate|order|not-rerunnable|name|shared-rows|dropped-rows|unguarded-guide-ddl`, `WARNING drift|orphan|rename-collision`),
+finding (`BLOCKER duplicate|order|not-rerunnable|name|shared-rows|dropped-rows|unguarded-guide-ddl|rotations`, `WARNING drift|orphan|rename-collision`),
 then `verdict: ok|blocked`.
 
 `--json` schema (the guard reads this; it is frozen):

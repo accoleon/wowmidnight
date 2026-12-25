@@ -53,6 +53,9 @@ def _script_repo_root():
     return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
 
 
+# In a tree that holds it: exit 1 when the generated rotation SQL does not carry the rotation sources.
+ROTATION_SCRIPT = "contrib/bots/rotation-dsl/compile_dsl.py"
+ROTATION_TIMEOUT_S = 300
 DEFAULT_TREE = os.path.join(_script_repo_root(), "trinitycore")
 DEFAULT_LOCAL = os.path.join(_script_repo_root(), "local_sql_fixes")
 DEFAULT_CONTAINER = "wowmidnight-db"
@@ -550,6 +553,23 @@ def scan_db(args, db, rows):
     return Files(by_name, table_schema(args, db)), applied, pending, drifted, ours
 
 
+def rotation_check(tree):
+    """``(checked, stale, failure)``: the tree's own compiler on its generated rotation SQL. ``stale`` are the compiler's lines
+    for the rows that are behind their sources, ``failure`` why it could not answer; the server would play the old rows."""
+    script = os.path.join(tree, ROTATION_SCRIPT)
+    if not os.path.isfile(script):
+        return False, [], None
+    try:
+        proc = subprocess.run([sys.executable, "-B", script, "--verify-migrations"], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, errors="replace", timeout=ROTATION_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return True, [], str(exc)
+    if proc.returncode == 0:
+        return True, [], None
+    stale = [line for line in proc.stdout.splitlines() if line.startswith("stale:")]
+    return True, stale, None if stale else "exit %d: %s" % (proc.returncode, (proc.stdout + proc.stderr).strip()[-600:])
+
+
 def cmd_check(args):
     dbs = select_dbs(args)
     reports = []
@@ -796,6 +816,19 @@ def cmd_check(args):
                          % (db, report["files"], report["applied"],
                             len(pending_names), newest or "-"))
         reports.append(report)
+
+    checked, stale, failure = rotation_check(args.tree)
+    if not checked:
+        summaries.append("rotations not checked: the tree has no %s" % ROTATION_SCRIPT)
+    findings.extend("BLOCKER rotations %s" % line for line in stale)
+    if stale:
+        findings.append("BLOCKER rotations fix: in %s run `python3 %s --migration`" % (args.tree, ROTATION_SCRIPT))
+        blockers.append("characters: the generated rotation SQL is older than contrib/bots/rotations/ (%d row(s): %s) - "
+                        "in the tree run `python3 %s --migration` and commit the file"
+                        % (len(stale), "; ".join(stale), ROTATION_SCRIPT))
+    elif failure:
+        findings.append("BLOCKER rotations the check failed: %s" % failure)
+        blockers.append("characters: the rotation check %s failed: %s" % (ROTATION_SCRIPT, failure))
 
     if ledger_failed:
         code = EXIT_USAGE

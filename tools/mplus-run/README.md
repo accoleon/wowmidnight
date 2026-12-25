@@ -20,7 +20,9 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
 
 1. Writes the settings of a measured set (`EXPECTED` in `play.py`) into the slice's own configuration files and restarts its
    server when one differs. Then checks, all named at once when they fail: the server runs the slice tree's committed
-   revision, no migration is pending, no `FATAL` or `Missing name` line since the start, no key was played on the slice.
+   revision, no migration is pending, no `FATAL` or `Missing name` line since the start, no key was played on the slice, and the
+   tree's generated rotation SQL carries `contrib/bots/rotations/` (`compile_dsl.py --verify-migrations` in the slice's tree;
+   the stale rows are named with the fix, `compile_dsl.py --migration`; a tree without the script is said and passes).
 2. Waits, with a deadline (`--wait`), for a host load under `--load-max` and a longest world tick under `--tick-max`.
 3. Writes `set.stage`: the dungeon's one-party stage file once per key, with a name suffix (`aa`, `ab`, ... per level) and
    the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
@@ -30,8 +32,12 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
    names each key's route. `--refs RUN,RUN` takes the parties of logged raider.io runs from the reference store instead (`wcl-ref path
    run:RUN`, the files `stack.sh --ref run:RUN` stages), each on its own route: one key each at its logged level, or dealt over the keys of
    `--levels`. `--refs all` is every stored run of the dungeon that has a stage, of the levels `--levels` names. A run that is not stored is fetched
-   (`mplus-ref save RUN --logs-only`). After the staging `stage-library verify` compares every bot with its logged player (`verify.txt`), and a
-   difference stops the set; `--no-verify` leaves it out.
+   (`mplus-ref save RUN --logs-only`). `stack.sh stage` gets 75 s a party, at least 600 s (`--stage-timeout S` sets another limit).
+   After the staging `play` waits, at most 300 s, until every party is through its preparation for the key (its `Group.run.keystone`
+   rows reach the ready check or a later step), then `stage-library verify` compares every bot with its logged player (`verify.txt`), and a
+   difference stops the set. The server starts each key itself and nothing holds it: a party that was ready before the others, or before
+   the staging returned, is in its key while it is compared. `--no-verify` leaves the check out, and `set.json` (`bots_checked`) and the
+   report say that the bots were not checked.
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
 5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.

@@ -1052,6 +1052,11 @@ def stopped_lines(sets):
     return out
 
 
+def unchecked_lines(names):
+    """The sets `play --no-verify` wrote."""
+    return [f"**The bots were not checked** in {', '.join(names)} (`play --no-verify`): no bot was compared with its logged player.", ""] if names else []
+
+
 def seconds_so_far(row, key):
     """The seconds of a place or a part, with the second they are counted to when the key has not finished it."""
     running = row.get("running", not row["finished"])
@@ -1256,6 +1261,7 @@ def render(doc, dun):
     out += [f"Limit {num(doc['limit_s'])} s; {span}. A second counts as fight when a blow falls between the party and a creature it "
             "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
     out += stopped_lines(sets)
+    out += unchecked_lines(doc["unchecked"])
     out += [f"- {x['lead']['clock']}" for x in logs.values() if x["lead"]["clock"]] + [""] if logs else []
     out += log_choice_section(doc, dun)
     out += ["## Totals", ""]
@@ -1807,6 +1813,12 @@ def spell_names(doc):
     return {str(i): book.names.get(i, str(i)) for i in sorted(want)}
 
 
+def bots_checked(archive):
+    """False when the set beside the archive says its bots were not compared with their logged players."""
+    path = archive.parent / "set.json"
+    return not path.is_file() or json.loads(path.read_text()).get("bots_checked") is not False
+
+
 def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True, cache=True):
     """report.json as a dict, and the seconds of each part on stderr."""
     global USE_CACHE
@@ -1941,7 +1953,8 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
                 waited = time.monotonic() - clock.at
                 clock.part("counted abilities, uptime and presses", counted)
                 clock.part("waited for mplus-compare's analyses", waited - counted)
-        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if any(map(reach, levels)) else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes, byplace=by_place)
+        doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if any(map(reach, levels)) else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes, byplace=by_place,
+                   unchecked=[n for n, (db, _) in opened.items() if not bots_checked(db.source)])
         for name, (db, keys) in opened.items():
             rows = [r | dict(log=c["log"], log_own=c["own"], log_shares=c["shared"]) for r, _, _ in read[name] for c in [chosen(r["route"], r["level"], r["members"])]]
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
@@ -2159,7 +2172,8 @@ def dungeons():
 @click.option("--stage", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="a stage file: with --levels its parties are dealt to the keys in order, over and over; without --levels it is staged as it is")
 @click.option("--refs", metavar="RUN,RUN|all", help="play the parties of these raider.io runs, each on its own route: one key each at its logged level, or with --levels dealt to the "
               "keys; a run not stored yet is fetched. all: every stored run of the dungeon with a stage, of the levels --levels names")
-@click.option("--verify/--no-verify", default=True, show_default=True, help="stop the set when a staged bot is not the logged player")
+@click.option("--verify/--no-verify", default=True, show_default=True, help="stop the set when a staged bot is not the logged player, checked once the parties are prepared")
+@click.option("--stage-timeout", "stage_s", type=click.IntRange(min=1, max=3000), help="seconds the staging may take (default: 75 a party, at least 600)")
 @click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for the archive, the logs and the samples")
 @click.option("--load-max", type=float, default=40, show_default=True, help="the host's one-minute load the set starts below")
 @click.option("--tick-max", type=float, default=200, show_default=True, help="the slice's longest world tick (ms) the set starts below")
@@ -2168,7 +2182,7 @@ def dungeons():
 @click.option("--give-up/--no-give-up", default=True, help="stop watching a key from the second it cannot be timed")
 @click.option("--until", "until_s", type=click.IntRange(min=1), help="play one stretch: every key is over at this second of its clock, and none is given up before")
 @click.option("--dry-run", is_flag=True, help="print each step, run nothing")
-def play(slice_name, dungeon_key, levels, stage, refs, verify, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
+def play(slice_name, dungeon_key, levels, stage, refs, verify, stage_s, out, load_max, tick_max, wait_s, down, give_up, until_s, dry_run):
     """Play a set of full keys on a slice: check it, stage the parties, watch the keys, save the archive and the logs. A server
     that starts again while keys run ends the set, which is saved with those keys as "server stopped"; exit code 2."""
     import play as player
@@ -2183,7 +2197,7 @@ def play(slice_name, dungeon_key, levels, stage, refs, verify, out, load_max, ti
         if (where / "bots-events.sqlite.zst").exists():
             raise Fail(f"{where} holds a set already")
         stage = player.compose_stages(shell, player.reference_stages(shell, runs), where / "refs.stage")
-    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up and not until_s else None, until_s=until_s, verify=verify)
+    plan = player.Plan(ROOT, slice_name, dun, levels, stage, out.resolve(), load_max, tick_max, wait_s, down, mpc.SPEC_NAMES, reach=reach_of(dun) if give_up and not until_s else None, until_s=until_s, verify=verify, stage_s=stage_s)
     if dry_run:
         plan.describe()
     else:
