@@ -567,17 +567,22 @@ DEATH_PENALTIES_S = (15.0, 5.0, 0.0)
 HIGH_KEY = 12                     # from this level a death costs 15 s, below it 5 s
 
 
+def key_penalty(fight_s, clear_s, deaths=0, level=None):
+    """(the seconds of death penalties in a keystone run's clear time, the penalty of one death at its level); None for the seconds when no number
+    of deaths joins the fight's length and the clear time. The penalty of `deaths` is tried first; a record can miss deaths, so then any
+    whole number of them."""
+    each = DEATH_PENALTIES_S[0] if level is None or level >= HIGH_KEY else DEATH_PENALTIES_S[1]
+    paid = [p * deaths for p in DEATH_PENALTIES_S] + [each * n for n in range(1, 100)]
+    return next((p for p in paid if LEAD_S[0] < fight_s - clear_s + p <= LEAD_S[1]), None), each
+
+
 def key_lead(fight_s, clear_s, deaths=0, level=None):
     """(seconds from a keystone fight's start to its key's timer, how they are known): the fight's length less the clear time without the
-    penalties of the deaths in it. The penalty of `deaths` is tried first; a record can miss deaths, so then any whole number of them.
-    Without a clear time, or when none fits, the countdown's length."""
+    penalties of the deaths in it (`key_penalty`). Without a clear time, or when none fits, the countdown's length."""
     if not fight_s or not clear_s:
         return COUNTDOWN_S, "the countdown's length: the log has no " + ("clear time" if fight_s else "end")
     over = fight_s - clear_s
-    fits = lambda lead: LEAD_S[0] < lead <= LEAD_S[1]
-    each = DEATH_PENALTIES_S[0] if level is None or level >= HIGH_KEY else DEATH_PENALTIES_S[1]
-    paid = [p * deaths for p in DEATH_PENALTIES_S] + [each * n for n in range(1, 100)]
-    penalty = next((p for p in paid if fits(over + p)), None)
+    penalty, _ = key_penalty(fight_s, clear_s, deaths, level)
     if penalty is None:
         return COUNTDOWN_S, f"the countdown's length: no death penalty joins the fight's {fight_s:.1f} s and the clear time's {clear_s:.1f} s"
     return over + penalty, f"the fight's {fight_s:.1f} s less the clear time's {clear_s:.1f} s" + (f" without {penalty:.0f} s for deaths" if penalty else "")
