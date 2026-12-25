@@ -34,6 +34,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
+| `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
 | `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
@@ -111,6 +112,29 @@ the tables state the length, the keys and the logs.
   `lust_order` rows; `rotation.cast` rows are notes about casts, not uses. One member's rows of one of them within 10 s are
   one use. A place where more than half of one side uses something and fewer than half of the other is flagged and listed
   first.
+
+## By phase
+
+`timeline --ours SET [--ours …] [--party …] [--level N] [--ref RUN] [--out DIR]` (`timeline.py`) takes archives alone: a key is compared
+with the log `mplus-run report` compares it with (`Dungeon.log_beside`: the log its route was read from), or with `--ref`. `report.md` holds the
+tables, `report.json` every number; the terminal shows the ranked list with `--out`, every table but the per-key ones without.
+
+- **Phases** begin and end with an event: a gather's `draw` (the place's first blow to the stand), `stand` (to the last kill), `walk` (to the next
+  place's first blow), and a boss. The stand is the tank's first stop with nine tenths of the gather's creatures in the fight, on both sides. A
+  phase our key ends early is compared with as many seconds of the log's. A place entered before an earlier gather is left out and named in a note.
+- **Seconds before the party's first death** are compared and ranked; those after it have their own tables. A dead member's seconds count nowhere.
+- **Places** are read at a member's casts on both sides, as a log has them only there. A distance needs three casts.
+- **Seconds without a cast** and casts count the spells both sides cast, by name (an override has another id), over every feature that writes
+  a cast of ours: `rotation`, `heal`, `cooldown`, `encounter.move_ability`, trinkets, interrupts, the gather's `chain`. What one side alone casts is
+  listed apart, with the signs of a proc: the share made together with another cast, and how many specializations cast it.
+- **Clicks**: the logs' `Placing Offering`, `Gather Berries` and `Burn Incense`, our `gate` and `boon` uses, and what the others do within 5 s.
+- **What follows an ability**: for every ability of a creature that lands on a member, each spell of a logged member that comes at least 2.5 times its
+  usual rate in the 6 s after, from three casts or more, beside ours. No list of spells is searched. The ratio can be chance or the size of the pack
+  the ability comes with, so the windows, the casts and the casts the usual rate makes there stand beside it. The windows of every log and key are
+  pooled by specialization.
+- **The ranking** puts every difference in member seconds of one key; the conversions stand above the list. Both directions are listed.
+
+A log has no auras on members (no Debuffs page is read): an ability that deals no damage and is not cast on a member has no landing in a log.
 
 ## Acceptance
 
