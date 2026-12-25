@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[1] / "mplus-ref"))
-from test_mplus_run import TRASH, arc, build, fake_log, mr, world  # noqa: E402,F401
+from test_mplus_run import TRASH, arc, build, fake_log, stored, mr, world  # noqa: E402,F401
 import behind  # noqa: E402
 import corridor as cor  # noqa: E402
 
@@ -83,8 +83,7 @@ def test_the_report_names_the_pull_no_log_makes(world, monkeypatch):  # noqa: F8
     con.execute("update event set payload=json_set(payload, '$.x', 100.0 * (json_extract(payload, '$.spawn_id') - 501), '$.y', 0.0) where type='engaged'")
     con.commit()
     con.close()
-    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: "5")
-    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    stored(monkeypatch, r5=10)
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
     monkeypatch.setattr(mr, "log_contacts", one_guard)
     (world / "cache/warcraftlogs").mkdir(parents=True)
