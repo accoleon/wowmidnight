@@ -38,8 +38,11 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   comment says so). A player with no rune event gets `runes none`; a fight with no rune event at all gets no line. A tier the log shows
   nothing of, in a build it shows otherwise, gets the rune that leaves no event (Lynxlike Reflexes, Residual Energy), as `# assumed:`. Auras other players received do not count.
 - `--pull-items` (on): `.bots give` lines for the augment rune (five, one is lost at each death; one of a lasting rune), the food and the weapon
-  oil or whetstone of each weapon the player had at the pull (`PullItems`). Hearty Well Fed names no food: Hearty Royal Roast 242747 is
-  written for it. A class's own weapon enchant (Earthliving, Flametongue, a rite) gets no line: the bot casts it.
+  oil or whetstone of each weapon the player had at the pull (`PullItems`). No row of the client data leads from
+  a food to its Well Fed aura (every dish triggers Become Well Fed 1219179, and the server casts the aura), so the food is `# assumed:`
+  (`food_auras`): the dish that raises the stats of the aura and, as the aura does or does not, persists through death; of several the one with the
+  largest share of the amount, the highest item level, the lowest id. An aura of a feast, which also raises Stamina, gets such a dish: a bot does not eat from a
+  placed object. A Well Fed aura without a dish is an error for a keystone party.
 - A keystone run is staged as the party that starts its key: the healer's `keystone` line, the party's `instance` line and its
   `keystone_route`. The level comes from the stored raider.io run of the fight (else `--reference-file`), the route from the `named_route` of a
   dungeon guide that names the run; `--keystone` and `--route` replace them. A player that used an object of the dungeon which asks for a
@@ -50,8 +53,11 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   `# sheet:` are what `verify` compares: what each consumable leaves on the bot, the item level per slot, and the log's sheet with its ratings freed of
   flask, food, oil and short buffs. `--json F` writes the same per field, with the auras of the pull.
 - Errors, not replacements: a player without specialization, talents, gear or a CombatantInfo event; a stored raider.io roster that names another race, talent
-  or item level than the log; for a keystone party also a consumable of the pull that no item gives and a crafted item whose stats
+  or item level than the log (below); for a keystone party also a consumable of the pull that no item gives and a crafted item whose stats
   cannot be told. A raid's file says the last two as `# not staged:`, so that a stored raid reference stays usable.
+- The item level staged is the log's, the state at the pull. raider.io's is of the same moment only for a run it joins to its log (`logged_run_id` of the
+  stored run); for any other it is the character's at another time, so a difference of up to 3 is a header line of the file. More, or any difference
+  in a joined run, is an error, and so is every difference in race or talents.
 - `verify SLICE FILE`: compares the characters on a slice with the file they were staged from, one line per bot that is right, else its
   differences; exit 1 when one differs, 2 when the slice does not answer. It reads them with `observe`: `stage-save` (race, class, spec, level, talents node by
   node, every item with bonus ids, enchant, gems and crafted stats, bags, professions, group), `.bots stats` (item level per slot, the sheet) and

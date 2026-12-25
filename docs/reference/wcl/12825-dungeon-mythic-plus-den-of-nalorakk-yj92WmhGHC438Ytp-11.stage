@@ -1,0 +1,198 @@
+# stage-library from-report: report yj92WmhGHC438Ytp, fight 11
+# reference: 12825-dungeon-mythic-plus-den-of-nalorakk-yj92WmhGHC438Ytp-11.json
+# encounter: Den of Nalorakk (12825), difficulty: difficulty 10, kill, 5 players
+# bot item level (Warcraft Logs average equipped):
+#   Flidreith    Paladin      Protection     334
+#   Maefeith     Shaman       Restoration    337
+#   Diator       Priest       Shadow         338
+#   Koukian      Warlock      Demonology     338
+#   Mekrashias   Hunter       Survival       336
+# races logged (mplus-ref run 27677950): Flidreith Dwarf, Maefeith Haranir, Diator Dracthyr, Koukian Dwarf, Mekrashias ZandalariTroll
+# Mekrashias: ZandalariTroll, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
+# bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
+
+# reference-player: Paladin-Protection 1
+# derived: crafted stats of shoulder: within 4 of the logged sheet, which also holds flask of item level 278
+# assumed: food 242275: aura 1232585 Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 5232 aura 20707, 242275 aura 1232585, 241324 aura 1235110
+# item-levels: head=321 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=337
+# sheet: item-level 334 strength 2853 agility 215 intellect 656 stamina 67550 armor 7678 | crit 962 haste 1003 mastery 889 versatility 105 within 4 | flat 75
+bot Flidreith Dwarf Male Paladin Protection 90
+  runes 1279599 1279604 1287555 1279609 1279614
+  talents CIEAAAAAAAAAAAAAAAAAAAAAAsZsNLjZegZmZGLLjxYWmlZMAADAAAAAAaamZxMmBjZrNAMwAGYDAAAAmZW2WaZmxilFmBwgZ2MGAMzAgZGwYB
+  gear
+    head=,id=271465,bonus_id=13334/40/14049/13696/13692/13698/12846,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240983/240906
+    shoulder=,id=271463,bonus_id=6652/13440/13694/13697/12854,enchant_id=8031,crafted_stats=36/32 # stats-from-sheet (within 4; off the sheet: flask of item level 278)
+    back=,id=268253,bonus_id=6652/13662/13334/12854
+    chest=,id=271468,bonus_id=13334/6652/13690/13698/12854,enchant_id=7987
+    shirt=,id=89195
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8790/13836/13696,gem_id=240906
+    hands=,id=271466,bonus_id=12854/13335/13691/6652/13697
+    waist=,id=268259,bonus_id=6652/13696/13662/13334/12854/13695,gem_id=240890
+    legs=,id=271464,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8159
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240906
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=270160,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=6652/13334/12856
+    main_hand=,id=268209,bonus_id=6652/13334/12856,enchant_id=8039
+    off_hand=,id=237831,bonus_id=12214/13852/12497/13751/14001/8960/12384/8790/13836
+  bags
+    bag1=,id=114821
+  .bots give Flidreith 241324 1
+  .bots give Flidreith 5232 1
+  .bots give Flidreith 242275 1
+  .bots give Flidreith 241308 4
+  .bots give Flidreith 271884 1
+
+# reference-player: Shaman-Restoration 1
+# derived: crafted stats of legs, chest, hands: within 5 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: food 242275: aura 1232585 Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# consumables: 242275 aura 1232585, 241320 aura 1235057
+# item-levels: head=334 neck=344 shoulder=344 chest=334 waist=334 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=344 off_hand=341
+# sheet: item-level 337 strength 267 agility 622 intellect 3507 stamina 51308 armor 3050 | crit 1516 haste 899 mastery 297 versatility 461 within 5 | flat 50
+bot Maefeith Haranir Alliance Male Shaman Restoration 90
+  runes 1279599 1279604 1287555 1279609 1279614
+  skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
+  talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
+  gear
+    head=,id=271483,bonus_id=13335/13692/6652/13696/13698/12854/13695,enchant_id=8017,gem_id=240890
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240906/240969
+    shoulder=,id=268231,bonus_id=6652/13662/13335/13848,enchant_id=8001
+    back=,id=268248,bonus_id=6652/13662/13334/12854
+    chest=,id=271486,bonus_id=13335/13690/41/13698/12854,enchant_id=8013,crafted_stats=36/49 # stats-from-sheet (within 5)
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240898
+    hands=,id=271484,bonus_id=13691/13697/12854,enchant_id=8730,crafted_stats=32/36 # stats-from-sheet (within 5)
+    waist=,id=268216,bonus_id=6652/13696/13662/13334/12854/13695,gem_id=240910
+    legs=,id=271482,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=7937,crafted_stats=32/36 # stats-from-sheet (within 5)
+    feet=,id=244577,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7963
+    finger1=,id=268252,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240914
+    finger2=,id=251148,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240910
+    trinket1=,id=270162,bonus_id=6652/13334/12856
+    trinket2=,id=270171,bonus_id=6652/13335/12856
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8039
+    off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
+  .bots give Maefeith 241320 1
+  .bots give Maefeith 242275 1
+  .bots give Maefeith 241288 2
+  .bots give Maefeith 271884 1
+  keystone 586 20
+
+# reference-player: Priest-Shadow 1
+# derived: crafted stats of chest, legs, feet, shoulder: within 4 of the logged sheet
+# assumed: food 242275: aura 1232585 Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 242275 aura 1232585, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=344 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=334 wrist=331 hands=344 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=341
+# sheet: item-level 338 strength 359 agility 516 intellect 3542 stamina 49873 armor 727 | crit 915 haste 924 mastery 1241 versatility 0 within 4 | flat 50
+bot Diator Dracthyr Alliance Female Priest Shadow 90
+  runes 1279599 1279603 1287555 1279612 1279614
+  talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDDAAAAAAAAAAAAmZxMmZbmxMzyMGDz2MzYmZGbIzgZaMDmBYmNzwsZAIjxCAmZAjZmZMbMz2yAMwA
+  gear
+    head=,id=271555,bonus_id=13335/13846/43/13696/13848/13692/13698/1597,enchant_id=7961
+    neck=,id=268251,bonus_id=6652/13668/13335/12856,gem_id=240983
+    shoulder=,id=271553,bonus_id=13335/13694/6652/13697/12854,enchant_id=8031,crafted_stats=36/32 # stats-from-sheet (within 4)
+    back=,id=271550,bonus_id=6652/13335/13848/1597
+    chest=,id=271558,bonus_id=6652/13335/12854/13690/13698/1587,enchant_id=7987,crafted_stats=32/49 # stats-from-sheet (within 4)
+    wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    hands=,id=271556,bonus_id=6652/13335/13848/13691/13697/1597
+    waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    legs=,id=271554,bonus_id=13334/40/12854/14049/13693/13698/1587,enchant_id=7935,crafted_stats=49/32 # stats-from-sheet (within 4)
+    feet=,id=271557,bonus_id=6652/13335/12854/1587,enchant_id=7993,crafted_stats=49/36 # stats-from-sheet (within 4)
+    finger1=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240892
+    finger2=,id=272150,bonus_id=13668/12854,enchant_id=7967,gem_id=240892
+    trinket1=,id=270169,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=42/13334/12856
+    main_hand=,id=271092,bonus_id=41/13335/13848,enchant_id=8689
+    off_hand=,id=268197,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
+  .bots give Diator 241322 1
+  .bots give Diator 242275 1
+  .bots give Diator 243734 1
+  .bots give Diator 241288 4
+  .bots give Diator 271884 3
+
+# reference-player: Warlock-Demonology 1
+# derived: crafted stats of chest, legs, shoulder: within 12 of the logged sheet, which also holds flask of item level 278
+# assumed: food 242275: aura 1232585 Well Fed names no food
+# assumed: the pet: the log does not name it, the bot calls its own
+# consumables: 243191 aura 1234969, 242275 aura 1232585, 243733 enchant 8051, 241326 aura 1235111
+# item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=334 feet=344 wrist=331 hands=344 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=337
+# sheet: item-level 338 strength 238 agility 476 intellect 3622 stamina 49896 armor 1393 | crit 975 haste 1036 mastery 958 versatility 195 within 12 | flat 75
+bot Koukian Dwarf Male Warlock Demonology 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents CoQAAAAAAAAAAAAAAAAAAAAAAgZmZGNbmxmZGzyAAAAAAAAGzYYBGYbYhGWMmZsMLzMzYGAYmxMzYmBYMzMzAAAMmZmxwwyMGwA
+  gear
+    head=,id=271874,bonus_id=6652/13696/13662/13335/13848/13846,enchant_id=8017
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240906
+    shoulder=,id=271544,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8001,crafted_stats=36/40 # stats-from-sheet (within 12; off the sheet: flask of item level 278)
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271549,bonus_id=13690/13698/12854,enchant_id=7987,crafted_stats=32/49 # stats-from-sheet (within 12; off the sheet: flask of item level 278)
+    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240906
+    hands=,id=271547,bonus_id=6652/13335/13848/13691/13697/1597
+    waist=,id=268232,bonus_id=6652/13696/13662/13335/12854/13695,gem_id=240906
+    legs=,id=271545,bonus_id=13334/42/14049/13693/13698/12854,enchant_id=7935,crafted_stats=49/32 # stats-from-sheet (within 12; off the sheet: flask of item level 278)
+    feet=,id=268255,bonus_id=40/13662/13335/13848,enchant_id=7963
+    finger1=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240906
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=270169,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=245769,bonus_id=12214/13667/13852/12497/13751/14001/13771/8960/8790/13836
+  bags
+    bag1=,id=114821
+  .bots give Koukian 241326 1
+  .bots give Koukian 243191 1
+  .bots give Koukian 242275 1
+  .bots give Koukian 243733 1
+  .bots give Koukian 271887 5
+  .bots give Koukian 271884 1
+
+# reference-player: Hunter-Survival 1
+# assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: food 242275: aura 1232585 Well Fed names no food
+# assumed: the pet: the log does not name it, the bot calls its own
+# not staged: the tabard: it has no stats
+# consumables: 242275 aura 1232585, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=344
+# sheet: item-level 336 strength 379 agility 2818 intellect 506 stamina 43890 armor 1681 | flat 50
+bot Mekrashias ZandalariTroll Male Hunter Survival 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents C8PAAAAAAAAAAAAAAAAAAAAAAMWgBmxoxyAYGw2MzMzYMbzAAAAAAYGzMzYbGjZMDbjpZAAAAGAYssMzYBzMDjxAwM2YYMmZWMAA
+  gear
+    head=,id=271492,bonus_id=13692/13440/6652/13696/13698/12854,enchant_id=8017
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240983/240898
+    shoulder=,id=271490,bonus_id=13334/6652/12854/13694/13697/1587,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13334/12854
+    chest=,id=271495,bonus_id=13334/6652/13846/12854/13690/13698/1587,enchant_id=7987
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240898
+    hands=,id=271493,bonus_id=13334/41/12854/14049/13691/13697/1587
+    waist=,id=244581,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240898
+    legs=,id=271491,bonus_id=6652/13440/13693/13698/12854,enchant_id=8159
+    feet=,id=271494,bonus_id=13334/6652/12854/1587,enchant_id=7993
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240898
+    finger2=,id=273792,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=270175,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=6652/13334/12856
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Mekrashias 241322 1
+  .bots give Mekrashias 242275 1
+  .bots give Mekrashias 243734 1
+  .bots give Mekrashias 241288 3
+  .bots give Mekrashias 271884 2
+
+party Flidreith,Maefeith,Diator,Koukian,Mekrashias
+  instance 2825 mythic
+  keystone_route log-27677950

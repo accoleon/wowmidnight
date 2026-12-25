@@ -713,6 +713,18 @@ class FromReportPullItems(unittest.TestCase):
         self.assertEqual(self.items.of_pull(self.event(oiled=(15,)), 1)[-1], (self.oil, 1))
         self.assertEqual(self.items.of_pull({}, 5), [])
 
+    def test_a_food_aura_is_given_the_dish_of_its_stats(self):
+        """Neither Well Fed aura persists through death and both raise the primary stat: Royal Roast, the lower id of the two dishes with all of the
+        amount; the hearty aura gets the hearty one."""
+        self.assertEqual({a: self.items.food[a] for a in (1294727, 1232585, 1285644)},
+                         {1294727: (242275, {"primary"}), 1232585: (242275, {"primary"}), 1285644: (242747, {"primary"})})
+        self.assertEqual(self.items.food[1232493], (242277, {"haste"}))
+        items = sl.consumables()[0]
+        self.assertEqual({items[i][0] for i, _ in self.items.food.values()}, {sl.ITEM_SUBCLASS_FOOD})
+        self.assertFalse({242274, 255845, 255846} & {i for i, _ in self.items.food.values()})       # the highest secondary; two feasts
+        self.assertEqual(self.items.of_pull({"auras": [{"ability": 1294727}]}, 5), [(242275, 1)])
+        self.assertEqual(self.items.of_pull({"auras": [{"ability": 1459}]}, 5), [])
+
     def test_a_lasting_rune_is_given_once(self):
         aura = next(a for a, i in self.items.runes.items() if i == 243191)
         self.assertEqual(self.items.of_pull({"auras": [{"ability": aura}]}, 5), [(243191, 1)])
@@ -1261,7 +1273,7 @@ class Sources(unittest.TestCase):
         cls.fx = fixture_fight()
         cls.players = sl.players_of(cls.fx["player_details"])
 
-    def render(self, change=lambda event, i: None, details=None, roster=None, keystone=None, **kw):
+    def render(self, change=lambda event, i: None, details=None, roster=None, linked=None, keystone=None, **kw):
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(sl, "keystone_of", lambda dbc, encounter: (2825, 559)):
             fx = fixture_cache(d)
             if details:
@@ -1274,7 +1286,7 @@ class Sources(unittest.TestCase):
             base = Path(d) / "mplus"
             (base / "x").mkdir(parents=True)
             if roster:
-                (base / "x/77.json").write_text(json.dumps({"run_id": 77, "wcl": {"status": "matched", "report": fx["code"], "fight": fx["fight"]}, "roster": roster}))
+                (base / "x/77.json").write_text(json.dumps({"run_id": 77, "wcl": {"status": "matched", "report": fx["code"], "fight": fx["fight"]}, "roster": roster, "logged_run_id": linked}))
             record = {}
             text = sl.render_report(sl.Wcl(d, offline=True), self.specs, self.talents, fx["code"], fx["fight"], pull_items=self.items, mplus_dir=base,
                                     keystone=keystone, sources=record, **kw)
@@ -1320,6 +1332,16 @@ class Sources(unittest.TestCase):
         with self.assertRaisesRegex(sl.StageError, "a player of the Alliance in the log"):
             self.render(lambda e, i: e.update(faction=1), roster=self.roster())
 
+    def test_an_item_level_of_another_moment_is_no_contradiction(self):
+        lo = sl.loadout_of(self.players[0], self.specs, self.talents)
+        text, record = self.render(roster=self.roster(item_level=lo["ilvl"] + 2))
+        self.assertIn("item level %s in raider.io, %s in the log, staged as logged" % (sl.num(lo["ilvl"] + 2), sl.num(lo["ilvl"])), text)
+        self.assertEqual(record["members"][0]["item_level"], lo["ilvl"])
+        self.assertNotIn("staged as logged", self.render(roster=self.roster())[0])
+        for linked, off in ((123, 2), (None, 4), (None, -4)):       # joined to its log, or further off than a change of gear
+            with self.assertRaisesRegex(sl.StageError, "contradicts the log .*item level"):
+                self.render(roster=self.roster(item_level=lo["ilvl"] + off), linked=linked)
+
     def try_encode(self, spec, tree):
         try:
             text = self.talents.encode(spec, tree)
@@ -1337,9 +1359,9 @@ class Sources(unittest.TestCase):
             self.render(lambda e, i: e.clear() if i == 1 else None)
 
     def test_what_no_line_gives_stops_a_keystone_party_and_is_said_in_a_raid(self):
-        food = lambda e, i: e.update(auras=[{"ability": 1232089, "name": "Well Fed"}]) if i == 0 else None  # noqa: E731
+        food = lambda e, i: e.update(auras=[{"ability": 451918, "name": "Well Fed"}]) if i == 0 else None  # noqa: E731
         text, _ = self.render(food)
-        self.assertIn("# not staged: food: aura 1232089 Well Fed names no food", text)
+        self.assertIn("# not staged: food: aura 451918 Well Fed names no food", text)
         with self.assertRaisesRegex(sl.StageError, "names no food"):
             self.render(food, keystone=24)
         vantus = lambda e, i: e.update(auras=[{"ability": 1303171, "name": "Vantus Rune: Tides"}]) if i == 0 else None  # noqa: E731
@@ -1393,6 +1415,11 @@ class ComposedParties(unittest.TestCase):
         texts = [reference_stage(run)[1].with_suffix(".stage").read_text() for run in STORED_PARTIES + STORED_PARTIES[:1]]
         self.assertEqual(sl.compose(texts)[0], (sl.ROOT / "tools/mplus-run/dungeons/den-of-nalorakk-parties.stage").read_text(),
                          "tools/stage-library/stage-library compose of the stored stages")
+
+    def test_the_parties_file_of_a_level_is_its_stored_stages(self):
+        texts = [reference_stage(run)[1].with_suffix(".stage").read_text() for run in (24953478, 23351536, 24460440, 23320902, 27677950)]
+        self.assertEqual(sl.compose(texts)[0], (sl.ROOT / "tools/mplus-run/dungeons/den-of-nalorakk-parties-20.stage").read_text(),
+                         "tools/stage-library/stage-library compose of the stored stages of the +20 runs")
 
 
 class FakeServer:
