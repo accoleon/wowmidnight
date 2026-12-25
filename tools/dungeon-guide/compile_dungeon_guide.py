@@ -1089,7 +1089,7 @@ def _parse_window(g, word, rest, lineno):
         if not 0 <= at < 600 or actions and at < actions[-1][1]:
             raise _Bad("offsets are 0..600 s and in the order of the casts")
         actions.append((action if action in words else int(action), at, target))
-    log = re.search(r"\blog (\d+(?:\.\d+)?) s\b", comment)
+    log = re.search(r"\blog (-?\d+(?:\.\d+)?) s\b", comment)
     return Burst(lineno, route, anchor, anchor_id, anchor_s, spec, actions, float(log.group(1)) if log else None)
 
 

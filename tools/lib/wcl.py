@@ -560,6 +560,29 @@ def lowest_keystone_runs(w, encounter, k, lowest=2, highest=12, error=WclError):
     raise error("no ranked Mythic+ run of encounter %d at keystone levels %d-%d" % (encounter, lowest, highest))
 
 
+# A keystone log begins with the countdown; the key's timer starts when it ends.
+COUNTDOWN_S = 10.0
+LEAD_S = (5.0, COUNTDOWN_S)       # the lead lies in this range: narrower than one death's penalty, so the penalty that fits is the one paid
+DEATH_PENALTIES_S = (15.0, 5.0, 0.0)
+HIGH_KEY = 12                     # from this level a death costs 15 s, below it 5 s
+
+
+def key_lead(fight_s, clear_s, deaths=0, level=None):
+    """(seconds from a keystone fight's start to its key's timer, how they are known): the fight's length less the clear time without the
+    penalties of the deaths in it. The penalty of `deaths` is tried first; a record can miss deaths, so then any whole number of them.
+    Without a clear time, or when none fits, the countdown's length."""
+    if not fight_s or not clear_s:
+        return COUNTDOWN_S, "the countdown's length: the log has no " + ("clear time" if fight_s else "end")
+    over = fight_s - clear_s
+    fits = lambda lead: LEAD_S[0] < lead <= LEAD_S[1]
+    each = DEATH_PENALTIES_S[0] if level is None or level >= HIGH_KEY else DEATH_PENALTIES_S[1]
+    paid = [p * deaths for p in DEATH_PENALTIES_S] + [each * n for n in range(1, 100)]
+    penalty = next((p for p in paid if fits(over + p)), None)
+    if penalty is None:
+        return COUNTDOWN_S, f"the countdown's length: no death penalty joins the fight's {fight_s:.1f} s and the clear time's {clear_s:.1f} s"
+    return over + penalty, f"the fight's {fight_s:.1f} s less the clear time's {clear_s:.1f} s" + (f" without {penalty:.0f} s for deaths" if penalty else "")
+
+
 def boss_of(encounter, error=WclError):
     """(boss name, dungeon name) of a DungeonEncounter id, from the client's DB2 (DungeonEncounter, Map)."""
     sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))

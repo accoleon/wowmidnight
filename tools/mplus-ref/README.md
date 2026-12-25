@@ -64,6 +64,9 @@ pull in `pulls` has `fight_start_s`/`fight_end_s` (seconds from the fight start,
 video. raider.io's own `approximate_relative_*` agree within about a second. A downloaded file starts at video time
 `media.video_s_at_file_start`: the file time of a fight time `t` is `t + video_s_at_fight_start - video_s_at_file_start`.
 
+The store holds fight seconds. What `show`, `route`, `burst`, `guard`, `strike`, `mplus-compare` and `mplus-run` print is seconds from the start of
+the key's timer, as our own keys count; `key_lead` in `tools/lib/wcl.py` is the one place that joins the two, and each report states its value.
+
 ## The store
 
 - `docs/reference/mplus/<dungeon-slug>/<run id>.json` (git): the run (key, affixes, times, score, `route_key`, `total_enemy_forces`,

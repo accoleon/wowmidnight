@@ -1,7 +1,7 @@
 """Where a key falls behind its own log: what `mplus-run report`'s "Damage by place and part" reads from a log's seconds and from ours, and its
 "Pulls no log makes" and "Presses".
 
-Seconds are the key's clock. A log's are moved onto it (`places.log_shift`).
+Seconds are the key's clock, a log's too (`RefFight.fs`).
 """
 import bisect
 import math

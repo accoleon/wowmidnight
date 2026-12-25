@@ -1,6 +1,6 @@
 """The keystone route a logged run played, as pulls of a dungeon guide (`mplus-ref route`).
 
-A creature of the log is a `Creature`: its first and last blow, where it was first seen and when it died, in fight seconds and world
+A creature of the log is a `Creature`: its first and last blow, where it was first seen and when it died, in key seconds and world
 yards. Each is paired to a creature spawn, the packs of the spawns that died are the route's pulls in the order of their first blows,
 and the pulls fought at one stand of the tank are one gather. No file, network or database is read here.
 """

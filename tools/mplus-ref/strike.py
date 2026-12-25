@@ -1,7 +1,7 @@
 """The order in which each damage dealer of a logged run strikes the kinds of creature of a gather (`mplus-ref strike`), and its lines in a
 guide. No file, network or database is read here.
 
-Times are fight seconds. An attack is one auto attack, or one cast at a hostile creature of a member without auto attacks: both show the
+Times are key seconds. An attack is one auto attack, or one cast at a hostile creature of a member without auto attacks: both show the
 target the member has selected.
 """
 from collections import namedtuple
@@ -69,6 +69,6 @@ def steps(attacks, deaths=None, turn_s=TURN_S, turn_attacks=TURN_ATTACKS):
 def guide_lines(route_name, stage, by_spec, names):
     """The `strike` lines of a stage, one per member: {spec: [Step]}; `route_name` empty for the guide's own route."""
     prefix = f"{route_name}/" if route_name else ""
-    return [f"strike route {prefix}{min(stage.pulls)}-{max(stage.pulls)} spec {spec} | {', '.join(f'{s.entry} {s.seconds:.1f}{" dead" * s.dead}' for s in found)}"
+    return [f"strike route {prefix}{min(stage.pulls)}-{max(stage.pulls)} spec {spec} | {', '.join(f'{s.entry} {round(s.seconds, 3):.1f}{" dead" * s.dead}' for s in found)}"
             f"  # log {found[0].start:.1f} s; " + ", ".join(f"{names.get(s.entry, s.entry)} {s.attacks} of {s.of}" for s in found)
             for spec, found in by_spec.items() if found]

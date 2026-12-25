@@ -787,14 +787,18 @@ def show(run_id):
                    f"end delta {wcl['end_delta_s']:+.1f} s" + "".join(f"; also {o['report']}#{o['fight']}" for o in wcl["other_logs"]))
     else:
         click.echo(f"log: {wcl['status']}")
+    lead = 0.0
+    if wcl["status"] == "matched":
+        lead, how = wcllib.key_lead((wcl["fight_end_ms"] - wcl["fight_start_ms"]) / 1000, doc["clear_time_ms"] / 1000, len(doc["deaths"]), doc["mythic_level"])
+        click.echo(f"clock: second 0 is the start of the key's timer, fight second {lead:.1f} ({how})")
     for v in doc["videos"]:
         t0 = doc["clock"]["video_s_at_fight_start"].get(v["id"])
         media = v["media"]["file"] if v["media"] else "not saved"
-        at = f"fight time 0 is video time {t0:.1f} s" if t0 is not None else "no start time from raider.io"
+        at = f"second 0 is video time {t0 + lead:.1f} s" if t0 is not None else "no start time from raider.io"
         click.echo(f"video {v['type']} {v['id']} ({v['pov']}): {at}; {v['url']}; {media}")
     for p in doc["pulls"]:
         vids = ", ".join(f"{k} @{t:.0f}" for k, t in p["video_start_s"].items()) or "-"
-        click.echo(f"pull {p['boss']}: fight {p['fight_start_s']:.1f}-{p['fight_end_s']:.1f} s ({p['status']}); video {vids}")
+        click.echo(f"pull {p['boss']}: {p['fight_start_s'] - lead:.1f}-{p['fight_end_s'] - lead:.1f} s ({p['status']}); video {vids}")
 
 
 @cli.command()
@@ -1133,7 +1137,7 @@ def route(run_id, name, number, also, without, objects, guide_path, db, spawn_fi
                      + (", a pull of this route" if {s.id for s in pack} & {sp for p in built.pulls for sp in p.spawns} else ""))
     by_boss = rte.guide_lines(name, number, built, spawns, names, forces, bosses, need, offerings)
     log_of = ref.record.get("wcl") or {}
-    head = [f"named_route {number} {name} given | raider.io run {run_id}" + (f", Warcraft Logs {log_of['report']}#{log_of['fight']}" if log_of.get("report") else "")]
+    head = [f"# route {name}: {ref.clock()}", f"named_route {number} {name} given | raider.io run {run_id}" + (f", Warcraft Logs {log_of['report']}#{log_of['fight']}" if log_of.get("report") else "")]
     if built.forces < need:
         notes.append(f"the route gives {built.forces:.0f} of the {need:.0f} forces the key needs")
     new = rte.with_route(text, name, head, by_boss)
@@ -1311,7 +1315,7 @@ def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
         lines = bst.guide_lines(name, found, word)
     if not found:
         raise Fail(f"run {run_id} has no {word} window on {route}")
-    new = bst.with_windows(text, name, lines, f"mplus-ref {word} {run_id} --route {route}", word)
+    new = bst.with_windows(text, name, lines, f"mplus-ref {word} {run_id} --route {route}; {ref.clock()}", word)
     if cdg.parse_text(new, str(guide_path), problems) is None:
         raise Fail("the guide compiler refuses these lines, nothing written:\n  "
                    + "\n  ".join(f"{guide_path.name}:{line}: {what}" for _, line, what in problems.items))
