@@ -353,21 +353,15 @@ def test_report_refuses_two_sets_of_one_name_and_a_foreign_archive(world):
         mr.build_report(mr.dungeon("bare"), str(world / "set.sqlite"), (), world / "out", 50, compare=False)
 
 
-def test_log_shift_takes_the_paid_penalty_out():
-    record = lambda clock, deaths: dict(run_id=1, clock=dict(fight_start_minus_run_start_s=clock), deaths=[{}] * deaths)
-    assert mr.log_shift(record(-7.1, 0)) == -7.1
-    assert mr.log_shift(record(38.4, 3)) == pytest.approx(-6.6)
-    with pytest.raises(mr.Fail):
-        mr.log_shift(record(60, 1))
-
-
 def fake_log(monkeypatch):
     """Every stored run is one log of the test dungeon: trash from 10 s, the boss from 40 s of its key."""
     ev = lambda t, target, source=1, **k: dict(timestamp=t * 1000, type="damage", sourceID=source, targetID=target, **k)
 
     class Log:
-        record = dict(run_id="5", mythic_level=11, clear_time_ms=63000, deaths=[], clock=dict(fight_start_minus_run_start_s=-7.0), enemies=[])
-        fs = staticmethod(lambda ts: ts / 1000)
+        record = dict(run_id="5", mythic_level=11, clear_time_ms=63000, deaths=[], enemies=[])
+        lead_s = 7.0
+        clock = staticmethod(lambda: "log 5: second 0 is fight second 7.0")
+        fs = staticmethod(lambda ts: ts / 1000 - 7)
         players = staticmethod(lambda: {1: {"spec": "DeathKnight-Blood", "role": "tank"}})
         owner = staticmethod(dict)
         master = staticmethod(lambda: ({7: dict(gameID=TRASH), 8: dict(gameID=BOSS)}, {}))
@@ -411,6 +405,7 @@ def test_a_key_is_compared_with_the_log_of_its_route(world, monkeypatch):
     assert [(title, [k["key"] for k in sets["set"]["keys"]], list(logs)) for title, sets, logs in views] == \
         [(", x1 beside their log 5", ["x1"], ["5"]), (", x2 beside their log 6", ["x2"], ["6"])]
     text = mr.render(doc, dun)
+    assert text.count("fight second 7.0") == 2     # one line per log
     assert "## Each key beside its own log, +10" in text and "## Seconds per place, +10" not in text and "| x2 | two |" in text
     assert "| key | set | The Boss |" in text and "| x2 | set | 41 to 90 (0; 1.0) / 21 (0; 1.0) |" in text
     keys = arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)

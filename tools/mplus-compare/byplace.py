@@ -93,7 +93,7 @@ def ref_side(layout_path, selector, cache_dir):
     layout = places.Layout(Path(layout_path))
     r = MC.resolve_ref(selector, MC.WclCache(cache_dir))
     state = hashlib.sha256()
-    for f in (HERE / "mplus-compare", HERE / "byplace.py", RUN_DIR / "places.py"):
+    for f in (HERE / "mplus-compare", HERE / "byplace.py", RUN_DIR / "places.py", HERE.parent / "lib" / "wcl.py"):
         state.update(f.read_bytes())
     state.update(json.dumps([layout.data, r.record, sorted(r.pages)], sort_keys=True, default=str).encode())
     kept = MC.runtime_root() / "cache" / "mplus-compare" / f"places-{selector.replace('#', '-')}-{state.hexdigest()[:16]}.json"
@@ -117,19 +117,19 @@ def ref_side(layout_path, selector, cache_dir):
 
 def read_ref(layout, r):
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
-    shift, _, _, side = places.log_side(MC, layout, r)
+    _, _, side = places.log_side(MC, layout, r)
     selector = str(r.record.get("run_id") or r.selector)
     killed = {b["encounter"] for b in layout.bosses}
-    bounds = places.place_bounds(layout.places, side, killed, log=selector, shift=shift)
+    bounds = places.place_bounds(layout.places, side, killed, log=selector, lead=r.lead_s)
     creature = {e.get("abilityGameID") for e in r.events("DamageTaken") if e.get("targetID") in players and e.get("sourceID") not in players
                 and e.get("sourceID") not in owner} - {places.MELEE}
     dmg, active, recorded = defaultdict(list), defaultdict(lambda: defaultdict(set)), set()
-    for e in MC.ref_damage_events(r, 0, None):
+    for e in MC.ref_damage_events(r, None, None):
         src = e.get("sourceID")
         own = src if src in players else owner.get(src)
         if e["type"] != "damage" or own is None or e.get("targetID") in players or e.get("targetID") in owner:
             continue
-        t = r.fs(e["timestamp"]) + shift
+        t = r.fs(e["timestamp"])
         spell = e.get("abilityGameID") or 0
         dmg[str(own)].append([round(t, 3), spell, e.get("amount", 0) + e.get("absorbed", 0), int(spell in creature)])
         if src == own:
@@ -139,7 +139,7 @@ def read_ref(layout, r):
     casts = defaultdict(list)
     for e in r.events("Casts", "Friendlies"):
         if e["type"] == "cast" and e.get("sourceID") in players and e.get("abilityGameID") not in MC.NOT_A_CAST:
-            casts[str(e["sourceID"])].append([round(r.fs(e["timestamp"]) + shift, 3), e.get("abilityGameID")])
+            casts[str(e["sourceID"])].append([round(r.fs(e["timestamp"]), 3), e.get("abilityGameID")])
     return dict(label=selector, log=True, places=intervals(bounds, side.n, True), order=[p["name"] for p in layout.places], wipes=[],
                 members=[[str(a), p["spec"]] for a, p in sorted(players.items())], dmg={g: sorted(v) for g, v in dmg.items()},
                 active={g: [[s, sorted(v)] for s, v in sorted(by.items())] for g, by in active.items()},

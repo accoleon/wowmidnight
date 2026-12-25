@@ -48,7 +48,7 @@ import front  # noqa: E402
 import offroute  # noqa: E402
 import places  # noqa: E402
 import results  # noqa: E402
-from places import GAP_S, MELEE, Side, log_shift, place_bounds, reached, spans  # noqa: E402,F401
+from places import GAP_S, MELEE, Side, place_bounds, reached, spans  # noqa: E402,F401
 
 TOOL = "mplus-run"
 DUNGEONS = Path(os.environ.get("MPLUS_RUN_DUNGEONS") or HERE / "dungeons")
@@ -476,7 +476,7 @@ def compute_route_logs(dun, route, refs):
         if not samples.get(tank):
             continue
         actors, blows = ref.master()[0], defaultdict(list)
-        for e in mpc.ref_damage_events(ref, 0, None):
+        for e in mpc.ref_damage_events(ref, None, None):
             blows[actors.get(e.get("targetID"), {}).get("gameID")].append(ref.fs(e["timestamp"]))
         spans = [(min(blows[c]), max(blows[c])) for c in dun.creature.values() if c in blows]
         track, died = samples.pop(tank), None
@@ -498,14 +498,14 @@ def compute_log(dun, ref):
     r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
     players, owner, (actors, abilities) = r.players(), r.owner(), r.master()
     entry = lambda i: actors.get(i, {}).get("gameID", 0)
-    shift, damage, taken, side = places.log_side(mpc, dun, r)
+    damage, taken, side = places.log_side(mpc, dun, r)
     value, need = mpc.ref_forces(r)
     killed = {b["encounter"] for b in dun.bosses}
-    bounds = place_bounds(dun.places, side, killed, log=ref, shift=shift)
+    bounds = place_bounds(dun.places, side, killed, log=ref, lead=r.lead_s)
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
     gathers = mpc.ref_gathers(r, 4)
     try:
-        healed = sorted((r.fs(e["timestamp"]) + shift, owner.get(e.get("sourceID"), e.get("sourceID")), e.get("amount", 0), e.get("abilityGameID", 0))
+        healed = sorted((r.fs(e["timestamp"]), owner.get(e.get("sourceID"), e.get("sourceID")), e.get("amount", 0), e.get("abilityGameID", 0))
                         for e in r.events("Healing") if e["type"] == "heal" and e.get("targetID") in players)
     except mpc.Fail:
         healed = None
@@ -523,12 +523,12 @@ def compute_log(dun, ref):
         casts = defaultdict(list)
         for e in r.events("Casts", "Friendlies"):
             if e["type"] == "cast" and e.get("sourceID") in players and e.get("abilityGameID") not in mpc.NOT_A_CAST:
-                casts[e["sourceID"]].append((r.fs(e["timestamp"]) + shift, e["abilityGameID"], bool(e.get("fake"))))
+                casts[e["sourceID"]].append((r.fs(e["timestamp"]), e["abilityGameID"], bool(e.get("fake"))))
         presses = [(a, p["spec"], behind.pressed(p["spec"], casts[a])) for a, p in sorted(players.items())]
     except mpc.Fail:
         presses = []
     out = dict(run=ref, timeline=behind.log_timeline(damage, spec_of), idle={s: sorted(v) for s, v in idle.items()}, alive=[len(x) for x in side.alive], killed=sorted(side.killed.values()), hits=taken_seconds(taken, lambda g: players[g]["role"]), presses=presses, blows=side.blows, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=len(r.record.get("deaths") or []),
-               heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), shift=shift, taken=taken_rows(bounds, taken, lambda g: players[g]["role"], side.n), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
+               heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), lead=dict(seconds=r.lead_s, clock=r.clock()), taken=taken_rows(bounds, taken, lambda g: players[g]["role"], side.n), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
                spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
                places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, damage),
                struck=struck(damage, list(side.boss.values())), gathers=len(gathers), fight=sum(side.fight),
@@ -1175,6 +1175,7 @@ def render(doc, dun):
                  f"needed from there are over the limit by more than {num(g['spare_s'])} s")
     out += [f"Limit {num(doc['limit_s'])} s; {span}. A second counts as fight when a blow falls between the party and a creature it "
             "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
+    out += [f"- {x['lead']['clock']}" for x in logs.values() if x["lead"]["clock"]] + [""] if logs else []
     out += ["## Totals", ""]
     rows = []
     for lv in levels:
@@ -1224,7 +1225,7 @@ def render(doc, dun):
     out += compare_section(doc["compare"], main)
     out += ["## Sources", ""]
     out += [f"- {n}: `{s['archive']}` run {', '.join(map(str, s['runs']))}, build {s['build']}" for n, s in sets.items()]
-    out += [f"- log {r}: +{x['level']}, {x['time']:.0f} s, {x['deaths']} deaths; key second = fight second {x['shift']:+.1f}" for r, x in logs.items()]
+    out += [f"- log {r}: +{x['level']}, {x['time']:.0f} s, {x['deaths']} deaths" for r, x in logs.items()]
     out += [f"- {n}" for n in doc["notes"]]
     return "\n".join(out) + "\n"
 
@@ -1641,7 +1642,7 @@ def compare_analysis(args, name):
         sec.notes.append(str(e))
         return sec, None
     sec.sources += sorted(f"reference: {f}" for f in ctx.ref.fallbacks)
-    return sec, dict(ref=ctx.ref.label, ours=[o.label for o in ctx.ours], parties=[p.label for p in ctx.parties], level=ctx.level)
+    return sec, dict(ref=ctx.ref.label, ours=[o.label for o in ctx.ours], parties=[p.label for p in ctx.parties], level=ctx.level, clock=ctx.clocks())
 
 
 def write_all(args, parts, where):

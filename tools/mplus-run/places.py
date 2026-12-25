@@ -103,9 +103,9 @@ class Side:
         return next(((a, b) for a, b in self.blows if a <= t <= b + over), None)
 
 
-def place_bounds(places, side, killed, pulls=None, log=None, shift=0):
+def place_bounds(places, side, killed, pulls=None, log=None, lead=0):
     """[(name, from, to)]: a place runs from its first blow to the first blow of the next one. `pulls`: route pull -> second of
-    its first engagement (ours); `log`: the reference run id whose `log_fight_s` a place gives."""
+    its first engagement (ours); `log`: the reference run id whose `log_fight_s`, seconds from the fight's start, a place gives; `lead`: its `lead_s`."""
     starts, boss_end, last = [], 0, None
     for p in places:
         t = None
@@ -115,7 +115,7 @@ def place_bounds(places, side, killed, pulls=None, log=None, shift=0):
         elif p.get("after"):
             t = side.boss[p["after"]][1] if p["after"] in killed and p["after"] in side.boss else None
         elif log and log in p.get("log_fight_s", {}):
-            t = p["log_fight_s"][log] + shift
+            t = p["log_fight_s"][log] - lead
         elif pulls is not None and p.get("pulls"):
             t = min((s for n, s in pulls.items() if n in p["pulls"]), default=None)
         elif p.get("creatures"):
@@ -136,16 +136,6 @@ def reached(bounds, end):
             yield name, a, b if done else end, done
 
 
-def log_shift(record):
-    """Key seconds of a fight second 0. The stored clock is the clear time less the log's end, and the clear time holds the death
-    penalties: the penalty that puts the log's start within 12 s before the key's start is the one that was paid."""
-    clock, deaths = record["clock"]["fight_start_minus_run_start_s"], len(record.get("deaths") or [])
-    fits = [clock - p * deaths for p in (15, 5, 0) if -12 <= clock - p * deaths <= 0]
-    if not fits:
-        raise Fail(f"the stored clock of {record['run_id']} ({clock} s, {deaths} deaths) puts no log start before the key's start")
-    return fits[0]
-
-
 def key_bounds(layout, rows, side):
     """(place_bounds of one key of ours from its rows, {route pull: second of its first engagement})."""
     way, killed = layout.route(rows.key.route), {e.encounter for e in rows.encounters if e.result == "kill"}
@@ -158,19 +148,18 @@ def key_bounds(layout, rows, side):
 
 
 def log_side(mc, layout, r):
-    """(shift, damage, taken, Side) of one reference fight in key seconds; `mc` is the mplus-compare module."""
+    """(damage, taken, Side) of one reference fight in key seconds; `mc` is the mplus-compare module."""
     players, owner, (actors, _) = r.players(), r.owner(), r.master()
-    shift = log_shift(r.record) if "clock" in r.record else 0
     who = lambda e, side: f"{e[side + 'ID']}.{e.get(side + 'Instance', 0)}"
     entry = lambda i: actors.get(i, {}).get("gameID", 0)
     damage, taken = [], []
-    for e in mc.ref_damage_events(r, 0, None):
+    for e in mc.ref_damage_events(r, None, None):
         src = e.get("sourceID")
         if e["type"] == "damage" and (src in players or src in owner) and e.get("targetID") not in players and e.get("targetID") not in owner:
-            damage.append(arc.Damage(r.fs(e["timestamp"]) + shift, owner.get(src, src), 0, e.get("amount", 0) + e.get("absorbed", 0), False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
+            damage.append(arc.Damage(r.fs(e["timestamp"]), owner.get(src, src), 0, e.get("amount", 0) + e.get("absorbed", 0), False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
     for e in r.events("DamageTaken"):
         src = e.get("sourceID")
         if e["type"] == "damage" and e.get("targetID") in players and src not in players and entry(src):
-            taken.append(arc.Taken(r.fs(e["timestamp"]) + shift, e["targetID"], who(e, "source"), entry(src), actors[src].get("name", ""),
+            taken.append(arc.Taken(r.fs(e["timestamp"]), e["targetID"], who(e, "source"), entry(src), actors[src].get("name", ""),
                                    0 if e.get("abilityGameID") == MELEE else e.get("abilityGameID", 0), 0, 1, 0, False, e.get("amount", 0) + e.get("absorbed", 0), e.get("absorbed", 0)))
-    return shift, damage, taken, Side(layout, damage, taken, max(x.t for x in damage))
+    return damage, taken, Side(layout, damage, taken, max(x.t for x in damage))

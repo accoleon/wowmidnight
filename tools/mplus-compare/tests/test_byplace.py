@@ -39,7 +39,7 @@ def page(cache, n, query, data):
 
 
 def make_log(root, seconds=60):
-    """One Arms warrior: from fight second 10 a hit of 1000 a second on a Critter, from 40 on a Brute, both until `seconds`; every blow
+    """One Arms warrior: from key second 10 (the log begins 8 s before the key) a hit of 1000 a second on a Critter, from 40 on a Brute, both until `seconds`; every blow
     carries Avatar (400) and the potion before second 20; Heroism at 12, a potion at 42."""
     cache = root / "wcl"
     actors = [{"id": 3, "gameID": 3, "name": "D", "type": "Player", "subType": "Warrior"},
@@ -50,7 +50,7 @@ def make_log(root, seconds=60):
          {"reportData": {"report": {"playerDetails": {"data": {"playerDetails": {"dps": [{"id": 3, "type": "Warrior", "specs": [{"spec": "Arms"}]}]}}}}}})
     ms = lambda t: START + int(t * 1000)
     q = lambda kind: (f'{{ reportData {{ report(code: "{CODE}") {{ events(dataType: {kind}, hostilityType: Friendlies, fightIDs: [1], '
-                      f'startTime: {START}, endTime: {START + 200_000}) {{ data }} }} }} }}')
+                      f'startTime: {START - 8000}, endTime: {START + 200_000}) {{ data }} }} }} }}')
     events = lambda v: {"reportData": {"report": {"events": {"data": v, "nextPageTimestamp": None}}}}
     hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 10 if t < 40 else 11, "abilityGameID": 100, "amount": 1000,
              "buffs": "400.300." if t < 20 else "400."} for t in range(10, seconds)]
@@ -62,8 +62,8 @@ def make_log(root, seconds=60):
                                               "amount": 5}]))
     store = root / "store" / "test-halls"
     store.mkdir(parents=True)
-    (store / "7.json").write_text(json.dumps({"run_id": 7, "mythic_level": 10, "roster": [], "wcl": {
-        "report": CODE, "fight": 1, "report_start_ms": 0, "fight_start_ms": START, "fight_end_ms": START + 200_000}}))
+    (store / "7.json").write_text(json.dumps({"run_id": 7, "mythic_level": 10, "clear_time_ms": 200_000, "roster": [], "wcl": {
+        "report": CODE, "fight": 1, "report_start_ms": 0, "fight_start_ms": START - 8000, "fight_end_ms": START + 200_000}}))
     (root / "dungeons").mkdir()
     (root / "dungeons" / "test-halls.toml").write_text(
         f'name = "Test Halls"\nmap = 77\nchallenge_mode = 9\n[[place]]\nname = "start"\n[[place]]\nname = "hall"\ncreatures = [{CRITTER}]\n'

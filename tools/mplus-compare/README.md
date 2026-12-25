@@ -63,6 +63,8 @@ to its span or its party's first wipe.
   tank's spec, and says so.
 - `--more-refs ID,...`: further logs for the analyses [by place](#by-place), and for `targets`' tables of what the dealers aim at. They are read whole; a pair is listed when three logs
   or more hold ten casts on it and each lies ten points off an even split on the same side.
+- A keystone log's seconds count from the start of the key's timer, as ours do (the countdown before it is negative); the report's header gives the
+  fight second that is and what it was read from. A raid log's count from its pull. `--window`, `--ref-end`, `--ref-begin` and `--ref-stand` take these seconds.
 - `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. Ours' gather is the K-th `Group.pull.chain` whose begin
   row holds `--gather-min` creatures or more, at its tank's `stand` row; the reference's is the K-th cluster of
   first contacts, its stand where the tank stops (two seconds under 7.5 yd/s). `--ref-begin`/`--ref-stand` replace

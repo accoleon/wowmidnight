@@ -1,7 +1,7 @@
 """The burst windows of a logged run (`mplus-ref burst`), its defensives and healing cooldowns (`mplus-ref guard`), and their anchors in a
 guide. No file, network or database is read here.
 
-Times are fight seconds. A press is one counted cast of one member (tools/lib/burst_spells.py).
+Times are key seconds. A press is one counted cast of one member (tools/lib/burst_spells.py).
 """
 import math
 from collections import Counter, namedtuple
@@ -21,7 +21,7 @@ FOUGHT_S = 20.0     # the creatures damaged this long from a window's start say 
 Press = namedtuple("Press", "t spec action how name target", defaults=(0,))
 Boss = namedtuple("Boss", "entry first last")             # its first and last blow
 Gather = namedtuple("Gather", "pulls came")               # route pulls fought at one stand, when the tank came there
-Window = namedtuple("Window", "anchor anchor_id anchor_s start presses")    # anchor `route` or `boss`; start: fight seconds
+Window = namedtuple("Window", "anchor anchor_id anchor_s start presses")    # anchor `route` or `boss`; start: key seconds
 
 
 def grouped(presses, gap=GAP_S, span=SPAN_S):
@@ -128,7 +128,8 @@ def anchored(presses, bosses, gathers, hits, every=False):
                 if origin is None:
                     notes.append(f"window at {first:.1f} s: pull {number} is in no gather: left out")
                     continue
-            anchor_s = math.floor(first - origin) if every else max(0, math.floor(first - origin))
+            after = math.floor(round(first - origin, 3))     # to the log's millisecond: a float's last digit moves no window
+            anchor_s = after if every else max(0, after)
             start = origin + anchor_s
             if first < start - 0.05:
                 notes.append(f"window at {first:.1f} s begins {origin - first:.1f} s before its anchor "
@@ -149,7 +150,7 @@ def guide_lines(route_name, found, word="burst"):
     for w in found:
         for spec in dict.fromkeys(p.spec for p in w.presses):
             mine = [p for p in w.presses if p.spec == spec]
-            actions = ", ".join(f"{p.action}@{max(0.0, p.t - w.start):.1f}{f'>{p.target}' if p.target else ''}" for p in mine)
+            actions = ", ".join(f"{p.action}@{max(0.0, round(p.t - w.start, 3)):.1f}{f'>{p.target}' if p.target else ''}" for p in mine)
             names = ", ".join(dict.fromkeys(f"{p.action} {p.name}" for p in mine))
             out.append(f"{word} {w.anchor} {prefix}{w.anchor_id} +{w.anchor_s} spec {spec} | {actions}  # log {w.start:.1f} s; {names}")
     return out

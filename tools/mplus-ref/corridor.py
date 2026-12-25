@@ -1,6 +1,6 @@
 """How the reference tank walked a keystone route: the corridor per pull and the packs no log's tank goes near (`mplus-ref corridor`).
 
-A log here is a `Log`: the tank's track and the creatures' first contacts, in fight seconds and world yards. The guide's route
+A log here is a `Log`: the tank's track and the creatures' first contacts, in key seconds and world yards. The guide's route
 pulls are found in each log by the creatures' spawns, so logs that fight the pulls in another order are compared pull by pull.
 No file, network or database is read here.
 """

@@ -38,7 +38,7 @@ and role, never by name. --ours may be left out: the reference side alone is pri
 Windows (--window): `run` (ours key start to the first wipe or the first route pull past --pulls; the reference 0 to --ref-end),
 `gather[:K]` (the K-th gather: ours the K-th chain whose begin row holds a pack of --gather-min creatures or more, at its tank's
 `stand` row; the reference's K-th cluster of first contacts with --gather-min creatures, its stand where the tank stops), `chain:N`
-(ours chain N; the reference gather of the same order), or `FROM-TO` fight seconds (ours: seconds from the key start). --before and
+(ours chain N; the reference gather of the same order), or `FROM-TO` key seconds on both sides. --before and
 --after cut the stand windows; --ref-begin / --ref-stand replace the detected reference anchors. Every table names its source rows.
 """
 import bisect
@@ -373,19 +373,37 @@ def near_sample(samples, t, tol):
 
 
 class RefFight:
-    """One Warcraft Logs fight read from the cache: events by data type and hostility over a fight-time window (coverage
-    checked), actors, abilities, the players with spec and role, positions."""
+    """One Warcraft Logs fight read from the cache: events by data type and hostility over a window (coverage checked), actors,
+    abilities, the players with spec and role, positions. Seconds are the log's clock: of a keystone fight from the start of the key's
+    timer, as ours are (negative in the countdown), of any other fight from its start. `key`: {level, clear_s, deaths} of a keystone
+    fight; a stored run gives its own."""
 
-    def __init__(self, cache, code, fight, fight_start_ms, fight_end_ms=None, record=None):
+    def __init__(self, cache, code, fight, fight_start_ms, fight_end_ms=None, record=None, key=None):
         self.cache, self.code, self.fight = cache, code, fight
         self.start_ms, self.end_ms, self.record = fight_start_ms, fight_end_ms, record or {}
+        if self.record.get("mythic_level"):
+            clear = self.record.get("clear_time_ms")
+            key = dict(level=self.record["mythic_level"], clear_s=clear and clear / 1000, deaths=len(self.record.get("deaths") or []))
+        length = (fight_end_ms - fight_start_ms) / 1000 if fight_end_ms else None
+        lead, self.lead_from = wcllib.key_lead(length, key["clear_s"], key["deaths"], key["level"]) if key else (0.0, None)
+        self.zero_ms = fight_start_ms + round(lead * 1000)
+        self.lead_s = (self.zero_ms - fight_start_ms) / 1000
         self.pages = cache.of_code(code)
         self._master, self._players, self._pos = None, None, None
         self.fallbacks = set()
         self.label = self.selector = f"{code}#{fight}"
 
     def fs(self, ts):
-        return (ts - self.start_ms) / 1000
+        """Seconds on the log's clock of a report timestamp."""
+        return (ts - self.zero_ms) / 1000
+
+    def of_fight(self, second):
+        """Seconds on the log's clock of a second from the fight's start."""
+        return round(second - self.lead_s, 3)
+
+    def clock(self):
+        """The one line a report states the log's clock with; None for a fight that is no key."""
+        return f"log {self.selector}: second 0 is the start of the key's timer, fight second {self.lead_s:.1f} ({self.lead_from})" if self.lead_from else None
 
     def _event_pages(self, data_type, hostility, extra_ok):
         out = []
@@ -405,10 +423,10 @@ class RefFight:
         return out
 
     def events(self, data_type, hostility="Friendlies", lo_s=None, hi_s=None, extra_ok=False, check=True):
-        """Sorted deduplicated events of the fight-time window [lo_s, hi_s] (None: the whole fight); exits 2 when the
+        """Sorted deduplicated events of the window [lo_s, hi_s] on the log's clock (None: the whole fight); exits 2 when the
         unfiltered cached pages do not cover the window."""
-        lo = self.start_ms + int(round(lo_s * 1000)) if lo_s is not None else self.start_ms
-        hi = self.start_ms + int(round(hi_s * 1000)) if hi_s is not None else (self.end_ms or 10 ** 15)
+        lo = self.zero_ms + int(round(lo_s * 1000)) if lo_s is not None else self.start_ms
+        hi = self.zero_ms + int(round(hi_s * 1000)) if hi_s is not None else (self.end_ms or 10 ** 15)
         got, spans = {}, []
         for n, filtered, s, e in self._event_pages(data_type, hostility, extra_ok):
             d = self.cache.page(n)["data"]["reportData"]["report"]["events"]
@@ -429,12 +447,12 @@ class RefFight:
                     cur = max(cur, e)
             if cur < hi and not (self.end_ms and cur >= self.end_ms):
                 have = ", ".join(f"{self.fs(s):.1f}-{self.fs(e):.1f}" for s, e in sorted(spans)[:6]) or "none"
-                raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} fight time "
-                           f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, fight s: {have})")
+                raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} from "
+                           f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, s: {have})")
         return sorted(got.values(), key=lambda e: e["timestamp"])
 
     def coverage(self):
-        """{(data type, hostility): [(from, to) fight s]} of the cached unfiltered event pages, merged."""
+        """{(data type, hostility): [(from, to) s]} of the cached unfiltered event pages, merged."""
         spans = {}
         for dtype in ("DamageDone", "DamageTaken", "Healing", "Casts", "Interrupts", "Deaths", "Buffs"):
             for host in ("Friendlies", "Enemies"):
@@ -450,7 +468,7 @@ class RefFight:
                         merged.append([a, b])
                 if merged:
                     end = self.end_ms or 10 ** 15
-                    spans[(dtype, host)] = [(round(max(0.0, self.fs(a)), 1), round(self.fs(min(b, end)), 1)) for a, b in merged]
+                    spans[(dtype, host)] = [(round(self.fs(max(a, self.start_ms)), 1), round(self.fs(min(b, end)), 1)) for a, b in merged]
         return dict(spans)
 
     def master(self):
@@ -514,7 +532,7 @@ class RefFight:
             return self._pos
         names = sorted(n for n, q in self.pages.items() if "events(" in q)
         key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
-        path = runtime_root() / "cache" / "mplus-compare" / f"pos2-{self.code}-{self.fight}-{key}.json"
+        path = runtime_root() / "cache" / "mplus-compare" / f"pos3-{self.code}-{self.fight}-{self.zero_ms}-{key}.json"
         try:
             self._pos = json.loads(path.read_text())
             return self._pos
@@ -579,7 +597,7 @@ def resolve_ref(selector, cache):
             if (d.get("wcl") or {}).get("report") == code and int(d["wcl"].get("fight", -1)) == fight:
                 rec = d
                 break
-    start = end = None
+    start = end = key = None
     if rec and rec.get("wcl", {}).get("fight_start_ms"):
         w = rec["wcl"]
         start = w["fight_start_ms"] - w["report_start_ms"]
@@ -593,11 +611,13 @@ def resolve_ref(selector, cache):
                 for f in cache.page(n)["data"]["reportData"]["report"].get("fights") or []:
                     if f.get("id") == fight and f.get("startTime") is not None:
                         start, end = f["startTime"], f.get("endTime")
+                        if f.get("keystoneLevel"):
+                            key = dict(level=f["keystoneLevel"], clear_s=(f.get("keystoneTime") or 0) / 1000, deaths=0)
                 if start is not None:
                     break
     if start is None:
         raise Fail(f"no fight start for {code}#{fight}: neither a stored mplus-ref run nor a cached fights page")
-    ref = RefFight(cache, code, fight, start, end, rec)
+    ref = RefFight(cache, code, fight, start, end, rec, key)
     ref.selector = selector
     return ref
 
@@ -786,7 +806,7 @@ class Ours:
 # ---------------------------------------------------------------- windows
 
 class Win:
-    """A resolved window on one side: lo/hi (ms for ours, fight seconds for the reference), begin and stand anchors, a label."""
+    """A resolved window on one side: lo/hi (ms for ours, seconds of the log's clock for the reference), begin and stand anchors, a label."""
 
     def __init__(self, lo, hi, begin=None, stand=None, label="", chain=None):
         self.lo, self.hi, self.begin, self.stand, self.label, self.chain = lo, hi, begin, stand, label, chain
@@ -870,16 +890,16 @@ class Windows:
         if self.kind == "explicit":
             lo, hi = self.explicit
             return Win(lo, hi, self.ref_begin if self.ref_begin is not None else lo,
-                       self.ref_stand if self.ref_stand is not None else lo, f"fight {lo:g}-{hi:g} s")
+                       self.ref_stand if self.ref_stand is not None else lo, f"seconds {lo:g}-{hi:g}")
         if self.kind == "run":
             end = self.ref_end
             if end is None:   # --pulls ends ours before the first boss: so does the reference; else both sides are the whole key
-                bosses = [p.get("fight_start_s") for p in (ref.record.get("pulls") or []) if p.get("fight_start_s")]
-                whole = (ref.end_ms - ref.start_ms) / 1000 if ref.end_ms else None
+                bosses = [ref.of_fight(p["fight_start_s"]) for p in (ref.record.get("pulls") or []) if p.get("fight_start_s")]
+                whole = ref.fs(ref.end_ms) if ref.end_ms else None
                 end = min(bosses) if bosses and (self.pulls or whole is None) else whole
             if end is None:
                 raise Fail("--window run needs --ref-end (no boss pull or fight end known)")
-            return Win(0.0, float(end), 0.0, 0.0, f"fight 0-{end:g} s")
+            return Win(0.0, float(end), 0.0, 0.0, f"seconds 0-{end:g}")
         k = self.k
         if self.kind == "chain":
             orders = [our_gather_chains(P, self.gather_min).index(self.chain_id) + 1 for P in parties
@@ -1005,6 +1025,7 @@ def ranked_gaps(sections, n=25):
 def render_markdown(sections, meta):
     lines = [f"# mplus-compare: {meta['ref']} against {', '.join(meta['ours']) or 'the reference alone'}", "",
              f"Command: `{meta['command']}`", ""]
+    lines += [f"- {line}" for line in meta["clock"]] + [""] if meta["clock"] else []
     gaps = ranked_gaps(sections)
     if gaps:
         lines += ["## Largest gaps", "",
@@ -1041,6 +1062,10 @@ class Ctx:
     def __init__(self, ref, ours, parties, windows, spells, level, more_refs=()):
         self.more_refs = list(more_refs)
         self.ref, self.ours, self.parties, self.win, self.spells, self.level = ref, ours, parties, windows, spells, level
+
+    def clocks(self):
+        """The line of each keystone log of the context that states its clock."""
+        return [line for r in dict.fromkeys([self.ref, *self.more_refs]) if (line := r.clock())]
 
     def ref_spec(self, spec):
         return [a for a, p in sorted(self.ref.players().items()) if p["spec"] == spec]
@@ -1593,7 +1618,7 @@ def gather(ctx):
     tanks = ctx.ref.by_role("tank")
     if tanks and newpack:
         deaths = {f'{e["targetID"]}.{e.get("targetInstance", 0)}': ctx.ref.fs(e["timestamp"])
-                  for e in ctx.ref.events("Deaths", "Enemies", 0, hi, check=False)}
+                  for e in ctx.ref.events("Deaths", "Enemies", None, hi, check=False)}
         comp = []
         for k in range(0, 30, 2):
             t = st + k + 1
@@ -1909,7 +1934,7 @@ def tank_gather(ctx):
               [[ctx.spells.name(s), cat_of.get(s) or ctx.spells.category(s, sid), rs.get(s, 0) / rdur, o_spell.get(s, 0) / ts_ if ts_ else None,
                 o_spell.get(s, 0) / len(wp) if wp else None]
                for s in sorted(by_name(set(rs) | set(o_spell)), key=lambda s: -(rs.get(s, 0) / rdur + (o_spell.get(s, 0) / ts_ if ts_ else 0)))])
-    sec.table("Reference cast timeline (fight s)", ["t", "spell", "category"],
+    sec.table("Reference cast timeline (s of the log's clock)", ["t", "spell", "category"],
               [[round(t, 2), ctx.spells.name(s), ctx.spells.category(s, sid)] for t, s in rc])
     return sec
 
@@ -1922,7 +1947,7 @@ def rel_deg(rad):
 
 
 def tank_motion(ref, key, t):
-    """(speed yd/s, direction deg off facing) of one actor at fight second t, from the samples around t-0.5 and t+0.5. A span
+    """(speed yd/s, direction deg off facing) of one actor at second t, from the samples around t-0.5 and t+0.5. A span
     under 0.3 s or over TP_MAX_SPAN_S, a speed over JUMP_YD_S, or no facing sample is a gap: (None, None). A speed under MOVE_YD_S
     is standing: (speed, None). Direction is 0 forward, about +-90 a strafe, about 180 a backpedal."""
     a, b, f = ref.near(key, t - TP_STEP_S, 1.0), ref.near(key, t + TP_STEP_S, 1.0), ref.near(key, t, TP_TOL_S)
@@ -1955,7 +1980,7 @@ def pack_around(ref, tank, keys, t):
 
 
 def tank_position_rows(ref, tank_id, lo, hi):
-    """One dict per TP_STEP_S from lo to hi (fight s) at which the tank has a position sample: speed, dir, n30, w8, behind,
+    """One dict per TP_STEP_S from lo to hi (s) at which the tank has a position sample: speed, dir, n30, w8, behind,
     spread, cdist, cang (None where unknown)."""
     pos, (actors, _), pl = ref.positions(), ref.master(), ref.players()
     key = f"{tank_id}.0"
@@ -2049,7 +2074,7 @@ def tank_position(ctx):
                     f"+-90 strafe, 180 back) only above {MOVE_YD_S:g} yd/s; forward under 45 deg, back over 135; creatures alive within "
                     f"{PACK_YD:g} yd; close = within {MELEE_YD:g} yd; behind = close and over 90 deg off facing; spread = mean distance to the "
                     "centroid; centroid angle off facing"]
-    sec.table("Tank and pack per 0.5 s (fight seconds; - = no sample or a jump)",
+    sec.table("Tank and pack per 0.5 s (seconds of the log's clock; - = no sample or a jump)",
               ["t", "phase", "yd/s", "dir deg", "within 30", "within 8", "behind", "spread", "centroid yd", "centroid deg"],
               [[r["t"], "walk" if r["t"] < stand else "stand", r["speed"], None if r["dir"] is None else round(r["dir"]), r["n30"], r["w8"],
                 r["behind"], r["spread"], r["cdist"], None if r["cang"] is None else round(r["cang"])] for r in rows])
@@ -2236,7 +2261,7 @@ def aura_spans(rows, lo, hi):
 
 
 def ref_auras(ref, lo, hi):
-    """{player: {spell: [(fight s, on|change|off, caster is a player or its pet)]}} of the players' buffs."""
+    """{player: {spell: [(s, on|change|off, caster is a player or its pet)]}} of the players' buffs."""
     kinds = {"applybuff": "on", "removebuff": "off", "refreshbuff": "change", "applybuffstack": "change", "removebuffstack": "change"}
     pl, owner = ref.players(), ref.owner()
     out = defaultdict(lambda: defaultdict(list))
@@ -2530,7 +2555,7 @@ def ref_aims(ref):
     dealers = {a for a, p in pl.items() if p["role"] not in ("tank", "healer")}
     entry = lambda a: (actors.get(a) or {}).get("gameID")
     lives, names = {}, {}
-    for e in ref_damage_events(ref, 0, None):
+    for e in ref_damage_events(ref, None, None):
         target = e.get("targetID")
         if e["type"] != "damage" or target in pl or target in owner or (actors.get(target) or {}).get("type") == "Player" or not entry(target):
             continue
@@ -3117,7 +3142,7 @@ def cast_gaps(t):
 def ref_boss_data(ref, spells, pull, trash):
     """One reference boss pull, times in seconds from its start: casts {name: [t]} of cast bars begun, instant {name} of casts
     with no cast bar, damage {name: {spec: [(t, amount + absorbed)]}} on the players. Trash creatures' casts and hits are out."""
-    lo, hi = pull["fight_start_s"], pull["fight_end_s"]
+    lo, hi = ref.of_fight(pull["fight_start_s"]), ref.of_fight(pull["fight_end_s"])
     actors, _ = ref.master()
     pl = ref.players()
     casts, instant, damage = defaultdict(list), set(), defaultdict(lambda: defaultdict(list))
@@ -3328,10 +3353,10 @@ def our_combat_share(P, end):
 def ref_combat_share(ref):
     pl = ref.players()
     own = set(pl) | set(ref.owner())
-    dur = (ref.end_ms - ref.start_ms) / 1000
-    times = [ref.fs(e["timestamp"]) for e in ref.events("DamageDone", "Friendlies", 0, dur)
+    dur = ref.fs(ref.end_ms)
+    times = [ref.fs(e["timestamp"]) for e in ref.events("DamageDone", "Friendlies")
              if e["type"] == "damage" and e.get("sourceID") in own and e.get("targetID") not in own]
-    times += [ref.fs(e["timestamp"]) for e in ref.events("DamageTaken", "Friendlies", 0, dur)
+    times += [ref.fs(e["timestamp"]) for e in ref.events("DamageTaken", "Friendlies")
               if e["type"] == "damage" and e.get("targetID") in pl and e.get("sourceID") not in pl]
     return ratio(combat_seconds(times), dur)
 
@@ -3514,13 +3539,13 @@ def common(f):
         click.option("--ours", "ours_specs", multiple=True, help="bots-events .sqlite or .sqlite.zst, optionally PATH:RUN[,RUN] (repeatable)"),
         click.option("--party", help="only these party suffixes (comma-separated)"),
         click.option("--level", type=int, help="only keys of this level (default: the reference's key level; 0 = any)"),
-        click.option("--window", help="run | gather[:K] | chain:N | FROM-TO (fight seconds); default per analysis"),
+        click.option("--window", help="run | gather[:K] | chain:N | FROM-TO (key seconds on both sides; a raid log: from the pull); default per analysis"),
         click.option("--before", type=float, default=3.0, show_default=True, help="stand windows: seconds before the stand"),
         click.option("--after", type=float, default=29.0, show_default=True, help="stand windows: seconds after the stand"),
         click.option("--pulls", type=int, help="run window: ours ends when a route pull past N begins"),
-        click.option("--ref-end", type=float, help="run window: the reference's end in fight seconds (default: its end; with --pulls the first boss pull)"),
-        click.option("--ref-begin", type=float, help="the reference gather's begin (fight s), replacing the detected one"),
-        click.option("--ref-stand", type=float, help="the reference gather's stand (fight s), replacing the detected one"),
+        click.option("--ref-end", type=float, help="run window: the reference's end, seconds of its clock (default: its end; with --pulls the first boss pull)"),
+        click.option("--ref-begin", type=float, help="the reference gather's begin (s), replacing the detected one"),
+        click.option("--ref-stand", type=float, help="the reference gather's stand (s), replacing the detected one"),
         click.option("--gather-min", type=int, default=8, show_default=True, help="creatures that make a gather (both sides)"),
         click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)"),
         click.option("--json", "as_json", is_flag=True, help="the sections as JSON"),
@@ -3549,7 +3574,7 @@ def build_ctx(kw, name):
 
 def emit(sections, kw, ctx):
     meta = {"ref": ctx.ref.label, "ours": [o.label for o in ctx.ours], "parties": [P.label for P in ctx.parties], "level": ctx.level,
-            "command": " ".join([TOOL] + sys.argv[1:])}
+            "command": " ".join([TOOL] + sys.argv[1:]), "clock": ctx.clocks()}
     for s_ in sections:
         s_.sources += sorted(f"reference: {f}" for f in ctx.ref.fallbacks)
     if kw["out"]:
@@ -3561,6 +3586,7 @@ def emit(sections, kw, ctx):
     if kw["as_json"]:
         print(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections], "gaps": ranked_gaps(sections)}, indent=1, default=str))
     else:
+        print("".join(f"{line}\n" for line in meta["clock"]), end="")
         render_text(sections, sys.stdout)
         if kw["out"]:
             print(f"report: {Path(kw['out']) / 'report.md'}")
@@ -3678,7 +3704,7 @@ def anchors(**kw):
     ctx = build_ctx(kw, "anchors")
     sec = Section("anchors", "Windows each side resolves")
     sec.sources.append(f"reference {ctx.ref.label} (fight start {ctx.ref.start_ms} ms report time); ours {ctx.ours_label()}")
-    sec.table("Reference event pages cached (unfiltered), fight seconds", ["data type", "hostility", "spans"],
+    sec.table("Reference event pages cached (unfiltered), seconds of the log's clock", ["data type", "hostility", "spans"],
               [[d, h, " ".join(f"{a:g}-{b:g}" for a, b in v)] for (d, h), v in sorted(ctx.ref.coverage().items()) if h != "?"])
     sec.table("Reference players", ["actor", "spec", "role"], [[a, p["spec"], p["role"]] for a, p in sorted(ctx.ref.players().items())])
     sec.table("Reference gathers (first-contact clusters)", ["#", "first contact", "last contact", "creatures", "begin", "stand", "stand from"],
@@ -3718,6 +3744,7 @@ def accept(plan, limit_sec, json_out, **kw):
                 return [clean(x) for x in v]
             return "never" if v == math.inf else v
         Path(json_out).write_text(json.dumps(clean(rep), indent=1, allow_nan=False))
+    print("".join(f"{line}\n" for line in ctx.clocks()), end="")
     render_text(accept_sections(rep), sys.stdout)
     sys.exit(rep["exit"])
 

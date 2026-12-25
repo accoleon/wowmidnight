@@ -20,6 +20,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parent / "mplus-compare"
 CODE, FIGHT, START = "AbCdEf", 1, 10_000
+LOG0 = START - 8_000      # the log begins with the countdown, 8 s before the key's second 0
 
 
 def load():
@@ -78,10 +79,10 @@ def make_cache(root):
     # DamageDone: the dps hits 10 creatures from 20 s, 1000 per hit, one hit per s per creature for 10 s
     dd = [{"timestamp": ms(20 + s), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i, "abilityGameID": 100,
            "amount": 1000, "hitType": 1} for s in range(10) for i in range(10)]
-    page(cache, 3, ev_query("DamageDone", "Friendlies", START, START + 100_000), events(dd))
+    page(cache, 3, ev_query("DamageDone", "Friendlies", LOG0, START + 100_000), events(dd))
     casts = [{"timestamp": ms(20 + s), "type": "cast", "sourceID": 3, "abilityGameID": 100} for s in range(10)]
     casts += [{"timestamp": ms(31), "type": "cast", "sourceID": 1, "abilityGameID": 119582}]
-    page(cache, 4, ev_query("Casts", "Friendlies", START, START + 100_000), events(casts))
+    page(cache, 4, ev_query("Casts", "Friendlies", LOG0, START + 100_000), events(casts))
     # the tank: window 28-60 s; 10 landed swings of 100 (amount), 2 dodges; pool in 400, 2 ticks of 10; heal 300
     dt = [{"timestamp": ms(30 + i), "type": "damage", "sourceID": 10, "targetID": 1, "abilityGameID": 1, "amount": 100, "hitType": 1}
           for i in range(10)]
@@ -89,16 +90,16 @@ def make_cache(root):
            for i in range(2)]
     dt += [{"timestamp": ms(45 + i), "type": "damage", "sourceID": 1, "targetID": 1, "abilityGameID": 124255, "amount": 10}
            for i in range(2)]
-    page(cache, 5, ev_query("DamageTaken", "Friendlies", START, START + 100_000), events(dt))
+    page(cache, 5, ev_query("DamageTaken", "Friendlies", LOG0, START + 100_000), events(dt))
     hl = [{"timestamp": ms(32), "type": "absorbed", "sourceID": 1, "targetID": 1, "abilityGameID": 115069, "amount": 400},
           {"timestamp": ms(33), "type": "heal", "sourceID": 2, "targetID": 1, "abilityGameID": 1064, "amount": 300}]
-    page(cache, 6, ev_query("Healing", "Friendlies", START, START + 100_000), events(hl))
+    page(cache, 6, ev_query("Healing", "Friendlies", LOG0, START + 100_000), events(hl))
     # a filtered page never counts as coverage
-    page(cache, 7, ev_query("Interrupts", "Friendlies", START, START + 100_000, ', filterExpression: "ability.id in (1)"'), events([]))
+    page(cache, 7, ev_query("Interrupts", "Friendlies", LOG0, START + 100_000, ', filterExpression: "ability.id in (1)"'), events([]))
     store = root / "store" / "test-dungeon"
     store.mkdir(parents=True)
-    (store / "123.json").write_text(json.dumps({"run_id": 123, "mythic_level": 10, "roster": [], "pulls": [],
-                                                "wcl": {"report": CODE, "fight": FIGHT, "report_start_ms": 0, "fight_start_ms": START,
+    (store / "123.json").write_text(json.dumps({"run_id": 123, "mythic_level": 10, "clear_time_ms": 100_000, "roster": [], "pulls": [],
+                                                "wcl": {"report": CODE, "fight": FIGHT, "report_start_ms": 0, "fight_start_ms": LOG0,
                                                         "fight_end_ms": START + 100_000}}))
     return cache
 
@@ -177,7 +178,7 @@ def test_coverage_and_players(mc, env):
         ref.events("Interrupts", "Friendlies", 0, 50)
     assert (env / "rt" / "cache" / "mplus-compare" / "wcl-index.json").is_file()
     # CODE#FIGHT resolves through the stored run too
-    assert mc.resolve_ref(f"{CODE}#{FIGHT}", wc).start_ms == START
+    assert mc.resolve_ref(f"{CODE}#{FIGHT}", wc).zero_ms == START
 
 
 def test_parties_and_windows(mc, env):
@@ -190,9 +191,10 @@ def test_parties_and_windows(mc, env):
     w = mc.Windows("run", 3, 29, None, None, None, None, 8).ours(P)
     assert (w.lo, w.hi) == (T0, T0 + 100_000)
     # the reference's run window is its whole fight; with --pulls it ends at the first boss pull
-    ref = SimpleNamespace(record={"pulls": [{"fight_start_s": 240.0}, {"fight_start_s": 900.0}]}, start_ms=1000, end_ms=1_801_000)
-    assert mc.Windows("run", 3, 29, None, None, None, None, 8).ref(ref).hi == 1800
-    assert mc.Windows("run", 3, 29, 10, None, None, None, 8).ref(ref).hi == 240
+    ref = SimpleNamespace(record={"pulls": [{"fight_start_s": 240.0}, {"fight_start_s": 900.0}]}, end_ms=1_801_000,
+                          fs=lambda ts: ts / 1000 - 9, of_fight=lambda s: s - 8)
+    assert mc.Windows("run", 3, 29, None, None, None, None, 8).ref(ref).hi == 1792
+    assert mc.Windows("run", 3, 29, 10, None, None, None, 8).ref(ref).hi == 232
     assert mc.Windows("run", 3, 29, None, 125, None, None, 8).ref(ref).hi == 125
     g = mc.Windows("gather:1", 3, 29, None, None, None, None, 8).ours(P)
     assert (g.stand, g.lo, g.chain) == (T0 + 30_000, T0 + 27_000, 12)
@@ -350,7 +352,7 @@ def add_positions(env, along="x", facing=0):
                    "x": 0, "y": 0, along: int(min(t, 10) * 1200), "facing": facing, "hitPoints": 100, "maxHitPoints": 100})
         ev.append({"timestamp": ms(t), "type": "cast", "sourceID": 10, "sourceInstance": 0, "resourceActor": 1,
                    "x": int(min(t, 10) * 1200) + 500, "y": 0, "facing": 0, "hitPoints": 100, "maxHitPoints": 100})
-    page(cache, 9, ev_query("Resources", "Friendlies", START, START + 100_000), events(ev))
+    page(cache, 9, ev_query("Resources", "Friendlies", LOG0, START + 100_000), events(ev))
 
 
 def test_tank_position_cli_reference_only(env):
@@ -427,16 +429,16 @@ def make_accept_cache(root):
          {"reportData": {"report": {"masterData": {"actors": [{"id": 11, "gameID": 501, "name": "Big", "type": "NPC", "subType": "Boss"}],
                                                      "abilities": [{"gameID": 900, "name": "Boss Slam"}]}}}})
     at = (15, 35, 55)
-    page(cache, 21, ev_query("Casts", "Enemies", START, START + 100_000),
+    page(cache, 21, ev_query("Casts", "Enemies", LOG0, START + 100_000),
          events([{"timestamp": ms(t), "type": "begincast", "sourceID": 11, "abilityGameID": 900} for t in at]))
     hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 11, "targetID": who, "abilityGameID": 900, "amount": amount}
             for t in at for who, amount in ((1, 1000), (2, 100))]
-    page(cache, 22, ev_query("DamageTaken", "Friendlies", START, START + 100_000, ", x: 1"), events(hits))
+    page(cache, 22, ev_query("DamageTaken", "Friendlies", LOG0, START + 100_000, ", x: 1"), events(hits))
     (root / "store" / "test-dungeon" / "123.json").write_text(json.dumps({
-        "run_id": 123, "mythic_level": 10, "roster": [], "affixes": [], "dungeon": {"wow_instance_id": 1}, "total_enemy_forces": 10,
+        "run_id": 123, "mythic_level": 10, "clear_time_ms": 100_000, "roster": [], "affixes": [], "dungeon": {"wow_instance_id": 1}, "total_enemy_forces": 10,
         "enemies": [{"npc_id": 500, "enemy_forces_value": 10, "count": 1}],
-        "pulls": [{"boss": "Big", "wow_encounter_id": 77, "is_success": True, "fight_start_s": 10, "fight_end_s": 70}],
-        "wcl": {"report": CODE, "fight": FIGHT, "report_start_ms": 0, "fight_start_ms": START, "fight_end_ms": START + 100_000}}))
+        "pulls": [{"boss": "Big", "wow_encounter_id": 77, "is_success": True, "fight_start_s": 18, "fight_end_s": 78}],
+        "wcl": {"report": CODE, "fight": FIGHT, "report_start_ms": 0, "fight_start_ms": LOG0, "fight_end_ms": START + 100_000}}))
     return cache
 
 
@@ -753,3 +755,34 @@ def test_events_keep_the_stacks_of_one_moment(mc, env):
     ref = mc.resolve_ref("123", mc.WclCache(cache))
     got = [e.get("stack") for e in ref.events("Buffs", check=False) if e["abilityGameID"] == 273947]
     assert got == [None, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("record, end_s, lead, how", [
+    (dict(mythic_level=24, clear_time_ms=1_638_103, deaths=[]), 1646.501, 8.398, "less the clear time's 1638.1 s"),
+    (dict(mythic_level=24, clear_time_ms=1_707_217, deaths=[{}, {}]), 1685.419, 8.202, "without 30 s for deaths"),
+    (dict(mythic_level=10, clear_time_ms=750_561, deaths=[]), 754.268, 8.707, "without 5 s for deaths"),     # a death the record misses
+    (dict(mythic_level=24, deaths=[]), 1646.501, 10, "the countdown's length: the log has no clear time"),
+    (dict(mythic_level=24, clear_time_ms=900_000, deaths=[]), None, 10, "the countdown's length: the log has no end"),
+    ({}, 300, 0, None)])                                                                                     # a raid fight
+def test_the_clock_of_a_log(mc, env, record, end_s, lead, how):
+    ref = mc.RefFight(SimpleNamespace(of_code=lambda code: {}), CODE, 3, START, end_s and START + round(end_s * 1000), record)
+    assert (ref.lead_s, ref.fs(START), ref.fs(START + 20_000)) == pytest.approx((lead, -lead, 20 - lead))
+    assert ref.of_fight(100) == pytest.approx(100 - lead)
+    assert how in ref.clock() and f"fight second {lead:.1f}" in ref.clock() if how else ref.clock() is None
+
+
+def test_the_seconds_of_the_countdown_stay_readable(mc, env):
+    cache = make_cache(env)
+    page(cache, 9, ev_query("Buffs", "Friendlies", LOG0, START + 100_000), events([{"timestamp": ms(t), "type": "applybuff", "sourceID": 1, "targetID": 1,
+                                                                                "abilityGameID": 5} for t in (-6, 3)]))
+    ref = mc.resolve_ref("123", mc.WclCache(cache))
+    assert [ref.fs(e["timestamp"]) for e in ref.events("Buffs")] == [-6, 3]
+    assert [ref.fs(e["timestamp"]) for e in ref.events("Buffs", "Friendlies", 0, 50)] == [3]
+    assert ref.coverage()[("Buffs", "Friendlies")] == [(-8.0, 100.0)]
+
+
+def test_a_report_states_the_clock_once(env):
+    make_cache(env)
+    r = run(env, "audit", "--ref", "123", "--window", "0-60", "--cache", str(env / "wcl"), "--out", str(env / "o"))
+    line = "log 123: second 0 is the start of the key's timer, fight second 8.0"
+    assert r.stdout.count(line) == 1 and (env / "o" / "report.md").read_text().count(line) == 1
