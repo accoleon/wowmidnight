@@ -373,6 +373,15 @@ def fake_log(monkeypatch):
     monkeypatch.setattr(mr.mpc, "ref_gathers", lambda *_: [1])
 
 
+def stored(monkeypatch, **runs):
+    """The dungeon's stored logs: {run: its level, or its fields}; `route`: route name -> the run it was read from."""
+    routes = runs.pop("routes", {})
+    facts = {r.lstrip("r"): dict(level=11, time=63.0, deaths=0, specs=["DeathKnight-Blood"]) | (x if isinstance(x, dict) else dict(level=x)) for r, x in runs.items()}
+    monkeypatch.setattr(mr.Dungeon, "logged", facts)
+    monkeypatch.setattr(mr.Dungeon, "records", lambda self: list(facts))
+    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: routes.get(route))
+
+
 def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
     fake_log(monkeypatch)
     dun = mr.dungeon("test-halls")
@@ -395,33 +404,34 @@ def on_routes(world, *names):
 
 def test_a_key_is_compared_with_the_log_of_its_route(world, monkeypatch):
     fake_log(monkeypatch)
-    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: {"one": "5", "two": "6"}.get(route))
-    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5", "6"])
+    stored(monkeypatch, r5=10, r6=10, routes={"one": "5", "two": "6"})
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
     on_routes(world, "one", "two")
     doc, dun = build(world), mr.dungeon("test-halls")
-    assert {k["key"]: k["own_log"] for k in doc["sets"]["set"]["keys"]} == {"x1": "5", "x2": "6"} and set(doc["logs"]) == {"5", "6"}
-    views = mr.own_views(doc, dun, 10)
+    assert {k["key"]: k["log"] for k in doc["sets"]["set"]["keys"]} == {"x1": "5", "x2": "6"} and set(doc["logs"]) == {"5", "6"}
+    views = mr.log_views(doc, 10)
     assert [(title, [k["key"] for k in sets["set"]["keys"]], list(logs)) for title, sets, logs in views] == \
         [(", x1 beside their log 5", ["x1"], ["5"]), (", x2 beside their log 6", ["x2"], ["6"])]
     text = mr.render(doc, dun)
     assert text.count("fight second 7.0") == 2     # one line per log
-    assert "## Each key beside its own log, +10" in text and "## Seconds per place, +10" not in text and "| x2 | two |" in text
+    assert "## Each key beside its log, +10" in text and "## Seconds per place, +10" not in text and "| x2 | two |" in text
     assert "| key | set | The Boss |" in text and "| x2 | set | 41 to 90 (0; 1.0) / 21 (0; 1.0) |" in text
     keys = arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)
-    assert mr.compare_groups(dun, keys) == [(10, "10-5", ["--ref", "5", "--level", "10", "--party", "x1"]), (10, "10-6", ["--ref", "6", "--level", "10", "--party", "x2"])]
+    assert mr.compare_groups(keys, lambda k: dun.own_log(k.route)) == [(10, "10-5", ["--ref", "5", "--level", "10", "--party", "x1"]), (10, "10-6", ["--ref", "6", "--level", "10", "--party", "x2"])]
 
 
 def test_a_set_on_one_route_keeps_the_report_of_one_log(world, monkeypatch):
     fake_log(monkeypatch)
-    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: "5" if route == "one" else None)
-    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    stored(monkeypatch, r5=11)
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
     on_routes(world, "one", "one")
     doc, dun = build(world), mr.dungeon("test-halls")
     text = mr.render(doc, dun)
-    assert set(doc["logs"]) == {"5"} and "Each key beside its own log" not in text and "log +11" in text and "## Seconds per place, +10\n" in text
-    assert mr.compare_groups(dun, arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9)) == [(10, "10", ["--ref", "5", "--level", "10"])]
+    assert set(doc["logs"]) == {"5"} and "Each key beside its log" not in text and "log +11" in text and "## Seconds per place, +10\n" in text
+    members = text.split("## By member and by creatures in the fight, +10")[1].split("\n## ")[0]
+    assert "DeathKnight-Blood" in members and "- / 0 (-)" in members        # the healer's specialization, which the log's party has not
+    assert "| 5: +11, 63 s, 0 deaths |" in text and "| 1 of 2 |" in text and "no stored log of +10" in text
+    assert mr.compare_groups(arc.Archive(world / "set.sqlite").keys(mr.mpc.SPEC_NAMES, 9), lambda k: "5") == [(10, "10", ["--ref", "5", "--level", "10"])]
 
 
 def test_the_log_of_a_route_is_the_first_of_its_corridor(world):
@@ -432,6 +442,37 @@ def test_the_log_of_a_route_is_the_first_of_its_corridor(world):
     assert dun.own_log("other") is None     # not stored
     (world / "store/test-halls/7.json").write_text("{}")
     assert dun.own_log("other") == "7" and dun.own_log("default") is None
+
+
+def test_the_log_of_a_key_is_of_its_level(monkeypatch, world):
+    stored(monkeypatch, r1=dict(level=14, specs=["A", "B", "B"]), r2=dict(level=10, specs=["A", "B"], deaths=1), r3=dict(level=10, specs=["A", "C"], time=50),
+           r4=dict(level=10, specs=["A", "C"], time=40), r5=dict(level=10, specs=["A", "B"], deaths=2, time=30), routes={"one": "1", "two": "3"})
+    dun = mr.dungeon("test-halls")
+    choose = lambda *a: {k: v for k, v in dun.log_beside(*a).items()}
+    assert choose("one", 14, ["C"]) == dict(log="1", own=True, shared=0)                     # the log of the route, at its level
+    assert choose("one", 10, ["A", "B", "B"]) == dict(log="2", own=False, shared=2)          # another level: the most specializations, then deaths
+    assert choose("two", 10, ["A", "B"])["log"] == "3"
+    assert choose("other", 10, ["A", "C"])["log"] == "4"                                     # then the time
+    assert choose("other", 10, ["A", "C"], ["4"])["log"] == "3"                              # a log that cannot be read is passed over
+    assert choose("one", 13, ["A", "B", "B"]) == dict(log="1", own=True, shared=3)           # the nearest level
+    assert dun.level_logs(11) == ["2", "3", "4", "5"] and dun.log_beside("one", 10, [], list("12345")) is None
+
+
+def test_the_deaths_of_a_run_without_its_log_are_those_its_time_paid_for():
+    record = dict(mythic_level=20, clear_time_ms=1_676_400, deaths=[], logged_run_id=None, wcl=dict(fight_start_ms=0, fight_end_ms=1_654_900))
+    assert mr.run_deaths(record) == 2 and mr.run_deaths(record | dict(logged_run_id=7)) == 0
+
+
+def test_the_stored_runs_a_key_can_be_compared_with(world):
+    (world / "store/test-halls").mkdir(parents=True)
+    run_ = lambda **k: json.dumps(dict(mythic_level=10, clear_time_ms=60000, roster=[{"class": "Death Knight", "spec": "Blood"}], wcl=dict(report="a", fight=1)) | k)
+    for name, text in (("1", run_()), ("2", run_(wcl={"status": "none"})), ("3", run_())):
+        (world / f"store/test-halls/{name}.json").write_text(text)
+    assert mr.dungeon("test-halls").logged["1"] == dict(level=10, time=60.0, deaths=0, specs=["DeathKnight-Blood"])
+    assert set(mr.dungeon("test-halls").logged) == {"1", "3"}
+    file = world / "dungeons/test-halls.toml"
+    file.write_text(file.read_text().replace('name = "hall"\n', 'name = "hall"\nlog_fight_s = { 3 = 17 }\n'))
+    assert set(mr.dungeon("test-halls").logged) == {"3"}      # the places of the other are not known
 
 
 # ---- changes
@@ -507,8 +548,7 @@ def test_damage_taken_in_a_place_not_finished_is_beside_the_same_seconds_of_the_
 
 def test_the_report_shows_the_place_a_key_did_not_finish(world, monkeypatch):
     fake_log(monkeypatch)
-    monkeypatch.setattr(mr.Dungeon, "own_log", lambda self, route: "5")
-    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    stored(monkeypatch, r5=12)
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
     (world / "cache/warcraftlogs").mkdir(parents=True)
     file = world / "dungeons/test-halls.toml"
@@ -530,11 +570,9 @@ def test_the_report_shows_the_place_a_key_did_not_finish(world, monkeypatch):
 
 def test_report_json_leaves_out_what_the_logs_hold_by_the_second(world, monkeypatch):
     fake_log(monkeypatch)
-    monkeypatch.setattr(mr.Dungeon, "records", lambda self: ["5"])
+    stored(monkeypatch, r5=11)
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
     (world / "cache/warcraftlogs").mkdir(parents=True)
-    file = world / "dungeons/test-halls.toml"
-    file.write_text(file.read_text().replace("limit_s = 100\n", 'limit_s = 100\npacing_refs = ["5"]\n'))
     monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: [dict(timestamp=17000, type="damage", sourceID=1, targetID=7, amount=5)])
     doc = build(world)
     log = mr.written(doc)["logs"]["5"]
@@ -592,11 +630,12 @@ def test_the_repository_data_files_load():
     assert player.stage_keys(den.path("stage").read_text(), den.mode) == [20]
 
 
-def test_every_party_of_the_den_plays_the_route_of_its_log():
+@pytest.mark.parametrize("name, level, count", [("den-of-nalorakk-parties.stage", 24, 8), ("den-of-nalorakk-parties-20.stage", 20, 5)])
+def test_every_party_of_the_den_plays_the_route_of_its_log(name, level, count):
     den = mr.Dungeon(HERE.parent / "dungeons" / "den-of-nalorakk.toml")
-    text = (HERE.parent / "dungeons" / "den-of-nalorakk-parties.stage").read_text()
+    text = (HERE.parent / "dungeons" / name).read_text()
     parties = player.split_parties(text)
-    assert len(parties) == 8 and len(player.stage_keys(text, den.mode)) == 8
+    assert len(parties) == count and player.stage_keys(text, den.mode) == [level] * count
     for party in parties:
         route = player.route_of(party)
         run = next(line.split("run ")[1].split(")")[0] for line in party.splitlines() if line.startswith("# races logged"))
@@ -823,7 +862,8 @@ def test_refs_go_through_the_reference_store(tmp_path):
 def test_refs_all_takes_the_stored_runs_with_a_stage():
     den = mr.Dungeon(HERE.parent / "dungeons" / "den-of-nalorakk.toml")
     runs = mr.staged_runs(den, {24})
-    assert len(runs) == 7 and 26968381 in runs and mr.staged_runs(den, None) == runs
+    assert len(runs) == 7 and 26968381 in runs and set(runs) < set(mr.staged_runs(den, None))
+    assert {24953478, 23351536, 24460440} <= set(mr.staged_runs(den, {20}))
     with pytest.raises(mr.Fail, match=r"no stored run with a stage file at \+30"):
         mr.staged_runs(den, {30})
 
@@ -1060,7 +1100,7 @@ def test_a_key_is_out_of_reach_when_the_fastest_pace_no_longer_saves_it():
 
 
 def test_report_reads_a_key_to_the_second_it_is_out_of_reach(world, monkeypatch):
-    monkeypatch.setattr(mr, "reach_of", lambda dun: functools.partial(arc.out_of_reach, PACE, 108, 0, 15))   # the death at 25 s decides it
+    monkeypatch.setattr(mr, "reach_of", lambda dun: lambda level: functools.partial(arc.out_of_reach, PACE, 108, 0, 15))   # the death at 25 s decides it
     doc = build(world)
     assert [(k["result"], k["out_of_reach_s"]) for k in doc["sets"]["set"]["keys"]] == [("given up", 25.0)] * 2
     assert "out of reach at 25 s" in mr.render(doc, mr.dungeon("test-halls"))
@@ -1073,7 +1113,7 @@ def test_play_stops_at_a_key_out_of_reach(slice_root, world):
     con.close()
     reach = functools.partial(arc.out_of_reach, PACE, 108, 0, 15)
     plan = make_plan(slice_root, FakeShell(), clock=FakeClock(T0 / 1000 + 40))
-    plan.reach, plan.archive = reach, world / "set.sqlite"
+    plan.reach, plan.archive = lambda level: reach, world / "set.sqlite"
     state, why = plan.watch(0)
     assert why is None and [p["out_of_reach_s"] for p in state.values()] == [25.0, 25.0]
 

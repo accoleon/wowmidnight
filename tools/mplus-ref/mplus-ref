@@ -13,6 +13,7 @@
   mplus-ref save DUNGEON --best N [find options]                store the first N runs that have both a video and a Warcraft Logs fight
   mplus-ref list [DUNGEON]                                      the stored runs
   mplus-ref show RUN_ID                                         one stored run
+  mplus-ref events RUN_ID... [--offline]                        read every event of the runs' logs into the response cache
   mplus-ref races [RUN_ID...] [--offline]                       add each player's race to stored runs from the raider.io record
   mplus-ref path RUN_ID [--file json|wcl|video]                 a stored run's file path
   mplus-ref corridor DUNGEON ROUTE RUN_ID [RUN_ID...] [--write]  how the tank of the first run walked a route of the dungeon's guide, how far the
@@ -841,6 +842,57 @@ def races(run_ids, offline):
                f"({rio.live} live raider.io requests, {rio.cached} cached)")
     if failed:
         raise Fail(f"{failed} runs got no race")
+
+
+# ---------------------------------------------------------------- a log's event pages
+
+EVENT_PAGES = [("DamageDone", "Friendlies"), ("DamageDone", "Enemies"), ("DamageTaken", "Friendlies"), ("DamageTaken", "Enemies"),
+               ("Healing", "Friendlies"), ("Healing", "Enemies"), ("Casts", "Friendlies"), ("Casts", "Enemies"),
+               ("Buffs", "Friendlies"), ("Buffs", "Enemies"), ("Deaths", "Friendlies"), ("Deaths", "Enemies"), ("Interrupts", "Friendlies")]
+
+
+def cache_events(w, wcl):
+    """Read every event page of a stored run's fight into the response cache, with the actors and the players' specs;
+    {(data type, hostility): (pages, events)}. Pages already cached are not asked for again."""
+    code, fight = wcl["report"], wcl["fight"]
+    start, end = (wcl[k] - wcl["report_start_ms"] for k in ("fight_start_ms", "fight_end_ms"))
+    head = f'{{ reportData {{ report(code: "{code}") {{ '
+    w.query(head + "masterData { actors { id name type subType gameID petOwner } abilities { gameID name type } } } } }")
+    w.query(head + f"playerDetails(fightIDs: [{fight}]) }} }} }}")
+    out = {}
+    for dtype, host in EVENT_PAGES:
+        at, pages, count = start, 0, 0
+        while at is not None:
+            got = w.query(head + f"events(dataType: {dtype}, hostilityType: {host}, fightIDs: [{fight}], startTime: {at}, endTime: {end}, "
+                          "includeResources: true, limit: 10000) { data nextPageTimestamp } } } }")["reportData"]["report"]["events"]
+            pages, count = pages + 1, count + len(got["data"])
+            nxt = got.get("nextPageTimestamp")
+            if nxt is not None and nxt <= at:
+                raise Fail(f"{code}#{fight}: {dtype}/{host} does not advance past {at}")
+            at = nxt
+        out[(dtype, host)] = (pages, count)
+    return out
+
+
+@cli.command()
+@click.argument("run_ids", type=int, nargs=-1, required=True)
+@click.option("--offline", is_flag=True, help="read only the response cache: check that a run's pages are complete")
+@click.option("--reserve", type=int, default=40, show_default=True, help="stop when fewer Warcraft Logs points remain this hour")
+@click.option("--wait", is_flag=True, help="sleep to the hourly reset instead of stopping")
+def events(run_ids, offline, reserve, wait):
+    """Read every event of the stored runs' logs into the Warcraft Logs response cache, where `route`, `corridor`, `burst`, `guard`,
+    `strike`, `mplus-compare` and `mplus-run report` read them. A stopped read resumes from the cache."""
+    w = make_wcl(offline, reserve, wait)
+    for run_id in run_ids:
+        _, doc = find_stored(run_id)
+        if doc["wcl"]["status"] != "matched":
+            raise Fail(f"run {run_id} has no log")
+        try:
+            got = cache_events(w, doc["wcl"])
+        except BudgetExhausted as e:
+            raise Fail(f"run {run_id}: {e}")
+        click.echo(f"run {run_id}: {sum(p for p, _ in got.values())} pages, {sum(n for _, n in got.values())} events")
+    click.echo(w.points_line())
 
 
 # ---------------------------------------------------------------- corridor

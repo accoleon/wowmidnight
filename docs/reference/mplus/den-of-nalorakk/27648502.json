@@ -1,0 +1,113 @@
+{
+ "schema": 1,
+ "run_id": 27648502,
+ "season": "season-mn-2",
+ "dungeon": {
+  "name": "Den of Nalorakk",
+  "slug": "den-of-nalorakk",
+  "short_name": "DON",
+  "wow_instance_id": 2825,
+  "map_challenge_mode_id": 586,
+  "keystone_timer_ms": 1920999,
+  "num_bosses": 3
+ },
+ "mythic_level": 20,
+ "completed_at": "2026-12-18T20:36:41.000Z",
+ "clear_time_ms": 1633671,
+ "keystone_time_ms": 1920999,
+ "num_chests": 1,
+ "score": 490.6,
+ "affixes": [
+  "Tyrannical",
+  "Fortified",
+  "Xal'atath's Guile"
+ ],
+ "logged_run_id": null,
+ "route_key": null,
+ "total_enemy_forces": null,
+ "deaths": [],
+ "roster": [
+  {
+   "label": "DemonHunter-Vengeance 1",
+   "class": "Demon Hunter",
+   "spec": "Vengeance",
+   "role": "tank",
+   "race": "Blood Elf",
+   "talents": "CUkAAAAAAAAAAAAAAAAAAAAAAAAMjZmZmhZkZmxYMzMzAzYmxMzMzMGMMjNzMbjhBAAAAAAQAzMjNAAAAMYmZmZmt2mZmBAAAAAYA",
+   "item_level": 326
+  },
+  {
+   "label": "Rogue-Subtlety 1",
+   "class": "Rogue",
+   "spec": "Subtlety",
+   "role": "dps",
+   "race": "Night Elf",
+   "talents": "CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYGbLzMzMzMjBjZ2GAAAAGMGwYWMMwAziWoFbYGwMDmxA",
+   "item_level": 335
+  },
+  {
+   "label": "Paladin-Retribution 1",
+   "class": "Paladin",
+   "spec": "Retribution",
+   "role": "dps",
+   "race": "Human",
+   "talents": "CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUGzwMjtxsNMz2MmZMGmxCbAYWmtZmZrBBAAsAYAAzwAzYmZDYmZMjZMYA",
+   "item_level": 335
+  },
+  {
+   "label": "Shaman-Restoration 1",
+   "class": "Shaman",
+   "spec": "Restoration",
+   "role": "healer",
+   "race": "Dwarf",
+   "talents": "CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzMjhhFYDmxiGbDIzAbYmBzyMjRzyyMzmZMYxYmxYWmlZAAYAMzgZGAGDG",
+   "item_level": 335
+  },
+  {
+   "label": "Warrior-Arms 1",
+   "class": "Warrior",
+   "spec": "Arms",
+   "role": "dps",
+   "race": "Night Elf",
+   "talents": "CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphBzMbLzMzMDzYmBAAAAwMLzMwEGLbDsAGwMMhMD2AzMM2GYZmtBYmBAzwA",
+   "item_level": 336
+  }
+ ],
+ "videos": [],
+ "wcl": {
+  "status": "matched",
+  "encounter_id": 12825,
+  "stem": "12825-dungeon-mythic-plus-den-of-nalorakk-Vj76rPMLhJBAZ8y1-19",
+  "report": "Vj76rPMLhJBAZ8y1",
+  "fight": 19,
+  "end_delta_s": 0.914,
+  "report_start_ms": 1797612086894,
+  "fight_start_ms": 1797624590217,
+  "fight_end_ms": 1797626201914,
+  "keystone_level": 20,
+  "keystone_time_ms": 1633671,
+  "keystone_time_delta_ms": 0,
+  "other_logs": [
+   {
+    "report": "ywqm7vrcBJHdTxFR",
+    "fight": 11,
+    "end_delta_s": 0.914
+   },
+   {
+    "report": "4QfmwH9k7NagZYqD",
+    "fight": 15,
+    "end_delta_s": 2.467
+   }
+  ],
+  "reports_searched": 14
+ },
+ "clock": {
+  "run_start_utc": "2026-12-18T20:09:27.329Z",
+  "fight_start_utc": "2026-12-18T20:09:50.217Z",
+  "fight_start_minus_run_start_s": 22.888,
+  "source": "warcraftlogs",
+  "video_s_at_fight_start": {}
+ },
+ "pulls": [],
+ "enemies": []
+}

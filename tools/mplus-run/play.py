@@ -206,7 +206,7 @@ class Plan:
         self.root, self.name, self.dun, self.out = root, name, dun, out
         self.verify = verify     # compare the staged characters with the stage file before the keys are watched
         self.until_s = until_s   # a set of one stretch: the second of its clock at which a key is over
-        self.reach = reach   # (key's milestones) -> the second from which it cannot be timed, or None
+        self.reach = reach   # key level -> (key's milestones) -> the second from which it cannot be timed, or None
         self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
         self.shell, self.clock = shell or Shell(root), clock
         self.crash = None
@@ -473,7 +473,7 @@ class Plan:
             f"played to {self.until_s} s" if self.until_s and running_s >= self.until_s else "running"
         if p["result"] == "running" and self.reach:
             done, _ = db.milestones(k)
-            if (at := self.reach(**done)) is not None and at <= running_s:
+            if (reach := self.reach(k.level)) and (at := reach(**done)) is not None and at <= running_s:
                 p |= dict(result=f"out of reach of its limit at {at:.0f} s, given up", out_of_reach_s=at, deaths=len(done["died"]))
             if old and "out_of_reach_s" in old:
                 p |= {f: old[f] for f in ("result", "out_of_reach_s", "deaths")}

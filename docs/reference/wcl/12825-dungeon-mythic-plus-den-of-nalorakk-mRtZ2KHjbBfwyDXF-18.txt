@@ -1,0 +1,378 @@
+reference mRtZ2KHjbBfwyDXF#18: encounter 12825 Den of Nalorakk, dungeon-mythic-plus, 5 players, kill 1634.4 s, keystone 20, the whole run; phases at []; raid damage taken 362 k/s; deaths 0
+  raid damage done 1.34 M/s by target:
+    241813 Thornclaw Gatherer: 315.6 M
+    241874 Frostfang: 255.4 M
+    241872 Frigid Mauler: 163.4 M
+    241812 The Hoardmonger: 135.4 M
+    246404 Nalorakk: 124.7 M
+    244100 Sentinel of Winter: 121.8 M
+    241808 Territorial Matriarch: 106.7 M
+    241814 Earthwhisper Tender: 101.6 M
+    245146 Grizzled Warbringer: 94.7 M
+    241816 Keen-Eyed Striker: 83.5 M
+    cast 1234233 : n 5 [284.3, 324.3, 364.3, 404.4, 444.6]
+    cast 1234314 : n 5 [957.7, 986.7, 1011.1, 1046.0, 1072.7]
+    cast 1234681 Ravenous Bellow: n 2 [263.0, 303.1]
+    cast 1235072 : n 1 [318.1]
+    cast 1235075 : n 1 [272.0]
+    cast 1235076 : n 1 [382.4]
+    cast 1235125 Hearty Bellow: n 4 [343.1, 387.9, 423.1, 463.4]
+    cast 1235129 : n 5 [279.4, 315.8, 355.8, 395.8, 436.0]
+    cast 1235405 Bonespiked: n 23 [280.4, 282.4, 283.2, 295.0, 296.1, 296.2, 296.6, 316.8, 317.2, 317.5, 317.7, 319.3, 335.2, 336.3]
+    cast 1235548 : n 4 [918.4, 979.9, 1042.9, 1106.0]
+    cast 1235623 : n 3 [926.0, 987.9, 1051.0]
+    cast 1235656 : n 3 [963.4, 1026.5, 1089.6]
+    cast 1235783 : n 3 [938.2, 1000.0, 1063.1]
+    cast 1238053 : n 12 [64.0, 65.0, 156.6, 157.9, 158.0, 158.6, 262.5, 262.5, 515.0, 517.3, 518.3, 520.1]
+    cast 1238440 Razor Dive: n 20 [42.3, 45.9, 49.6, 65.4, 69.0, 72.6, 88.4, 92.1, 95.7, 110.3, 113.9, 117.6, 506.5, 512.2]
+    cast 1238687 : n 4 [57.2, 83.9, 153.0, 180.9]
+    cast 1238760 : n 4 [53.5, 79.0, 149.4, 173.7]
+    cast 1239394 : n 1 [89.8]
+    cast 1239860 Cryo Surge: n 14 [634.4, 653.8, 674.5, 706.1, 708.5, 726.7, 729.2, 747.4, 748.6, 766.8, 768.0, 806.0, 826.7, 844.9]
+    cast 1240280 : n 4 [715.0, 744.1, 821.0, 850.1]
+    cast 1241214 Earth Bolt: n 6 [507.3, 512.3, 521.1, 528.4, 548.6, 552.3]
+    cast 1241226 : n 16 [615.8, 615.8, 615.8, 620.6, 620.6, 696.6, 696.6, 696.6, 700.8, 700.8, 700.8, 796.3, 796.3, 875.7]
+    cast 1241463 : n 6 [706.9, 726.3, 749.4, 812.9, 832.3, 855.4]
+    cast 1242860 : n 6 [1478.9, 1503.9, 1543.9, 1568.9, 1610.4, 1633.9]
+    cast 1243002 : n 2 [1524.9, 1589.9]
+    cast 1243011 : n 2 [1523.9, 1588.9]
+    cast 1243273 : n 2 [1523.9, 1588.9]
+    cast 1243569 : n 5 [1482.9, 1507.9, 1547.9, 1572.9, 1612.9]
+    cast 1246687 Lightning Bolt: n 2 [1204.0, 1230.1]
+    cast 1246820 : n 13 [1157.2, 1157.2, 1173.0, 1173.0, 1206.6, 1208.2, 1222.4, 1224.0, 1238.6, 1239.8, 1254.4, 1255.6, 1270.2]
+    cast 1246821 : n 13 [1157.3, 1157.3, 1173.1, 1173.1, 1206.7, 1208.3, 1222.4, 1224.0, 1238.6, 1239.9, 1254.4, 1255.6, 1270.2]
+    cast 1246847 Shoot: n 95 [1153.2, 1155.6, 1158.0, 1160.5, 1164.1, 1166.5, 1169.0, 1171.4, 1173.8, 1176.3, 1178.7, 1181.1, 1183.6, 1186.0]
+    cast 1246860 : n 11 [1160.9, 1206.6, 1209.9, 1211.1, 1233.8, 1236.6, 1236.6, 1259.3, 1262.1, 1262.1, 1286.8]
+    cast 1246957 Primal Echo: n 7 [1154.2, 1177.3, 1289.0, 1299.9, 1312.0, 1323.0, 1335.1]
+    cast 1246986 : n 7 [1160.5, 1182.3, 1292.8, 1298.9, 1312.3, 1318.3, 1340.2]
+    cast 1251027 : n 1 [1443.7]
+    cast 1253083 : n 1 [1112.3]
+    cast 1264753 : n 1 [1443.8]
+    cast 1266178 : n 4 [688.7, 778.7, 778.7, 852.2]
+    cast 1266207 : n 3 [1215.9, 1275.0, 1286.4]
+    cast 1290205 Lightning Bolt: n 2 [1347.6, 1396.0]
+    cast 1296518 : n 9 [634.4, 652.6, 670.9, 809.7, 827.9, 846.1, 864.3, 882.5, 919.0]
+    cast 1296722 : n 6 [1355.5, 1371.3, 1387.1, 1402.9, 1418.6, 1434.4]
+    cast 1297701 Rotten Ground: n 103 [37.2, 38.3, 43.4, 52.9, 55.3, 56.9, 58.2, 58.9, 59.4, 60.0, 60.8, 61.7, 63.0, 63.5]
+    cast 1297749 : n 2 [964.2, 1097.2]
+    cast 1297792 : n 5 [1489.9, 1514.9, 1554.9, 1579.9, 1619.9]
+    cast 1297797 Forceful Slam: n 5 [1497.9, 1522.9, 1562.9, 1587.9, 1627.9]
+    cast 1309919 : n 1 [885.6]
+    cast 1309925 : n 3 [1360.6, 1392.1, 1423.7]
+    cast 1309947 : n 1 [477.4]
+  damage done per player (5):
+    Rogue-Subtlety                442.0 k/s
+    Warlock-Demonology            346.2 k/s
+    Mage-Arcane                   345.7 k/s
+    Monk-Brewmaster               160.1 k/s
+    Paladin-Holy                   48.1 k/s
+
+per role over 5 players, 1634.4 s (summed k/s)
+  tank     1 players  damage    160.1  healing    136.6  taken    193.6
+  healer   1 players  damage     48.1  healing    188.6  taken     42.0
+  dps      3 players  damage   1133.9  healing     41.6  taken    125.4
+per spec (median k/s per player), median item level 334.0
+  Monk-Brewmaster           1  damage    160.1  healing    136.6  taken    193.6
+  Paladin-Holy              1  damage     48.1  healing    188.6  taken     42.0
+  Mage-Arcane               1  damage    345.7  healing      9.5  taken     39.8
+  Rogue-Subtlety            1  damage    442.0  healing     15.0  taken     35.3
+  Warlock-Demonology        1  damage    346.2  healing     17.1  taken     50.3
+
+damage taken per second by ability (the kill)
+    124255 Stagger                              94.9 k/s
+         1 Melee                                67.3 k/s
+   1235125 Hearty Bellow                        16.2 k/s
+   1238439 Razor Dive                           15.4 k/s
+   1246957 Primal Echo                          13.1 k/s
+   1296519 Rumbling Ward                        11.4 k/s
+   1297793 Overwhelming Onslaught               11.2 k/s
+   1235658 Frozen Tempest                       10.6 k/s
+   1239871 Cryo Surge                           10.1 k/s
+   1234681 Ravenous Bellow                       9.5 k/s
+   1234734 Spoiled Supplies                      9.4 k/s
+   1309931 Volatile Flames                       9.3 k/s
+   1246825 Searing Magma                         9.3 k/s
+   1238725 Feast of Misery                       8.3 k/s
+   1297699 Rotten Supplies                       8.1 k/s
+   1235549 Glacial Torment                       6.7 k/s
+   1242887 Echoing Maul                          6.7 k/s
+   1309964 Harsh Winter                          5.8 k/s
+   1234846 Toxic Spores                          5.5 k/s
+   1246847 Shoot                                 4.8 k/s
+   1241464 Glacial Tomb                          4.8 k/s
+   1309786 Refraction                            4.1 k/s
+   1247366 Earthquake                            3.3 k/s
+   1265400 Frostbite                             2.9 k/s
+   1243408 Echoing Fury                          2.0 k/s
+   1297701 Rotten Ground                         1.9 k/s
+   1297797 Forceful Slam                         1.7 k/s
+   1241214 Earth Bolt                            1.7 k/s
+   1311572 Melee                                 1.4 k/s
+    387846 Fel Armor                             1.1 k/s
+   1235405 Bonespiked                            0.8 k/s
+   1263590 Rimeshatter                           0.5 k/s
+    111400 Burning Rush                          0.5 k/s
+      6940 Blessing of Sacrifice                 0.4 k/s
+   1246687 Lightning Bolt                        0.4 k/s
+   1290205 Lightning Bolt                        0.3 k/s
+   1252825 Harsh Winds                           0.2 k/s
+   1247367 Earthquake                            0.2 k/s
+   1302265 Omnium Folio                          0.2 k/s
+         3 Falling                               0.1 k/s
+   1238440 Razor Dive                            0.0 k/s
+   1239860 Cryo Surge                            0.0 k/s
+
+interrupts (per enemy spell: cast bars begun, completed, interrupted; kicks fired at the bars)
+   1241214 Earth Bolt                         begun  41  completed   6  interrupted  29  fraction  0.71  kicks  31  per interrupted  1.03  not landed  0.23
+   1309919 Frigid Roar                        begun  27  completed   1  interrupted  22  fraction  0.81  kicks  27  per interrupted  1.23  not landed  0.22
+   1290205 Lightning Bolt                     begun  12  completed   2  interrupted  10  fraction  0.83  kicks  12  per interrupted  1.20  not landed  0.25
+   1297696 Healing Breeze                     begun  19  completed   0  interrupted   9  fraction  0.47  kicks  19  per interrupted  1.56  not landed  0.37
+   1246687 Lightning Bolt                     begun  14  completed   2  interrupted   9  fraction  0.64  kicks  10  per interrupted  1.00  not landed  0.20
+   1235829 Winter's Shroud                    begun  11  completed   0  interrupted   7  fraction  0.64  kicks   8  per interrupted  1.14  not landed  0.50
+   1297778 Arc Lightning                      begun   6  completed   0  interrupted   6  fraction  1.00  kicks   6  per interrupted  1.00  not landed  0.33
+   1246847 Shoot                              begun 105  completed  95  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1246957 Primal Echo                        begun   8  completed   7  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1246986 Poison Spear Volley                begun   8  completed   7  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1241463 Glacial Tomb                       begun   7  completed   6  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235129 Bonespike Slam                     begun   6  completed   5  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1242860 Echoing Maul                       begun   6  completed   6  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1296722 Earthquake                         begun   6  completed   6  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1297792 Overwhelming Onslaught             begun   5  completed   5  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1297797 Forceful Slam                      begun   5  completed   5  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235125 Hearty Bellow                      begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235548 Glacial Torment                    begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1238687 Feast of Misery                    begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1238760 Starvation Effigy                  begun   4  completed   4  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1238801 Insatiable Hunger                  begun   4  completed   0  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1240280 Pulverize                          begun   4  completed   4  interrupted   0  fraction  0.00  kicks   1  per interrupted     -  not landed  1.00
+   1235623 Raging Squall                      begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235656 Frozen Tempest                     begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235783 Shattering Frostspike              begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1309925 Volatile Totem                     begun   3  completed   3  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1234681 Ravenous Bellow                    begun   2  completed   2  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235072 Resourceful Measures               begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235075 Resourceful Measures               begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1235076 Resourceful Measures               begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1239394 Scavenge                           begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+   1309947 Harsh Winter                       begun   1  completed   1  interrupted   0  fraction  0.00  kicks   0  per interrupted     -  not landed     -
+  interrupts per kicker spec: Monk-Brewmaster 41, Rogue-Subtlety 35, other 15, Mage-Arcane 11, Paladin-Holy 2, Warlock-Demonology 2
+  kick casts 112, landed 77, not landed fraction 0.31
+
+  damage done by target per phase (M)
+
+  enemy units: first damage taken, death, lifetime (median over the units that died)
+      246591 Glacial Tomb                 units  24, alive at the kill 8, median lifetime 4.5 s
+             unit 1: first event 706.9 s, death 713.8 s, lifetime 6.9 s
+             unit 2: first event 706.9 s, alive at the kill
+             unit 4: first event 706.9 s, alive at the kill
+             unit 5: first event 707.3 s, death 712.6 s, lifetime 5.3 s
+             unit 6: first event 726.4 s, death 730.9 s, lifetime 4.5 s
+             unit 7: first event 726.4 s, alive at the kill
+             unit 8: first event 726.4 s, death 730.8 s, lifetime 4.4 s
+             unit 9: first event 728.8 s, alive at the kill
+             unit 11: first event 749.4 s, death 752.9 s, lifetime 3.5 s
+             unit 12: first event 749.4 s, death 753.1 s, lifetime 3.7 s
+             unit 13: first event 749.7 s, alive at the kill
+             unit 14: first event 749.7 s, death 761.2 s, lifetime 11.6 s
+             unit 10: first event 749.9 s, alive at the kill
+             unit 15: first event 812.9 s, death 818.3 s, lifetime 5.4 s
+             unit 16: first event 812.9 s, death 819.1 s, lifetime 6.1 s
+             unit 17: first event 813.0 s, death 821.5 s, lifetime 8.5 s
+             unit 18: first event 814.6 s, death 823.9 s, lifetime 9.2 s
+             unit 19: first event 832.4 s, death 834.2 s, lifetime 1.8 s
+             unit 20: first event 832.4 s, death 834.3 s, lifetime 1.9 s
+             unit 21: first event 832.5 s, death 834.3 s, lifetime 1.8 s
+             unit 22: first event 832.5 s, alive at the kill
+             unit 23: first event 832.6 s, alive at the kill
+             unit 24: first event 855.4 s, death 858.9 s, lifetime 3.5 s
+             unit 25: first event 855.4 s, death 859.1 s, lifetime 3.6 s
+      241813 Thornclaw Gatherer           units  17, alive at the kill 0, median lifetime 82.3 s
+             unit 3: first event 25.6 s, death 120.0 s, lifetime 94.5 s
+             unit 6: first event 25.6 s, death 120.1 s, lifetime 94.5 s
+             unit 2: first event 28.0 s, death 119.5 s, lifetime 91.5 s
+             unit 1: first event 29.4 s, death 120.0 s, lifetime 90.6 s
+             unit 5: first event 33.6 s, death 115.9 s, lifetime 82.3 s
+             unit 11: first event 43.0 s, death 120.1 s, lifetime 77.0 s
+             unit 9: first event 43.8 s, death 116.8 s, lifetime 73.1 s
+             unit 14: first event 143.3 s, death 191.0 s, lifetime 47.8 s
+             unit 13: first event 146.2 s, death 198.1 s, lifetime 51.8 s
+             unit 8: first event 219.0 s, death 324.0 s, lifetime 105.0 s
+             unit 10: first event 219.0 s, death 328.9 s, lifetime 110.0 s
+             unit 16: first event 492.7 s, death 575.1 s, lifetime 82.3 s
+             unit 15: first event 495.0 s, death 571.4 s, lifetime 76.4 s
+             unit 18: first event 495.0 s, death 576.6 s, lifetime 81.5 s
+             unit 17: first event 498.2 s, death 580.5 s, lifetime 82.3 s
+             unit 19: first event 498.8 s, death 578.9 s, lifetime 80.1 s
+             unit 20: first event 500.9 s, death 577.4 s, lifetime 76.5 s
+      241874 Frostfang                    units  16, alive at the kill 0, median lifetime 64.6 s
+             unit 5: first event 615.8 s, death 675.3 s, lifetime 59.5 s
+             unit 6: first event 615.8 s, death 680.7 s, lifetime 64.9 s
+             unit 7: first event 615.8 s, death 674.1 s, lifetime 58.3 s
+             unit 3: first event 621.2 s, death 682.5 s, lifetime 61.3 s
+             unit 4: first event 621.2 s, death 683.1 s, lifetime 61.9 s
+             unit 9: first event 696.6 s, death 763.2 s, lifetime 66.6 s
+             unit 8: first event 696.6 s, death 769.3 s, lifetime 72.7 s
+             unit 10: first event 696.6 s, death 767.9 s, lifetime 71.3 s
+             unit 11: first event 701.2 s, death 765.4 s, lifetime 64.2 s
+             unit 12: first event 701.2 s, death 778.7 s, lifetime 77.5 s
+             unit 13: first event 701.2 s, death 765.2 s, lifetime 64.0 s
+             unit 15: first event 796.7 s, death 843.8 s, lifetime 47.1 s
+             unit 14: first event 797.2 s, death 846.0 s, lifetime 48.8 s
+             unit 18: first event 877.1 s, death 962.6 s, lifetime 85.6 s
+             unit 16: first event 882.1 s, death 958.8 s, lifetime 76.7 s
+             unit 19: first event 882.1 s, death 961.8 s, lifetime 79.7 s
+      248666 Magma Totem                  units  13, alive at the kill 0, median lifetime 1.8 s
+             unit 2: first event 1159.0 s, death 1159.0 s, lifetime 0.0 s
+             unit 1: first event 1160.3 s, death 1160.3 s, lifetime 0.0 s
+             unit 4: first event 1173.1 s, death 1174.9 s, lifetime 1.8 s
+             unit 3: first event 1175.1 s, death 1175.2 s, lifetime 0.0 s
+             unit 5: first event 1206.7 s, death 1210.5 s, lifetime 3.8 s
+             unit 6: first event 1208.3 s, death 1213.0 s, lifetime 4.8 s
+             unit 7: first event 1222.4 s, death 1224.1 s, lifetime 1.6 s
+             unit 8: first event 1224.1 s, death 1225.2 s, lifetime 1.1 s
+             unit 9: first event 1238.6 s, death 1241.3 s, lifetime 2.7 s
+             unit 10: first event 1239.9 s, death 1240.3 s, lifetime 0.4 s
+             unit 11: first event 1254.4 s, death 1260.8 s, lifetime 6.4 s
+             unit 12: first event 1255.6 s, death 1259.3 s, lifetime 3.7 s
+             unit 13: first event 1270.3 s, death 1272.1 s, lifetime 1.8 s
+      241809 Curious Yearling             units  12, alive at the kill 0, median lifetime 22.4 s
+             unit 1: first event 38.4 s, death 64.0 s, lifetime 25.7 s
+             unit 2: first event 38.4 s, death 65.0 s, lifetime 26.5 s
+             unit 3: first event 138.2 s, death 156.6 s, lifetime 18.4 s
+             unit 4: first event 138.2 s, death 158.0 s, lifetime 19.8 s
+             unit 5: first event 138.2 s, death 158.6 s, lifetime 20.5 s
+             unit 6: first event 138.2 s, death 157.9 s, lifetime 19.7 s
+             unit 7: first event 241.0 s, death 262.6 s, lifetime 21.5 s
+             unit 8: first event 242.1 s, death 262.5 s, lifetime 20.4 s
+             unit 9: first event 491.6 s, death 520.1 s, lifetime 28.5 s
+             unit 10: first event 491.6 s, death 518.3 s, lifetime 26.7 s
+             unit 11: first event 491.6 s, death 515.0 s, lifetime 23.4 s
+             unit 12: first event 491.6 s, death 517.3 s, lifetime 25.7 s
+      272074 Volatile Totem               units   9, alive at the kill 0, median lifetime 3.2 s
+             unit 2: first event 1362.0 s, death 1363.4 s, lifetime 1.5 s
+             unit 1: first event 1363.5 s, death 1367.7 s, lifetime 4.3 s
+             unit 3: first event 1363.6 s, death 1368.2 s, lifetime 4.6 s
+             unit 5: first event 1394.6 s, death 1397.6 s, lifetime 3.0 s
+             unit 6: first event 1395.3 s, death 1396.1 s, lifetime 0.8 s
+             unit 4: first event 1395.9 s, death 1401.4 s, lifetime 5.5 s
+             unit 7: first event 1425.7 s, death 1428.9 s, lifetime 3.2 s
+             unit 9: first event 1426.0 s, death 1427.6 s, lifetime 1.6 s
+             unit 8: first event 1430.4 s, death 1434.3 s, lifetime 3.9 s
+      241872 Frigid Mauler                units   8, alive at the kill 0, median lifetime 70.6 s
+             unit 1: first event 624.4 s, death 678.3 s, lifetime 53.9 s
+             unit 2: first event 626.6 s, death 689.7 s, lifetime 63.1 s
+             unit 3: first event 703.1 s, death 778.7 s, lifetime 75.6 s
+             unit 4: first event 703.1 s, death 778.7 s, lifetime 75.6 s
+             unit 5: first event 794.7 s, death 860.3 s, lifetime 65.6 s
+             unit 6: first event 794.7 s, death 856.6 s, lifetime 62.0 s
+             unit 7: first event 879.8 s, death 977.4 s, lifetime 97.6 s
+             unit 8: first event 887.7 s, death 982.8 s, lifetime 95.1 s
+      241814 Earthwhisper Tender          units   6, alive at the kill 0, median lifetime 69.7 s
+             unit 1: first event 43.0 s, death 101.2 s, lifetime 58.2 s
+             unit 2: first event 143.6 s, death 180.6 s, lifetime 37.0 s
+             unit 3: first event 219.0 s, death 310.5 s, lifetime 91.6 s
+             unit 5: first event 498.2 s, death 580.3 s, lifetime 82.0 s
+             unit 6: first event 500.9 s, death 534.7 s, lifetime 33.8 s
+             unit 4: first event 509.4 s, death 590.5 s, lifetime 81.1 s
+      244759 Fractured Shivercore         units   6, alive at the kill 1, median lifetime 18.4 s
+             unit 2: first event 939.3 s, death 957.7 s, lifetime 18.4 s
+             unit 1: first event 953.7 s, death 986.7 s, lifetime 33.0 s
+             unit 3: first event 1001.7 s, death 1046.0 s, lifetime 44.4 s
+             unit 4: first event 1002.3 s, death 1011.1 s, lifetime 8.9 s
+             unit 5: first event 1064.4 s, death 1072.7 s, lifetime 8.3 s
+             unit 6: first event 1064.4 s, alive at the kill
+      241808 Territorial Matriarch        units   5, alive at the kill 0, median lifetime 72.3 s
+             unit 3: first event 38.4 s, death 124.4 s, lifetime 86.0 s
+             unit 8: first event 138.2 s, death 200.1 s, lifetime 62.0 s
+             unit 7: first event 240.9 s, death 332.0 s, lifetime 91.1 s
+             unit 9: first event 491.6 s, death 554.1 s, lifetime 62.5 s
+             unit 13: first event 616.9 s, death 689.2 s, lifetime 72.3 s
+      241816 Keen-Eyed Striker            units   5, alive at the kill 0, median lifetime 83.4 s
+             unit 1: first event 33.6 s, death 117.0 s, lifetime 83.4 s
+             unit 2: first event 38.4 s, death 119.3 s, lifetime 80.9 s
+             unit 3: first event 39.1 s, death 123.3 s, lifetime 84.2 s
+             unit 4: first event 500.9 s, death 581.9 s, lifetime 81.1 s
+             unit 5: first event 507.6 s, death 593.9 s, lifetime 86.3 s
+      241876 Glacial Revenant             units   4, alive at the kill 0, median lifetime 64.2 s
+             unit 1: first event 629.9 s, death 688.8 s, lifetime 58.8 s
+             unit 2: first event 696.6 s, death 778.7 s, lifetime 82.1 s
+             unit 3: first event 709.1 s, death 778.7 s, lifetime 69.6 s
+             unit 4: first event 800.6 s, death 852.2 s, lifetime 51.6 s
+      245143 Ruthless Totemcaller         units   4, alive at the kill 0, median lifetime 53.0 s
+             unit 1: first event 1152.1 s, death 1186.3 s, lifetime 34.2 s
+             unit 2: first event 1152.1 s, death 1187.5 s, lifetime 35.4 s
+             unit 3: first event 1198.3 s, death 1274.3 s, lifetime 76.0 s
+             unit 4: first event 1198.3 s, death 1268.9 s, lifetime 70.7 s
+      245145 Bonded Beasttamer            units   4, alive at the kill 0, median lifetime 78.6 s
+             unit 1: first event 1152.1 s, death 1187.8 s, lifetime 35.7 s
+             unit 2: first event 1198.3 s, death 1293.2 s, lifetime 94.9 s
+             unit 3: first event 1201.5 s, death 1288.1 s, lifetime 86.5 s
+             unit 4: first event 1201.5 s, death 1272.1 s, lifetime 70.6 s
+      245190 Loyal Saberfang              units   4, alive at the kill 0, median lifetime 60.5 s
+             unit 1: first event 1151.9 s, death 1180.0 s, lifetime 28.1 s
+             unit 2: first event 1198.3 s, death 1262.5 s, lifetime 64.2 s
+             unit 3: first event 1201.5 s, death 1263.8 s, lifetime 62.2 s
+             unit 4: first event 1201.7 s, death 1260.6 s, lifetime 58.8 s
+      245567 Starvation Effigy            units   4, alive at the kill 0, median lifetime 5.4 s
+             unit 1: first event 53.5 s, death 61.2 s, lifetime 7.7 s
+             unit 2: first event 81.2 s, death 85.7 s, lifetime 4.5 s
+             unit 3: first event 149.5 s, death 155.6 s, lifetime 6.2 s
+             unit 4: first event 173.7 s, death 178.3 s, lifetime 4.6 s
+      245139 Stormbound Mystic            units   3, alive at the kill 0, median lifetime 40.4 s
+             unit 2: first event 1198.3 s, death 1253.9 s, lifetime 55.6 s
+             unit 3: first event 1201.5 s, death 1240.6 s, lifetime 39.0 s
+             unit 4: first event 1281.1 s, death 1321.5 s, lifetime 40.4 s
+      245146 Grizzled Warbringer          units   3, alive at the kill 0, median lifetime 49.7 s
+             unit 1: first event 1147.1 s, death 1193.2 s, lifetime 46.1 s
+             unit 2: first event 1281.1 s, death 1357.3 s, lifetime 76.2 s
+             unit 3: first event 1281.1 s, death 1330.9 s, lifetime 49.7 s
+      241869 Avatar of Determination      units   2, alive at the kill 0, median lifetime 69.1 s
+             unit 1: first event 698.8 s, death 768.4 s, lifetime 69.6 s
+             unit 2: first event 800.6 s, death 869.1 s, lifetime 68.5 s
+      241911 Terra Rumbler                units   2, alive at the kill 0, median lifetime 94.3 s
+             unit 1: first event 626.6 s, death 681.4 s, lifetime 54.8 s
+             unit 2: first event 800.6 s, death 934.4 s, lifetime 133.8 s
+      245855 Spirit of Hunger             units   2, alive at the kill 0, median lifetime 49.0 s
+             unit 1: first event 48.8 s, death 98.8 s, lifetime 50.0 s
+             unit 2: first event 143.6 s, death 191.5 s, lifetime 48.0 s
+      241812 The Hoardmonger              units   1, alive at the kill 0, median lifetime 220.0 s
+             unit 0: first event 253.9 s, death 474.0 s, lifetime 220.0 s
+      244100 Sentinel of Winter           units   1, alive at the kill 0, median lifetime 201.8 s
+             unit 0: first event 909.3 s, death 1111.1 s, lifetime 201.8 s
+      244889 Loa Speaker Nanea            units   1, alive at the kill 0, median lifetime 107.5 s
+             unit 0: first event 1346.6 s, death 1454.2 s, lifetime 107.5 s
+      246404 Nalorakk                     units   1, alive at the kill 1, median lifetime -
+             unit 0: first event 1470.0 s, alive at the kill
+      250478 The Winter Squall            units   1, alive at the kill 0, median lifetime 31.1 s
+             unit 0: first event 803.7 s, death 834.8 s, lifetime 31.1 s
+
+enemy NPCs spawned (instances, groups)
+    246591 Glacial Tomb                       25    3
+    241813 Thornclaw Gatherer                 21    9
+    241874 Frostfang                          19    7
+    241808 Territorial Matriarch              18   11
+    248666 Magma Totem                        13    5
+    241809 Curious Yearling                   12    4
+    272074 Volatile Totem                      9    3
+    241872 Frigid Mauler                       8    4
+    241814 Earthwhisper Tender                 6    4
+    244759 Fractured Shivercore                6    2
+    241816 Keen-Eyed Striker                   5    2
+    241876 Glacial Revenant                    4    2
+    245139 Stormbound Mystic                   4    3
+    245143 Ruthless Totemcaller                4    2
+    245145 Bonded Beasttamer                   4    2
+    245190 Loyal Saberfang                     4    2
+    245567 Starvation Effigy                   4    4
+    245146 Grizzled Warbringer                 3    2
+    245148 Grizzled Warbringer                 3    3
+    241869 Avatar of Determination             2    2
+    241911 Terra Rumbler                       2    2
+    245855 Spirit of Hunger                    2    2
+    241812 The Hoardmonger                     1    3
+    244100 Sentinel of Winter                  1    1
+    244889 Loa Speaker Nanea                   1    1
+    245752 Keen-Eyed Striker                   1    2
+    246404 Nalorakk                            1    2
+    250478 The Winter Squall                   1    2
+    251189 Snow Orb Stalker                    1    1

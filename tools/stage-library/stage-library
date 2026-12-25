@@ -1318,11 +1318,50 @@ class Potions:
         return found
 
 
-# Hearty Well Fed -> Hearty Royal Roast: the client data ties no food to a food aura, and this one raises the primary stat and Stamina as the aura does
-FOOD_AURAS = {1285644: 242747}
 ITEM_SUBCLASS_FOOD = 5
 ENCHANT_ITEM_TEMPORARY = 54        # SpellEffect.Effect
 WEAPON_SLOTS = (15, 16)
+BECOME_WELL_FED = 1219179          # what every dish's eating aura triggers: its effects hold the amounts, and the server picks the Well Fed aura
+AURA_DUMMY, AURA_PERIODIC_TRIGGER = 4, 23        # SpellEffect.EffectAura
+DISH_TERM = re.compile(r"(?:\$\{\$%d(s\d+)\*([\d.]+)\}|\$%d(s\d+))\s*(Critical Strike|Haste|Mastery|Versatility|primary stat)" % (BECOME_WELL_FED, BECOME_WELL_FED))
+DISH_STAT = {"Critical Strike": "crit", "Haste": "haste", "Mastery": "mastery", "Versatility": "versatility", "primary stat": "primary"}
+
+
+@functools.lru_cache(maxsize=4)
+def food_auras(dbc=DB2_DIR):
+    """`{Well Fed aura: (food item, the stats it raises)}`. No row of the client data leads from a dish to its aura: the dish's eating aura triggers
+    Become Well Fed, and the server casts the aura. An aura is so given the dish that raises the same stats (the aura's rating mask, none: the
+    primary stat) and as the aura does or does not persist through death: of those the one with the largest share of the amount, the
+    highest ItemSparse.ItemLevel, the lowest id. A feast is an object a bot does not eat from, so it is never the dish."""
+    items, uses = consumables(dbc)
+    text = open_db2(dbc)("Spell").by_id
+    said = lambda spell, field: (text[spell][field] or "") if spell in text else ""  # noqa: E731
+    lasting = lambda words: "persists through death" in words  # noqa: E731
+    dishes, masks, wells = set(), {}, set()
+    for r in open_db2(dbc)("SpellEffect").records:
+        spell, index = r["SpellID"], r["EffectIndex"]
+        if r["EffectTriggerSpell"] == BECOME_WELL_FED:
+            if r["EffectAura"] == AURA_PERIODIC_TRIGGER:
+                dishes.add(spell)
+            elif r["EffectAura"] == AURA_DUMMY and index == 0:
+                wells.add(spell)
+        if r["EffectAura"] == AURA_MOD_RATING and index == 8:
+            masks[spell] = r["EffectMiscValue1"]
+    best = {}
+    for spell, i in uses:
+        if spell not in dishes or items[i][0] != ITEM_SUBCLASS_FOOD:
+            continue
+        words = said(spell, "Field3")
+        terms = [(DISH_STAT[m[4]], float(m[2] or 1)) for m in DISH_TERM.finditer(words)]
+        if terms:
+            kind, rank = (frozenset(k for k, _ in terms), lasting(words)), (min(n for _, n in terms), items[i][3], -i)
+            best[kind] = max(best.get(kind, rank), rank)
+    out = {}
+    for aura in wells:
+        stats = frozenset(k for mask, k in RATING_MASK_STAT.items() if masks.get(aura, 0) & mask) or frozenset(["primary"])
+        if found := best.get((stats, lasting(said(aura, "Field4")))):
+            out[aura] = (-found[2], stats)
+    return out
 
 
 class PullItems:
@@ -1347,6 +1386,7 @@ class PullItems:
         # every consumable a player uses in a fight and the stage gives no item for: neither potion, flask, food nor `runes`
         self.other = {spell: items[i][1] for spell, i in sorted(uses) if items[i][0] not in (ITEM_SUBCLASS_FLASK, ITEM_SUBCLASS_POTION, ITEM_SUBCLASS_FOOD)
                       and spell not in spells}
+        self.food = food_auras(dbc)
         names = open_db2(dbc)("SpellName").by_id
         for r in open_db2(dbc)("SpellEffect").records:
             if r["Effect"] != ENCHANT_ITEM_TEMPORARY:
@@ -1363,7 +1403,7 @@ class PullItems:
         """`[(item id, count)]`: the augment rune (`rune_uses` of them: its aura is lost at death; one of a lasting rune), the food, an oil for each weapon that had one."""
         auras, gear = [a.get("ability") for a in event.get("auras") or []], event.get("gear") or []
         found = [(i, 1 if i in self.single else rune_uses) for i in dict.fromkeys(self.runes[a] for a in auras if a in self.runes)]
-        found += [(i, 1) for i in dict.fromkeys(FOOD_AURAS[a] for a in auras if a in FOOD_AURAS)]
+        found += [(i, 1) for i in dict.fromkeys(self.food[a][0] for a in auras if a in self.food)]
         oils = [self.oils[g["temporaryEnchant"]] for n, g in enumerate(gear) if n in WEAPON_SLOTS and g.get("temporaryEnchant") in self.oils]
         return found + [(i, oils.count(i)) for i in dict.fromkeys(oils)]
 
@@ -1705,10 +1745,15 @@ def guide_route(run_id, guides=None):
     return None
 
 
+SNAPSHOT_ITEM_LEVELS = 3
+
+
 def check_roster(specs, talents, run, members):
     """Raise StageError when the stored raider.io roster contradicts the log: `members` [(label, spec id, talents, item level)]; an entry is
-    compared on what it stores (`talents`, `item_level`)."""
-    left = list(run["roster"])
+    compared on what it stores (`talents`, `item_level`). Returns the lines on item levels that differ without a contradiction: raider.io has the
+    level of the pull when the run is joined to its log (`logged_run_id`); for any other run it has the character's level at another
+    moment, and up to SNAPSHOT_ITEM_LEVELS of difference is gear put on or taken off since. The log's level is the one staged."""
+    left, notes = list(run["roster"]), []
 
     def wrong(entry, spec, text, ilvl):
         out = []
@@ -1717,21 +1762,27 @@ def check_roster(specs, talents, run, members):
             differ = sorted(n for n in set(theirs) | set(ours) if theirs.get(n) != ours.get(n))
             if differ:
                 out.append("talent nodes " + ",".join(map(str, differ)))
+        said = None
         if entry.get("item_level") and math.floor(entry["item_level"]) != math.floor(ilvl):
-            out.append("item level %s in raider.io, %s in the log" % (num(entry["item_level"]), num(ilvl)))
-        return out
+            said = "item level %s in raider.io, %s in the log" % (num(entry["item_level"]), num(ilvl))
+            if run.get("logged_run_id") or abs(entry["item_level"] - ilvl) > SNAPSHOT_ITEM_LEVELS:
+                out.append(said)
+        return out, said
 
     for label, spec, text, ilvl in members:
         key = specs.class_word(spec), specs.spec_word(spec)
         same = [(wrong(r, spec, text, ilvl), n) for n, r in enumerate(left) if (word(r["class"]), word(r["spec"])) == key]
         if not same:
             raise StageError("mplus-ref run %s has no %s %s left for %s: the roster is not the log's" % (run["run_id"], *key, label))
-        bad, n = min(same, key=lambda x: (len(x[0]), x[1]))
+        (bad, said), n = min(same, key=lambda x: (len(x[0][0]), bool(x[0][1]), x[1]))
         if bad:
             raise StageError("mplus-ref run %s contradicts the log for %s: %s" % (run["run_id"], label, "; ".join(bad)))
+        if said:
+            notes.append("%s: %s, staged as logged: raider.io joins run %s to no log, so its level is of another moment than the pull" % (label, said, run["run_id"]))
         left.pop(n)
     if left:
         raise StageError("mplus-ref run %s has %d players the log lacks" % (run["run_id"], len(left)))
+    return notes
 
 
 def bare_stats(event):
@@ -1816,9 +1867,10 @@ def member_sources(specs, b, pull_items, runes_logged, rune_uses, keyed, holder)
                 out["effects"].append((item, "aura", spell))
                 if given[item] > 1:
                     out["assumed"].append("%d of augment rune %d: the log shows one at the pull, and a death takes it" % (given[item], item))
-            elif spell in FOOD_AURAS:
-                put("food", "assumed", FOOD_AURAS[spell], "food %d: aura %d %s names no food" % (FOOD_AURAS[spell], spell, name))
-                out["effects"].append((FOOD_AURAS[spell], "aura", spell))
+            elif spell in pull_items.food:
+                food, _ = pull_items.food[spell]
+                put("food", "assumed", food, "food %d: aura %d %s names no food" % (food, spell, name))
+                out["effects"].append((food, "aura", spell))
             elif "Well Fed" in name:
                 cannot("food: aura %d %s names no food" % (spell, name))
             elif "Vantus Rune" in name:
@@ -1858,7 +1910,7 @@ def member_sources(specs, b, pull_items, runes_logged, rune_uses, keyed, holder)
     out["auras"] = [dict(id=i, name=n, own=src == b["id"]) for i, n, src in auras]
     stats = bare_stats(pull)
     if stats:
-        fed = any(i in FOOD_AURAS for i, _, _ in auras)
+        fed = bool(pull_items) and any("primary" in pull_items.food[i][1] for i, _, _ in auras if i in pull_items.food)
         augmented = bool(pull_items) and any(i in pull_items.runes for i, _, _ in auras)
         out["sheet"] = dict(stats=stats, ratings=fit["bare"] if fit else None, error=fit["error"] if fit else None, flat=50 * fed + 25 * augmented)
     return out
@@ -1939,8 +1991,9 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
     if not logged and side:
         horde = sum(side.values())
         faction = "horde" if 2 * horde > len(side) else "alliance" if 2 * horde < len(side) else faction
+    level_notes = []
     if run and sources is not None:
-        check_roster(specs, talents, run, [((labels or {}).get(str(players[i].get("id"))) or "player %d" % (i + 1), s[0]["spec"], s[0]["talents"], s[0]["ilvl"])
+        level_notes = check_roster(specs, talents, run, [((labels or {}).get(str(players[i].get("id"))) or "player %d" % (i + 1), s[0]["spec"], s[0]["talents"], s[0]["ilvl"])
                                            for i, s in staged.items()])
     used = set()
     bots = []
@@ -1996,6 +2049,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         lines.append("# races logged (mplus-ref run %s): %s" % (run_id, ", ".join(known)))
     if picked:
         lines.append("# races picked (not the player's): %s" % ", ".join(picked))
+    lines += ["# " + n for n in level_notes]
     for b in bots:
         if b["other_side"]:
             lines.append("# %s: %s, in a group of the %s: the server needs AllowTwoSide.Interaction.Group = 1"
@@ -3398,7 +3452,7 @@ def compare_bot(want, have, stats, rows, talents, gear_stats=None):
         if left <= 0:
             continue
         used = effects.get(item)
-        on = [k == "aura" and (v in auras or v in FOOD_AURAS and any("Well Fed" in x for x in auras.values()))
+        on = [k == "aura" and (v in auras or v in food_auras() and any("Well Fed" in x for x in auras.values()))
               or k == "enchant" and rows is not None and v in rows["enchants"].values() for k, v in used or []]
         if used and not any(on):
             off.append("item %d: %d of %d in the bags and nothing of it on the bot" % (item, n - left, n))

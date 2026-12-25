@@ -25,7 +25,8 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
 3. Writes `set.stage`: the dungeon's one-party stage file once per key, with a name suffix (`aa`, `ab`, ... per level) and
    the key's level. `--stage FILE` takes another party; without `--levels` the file is a whole set and is staged as it is.
    A file of several parties deals them to the keys in their order, over and over: with
-   `dungeons/den-of-nalorakk-parties.stage` (seven logged groups, the eighth again the first) `--levels 24x8` plays each once. `set.json`
+   `dungeons/den-of-nalorakk-parties.stage` (seven logged +24 groups, the eighth again the first) `--levels 24x8` plays each once, and `dungeons/den-of-nalorakk-parties-20.stage` holds the logged
+   +20 groups for `--levels 20x5`. `set.json`
    names each key's route. `--refs RUN,RUN` takes the parties of logged raider.io runs from the reference store instead (`wcl-ref path
    run:RUN`, the files `stack.sh --ref run:RUN` stages), each on its own route: one key each at its logged level, or dealt over the keys of
    `--levels`. `--refs all` is every stored run of the dungeon that has a stage, of the levels `--levels` names. A run that is not stored is fetched
@@ -49,7 +50,7 @@ A stopped `play` (Ctrl-C, SIGTERM) kills every process it started and saves noth
 
 Every key of every set is cut at the same second, the give-up time (`--span S` sets another, `--span 0` reads whole keys).
 A key is given up sooner, in `play` and in `report` by the same rule, at the second from which it cannot be timed: its clock, the penalty
-of its deaths (`death_penalty_s`, 15) and the seconds the fastest log of `pacing_refs` still needed with the same enemy forces and bosses
+of its deaths (`death_penalty_s`, 15) and the seconds the fastest stored log of its level still needed with the same enemy forces and bosses
 dead are together over the limit by more than `spare_s` (120). `--no-give-up` leaves the rule out.
 A key that had not ended when the archive's `run` table goes on to a later run is "server stopped at N s": the totals
 count it under "server stopped", not among the keys finished of so many, the means against older sets leave it out, and a line at the
@@ -63,15 +64,15 @@ responses; `--no-cache` computes all of it again and keeps nothing. A report run
 | table | what a row says |
 |---|---|
 | totals | per level and set: finished, in time, deaths, wipes, forces, boss fights, seconds by class |
-| front page | per level: damage by spec and place, ours / the `accept_ref` log, and the potions, raid haste and cooldowns that the set and the logs use in different places (`mplus-compare`'s `abilities` and `presses`); the seconds a key loses to the nearest log per place, split into wipes, time out of combat and time in the fight; one line per wipe (what the first death took, what was alive, the gather, the yards to the tank, what stood ready); what starts the deaths; what else was in the fight as a boss was begun; each mean beside the older sets with the chance that the keys' spread alone makes the difference |
+| front page | per level: damage by spec and place, ours / the log of the keys, and the potions, raid haste and cooldowns that the set and the logs use in different places (`mplus-compare`'s `abilities` and `presses`); the seconds a key loses to its log per place, split into wipes, time out of combat and time in the fight; one line per wipe (what the first death took, what was alive, the gather, the yards to the tank, what stood ready); what starts the deaths; what else was in the fight as a boss was begun; each mean beside the older sets with the chance that the keys' spread alone makes the difference |
 | keys | time or "not timed", deaths, wipes, boss kills, forces, where the party stood |
 | damage by place and part | the one damage comparison with the log. Per key and set: damage and DPS beside the log over the same seconds, and the seconds it is behind (the second the key is read to less the second the log had dealt as much). Per place and part (`gather`, `stack`, `boss`) and set, the largest losses of the set first: seconds, damage, DPS, creatures struck per second, creatures in the fight, creatures killed and enemy forces added (% of the need), ours / log, and the seconds lost (of a finished place ours less the log's; of one not finished the damage short of the log's over the same seconds, at its DPS). A place a key has not finished is read `to` the key's last second, beside the same seconds from the log's own arrival there. Under it each key's three largest losses: what each side struck (ours with spawn ids), the tank's walk, and the longest stand reasons, healer holds, blocked approaches and way pulls |
 | pulls no log makes | the spawns the parties fight that no stored log of the dungeon has a creature of (a log's creature is the spawn of its entry nearest to where it was first seen; the spawns' places are those our keys fought them at): health, keys, seconds fought, why pulled (`way_pull`, `route_pull added`, joined) |
 | presses | per spec, key and member beside the player of its spec in the log, over the first fight of 20 s and more and over all fight seconds: presses and idle seconds. A press is a cast no other ability triggered, one per 0.7 s: the casts Warcraft Logs marks `fake` and the triggered ones it does not mark (`TRIGGERED` in `behind.py`) are left out; a member's dead seconds are left out of ours |
 | deaths of each key | per key and set, one row: the second the key is read to, the seconds of every death, the first wipe (from the first death of the run of deaths, each 30 s or less after the one before, to the one that left no member alive) and what dealt the killing blows |
 | target changes by the auto attack | per spec over every key of a set, ours and the log's player to the same second (the key's span or our first wipe): changes of target and returns to the earlier one a minute of swinging, interrupts off the swing target and the swings that turned to them; ours by the reason of the target row before each change (the measure: `mplus-compare` [Target changes](../mplus-compare/README.md#target-changes)) |
-| by member and by creatures in the fight | enemy forces and bosses by the clock; DPS and idle seconds per spec by place and part beside the nearest log; the seconds until 25, 50, 75 and 90 % of a place's damage is dealt; DPS by the number of creatures in the fight |
-| seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses. When the keys have different own logs it is the second table of *Each key beside its own log* |
+| by member and by creatures in the fight | enemy forces and bosses by the clock; DPS and idle seconds per spec by place and part beside the log; the seconds until 25, 50, 75 and 90 % of a place's damage is dealt; DPS by the number of creatures in the fight |
+| seconds per place | seconds, seconds out of combat and creatures alive beside the logs; the largest losses. When the keys have different logs it is the second table of *Each key beside its log* |
 | damage taken | per place, the tank and the others apart: hits, mean hit and total of each creature's spells beside the log; a place a key has not finished beside the same seconds from the log's arrival there |
 | deaths | what the member died to, whether the creature was in the gather, what stood ready, whether the death starts a group |
 | creatures' lives | per place and creature: killed, seconds in the fight, damage taken, others left as it died, beside the log |
@@ -79,7 +80,7 @@ responses; `--no-cache` computes all of it again and keeps nothing. A report run
 | what keeps the party alive | per place: damage taken, absorbed and healed a second by healer, tank and others, the largest healing spells, beside the log |
 | gathers | packs, draws, creatures struck; the planner's death chance against the deaths; the tank's part against its deaths; what a wipe costs; its reasons with what they cost, and each risky gather |
 | seconds out of combat | by cause, and the longest waits with the tank's rows and the reasons |
-| mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report, with the full `abilities`, `uptime` and `presses` tables in `compare-LEVEL/report.md` (`abilities` against `accept_ref`, the other two against it and `compare_refs`) |
+| mplus-compare | points of `accept` per set, largest gaps of `all`; their files lie beside the report, with the full `abilities`, `uptime` and `presses` tables in `compare-LEVEL/report.md` (`abilities` against the log of the keys, the other two against every stored log of its level) |
 
 A second is one of: **fight** (a blow between the party and a creature it struck, gaps up to 5 s closed), **recover** (a member
 dead, or 60 s after the last one stood up), **draw** (the tank's chain from its begin to its stand), **walk** (the tank over
@@ -87,9 +88,20 @@ dead, or 60 s after the last one stood up), **draw** (the tank's chain from its 
 finished it (*Damage by place and part* and *Damage taken by place* also show a place not finished). The time of a key is the server's, with the death penalties in it; every other second is counted from the key's
 start without them.
 
-A key on a route with `corridor` lines is compared with the run those were read from (its *own log*), every other key with the log nearest to its level. A
-set whose keys have different own logs gets the section *Each key beside its own log*: the result, the seconds lost and the largest losses, and the seconds per
-place of every set's keys (out of combat; creatures in the fight), with `to` for a place the key has not finished. `mplus-compare` then judges each group of keys by its own log.
+Every key is compared with one stored log, the same in every table and in `mplus-compare`. It is a log of the key's level:
+
+1. the log the key's route was read from (the first run of the guide's `corridor` comment), when that was played at the key's level;
+2. else, of the stored logs of the key's level, the one whose group has the most specializations of the party, then the fewest deaths, then the shortest
+   time; without a log of that level, of those of the nearest level.
+
+*The log each key is compared with*, at the top of the report, names per party and route the log, its level, its group, the specializations it shares and why it
+was chosen. Eligible is every run in `docs/reference/mplus/REFERENCE` with a Warcraft Logs fight that stands in every `log_fight_s` of the data file (a
+place the log's creatures do not tell begins nowhere without it); a new log joins by its stored run, its cached events and those seconds. A log that
+cannot be read is left out with a note, and the next choice takes its place. The deaths of a run raider.io joins to no log are counted from the penalties in its time.
+
+A set whose keys have different logs gets the section *Each key beside its log*: the result, the seconds lost and the largest losses, and the seconds per
+place of every set's keys (out of combat; creatures in the fight), with `to` for a place the key has not finished. `mplus-compare` then judges each group of keys by its log.
+*Off the route* is the exception: it measures the walk against the logs the route's corridor was read from, whatever their level.
 
 ## changes
 
@@ -109,13 +121,12 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 | `name`, `map`, `challenge_mode` | the dungeon; the key limit and the bosses' encounter ids and names come from DB2 |
 | `give_up_s` | seconds at which a key is given up (default: the limit plus 4 %) |
 | `limit_s` | the key limit, only where DB2 has none |
-| `reference`, `accept_ref`, `pacing_refs` | the `docs/reference/mplus` directory, the run `mplus-compare` judges by, the runs whose seconds stand beside ours |
-| `compare_refs` | further runs `mplus-compare`'s `uptime` and `presses` read beside `accept_ref` |
+| `reference` | the `docs/reference/mplus` directory, whose runs the keys are compared with |
 | `guide` | the dungeon guide with the `route keystone` lines (spawns of every route pull) |
-| `stage` | the one-party stage file; the party of a logged run is the `.stage` of its reference (`wcl-ref path run:RUN`), `dungeons/KEY-parties.stage` holds several, written by `stage-library compose` |
+| `stage` | the one-party stage file; the party of a logged run is the `.stage` of its reference (`wcl-ref path run:RUN`), `dungeons/KEY-parties.stage` and `dungeons/KEY-parties-LEVEL.stage` hold several, written by `stage-library compose` |
 | `strikes_from_afar` | creatures whose blows land before the party fights them |
 | `[[boss]]` | `encounter` (DungeonEncounter id), `creature`; `name` only where DB2 has none |
-| `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it. The first place starts at 0 |
+| `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it; a run without it is compared with no key. The first place starts at 0 |
 
 `defensives.toml` holds the defensive spells and cooldowns a death's row checks, by specialization and race.
 

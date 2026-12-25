@@ -3115,12 +3115,20 @@ def by_name(names):
 
 
 def ref_forces(ref):
-    """({creature entry: Enemy Forces of one}, the forces the key needs) from the stored run."""
-    total, count = Counter(), Counter()
-    for e in ref.record.get("enemies") or []:
-        total[e["npc_id"]] += e.get("enemy_forces_value") or 0
-        count[e["npc_id"]] += e.get("count") or 1
-    return {n: total[n] / count[n] for n in total}, ref.record.get("total_enemy_forces") or 0
+    """({creature entry: Enemy Forces of one}, the forces the key needs) from the stored run. A run raider.io joins to no log has neither: they are the
+    dungeon's, so the other stored runs of its season give them."""
+    record = ref.record
+    records = [record]
+    if record and not record.get("enemies") and not record.get("total_enemy_forces"):
+        slug, season = (record.get("dungeon") or {}).get("slug"), record.get("season")
+        records = [d for p in sorted(MPLUS_STORE.glob(f"{slug}/*.json")) if (d := json.loads(p.read_text())).get("season") == season]
+    total, count, need = Counter(), Counter(), set()
+    for d in records:
+        need |= {d.get("total_enemy_forces") or 0}
+        for e in d.get("enemies") or []:
+            total[e["npc_id"]] += e.get("enemy_forces_value") or 0
+            count[e["npc_id"]] += e.get("count") or 1
+    return {n: total[n] / count[n] for n in total}, max(need, default=0)
 
 
 # Two spells of one place in a boss's cycle: The Hoardmonger's Earthshatter Slam is Bonespike Slam once he has eaten at the Bone Pile.

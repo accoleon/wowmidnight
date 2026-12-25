@@ -786,3 +786,16 @@ def test_a_report_states_the_clock_once(env):
     r = run(env, "audit", "--ref", "123", "--window", "0-60", "--cache", str(env / "wcl"), "--out", str(env / "o"))
     line = "log 123: second 0 is the start of the key's timer, fight second 8.0"
     assert r.stdout.count(line) == 1 and (env / "o" / "report.md").read_text().count(line) == 1
+
+
+def test_the_forces_of_a_run_without_details_are_those_of_its_season(mc, tmp_path, monkeypatch):
+    monkeypatch.setattr(mc, "MPLUS_STORE", tmp_path)
+    (tmp_path / "halls").mkdir()
+    enemies = [dict(npc_id=7, count=2, enemy_forces_value=10), dict(npc_id=8, count=1, enemy_forces_value=0)]
+    for name, season, need in (("1", "s2", 700), ("2", "s1", 500), ("3", "s2", None)):
+        doc = dict(season=season, dungeon=dict(slug="halls"), total_enemy_forces=need, enemies=enemies if need else [])
+        (tmp_path / "halls" / f"{name}.json").write_text(json.dumps(doc))
+    record = json.loads((tmp_path / "halls/3.json").read_text())
+    assert mc.ref_forces(SimpleNamespace(record=record)) == ({7: 5, 8: 0}, 700)
+    assert mc.ref_forces(SimpleNamespace(record=json.loads((tmp_path / "halls/2.json").read_text()))) == ({7: 5, 8: 0}, 500)
+    assert mc.ref_forces(SimpleNamespace(record={})) == ({}, 0)
