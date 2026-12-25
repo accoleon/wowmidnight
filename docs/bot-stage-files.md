@@ -102,6 +102,9 @@ raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest
 - **worldstate** `<id> <value>` - with `instance` or `cleared`, sets that per-map world state (a `world_state` row
   with MapIDs, e.g. Fury of the Dead 31740 on map 3004) on the group's instance map when the group is placed, before
   the entry quests; a realm-wide state (no MapIDs) is refused. The reply carries `worldstate <id> = <value>`.
+- `pulls_done <n>`: the pulls of the group's keystone route up to number n are dead once the key's clock runs.
+  `used <spawn id> ...`: with `pulls_done`, creature spawns the group has clicked by then, such as a gate's
+  offerings.
 - **finder_role** `tank|healer|dps`: the role the bot queues as in the dungeon finder, apart from its
   specialization (a Blood Death Knight in a damage seat). Allowed on a bot, in `defaults` and in templates; a role
   none of the class's specializations fills is refused. The finder's role check, a `finder` entry and the raid
