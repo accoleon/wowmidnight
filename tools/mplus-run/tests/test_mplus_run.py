@@ -697,10 +697,10 @@ def slice_root(world, monkeypatch):
 
 
 def make_plan(root, shell, levels="10x1,12x1", clock=None, **kw):
-    a = dict(stage=None, out=root / "out", load_max=40, tick_max=200, wait_s=30, down=False, until_s=None) | kw
+    a = dict(stage=None, out=root / "out", load_max=40, tick_max=200, wait_s=30, down=False, until_s=None, stage_s=None) | kw
     clock = clock or FakeClock(time.time())
     return player.Plan(root, "s1", mr.dungeon("test-halls"), levels, a["stage"], a["out"], a["load_max"], a["tick_max"], a["wait_s"], a["down"],
-                       mr.mpc.SPEC_NAMES, shell, clock, until_s=a["until_s"])
+                       mr.mpc.SPEC_NAMES, shell, clock, until_s=a["until_s"], stage_s=a["stage_s"])
 
 
 def staged(root, clock, fast_only=False):
@@ -866,6 +866,122 @@ def test_refs_all_takes_the_stored_runs_with_a_stage():
     assert {24953478, 23351536, 24460440} <= set(mr.staged_runs(den, {20}))
     with pytest.raises(mr.Fail, match=r"no stored run with a stage file at \+30"):
         mr.staged_runs(den, {30})
+
+
+def rotation_script(root):
+    script = root / "stacks/active/s1/tree" / player.ROTATION_SCRIPT
+    script.parent.mkdir(parents=True)
+    script.write_text("")
+    return script
+
+
+def test_play_refuses_stale_rotations_before_it_stages(slice_root):
+    script = rotation_script(slice_root)
+    stale = "stale: native 268: 268.dsl - the generated migration differs in actions\nrotation migrations: 1 difference(s)\n"
+    shell = FakeShell(**{"--verify-migrations": (1, stale)})
+    with pytest.raises(player.PlayError, match=r"(?s)stale: native 268.*compile_dsl\.py --migration"):
+        make_plan(slice_root, shell).run()
+    assert ["python3", "-B", str(script), "--verify-migrations"] in shell.calls
+    assert not any("stage" in c for c in shell.calls) and not (slice_root / "out").exists()
+
+
+def test_play_refuses_a_rotation_check_that_cannot_answer(slice_root):
+    rotation_script(slice_root)
+    with pytest.raises(player.PlayError, match="rotations: the check failed.*Traceback"):
+        make_plan(slice_root, FakeShell(**{"--verify-migrations": (1, "Traceback")})).run()
+
+
+def test_play_plays_with_current_rotations_and_says_when_a_tree_has_no_compiler(slice_root, capsys):
+    clock = FakeClock(time.time())
+    make_plan(slice_root, FakeShell(staged(slice_root, clock)), clock=clock).run()
+    assert capsys.readouterr().out.count("rotations not checked") == 1
+    rotation_script(slice_root)
+    shell = FakeShell(**{"--verify-migrations": (0, "carries all 54 row(s)\n")})
+    assert make_plan(slice_root, shell).stale_rotations() == []
+
+
+def test_the_staging_limit_grows_with_the_parties(slice_root):
+    assert [player.stage_timeout_s(n) for n in (1, 8, 9, 16, 26, 60)] == [600, 600, 675, 1200, 1950, 3000]
+    limits = {}
+
+    class Shell(FakeShell):
+        def run(self, args, timeout=120):
+            if "stage" in [str(a) for a in args]:
+                limits.update(tool=str(args[-1]), process=timeout)
+            return super().run(args, timeout)
+
+    for given, levels, want in ((None, "10x8,12x8", "1200"), (2000, "10x1,12x1", "2000")):
+        with pytest.raises(player.PlayError, match="staging failed"):
+            make_plan(slice_root, Shell(stage=(1, "no")), levels=levels, out=slice_root / f"out{want}", stage_s=given).run()
+        assert limits == dict(tool=want, process=int(want) + player.STAGE_OVERHEAD_S)
+
+
+def keystone_row(root, start_ms, group, result, s):
+    db = Db.__new__(Db)
+    db.con = sqlite3.connect(root / "stacks/active/s1" / player.arc.LIVE_FILE)
+    db.add(s, 11, "Group.run.keystone", dict(group=group, instance_id=1, result=result), start=start_ms)
+    db.close()
+
+
+def test_play_checks_the_bots_only_when_every_party_is_prepared(slice_root, capsys):
+    """One party prepares for 60 s after the staging: the check waits for its ready check."""
+    clock = FakeClock(time.time())
+    start = int(clock.time() * 1000) + 1000
+    later = start / 1000 + 60
+    checked = []
+
+    class Clock(FakeClock):
+        def sleep(self, s):
+            before, self.now = self.now, self.now + s
+            if before < later <= self.now:
+                keystone_row(slice_root, start, "G2", "ready_check", 60)
+
+    class Shell(FakeShell):
+        def run(self, args, timeout=120):
+            if "verify" in [str(a) for a in args]:
+                checked.append(clock.time())
+                return 1, "Tankaaa: 1 differences\n"
+            return super().run(args, timeout)
+
+    def stage():
+        keystone_row(slice_root, start, "G1", "ready_check", 1)
+        keystone_row(slice_root, start, "G2", "gathering", 1)
+
+    clock = Clock(clock.time())
+    with pytest.raises(player.PlayError, match="not the logged player"):
+        make_plan(slice_root, Shell(stage), clock=clock).run()
+    assert checked and later <= checked[0] < later + 2 * player.POLL_S
+    out = capsys.readouterr().out
+    assert "waiting for the parties to prepare (1 of 2)" in out and "all 2 parties are prepared" in out
+
+
+def test_play_checks_the_bots_as_they_are_after_the_preparation_limit(slice_root, capsys):
+    clock = FakeClock(time.time())
+    begun = clock.time()
+    shell = FakeShell(verify=(1, "Tankaaa: 1 differences\n"))
+    with pytest.raises(player.PlayError, match="not the logged player"):
+        make_plan(slice_root, shell, clock=clock).run()
+    assert clock.time() - begun >= player.PREP_S
+    assert f"0 of 2 parties are prepared (after {player.PREP_S} s)" in capsys.readouterr().out
+
+
+def test_an_unchecked_set_says_so_in_its_record_and_its_report(slice_root, capsys):
+    clock = FakeClock(time.time())
+    shell = FakeShell(staged(slice_root, clock))
+    plan = make_plan(slice_root, shell, clock=clock)
+    plan.verify = False
+    plan.run()
+    assert not any("verify" in c for c in shell.calls) and "NOT checked" in capsys.readouterr().out
+    assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is False
+    assert not mr.bots_checked(slice_root / "out/bots-events.sqlite.zst")
+    assert mr.bots_checked(slice_root / "set.sqlite")
+
+
+def test_report_names_the_unchecked_set(world):
+    (world / "set.json").write_text('{"bots_checked": false}')
+    doc = build(world)
+    assert doc["unchecked"] == ["set"]
+    assert "**The bots were not checked** in set" in mr.render(doc, mr.dungeon("test-halls"))
 
 
 def test_play_stops_on_a_failed_stage(slice_root):

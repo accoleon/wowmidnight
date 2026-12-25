@@ -427,5 +427,37 @@ contains "21 owner" "bots_2_data_one.sql (DELETE)" "$OUT"
 run owner t id=3 --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER"
 contains "21 no owner" "no file writes that row" "$OUT"
 
+# --- 22. the generated rotation SQL -----------------------------------------
+# The tree's compiler is faked: exit 1 with a `stale:` line for stale rows, as the real one does.
+fixture
+ledger
+ROT="$TREE/contrib/bots/rotation-dsl/compile_dsl.py"
+run "${CHK[@]}" --db characters
+check "22 a tree without the compiler -> exit 0" 0 "$RC"
+contains "22 it says so" "rotations not checked" "$OUT"
+mkdir -p "$(dirname "$ROT")"
+printf 'print("rotation migrations: carries all 1 row(s)")\n' > "$ROT"
+run "${CHK[@]}" --db characters
+check "22 current rotation SQL -> exit 0" 0 "$RC"
+absent "22 nothing to say" "rotations" "$OUT"
+cat > "$ROT" <<'PY'
+import sys
+assert sys.argv[1:] == ["--verify-migrations"]
+print("stale: native 268: 268.dsl - the generated migration differs in actions")
+sys.exit(1)
+PY
+run "${CHK[@]}" --db characters
+check "22 stale rotation SQL -> exit 1" 1 "$RC"
+contains "22 the stale row" "BLOCKER rotations stale: native 268: 268.dsl" "$OUT"
+contains "22 the fix command" "compile_dsl.py --migration" "$OUT"
+run "${CHK[@]}" --db characters --json
+run_ok "22 json blocker names the fix" 'import json,sys; d=json.load(sys.stdin); assert d["verdict"]=="blocked" and "compile_dsl.py --migration" in d["blockers"][0] and "native 268" in d["blockers"][0]'
+printf 'import sys\nsys.exit("no such directory: contrib/bots/rotations")\n' > "$ROT"
+run "${CHK[@]}" --db characters
+contains "22 the failure is shown" "BLOCKER rotations the check failed: exit 1: no such directory" "$OUT"
+run "${CHK[@]}" --db characters --json
+run_ok "22 a compiler that cannot answer blocks" 'import json,sys; d=json.load(sys.stdin); assert "failed" in d["blockers"][0] and "no such directory" in d["blockers"][0]'
+[ ! -d "$(dirname "$ROT")/__pycache__" ] || { echo "FAIL  22 bytecode written into the tree" >&2; FAILED=1; }
+
 [ "$FAILED" = 0 ] || exit 1
 echo "sql-migration selftest: all passed"

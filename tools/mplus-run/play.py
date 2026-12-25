@@ -27,6 +27,11 @@ BOOT_S = 300       # a restarted server answers within this many seconds
 START_S = 420      # a staged party starts its key within this many seconds
 SILENT_S = 90      # a server that wrote no row for this long has stopped
 AFTER_S = 5        # the last rows reach the archive
+STAGE_MIN_S, STAGE_PARTY_S = 600, 75   # the wait for `stack.sh stage`: per party of the stage file, never under the minimum
+STAGE_MAX_S = 3000                     # `stack.sh stage --timeout` takes no more
+STAGE_OVERHEAD_S = 300                 # what `stack.sh stage` does around its own wait
+PREP_S = 300       # after the staging every party is through its preparation for the key within this many seconds
+ROTATION_SCRIPT = "contrib/bots/rotation-dsl/compile_dsl.py"
 
 
 class PlayError(arc.ArchiveError):
@@ -187,6 +192,11 @@ def compose_stages(shell, texts, out):
     return out
 
 
+def stage_timeout_s(parties):
+    """The seconds `stack.sh stage` waits for a stage file of this many parties."""
+    return min(max(STAGE_MIN_S, STAGE_PARTY_S * parties), STAGE_MAX_S)
+
+
 def verify_command(name, path):
     """Compares the characters on the slice with the stage file they were made from: exit 1 when one differs."""
     return ["tools/stage-library/stage-library", "verify", name, path]
@@ -202,7 +212,7 @@ def slice_home(root, name):
 
 
 class Plan:
-    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None, until_s=None, verify=True):
+    def __init__(self, root, name, dun, levels, stage, out, load_max, tick_max, wait_s, down, spec_names, shell=None, clock=time, reach=None, until_s=None, verify=True, stage_s=None):
         self.root, self.name, self.dun, self.out = root, name, dun, out
         self.verify = verify     # compare the staged characters with the stage file before the keys are watched
         self.until_s = until_s   # a set of one stretch: the second of its clock at which a key is over
@@ -237,6 +247,7 @@ class Plan:
             raise PlayError("--levels names the keys to play, e.g. 20x4,24x4")
         else:
             self.keys, self.suffixes = found, []
+        self.stage_s = stage_s or stage_timeout_s(len(self.keys))
         self.observe = [self.home / "tools/observe/observe", name]
         self.set_file = out / "set.stage"
         # The keys are dealt to the file's parties in its order, over and over.
@@ -250,6 +261,10 @@ class Plan:
 
     def migrations(self):
         return ["tools/sql-migration/wow-sql-migration", "check", "--tree", self.dir / "tree", "--stack", self.name]
+
+    def rotations(self):
+        """Whether the slice tree's generated rotation SQL carries its rotation sources; -B writes no bytecode into the tree."""
+        return ["python3", "-B", self.dir / "tree" / ROTATION_SCRIPT, "--verify-migrations"]
 
     def bad_log(self):
         return [*self.observe, "logs", "--since-boot", "--match", "count", "--grep", BAD_LOG]
@@ -265,7 +280,7 @@ class Plan:
         return ["tools/stage-library/stage-library", "suffix", self.party_file(i), suffix]
 
     def stage(self):
-        return [self.stack, "stage", self.name, self.set_file]
+        return [self.stack, "stage", self.name, self.set_file, "--timeout", self.stage_s]
 
     def take_down(self):
         return [self.stack, "down", self.name]
@@ -277,7 +292,7 @@ class Plan:
         n = len(self.keys)
         print(f"{n} keys of {self.dun.name} on slice {self.name}: " + ", ".join(f"+{lv}" for lv in self.keys))
         print(f"1. check the slice: {self.dir}")
-        print("\n".join(show(c) for c in (self.rev(), self.migrations(), self.bad_log())))
+        print("\n".join(show(c) for c in (self.rev(), self.migrations(), self.rotations(), self.bad_log())))
         print("  read configs/worldserver.conf and configs/bots.d/*.conf: " + ", ".join(f"{k} = {v}" for k, v in EXPECTED.items())
               + "; write what differs and restart the server")
         print(f"2. wait up to {self.wait_s} s for a host load under {self.load_max:g} and a longest world tick under {self.tick_max:g} ms")
@@ -294,8 +309,10 @@ class Plan:
         print("5. stage the parties")
         print(show(self.stage()))
         if self.verify:
-            print("  compare every bot with it, and stop when one differs")
+            print(f"  wait up to {PREP_S} s until every party is through its preparation for the key, then compare every bot with it, and stop when one differs")
             print(show(verify_command(self.name, self.set_file)))
+        else:
+            print("  the bots are not checked (--no-verify)")
         print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
         print("  a server that starts again meanwhile (a new run of the archive, or a new start time of its container) ends the set at once: "
               "it is saved, the keys still running are \"server stopped\", and the exit code is 2")
@@ -371,6 +388,7 @@ class Plan:
         pending = [int(n) for n in re.findall(r"\bpending=(\d+)", text)]
         if code or not pending or any(pending):
             bad.append(f"migrations: exit {code}, pending {pending or 'unknown'}: {text.strip()[-400:]}")
+        bad += self.stale_rotations()
         code, text = self.shell.run(self.bad_log())
         counts = re.findall(r"^(\d+)(?:\t(.*))?$", text, re.M)   # one line per word of the pattern
         if code > 1 or not counts or any(int(n) for n, _ in counts):   # 1: no line found
@@ -392,6 +410,40 @@ class Plan:
         else:
             bad.append(f"archive: no {self.archive}")
         return bad
+
+    def stale_rotations(self):
+        """[the failed check] when the slice tree's generated rotation SQL does not carry its rotation sources: the server would play the old rows."""
+        tree = self.dir / "tree"
+        if not (tree / ROTATION_SCRIPT).is_file():
+            self.say(f"rotations not checked: {tree} has no {ROTATION_SCRIPT}")
+            return []
+        code, text = self.shell.run(self.rotations(), 300)
+        if not code:
+            return []
+        stale = [line for line in text.splitlines() if line.startswith("stale:")]
+        if not stale:
+            return [f"rotations: the check failed (exit {code}): {text.strip()[-600:]}"]
+        return ["rotations: the generated SQL is older than contrib/bots/rotations/:\n    " + "\n    ".join(stale) +
+                f"\n    fix: in {tree} run `python3 {ROTATION_SCRIPT} --migration`, commit the file, then ./dev-loop.sh --stack {self.name}"]
+
+    def wait_prepared(self, since_ms, boot):
+        """Waits until every party staged since `since_ms` is through its preparation for the key, up to PREP_S. A party that
+        still prepares has bots that eat or buff, which the check of the bots would report as different. The server starts
+        each key itself, so a party that was ready earlier may be in its key by now."""
+        until, told = self.clock.time() + PREP_S, False
+        while True:
+            db = arc.Archive(self.archive, live=True)
+            ready, again = len(db.prepared_parties(boot[0], since_ms)), self.restarted(db, boot)
+            db.con.close()
+            if ready >= len(self.keys):
+                return self.say(f"all {ready} parties are prepared")
+            if again or self.clock.time() >= until:
+                why = "the server started again" if again else f"after {PREP_S} s"
+                return self.say(f"{ready} of {len(self.keys)} parties are prepared ({why}): the bots are checked as they are")
+            if not told:
+                told = True
+                self.say(f"waiting for the parties to prepare ({ready} of {len(self.keys)})")
+            self.clock.sleep(POLL_S)
 
     def tick_ms(self):
         code, text = self.shell.run(self.console("bots perf"))
@@ -566,18 +618,21 @@ class Plan:
             since, boot = self.clock.time(), self.boot()
             sampler = threading.Thread(target=self.sample, args=(done,), daemon=True)
             sampler.start()
-            self.say(f"staging {len(self.keys)} parties")
-            code, text = self.shell.run(self.stage(), 1200)
+            self.say(f"staging {len(self.keys)} parties (up to {self.stage_s} s)")
+            code, text = self.shell.run(self.stage(), self.stage_s + STAGE_OVERHEAD_S)
             (self.out / "stage.log").write_text(text)
             if code:
                 raise PlayError(f"staging failed (exit {code}), see {self.out / 'stage.log'}: {text.strip()[-400:]}")
             if self.verify:
+                self.wait_prepared(int(since * 1000), boot)
                 code, text = self.shell.run(verify_command(self.name, self.set_file), 300)
                 (self.out / "verify.txt").write_text(text)
                 if code:
                     raise PlayError(("a staged bot is not the logged player" if code == 1 else f"the check of the bots failed (exit {code})") +
                                     f", see {self.out / 'verify.txt'}; --no-verify plays on:\n{text.strip()[-3000:]}")
                 self.say(text.strip().splitlines()[-1] if text.strip() else "the bots are as staged")
+            else:
+                self.say("the bots are NOT checked (--no-verify)")
             state, early = self.watch(int(since * 1000), boot)
             if self.crash:
                 self.say(f"SERVER STOPPED: {early}")
@@ -586,7 +641,7 @@ class Plan:
             sampler.join()
             self.say("saving the archive and the logs")
             self.save(dict(slice=self.name, dungeon=self.dun.key, revision=self.revision, started=int(since), give_up_s=self.dun.give_up_s, until_s=self.until_s,
-                           levels=self.keys, routes=self.routes, keys=state, ended_early=early), since)
+                           levels=self.keys, routes=self.routes, keys=state, ended_early=early, bots_checked=self.verify), since)
             if self.down:
                 self.must(self.take_down(), 300, "taking the containers down")
             self.say(f"saved to {self.out}")
