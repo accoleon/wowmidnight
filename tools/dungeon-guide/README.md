@@ -189,6 +189,29 @@ tools/dungeon-guide/compile_dungeon_guide.py --guard --write --out F         # b
 | `action`, `spell` | 0 the spell, 1 health potion, 2 healthstone; the spell id, 0 for 1 and 2 |
 | `target_spec` | the specialization of the member the spell is cast on, 0 for the caster itself or no target |
 
+A `strike` line is the order in which one damage dealer strikes the kinds of creature of a gather; `tools/mplus-ref/mplus-ref strike ... --write`
+writes them:
+
+```
+strike route [NAME/]FIRST-LAST spec ID | ENTRY SECONDS[ dead][, ...]  # log N s; NAME n of m
+```
+
+FIRST to LAST are the route pulls of the gather, ENTRY is a creature entry and SECONDS how long the member stays on that kind; `n of m` of its
+attacks in those seconds were on it. A member turns to the next kind when the seconds are over or no creature of the kind lives; `dead` holds it past the seconds, twice as long at most, until the creature it strikes is dead. The
+kill-first creatures, a creature of a `focus` line, a summoner of kill-first creatures and one that others' deaths enrage come before the
+order. A pull that is no `route` line, an unknown specialization and a second line of a specialization for a pull are refused. `--strike`
+compiles them into `bot_dungeon_strike`:
+
+```
+tools/dungeon-guide/compile_dungeon_guide.py --strike --write --out F        # bots_2_data_bot_dungeon_strike.sql
+```
+
+| column | value |
+|---|---|
+| `map_id`, `route`, `spec` | as in `bot_dungeon_burst` |
+| `pull`, `last_pull` | the first and the last route pull of the gather |
+| `step`, `entry`, `lasts_ms`, `to_death` | the kind's place in the order, from 1; the creature entry; milliseconds on it; 1 for `dead` |
+
 A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
 BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
 `bot_dungeon_carry_kill` (`map_id`, `boss_entry`, `idx`, `entry`), loaded by `BotInstanceController::LoadCarryKill`.

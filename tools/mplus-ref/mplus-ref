@@ -21,6 +21,7 @@
                               stands, packs carried into a boss, Bloodlusts, passages, forces; --write puts them in the guide
   mplus-ref burst RUN_ID --route NAME [--write]                 when the run's party pressed its offensive cooldowns, as `burst` lines of the guide
   mplus-ref guard RUN_ID --route NAME [--write]                 when it pressed its defensives and healing cooldowns, as `guard` lines
+  mplus-ref strike RUN_ID --route NAME [--write]                which creatures each damage dealer strikes in turn, as `strike` lines
 
 The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
 (the top keys); `--character` and `--wcl-key` reach lower keys. Responses are cached under $RUNTIME_ROOT/cache/raiderio and
@@ -52,6 +53,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tools" / "lib")]
 import burst as bst  # noqa: E402
 import burst_spells  # noqa: E402
+import strike as stk  # noqa: E402
 import corridor as cor  # noqa: E402
 import route as rte  # noqa: E402
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
@@ -1153,7 +1155,7 @@ def route(run_id, name, number, also, without, objects, guide_path, db, spawn_fi
             write_stage(run_id, True)     # its party follows the new route
 
 
-# ---------------------------------------------------------------- burst, guard
+# ---------------------------------------------------------------- burst, guard, strike
 
 def cooldown_presses(mpc, ref, dbc, word):
     """([bst.Press], {(spell, name, cooldown): Counter of labels}): the run's counted casts, a repeat of one cast within 1.5 s left
@@ -1185,7 +1187,7 @@ def cooldown_presses(mpc, ref, dbc, word):
 
 
 def window_options(f):
-    """The arguments of `burst` and `guard`."""
+    """The arguments of `burst`, `guard` and `strike`."""
     for option in reversed([
             click.argument("run_id", type=int),
             click.option("--route", default="keystone", show_default=True, help="the route variant of the guide (a named_route's NAME; `keystone`: the route with no name)"),
@@ -1217,8 +1219,49 @@ def guard(**options):
     write_windows("guard", **options)
 
 
+@cli.command()
+@window_options
+def strike(**options):
+    """The kinds of creature each damage dealer of the stored run RUN_ID strikes in turn at each gather of a route, as `strike` lines of
+    the dungeon's guide: the seconds it stays on each, and beside them its attacks on that kind of all its attacks in those seconds.
+    Read from its auto attacks, or from its casts at a creature when it has none; a turn of less than 4 s or 3 attacks is left out."""
+    write_windows("strike", **options)
+
+
+def strike_lines(mpc, ref, name, gathers, bosses, of_key):
+    """([line], [note]) of `strike`."""
+    actors, _ = ref.master()
+    names = {a["gameID"]: a["name"] for a in actors.values() if a.get("gameID")}
+    attack = lambda t, key: stk.Attack(t, actors[int(key.split(".")[0])].get("gameID"), of_key.get(key), key)  # noqa: E731
+    deaths = {f'{e["targetID"]}.{e.get("targetInstance", 0)}': ref.fs(e["timestamp"]) for e in ref.events("Deaths", "Enemies", check=False) if e.get("targetID")}
+    damage, casts = mpc.ref_player_damage(ref, None, None), mpc.ref_player_casts(ref, None, None, 250)
+    attacks, notes = {}, []
+    for pid, player in ref.players().items():
+        if player["role"] in ("tank", "healer"):
+            continue
+        spec = burst_spells.SPECS.get(player["spec"])
+        if spec is None:
+            raise Fail(f"unknown specialization {player['spec']!r} in the log")
+        if spec in attacks:
+            notes.append(f"two members of {player['spec']}: the order of the first counts")
+            continue
+        rows = [attack(t, key) for t, spell, _, pet, _, key in damage.get(pid, ()) if spell == 0 and not pet]
+        if len(rows) < stk.AUTOS:
+            rows = [attack(t, f'{target}.{e.get("targetInstance", 0)}') for t, _, target, e in casts.get(pid, ()) if target in actors and target not in ref.players()]
+            notes.append(f"{player['spec']}: read from its {len(rows)} casts at creatures")
+        attacks[spec] = rows
+    lines = []
+    for stage in stk.stages(gathers, bosses):
+        by_spec = {spec: stk.steps([a for a in rows if stage.start <= a.t < stage.end and a.pull in stage.pulls], deaths) for spec, rows in attacks.items()}
+        lines += stk.guide_lines(name, stage, by_spec, names)
+        for spec, found in by_spec.items():
+            if not found:
+                notes.append(f"pull {min(stage.pulls)}, {stage.start:.0f} s: too few attacks of spec {spec}")
+    return lines, notes
+
+
 def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
-    """Prints or writes the `word` lines (`burst` or `guard`) of a run."""
+    """Prints or writes the `word` lines (`burst`, `guard` or `strike`) of a run."""
     cdg = load_tool("compile_dungeon_guide", ROOT / "tools" / "dungeon-guide" / "compile_dungeon_guide.py")
     mpc = load_tool("mplus_compare", COMPARE)
     _, doc = find_stored(run_id)
@@ -1245,7 +1288,7 @@ def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
     try:
         ref = mpc.resolve_ref(str(run_id), mpc.WclCache(runtime_root() / "cache" / "warcraftlogs"))
         log = corridor_log(mpc, ref, str(run_id), spawns)
-        presses, neither = cooldown_presses(mpc, ref, dbc or cdg._shared(os.path.join("data", "dbc", "enUS")), word)
+        presses, neither = ([], {}) if word == "strike" else cooldown_presses(mpc, ref, dbc or cdg._shared(os.path.join("data", "dbc", "enUS")), word)
         damage = [(t, target, amount) for rows in mpc.ref_player_damage(ref, None, None).values()
                   for t, _, amount, _, _, target in rows]
         actors, _ = ref.master()
@@ -1260,10 +1303,14 @@ def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
         if blows:
             bosses.append(bst.Boss(kill.entry, min(blows), max(blows)))
     gathers = [bst.Gather(g.pulls, g.came) for g in log.gathers(log.visits(pulls))]
-    found, notes = bst.anchored(presses, bosses, gathers, hits, every=word == "guard")
+    if word == "strike":
+        lines, notes = strike_lines(mpc, ref, name, gathers, bosses, of_key)
+        found = {x.split(" spec ")[0] for x in lines}
+    else:
+        found, notes = bst.anchored(presses, bosses, gathers, hits, every=word == "guard")
+        lines = bst.guide_lines(name, found, word)
     if not found:
         raise Fail(f"run {run_id} has no {word} window on {route}")
-    lines = bst.guide_lines(name, found, word)
     new = bst.with_windows(text, name, lines, f"mplus-ref {word} {run_id} --route {route}", word)
     if cdg.parse_text(new, str(guide_path), problems) is None:
         raise Fail("the guide compiler refuses these lines, nothing written:\n  "
@@ -1276,7 +1323,7 @@ def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
                        + ", ".join(f"{label} {n}" for label, n in by.most_common()), err=True)
     if write:
         guide_path.write_text(new)
-        click.echo(f"{guide_path}: {len(found)} windows in {len(lines)} lines")
+        click.echo(f"{guide_path}: {len(found)} {'gathers' if word == 'strike' else 'windows'} in {len(lines)} lines")
     else:
         click.echo("\n".join(lines))
 

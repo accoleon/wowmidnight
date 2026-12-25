@@ -128,6 +128,18 @@ The spawns come from the world database (`--db`), or from a file (`--spawns`: gu
   fought is anchored on the pull fought nearest in time; a note names it.
 - `in neither list` names the casts with a cooldown of 25 s or more that are neither burst nor guard casts, with their uses per member.
 
+## Strike orders
+
+`strike RUN_ID --route NAME [--write]` reads which kinds of creature each damage dealer strikes in turn at each gather of the route, and
+prints (or with `--write` puts in the guide) the `strike` lines of `tools/dungeon-guide/README.md`. Its options are those of `burst`.
+
+- An attack is an auto attack, which shows the selected target; a member with fewer than 20 of them in the run (an Elemental Shaman, a
+  Retribution Paladin) is read by its casts at creatures. Only attacks on creatures of the gather's own route pulls count, from the tank's
+  stand to its next stand or a boss's first blow.
+- A step is a turn to a kind that lasts 4 s and has 3 attacks. A shorter one (an interrupt, a stop, a step out of reach) is left out and its
+  time goes to the step before it. A step is `dead` when the creature the member struck last was dead as it turned to the next kind. Beside each step stand its attacks on the kind of all the member's attacks in those seconds.
+- A gather with too few attacks of a member has no line for it; a note names it. Of two members of one specialization the first is read.
+
 ## The route
 
 `route RUN_ID --name NAME --id N` prints the route a stored run played as lines of the dungeon's guide (`tools/dungeon-guide/README.md`), `--write` puts
