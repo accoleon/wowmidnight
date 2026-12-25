@@ -1,4 +1,4 @@
-"""Offline tests of behind.py: damage over the clock, pulls no log makes, presses."""
+"""Offline tests of behind.py: a log's seconds beside a key's, pulls no log makes, presses."""
 import sqlite3
 import sys
 from pathlib import Path
@@ -30,24 +30,29 @@ def test_idle_seconds_stay_within_the_fight_and_out_of_the_dead_time():
     assert cut["all"][:2] == (2, 3.0)
 
 
-def key_of(damage, end=90):
-    bins = behind.our_bins(damage, [(0.0, 0.0, 0.0), (1.0, 5.0, 0.0), (31.0, 6.0, 0.0)], {"a": 501}, end)
-    return dict(key="x1", end=end, bins=bins, places=[dict(start=0, place="start")], holdups=[(30.0, 45.0, "healers", ""), (40.0, 40.0, "way_pull", "")],
-                off_route=dict(walk=None))
+def hit(t, n, target="a"):
+    return arc.Damage(t, 1, 1, n, False, target, TRASH, False)
 
 
-def test_the_curve_and_its_stretches():
-    hit = lambda t, n, target="a": arc.Damage(t, 1, 1, n, False, target, TRASH, False)
-    key = key_of([hit(1, 100e6), hit(31, 10e6), hit(61, 100e6, "b")])
-    log = dict(timeline={str(s): [2, {str(TRASH): 100e6}] for s in (2, 32, 33, 62)}, names={str(TRASH): "Guard"})
-    bins = behind.curve(key, log, log["names"])
-    assert [(b["ours"], b["log"]) for b in bins] == [(100e6, 100e6), (10e6, 200e6), (100e6, 100e6)]
-    # At 90 s ours has 210 M, which the log had at 33 s; at 30 s 100 M, at 2 s.
-    assert [b["behind"] for b in bins] == [28, 28, 57]
-    assert behind.stretches(bins) == [(1, 1, 190e6)]
-    row = behind.stretch_row(key, bins, 1, 1, 190e6, log["names"], behind.places_of(key))
-    assert row[:3] == ["30-60", "190", "10 / 200"] and row[4] == "Guard 501 10" and row[5] == "Guard 200"
-    assert row[7] == "healers 15 s; way_pull"
+def test_a_logs_seconds_and_how_far_behind_a_key_is():
+    timeline = behind.log_timeline([hit(2, 100), hit(2.5, 50, "b"), hit(32, 100), hit(33, 100), hit(62, 100)], lambda g: "A")
+    assert timeline["2"] == [2, {str(TRASH): 150}, {"A": 150}]
+    log = dict(timeline=timeline, idle={"A": [1, 30, 33, 60]}, alive=[1] * 70, killed=[2.5, 33], reach=dict(forces=[[2.5, 5], [33, 15]]), forces_need=100)
+    got = behind.log_window(log, 30.4, 30)
+    assert (got["damage"], got["struck_s"], got["specs"], got["idle"], got["by"]) == (200, 2 / 30, {"A": 200}, {"A": 2}, {str(TRASH): 200})
+    assert (got["alive"], got["killed"], got["forces_pct"]) == (1, 1, 10)
+    # At 90 s a key has 350, which the log had at 33 s.
+    assert behind.log_clock(timeline, 350, 90) == (450, 57)
+    assert behind.log_clock(timeline, 1000, 90) == (450, None)
+
+
+def test_what_explains_a_loss():
+    positions = [(0.0, 0.0, 0.0), (29.0, 0.0, 0.0), (31.0, 6.0, 0.0), (61.0, 60.0, 0.0)]
+    part = behind.walked([hit(1, 100e6), hit(31, 10e6), hit(61, 100e6, "b")], positions, {"a": 501}, 30, 60)
+    assert part == dict(by={f"501|{TRASH}": 10e6}, yd=6.0, at=((6.0, 0.0), (6.0, 0.0)))
+    key = dict(places=[dict(start=0, place="start")], holdups=[(30.0, 45.0, "healers", ""), (40.0, 40.0, "way_pull", "")], off_route=dict(walk=None))
+    assert behind.explain(key, part, 30, 60, {str(TRASH): 200e6}, {str(TRASH): "Guard"}, behind.places_of(key)) == [
+        "Guard 501 10", "Guard 200", "6 yd, start (6,0) to start (6,0)", "healers 15 s; way_pull"]
 
 
 def test_holdups_from_the_party_rows():
@@ -87,5 +92,5 @@ def test_the_report_names_the_pull_no_log_makes(world, monkeypatch):  # noqa: F8
     assert doc["unlogged"] == [502]
     assert [f["spawn"] for f in doc["sets"]["set"]["keys"][0]["fought"]] == [501, 502]
     text = mr.render(doc, mr.dungeon("test-halls"))
-    assert text.index("## Keys of") < text.index("## Damage over the clock, +10") < text.index("## Pulls no log makes") < text.index("## Front page")
+    assert text.index("## Keys of") < text.index("## Damage by place and part, +10") < text.index("## Pulls no log makes") < text.index("## Front page")
     assert f"| Guard | {doc['unlogged'][0]} |" in text and "joined, no pull row" in text

@@ -1,4 +1,5 @@
-"""Where a key falls behind its own log: `mplus-run report`'s "Damage over the clock", "Pulls no log makes" and "Presses".
+"""Where a key falls behind its own log: what `mplus-run report`'s "Damage by place and part" reads from a log's seconds and from ours, and its
+"Pulls no log makes" and "Presses".
 
 Seconds are the key's clock. A log's are moved onto it (`places.log_shift`).
 """
@@ -7,15 +8,11 @@ import math
 from collections import Counter, defaultdict, namedtuple
 
 
-BIN_S = 30
-BAD_SHARE = .25         # a bin is bad when ours deals less than the log by this share of the log's mean bin
-STRETCHES = 3           # the stretches of a key that are listed
 SLOT_S = .7             # casts nearer than this are one press: one per global cooldown
 GCD_S = 1.5
 IDLE_OVER_S = 2.0       # a gap between presses over this is idle for its seconds past a global cooldown
 FIRST_FIGHT_S = 20      # the first gather's fight is the first stretch of fight at least this long
 TOP = 3
-MIN_BIN_S = 5           # a shorter last bin of a key is left out
 # Casts the logs list that no player presses, and the game does not mark `fake`: what the dungeon puts on a player.
 ENVIRONMENT = {1235841, 1266193, 1233904, 1252825, 1250701}
 # Casts another ability triggers that the logs do not mark `fake`: spec -> [(the triggering casts or None for always, the casts they
@@ -80,39 +77,62 @@ def press_rows(members, blows, dead=(), end=math.inf):
 
 # ---------------------------------------------------------------- damage over the clock
 
-def log_timeline(damage):
-    """{second: [creatures struck, {entry: damage}]} of a log's hits."""
-    by, hit = defaultdict(Counter), defaultdict(set)
+def log_timeline(damage, spec_of):
+    """{second: [creatures struck, {entry: damage}, {spec: damage}]} of a log's hits."""
+    by, specs, hit = defaultdict(Counter), defaultdict(Counter), defaultdict(set)
     for x in damage:
         if x.amount:
             s = max(0, int(x.t))
             by[s][str(x.entry)] += x.amount
+            specs[s][spec_of(x.guid)] += x.amount
             hit[s].add(x.target)
-    return {str(s): [len(hit[s]), dict(by[s])] for s in by}
+    return {str(s): [len(hit[s]), dict(by[s]), dict(specs[s])] for s in by}
 
 
-def our_bins(damage, positions, spawn_of, end):
-    """Per BIN_S of the key: damage, (second, creature) pairs struck, damage by "spawn|entry", the tank's yards and its first and last place."""
-    out = [dict(damage=0, struck=0, by=Counter(), yd=0.0, start=None, stop=None) for _ in range(max(1, math.ceil(end / BIN_S)))]
-    hit = set()
+def log_window(log, start, seconds):
+    """A log's `seconds` from second `start`: its damage, by entry and by spec, the creatures struck per second, those in the fight and those
+    killed, the enemy forces added and the idle seconds per spec."""
+    lo, hi = round(start), round(start + seconds)
+    by, specs, struck = Counter(), Counter(), 0
+    for s in range(lo, hi):
+        if got := log["timeline"].get(str(s)):
+            struck += got[0]
+            by.update(got[1])
+            specs.update(got[2])
+    alive, forces, need = log["alive"][lo:hi], log["reach"]["forces"], log["forces_need"]
+    had = lambda t: next((total for u, total in reversed(forces) if u < t), 0)
+    return dict(start=start, seconds=seconds, damage=sum(by.values()), struck_s=struck / max(1, hi - lo), by=dict(by), specs=dict(specs),
+                alive=sum(alive) / max(1, len(alive)), killed=bisect.bisect_left(log["killed"], start + seconds) - bisect.bisect_left(log["killed"], start),
+                forces_pct=100 * (had(start + seconds) - had(start)) / need if need else None,
+                idle={spec: bisect.bisect_left(v, hi) - bisect.bisect_left(v, lo) for spec, v in log["idle"].items()}, dead={})
+
+
+def log_clock(timeline, ours, end):
+    """(the log's damage up to second `end`, the second a key with `ours` damage is behind it: `end` less the second the log had dealt as much)."""
+    total, theirs, at = 0, 0, None
+    for s, got in sorted((int(s), v) for s, v in timeline.items()):
+        n = sum(got[1].values())
+        total += n
+        if s < end:
+            theirs += n
+        if at is None and ours and total >= ours:
+            at = s
+    return theirs, None if at is None else end - at
+
+
+def walked(damage, positions, spawn_of, lo, hi):
+    """Seconds lo to hi of a key: the damage by "spawn|entry", the tank's yards and its first and last place."""
+    by, yd, start, stop, previous = Counter(), 0.0, None, None, None
     for x in damage:
-        if x.amount and 0 <= x.t < end:
-            b = out[int(x.t // BIN_S)]
-            b["damage"] += x.amount
-            b["by"][f"{spawn_of.get(x.target, 0)}|{x.entry}"] += x.amount
-            hit.add((int(x.t), x.target))
-    for s, _ in hit:
-        out[s // BIN_S]["struck"] += 1
-    previous = None
+        if x.amount and lo <= x.t < hi:
+            by[f"{spawn_of.get(x.target, 0)}|{x.entry}"] += x.amount
     for t, x, y in positions:
-        if not 0 <= t < end:
-            continue
-        b = out[int(t // BIN_S)]
-        b["start"], b["stop"] = b["start"] or (x, y), (x, y)
-        if previous and t - previous[0] <= 6 and math.dist(previous[1:], (x, y)) <= 30 * max(t - previous[0], .1):
-            b["yd"] += math.dist(previous[1:], (x, y))
+        if lo <= t < hi:
+            start, stop = start or (x, y), (x, y)
+            if previous and t - previous[0] <= 6 and math.dist(previous[1:], (x, y)) <= 30 * max(t - previous[0], .1):
+                yd += math.dist(previous[1:], (x, y))
         previous = (t, x, y)
-    return [b | {"by": dict(b["by"])} for b in out]
+    return dict(by=dict(by), yd=yd, at=(start, stop))
 
 
 def holdups(rows, approach, end):
@@ -138,70 +158,17 @@ def holdups(rows, approach, end):
     return sorted(out)
 
 
-def curve(key, log, names):
-    """Per bin of a key beside its log: {from, to, ours, log, struck_ours, struck_log, behind, ...}."""
-    seconds = {int(s): v for s, v in log["timeline"].items()}
-    clock, total = [], 0
-    for s in sorted(seconds):
-        total += sum(seconds[s][1].values())
-        clock.append((total, s))
-    totals = [c for c, _ in clock]
-    out, ran, other = [], 0, 0
-    for i, b in enumerate(key["bins"]):
-        lo, hi = i * BIN_S, min((i + 1) * BIN_S, key["end"])
-        if hi - lo < MIN_BIN_S:
-            break
-        theirs, struck, by = 0, 0, Counter()
-        for s in range(lo, math.ceil(hi)):
-            if s in seconds:
-                n, got = seconds[s]
-                struck += n
-                by.update(got)
-                theirs += sum(got.values())
-        ran, other = ran + b["damage"], other + theirs
-        k = bisect.bisect_left(totals, ran)
-        behind = hi - clock[k][1] if ran and k < len(clock) else None
-        out.append(dict(start=lo, stop=hi, ours=b["damage"], log=theirs, ran_ours=ran, ran_log=other, behind=behind, struck_ours=b["struck"] / (math.ceil(hi) - lo),
-                        struck_log=struck / (math.ceil(hi) - lo), by_log=dict(by), by_ours=b["by"], yd=b["yd"], at=(b["start"], b["stop"])))
-    return out
-
-
-def stretches(bins):
-    """[(first bin, last bin, lost)] of neighbouring bad bins, the most lost first."""
-    if not bins:
-        return []
-    bad = BAD_SHARE * sum(b["log"] for b in bins) / len(bins)
-    out, open_ = [], None
-    for i, b in enumerate(bins):
-        lost = b["log"] - b["ours"]
-        if lost > 0 and lost >= bad:
-            if open_:
-                open_[1], open_[2] = i, open_[2] + lost
-            else:
-                open_ = [i, i, lost]
-                out.append(open_)
-        else:
-            open_ = None
-    return sorted(map(tuple, out), key=lambda x: (-x[2], x[0]))
-
-
-def stretch_row(key, bins, a, b, lost, names, places_at):
-    part = bins[a:b + 1]
-    lo, hi = part[0]["start"], part[-1]["stop"]
-    ours, theirs = Counter(), Counter()
-    for x in part:
-        ours.update(x["by_ours"])
-        theirs.update(x["by_log"])
+def explain(key, part, lo, hi, by_log, names, places_at):
+    """What explains a loss in the seconds lo to hi of a key, of which `part` is what `walked` gives: what we struck, what the log struck,
+    the tank's walk, the stands and waits."""
     name = lambda entry: names.get(str(entry), str(entry))
     mine = []
-    for k, n in ours.most_common(TOP):
+    for k, n in Counter(part["by"]).most_common(TOP):
         spawn, entry = k.split("|")
         mine.append(f"{name(entry)} {spawn} {n / 1e6:.0f}" if spawn != "0" else f"{name(entry)} {n / 1e6:.0f}")
-    seconds = hi - lo
-    ends = [x["at"] for x in part if x["at"][0]]
-    walk = f"{sum(x['yd'] for x in part):.0f} yd"
-    if ends:
-        walk += f", {places_at(lo)} ({ends[0][0][0]:.0f},{ends[0][0][1]:.0f}) to {places_at(hi - 1)} ({ends[-1][1][0]:.0f},{ends[-1][1][1]:.0f})"
+    walk = f"{part['yd']:.0f} yd"
+    if part["at"][0]:
+        walk += f", {places_at(lo)} ({part['at'][0][0]:.0f},{part['at'][0][1]:.0f}) to {places_at(hi - 1)} ({part['at'][1][0]:.0f},{part['at'][1][1]:.0f})"
     off = sum(s["walked"] for s in (key["off_route"]["walk"] or {}).get("stretches", []) if s["from"] < hi and s["to"] > lo)
     if off >= 5:
         walk += f", {off:.0f} yd of an off-route stretch"
@@ -214,51 +181,13 @@ def stretch_row(key, bins, a, b, lost, names, places_at):
     words = [f"{what} {d:.0f} s" + (f" ({detail})" if detail else "") for (what, detail), d in spent.most_common(TOP) if d >= 1]
     instants = Counter((what, detail) for t, u, what, detail in key["holdups"] if t == u and lo <= t < hi)
     words += [what + (f" {detail}" if detail else "") + (f" x{n}" if n > 1 else "") for (what, detail), n in instants.most_common(TOP)]
-    return [f"{lo}-{hi:.0f}", f"{lost / 1e6:.0f}", f"{sum(x['ours'] for x in part) / 1e6:.0f} / {sum(x['log'] for x in part) / 1e6:.0f}",
-            f"{sum(x['struck_ours'] * (x['stop'] - x['start']) for x in part) / seconds:.1f} / {sum(x['struck_log'] * (x['stop'] - x['start']) for x in part) / seconds:.1f}",
-            ", ".join(mine) or "-", ", ".join(f"{name(e)} {n / 1e6:.0f}" for e, n in theirs.most_common(TOP)) or "-", walk, "; ".join(words) or "-"]
+    return [", ".join(mine) or "-", ", ".join(f"{name(e)} {n / 1e6:.0f}" for e, n in Counter(by_log).most_common(TOP)) or "-", walk,
+            "; ".join(words) or "-"]
 
 
 def places_of(key):
     starts = sorted((p["start"], p["place"]) for p in key["places"])
     return lambda t: next((n for a, n in reversed(starts) if a <= t), "start")
-
-
-def damage_sections(level, keys, logs, names, table):
-    """(the ranked stretches, the curves key by key) of the keys of one level; `logs`: key label -> its log's (run, tables)."""
-    have = [(k, *logs[k["key"]]) for k in keys if k["key"] in logs and logs[k["key"]][1].get("timeline")]
-    if not have:
-        return [], []
-    head, ranked, full = [], [], []
-    for key, run, log in have:
-        bins = curve(key, log, names)
-        if not bins:
-            continue
-        found = stretches(bins)
-        last = bins[-1]
-        behind = "-" if last["behind"] is None else f"{last['behind']:.0f}"
-        head.append([key["key"], run, f"{last['ran_ours'] / 1e6:.0f} / {last['ran_log'] / 1e6:.0f}", f"{last['stop']:.0f}", behind,
-                     ", ".join(f"{bins[a]['start']}-{bins[b]['stop']:.0f} s {-lost / 1e6:.0f} M" for a, b, lost in found[:TOP]) or "-"])
-        ranked += [(lost, key["key"], stretch_row(key, bins, a, b, lost, names, places_of(key))) for a, b, lost in found[:STRETCHES]]
-        row = lambda f: [f(x) for x in bins]
-        full += [f"### {key['key']} beside log {run}", ""] + table(["from s"] + [str(x["start"]) for x in bins], [
-            ["ours M"] + row(lambda x: f"{x['ours'] / 1e6:.0f}"),
-            ["log M"] + row(lambda x: f"{x['log'] / 1e6:.0f}"),
-            ["ours - log M"] + row(lambda x: f"{(x['ours'] - x['log']) / 1e6:+.0f}"),
-            ["total ours - log M"] + row(lambda x: f"{(x['ran_ours'] - x['ran_log']) / 1e6:+.0f}"),
-            ["s behind"] + row(lambda x: "-" if x["behind"] is None else f"{x['behind']:.0f}"),
-            ["struck per s, ours"] + row(lambda x: f"{x['struck_ours']:.1f}"),
-            ["struck per s, log"] + row(lambda x: f"{x['struck_log']:.1f}")])
-    top = [f"## Damage over the clock, +{level}", "",
-           f"Party damage on creatures (pets with their owners) in each {BIN_S} s of the key's clock, beside the key's own log over the same seconds. "
-           f"`s behind`: the second a key is at less the second its log had dealt as much. A bin is bad when ours is short by {100 * BAD_SHARE:.0f} % "
-           "of the log's mean bin; neighbouring bad bins are one stretch. Every bin: *Damage over the clock, key by key*.", ""]
-    top += table(["key", "log", "damage M, ours / log", "to s", "s behind", "the largest losses"], head)
-    if ranked:
-        top += [f"The stretches by the damage lost ({STRETCHES} of each key):", ""]
-        top += table(["key", "s", "lost M", "ours / log M", "struck per s, ours / log", "we struck (spawn, M)", "the log struck (M)", "the tank's walk", "stands and waits"],
-                     [[k, *r] for _, k, r in sorted(ranked, key=lambda x: (-x[0], x[1]))])
-    return top, [f"## Damage over the clock, key by key, +{level}", ""] + full
 
 
 # ---------------------------------------------------------------- pulls no log makes
