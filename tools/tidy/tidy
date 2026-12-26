@@ -328,9 +328,10 @@ NICE = os.environ.get("WOW_TIDY_NICE") or "19"
 
 
 def cpuset():
-    """All but the last 8 hyperthreads (the live stack's), as dev-loop.sh pins its builders; "" is no pin."""
-    n = os.cpu_count() or 8
-    return os.environ.get("WOW_TIDY_CPUSET", f"0-{n - 9}" if n > 8 else "")
+    """The CPUs compiles may use (tools/build/compile-cpus.sh), as dev-loop.sh confines its builders; "" is no pin."""
+    if (own := os.environ.get("WOW_TIDY_CPUSET")) is not None:
+        return own
+    return local[str(HERE.parent / "build/compile-cpus.sh")]().strip()
 
 
 def alive(pid):

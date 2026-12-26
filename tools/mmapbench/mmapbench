@@ -257,7 +257,8 @@ def do_build(variant, force, src=None, tag=None):
     (bdir / "ccache").mkdir(parents=True, exist_ok=True)
     from plumbum import local
     flags, lld = VARIANTS[variant]
-    cmd = local["docker"]["run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+    cpus = local[str(Path(__file__).resolve().parents[1] / "build/compile-cpus.sh")]().strip()
+    cmd = local["docker"]["run", "--rm", *(["--cpuset-cpus", cpus] if cpus else []), "--user", f"{os.getuid()}:{os.getgid()}",
                           "-v", f"{src}:/src:ro", "-v", f"{bdir}:/work",
                           "-e", f"VARIANT_FLAGS={flags}", "-e", f"PREFER_LLD={int(lld)}", "-e", f"PCH={PCH_FLAGS}", "-e", f"TARGETS={' '.join(targets)}",
                           IMAGE, "bash", "-c", CONTAINER_SCRIPT]

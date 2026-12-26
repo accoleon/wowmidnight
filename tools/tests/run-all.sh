@@ -54,6 +54,7 @@ SH_ALL=(
     tools/hooks/tests/worktree-hooks.sh
     tools/hooks/tests/subagent-acceptance.sh
     tools/build/tests/selftest.sh
+    tools/build/tests/compile-cpus.sh
     tools/bot-config/tests/selftest.sh
     tools/bot-watch/tests/selftest.sh
     tools/item-watch/tests/selftest.sh

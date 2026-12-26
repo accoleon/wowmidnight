@@ -36,11 +36,11 @@
 #                                 drop that too, at the cost of a cold build.
 #
 # Environment:
-#   JOBS=16               parallel compile jobs (default: 28 divided by the builds in
-#                         flight, floor 8; see builder_jobs)
-#   BUILDER_CPUSET=0-23   CPUs the builder container may use (default: all but the last
-#                         8 hyperthreads, which are left to the live stack; empty disables
-#                         the pin). Fixed at container-create time.
+#   JOBS=16               parallel compile jobs (default: the builder's CPUs divided by the
+#                         builds in flight, floor 4; see builder_jobs)
+#   BUILDER_CPUSET=0-23   CPUs the builder container may use (default: what
+#                         tools/build/compile-cpus.sh prints; the other cores are left to
+#                         the game servers; empty disables the pin).
 #   SRC=trinitycore       source tree to build (read-only mount)
 #   BUILD_DIR=<path>      the cmake build directory (default build/dev-loop; a slice's own
 #                         stacks/active/<name>/build). A host directory, not a docker
@@ -91,13 +91,10 @@ BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder-mold}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build/dev-loop}"
 CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
 BUILDER_USER="$(id -u):$(id -g)"
-# Every builder container is created with a cpuset that leaves the last 8 hyperthreads to the live
-# stack (user decision 2026-10-01). The builder runs at the default cgroup weight, so a `-j28` compile
-# used to compete 1:1 with the worldserver's own threads and perturb whatever a live A/B arm was
-# measuring. Fixed at container-create time (recreate the builder to change it); `BUILDER_CPUSET=`
-# disables the pin.
-cpuset_default() { local n; n=$(( $(nproc) - 8 )); [ "$n" -ge 1 ] || n=1; printf '0-%d' "$(( n - 1 ))"; }
-BUILDER_CPUSET="${BUILDER_CPUSET-$(cpuset_default)}"
+# Every builder container is confined to the CPUs compiles may use (tools/build/compile-cpus.sh), which leaves whole
+# cores to the game servers: a compile beside them on a shared core slows them whatever its priority.
+# `BUILDER_CPUSET=` disables the pin; a builder with another one is moved to this run's.
+BUILDER_CPUSET="${BUILDER_CPUSET-$("$ROOT/tools/build/compile-cpus.sh")}"
 # On the hyperthreads it shares with the game servers a builder yields to them: an eighth of the default
 # weight, which costs it nothing while nobody else wants the processor.
 BUILDER_CPU_SHARES="${BUILDER_CPU_SHARES:-128}"
@@ -110,8 +107,8 @@ DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
 # One budget per *running compile*, not one per host. Every slice gets its own builder
 # (`wow-<slice>-builder`) and would ask for `nproc` threads by default, so N builds in flight
 # oversubscribe the CPU and jitter whatever a *live run* is measuring; and since a cold build costs
-# ~2,330 core-seconds, N of them cost N x that however the jobs are split. 28 of 32 threads, divided
-# by the builds in flight, floor 8.
+# ~2,330 core-seconds, N of them cost N x that however the jobs are split. The CPUs of the pin, divided
+# by the builds in flight, floor 4 (28 and 8 without a pin).
 #
 # The divisor counts builds, not containers. It used to count running `-builder` containers, and
 # those were never stopped: an idle builder left by a slice that had finished (or by an agent the
@@ -153,7 +150,9 @@ builder_jobs() {
     # with BUILD_DIR=/tmp/... under the old single-glob shape, where the failure surfaced as
     # "28 / busy : division by 0" and an empty -j.
     [ "$busy" -ge 1 ] || busy=1
-    python3 "$ROOT/tools/stack/parse.py" build-jobs --busy "$busy"
+    local -a budget=()
+    [ -z "$BUILDER_CPUSET" ] || budget=(--total "$("$ROOT/tools/build/compile-cpus.sh" --count "$BUILDER_CPUSET")" --floor 4)
+    python3 "$ROOT/tools/stack/parse.py" build-jobs --busy "$busy" ${budget[@]+"${budget[@]}"}
 }
 STAMP="$ROOT/build/.dev-loop-stamp"
 
@@ -289,6 +288,9 @@ ensure_builder() {
             docker rm -f "$BUILDER" >/dev/null
         else
             [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER")" = "true" ] || docker start "$BUILDER" >/dev/null
+            if [ -n "$BUILDER_CPUSET" ] && [ "$(docker inspect -f '{{.HostConfig.CpusetCpus}}' "$BUILDER")" != "$BUILDER_CPUSET" ]; then
+                docker update --cpuset-cpus "$BUILDER_CPUSET" "$BUILDER" >/dev/null
+            fi
             keep_builder_nice
             return 0
         fi

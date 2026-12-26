@@ -19,7 +19,7 @@ bad() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
 T="$TMP/root"
 mkdir -p "$T/tools/tidy" "$T/tools/build" "$T/docker" "$TMP/bin" "$TMP/state"
 cp "$ROOT/tools/tidy/tidy" "$ROOT/tools/tidy/clang-tidy.yaml" "$T/tools/tidy/"
-cp "$ROOT/tools/build/cmake-common.sh" "$T/tools/build/"
+cp "$ROOT/tools/build/cmake-common.sh" "$ROOT/tools/build/compile-cpus.sh" "$T/tools/build/"
 cp "$ROOT/docker/Dockerfile.tidy" "$T/docker/"
 chmod +x "$T/tools/tidy/tidy"
 : >"$T/tools/tidy/suppressions.txt"

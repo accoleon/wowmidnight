@@ -196,6 +196,9 @@ else
     printf 'release-build: no configure (up to date: %s %s)\n' "$branch" "${revision:0:12}"
 fi
 
+# The compile keeps to the CPUs compiles may use; `nproc` counts those then.
+cpus="$(bash "$(dirname "${BASH_SOURCE[0]}")/compile-cpus.sh")"
+[ -z "$cpus" ] || taskset -pc "$cpus" $$ >/dev/null || printf 'release-build: warning: the compile is not confined to CPUs %s\n' "$cpus" >&2
 jobs="$JOBS"
 case "$jobs" in ''|0) jobs="$(nproc)" ;; esac
 # At the lowest priority: it compiles on every hyperthread while game servers run on the same host.
