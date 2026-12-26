@@ -236,12 +236,12 @@ def test_focus_refusals(new, fragment):
 def test_den_lust_rows():
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
-    assert [(r, n) for _l, n, _c, r in guide.lusts if r < 3] == [(0, 7), (1, 4), (2, 6), (0, 20), (1, 21), (2, 23), (1, 32), (2, 35)]
+    assert [(r, n) for _l, n, _c, r in guide.lusts if r < 3] == [(0, 7), (1, 4), (2, 6), (0, 20), (1, 21), (2, 23), (2, 35)]
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
     assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust`" in sql
     rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_lust")]
     assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows if int(l.split("(2825,8,")[1].split(",")[0]) < 3] == [
-        "(2825,8,0,7", "(2825,8,1,4", "(2825,8,2,6", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,2,23", "(2825,8,1,32", "(2825,8,2,35"]
+        "(2825,8,0,7", "(2825,8,1,4", "(2825,8,2,6", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,2,23", "(2825,8,2,35"]
 
 
 LUSTS = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nroute mythic 2 spawn 5002 | b\nkill 10 ", 1)
