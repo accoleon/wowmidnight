@@ -26,6 +26,11 @@ LIVE_FILE = "logs/worldserver/bots-events.sqlite"   # under a stack's directory
 # after a wipe among them, and of a key that starts past some of its pulls, whose party first walks by them.
 NO_FIGHT_S, NO_FIGHT_LATE_S = 240, 420
 LATE_START_S = 5     # the pulls a stage file calls done die within this many seconds of the key's start; no party kills anything so soon
+# A server stall: the server stands still, so a party writes no row. Its members are sampled about twice a second, in a fight and out of one.
+STALL_ROWS = ("member_sample", "damage_taken", "damage_done")
+STALL_MS = 1000                    # a party without a row for this long stood in a stall
+STALL_BEFORE_S, STALL_AFTER_S = 6, .3   # a death follows a stall that ended this long before it; its row can be stamped just before the stall's last one
+OTHERS_PAD_MS = 10_000             # how far around a stall the rows of the other parties are read
 
 Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
 Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original absorbed", defaults=(0, 0))   # original: before absorbs, 0 when avoided
@@ -139,6 +144,12 @@ class KeyRows:
     approaches: list = field(default_factory=list)  # (t, "blocked" or "way_pull", the creature on the way, its spawn)
 
 
+def stall_before(stalls, second):
+    """The longest of a key's `stalls` ((start, length) in seconds) that a death at `second` follows, as (start, length); None without one."""
+    near = [(a, s) for a, s in stalls if second - STALL_BEFORE_S <= a + s <= second + STALL_AFTER_S]
+    return max(near, key=lambda x: x[1], default=None)
+
+
 def split_spec(spec):
     m = re.fullmatch(r"(.+?)(?::(\d+))?", spec)
     return Path(m.group(1)), int(m.group(2)) if m.group(2) else None
@@ -181,6 +192,7 @@ class Archive:
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro{'' if live else '&immutable=1'}", uri=True)
         self.tables = event_tables(self.con)
         self.typed = len(self.tables) > 1
+        self._parties = {}
 
     @property
     def spec(self):
@@ -197,6 +209,58 @@ class Archive:
         last = [self.con.execute(f"select t from {table} where guid=? and run_id=? order by t desc limit 1", (g, run)).fetchone()
                 for table in self.tables for g in guids]
         return max((t for t, in filter(None, last)), default=None)
+
+    def _times(self, run, guids, lo, hi):
+        """{guid: [t]} of the `STALL_ROWS` of these players between two times."""
+        out, marks = defaultdict(list), ",".join(str(g) for g in guids)
+        for table in STALL_ROWS:
+            for g, t in self.con.execute(f"select guid, t from {table} where guid in ({marks}) and t between ? and ? and run_id=?", (lo, hi, run)):
+                out[g].append(t)
+        return out
+
+    def _run_parties(self, run):
+        """[(member guids)] of every key of a run, whatever its dungeon."""
+        if run not in self._parties:
+            out = defaultdict(set)
+            for key, g in self.con.execute("select k.id, m.guid from keystone_run k join keystone_member m on m.keystone_run=k.id where k.run_id=?", (run,)):
+                out[key].add(g)
+            self._parties[run] = list(out.values())
+        return self._parties[run]
+
+    def _shared(self, key, a, b):
+        """Whether the server's other parties bear out that it stood still from `a` to `b`: a stall holds all of them, so at least one of
+        those that write rows on both sides has a silence of half as long in between. True without another such party."""
+        others = [p for p in self._run_parties(key.run) if not p & key.members.keys()]
+        if not others:
+            return True
+        rows = self._times(key.run, set().union(*others), a - OTHERS_PAD_MS, b + OTHERS_PAD_MS)
+        silences = []
+        for party in others:
+            times = sorted(t for g in party for t in rows.get(g, ()))
+            if times and times[0] <= a and times[-1] >= b:
+                silences.append(max((y - x for x, y in zip(times, times[1:]) if x < b and y > a), default=0))
+        return not silences or max(silences) >= (b - a) / 2
+
+    def stalls(self, key, until_ms, since_ms=None):
+        """([(start ms, length ms)], the time of the last row read) of the server stalls a key's party stood in, from `since_ms` (default:
+        the key's start) to `until_ms`. None where the archive does not sample the members, whose rows alone are too sparse to tell."""
+        if not self.typed or not self.con.execute("select 1 from sqlite_master where name='member_sample'").fetchone():
+            return None
+        marks = ",".join(str(g) for g in key.members)
+        if not self.con.execute(f"select 1 from member_sample where guid in ({marks}) and run_id=? limit 1", (key.run,)).fetchone():
+            return None
+        over = self.con.execute("select ended_ms from keystone_run where run_id=? and instance_id=? and started_ms=?",
+                                (key.run, key.instance, key.start_ms)).fetchone()
+        until_ms = min(until_ms, over[0]) if over and over[0] else until_ms   # after its key a party is moved and logs out
+        since = max(key.start_ms, since_ms or 0)
+        times = sorted({t for got in self._times(key.run, key.members, since, until_ms).values() for t in got})
+        found = [(x, y - x) for x, y in zip(times, times[1:]) if y - x >= STALL_MS and self._shared(key, x, y)]
+        return found, times[-1] if times else since
+
+    def key_stalls(self, key, end_s):
+        """[(start, length)] in seconds of the key's clock of the stalls up to second `end_s`; None where they cannot be told."""
+        got = self.stalls(key, key.start_ms + round(end_s * 1000))
+        return None if got is None else [((x - key.start_ms) / 1000, ms / 1000) for x, ms in got[0]]
 
     def _kind(self, subsystem, feature, kind, run=None):
         """(t, guid, payload) of one kind of row, in the order written."""
