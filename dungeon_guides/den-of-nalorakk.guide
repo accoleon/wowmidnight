@@ -1306,8 +1306,9 @@ encounter 3208 | Sentinel of Winter
   hazard 1235623 cast_spots 1235635 | Raging Squall: an impact where each member stood when the cast began
   arena 4587.5 -5209.5 radius 30 | the floor inside the blizzard's edge (Blizzard's Wrath 1236289 past it)
   tanks each_boss | the party tank holds the Sentinel
-  tank_at 244100 4606 -5189 from 100 to 0 before 1235623 lead 13000 | Raging Squall on the east floor: its impacts and Snowdrifts stay off the north wall
-  tank_at 244100 4576 -5234 from 100 to 0 before 1235623 lead 13000 | Raging Squall on the south floor while the last cast's tornadoes stand on the east floor
+  tank_at 244100 4566 -5221.5 from 100 to 80 before 1235623 lead 13000 | the first Raging Squall where she is pulled: the tank stays on the west floor, the last pack before her comes to her side and the burst strikes both
+  tank_at 244100 4606 -5189 from 80 to 0 before 1235623 lead 13000 | Raging Squall on the east floor: its impacts and Snowdrifts stay off the north wall
+  tank_at 244100 4576 -5234 from 80 to 0 before 1235623 lead 13000 | Raging Squall on the south floor while the last cast's tornadoes stand on the east floor
   tank_at 244100 4566 -5182.5 from 100 to 0 before 1235783 lead 13000 | Shattering Frostspike to the north wall: one Shivercore lands beside the boss, the other 15 yd south
   tank_at 244100 4580 -5182.3 from 100 to 0 before 1235783 lead 3500 | ... and east along the wall, so the Sentinel faces along it whichever floor it came from
   tank_at 244100 4572 -5196.5 from 100 to 0 | between the two Shivercores, off the wall, through Rimeshatter and Frozen Tempest
