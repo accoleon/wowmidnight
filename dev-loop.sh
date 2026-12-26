@@ -101,6 +101,9 @@ BUILDER_CPUSET="${BUILDER_CPUSET-$(cpuset_default)}"
 # On the hyperthreads it shares with the game servers a builder yields to them: an eighth of the default
 # weight, which costs it nothing while nobody else wants the processor.
 BUILDER_CPU_SHARES="${BUILDER_CPU_SHARES:-128}"
+# Compiles and links also run at this nice value: a sched_ext scheduler such as scx_bpfland weighs a task by
+# its nice value and ignores cgroup weights, so the shares count only under the kernel's own scheduler.
+BUILDER_NICE="${BUILDER_NICE:-19}"
 WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
 BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
 DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
@@ -344,6 +347,9 @@ git_extra_mount() {
 # The builders only ever touch /build and /ccache, never the (read-only) source mount, and since the
 # source is owned by this same uid, git needs no safe.directory entry.
 bexec() { docker exec -u "$BUILDER_USER" -e HOME=/tmp -w / "$BUILDER" "$@"; }
+# bexec for what loads the processor. Each exec is niced itself: it inherits nothing from the container's
+# main process. Short probes stay at nice 0, so a busy host does not stall them.
+bwork() { bexec nice -n "$BUILDER_NICE" "$@"; }
 
 # "mold" when the builder image provides it, else "lld", else empty (the upstream base image has bfd
 # only; docker/Dockerfile.builder adds mold). Probed rather than assumed, so an image built before
@@ -483,7 +489,7 @@ configure_if_needed() {
     # because it deploys build-tree binaries (see the RUNPATH trap above).
     local -a cmake_args=()
     mapfile -t cmake_args < <(trinity_cmake_args)
-    bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
+    bwork cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
     # Written on the host: the build directory is this user's (bexec runs as the host user and
     # ensure_builder re-owns a pre-item-538 root-owned tree). Only the reads are on the per-cycle
     # path; these two writes happen on a configure. Each file is the guard's own key=value stamp
@@ -547,7 +553,7 @@ build() {
     started=$(date +%s)
 
     log "Building (incremental, -j$jobs)"
-    if ! bexec cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k; then
+    if ! bwork cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k; then
         build_marker_stop "$BUILD_MARKER"
         BUILD_MARKER=""
         die "build failed - nothing deployed"

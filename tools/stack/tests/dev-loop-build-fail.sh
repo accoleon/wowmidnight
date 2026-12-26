@@ -2,7 +2,8 @@
 #
 # dev-loop-build-fail.sh - dev-loop.sh's cycle: a failed build ends non-zero with no deploy line and
 # keeps the old stamp; a source edit made during a cycle stays newer than the stamp; the deploy line
-# names the revision the build stamped into the binary, and warns when it is not the tree's HEAD.
+# names the revision the build stamped into the binary, and warns when it is not the tree's HEAD; the
+# cmake configure and build run niced in the builder.
 #
 # No daemon, no containers, no build: dev-loop.sh is SOURCED (it stops before its entry-point flow
 # when sourced), `ensure_builder` and `migration_preflight` are replaced, and a fake `docker` answers
@@ -22,6 +23,7 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 # exec [-u U:G -e E -w /] <ctr> <cmd...>
+printf '%s\n' "$*" >> "${FAKE_CALLS:-/dev/null}"
 case "${1:-}" in
     exec)
         shift
@@ -33,6 +35,7 @@ case "${1:-}" in
             esac
         done
         shift   # the container
+        [ "${1:-}" != nice ] || shift 3
         case "${1:-}" in
             cmake)
                 [ "${FAKE_BUILD_FAIL:-0}" != 1 ] || { echo 'error: unused variable [-Werror]' >&2; exit 1; }
@@ -40,6 +43,7 @@ case "${1:-}" in
                 exit 0 ;;
             sh) echo /build/bin/x/bin; exit 0 ;;
             md5sum) if [ "$builder" = 1 ]; then echo "builderhash  $2"; else echo "targethash  $2"; fi; exit 0 ;;
+            find) exit 0 ;;
             ldd) echo 'libc.so.6 => /lib/libc.so.6'; exit 0 ;;
             *) exit 1 ;;
         esac ;;
@@ -132,5 +136,30 @@ rm -f "$TMP/deploy"/.last-*.md5
 run_cycle
 printf '%s' "$ERR" | grep -q "carries revision aaaaaaaaaaaa but the tree HEAD is $HEAD_REV" || fail "no mismatch warning naming both revisions: $ERR"
 ok "a built revision that is not the tree HEAD warns, naming both"
+
+# (d) the configure and the build run niced, at 19 or at BUILDER_NICE
+# niced_cycle <want> - a configure and a build; every cmake exec must be niced at <want>
+niced_cycle() {
+    : > "$TMP/calls"
+    FAKE_CALLS="$TMP/calls" SRC="$SRC" BUILD_DIR="$TMP/build" DEPLOY_DIR="$TMP/deploy" BUILDER=fake-builder JOBS=2 \
+        bash -c '
+            root="$1"; stamp="$2"; set --
+            source "$root/dev-loop.sh"
+            STAMP="$stamp"
+            ensure_builder() { :; }
+            CONFIGURE=1
+            configure_if_needed
+            build
+        ' _ "$REAL" "$STAMPFILE" >/dev/null 2>"$TMP/err" || fail "configure and build failed: $(cat "$TMP/err")"
+    grep -q ' cmake -S ' "$TMP/calls" || fail "no configure was run: $(cat "$TMP/calls")"
+    grep -q ' cmake --build ' "$TMP/calls" || fail "no build was run: $(cat "$TMP/calls")"
+    bare="$(grep ' cmake ' "$TMP/calls" | grep -v " fake-builder nice -n $1 cmake " || true)"
+    [ -z "$bare" ] || fail "a cmake exec is not at nice $1: $bare"
+}
+unset BUILDER_NICE
+niced_cycle 19
+ok "the configure and the build run at nice 19"
+BUILDER_NICE=7 niced_cycle 7
+ok "BUILDER_NICE overrides the nice value"
 
 printf '\ndev-loop-build-fail: %d assertions passed\n' "$pass"

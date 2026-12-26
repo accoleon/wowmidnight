@@ -321,6 +321,10 @@ def cmake_args():
 
 # The game servers on the same hyperthreads come first, as with dev-loop.sh's builders.
 CPU_SHARES = "128"
+# The configure, build and clang-tidy execs also run at this nice value: a sched_ext scheduler such as
+# scx_bpfland weighs a task by its nice value and ignores cgroup weights. An exec inherits nothing from the
+# container's main process, so each one is niced itself.
+NICE = os.environ.get("WOW_TIDY_NICE") or "19"
 
 
 def cpuset():
@@ -396,6 +400,10 @@ class Tree:
     def exec(self, *argv, timeout=None, check=True):
         return docker("exec", self.name, *argv, timeout=timeout, check=check)
 
+    def work(self, *argv, **kw):
+        """exec for what loads the processor."""
+        return self.exec("nice", "-n", NICE, *argv, **kw)
+
     def configure(self):
         """cmake configure (the compile database) and the generated revision header; a changed configure
         argv wipes the build directory first."""
@@ -404,10 +412,10 @@ class Tree:
         stamp = self.build / ".tidy-argv-sha"
         if stamp.is_file() and stamp.read_text().strip() != sha:
             self.exec("sh", "-c", "find /build -mindepth 1 -maxdepth 1 -exec rm -rf {} +")
-        self.exec("cmake", "-S", "/src", "-B", "/build", *args, timeout=900)
+        self.work("cmake", "-S", "/src", "-B", "/build", *args, timeout=900)
         stamp.write_text(sha + "\n")
         # The one generated header the sources need (src/genrev); a failure surfaces as per-TU errors.
-        self.exec("cmake", "--build", "/build", "--target", "revision_data.h", timeout=600, check=False)
+        self.work("cmake", "--build", "/build", "--target", "revision_data.h", timeout=600, check=False)
         db = self.build / "compile_commands.json"
         if not db.is_file():
             raise Fail(f"cmake produced no compile_commands.json in {self.build}")
@@ -496,7 +504,7 @@ def unknown_findings(result, known, rows):
 
 def analyze_tu(tree, tu):
     t0 = time.time()
-    rc, out = tree.exec("timeout", "-k", "5", str(TU_TIMEOUT), TIDY_BIN, "-p", "/build", "--config-file=/tidy/clang-tidy.yaml",
+    rc, out = tree.work("timeout", "-k", "5", str(TU_TIMEOUT), TIDY_BIN, "-p", "/build", "--config-file=/tidy/clang-tidy.yaml",
                         f"--header-filter={HEADER_FILTER}", "--quiet", "--extra-arg=-w", f"/src/{tu}",
                         timeout=TU_TIMEOUT + 60, check=False)
     secs = round(time.time() - t0, 1)
