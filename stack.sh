@@ -2021,6 +2021,9 @@ held_landed() {
     HELD_LANDED_WHY="item $item is $lc and its commits are in the promoted revision"
     return 0
 }
+# run_held <stack-dir> - the hold tools/stack/autohold puts on a stack it leaves up because the agent's work on
+# it still runs.
+run_held()    { sed -n '2p' "$1/.hold" 2>/dev/null | grep -q "^auto-held, agent's work still running"; }
 # The /proc root the session identity reads (a test points STACK_PROC_ROOT at a fake tree).
 PROC_ROOT="${STACK_PROC_ROOT:-/proc}"
 # proc_stat_fields <pid> - the /proc stat fields from field 3 on (the comm in field 2 may hold spaces).
@@ -2097,7 +2100,8 @@ reap_build_leftovers() {
 # named in its hold reason through another branch).
 # A held stack whose work has landed is reaped at any age and without the creating-run guard: the merge
 # queue never reaps the stack it lands, and the session that created it may live for hours. The bots-online,
-# recent-start, released and dirty-worktree guards still apply.
+# recent-start, released and dirty-worktree guards still apply. A run_held stack whose creating run is alive is
+# not judged landed: its branch may hold no commit of its own yet while the run still uses it.
 reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
@@ -2119,7 +2123,10 @@ reap_stale_stacks() {
         [ -n "$created" ] || continue
         cs="$(date -d "$created" +%s 2>/dev/null)" || continue
         age_h=$(( ( $(date +%s) - cs ) / 3600 ))
-        landed=0; is_held "$n" && held_landed "$d" && landed=1
+        landed=0
+        if is_held "$n" && ! { run_held "$d" && run_alive "$d"; }; then
+            held_landed "$d" && landed=1
+        fi
         [ "$landed" = 0 ] && [ "$age_h" -lt "$stale_h" ] && continue
         if [ "$landed" = 1 ]; then
             info "'$n' is held but landed ($HELD_LANDED_WHY) - reaping"

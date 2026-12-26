@@ -2,7 +2,7 @@
 #
 # subagent-autohold.sh - SubagentStop hook (roadmap item 432): a wow_slice agent that ends (or is killed
 # idle) without handing its stack back leaves it HELD, so the stale sweep never reaps
-# unreviewed work. Item N comes from the sibling <transcript>.meta.json description, else the first user
+# unreviewed work. A stack the agent's own background work still runs on is held but left up (autohold). Item N comes from the sibling <transcript>.meta.json description, else the first user
 # message. Always exit 0.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 in=$(cat)

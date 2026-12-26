@@ -10,6 +10,12 @@ does, and the stale sweep then reaps the unreviewed work. This reads the run's t
 stacks it CREATED (`stack.sh new <name>` under a `command` key: a Bash tool call, never prose), and holds
 and stops each one that still exists and is not already held. Never touches a stack the run did not create.
 
+An agent also ends a turn while it waits for its own background command, and is resumed when that ends. A
+stack that a running process of this user still works on (`mplus-run play`, `take run`, `stack.sh` or
+`dev-loop.sh --stack` naming it) is therefore held but left up; the run at a later turn end, with that work
+over, stops it. The hold covers an agent that is never resumed: without it the stale sweep reaps the stack.
+The hook's `background_tasks` field is scoped to the parent session, not to the agent, so it is not used.
+
   tools/stack/autohold --item N --transcript FILE [--transcript FILE ...] [--dry-run]
 
 Handles both transcript shapes with one walk: Claude subagent JSONL (tool_use input.command) and pi
@@ -17,6 +23,7 @@ delegate logs (toolCall arguments.command).  Exit 0 always, 2 on bad arguments.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +32,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 # `|` is outside the name class, so the docs' "./stack.sh new|list|rm" never matches; name may follow `cd x &&`.
 NEW_RE = re.compile(r"(?:^|[\s;&|(])(?:\./)?stack\.sh\s+new\s+([A-Za-z0-9_.][A-Za-z0-9_.-]*)")
+# The second line of the hold on a stack left up; stack.sh's run_held() matches the same words.
+RUNNING = "auto-held, agent's work still running"
+CALL_RE = re.compile(r"(?<![\w.-])(mplus-run\s+play|take\s+run|stack\.sh|dev-loop\.sh)(?=\s)")
+# What may follow a stack name that is a whole shell word.
+WORD_END = r"""(?![^\s'";&|)])"""
 
 
 def commands(node):
@@ -51,9 +63,52 @@ def created(path):
     return list(dict.fromkeys(names))
 
 
+def ancestors():
+    pids, pid = set(), os.getpid()
+    while pid > 0 and pid not in pids:
+        pids.add(pid)
+        try:
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except OSError:
+            break
+    return pids
+
+
+def work_on(name):
+    """(pid, call) of a running process of this user, other than this one and its parents, that works on the
+    stack `name`, or None."""
+    word = re.escape(name) + WORD_END
+    own = ancestors()
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit() or int(d.name) in own:
+            continue
+        try:
+            if d.stat().st_uid != os.getuid():
+                continue
+            line = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        line = line.replace("\\\n", " ")
+        for m in CALL_RE.finditer(line):
+            rest = re.split(r"[;|\n]|&&", line[m.end() :], maxsplit=1)[0]
+            pre = r"""--stack(?:\s+|=)['"]?""" if m[1] == "dev-loop.sh" else r"""(?<![^\s'"])"""
+            if re.search(pre + word, rest):
+                return int(d.name), (m[1] + rest).strip()[:120]
+    return None
+
+
 def run(args):
     r = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=110)
     return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def hold_reason(stack):
+    """The reason line of the stack's hold, None when it is not held."""
+    try:
+        lines = (stack / ".hold").read_text(errors="replace").splitlines()
+    except FileNotFoundError:
+        return None
+    return lines[1] if len(lines) > 1 else ""
 
 
 def main():
@@ -72,17 +127,27 @@ def main():
         d = ROOT / "stacks" / "active" / name
         if not d.is_dir():
             print(f"autohold: {name}: gone (reaped), skipped")
-        elif (d / ".hold").exists():
+            continue
+        reason = hold_reason(d)
+        if reason is not None and not reason.startswith(RUNNING):
             print(f"autohold: {name}: already held, skipped")
-        elif a.dry_run:
-            print(f"autohold: {name}: would hold + down")
+            continue
+        work = work_on(name)
+        why = f"pid {work[0]} still runs `{work[1]}`" if work else ""
+        if a.dry_run:
+            print(f"autohold: {name}: would " + (f"hold and leave up: {why}" if work else "hold + down"))
+        elif work and reason is not None:
+            print(f"autohold: {name}: left held and up: {why}")
         else:
-            rc, out = run(["./stack.sh", "hold", name, f"item {a.item}: auto-held at agent exit"])
-            if rc == 0:
+            text = f"{RUNNING} (item {a.item})" if work else f"item {a.item}: auto-held at agent exit"
+            rc, out = run(["./stack.sh", "hold", name, text])
+            if rc != 0:
+                print(f"autohold: {name}: hold failed: {out[-200:]}")
+            elif work:
+                print(f"autohold: {name}: held, left up: {why}")
+            else:
                 rc2, out2 = run(["./stack.sh", "down", name])
                 print(f"autohold: {name}: held" + ("" if rc2 == 0 else f", down failed: {out2[-200:]}"))
-            else:
-                print(f"autohold: {name}: hold failed: {out[-200:]}")
 
 
 if __name__ == "__main__":
