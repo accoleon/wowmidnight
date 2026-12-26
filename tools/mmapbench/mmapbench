@@ -208,6 +208,8 @@ def source_rev(src: Path):
 # runs inside the builder container; $VARIANT_FLAGS / $PREFER_LLD / $PCH come from the env
 CONTAINER_SCRIPT = r'''
 set -euo pipefail
+# The game servers of this host come first.
+renice -n 19 $$ >/dev/null
 export HOME=/tmp CCACHE_DIR=/work/ccache
 CC=$(command -v clang-19 || command -v clang); CXX=$(command -v clang++-19 || command -v clang++)
 export CC CXX

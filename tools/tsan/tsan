@@ -46,8 +46,10 @@ import os
 import re
 import shlex
 import sys
+import threading
 import time
 import traceback
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -284,6 +286,25 @@ def remove(stack):
     run([str(ROOT / "stack.sh"), "rm", stack, "--force", "--drop-branch"])
 
 
+@contextmanager
+def niced(container):
+    """Keep the server of the TSan stack at nice 19 from its boot on: the other game servers of the host come first."""
+    done = threading.Event()
+
+    def keep():
+        # The container's own user may lower its processes; it is absent until the stack is up and while it restarts.
+        while not done.wait(2):
+            local["docker"]["exec", container, "sh", "-c", 'renice -n 19 -u "$(id -u)"'].run(retcode=None)
+
+    thread = threading.Thread(target=keep, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
 def gate(rev, seconds, bots, keep, stack=STACK):
     sha_rc, sha, _ = local["git"]["-C", str(ROOT / "trinitycore"), "rev-parse", "--verify", f"{rev}^{{commit}}"].run(retcode=None)
     if sha_rc != 0:
@@ -306,11 +327,12 @@ def gate(rev, seconds, bots, keep, stack=STACK):
         if tree != sha:
             raise Fail(f"the stack's tree is at {tree[:12]}, not {sha[:12]}")
         since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        rc, out = run([str(ROOT / "dev-loop.sh"), "--stack", stack, "--force"], env=BUILD_ENV, timeout=3600)
-        if rc != 0:
-            raise Fail(f"the TSan build/boot failed (rc {rc}):\n{out[-3000:]}")
-        say(f"tsan: built and booted in {time.time() - t0:.0f} s; running {seconds} s")
-        time.sleep(seconds)
+        with niced(f"wow-{stack}-worldserver"):
+            rc, out = run([str(ROOT / "dev-loop.sh"), "--stack", stack, "--force"], env=BUILD_ENV, timeout=3600)
+            if rc != 0:
+                raise Fail(f"the TSan build/boot failed (rc {rc}):\n{out[-3000:]}")
+            say(f"tsan: built and booted in {time.time() - t0:.0f} s; running {seconds} s")
+            time.sleep(seconds)
         raw = logs_since(f"wow-{stack}-worldserver", since)
         if b"ThreadSanitizer: unexpected memory mapping" in raw or b"FATAL: ThreadSanitizer" in raw:
             raise Fail("the TSan runtime refused to start:\n" + raw[-2000:].decode(errors="replace"))

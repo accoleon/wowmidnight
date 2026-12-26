@@ -53,7 +53,7 @@ RUN --mount=type=cache,target=/ccache \
         -DWITH_COREDEBUG=0 \
         -DWITHOUT_GIT=1 \
         -DBUILD_TESTING=0 \
-    && cmake --build /build --parallel "$(nproc)" \
+    && nice -n 19 cmake --build /build --parallel "$(nproc)" \
     && ccache -s
 
 RUN DESTDIR=/install cmake --install /build \

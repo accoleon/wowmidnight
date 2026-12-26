@@ -162,4 +162,11 @@ ok "the configure and the build run at nice 19"
 BUILDER_NICE=7 niced_cycle 7
 ok "BUILDER_NICE overrides the nice value"
 
+# (e) a builder that is up gets one loop per user that keeps everything in it niced
+: > "$TMP/calls"
+FAKE_CALLS="$TMP/calls" SRC="$SRC" BUILDER=fake-builder bash -c 'root="$1"; set --; source "$root/dev-loop.sh"; keep_builder_nice' _ "$REAL" 2>/dev/null
+[ "$(grep -c "^exec -d .*fake-builder sh -c exec 9" "$TMP/calls")" = 3 ] || fail "not three nice loops: $(cat "$TMP/calls")"
+[ "$(grep -c ' sh 19$' "$TMP/calls")" = 3 ] || fail "a nice loop does not carry 19: $(cat "$TMP/calls")"
+ok "three loops keep the builder's users at nice 19"
+
 printf '\ndev-loop-build-fail: %d assertions passed\n' "$pass"

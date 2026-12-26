@@ -289,6 +289,7 @@ ensure_builder() {
             docker rm -f "$BUILDER" >/dev/null
         else
             [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER")" = "true" ] || docker start "$BUILDER" >/dev/null
+            keep_builder_nice
             return 0
         fi
     fi
@@ -323,6 +324,7 @@ ensure_builder() {
         -e CCACHE_MAXSIZE="$TRINITY_CCACHE_MAXSIZE" \
         -e GIT_OPTIONAL_LOCKS=0 \
         "$BUILDER_IMAGE" infinity >/dev/null
+    keep_builder_nice
 }
 
 # A slice stack's source is a `git worktree`: its `.git` is a *file* pointing at
@@ -350,6 +352,20 @@ bexec() { docker exec -u "$BUILDER_USER" -e HOME=/tmp -w / "$BUILDER" "$@"; }
 # bexec for what loads the processor. Each exec is niced itself: it inherits nothing from the container's
 # main process. Short probes stay at nice 0, so a busy host does not stall them.
 bwork() { bexec nice -n "$BUILDER_NICE" "$@"; }
+
+# Keeps whatever runs in the builder at BUILDER_NICE, a compile someone starts with their own `docker exec`
+# included: one loop per user an exec can run as (this one, root, the image's default), since a process may only
+# renice its own user's. The lock leaves one loop each, with the value it began with, until the container stops.
+# shellcheck disable=SC2016  # the container's shell expands it
+NICE_LOOP='exec 9>"/tmp/.nice-$(id -u)" && flock -n 9 || exit 0
+while :; do renice -n "$1" -u "$(id -u)" >/dev/null 2>&1; sleep 5 9>&-; done'
+keep_builder_nice() {
+    local user
+    for user in "$BUILDER_USER" 0 ""; do
+        docker exec -d ${user:+-u "$user"} "$BUILDER" sh -c "$NICE_LOOP" sh "$BUILDER_NICE" >/dev/null \
+            || printf 'dev-loop: warning: no loop keeps %s at nice %s for user %s\n' "$BUILDER" "$BUILDER_NICE" "${user:-default}" >&2
+    done
+}
 
 # "mold" when the builder image provides it, else "lld", else empty (the upstream base image has bfd
 # only; docker/Dockerfile.builder adds mold). Probed rather than assumed, so an image built before
