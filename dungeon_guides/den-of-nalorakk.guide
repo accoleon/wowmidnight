@@ -1231,7 +1231,7 @@ encounter 3208 | Sentinel of Winter
   soak 244100 1235656 radius 10 soakers 5 at_caster | Frozen Tempest: the party walks into the eye round the boss during the 4 s cast
   soak 244100 1235656 radius 10 soakers 5 areatrigger | Frozen Tempest: the party stands in the eye for the 8 s of the storm
   hazard 1235623 cast_spots 1235635 | Raging Squall: an impact where each member stood when the cast began
-  arena 4582 -5210 radius 29 | the floor inside the blizzard's edge (Blizzard's Wrath 1236289 past it)
+  arena 4587.5 -5209.5 radius 30 | the floor inside the blizzard's edge (Blizzard's Wrath 1236289 past it)
   tanks each_boss | the party tank holds the Sentinel
   tank_at 244100 4606 -5189 from 100 to 0 before 1235623 lead 13000 | Raging Squall on the east floor: its impacts and Snowdrifts stay off the north wall
   tank_at 244100 4576 -5234 from 100 to 0 before 1235623 lead 13000 | Raging Squall on the south floor while the last cast's tornadoes stand on the east floor
