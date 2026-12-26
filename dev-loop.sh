@@ -98,6 +98,9 @@ BUILDER_USER="$(id -u):$(id -g)"
 # disables the pin.
 cpuset_default() { local n; n=$(( $(nproc) - 8 )); [ "$n" -ge 1 ] || n=1; printf '0-%d' "$(( n - 1 ))"; }
 BUILDER_CPUSET="${BUILDER_CPUSET-$(cpuset_default)}"
+# On the hyperthreads it shares with the game servers a builder yields to them: an eighth of the default
+# weight, which costs it nothing while nobody else wants the processor.
+BUILDER_CPU_SHARES="${BUILDER_CPU_SHARES:-128}"
 WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
 BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
 DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
@@ -308,6 +311,7 @@ ensure_builder() {
     docker run -d --name "$BUILDER" \
         --entrypoint sleep \
         ${cpuset[@]+"${cpuset[@]}"} \
+        --cpu-shares "$BUILDER_CPU_SHARES" \
         "${mounts[@]}" \
         -v "$BUILD_DIR":/build \
         -v "$CCACHE_VOLUME":/ccache \
