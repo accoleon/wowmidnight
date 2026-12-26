@@ -3204,11 +3204,17 @@ NAME_LIST = re.compile(r"^(bot|party|raid)(\s+)([^\s,#]+(?:,\s*[^\s,#]+)*)(.*)$"
 
 BOTS_ESCAPE = re.compile(r"^(\s+\.bots\s+\S+\s+)(\S+)(.*)$", re.S)
 CAMERA_LINE = re.compile(r"^(\s+camera\s+)(\S+)(.*)$", re.S | re.IGNORECASE)
+COOLDOWN_LINE = re.compile(r"^(\s+cooldown\s+)(\S+)(.*)$", re.S | re.IGNORECASE)
+
+
+def names_a_bot(code):
+    """The match of a line inside a block that names one bot: `.bots <verb> <name>`, `camera <name>` or `cooldown <name>`; None for another line."""
+    return BOTS_ESCAPE.match(code) or CAMERA_LINE.match(code) or COOLDOWN_LINE.match(code)
 
 
 def with_suffix(text, suffix):
     """The stage file text with `suffix` appended to every bot name: the names of each `bot`, `party` and `raid` line, a
-    `.bots <verb> <name>` line and a `camera <name>` line that names one of the bots. A name that would pass NAME_MAX characters is cut to fit before the suffix; two names that become one are an error."""
+    `.bots <verb> <name>`, a `camera <name>` and a `cooldown <name>` line that names one of the bots. A name that would pass NAME_MAX characters is cut to fit before the suffix; two names that become one are an error."""
     if not suffix.isalpha():
         raise StageError("--suffix %r: letters only" % suffix)
     if len(suffix) >= NAME_MAX - 1:
@@ -3235,14 +3241,14 @@ def with_suffix(text, suffix):
                     if seen.setdefault(r.lower(), n) != n:
                         raise StageError("bots %s and %s both become %s with --suffix %s" % (seen[r.lower()], n, r, suffix))
             code = "%s%s%s%s" % (m.group(1), m.group(2), ",".join(new), rest)
-        elif BOTS_ESCAPE.match(code) or CAMERA_LINE.match(code):
+        elif names_a_bot(code):
             escapes.append(len(out))
         out.append(code + hash_ + comment)
-    # A `.bots <verb> <name>` line in a bot block and a group's `camera <name>` line name the bot too: the renamed bot keeps it.
+    # A `.bots <verb> <name>` line in a bot block and a group's `camera <name>` and `cooldown <name>` lines name the bot too: the renamed bot keeps it.
     bots = {n.lower() for n in seen.values()}
     for i in escapes:
         code, hash_, comment = out[i].partition("#")
-        m = BOTS_ESCAPE.match(code) or CAMERA_LINE.match(code)
+        m = names_a_bot(code)
         if m.group(2).lower() in bots:
             out[i] = "%s%s%s" % (m.group(1), rename(m.group(2)), m.group(3)) + hash_ + comment
     return "".join(out)
@@ -3880,10 +3886,11 @@ def main():
     @click.argument("target", metavar="SLICE")
     @click.argument("file", type=click.Path(dir_okay=False, exists=True))
     @click.option("--json", "as_json", is_flag=True, help="one JSON document")
-    def verify(target, file, as_json):
+    @click.option("--once", is_flag=True, help="read the characters once: a bot that differs is not read again")
+    def verify(target, file, as_json, once):
         """Compare the characters on SLICE with the stage file FILE they were staged from: race, talents node by node, every item with its bonus ids,
         enchant, gems, crafted stats and item level, Folio runes, consumables, group, and the stat sheet with the log's. Exit 1 when one differs."""
-        rows = verify_stage(target, Path(file).read_text(encoding="utf-8"))
+        rows = verify_stage(target, Path(file).read_text(encoding="utf-8"), pauses_s=() if once else READ_AGAIN_S)
         print(json.dumps(rows, indent=1) if as_json else verify_text(rows))
         if any(r["off"] for r in rows):
             sys.exit(1)
@@ -3893,8 +3900,8 @@ def main():
     @click.argument("suffix")
     @click.option("--out", "out", type=click.Path(dir_okay=False), help="write here (default: stdout)")
     def suffix_cmd(file, suffix, out):
-        """The stage file with SUFFIX appended to every bot name (`bot`, `party` and `raid` lines), a name cut so it keeps
-        the game's 12 characters: a fresh roster of the same file needs no rename script."""
+        """The stage file with SUFFIX appended to every bot name (`bot`, `party`, `raid`, `.bots`, `camera` and `cooldown`
+        lines), a name cut so it keeps the game's 12 characters: a fresh roster of the same file needs no rename script."""
         text = with_suffix(Path(file).read_text(encoding="utf-8"), suffix)
         if out:
             Path(out).write_text(text, encoding="utf-8")

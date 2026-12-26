@@ -147,6 +147,18 @@ def key_bounds(layout, rows, side):
     return place_bounds(places, side, killed, pulls=first_pull)
 
 
+def place_namer(bounds):
+    """second -> the place it lies in, of `place_bounds`; "start" before the first."""
+    starts = sorted((a, i, n) for i, (n, a, _) in enumerate(bounds) if a is not None)
+    return lambda t: next((n for a, _, n in reversed(starts) if a <= t), "start")
+
+
+def stood_at(db, key, name, second):
+    """Where a party stands: the place's name and its tank's x and y at a second, where the archive has them."""
+    at = db.places(key, second, 5).get(key.role("tank"))
+    return f"{name} ({at[0]:.0f}, {at[1]:.0f})" if at else name
+
+
 def log_side(mc, layout, r):
     """(damage, taken, Side) of one reference fight in key seconds; `mc` is the mplus-compare module."""
     players, owner, (actors, _) = r.players(), r.owner(), r.master()

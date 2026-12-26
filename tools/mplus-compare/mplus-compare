@@ -1140,6 +1140,57 @@ def dedupe_casts(rows):
     return out
 
 
+# the reasons of a cast that ran and did not land; a face_hold row begins within HOLD_NEAR_MS of its cast; a member_sample row is written each
+# SAMPLE_MS and has the flag SAMPLE_CASTING while the member's cast bar runs
+LOST_CAST = ("cancelled_by_core", "failed_cast_end")
+HOLD_NEAR_MS, SAMPLE_MS, SAMPLE_CASTING = 120, 500, 8
+
+
+def landed_casts(P, guid, lo, hi, sources):
+    """[(t ms, spell, source, payload)] of the casts of `our_casts` that landed in [lo, hi], each once and at its landing, where a log has its cast
+    event. A cast on an enemy ends with its `face_hold_end` row; the cast bar of another ends between the last sample that shows it and the next one;
+    a cast with neither is an instant or a channel, which the log has at its begin. A cooldown row stands for a cast that was begun: one whose cast
+    was cancelled or refused at its end is left out."""
+    o, first, last = P.db, lo - VERIFY_MAX_MS, hi + VERIFY_MAX_MS
+    begun, lost, holds, ends, bars_ = (defaultdict(list) for _ in range(5))
+    for t, _, d in o.rows([guid], "rotation", ("cast_verified", "cast_unverified"), first, last, P.run):
+        if d.get("why") in LOST_CAST:
+            lost[d.get("spell")].append(t)
+        else:
+            begun[d.get("spell")].append(t - (d.get("read_ms") or 0))
+    for t, _, d in o.rows([guid], "rotation", "cast", first, last, P.run):
+        if d.get("what") == "face_hold":
+            holds[d.get("spell")].append(t)
+        elif d.get("what") == "face_hold_end":
+            ends[d.get("spell")].append((t, d.get("outcome")))
+    if o.sampled:
+        for t, spell in o.q("select t, spell from member_sample where guid=? and run_id=? and t between ? and ? and flags & ? and spell is not null order by t",
+                            guid, P.run, first, last, SAMPLE_CASTING):
+            bars_[spell].append(t)
+    rows, out = dedupe_casts(our_casts(P, guid, first, hi, sources)), []
+    for i, (t, spell, source, d) in enumerate(rows):
+        gone = None
+        if source == "cooldown" and not any(abs(t - b) < 350 for b in begun[spell]):
+            gone = next((x for x in lost[spell] if t < x <= t + VERIFY_MAX_MS), None)
+            if gone:
+                lost[spell].remove(gone)
+        hold = next((h for h in holds[spell] if abs(h - t) <= HOLD_NEAR_MS), None)
+        end, outcome = next((e for e in ends[spell] if hold is not None and e[0] >= hold), (None, None))
+        if outcome in ("cancelled", "refused") or gone and outcome != "landed":
+            continue
+        if outcome == "landed":
+            t = end
+        else:
+            again, bar = next((x[0] for x in rows[i + 1:] if x[1] == spell), math.inf), None
+            for x in bars_[spell]:
+                if x >= t and x < again and x - (t if bar is None else bar) <= 1.2 * SAMPLE_MS:
+                    bar = x
+            t = t if bar is None else min(bar + SAMPLE_MS // 2, again)
+        if lo <= t <= hi:
+            out.append((t, spell, source, d))
+    return sorted(out, key=lambda r: r[0])
+
+
 def our_damage(P, guid, lo, hi):
     """[(t ms, spell, amount, pet entry, target guid, target entry)] of Combat.damage.done on creatures."""
     return [(t, d.get("spell") or 0, d.get("amount") or 0, d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
@@ -2431,8 +2482,8 @@ def cooldowns(ctx):
     wp = window_parties(ctx)
     both, _, _ = ctx.specs()
     name = ctx.spells.name
-    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
-                    f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
+    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast that landed, at its "
+                    f"landing, and Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
                     f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute and {COOLDOWN_CASTS} times or more by the reference; partner = an ability "
                     f"within {PARTNER_S:g} s of {PARTNER_SHARE:.0%} or more of its casts and no more than four times as often cast; damage = of the 12 s "
                     "after a cast that strike 5 creatures or more"]
@@ -2464,7 +2515,7 @@ def cooldowns(ctx):
         for P, w in wp:
             for g, m in P.members.items():
                 if m["spec"] == spec:
-                    ours.append((sort_casts([(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))], 1000),
+                    ours.append((sort_casts([(t, s) for t, s, _, _ in landed_casts(P, g, w.lo, w.hi, ALL_SOURCES)], 1000),
                                  [(d[0] / 1000, d[2], d[4]) for d in our_damage(P, g, w.lo, w.hi)]))
         rows, burst = [], []
         for cd, at in ref.items():

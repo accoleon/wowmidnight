@@ -788,7 +788,7 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     could not be timed. `with_side`: with mplus-compare's side of the key, under `byplace`."""
     t0 = time.monotonic()
     db = arc.Archive(spec, runtime)
-    lost = None
+    lost, played_to = None, span_s
     if reach:
         done, end = db.milestones(key, span_s)
         lost = reach(**done)
@@ -799,8 +799,7 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     side = Side(dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
     way = dun.route(key.route)
     bounds = places.key_bounds(dun, rows, side)
-    starts = sorted((a, i, n) for i, (n, a, _) in enumerate(bounds) if a is not None)
-    place_at = lambda t: next((n for a, _, n in reversed(starts) if a <= t), "start")
+    place_at = places.place_namer(bounds)
     dead = dead_spans(rows)
     classes = second_classes(rows, side, dead)
     causes, by_place = Counter(), defaultdict(Counter)
@@ -873,6 +872,10 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     except mpc.Fail as e:
         out["swings"], out["no_swings"] = [], [f"all, {e}"]
     out["out_of_reach_s"] = lost if result == "given up" else None
+    # Past the second from which the key could not be timed too: a party that stalls is out of reach by that.
+    if quiet := db.no_fight(key, min(x for x in (rows.last, played_to, db.progress(key)["ended"]) if x)):
+        quiet["place"] = places.stood_at(db, key, place_at(quiet["from_s"]), quiet["to_s"])
+    out["no_fight"] = quiet
     out = tidy(out)
     if with_side:
         out["byplace"] = mpc.byplace.ours_side(mpc.Ours(str(db.path)), key, bounds, rows.end, rows.wipes)
@@ -1052,13 +1055,30 @@ def stopped_lines(sets):
     return out
 
 
+def quiet_cell(k):
+    """A key's longest time without an open fight, when it began and where the party stood as it ended."""
+    q = k["no_fight"]
+    return f"{q['seconds']:.0f} from {q['from_s']:.0f}, {q['place']}" + (f" (over {q['over_s']})" if q["long"] else "") if q else "-"
+
+
+def quiet_lines(sets):
+    """One line per set with keys whose party had no open fight for longer than a party that goes on."""
+    out = []
+    for name, s in sets.items():
+        if keys := [k for k in s["keys"] if k["no_fight"] and k["no_fight"]["long"]]:
+            out += [f"**No fight for a long time** in {name}: " + "; ".join(
+                f"{k['key']} for {k['no_fight']['seconds']:.0f} s from second {k['no_fight']['from_s']:.0f}, at {k['no_fight']['place']} (bound {k['no_fight']['over_s']} s)"
+                for k in keys) + ". A party that goes on has its next fight sooner.", ""]
+    return out
+
+
 def differ_lines(sets):
     """The warning for each set whose bots `play` found different from their logged players, or could not compare."""
     out = []
     for name, found in sets.items():
         if "unanswered" in found:
             out += [f"**Warning: the check of the bots gave no answer** in {name} ({found['unanswered']}): they are not known to be the logged players.", ""]
-        else:
+        if "differ" in found:
             who = "; ".join(f"{bot}: {', '.join(d)}" for bot, d in found["differ"].items())
             out += [f"**Warning: a bot was not its logged player** in {name}: {who}.", ""]
     return out
@@ -1274,6 +1294,7 @@ def render(doc, dun):
     out += [f"Limit {num(doc['limit_s'])} s; {span}. A second counts as fight when a blow falls between the party and a creature it "
             "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
     out += stopped_lines(sets)
+    out += quiet_lines(sets)
     out += unchecked_lines(doc["unchecked"])
     out += [f"- {x['lead']['clock']}" for x in logs.values() if x["lead"]["clock"]] + [""] if logs else []
     out += log_choice_section(doc, dun)
@@ -1296,8 +1317,8 @@ def render(doc, dun):
                           f"{num(b['least_health_pct'])} % left" if b["least_health_pct"] is not None else "in the fight at the end" for b in k["bosses"])
         at = "" if k["result"] == "finished" else f"{k['place']}, pull {k['last_pull']}"
         rows.append([k["key"], f"+{k['level']}", key_result(k), k["deaths"], ", ".join(f"{w['t']:.0f}" for w in k["wipes"]) or "-", boss,
-                     f"{k['forces']}/{k['forces_need']}", at])
-    keys_part += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "where it stood"], rows)
+                     f"{k['forces']}/{k['forces_need']}", quiet_cell(k), at])
+    keys_part += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "longest without a fight (s)", "where it stood"], rows)
     if len(sets) > 1:
         keys_part += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else
                            f"{key_result(k) if k['result'] == 'server stopped' else 'no'}, {k['forces']} forces") +
@@ -2187,7 +2208,7 @@ def dungeons():
 @click.option("--stage", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="a stage file: with --levels its parties are dealt to the keys in order, over and over; without --levels it is staged as it is")
 @click.option("--refs", metavar="RUN,RUN|all", help="play the parties of these raider.io runs, each on its own route: one key each at its logged level, or with --levels dealt to the "
               "keys; a run not stored yet is fetched. all: every stored run of the dungeon with a stage, of the levels --levels names")
-@click.option("--verify/--no-verify", default=True, show_default=True, help="compare every staged bot with its logged player once the parties are prepared")
+@click.option("--verify/--no-verify", default=True, show_default=True, help="compare every staged bot with its logged player once its party is prepared, before its key starts")
 @click.option("--stage-timeout", "stage_s", type=click.IntRange(min=1, max=3000), help="seconds the staging may take (default: 75 a party, at least 600)")
 @click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path), help="the directory for the archive, the logs and the samples")
 @click.option("--load-max", type=float, default=40, show_default=True, help="the host's one-minute load the set starts below")

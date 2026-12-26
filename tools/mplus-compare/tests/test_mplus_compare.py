@@ -722,6 +722,70 @@ def test_our_casts_count_the_heals_ahead_of_a_blow(mc):
     assert [(t, s) for t, s, _, _ in mc.our_casts(party, 1, 0, 10)] == [(5, 8004)]
 
 
+def test_landed_casts_are_timed_at_the_landing_and_lost_ones_left_out(mc):
+    """Surge (1) on an enemy, Tyrant (2) on the caster, Touch (3) at once: our log has the begin of each and, for a cooldown, of those that never land."""
+    checks = [(12_800, {"spell": 1, "read_ms": 2800}), (32_500, {"spell": 1, "why": "cancelled_by_core"}), (52_300, {"spell": 2, "read_ms": 2300}),
+              (62_300, {"spell": 2, "why": "cancelled_by_core"}), (63_800, {"spell": 2, "read_ms": 2300}), (11_600, {"spell": 3, "why": "no observable effect"}),
+              (80_000, {"spell": 4, "why": "target_gone"})]
+    holds = [(10_000, {"what": "face_hold", "spell": 1}), (11_500, {"what": "face_hold_end", "spell": 1, "outcome": "landed"}),
+             (30_000, {"what": "face_hold", "spell": 1}), (30_400, {"what": "face_hold_end", "spell": 1, "outcome": "cancelled"})]
+    begun = [(10_000, 1), (30_000, 1), (50_000, 2), (60_000, 2), (61_500, 2), (78_000, 4)]
+
+    class Db:
+        sampled = True
+
+        def rows(self, guids, feature, types, lo, hi, run):
+            got = {("rotation", ("cast_verified", "cast_unverified")): checks, ("rotation", "cast"): holds,
+                   ("cooldown", "cast"): [(t, {"spell": s}) for t, s in begun]}.get((feature, types), [])
+            return [(t, 1, d) for t, d in sorted(got, key=lambda r: r[0]) if lo <= t <= hi]
+
+        def q(self, sql, *args):
+            # a sample each half second: Tyrant's bar runs from 50.0 to 51.2, from 60.0 to 60.3 and from 61.5 to 62.7
+            return [(50_100, 2), (50_600, 2), (51_100, 2), (60_100, 2), (61_600, 2), (62_100, 2), (62_600, 2)]
+    party = type("P", (), {"db": Db(), "run": 1})()
+    landed = [(t, s) for t, s, _, _ in mc.landed_casts(party, 1, 0, 100_000, ("rotation", "cooldown"))]
+    assert landed == [(11_500, 1), (11_600, 3), (51_350, 2), (62_850, 2), (78_000, 4)]
+    # The window takes a cast by its landing.
+    assert [s for _, s, _, _ in mc.landed_casts(party, 1, 11_000, 51_000, ("rotation", "cooldown"))] == [1, 3]
+
+
+def add_cooldowns(p):
+    """Our dps begins Bladestorm six times with a cast bar of 4 s and Avatar as it lands, and loses two more casts of it."""
+    con = sqlite3.connect(p)
+    for i in range(6):
+        for t, feature, typ, d in ((0, "cooldown", "cast", {"spell": 9001}), (0, "rotation", "cast", {"what": "face_hold", "spell": 9001}),
+                                   (4, "rotation", "cast", {"what": "face_hold_end", "spell": 9001, "outcome": "landed"}),
+                                   (4.8, "rotation", "cast_verified", {"spell": 9001, "read_ms": 4800}), (4.1, "cooldown", "cast", {"spell": 9002})):
+            con.execute("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,3,'Combat',?,?,?)", (T0 + int((60 * i + 10 + t) * 1000), feature, typ, json.dumps(d)))
+    for s in (40, 100):
+        for t, feature, typ, d in ((0, "cooldown", "cast", {"spell": 9001}), (0, "rotation", "cast", {"what": "face_hold", "spell": 9001}),
+                                   (1, "rotation", "cast", {"what": "face_hold_end", "spell": 9001, "outcome": "cancelled"}),
+                                   (4.8, "rotation", "cast_unverified", {"spell": 9001, "why": "cancelled_by_core"})):
+            con.execute("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,3,'Combat',?,?,?)", (T0 + int((s + t) * 1000), feature, typ, json.dumps(d)))
+    con.commit()
+    con.close()
+
+
+def test_cooldowns_pair_our_casts_by_their_landing(mc, env, monkeypatch):
+    p = make_db(env)
+    add_cooldowns(p)
+    at = [(60 * i + 10.0, 9001, None, {}) for i in range(6)] + [(60 * i + 10.1, 9002, None, {}) for i in range(6)]
+    ours = mc.Ours(str(p))
+    party, = ours.parties()
+    window = type("W", (), {"lo": T0, "hi": T0 + 400_000})
+    monkeypatch.setattr(mc, "ref_player_casts", lambda *a, **k: {7: at})
+    monkeypatch.setattr(mc, "ref_player_damage", lambda *a: {})
+    monkeypatch.setattr(mc, "window_parties", lambda ctx: [(party, window)])
+    spells = type("S", (), {"name": staticmethod(lambda i: {9001: "Bladestorm", 9002: "Avatar"}.get(i, "Slam"))})
+    win = type("Win", (), {"ref": lambda *a: type("R", (), {"lo": 0, "hi": 400, "label": "x"}), "describe": lambda self: "x"})()
+    ref = type("Ref", (), {"label": "r"})()
+    ctx = type("C", (), dict(ref=ref, ours=[ours], parties=[party], win=win, spells=spells, specs=lambda self: (["Warrior-Arms"], [], []),
+                             ref_spec=lambda self, spec: [7], ours_label=lambda self: "ours"))()
+    table = next(t for t in mc.cooldowns(ctx).as_dict()["tables"] if t["title"].endswith("cast together"))
+    got = {tuple(r[:2]): r[5:7] for r in table["rows"]}
+    assert got == {("Bladestorm", "Avatar"): [6, 1.0], ("Avatar", "Bladestorm"): [6, 1.0]}
+
+
 def test_idle(mc):
     assert mc.combat_stretches([0, 5, 10, 30, 31]) == [(0, 10)]
     assert mc.idle_gaps([(0, 0), (1, 1), (5, 7.5)], [(0, 10)]) == [(2.2, 2.8), (7.5, 2.5)]
