@@ -243,6 +243,7 @@ commit "touch for the reap"
 WOW_TIDY_CPUSET=0-3 gate HEAD~1 HEAD >/dev/null
 if grep -qx "rm -f tidy-a-$DEAD" "$TMP/state/calls.log" && grep -qx "rm -f tidy-queue-b-$DEAD" "$TMP/state/calls.log" \
     && ! grep -qE "rm -f tidy-(a-$$|other)\$" "$TMP/state/calls.log"; then ok "only the containers of dead runs are removed"; else bad "reap: $(grep 'rm -f' "$TMP/state/calls.log")"; fi
+if grep -q "run -d .*--cpu-shares 128" "$TMP/state/calls.log"; then ok "the container yields to the game servers"; else bad "cpu shares: $(grep 'run -d' "$TMP/state/calls.log")"; fi
 if grep -q "run -d .*--cpuset-cpus 0-3" "$TMP/state/calls.log"; then ok "the container is pinned"; else bad "cpuset: $(grep 'run -d' "$TMP/state/calls.log")"; fi
 rm -f "$TMP/state/ps"
 

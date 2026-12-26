@@ -319,6 +319,10 @@ def cmake_args():
     return out.splitlines()
 
 
+# The game servers on the same hyperthreads come first, as with dev-loop.sh's builders.
+CPU_SHARES = "128"
+
+
 def cpuset():
     """All but the last 8 hyperthreads (the live stack's), as dev-loop.sh pins its builders; "" is no pin."""
     n = os.cpu_count() or 8
@@ -377,7 +381,7 @@ class Tree:
         docker("rm", "-f", self.name, check=False)
         cpus = cpuset()
         LIVE.add(self.name)
-        docker("run", "-d", "--name", self.name, *(["--cpuset-cpus", cpus] if cpus else []), "--entrypoint", "sleep", "-u", uid, "-w", "/build", "-e", "HOME=/tmp",
+        docker("run", "-d", "--name", self.name, *(["--cpuset-cpus", cpus] if cpus else []), "--cpu-shares", CPU_SHARES, "--entrypoint", "sleep", "-u", uid, "-w", "/build", "-e", "HOME=/tmp",
                "-e", "GIT_OPTIONAL_LOCKS=0", "-v", f"{self.wt}:/src:ro", "-v", f"{common}:{common}:ro",
                "-v", f"{self.build}:/build", "-v", f"{HERE}:/tidy:ro", IMAGE, "infinity")
         self.up = True
