@@ -130,6 +130,8 @@ clock. Read the code path the task names, fix it, then run the task's check to s
 
 1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, deploy, restart);
    `--sql` when only `sql/` changed (a restart), `--force` when it reports nothing to build.
+   Run `./dev-loop.sh --stack <name>` from the repo root as its own Bash call, never chained with edits,
+   commits or cleanup; write `rm` targets as literal paths, not shell variables.
 2. Confirm the built change with these (no `--help` needed); a cause is found in the code and the data, not by
    watching the server:
    - `tools/observe/observe <slice> logs --grep RE [--match tail|head|count] [--lines N≤5000]` scans the
