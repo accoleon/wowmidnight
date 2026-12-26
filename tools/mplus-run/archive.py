@@ -22,6 +22,10 @@ import zstcache  # noqa: E402
 KEYSTONE_DIFFICULTY = 8
 AVOIDED = ("miss", "dodge", "parry", "immune", "evade", "deflect")
 LIVE_FILE = "logs/worldserver/bots-events.sqlite"   # under a stack's directory
+# The seconds without an open fight above which a party counts as stalled: of a key from the entrance, whose fights follow each other, the run back
+# after a wipe among them, and of a key that starts past some of its pulls, whose party first walks by them.
+NO_FIGHT_S, NO_FIGHT_LATE_S = 240, 420
+LATE_START_S = 5     # the pulls a stage file calls done die within this many seconds of the key's start; no party kills anything so soon
 
 Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
 Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original absorbed", defaults=(0, 0))   # original: before absorbs, 0 when avoided
@@ -205,11 +209,20 @@ class Archive:
         return row[0] if row else ""
 
     def prepared_parties(self, run, since_ms):
-        """{(group, instance)} of a run whose preparation for the key is over since `since_ms`: the party's ready check or a
-        later step of the key's start has a row, or the party goes on without a key."""
-        over = ("ready_check", "countdown", "insert", "running", "skipped")
-        return {(d.get("group"), d.get("instance_id")) for t, _, d in self._kind("Group", "run", "keystone", run)
-                if t >= since_ms and d.get("result") in over}
+        """{(group, instance): {names, start_ms}} of a run whose preparation for the key is over since `since_ms`: the party's ready check or a
+        later step of the key's start has a row, or the party goes on without a key. `names`: its members; `start_ms`: when its key started, None
+        before that."""
+        over, out = ("ready_check", "countdown", "insert", "running", "skipped"), {}
+        for t, _, d in self._kind("Group", "run", "keystone", run):
+            if t >= since_ms and d.get("result") in over:
+                party = out.setdefault((d.get("group"), d.get("instance_id")), dict(names=set(), start_ms=None))
+                if d["result"] == "running" and party["start_ms"] is None:
+                    party["start_ms"] = t - (d.get("elapsed_ms") or 0)
+        names = dict(self.con.execute("select guid, name from bot"))
+        for _, g, d in self._kind("Group", "run", "enter", run) if out else ():
+            if (party := out.get((d.get("group"), d.get("instance_id")))) and g in names:
+                party["names"].add(names[g])
+        return out
 
     def keys(self, spec_names, challenge_mode=None):
         """The keystone runs, in the order of level and label. `spec_names`: ChrSpecialization id -> "Class-Spec"."""
@@ -542,6 +555,24 @@ class Archive:
                                    (key.run, key.instance, key.start_ms, key.start_ms + int(e.t * 1000), e.creature)).fetchone()
             out.append(e._replace(t=(row[0] - key.start_ms) / 1000, x=row[1], y=row[2]) if row and row[1] is not None else e)
         return out
+
+    def no_fight(self, key, end):
+        """{seconds, from_s, to_s, over_s, long} of the longest time up to second `end` of a key in which no creature is in a fight with the party.
+        `over_s`: the most a party that goes on has, by where the key starts; `long`: it is longer. None where the archive does not record the fights."""
+        if not self.con.execute("select 1 from sqlite_master where name='creature_combat'").fetchone():
+            return None
+        stop, free, best = key.start_ms + int(end * 1000), key.start_ms, (0, key.start_ms)
+        for a, b in self.con.execute("select begin_ms, end_ms from creature_combat where run_id=? and instance_id=? and begin_ms<=? order by begin_ms",
+                                     (key.run, key.instance, stop)):
+            best = max(best, (a - free, free), key=lambda x: x[0])
+            free = max(free, stop if b is None else b)
+        ms, at = max(best, (stop - free, free), key=lambda x: x[0])
+        over = NO_FIGHT_LATE_S if self.starts_late(key) else NO_FIGHT_S
+        return dict(seconds=ms / 1000, from_s=(at - key.start_ms) / 1000, to_s=(at + ms - key.start_ms) / 1000, over_s=over, long=ms > over * 1000)
+
+    def starts_late(self, key):
+        """Whether pulls of the route were dead as the key started (`pulls_done` of its stage file)."""
+        return next(self.rows(key, LATE_START_S, kinds=(("run", "keystone_forces"),), table=self.tables[0]), None) is not None
 
     def first_blow(self, key, guid, second, within_s=60):
         """Seconds from `second` to the member's next damage on a creature, or None within `within_s`."""

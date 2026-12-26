@@ -973,6 +973,11 @@ class Suffix(unittest.TestCase):
                              "party Longnamelong,Bbb\n  finder 12\n  camera Longnamelong self  # the camera\n", "kb")
         self.assertIn("  camera Longnamelokb self  # the camera\n", got)
 
+    def test_cooldown_line_follows_its_bot(self):
+        got = sl.with_suffix("bot Longnamelong Orc Male Mage Fire 90\nbot Bbb Orc Male Priest Holy 90\nparty Longnamelong,Bbb\n"
+                             "  pulls_done 11\n  cooldown Longnamelong 1236616 25  # Bloodlust of Bbb\n  cooldown Bbb 64843 57\n", "kb")
+        self.assertIn("  cooldown Longnamelokb 1236616 25  # Bloodlust of Bbb\n  cooldown Bbbkb 64843 57\n", got)
+
     def test_errors(self):
         with self.assertRaises(sl.StageError):
             sl.with_suffix(self.TEXT, "k1")
@@ -1664,6 +1669,19 @@ class Verify(unittest.TestCase):
             with unittest.mock.patch.multiple(sl, ROOT=here, MAIN=main):
                 self.assertEqual(sl.run_observe(["own", "x"]), (0, "worktree own x\n"))
                 self.assertEqual(sl.run_observe(["other", "x"]), (0, "main other x\n"))
+
+    def test_a_bot_that_differs_is_read_again_unless_once(self):
+        def readings(pauses_s):
+            with tempfile.TemporaryDirectory() as d:
+                server = FakeServer(self.TEXT, d, lambda kind, answer: answer.replace("id=271887", "id=1") if kind == "save" else answer)
+                self.assertTrue(any(r["off"] for r in sl.verify_stage("s1", self.TEXT, server, data()[1], pauses_s=pauses_s)))
+            return sum(c[1] == "stage-save" for c in server.calls)
+        self.assertEqual((readings((0, 0)), readings(())), (3, 1))
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d) / "x.stage"
+            stage.write_text(self.TEXT)
+            p = subprocess.run([str(TOOL), "verify", "live", str(stage), "--once"], capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stderr), (2, "stage-library: verify reads a slice's staged characters, never the live stack\n"))
 
     def test_live_and_a_file_without_bots_are_refused(self):
         with self.assertRaises(sl.StageError):

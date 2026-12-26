@@ -18,6 +18,7 @@ from pathlib import Path
 import psutil
 
 import archive as arc
+import places
 
 EXPECTED = {   # the settings of a measured set: nothing learned during it, performance rows on, no bots but the parties
     "Bot.Dungeon.GatherLearn": "0", "Bot.Perf.Enable": "1", "Bot.AutoLogin.Min": "0", "Bot.AutoLogin.Max": "1", "Log.Async.Enable": "1"}
@@ -31,8 +32,9 @@ STAGE_MIN_S, STAGE_PARTY_S = 600, 75   # the wait for `stack.sh stage`: per part
 STAGE_MAX_S = 3000                     # `stack.sh stage --timeout` takes no more
 STAGE_OVERHEAD_S = 300                 # what `stack.sh stage` does around its own wait
 PREP_S = 300       # after the staging every party is through its preparation for the key within this many seconds
+CHECK_POLL_S = 1   # the check of the bots looks for a party that is prepared: its key starts some 15 s later
 ROTATION_SCRIPT = "contrib/bots/rotation-dsl/compile_dsl.py"
-RECHECK_S, RECHECK_PAUSE_S = 60, 10   # a bot that differs is compared again, for this long after the first answer, with this pause before each time
+RECHECK_S, RECHECK_PAUSE_S = 60, 5   # a party with a bot that differs is compared again for this long after its first comparison, with this pause before each time
 EXIT_BOTS = 3      # the set is whole and saved, but a staged bot differs from its logged player or the check gave no answer
 
 
@@ -208,9 +210,9 @@ def stage_timeout_s(parties):
     return min(max(STAGE_MIN_S, STAGE_PARTY_S * parties), STAGE_MAX_S)
 
 
-def verify_command(name, path):
-    """Compares the characters on the slice with the stage file they were made from: exit 1 when one differs."""
-    return ["tools/stage-library/stage-library", "verify", name, path]
+def verify_command(name, path, once=False):
+    """Compares the characters on the slice with the stage file they were made from: exit 1 when one differs. `once`: from one reading."""
+    return ["tools/stage-library/stage-library", "verify", name, path, *(["--once"] if once else [])]
 
 
 def differences(code, text):
@@ -221,10 +223,53 @@ def differences(code, text):
     return ({m[1]: [line.strip() for line in m[2].splitlines() if line] for m in found} or None) if code == 1 else None
 
 
-def parties_with(text, names):
-    """The parties of a stage text that hold one of `names`, whole: a bot's group is compared with all of its members."""
-    held = [p for p in split_parties(text) if any(re.search(rf"^bot[ \t]+{re.escape(n)}(?!\S)", p, re.M) for n in names)]
-    return "".join(held) or text
+class BotCheck:
+    """The staged bots of a set beside their logged players, each party from its preparation on: before its key starts nothing has used up a
+    consumable, killed anybody or ended the group. `step` is one look at the archive with at most one reading of the server."""
+
+    def __init__(self, text, compare, clock):
+        self.compare, self.clock = compare, clock      # compare(stage text) -> (exit code, answer, differences)
+        self.left = [dict(text=p, names=set(re.findall(r"^bot[ \t]+([^\s,]+)", p, re.M)), since=None, next=0, found=None, why="was not prepared") for p in split_parties(text) or [text]]
+        self.differ, self.unread = {}, []
+
+    def step(self, prepared, everyone=False):
+        """`prepared()`: `Archive.prepared_parties`; `everyone`: the parties not prepared are compared as they are. False when all is settled."""
+        now, ready = self.clock.time(), prepared()
+        due = [p for p in self.left if now >= p["next"] and (everyone or any(p["names"] & r["names"] for r in ready.values()))]
+        if due:
+            code, text, found = self.compare("\n".join(p["text"] for p in due))
+            end_ms, ready = self.clock.time() * 1000, prepared()
+            for p in due:
+                p["since"], p["next"] = p["since"] or now, self.clock.time() + RECHECK_PAUSE_S
+                started = next((r["start_ms"] for r in ready.values() if p["names"] & r["names"]), None)
+                off = None if found is None else {n: d for n, d in found.items() if n in p["names"]}
+                if off is None:
+                    p["why"] = f"exit {code}: {text.strip().splitlines()[-1] if text.strip() else 'no text'}"
+                elif not off:
+                    p["found"] = {}
+                elif p["found"] is not None:       # a bot that was right once is right; what differed first is what differs
+                    p["found"] = {n: d for n, d in p["found"].items() if n in off}
+                elif started is None or started > end_ms:
+                    p["found"] = off
+                else:
+                    p["why"] = "was first read after its key had started"
+                if p["found"] == {} or self.clock.time() - p["since"] >= RECHECK_S:
+                    self.settle(p)
+        return bool(self.left)
+
+    def settle(self, party):
+        self.left.remove(party)
+        if party["found"] is None:
+            self.unread.append(f"the party of {min(party['names'], default='?')} {party['why']}")
+        else:
+            self.differ |= party["found"]
+
+    def result(self):
+        """True, or {"differ": {bot: [differences]}} and {"unanswered": why} for what is not as staged and not known."""
+        for party in list(self.left):
+            self.settle(party)
+        out = ({"differ": self.differ} if self.differ else {}) | ({"unanswered": "; ".join(self.unread)} if self.unread else {})
+        return out or True
 
 
 def slice_home(root, name):
@@ -245,6 +290,7 @@ class Plan:
         self.load_max, self.tick_max, self.wait_s, self.down, self.spec_names = load_max, tick_max, wait_s, down, spec_names
         self.shell, self.clock = shell or Shell(root), clock
         self.crash = None
+        self.quiet_places = {}   # (key label, second a time without a fight began) -> the place
         if name == "live" or not re.fullmatch(r"[A-Za-z0-9][\w-]*", name):
             raise PlayError(f"{name!r} is no slice: a set runs on a slice of ./stack.sh list, never on the live stack")
         self.home = slice_home(root, name)
@@ -334,13 +380,14 @@ class Plan:
         print("5. stage the parties")
         print(show(self.stage()))
         if self.verify:
-            print(f"  wait up to {PREP_S} s until every party is through its preparation for the key, then compare every bot with it while the keys are read; "
-                  f"compare those that differ again for {RECHECK_S} s")
-            print(show(verify_command(self.name, self.set_file)))
+            print(f"  meanwhile compare the bots of each party with it once the party is through its preparation, before its key starts; compare the parties with a "
+                  f"bot that differs again for {RECHECK_S} s, and any party not prepared {PREP_S} s after the staging as it is")
+            print(show(verify_command(self.name, self.out / "verify.stage", once=True)))
             print(f"  a difference that stays is in set.json and the report, and the exit code is {EXIT_BOTS}")
         else:
             print("  the bots are not checked (--no-verify)")
         print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
+        print(f"  name a party without an open fight for over {arc.NO_FIGHT_S} s ({arc.NO_FIGHT_LATE_S} s in a key that starts past some of its pulls)")
         print("  a server that starts again meanwhile (a new run of the archive, or a new start time of its container) ends the set at once: "
               "it is saved, the keys still running are \"server stopped\", and the exit code is 2")
         print(f"7. save bots-events.sqlite.zst, the server's logs, set.json and MD5SUMS to {self.out}")
@@ -453,62 +500,43 @@ class Plan:
         return ["rotations: the generated SQL is older than contrib/bots/rotations/:\n    " + "\n    ".join(stale) +
                 f"\n    fix: in {tree} run `python3 {ROTATION_SCRIPT} --migration`, commit the file, then ./dev-loop.sh --stack {self.name}"]
 
-    def wait_prepared(self, since_ms, boot):
-        """Waits until every party staged since `since_ms` is through its preparation for the key, up to PREP_S. A party that
-        still prepares has bots that eat or buff, which the check of the bots would report as different. The server starts
-        each key itself, so a party that was ready earlier may be in its key by now."""
-        until, told = self.clock.time() + PREP_S, False
-        while True:
-            db = arc.Archive(self.archive, live=True)
-            ready, again = len(db.prepared_parties(boot[0], since_ms)), self.restarted(db, boot)
-            db.con.close()
-            if ready >= len(self.keys):
-                return self.say(f"all {ready} parties are prepared")
-            if again or self.clock.time() >= until:
-                why = "the server started again" if again else f"after {PREP_S} s"
-                return self.say(f"{ready} of {len(self.keys)} parties are prepared ({why}): the bots are checked as they are")
-            if not told:
-                told = True
-                self.say(f"waiting for the parties to prepare ({ready} of {len(self.keys)})")
-            self.clock.sleep(POLL_S)
-
-    def check_bots(self, result, done):
-        """Compares the staged bots with the stage file into `result["bots"]`: True, or {"differ": {bot: [differences]}}, or
-        {"unanswered": why}. A passing aura reads as a difference, so the bots that differ are compared again, and only one that
-        differs every time counts. Runs beside the watch of the keys."""
-        def compare(path):
-            code, text = self.shell.run(verify_command(self.name, path), 300)
+    def check_bots(self, result, since_ms, run, over):
+        """Compares the staged bots with the stage file into `result["bots"]`, a party at a time, while the parties are staged and play: until
+        all are settled, or once more after `over`. `result["staged"]`: when the staging was done, None before."""
+        def compare(text):
+            path = self.out / "verify.stage"
+            path.write_text(text, encoding="utf-8")
+            code, answer = self.shell.run(verify_command(self.name, path, once=True), 300)
             with open(self.out / "verify.txt", "a") as f:
-                f.write(f"---- {time.strftime('%H:%M:%S')} {path.name}, exit {code}\n{text.rstrip()}\n")
-            return code, text, differences(code, text)
+                f.write(f"---- {time.strftime('%H:%M:%S')} {', '.join(re.findall(r'^party[ \t]+([^\s,]+)', text, re.M))}, exit {code}\n{answer.rstrip()}\n")
+            return code, answer, differences(code, answer)
 
-        code, text, found = compare(self.set_file)
-        until = self.clock.time() + RECHECK_S
-        while found != {} and self.clock.time() < until and not done.is_set():
-            self.say("the check of the bots gave no answer: again" if found is None else f"comparing again: {', '.join(found)}")
-            self.clock.sleep(RECHECK_PAUSE_S)
-            if found is None:
-                code, text, found = compare(self.set_file)
-                continue
-            path = self.out / "verify-again.stage"
-            path.write_text(parties_with(self.set_file.read_text(encoding="utf-8"), found), encoding="utf-8")
-            again = compare(path)[2]
-            if again is not None:
-                found = {n: again[n] for n in found if n in again}
-        if found is None:
-            last = text.strip().splitlines()[-1] if text.strip() else "no text"
-            result["bots"] = {"unanswered": f"exit {code}: {last}"}
-        else:
-            result["bots"] = {"differ": found} if found else True
+        def prepared():
+            db = arc.Archive(self.archive, live=True)
+            found = db.prepared_parties(run, since_ms)
+            db.con.close()
+            return found
+
+        check, more, late = BotCheck(self.set_file.read_text(encoding="utf-8"), compare, self.clock), True, False
+        while more:
+            last = over.is_set()
+            if not late and result["staged"] and self.clock.time() - result["staged"] >= PREP_S:
+                late = True
+                self.say(f"{PREP_S} s after the staging: the bots of the parties that are not prepared are checked as they are")
+            more = check.step(prepared, everyone=late or last) and not last
+            if more:
+                over.wait(CHECK_POLL_S)
+        result["bots"] = check.result()
         self.say("the bots are as staged" if result["bots"] is True else self.bots_line(result["bots"]))
 
     def bots_line(self, bots):
         """One line on what the check of the bots found wrong."""
+        why = []
+        if "differ" in bots:
+            why.append("a staged bot is not the logged player: " + "; ".join(f"{n}: {', '.join(d)}" for n, d in bots["differ"].items()))
         if "unanswered" in bots:
-            why = f"the check of the bots gave no answer ({bots['unanswered']})"
-        else:
-            why = "a staged bot is not the logged player: " + "; ".join(f"{n}: {', '.join(d)}" for n, d in bots["differ"].items())
-        return f"{why}; see {self.out / 'verify.txt'}"
+            why.append(f"the check of the bots gave no answer ({bots['unanswered']})")
+        return f"{'; '.join(why)}; see {self.out / 'verify.txt'}"
 
     def tick_ms(self):
         code, text = self.shell.run(self.console("bots perf"))
@@ -594,12 +622,29 @@ class Plan:
                 p |= dict(result=f"out of reach of its limit at {at:.0f} s, given up", out_of_reach_s=at, deaths=len(done["died"]))
             if old and "out_of_reach_s" in old:
                 p |= {f: old[f] for f in ("result", "out_of_reach_s", "deaths")}
+        until = [running_s, self.dun.give_up_s, *(s for s in (p["ended"], self.until_s) if s is not None)]
+        p["no_fight"] = self.no_fight(db, k, min(until))
         return p
+
+    def no_fight(self, db, k, end):
+        """`Archive.no_fight` with the place the party stood at as that time ended; the place is read once for each such time."""
+        if (quiet := db.no_fight(k, end)) and quiet["long"]:
+            at = (k.label, quiet["from_s"])
+            if at not in self.quiet_places:
+                rows = db.read(k, max(quiet["from_s"], 1))
+                side = places.Side(self.dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+                self.quiet_places[at] = places.place_namer(places.key_bounds(self.dun, rows, side))(quiet["from_s"])
+            quiet["place"] = places.stood_at(db, k, self.quiet_places[at], quiet["to_s"])
+        return quiet
+
+    @staticmethod
+    def quiet_line(quiet):
+        return f"no open fight for {quiet['seconds']:.0f} s from second {quiet['from_s']:.0f}, at {quiet['place']} (bound {quiet['over_s']} s)"
 
     def watch(self, since_ms, boot=None):
         """Follow the keys until each is over. {key label: its last state}, and why the watch ended early. A server that started
         again since `boot` ends the watch: a key that was not over then is "server stopped", and `self.crash` holds the two times."""
-        begun, keys, state, told = self.clock.time(), [], {}, set()
+        begun, keys, state, told, quiet_told = self.clock.time(), [], {}, set(), set()
         boot, self.crash = boot or self.boot(), None
         while True:
             db = arc.Archive(self.archive, live=True)
@@ -622,6 +667,10 @@ class Plan:
             for k in keys:
                 p = self.judge(db, k, now - k.start_ms / 1000, state.get(k.label) if k.label in told else None)
                 state[k.label] = p
+                quiet = p["no_fight"]
+                if quiet and quiet["long"] and (k.label, quiet["from_s"]) not in quiet_told:
+                    quiet_told.add((k.label, quiet["from_s"]))
+                    self.say(f"WARNING {k.label} +{k.level}: {self.quiet_line(quiet)}: the party has stalled")
                 if p["result"] != "running" and k.label not in told:
                     told.add(k.label)
                     self.say(f"{k.label} +{k.level}: {p['result']}" + (f" in {p['elapsed_s']:.0f} s" if p["complete"] else "") +
@@ -671,7 +720,7 @@ class Plan:
             raise PlayError(f"{self.out} holds a set already")
         # Both by hand: a process a script starts in the background ignores SIGINT unless it asks for it.
         handlers = {sig: signal.signal(sig, self._interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
-        done, sampler, checker = threading.Event(), None, None
+        done, over, sampler, checker = threading.Event(), threading.Event(), None, None   # over: no key is left to check the bots of
         try:
             self.ready_settings()
             if bad := self.preflight():
@@ -684,24 +733,25 @@ class Plan:
             since, boot = self.clock.time(), self.boot()
             sampler = threading.Thread(target=self.sample, args=(done,), daemon=True)
             sampler.start()
+            checked = {"bots": False, "staged": None}
+            if self.verify:
+                (self.out / "verify.txt").write_text("")
+                checked["bots"] = {"unanswered": "the check ended with an error"}
+                checker = threading.Thread(target=self.check_bots, args=(checked, int(since * 1000), boot[0], over), daemon=True)
+                checker.start()
+            else:
+                self.say("the bots are NOT checked (--no-verify)")
             self.say(f"staging {len(self.keys)} parties (up to {self.stage_s} s)")
             code, text = self.shell.run(self.stage(), self.stage_s + STAGE_OVERHEAD_S)
             (self.out / "stage.log").write_text(text)
             if code:
                 raise PlayError(f"staging failed (exit {code}), see {self.out / 'stage.log'}", text.strip()[-400:])
-            checked = {"bots": False}
-            if self.verify:
-                self.wait_prepared(int(since * 1000), boot)
-                (self.out / "verify.txt").write_text("")
-                checked["bots"] = {"unanswered": "the check ended with an error"}
-                checker = threading.Thread(target=self.check_bots, args=(checked, done), daemon=True)
-                checker.start()
-            else:
-                self.say("the bots are NOT checked (--no-verify)")
+            checked["staged"] = self.clock.time()
             state, early = self.watch(int(since * 1000), boot)
             if self.crash:
                 self.say(f"SERVER STOPPED: {early}")
             self.clock.sleep(AFTER_S)
+            over.set()
             if checker:
                 checker.join()
             done.set()
@@ -725,6 +775,7 @@ class Plan:
             raise
         finally:
             done.set()
+            over.set()
             self.shell.stop()
             for thread in (sampler, checker):
                 if thread:

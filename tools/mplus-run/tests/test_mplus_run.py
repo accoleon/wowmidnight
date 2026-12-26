@@ -823,7 +823,7 @@ class Verifies(FakeShell):
         if "verify" not in args:
             return super().run(args, timeout)
         self.calls.append(args)
-        self.compared.append(Path(args[-1]).read_text())
+        self.compared.append(Path(args[args.index("verify") + 2]).read_text())
         return self.verifies.pop(0) if len(self.verifies) > 1 else self.verifies[0]
 
 
@@ -833,17 +833,107 @@ def checked_set(slice_root, *answers):
     return shell, make_plan(slice_root, shell, clock=clock)
 
 
-def test_a_passing_difference_is_compared_again_and_does_not_count(slice_root):
-    shell, plan = checked_set(slice_root, (1, DIFFERS), (0, "5 of 5 bots as staged\n"))
-    plan.run()
+class Preparing:
+    """Two parties of a set as the archive shows them to `BotCheck`; `answers`: what each comparison finds, the last one from then on."""
+    TEXT = "\n".join(STAGE.replace("Tanka", "Tanka" + s).replace("Heala", "Heala" + s) for s in ("aa", "ab"))
+
+    def __init__(self, *answers, takes=4):
+        self.clock, self.ready, self.answers, self.compared, self.takes = FakeClock(1000.0), {}, list(answers), [], takes
+        self.check = player.BotCheck(self.TEXT, self.compare, self.clock)
+
+    def compare(self, text):
+        self.compared.append((self.clock.now, set(re.findall(r"^bot (\w+)", text, re.M))))
+        self.clock.sleep(self.takes)
+        found = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        return (124, "no answer within 300 s", None) if found is None else (int(bool(found)), "", found)
+
+    def prepared(self, suffix, starts_s=15):
+        self.ready[suffix] = dict(names={"Tanka" + suffix, "Heala" + suffix}, at=self.clock.now + starts_s)
+
+    def look(self):
+        """What the archive says now: a key's start is known once it is over."""
+        return {k: dict(names=v["names"], start_ms=v["at"] * 1000 if v["at"] <= self.clock.now else None) for k, v in self.ready.items()}
+
+    def run(self, seconds):
+        until = self.clock.now + seconds
+        while self.clock.now < until and self.check.step(self.look):
+            self.clock.sleep(1)
+
+
+def test_each_party_is_compared_before_its_key_starts():
+    p = Preparing({})
+    p.run(5)
+    assert not p.compared
+    p.prepared("aa")
+    p.run(100)
+    p.prepared("ab")    # the first party has played for 90 s by now
+    p.run(10)
+    assert [names for _, names in p.compared] == [{"Tankaaa", "Healaaa"}, {"Tankaab", "Healaab"}]
+    assert p.compared[0][0] < p.ready["aa"]["at"] and p.compared[1][0] < p.ready["ab"]["at"]
+    assert not p.check.left and p.check.result() is True
+
+
+def test_what_a_key_uses_up_is_no_difference():
+    """The bot differed before its key by an aura that passed; the readings during the key find a used potion and nobody in its group."""
+    p = Preparing({"Tankaaa": ["versatility 63, not 0"]}, {"Healaaa": ["grouped with nobody, not Tankaaa"], "Healaab": ["item 241308: 4 in the bags, not 6"]})
+    p.prepared("aa")
+    p.prepared("ab")
+    p.run(200)
+    assert len(p.compared) > 1 and p.check.result() is True
+
+
+def test_a_difference_before_the_key_is_the_one_named():
+    p = Preparing({"Tankaaa": ["head id 1, not 2"]}, {"Tankaaa": ["head id 1, not 2", "item 241308: 4 in the bags, not 6"]})
+    p.prepared("aa")
+    p.prepared("ab")
+    p.run(200)
+    assert p.check.result() == {"differ": {"Tankaaa": ["head id 1, not 2"]}}
+    assert p.compared[-1][1] == {"Tankaaa", "Healaaa"}      # the party without a difference was not read again
+    assert p.clock.now - p.compared[0][0] < player.RECHECK_S + 2 * player.RECHECK_PAUSE_S
+
+
+def test_a_party_first_read_during_its_key_is_not_known_to_differ():
+    p = Preparing({"Tankaaa": ["item 241308: 4 in the bags, not 6"]}, takes=20)
+    p.prepared("aa")
+    p.run(200)
+    assert p.check.result() == {"unanswered": "the party of Healaaa was first read after its key had started; the party of Healaab was not prepared"}
+
+
+def test_a_check_that_answers_the_second_time_counts():
+    p = Preparing(None, {})
+    p.prepared("aa")
+    p.run(100)
+    p.check.step(p.look, everyone=True)
+    assert len(p.compared) == 3 and p.check.result() is True
+
+
+def test_play_compares_a_party_while_the_others_are_staged(slice_root):
+    """The staging goes on until the first party is compared; its key has not started then."""
+    clock, compared = FakeClock(time.time()), threading.Event()
+
+    class Shell(Verifies):
+        def run(self, args, timeout=120):
+            got = super().run(args, timeout)
+            if "verify" in [str(a) for a in args]:
+                compared.set()
+            return got
+
+    def stage():
+        db = Db.__new__(Db)
+        db.con = sqlite3.connect(slice_root / "stacks/active/s1" / player.arc.LIVE_FILE)
+        db.con.executemany("insert into bot values (?,?,3,6)", [(31, "Tankaaa"), (32, "Healaaa")])
+        for g in (31, 32):
+            db.add(1, g, "Group.run.enter", dict(group="G9", instance_id=9), start=int(clock.time() * 1000))
+        db.add(2, 31, "Group.run.keystone", dict(group="G9", instance_id=9, result="ready_check"), start=int(clock.time() * 1000))
+        db.close()
+        assert compared.wait(20), "no party is compared before the staging is done"
+        staged(slice_root, clock)()
+
+    shell = Shell(stage, (0, "2 of 2 bots as staged\n"))
+    make_plan(slice_root, shell, clock=clock).run()
+    assert "Tankaaa" in shell.compared[0] and "Tankaba" not in shell.compared[0] and shell.compared[0].count("\nparty ") == 1
+    assert next(c for c in shell.calls if "verify" in c) == ["tools/stage-library/stage-library", "verify", "s1", str(slice_root / "out/verify.stage"), "--once"]
     assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is True
-    check = next(c for c in shell.calls if "verify" in c)
-    assert check == ["tools/stage-library/stage-library", "verify", "s1", str(slice_root / "out/set.stage")]
-    assert shell.calls.index(check) > next(i for i, c in enumerate(shell.calls) if "stage" in c)
-    # Only the party of the bot that differs, whole, is compared again.
-    assert len(shell.compared) == 2 and "Tankaaa" in shell.compared[1] and "Tankaba" not in shell.compared[1]
-    assert shell.compared[1].count("\nparty ") == 1
-    assert "versatility 63" in (slice_root / "out/verify.txt").read_text()
 
 
 def test_a_lasting_difference_plays_the_set_and_is_named(slice_root):
@@ -851,43 +941,19 @@ def test_a_lasting_difference_plays_the_set_and_is_named(slice_root):
     with pytest.raises(player.BotsError, match="set is saved, but a staged bot is not the logged player: Tankaaa: versatility 63") as e:
         plan.run()
     assert e.value.exit_code == player.EXIT_BOTS and "\n" not in e.value.reason
-    assert 2 < len(shell.compared) <= 1 + player.RECHECK_S // player.RECHECK_PAUSE_S
     doc = json.loads((slice_root / "out/set.json").read_text())
     assert doc["bots_checked"] == {"differ": {"Tankaaa": ["versatility 63, not 0 (limit 9)"]}}
     assert doc["ended_early"] is None and doc["keys"]["x1"]["result"] == "finished"
     assert mr.bots_checked(slice_root / "out/bots-events.sqlite.zst") == doc["bots_checked"]
+    assert "versatility 63" in (slice_root / "out/verify.txt").read_text()
 
 
 @pytest.mark.parametrize("answer", [(124, "no answer within 300 s"), (1, "Traceback (most recent call last):\nKeyError: 'x'\n")])
 def test_a_check_without_an_answer_plays_the_set_and_is_named(slice_root, answer):
-    shell, plan = checked_set(slice_root, answer)
+    _, plan = checked_set(slice_root, answer)
     with pytest.raises(player.BotsError, match="the check of the bots gave no answer"):
         plan.run()
-    assert len(shell.compared) > 1
     assert "unanswered" in json.loads((slice_root / "out/set.json").read_text())["bots_checked"]
-
-
-def test_a_check_that_answers_the_second_time_counts(slice_root):
-    shell, plan = checked_set(slice_root, (2, "stage-library: slice s1 did not answer"), (0, "10 of 10 bots as staged\n"))
-    plan.run()
-    assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is True
-
-
-def test_the_keys_are_read_while_the_bots_are_compared(slice_root, monkeypatch):
-    read = threading.Event()
-
-    class Waits(Verifies):
-        def run(self, args, timeout=120):
-            if "verify" in [str(a) for a in args]:
-                assert read.wait(20), "the keys are not read while the bots are compared"
-            return super().run(args, timeout)
-
-    clock = FakeClock(time.time())
-    plan = make_plan(slice_root, Waits(staged(slice_root, clock), (0, "")), clock=clock)
-    watch = plan.judge
-    monkeypatch.setattr(plan, "judge", lambda *a: (read.set(), watch(*a))[1])
-    plan.run()
-    assert json.loads((slice_root / "out/set.json").read_text())["bots_checked"] is True
 
 
 @pytest.mark.parametrize("error, code", [(player.BotsError("the set is saved, but x"), 3),
@@ -1005,46 +1071,16 @@ def keystone_row(root, start_ms, group, result, s):
     db.close()
 
 
-def test_play_checks_the_bots_only_when_every_party_is_prepared(slice_root, capsys):
-    """One party prepares for 60 s after the staging: the check waits for its ready check."""
-    clock = FakeClock(time.time())
-    start = int(clock.time() * 1000) + 1000
-    later = start / 1000 + 60
-    checked = []
-
-    class Clock(FakeClock):
-        def sleep(self, s):
-            before, self.now = self.now, self.now + s
-            if before < later <= self.now:
-                keystone_row(slice_root, start, "G2", "ready_check", 60)
-
-    class Shell(FakeShell):
-        def run(self, args, timeout=120):
-            if "verify" in [str(a) for a in args]:
-                checked.append(clock.time())
-                return 1, "Tankaaa: 1 differences\n"
-            return super().run(args, timeout)
-
-    def stage():
-        keystone_row(slice_root, start, "G1", "ready_check", 1)
-        keystone_row(slice_root, start, "G2", "gathering", 1)
-
-    clock = Clock(clock.time())
-    with pytest.raises(player.PlayError):   # no key row: the set is not whole
-        make_plan(slice_root, Shell(stage), clock=clock).run()
-    assert checked and later <= checked[0] < later + 2 * player.POLL_S
-    out = capsys.readouterr().out
-    assert "waiting for the parties to prepare (1 of 2)" in out and "all 2 parties are prepared" in out
-
-
 def test_play_checks_the_bots_as_they_are_after_the_preparation_limit(slice_root, capsys):
     clock = FakeClock(time.time())
-    begun = clock.time()
-    shell = FakeShell(lambda: keystone_row(slice_root, int(begun * 1000) + 1000, "G1", "gathering", 1), verify=(1, "Tankaaa: 1 differences\n"))
-    with pytest.raises(player.PlayError, match="(?s)not the logged player.*not whole|not whole.*not the logged player"):
-        make_plan(slice_root, shell, clock=clock).run()
-    assert clock.time() - begun >= player.PREP_S
-    assert f"0 of 2 parties are prepared (after {player.PREP_S} s)" in capsys.readouterr().out
+    shell = Verifies(lambda: None, (0, "4 of 4 bots as staged\n"))
+    plan = make_plan(slice_root, shell, clock=clock)
+    plan.out.mkdir()
+    plan.set_file.write_text(Preparing.TEXT)
+    result = dict(staged=clock.now - player.PREP_S)
+    plan.check_bots(result, int(clock.now * 1000), 1, threading.Event())      # nothing says that the keys are over
+    assert result["bots"] is True and "Tankaaa" in shell.compared[0] and "Tankaab" in shell.compared[0]
+    assert "not prepared are checked as they are" in capsys.readouterr().out
 
 
 def test_an_unchecked_set_says_so_in_its_record_and_its_report(slice_root, capsys):
@@ -1072,6 +1108,74 @@ def test_the_report_warns_of_a_bot_that_differed(world):
     assert doc["unchecked"] == [] and list(doc["bots_differ"]) == ["set"]
     lines = mr.render(doc, mr.dungeon("test-halls")).splitlines()
     assert lines[2] == "**Warning: a bot was not its logged player** in set: Diatorar: versatility 63, not 0 (limit 9)."
+
+
+def fights(con, *rows):
+    """`creature_combat` rows (instance, begin s, end s or None)."""
+    con.execute("drop table if exists creature_combat")
+    con.execute("create table creature_combat (run_id integer, instance_id integer, begin_ms integer, end_ms integer)")
+    con.executemany("insert into creature_combat values (1,?,?,?)", [(i, T0 + a * 1000, None if b is None else T0 + b * 1000) for i, a, b in rows])
+    con.commit()
+
+
+def test_the_longest_time_without_an_open_fight(world):
+    a = arc.Archive(world / "set.sqlite")
+    fast, slow = a.keys(mr.mpc.SPEC_NAMES)
+    assert a.no_fight(fast, 70) is None      # an archive without the fights
+    con = sqlite3.connect(world / "set.sqlite")
+    # Two creatures of one fight, one of them longer; a fight begun before the key; another party's fight.
+    fights(con, (1, -5, 4), (1, 10, 30), (1, 12, 20), (1, 50, None), (2, 31, 49))
+    a = arc.Archive(world / "set.sqlite")
+    assert a.no_fight(fast, 70) == dict(seconds=20, from_s=30, to_s=50, over_s=arc.NO_FIGHT_S, long=False)
+    assert (a.no_fight(slow, 120)["from_s"], a.no_fight(slow, 120)["seconds"]) == (49, 71)      # up to the second the key is read to
+    assert a.no_fight(slow, 49 + arc.NO_FIGHT_S)["long"] is False and a.no_fight(slow, 50 + arc.NO_FIGHT_S)["long"] is True
+    con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,null,'Group','run','keystone_forces','',?)",
+                (T0 + 60, json.dumps(dict(instance_id=2, forces=50, forces_need=100))))
+    con.commit()
+    late = arc.Archive(world / "set.sqlite").no_fight(slow, 50 + arc.NO_FIGHT_S)
+    assert (late["over_s"], late["long"]) == (arc.NO_FIGHT_LATE_S, False)
+
+
+def out_of_reach_at(second, **done):
+    return second
+
+
+def test_the_report_names_a_party_that_stalled(world, monkeypatch):
+    con = sqlite3.connect(world / "set.sqlite")
+    fights(con, (1, 0, 30), (1, 31, 70), (2, 0, 30), (2, 50, 90))
+    monkeypatch.setattr(arc, "NO_FIGHT_S", 15)
+    doc = build(world)
+    fast, slow = doc["sets"]["set"]["keys"]
+    assert fast["no_fight"] == dict(seconds=1, from_s=30, to_s=31, over_s=15, long=False, place="hall")
+    assert (slow["no_fight"]["seconds"], slow["no_fight"]["long"]) == (20, True)
+    text = mr.render(doc, mr.dungeon("test-halls"))
+    assert "**No fight for a long time** in set: x2 for 20 s from second 30, at hall (bound 15 s)." in text.split("## Totals")[0]
+    row = next(line for line in text.split("## Keys of set")[1].splitlines() if line.startswith("| x2 "))
+    assert "| 20 from 30, hall (over 15) |" in row
+    # A key read only to the second it is out of reach: the time goes on past it.
+    fights(con, (1, 0, 70), (2, 0, 30))
+    monkeypatch.setattr(mr, "reach_of", lambda dun: lambda level: functools.partial(out_of_reach_at, 40) if level == 12 else None)
+    slow = build(world, name="set.sqlite")["sets"]["set"]["keys"][1]
+    assert (slow["end"], slow["no_fight"]["seconds"], slow["no_fight"]["long"]) == (40, 60, True)
+
+
+def test_play_names_a_party_that_stalled(slice_root, monkeypatch, capsys):
+    clock = FakeClock(time.time())
+
+    def write():
+        staged(slice_root, clock)()
+        con = sqlite3.connect(slice_root / "stacks/active/s1" / player.arc.LIVE_FILE)
+        fights(con)
+        at = int(clock.time() * 1000) + 1000
+        con.executemany("insert into creature_combat values (1,?,?,?)", [(1, at, at + 70000), (2, at, at + 20000)])
+        con.commit()
+        con.close()
+    monkeypatch.setattr(arc, "NO_FIGHT_S", 40)
+    make_plan(slice_root, FakeShell(write), clock=clock).run()
+    out = capsys.readouterr().out
+    assert out.count("WARNING") == 1 and re.search(r"WARNING x2 \+12: no open fight for 4\d s from second 20, at start \(bound 40 s\)", out)
+    keys = json.loads((slice_root / "out/set.json").read_text())["keys"]
+    assert (keys["x2"]["no_fight"]["seconds"], keys["x2"]["no_fight"]["long"], keys["x1"]["no_fight"]["long"]) == (70, True, False)
 
 
 def test_play_stops_on_a_failed_stage(slice_root):
