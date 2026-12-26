@@ -1532,6 +1532,46 @@ class Verify(unittest.TestCase):
         gone = lambda k, a: re.sub(r"(?m)^.*Flask of Thalassian.*\n", "", a) if k.startswith("stats") else drunk(k, a)  # noqa: E731
         self.assertTrue(any("item %d" % flask in x for lines in self.off(gone).values() for x in lines))
 
+    def oiled_party(self, weapons):
+        """The differences when a bot's two oils are gone from the bags and `weapons` hold their enchantment, with a file that has no `# consumables:` line."""
+        oil_item, enchant = 243734, 8052
+        text = re.sub(r"(?m)^# consumables:.*\n", "", self.TEXT)
+        n = next(k for k, b in sl.staged_bots(text)[0].items() if b["sheet"]["ratings"])
+        text = re.sub(r"(?m)^  \.bots give %s %d \d+\n" % (n, oil_item), "", text)
+        text = re.sub(r"(?m)^(bot %s .*\n)" % n, lambda m: m[1] + "  .bots give %s %d 2\n" % (n, oil_item), text)
+        have = sl.staged_bots(text)[0][n]["sheet"]["ratings"]
+        stats = sl.GearStats(sl.DB2_DIR).enchant_stats(enchant, 0)
+
+        def used(kind, answer):
+            if kind == "save":
+                return re.sub(r"(?ms)^(bot %s .*?)^    1\.\d+=,id=%d,count=2\n" % (n, oil_item), r"\1", answer)
+            if kind == "db":
+                return answer + "".join("%s\tslot%d\t%d\n" % (n, slot, enchant) for slot in (15, 16)[:weapons])
+            if kind == "stats " + n:
+                for k, v in stats.items():
+                    answer = answer.replace("%s %d (" % (k, have[k]), "%s %d (" % (k, have[k] + v * weapons))
+            return answer
+
+        return n, self.off(used, text)
+
+    def test_oil_on_both_weapons_is_no_difference(self):
+        self.assertEqual(self.oiled_party(2)[1], {})
+
+    def test_oil_on_one_of_two_weapons_leaves_one_missing(self):
+        n, found = self.oiled_party(1)
+        self.assertEqual(found, {n: ["item 243734: 0 in the bags, not 2, and temporary enchantment 8052 on 1 weapon"]})
+
+    def test_oil_gone_without_its_enchantment_says_both(self):
+        n, found = self.oiled_party(0)
+        self.assertEqual(found, {n: ["item 243734: 0 in the bags, not 2, and temporary enchantment 8052 on no weapon"]})
+
+    def test_the_client_data_links_a_stage_s_consumables(self):
+        got = sl.use_effects()
+        self.assertEqual([got[i] for i in (243734, 243733, 241324, 259085)],
+                         [{("enchant", 8052)}, {("enchant", 8051)}, {("aura", 1235110)}, {("aura", 1264426)}])
+        self.assertIn(("aura", 1233724), got[242747])
+        self.assertEqual([i for i in (241288, 271884, 271887) if i in got], [])     # potions
+
     def test_a_missing_sheet_is_asked_for_again_and_then_is_a_difference(self):
         first, second = sl.bot_names(self.TEXT)[:2]
         asked = []

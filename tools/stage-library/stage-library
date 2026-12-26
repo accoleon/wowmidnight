@@ -1408,6 +1408,37 @@ class PullItems:
         return found + [(i, oils.count(i)) for i in dict.fromkeys(oils)]
 
 
+APPLY_AURA, AURA_MOD_STAT, ALL_PRIMARY = 6, 29, -2   # SpellEffect: an augment rune's aura raises every primary stat
+
+
+@functools.lru_cache(maxsize=4)
+def use_effects(dbc=DB2_DIR):
+    """`{item: {("enchant", temporary enchant) or ("aura", spell)}}`: what a use of a weapon oil or stone, a flask, an augment rune or a food
+    leaves on the character. A flask's effect holds for every quality of its name and expansion; a food's auras are `food_auras`'."""
+    items, uses = consumables(dbc)
+    wanted = {spell for spell, _ in uses}
+    effects = defaultdict(list)
+    for r in open_db2(dbc)("SpellEffect").records:
+        if r["SpellID"] in wanted:
+            effects[r["SpellID"]].append(r)
+    out, flasks = defaultdict(set), defaultdict(set)
+    for spell, i in uses:
+        subclass = items[i][0]
+        enchants = {("enchant", r["EffectMiscValue1"]) for r in effects[spell] if r["Effect"] == ENCHANT_ITEM_TEMPORARY}
+        out[i] |= enchants
+        if subclass == ITEM_SUBCLASS_FLASK:
+            flasks[items[i][1:3]].add(("aura", spell))
+        elif subclass == PullItems.OTHER and not enchants and any(
+                r["Effect"] == APPLY_AURA and r["EffectAura"] == AURA_MOD_STAT and r["EffectMiscValue1"] == ALL_PRIMARY for r in effects[spell]):
+            out[i].add(("aura", spell))
+    for i, row in items.items():
+        if row[0] == ITEM_SUBCLASS_FLASK:
+            out[i] |= flasks.get(row[1:3], set())
+    for aura, (i, _) in food_auras(dbc).items():
+        out[i].add(("aura", aura))
+    return {i: found for i, found in out.items() if found}
+
+
 # A use of a dungeon's object in the log, and the profession a character that is no Druid needs for it: Burn Incense lights the Warding Incense
 # of Den of Nalorakk (PlayerCondition 149611: Bear Form, or 25 Midnight Alchemy).
 USE_NEEDS_SKILL = {1271538: (2906, "Midnight Alchemy", ("Druid",))}
@@ -3404,6 +3435,27 @@ def talent_nodes(talents, text):
     return talents.decode(text, reader.read(16))["nodes"]
 
 
+def item_uses(used, auras, rows):
+    """(uses of an item that show on a bot, what shows in words) from the item's `used` effects: one per weapon that holds its temporary
+    enchantment, one for its aura."""
+    enchants = sorted(v for k, v in used if k == "enchant")
+    spells = sorted(v for k, v in used if k == "aura")
+    shown, said = 0, []
+    if enchants:
+        weapons = sum(x in enchants for x in rows["enchants"].values()) if rows else 0
+        shown += weapons
+        said.append("temporary enchantment %s on %s" % ("/".join(map(str, enchants)),
+                                                        "%d weapon%s" % (weapons, "s" if weapons > 1 else "") if weapons else "no weapon"))
+    if spells:
+        food = food_auras()
+        well_fed = any("Well Fed" in x for x in auras.values())
+        on = any(v in auras or v in food and well_fed for v in spells)
+        name = "a Well Fed aura" if all(v in food for v in spells) else "aura %s" % "/".join(map(str, spells))
+        shown += on
+        said.append("%s %son the bot" % (name, "" if on else "not "))
+    return shown, " and ".join(said)
+
+
 def compare_bot(want, have, stats, rows, talents, gear_stats=None):
     """(differences, things the server did not answer) of one staged bot: `want` its block of the stage file, `have` its saved block, `stats` its
     `parse_bot_stats`, `rows` {"runes": set, "enchants": {slot: temporary enchant}} of the characters database."""
@@ -3444,20 +3496,18 @@ def compare_bot(want, have, stats, rows, talents, gear_stats=None):
     if not stats:       # its auras tell what of the consumables is in use, and its ratings the crafted stats
         return off + ["the server gave no stat sheet (.bots stats)"], open_
     auras = stats["auras"]
-    effects = defaultdict(list)
-    for item, kind, value in want["effects"]:
-        effects[item].append((kind, value))
     for item, n in want["gives"].items():
-        left = n - have["bags"].get(item, 0)
-        if left <= 0:
+        missing = n - have["bags"].get(item, 0)
+        if missing <= 0:
             continue
-        used = effects.get(item)
-        on = [k == "aura" and (v in auras or v in food_auras() and any("Well Fed" in x for x in auras.values()))
-              or k == "enchant" and rows is not None and v in rows["enchants"].values() for k, v in used or []]
-        if used and not any(on):
-            off.append("item %d: %d of %d in the bags and nothing of it on the bot" % (item, n - left, n))
-        elif not used and left > 1:     # a potion drunk since the staging is no difference
-            off.append("item %d: %d in the bags, not %d" % (item, n - left, n))
+        used = {(k, v) for i, k, v in want["effects"] if i == item} | use_effects().get(item, set())
+        if not used:
+            if missing > 1:     # a potion drunk since the staging is no difference
+                off.append("item %d: %d in the bags, not %d" % (item, n - missing, n))
+            continue
+        shown, said = item_uses(used, auras, rows)
+        if missing > shown:
+            off.append("item %d: %d in the bags, not %d, and %s" % (item, n - missing, n, said))
 
     for slot, level in want["slots"].items():
         if slot in stats["slots"] and stats["slots"][slot][1] != level:
