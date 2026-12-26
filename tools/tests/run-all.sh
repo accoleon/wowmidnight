@@ -32,6 +32,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT" || exit 1
 
+# The game servers of this host come first: the suites keep to the CPUs compiles may use, at the lowest priority.
+renice -n 19 $$ >/dev/null 2>&1 || true
+cpus="$("$ROOT/tools/build/compile-cpus.sh" 2>/dev/null || true)"
+[ -z "$cpus" ] || taskset -pc "$cpus" $$ >/dev/null 2>&1 || true
+
 # A suite that makes its own git repos must not inherit this repo's git environment. When run from a
 # git hook, git exports GIT_INDEX_FILE (a pathspec-limited `git commit -- <paths>` builds a temporary
 # index and hands it to the hook) and sometimes GIT_DIR/GIT_WORK_TREE; leaked into `git init`/`commit`
