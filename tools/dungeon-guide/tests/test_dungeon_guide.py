@@ -1049,7 +1049,7 @@ def test_den_route_lines():
     own = [r for r in guide.routes if r.route == 0]
     assert len(own) == 27 and sum(len(r.spawns) for r in own) == 105
     named = [r for r in guide.routes if r.route == 1]
-    assert len(named) == 32 and sum(len(r.spawns) for r in named) == 102
+    assert len(named) == 32 and sum(len(r.spawns) for r in named) == 104
     assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes if r.tank_spec] == [(1, "blood", 250), (2, "wide", 250)]
     wide = [r for r in guide.routes if r.route == 2]
     assert len(wide) == 36 and sum(len(r.spawns) for r in wide) == 101

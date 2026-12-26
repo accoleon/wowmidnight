@@ -528,7 +528,7 @@ pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,1
 stand chain 1160 tank 4500 -5540 100 | the snow field as one gather: five of six logged tanks fight it near (4500, -5540) from 54 s after the first hit; the party stands where the tank ends its draw, clear of the patrols
 pull 1250 of blood spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route blood pulls 25-28
 stand chain 1250 tank 4516.6 -5303.1 74.4 | the tank stands at (4517, -5303) from 843 to 940 s
-# route blood before kill 244100 (Sentinel of Winter): 371 forces
+# route blood before kill 244100 (Sentinel of Winter): 385 forces
 route keystone/blood 10 spawn 12195014 | reference first hit 513 s, 5 forces: Thornclaw Gatherer x1
 route keystone/blood 11 spawn 12195009,12195008,12195012,12195013,12195010,12195011 | 16 forces: Curious Yearling x4, Territorial Matriarch x2, the pack five of six +24 logs pull here; it stands for the Territorial Matriarch and two Curious Yearlings (8 forces) that the reference brings 75 s into the boss fight, whose walk passes three Keen-Eyed Strikers
 route keystone/blood 12 spawn 12195089,12195090 | reference first hit 534 s, 10 forces: Thornclaw Gatherer x2
@@ -541,8 +541,8 @@ route keystone/blood 18 spawn 12195041 | reference first hit 654 s, 8 forces: Te
 route keystone/blood 19 spawn 12195049,12195047,12195048 | reference first hit 662 s, 15 forces: Frostfang x3
 route keystone/blood 20 spawn 12195051,12195050 | reference first hit 671 s, 10 forces: Frostfang x2
 route keystone/blood 21 spawn 12195052,12195057,12195058,12195056 | reference first hit 676-679 s, 32 forces: Frigid Mauler x2, Glacial Revenant x1, Terra Rumbler x1
-route keystone/blood 23 spawn 12195060,12195059,12195061,12195092,12195091,12195065 | reference first hit 771-776 s, 61 forces: Avatar of Determination x1, Frigid Mauler x2, Frostfang x3 (the Avatar is a patrol that five of six +24 logs fight with this pack, 658-707 s; it stands for the reference's two Glacial Revenants, 14 forces, and the Territorial Matriarch 12195022 of its valley)
-route keystone/blood 24 spawn 12195064,12195062,12195063 | reference first hit 777-778 s, 15 forces: Frostfang x3
+route keystone/blood 23 spawn 12195060,12195059,12195061,12195092,12195091,12195065 | reference first hit 771-776 s, 61 forces: Avatar of Determination x1, Frigid Mauler x2, Frostfang x3 (the Avatar is a patrol that five of six +24 logs fight with this pack, 658-707 s; it stands for the Territorial Matriarch 12195022 of the reference's valley)
+route keystone/blood 24 spawn 12195064,12195062,12195063,12195069,12195070 | reference first hit 777-778 s, 29 forces: Frostfang x3, Glacial Revenant x2 (the pair walks through the Frostfangs' place and on to route pull 25; the reference kills it before that pull)
 route keystone/blood 25 spawn 12195071,12195072 | reference first hit 834 s, 18 forces: Frigid Mauler x2
 route keystone/blood 26 spawn 12195078,12195077 | reference first hit 837-838 s, 10 forces: Frostfang x2
 route keystone/blood 27 spawn 12195085,12195086,12195084 | reference first hit 844-845 s, 42 forces: Avatar of Determination x1, Glacial Revenant x1, Terra Rumbler x1
@@ -1043,7 +1043,7 @@ pull 1300 of blood spawn 11000483,11000645,11000642,11000643,11000644 | route bl
 stand chain 1300 tank 4739.3 -4876 -27.5 | the tank stands at (4739, -4876) from 1281 to 1342 s
 pull 1320 of blood spawn 12197004,12197007,11000470,12197006,12197005,11000482,11000486,11000481 | route blood pulls 32 and 33
 stand chain 1320 tank 4868.3 -4857.6 -54.1 | the tank stands at (4868, -4858) from 1352 to 1430 s
-# route blood before kill 246404 (Nalorakk): 195 forces; route total 734 of 729
+# route blood before kill 246404 (Nalorakk): 195 forces; route total 748 of 729
 route keystone/blood 30 spawn 11000483 | reference first hit 1277 s, 25 forces: Grizzled Warbringer x1
 route keystone/blood 31 spawn 11000645,11000642,11000643,11000644 | reference first hit 1281 s, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
 route keystone/blood 32 spawn 12197004,12197007,11000470,12197006,12197005 | reference first hit 1352 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
@@ -1706,7 +1706,6 @@ avoid keystone/blood 25.1 spawn 12195055 | 6 logs leave it alone
 avoid keystone/blood 32.2 spawn 12195066 | 6 logs leave it alone
 avoid keystone/blood 31.9 spawn 12195067 | 6 logs leave it alone
 avoid keystone/blood 22.9 spawn 12195068 | 6 logs leave it alone
-avoid keystone/blood 8.9 spawn 12195069,12195070 | 5 logs leave it alone
 avoid keystone/blood 18.8 spawn 12195073 | 6 logs leave it alone
 avoid keystone/blood 20.1 spawn 12195074 | 6 logs leave it alone
 avoid keystone/blood 22.9 spawn 12195075 | 6 logs leave it alone
