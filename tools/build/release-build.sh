@@ -198,7 +198,8 @@ fi
 
 jobs="$JOBS"
 case "$jobs" in ''|0) jobs="$(nproc)" ;; esac
-cmake --build "$BUILD" -- -j"$jobs" -k
+# At the lowest priority: it compiles on every hyperthread while game servers run on the same host.
+nice -n "${RELEASE_BUILD_NICE:-19}" cmake --build "$BUILD" -- -j"$jobs" -k
 mkdir -p "$INSTALL"
 cmake --install "$BUILD" --prefix "$INSTALL"
 
