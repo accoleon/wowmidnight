@@ -202,7 +202,7 @@ def test_cut_copy_ends_every_key_at_the_second(world):
 
 # ---- the tables
 
-def typed_copy(source, out):
+def typed_copy(source, out, start=T0):
     """The same events as a server with typed hits writes them: `event_row`, tables for the hits, `event` a view over both,
     and the keys as rows of their own."""
     subprocess.run(["cp", str(source), str(out)], check=True)
@@ -253,7 +253,7 @@ def typed_copy(source, out):
                                                                                 d.get("spell")))
     con.execute("delete from event_row where feature in ('damage', 'heal')")
     for n, (instance, tank, healer, level, end) in enumerate(((1, 11, 12, 10, 70), (2, 21, 22, 12, 120)), 1):
-        con.execute("insert into keystone_run values (?,1,?,?,9,?,null,?,?,'in_time')", (n, instance, level, f"G{instance}", T0, T0 + end * 1000))
+        con.execute("insert into keystone_run values (?,1,?,?,9,?,null,?,?,'in_time')", (n, instance, level, f"G{instance}", start, start + end * 1000))
         for g, spec in ((tank, 250), (healer, 65)):
             con.execute("insert into keystone_member select ?, guid, name, race, class, ? from bot where guid=?", (n, spec, g))
     con.commit()
@@ -605,8 +605,8 @@ def test_changes_merges_and_tests_fields(world):
 def test_changes_names_the_types_when_none_match_but_an_older_set_may_lack_them(world):
     with pytest.raises(mr.Fail, match="types of pull: capacity 2"):
         mr.change_rows(None, str(world / "set.sqlite"), world, "pull", "missing", (), (), None, 30, 0, (), None, None, True)
-    keys, rows = mr.change_rows(None, str(world / "set.sqlite"), world, "pull", "missing", (), (), None, 30, 0, (), None, None, False)
-    assert len(keys) == 2 and rows == []
+    keys, rows, stalls = mr.change_rows(None, str(world / "set.sqlite"), world, "pull", "missing", (), (), None, 30, 0, (), None, None, False)
+    assert len(keys) == 2 and rows == [] and stalls == {"x1": [], "x2": []}
 
 
 # ---- dungeons
@@ -1629,3 +1629,128 @@ def test_report_keeps_a_key_given_up_before_the_server_stopped(world):
     doc = build(world)
     assert [k["result"] for k in doc["sets"]["set"]["keys"]] == ["finished", "given up"]
     assert "Server stopped" not in mr.render(doc, mr.dungeon("test-halls"))
+
+
+# ---- server stalls
+
+def sample(path, guids, end, without=(), start=T0, offset_ms=0):
+    """A position sample of each of these members every 500 ms up to second `end`, none inside a span of `without`."""
+    con = sqlite3.connect(path)
+    for ms in range(200 + offset_ms, end * 1000, 500):
+        if not any(a * 1000 < ms < b * 1000 for a, b in without):
+            con.executemany("insert into member_sample values (1,?,?,0,0)", [(start + ms, g) for g in guids])
+    con.commit()
+    con.close()
+
+
+def sampled(world, without=((18, 22),), second=((18, 22),), name="stalled"):
+    """The two keys as a typed archive with samples; `without` and `second`: the spans in which the first and the second party have none."""
+    path = world / f"{name}.sqlite"
+    typed_copy(world / "set.sqlite", path)
+    sample(path, (11, 12), 70, without)
+    sample(path, (21, 22), 120, second, offset_ms=100)
+    return path
+
+
+def stalls_of(path):
+    db = arc.Archive(path)
+    keys = sorted(db.keys(mr.mpc.SPEC_NAMES), key=lambda k: k.instance)
+    return [db.key_stalls(k, 60) for k in keys]
+
+
+def test_a_stall_shared_by_the_parties_is_each_partys(world):
+    first, second = stalls_of(sampled(world))
+    # the rows of one party end at second 18 and begin again at 22: a damage row and a sample
+    assert first == [(18.0, 4.0)] and second == [(18.0, 4.0)]
+
+
+def test_a_quiet_stretch_out_of_combat_is_no_stall(world):
+    # neither party deals or takes anything from second 31 to 49: the samples say the server ran
+    assert stalls_of(sampled(world, (), ())) == [[], []]
+
+
+def test_rows_one_party_lacks_while_the_others_write_theirs_are_no_stall(world):
+    assert stalls_of(sampled(world, ((34, 40),), ())) == [[], []]
+    # without another party there is nothing to hold them against
+    con = sqlite3.connect(world / "stalled.sqlite")
+    con.execute("delete from keystone_run where instance_id=2")
+    con.execute("delete from keystone_member where keystone_run=2")
+    con.commit()
+    con.close()
+    assert stalls_of(world / "stalled.sqlite") == [[(33.7, 6.5)]]
+
+
+def test_stalls_are_not_told_without_position_samples(world):
+    typed_copy(world / "set.sqlite", world / "bare.sqlite")
+    assert stalls_of(world / "bare.sqlite") == [None, None] and stalls_of(world / "set.sqlite") == [None, None]
+
+
+def test_a_death_follows_a_stall_that_ended_shortly_before_it():
+    stalls = [(18.0, 4.0), (23.0, 1.1)]
+    assert arc.stall_before(stalls, 25.0) == (18.0, 4.0)     # the longest of the two
+    assert arc.stall_before(stalls, 21.8) == (18.0, 4.0)     # its row is stamped just before the stall's last one
+    assert arc.stall_before(stalls, 45.0) is None and arc.stall_before(stalls, 20.0) is None
+
+
+def with_a_second_death(path):
+    con = sqlite3.connect(path)
+    con.execute("insert into event_row (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,11,'Combat','death','died','','{}')",
+                (T0 + 45000,))
+    con.commit()
+    con.close()
+    return path
+
+
+def test_the_report_names_the_stalls_and_counts_both_ways(world):
+    with_a_second_death(sampled(world, second=()))   # the second party's own silence would be no stall
+    doc = build(world, name="stalled.sqlite")
+    fast, slow = doc["sets"]["stalled"]["keys"]
+    assert fast["stalls"] == [] == slow["stalls"]    # the other party's samples ran on
+    with_a_second_death(sampled(world, name="shared"))
+    doc = build(world, name="shared.sqlite")
+    fast, slow = doc["sets"]["shared"]["keys"]
+    assert fast["stalls"] == [dict(start=18.0, s=4.0)]
+    assert [d["stall"] for d in fast["deaths_list"]] == [dict(s=4.0, ago=3.0), None]
+    text = mr.render(doc, mr.dungeon("test-halls"))
+    assert "**Server stalls** in shared: 2 (each party's counted) of 4.0 to 4.0 s, at seconds 18 of the keys' clocks, in 2 of 2 keys. 2 of 3 deaths" in text
+    assert "| +10 | shared | all | 1 | 2 | 0 |" in text and "| +10 | shared | without a stall | 0 | 0 | 0 |" in text
+    assert "1, up to 4.0 s, at 18 |" in text and "4.0 s, ended 3.0 s before |" in text and "deaths after a server stall, at s" in text
+    assert "This comparison" not in text
+
+
+def test_a_set_without_a_stall_adds_one_line_to_the_report(world):
+    clean = sampled(world, (), (), name="clean")
+    text = mr.render(build(world, name="clean.sqlite"), mr.dungeon("test-halls"))
+    assert "**Server stalls** in clean: none in 2 keys." in text
+    assert sum("stall" in line.lower() and "server" in line.lower() for line in text.splitlines() if "|" not in line) == 1
+    assert "without a stall" not in text and "server stalls (count" not in text and "server stall before" not in text
+    sampled(world)
+    text = mr.render(build(world, name="stalled.sqlite", against=(str(clean),)), mr.dungeon("test-halls"))
+    assert "**This comparison has server stalls** in stalled:" in text and "**Server stalls** in clean: none" in text
+
+
+def test_changes_says_when_a_set_has_stalls(world):
+    stalled, clean = sampled(world), sampled(world, (), (), name="clean")
+    r = run("changes", stalled, "--against", clean, "--feature", "pull", "--type", "chain")
+    assert r.exit_code == 0, r.output
+    assert "WARNING: server stalls in stalled: 2, up to 4.0 s, in 2 of 2 keys (x1 1, x2 1)" in r.output
+    assert "a difference between these sets can come from the server's stalls" in r.output and "stalls in clean" not in r.output
+    assert "stall" not in run("changes", clean, "--feature", "pull", "--type", "chain").output
+
+
+def test_play_names_each_stall_once_and_warns_with_the_count(slice_root, capsys):
+    clock = FakeClock(time.time())
+    live = slice_root / "stacks/active/s1" / player.arc.LIVE_FILE
+
+    def stage():
+        start = int(clock.time() * 1000) + 1000
+        staged(slice_root, clock)()
+        typed_copy(live, slice_root / "typed.sqlite", start=start)
+        sample(slice_root / "typed.sqlite", (11, 12), 70, ((18, 22),), start=start)
+        sample(slice_root / "typed.sqlite", (21, 22), 200, ((18, 22),), start=start, offset_ms=100)
+        os.replace(slice_root / "typed.sqlite", live)
+    make_plan(slice_root, FakeShell(stage), clock=clock).run()
+    out = capsys.readouterr().out
+    assert out.count("WARNING server stall: ") == 1 and "4.5 s at second 18 of x2's key, 2 of 2 parties" in out
+    warning = "WARNING: the server stalled during this set: 2 stalls (each party's counted), up to 4.5 s, in 2 of 2 keys."
+    assert out.index(warning) < out.index("saved to ")

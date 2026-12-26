@@ -13,6 +13,10 @@
                                                                      every table of one set beside older sets and the logs
   mplus-run changes ARCHIVE --feature F --type T [--where k=v]       did a change show: its rows per key, what followed them
   mplus-run dungeons                                                 the dungeons with a data file, and what each lacks
+
+\b
+A server stall is a time of 1000 ms or more, inside a key, in which the server stands still: the party's members have no
+position sample and no damage row. `play` prints each as it happens; `report` and `changes` name them beside what they judge.
 """
 import bisect
 import functools
@@ -872,6 +876,11 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     except mpc.Fail as e:
         out["swings"], out["no_swings"] = [], [f"all, {e}"]
     out["out_of_reach_s"] = lost if result == "given up" else None
+    stalls = db.key_stalls(key, rows.end)
+    out["stalls"] = None if stalls is None else [dict(start=a, s=s) for a, s in stalls]
+    for d, (t, _) in zip(deaths, rows.died):
+        before = arc.stall_before(stalls or [], t)
+        d["stall"] = dict(s=before[1], ago=t - sum(before)) if before else None
     # Past the second from which the key could not be timed too: a party that stalls is out of reach by that.
     if quiet := db.no_fight(key, min(x for x in (rows.last, played_to, db.progress(key)["ended"]) if x)):
         quiet["place"] = places.stood_at(db, key, place_at(quiet["from_s"]), quiet["to_s"])
@@ -1089,6 +1098,88 @@ def unchecked_lines(names):
     return [f"**The bots were not checked** in {', '.join(names)} (`play --no-verify`): no bot was compared with its logged player.", ""] if names else []
 
 
+def stalled(sets):
+    """The names of the sets with a server stall."""
+    return [n for n, s in sets.items() if any(k["stalls"] for k in s["keys"])]
+
+
+def seconds_ranges(starts, apart=30, most=8):
+    """Seconds as ranges: those `apart` or closer are one."""
+    spans_ = []
+    for t in sorted(starts):
+        if spans_ and t - spans_[-1][1] <= apart:
+            spans_[-1][1] = t
+        else:
+            spans_.append([t, t])
+    said = [f"{a:.0f}" if round(a) == round(b) else f"{a:.0f}-{b:.0f}" for a, b in spans_]
+    return ", ".join(said[:most]) + (f" and {len(said) - most} more times" if len(said) > most else "")
+
+
+def stall_cell(k):
+    """A key's server stalls: how many, the longest and when."""
+    if k["stalls"] is None:
+        return "not measured"
+    if not k["stalls"]:
+        return "-"
+    return f"{len(k['stalls'])}, up to {max(x['s'] for x in k['stalls']):.1f} s, at {seconds_ranges((x['start'] for x in k['stalls']), most=3)}"
+
+
+def stall_death_cell(d):
+    x = d["stall"]
+    return "-" if not x else f"{x['s']:.1f} s, ended {max(0, x['ago']):.1f} s before"
+
+
+def stall_lines(sets):
+    """One line per set about the server stalls of its keys, and the warning for a comparison that has them."""
+    out = []
+    for name, s in sets.items():
+        keys = [k for k in s["keys"] if k["stalls"] is not None]
+        unread = len(s["keys"]) - len(keys)
+        found = [x for k in keys for x in k["stalls"]]
+        said = f"**Server stalls** in {name}: "
+        if not keys:
+            said += "not measured (the archive has no position samples of the members)."
+        elif not found:
+            said += f"none in {len(keys)} keys."
+        else:
+            after = sum(d["stall"] is not None for k in keys for d in k["deaths_list"])
+            said += (f"{len(found)} (each party's counted) of {min(x['s'] for x in found):.1f} to {max(x['s'] for x in found):.1f} s, at seconds "
+                     f"{seconds_ranges(x['start'] for x in found)} of the keys' clocks, in {sum(bool(k['stalls']) for k in keys)} of {len(keys)} keys. "
+                     f"{after} of {sum(k['deaths'] for k in keys)} deaths come within {arc.STALL_BEFORE_S} s after one: such a death "
+                     "may be the server's, not the play's.")
+        out += [said + (f" Not measured in {unread} keys." if keys and unread else ""), ""]
+    if len(sets) > 1:
+        out += comparison_stall_lines(sets)
+    return out
+
+
+def comparison_stall_lines(sets):
+    if not (names := stalled(sets)):
+        return []
+    return [f"**This comparison has server stalls** in {', '.join(names)}: a difference between the sets can come from the server. The counts "
+            "without the keys a stall touched stand under *Totals*.", ""]
+
+
+def unstalled_section(sets, levels):
+    """The counts of each set as they are and without the keys a server stall touched."""
+    if not stalled(sets):
+        return []
+    rows = []
+    for lv in levels:
+        for name, s in sets.items():
+            every = [k for k in s["keys"] if k["level"] == lv]
+            if not every:
+                continue
+            clean = [k for k in every if k["stalls"] == []]
+            for label, keys in (("all", every), ("without a stall", clean)):
+                if label != "all" and all(k["stalls"] is None for k in every):
+                    continue
+                rows.append([f"+{lv}", name, label, len(keys), sum(k["deaths"] for k in keys), sum(not k["deaths"] for k in keys), sum(len(k["wipes"]) for k in keys),
+                             num(median([k["time"] for k in keys if k["result"] == "finished"])), num(median([k["forces"] for k in keys]))])
+    return ["### With and without the keys a server stall touched", ""] + table(
+        ["key", "set", "keys counted", "keys", "deaths", "keys without a death", "wipes", "median s", "median forces"], rows)
+
+
 def seconds_so_far(row, key):
     """The seconds of a place or a part, with the second they are counted to when the key has not finished it."""
     running = row.get("running", not row["finished"])
@@ -1295,6 +1386,7 @@ def render(doc, dun):
             "struck, gaps up to 5 s closed. Full rows: `report.json`.", ""]
     out += stopped_lines(sets)
     out += quiet_lines(sets)
+    out += stall_lines(sets)
     out += unchecked_lines(doc["unchecked"])
     out += [f"- {x['lead']['clock']}" for x in logs.values() if x["lead"]["clock"]] + [""] if logs else []
     out += log_choice_section(doc, dun)
@@ -1310,19 +1402,21 @@ def render(doc, dun):
     names = " / ".join(b["name"] for b in dun.bosses)
     out += table(["key", "set", "finished", *(["server stopped"] if stopped else []), "in time", "median s", "deaths", "wipes", "boss kills", "median forces", f"median s: {names}",
                   "mean s: " + " / ".join(CLASSES)], rows)
+    out += unstalled_section(sets, levels)
     views = {lv: log_views(doc, lv) for lv in levels}
     keys_part, rows = [f"## Keys of {main}", ""], []
+    stalls = any(k["stalls"] for k in sets[main]["keys"])
     for k in sets[main]["keys"]:
         boss = " / ".join(f"{b['killed']:.0f} ({b['seconds']:.0f})" if b["killed"] else "not reached" if not b["pulls"] else
                           f"{num(b['least_health_pct'])} % left" if b["least_health_pct"] is not None else "in the fight at the end" for b in k["bosses"])
         at = "" if k["result"] == "finished" else f"{k['place']}, pull {k['last_pull']}"
         rows.append([k["key"], f"+{k['level']}", key_result(k), k["deaths"], ", ".join(f"{w['t']:.0f}" for w in k["wipes"]) or "-", boss,
-                     f"{k['forces']}/{k['forces_need']}", quiet_cell(k), at])
-    keys_part += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "longest without a fight (s)", "where it stood"], rows)
+                     f"{k['forces']}/{k['forces_need']}", quiet_cell(k), at, *([stall_cell(k)] if stalls else [])])
+    keys_part += table(["key", "level", "result", "deaths", "wipes at s", "bosses killed at s (fight s)", "forces", "longest without a fight (s)", "where it stood", *(["server stalls (count, longest, at s)"] if stalls else [])], rows)
     if len(sets) > 1:
         keys_part += table(["set", "level", "keys"], [[n, f"+{lv}", "; ".join(f"{k['key']} " + (f"{k['time']:.0f}" if k["time"] else
                            f"{key_result(k) if k['result'] == 'server stopped' else 'no'}, {k['forces']} forces") +
-                           f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") for k in s["keys"] if k["level"] == lv)]
+                           f", {k['deaths']} d" + (f", {len(k['wipes'])} w" if k["wipes"] else "") + (f", {len(k['stalls'])} server stalls" if k["stalls"] else "") for k in s["keys"] if k["level"] == lv)]
                            for n, s in sets.items() if n != main for lv in levels if any(k["level"] == lv for k in s["keys"])])
     out += keys_part + behind_sections(doc, levels, views)
     for lv in levels:
@@ -1331,7 +1425,7 @@ def render(doc, dun):
         page = front.section(lv, sets, logs[log] if log else None, main, table, lambda x: doc["spells"].get(str(x), str(x)) if x else "melee",
                              lambda e: names_of.get(str(e)) or str(e))
         if page:
-            page[2:2] = [line for part, got in doc["byplace"].items() if part.partition("-")[0] == str(lv) for line in by_place_front(got, main, part)]
+            page[2:2] = (comparison_stall_lines(sets) if len(sets) > 1 else []) + [line for part, got in doc["byplace"].items() if part.partition("-")[0] == str(lv) for line in by_place_front(got, main, part)]
         out += page
         out += each_log_section(lv, doc)
     out += key_deaths_section(sets, doc["spells"])
@@ -1547,6 +1641,7 @@ def heal_section(lv, sets, logs, main):
 
 
 def death_section(keys, spells):
+    stalls = any(k["stalls"] for k in keys)
     said = lambda x: spells.get(str(x), str(x)) if x else "melee"
     rows = []
     for k in keys:
@@ -1557,11 +1652,11 @@ def death_section(keys, spells):
                                           f"healer dead {d['healer_dead_s']:.0f} s" if d["healer_dead_s"] else "") if x)
             rows.append([f"{k['key']} +{k['level']}", mmss(d["t"]), d["member"], started + (", wipe" if d["wipe"] else ""), d["place"],
                          d["alive"], f"{d['killer']} {said(d['spell'])}, {d['killer_pull']}", lost, state or "-",
-                         ", ".join(d["ready"] + [f"healer's {x}" for x in d["external_ready"]]) or "-"])
+                         ", ".join(d["ready"] + [f"healer's {x}" for x in d["external_ready"]]) or "-", *([stall_death_cell(d)] if stalls else [])])
     out = ["## Deaths", ""]
     if not rows:
         return out + ["None.", ""]
-    out += table(["key", "s", "member", "group of deaths", "place", "alive", "killing blow", "lost in 8 s (of maximum health)", "party", "ready, not pressed"], rows)
+    out += table(["key", "s", "member", "group of deaths", "place", "alive", "killing blow", "lost in 8 s (of maximum health)", "party", "ready, not pressed", *(["server stall before"] if stalls else [])], rows)
     wipes = [[f"{k['key']} +{k['level']}", mmss(w["t"]), w["place"], w["deaths"],
               next((f"{d['member']} at {d['t']:.0f} s to {d['killer']} {said(d['spell'])}" for d in k["deaths_list"]
                     if 0 <= w["t"] - d["t"] < 40), "-")] for k in keys for w in k["wipes"]]
@@ -1573,7 +1668,7 @@ def death_section(keys, spells):
 def key_deaths_section(sets, spells):
     """Per key and set: the second of every death, the first time none was left alive, and what dealt the killing blows."""
     said = lambda x: spells.get(str(x), str(x)) if x else "melee"  # noqa: E731
-    rows = []
+    rows, stalls = [], bool(stalled(sets))
     for name, s in sets.items():
         for k in s["keys"]:
             blows = Counter(f"{d['killer']} {said(d['spell'])}" if d["killer"] else "no killing blow" for d in k["deaths_list"])
@@ -1581,11 +1676,12 @@ def key_deaths_section(sets, spells):
             rows.append([k["key"], f"+{k['level']}", name, f"{k['end']:.0f}", len(k["deaths_list"]),
                          ", ".join(f"{d['t']:.0f}" for d in k["deaths_list"]) or "-",
                          "-" if not wipe else f"{wipe[1]:.0f}" if round(wipe[0]) == round(wipe[1]) else f"{wipe[0]:.0f}-{wipe[1]:.0f}",
-                         ", ".join(f"{what} x{n}" for what, n in top(blows)) or "-"])
+                         ", ".join(f"{what} x{n}" for what, n in top(blows)) or "-",
+                         *([", ".join(f"{d['t']:.0f}" for d in k["deaths_list"] if d["stall"]) or "-"] if stalls else [])])
     order = list(sets)
     rows.sort(key=lambda r: (r[1], r[0], order.index(r[2])))
     return ["## Deaths of each key", "", "The first wipe: from the first death of the run of deaths (each 30 s or less after the one before) to the one that left no member alive.", ""] + table(
-        ["key", "level", "set", "read to s", "deaths", "deaths at s", "first wipe at s", "killing blows"], rows)
+        ["key", "level", "set", "read to s", "deaths", "deaths at s", "first wipe at s", "killing blows", *(["deaths after a server stall, at s"] if stalls else [])], rows)
 
 
 def swing_section(sets, main):
@@ -2092,7 +2188,23 @@ def change_rows(dun, spec, runtime, feature, kind, where, by, value, within, mer
             last[same] = row
             rows.append(row)
         out += rows
-    return [(k.label, k.level) for k in keys], out
+    stalls = {}
+    for k in keys:
+        end = span_s or ((db.last_ms(k.run, k.members) or k.start_ms) - k.start_ms) / 1000
+        stalls[k.label] = db.key_stalls(k, end) or []
+    return [(k.label, k.level) for k in keys], out, stalls
+
+
+def change_stall_lines(names, stalls):
+    """What `changes` says first when a set has server stalls: per such set how many, in which keys."""
+    out = []
+    for name, by_key in zip(names, stalls):
+        if found := [s for got in by_key.values() for _, s in got]:
+            hit = ", ".join(f"{k} {len(got)}" for k, got in by_key.items() if got)
+            out.append(f"WARNING: server stalls in {name}: {len(found)}, up to {max(found):.1f} s, in {sum(map(bool, by_key.values()))} of {len(by_key)} keys ({hit})")
+    if out and len(names) > 1:
+        out.append("WARNING: a difference between these sets can come from the server's stalls")
+    return out
 
 
 def change_text(name, keys, rows, by, value, within, then, examples):
@@ -2184,7 +2296,9 @@ def changes(archive, against, feature, kind, where, by, value, within, then, mer
         jobs = [pool.submit(change_rows, dun, spec, *args, i == 0) for i, (_, spec) in enumerate(sets)]
         done = [j.result() for j in jobs]
     print(f"{feature}.{kind}" + "".join(f" {w}" for w in where))
-    for (name, _), (keys, rows) in zip(sets, done):
+    for line in change_stall_lines([n for n, _ in sets], [stalls for _, _, stalls in done]):
+        print(line)
+    for (name, _), (keys, rows, _) in zip(sets, done):
         print("\n".join(change_text(name, keys, rows, by, value, within, then, examples)))
 
 

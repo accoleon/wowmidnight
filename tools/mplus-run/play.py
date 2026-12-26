@@ -28,6 +28,8 @@ BOOT_S = 300       # a restarted server answers within this many seconds
 START_S = 420      # a staged party starts its key within this many seconds
 SILENT_S = 90      # a server that wrote no row for this long has stopped
 AFTER_S = 5        # the last rows reach the archive
+STALL_SETTLE_MS = 3000   # a stall is read this far behind the newest row, when every party's rows around it are written
+STALL_APART_MS = 500     # stalls of several parties that are this close are one stall of the server
 STAGE_MIN_S, STAGE_PARTY_S = 600, 75   # the wait for `stack.sh stage`: per party of the stage file, never under the minimum
 STAGE_MAX_S = 3000                     # `stack.sh stage --timeout` takes no more
 STAGE_OVERHEAD_S = 300                 # what `stack.sh stage` does around its own wait
@@ -387,6 +389,7 @@ class Plan:
         else:
             print("  the bots are not checked (--no-verify)")
         print(f"6. read {self.archive} every {POLL_S} s until every key has finished, ended or reached {min(self.until_s or self.dun.give_up_s, self.dun.give_up_s)} s")
+        print(f"  name each server stall (no row of a party for {arc.STALL_MS} ms or more inside its key) as it happens, and count them at the end")
         print(f"  name a party without an open fight for over {arc.NO_FIGHT_S} s ({arc.NO_FIGHT_LATE_S} s in a key that starts past some of its pulls)")
         print("  a server that starts again meanwhile (a new run of the archive, or a new start time of its container) ends the set at once: "
               "it is saved, the keys still running are \"server stopped\", and the exit code is 2")
@@ -637,6 +640,38 @@ class Plan:
             quiet["place"] = places.stood_at(db, k, self.quiet_places[at], quiet["to_s"])
         return quiet
 
+    def stall_pass(self, db, keys, state, newest):
+        """Read each key's server stalls from where the last pass stopped, up to the time `newest` and the key's end, and print one line per
+        stall of the server."""
+        found = []
+        for k in keys:
+            p = state[k.label]
+            end = min(x for x in (p["ended"], p.get("out_of_reach_s"), self.until_s, self.dun.give_up_s) if x is not None)
+            got = db.stalls(k, min(newest, k.start_ms + round(end * 1000)), self.stall_read.get(k.label))
+            if got is None:
+                continue
+            new, self.stall_read[k.label] = got
+            self.stalls += [(k.label, ms) for _, ms in new]
+            found += [(x, x + ms, k) for x, ms in new]
+        groups = []
+        for a, b, k in sorted(found, key=lambda s: s[0]):
+            if groups and a <= groups[-1][1] + STALL_APART_MS:
+                groups[-1][1] = max(groups[-1][1], b)
+                groups[-1][2].append((b - a, k.label, (a - k.start_ms) / 1000))
+            else:
+                groups.append([a, b, [(b - a, k.label, (a - k.start_ms) / 1000)]])
+        for _, _, parties in groups:
+            ms, label, second = max(parties)
+            self.say(f"WARNING server stall: {ms / 1000:.1f} s at second {second:.0f} of {label}'s key, {len({p[1] for p in parties})} of {len(keys)} parties")
+
+    def stall_warning(self):
+        """What the end of a set says about its stalls, "" without one."""
+        if not self.stalls:
+            return ""
+        return (f"WARNING: the server stalled during this set: {len(self.stalls)} stalls (each party's counted), up to "
+                f"{max(ms for _, ms in self.stalls) / 1000:.1f} s, in {len({k for k, _ in self.stalls})} of {len(self.keys)} keys. Deaths and times of those "
+                "keys are not the play's alone; `report` counts the set with and without them.")
+
     @staticmethod
     def quiet_line(quiet):
         return f"no open fight for {quiet['seconds']:.0f} s from second {quiet['from_s']:.0f}, at {quiet['place']} (bound {quiet['over_s']} s)"
@@ -646,6 +681,7 @@ class Plan:
         again since `boot` ends the watch: a key that was not over then is "server stopped", and `self.crash` holds the two times."""
         begun, keys, state, told, quiet_told = self.clock.time(), [], {}, set(), set()
         boot, self.crash = boot or self.boot(), None
+        self.stalls, self.stall_read, self.watched = [], {}, ([], {})
         while True:
             db = arc.Archive(self.archive, live=True)
             now = self.clock.time()
@@ -661,6 +697,7 @@ class Plan:
                         p |= dict(result=f"server stopped at {at:.0f} s", server_stopped_s=at)
                     state[k.label] = p
                     self.say(f"{k.label} +{k.level}: {p['result']}, forces {p['forces']}/{p['need']}, bosses {p['bosses']}")
+                self.stall_pass(db, keys, state, db.newest_ms(boot[0]) or 0)
                 db.con.close()
                 clock = lambda ms: time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(ms / 1000))
                 return state, f"the server stopped (a crash or a restart): its last row is of {clock(crash[0])}, a new server started {clock(crash[1])}"
@@ -675,7 +712,10 @@ class Plan:
                     told.add(k.label)
                     self.say(f"{k.label} +{k.level}: {p['result']}" + (f" in {p['elapsed_s']:.0f} s" if p["complete"] else "") +
                              f", forces {p['forces']}/{p['need']}, bosses {p['bosses']}")
-            silent = now - db.newest_ms() / 1000
+            newest = db.newest_ms()
+            self.watched = keys, state
+            self.stall_pass(db, keys, state, newest - STALL_SETTLE_MS)
+            silent = now - newest / 1000
             db.con.close()
             started = len(keys) == len(self.keys)
             if started and all(p["result"] != "running" for p in state.values()):
@@ -751,6 +791,10 @@ class Plan:
             if self.crash:
                 self.say(f"SERVER STOPPED: {early}")
             self.clock.sleep(AFTER_S)
+            if not self.crash:   # the rows that were too new at the last look
+                db = arc.Archive(self.archive, live=True)
+                self.stall_pass(db, *self.watched, 1 << 62)
+                db.con.close()
             over.set()
             if checker:
                 checker.join()
@@ -761,6 +805,8 @@ class Plan:
                            levels=self.keys, routes=self.routes, keys=state, ended_early=early, bots_checked=checked["bots"]), since)
             if self.down:
                 self.must(self.take_down(), 300, "taking the containers down")
+            if warning := self.stall_warning():
+                print(warning, flush=True)
             self.say(f"saved to {self.out}")
             if self.crash:
                 self.say_coredumps()

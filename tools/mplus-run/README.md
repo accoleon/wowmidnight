@@ -16,6 +16,22 @@ Exit codes: 0 done, 1 `verify` found a bot that differs, 2 an unusable input, a 
 `play` saved whole with a bot that differs from its logged player or without an answer of the check, 130 stopped. A stop prints its reason on stderr as
 the last line; a caller that pipes the output (`| tee`) needs `set -o pipefail` to get the code.
 
+## Server stalls
+
+A **server stall** is a time of 1000 ms or more, inside a key, in which the server stands still (an overloaded host): a
+party has no `member_sample`, `damage_taken` or `damage_done` row of its members, which are sampled about twice a
+second in a fight and out of one. All parties lose members at once after it, which reads like bad play. It is read per
+party, since the parties' rows are written at different moments of a long update, and counts when at least one other
+party of the server that writes rows on both sides of it has a silence of half as long in that time (a set of one party
+takes its own rows). A death **follows** a stall that ended at most 6 s before it (or 0.3 s after its row). An archive
+without position samples is "not measured".
+
+`play` prints one line per stall of the server while the keys run and warns with the count at the end; it does not stop
+the set. `report` says per set how many stalls its parties have (each party's counted), how long, at which seconds of the
+keys' clocks, in how many keys and how many deaths follow one. With a stall it also names each key's stalls, the stall
+before each death, gives deaths, keys without a death, wipes and medians both for all keys and without the keys a stall
+touched (the other tables count every key), and says so where two sets are compared. `changes` warns the same way.
+
 ## play
 
 It runs from the checkout that holds `stacks/active/SLICE` and refuses the live stack.
@@ -43,7 +59,7 @@ It runs from the checkout that holds `stacks/active/SLICE` and refuses the live 
    the staging returned, is in its key while it is compared. `--no-verify` leaves the check out, and `set.json` (`bots_checked`) and the
    report say that the bots were not checked.
 4. Samples the update time and the host load (`tick.txt`) and the performance rows (`perf.txt`) while the keys run.
-5. Reads the slice's own event archive until every key has finished, its run has ended, or it has reached the give-up time:
+5. Reads the slice's own event archive, naming each server stall as it happens, until every key has finished, its run has ended, or it has reached the give-up time:
    the data file's `give_up_s`, else the key limit plus 4 %. Such a key is "not timed, given up", with its progress.
    A server that starts again while keys run (a new row in the archive's `run` table, or a new start time of the slice's
    worldserver container) ends the watch at once. The set is still saved (step 6, the logs the old server rolled among them), each key
