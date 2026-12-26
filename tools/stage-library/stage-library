@@ -3435,9 +3435,9 @@ def talent_nodes(talents, text):
     return talents.decode(text, reader.read(16))["nodes"]
 
 
-def item_uses(used, auras, rows):
-    """(uses of an item that show on a bot, what shows in words) from the item's `used` effects: one per weapon that holds its temporary
-    enchantment, one for its aura."""
+def item_uses(used, auras, rows, missing):
+    """(how many of an item's `missing` pieces show on a bot as used, what shows in words) from the item's `used` effects: one per weapon that
+    holds its temporary enchantment, all of them for its aura, which a second use only renews."""
     enchants = sorted(v for k, v in used if k == "enchant")
     spells = sorted(v for k, v in used if k == "aura")
     shown, said = 0, []
@@ -3451,7 +3451,7 @@ def item_uses(used, auras, rows):
         well_fed = any("Well Fed" in x for x in auras.values())
         on = any(v in auras or v in food and well_fed for v in spells)
         name = "a Well Fed aura" if all(v in food for v in spells) else "aura %s" % "/".join(map(str, spells))
-        shown += on
+        shown = missing if on else shown
         said.append("%s %son the bot" % (name, "" if on else "not "))
     return shown, " and ".join(said)
 
@@ -3505,7 +3505,7 @@ def compare_bot(want, have, stats, rows, talents, gear_stats=None):
             if missing > 1:     # a potion drunk since the staging is no difference
                 off.append("item %d: %d in the bags, not %d" % (item, n - missing, n))
             continue
-        shown, said = item_uses(used, auras, rows)
+        shown, said = item_uses(used, auras, rows, missing)
         if missing > shown:
             off.append("item %d: %d in the bags, not %d, and %s" % (item, n - missing, n, said))
 

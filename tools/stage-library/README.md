@@ -64,8 +64,8 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   the characters database after a `saveall` (Folio runes, temporary weapon enchants). Tolerances: a rating the fit's error plus 5 (each item
   is rounded on its own), Stamina 1 percent (one item is over 3), the primary stat 1 percent above to 7 percent below the log's, which can hold a
   trinket's effect at the pull. What the server does not answer (armor) is listed as `not answered`. An item of the stage missing from the
-  bags counts as there once for each use that shows on the bot: each weapon that holds a weapon oil's or stone's temporary
-  enchantment, and a flask's, food's or augment rune's aura. The links are the file's `# consumables:` lines and the client data
+  bags counts as there when its use shows on the bot: one for each weapon that holds a weapon oil's or stone's temporary
+  enchantment, and any number for a flask's, food's or augment rune's aura, which a second use renews. The links are the file's `# consumables:` lines and the client data
   (`ItemEffect`, `SpellEffect`); an item without one (a potion) may be short by one.
 - Crafted items the log does not fully record: a gear entry whose ItemSparse has crafted stat slots (`StatModifierBonusStat`
   24/25) and whose bonus ids hold no ItemBonus type-25 row gets `# crafted-stats-unlogged` at the end of its slot line (an

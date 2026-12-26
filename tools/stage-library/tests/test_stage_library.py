@@ -1565,6 +1565,12 @@ class Verify(unittest.TestCase):
         n, found = self.oiled_party(0)
         self.assertEqual(found, {n: ["item 243734: 0 in the bags, not 2, and temporary enchantment 8052 on no weapon"]})
 
+    def test_an_aura_covers_every_use_and_an_enchantment_one_a_weapon(self):
+        rune, oil = {("aura", 1264426)}, {("enchant", 8052)}
+        self.assertEqual(sl.item_uses(rune, {1264426: "rune"}, None, 2)[0], 2)
+        self.assertEqual(sl.item_uses(rune, {}, None, 2)[0], 0)
+        self.assertEqual(sl.item_uses(oil, {}, {"enchants": {15: 8052}}, 2)[0], 1)
+
     def test_the_client_data_links_a_stage_s_consumables(self):
         got = sl.use_effects()
         self.assertEqual([got[i] for i in (243734, 243733, 241324, 259085)],
