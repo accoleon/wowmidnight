@@ -493,7 +493,7 @@ route keystone 21 spawn 12195071,12195072,12195077,12195078,12195085,12195086,12
 # Route pull 22 (12195079..12195083: Frigid Mauler x2, Frostfang x3, 33 forces, 130M health at +24) is walked past: it stands
 # 95 yd off the way from route pull 21 to the Sentinel of Winter. The other route pulls give 768 forces, the key needs 729
 # The references that fight it leave route pulls 23 and 25 (40 forces) instead.
-pull 1100 of blood spawn 12195014,12195003,12195006,12195005,12195004,12195007,12195089,12195090,12195020,12195019,12195021,12195015,12195016,12195017,12195028,12195027 | route blood pulls 10-15
+pull 1100 of blood spawn 12195014,12195089,12195090,12195020,12195019,12195021,12195015,12195016,12195017,12195009,12195008,12195012,12195013,12195010,12195011,12195028,12195027 | route blood pulls 10-15
 stand chain 1100 tank 4249 -5451.8 75 | the tank stands at (4246, -5452) from 534 to 631 s
 pull 1160 of blood spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195049,12195047,12195048,12195051,12195050,12195052,12195057,12195058,12195056,12195060,12195059,12195061,12195092,12195091,12195065 | route blood pulls 17-23
 stand chain 1160 tank 4500 -5540 100 | the snow field as one gather: five of six logged tanks fight it near (4500, -5540) from 54 s after the first hit; the party stands where the tank ends its draw, clear of the patrols

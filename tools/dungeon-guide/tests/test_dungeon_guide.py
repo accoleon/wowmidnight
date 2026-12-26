@@ -969,7 +969,7 @@ def test_den_pull_lines():
     own = [p for p in guide.pulls if p.route == 0]
     assert len(own) == 16 and sum(len(p.spawns) for p in own) == 136
     named = [p for p in guide.pulls if p.route == 1]
-    assert len(named) == 7 and sum(len(p.spawns) for p in named) == 82
+    assert len(named) == 7 and sum(len(p.spawns) for p in named) == 83
 
 
 ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
