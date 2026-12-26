@@ -49,6 +49,8 @@ if a[0] == "run":
     (state / f"{name}.json").write_text(json.dumps(m))
     sys.exit(0)
 name, argv = a[1], a[2:]
+if argv[:2] == ["nice", "-n"]:
+    argv = argv[3:]
 m = mounts(name)
 if argv[0] == "git":
     sys.exit(0)
@@ -262,5 +264,19 @@ if [ "$rc" = 0 ] && grep -q "nothing to analyze" <<<"$out"; then ok "an empty di
 # the configure argv: the build's PCH settings, a compile database, the build's own flags
 if ! grep -q -- "-DUSE_COREPCH=0" "$TMP/state/cmake-args" && grep -q -- "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" "$TMP/state/cmake-args" \
     && grep -q -- "-DSCRIPTS=static" "$TMP/state/cmake-args" && ! grep -q "ccache" "$TMP/state/cmake-args"; then ok "cmake runs with the build's argv, its PCH settings, a compile database, no ccache"; else bad "cmake args: $(cat "$TMP/state/cmake-args")"; fi
+
+# every exec that loads the processor (the configure, the build, clang-tidy) is niced
+work_execs() { grep '^exec ' "$TMP/state/calls.log" | grep -E ' cmake | clang-tidy'; }
+bare=$(work_execs | grep -Ev '^exec [^ ]+ nice -n 19 ' || true)
+if [ -z "$bare" ] && work_execs | grep -q ' cmake -S ' && work_execs | grep -q ' cmake --build ' && work_execs | grep -q ' clang-tidy'; then
+    ok "the configure, the build and clang-tidy run at nice 19"
+else bad "nice 19: ${bare:-a work exec is missing}"; fi
+: >"$TMP/state/calls.log"
+printf '// niced\n' >>"$R/src/server/game/Z.cpp"
+sed -i '/TIMEOUT/d' "$R/src/server/game/Z.cpp"
+commit "another TU"
+WOW_TIDY_NICE=7 gate "$P3" HEAD >/dev/null
+bare=$(work_execs | grep -Ev '^exec [^ ]+ nice -n 7 ' || true)
+if [ -z "$bare" ] && work_execs | grep -q ' clang-tidy'; then ok "WOW_TIDY_NICE overrides the nice value"; else bad "WOW_TIDY_NICE: ${bare:-no work exec}"; fi
 
 if [ "$fails" = 0 ]; then echo "tidy: all assertions passed"; else echo "tidy: $fails failed"; exit 1; fi
