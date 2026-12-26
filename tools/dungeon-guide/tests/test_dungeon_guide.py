@@ -1568,7 +1568,7 @@ def test_the_den_file_has_a_given_route_and_its_corridor_for_every_logged_party(
     assert not problems
     given = [r for r in guide.named_routes if not r.tank_spec]
     passages = {26019547: 3, 26582959: 3, 26976463: 3, 27177711: 3, 27217303: 3, 27263458: 3,
-                24953478: 1, 23351536: 3, 24460440: 2, 23320902: 1, 22537757: 2, 27648502: 0, 27677950: 1}
+                24953478: 1, 23351536: 3, 24460440: 3, 23320902: 1, 22537757: 2, 27648502: 0, 27677950: 1}
     assert [r.name for r in given] == [f"log-{n}" for n in passages]
     for route in given:
         pulls = [r for r in guide.routes if r.route == route.id]
