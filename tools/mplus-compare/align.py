@@ -52,6 +52,17 @@ def in_order(casts, names):
     return ", ".join(n + (f" x{c}" if c > 1 else "") for n, c in out)
 
 
+def one_press(casts, name, within_s=0.25):
+    """The casts with one row for each press: an ability and the spell of the same name it casts are one."""
+    last, out = {}, []
+    for c in casts:
+        key = c[1], name(c[2])
+        if key not in last or c[0] - last[key] > within_s:
+            out.append(c)
+        last[key] = c[0]
+    return out
+
+
 def aimed(casts, label):
     """The creatures the casts named, with their counts, the most first."""
     got = Counter(label(c[3]) for c in casts if c[3])
@@ -247,8 +258,10 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
             sec.notes.append(f"{P.label}: no hit on {label(on)} in {stretch}")
         else:
             sides.append(shifted(ours, at[0]))
+    for side in sides:
+        side["casts"] = one_press(side["casts"], name)
     sec.sources += [f"second 0 = the first hit on {label(on)} ({on}); damage and casts of the party in {stretch}, pets with their owner; damage = amount plus absorbed",
-                    f"abilities: seconds 0 to {dead:.0f}, when the logged {label(on)} took its last hit; damage in thousands"]
+                    f"abilities: seconds 0 to {dead:.0f}, when the logged {label(on)} took its last hit; damage in millions; a cast = one press; a cast at a target = one that names a creature, which an area ability does not"]
     rows = []
     for i, side in enumerate(sides):
         who = "log" if not i else side["label"]
@@ -288,7 +301,8 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
         for i, (side, m) in enumerate(pairs):
             n, share = opening_aims(side, m, label)
             hits = [h for h in side["hits"] if h[1] == m and 0 <= h[0] <= dead]
-            whole.append([spec, "log" if not i else side["label"], sum(h[3] for h in hits) / 1e3, sum(h[3] for h in hits if h[4] == on) / 1e3, n,
+            whole.append([spec, "log" if not i else side["label"], sum(h[3] for h in hits) / 1e6, sum(h[3] for h in hits if h[4] == on) / 1e6,
+                          sum(1 for c in side["casts"] if c[1] == m and 0 <= c[0] <= dead), n,
                           share.get(label(on), 0.0), ", ".join(f"{k} {v:.0%}" for k, v in list(share.items())[:3])])
         tables.append((f"{spec}: casts and damage every {step:g} s", ["s", "side", "aimed at", "casts", *[label(e) + " k" for e in watched], "others k", "struck"], rows))
         got = [per_ability(s, m, watched, dead, name) for s, m in pairs]
@@ -300,21 +314,21 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
             missing = 0
             for e in (*watched, OTHER):
                 a, b = got[0][0][(ability, e)] if (ability, e) in got[0][0] else (0, 0), mean(lambda x: x[0][(ability, e)][0] if (ability, e) in x[0] else 0)
-                cols += [a[0] / 1e3, (b or 0) / 1e3]
+                cols += [a[0] / 1e6, (b or 0) / 1e6]
                 missing += a[0] - (b or 0)
             rh = [v for (n, _), v in got[0][0].items() if n == ability]
             oh = [v for x in ours for (n, _), v in x[0].items() if n == ability]
             each = lambda v: sum(x[0] for x in v) / sum(x[1] for x in v) / 1e3 if sum(x[1] for x in v) else None  # noqa: E731
-            cols += [sum(x[1] for x in rh), sum(x[1] for x in oh) / len(ours) if ours else None, each(rh), each(oh), missing / 1e3]
+            cols += [sum(x[1] for x in rh), sum(x[1] for x in oh) / len(ours) if ours else None, each(rh), each(oh), missing / 1e6]
             if any(cols[3:-1]) or cols[1]:
                 rows.append(cols)
         rows.sort(key=lambda x: -x[-1])
         total = ["all", None, None, *[sum(x[k] or 0 for x in rows) for k in range(3, 3 + 2 * len(watched) + 2)], None, None, None, None, sum(x[-1] for x in rows)]
         tables.append((f"{spec}: abilities until {label(on)} is dead in the log",
-                  ["ability", "casts log", "ours", *[f"{label(e)} {w}" for e in watched for w in ("log", "ours")], "others log", "ours", "hits log", "ours",
-                   "a hit log", "ours", "missing"], [total] + rows))
+                  ["ability", "casts log", "ours", *[f"{label(e)} M {w}" for e in watched for w in ("log", "ours")], "others M log", "ours", "hits log", "ours",
+                   "a hit k log", "ours", "missing M"], [total] + rows))
     sec.table(f"members: damage until {label(on)} is dead in the log, aims of seconds 0 to {OPENING_S}",
-              ["spec", "side", "damage k", f"on {label(on)} k", "casts aimed", f"on {label(on)}", "aimed at"], whole)
+              ["spec", "side", "damage M", f"on {label(on)} M", "casts", f"casts at a target, 0-{OPENING_S} s", f"at {label(on)}", "at"], whole)
     for t in tables:
         sec.table(*t)
     return sec
