@@ -36,7 +36,7 @@
 # must be identical or the two ccaches behave differently on PCH compiles.
 # shellcheck disable=SC2034  # read by the scripts that source this file
 TRINITY_CCACHE_SLOPPINESS="pch_defines,time_macros"
-TRINITY_CCACHE_MAXSIZE="30G"
+TRINITY_CCACHE_MAXSIZE="100G"
 # Installed binaries resolve libtrinity-core.so and libopenssl_ed25519.so out of
 # the install prefix; $ORIGIN is literal here and expanded by the loader.
 # shellcheck disable=SC2016  # $ORIGIN is for the loader, not the shell
