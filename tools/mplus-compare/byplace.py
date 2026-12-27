@@ -226,16 +226,21 @@ def read_key(path, run, instance, layout_path, label):
     return out
 
 
-def collect(ctx, dungeon=None):
-    """(log sides, key sides) of a context: the reference and `--more-refs`, and every party of `--ours`, read in parallel."""
+def submit(pool, ctx, dungeon=None):
+    """(the log jobs, the key jobs) of a context: the reference and `--more-refs`, and every party of `--ours`."""
     layout = dungeon_file(ctx.ref, dungeon)
     refs = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)]))
-    parties = ctx.parties
-    with ProcessPoolExecutor(min(len(refs) + len(parties), os.cpu_count() or 4), mp_context=multiprocessing.get_context("fork")) as pool:
-        logs = [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir)) for r in refs]
-        keys = [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout),
-                            f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix) for P in parties]
-        return [j.result() for j in logs], [j.result() for j in keys]
+    logs = [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir)) for r in refs]
+    keys = [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout),
+                        f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix) for P in ctx.parties]
+    return logs, keys
+
+
+def collect(ctx, dungeon=None):
+    """(log sides, key sides) of `submit`, read in parallel."""
+    count = len(ctx.parties) + len(ctx.more_refs) + 1
+    with ProcessPoolExecutor(min(count, len(os.sched_getaffinity(0))), mp_context=multiprocessing.get_context("fork")) as pool:
+        return [[j.result() for j in side] for side in submit(pool, ctx, dungeon)]
 
 
 # ---------------------------------------------------------------- counting
@@ -261,14 +266,11 @@ class Book:
 @functools.cache
 def spell_table():
     """{id: name} of DB2 SpellName, read once a process; empty without DB2: a spell then stays its number."""
-    data = os.environ.get("WOWDB2_DATA_DIR") or next(
-        (str(d) for d in (MC.ROOT / "data" / "dbc" / "enUS", MC.runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS") if d.is_dir()), None)
+    data = MC.db2_data()
     if not data or not (Path(data) / "SpellName.db2").is_file():
         return {}
-    sys.path.insert(0, str(MC.ROOT / "dev-tools" / "wowdb2"))
     try:
-        import wowdb2
-        return {r.get("ID"): r.get("Name") for r in wowdb2.open_table("SpellName", directory=data).records}
+        return MC.spell_names(data)
     except Exception as e:
         print(f"{MC.TOOL}: SpellName not read ({e}): spells without a name stay numbers", file=sys.stderr)
         return {}
