@@ -1767,13 +1767,11 @@ def stored_run(code, fight, base=None):
 
 
 def guide_route(run_id, guides=None):
-    """The route name a dungeon guide gives raider.io run `run_id` (`named_route N NAME ... | raider.io run RUN`), or None."""
-    for path in sorted(Path(guides or GUIDE_DIR).glob("*.guide")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"named_route\s+\d+\s+([\w-]+)", line)
-            if m and re.search(r"raider\.io run %d\b" % run_id, line):
-                return m[1]
-    return None
+    """The route name a dungeon guide gives raider.io run `run_id` (`named_route N NAME ... | raider.io run RUN`), or None: the run's own pulls
+    (`log-RUN`) before a route that was only modelled on them."""
+    names = [m[1] for path in sorted(Path(guides or GUIDE_DIR).glob("*.guide")) for line in path.read_text(encoding="utf-8").splitlines()
+             if (m := re.match(r"named_route\s+\d+\s+([\w-]+)", line)) and re.search(r"raider\.io run %d\b" % run_id, line)]
+    return f"log-{run_id}" if f"log-{run_id}" in names else next(iter(names), None)
 
 
 SNAPSHOT_ITEM_LEVELS = 3
