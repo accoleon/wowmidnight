@@ -93,6 +93,7 @@ TOOL = "mplus-compare"
 NOT_CAST = ("cancelled_by_core", "dropped_unchecked_bot_stopped", "dropped_unchecked_queue_full", "failed_cast_end", "target_gone")
 AVOID_WCL = {0: "miss", 7: "dodge", 8: "parry", 10: "immune"}
 AVOID_OURS = ("dodge", "parry", "miss")
+NO_HIT_OURS = (*AVOID_OURS, "immune", "evade", "deflect", "reflect")
 GAP_S = 5.0            # in-combat seconds: events at most this far apart join one interval
 CLUSTER_GAP_S = 6.0    # first contacts further apart than this start a new cluster
 TP_STEP_S = 0.5        # tank-position: one row per this many seconds
@@ -101,6 +102,8 @@ TP_MAX_SPAN_S = 2.0    # a speed needs two tank samples at most this far apart; 
 JUMP_YD_S = 30.0       # a speed above this is a teleport, a sample jump or a Roll, never walking: a gap
 MOVE_YD_S = 1.0        # a tank under this speed is standing: no direction
 PACK_YD, MELEE_YD = 30.0, 8.0
+CREATURE_CLASSES = ((1, 1, "1"), (2, 4, "2-4"), (5, 8, "5-8"), (9, math.inf, "9+"))   # creatures struck in a second
+CREATURE_ABILITIES = 10    # audit: the abilities of a specialization listed by creatures struck
 CATEGORIES = ("tag/damage", "mobility", "mitigation/control", "other")
 ALL_SOURCES = ("rotation", "heal", "cooldown", "kick", "item", "lust", "chain", "walk")
 # Warcraft Logs logs these as a player's casts; they are pickups (Gift of the Ox orbs), not casts a rotation chooses
@@ -1389,16 +1392,16 @@ def landed_casts(P, guid, lo, hi, sources):
 
 
 def our_damage(P, guid, lo, hi):
-    """[(t ms, spell, amount, pet entry, target guid, target entry)] of Combat.damage.done on creatures."""
+    """[(t ms, spell, amount + absorbed, pet entry, target guid, target entry)] of Combat.damage.done on creatures."""
     o = P.db
     key = guid, P.run, lo, hi
     if key not in o.damage:
         if o.typed and o.typed_damage:
-            o.damage[key] = o.q("select d.t, coalesce(d.spell, 0), coalesce(d.amount, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
+            o.damage[key] = o.q("select d.t, coalesce(d.spell, 0), coalesce(d.amount, 0) + coalesce(d.absorbed, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
                                 "from damage_done d join unit u on u.id=d.target left join unit s on s.id=d.source "
                                 "where d.guid=? and d.run_id=? and d.t between ? and ? and u.entry order by d.t, d.id", guid, P.run, lo, hi)
         else:
-            o.damage[key] = [(t, d.get("spell") or 0, d.get("amount") or 0, d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
+            o.damage[key] = [(t, d.get("spell") or 0, (d.get("amount") or 0) + (d.get("absorbed") or 0), d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
                              for t, g, d in o.rows([guid], "damage", "done", lo, hi, P.run) if d.get("target_entry")]
     return o.damage[key]
 
@@ -1583,6 +1586,91 @@ def ability_rows(spells, ref_players, ours_players):
     return rows
 
 
+def creature_class(count):
+    """The index in CREATURE_CLASSES of a second in which `count` creatures are struck; None when none is."""
+    return next((i for i, (lo, hi, _) in enumerate(CREATURE_CLASSES) if lo <= count <= hi), None)
+
+
+def struck_by_second(*hits):
+    """{second: creatures struck} of the hit lists of one party's players [(t s, spell, amount, pet, crit, target)]."""
+    out, floor = defaultdict(set), math.floor
+    for damage in hits:
+        for d in damage:
+            if d[2] > 0:
+                out[floor(d[0])].add(d[5])
+    return {k: len(v) for k, v in out.items()}
+
+
+def combat_bins(times, gap=GAP_S):
+    """The whole seconds of the intervals `combat_seconds` merges."""
+    times, out = sorted(times), set()
+    if not times:
+        return out
+    first = last = times[0]
+    for t in times:
+        if t - last > gap:
+            out.update(range(math.floor(first), math.floor(last) + 1))
+            first = t
+        last = t
+    out.update(range(math.floor(first), math.floor(last) + 1))
+    return out
+
+
+def by_creatures(spells, players):
+    """({(class, ability): [damage, hits]}, {class: in-combat seconds}, {ability: its name}) of `players`, each with `struck`, the
+    creatures its party strikes in each second. An ability is (pet, name)."""
+    raw, secs, floor = defaultdict(lambda: [0, 0]), Counter(), math.floor
+    for p in players:
+        struck = p["struck"]
+        for b in combat_bins([d[0] for d in p["damage"]] + [c[0] for c in p["casts"]]):
+            secs[creature_class(struck.get(b, 0))] += 1
+        for t, spell, amount, pet, *_ in p["damage"]:
+            if amount > 0:
+                row = raw[struck[floor(t)], pet != 0, spell]
+                row[0] += amount
+                row[1] += 1
+    del secs[None]
+    ab, names = defaultdict(lambda: [0, 0]), {}
+    for (count, pet, spell), (amount, hits) in raw.items():
+        name = spells.name(spell)
+        key = pet, name.lower()
+        names[key] = ("[pet] " if pet else "") + name
+        row = ab[creature_class(count), key]
+        row[0] += amount
+        row[1] += hits
+    return ab, secs, names
+
+
+def shortfall(ref, ours):
+    """(reference - ours damage a second, the part from fewer hits, the part from smaller hits) of (damage, hits, seconds) a side. Fewer
+    hits: the missing hits a second at the reference's damage a hit. The rest is smaller hits."""
+    if not ref[2] or not ours[2]:
+        return None, None, None
+    short = ref[0] / ref[2] - ours[0] / ours[2]
+    fewer = (ref[1] / ref[2] - ours[1] / ours[2]) * ref[0] / ref[1] if ref[1] and ours[1] else short
+    return short, fewer, short - fewer
+
+
+def creature_table(spells, ref_players, ours_players):
+    """Rows by class of creatures struck: all damage, then the CREATURE_ABILITIES largest abilities."""
+    sides = [by_creatures(spells, p) for p in (ref_players, ours_players)]
+    players = [max(1, len(p)) for p in (ref_players, ours_players)]
+    names = {**sides[1][2], **sides[0][2]}
+
+    def rate(key):
+        """The ability's damage a second on each side, summed."""
+        return sum(sum(ab.get((i, key), [0])[0] for i in range(len(CREATURE_CLASSES))) / max(1, sum(secs.values())) for ab, secs, _ in sides)
+    rows = []
+    for key in [None, *sorted(by_name(names), key=lambda k: -rate(k))[:CREATURE_ABILITIES]]:
+        for i, (_, _, label) in enumerate(CREATURE_CLASSES):
+            got = [(*([sum(v[j] for (c, k), v in ab.items() if c == i and key in (None, k)) for j in (0, 1)]), secs[i]) for ab, secs, _ in sides]
+            if not any(x[2] if key is None else x[1] for x in got):
+                continue
+            cols = [[s / n if s else None, d / s if s else None, h / s if s else None, d / h if h else None] for (d, h, s), n in zip(got, players)]
+            rows.append(["all damage" if key is None else names[key][:40], label, *cols[0], *cols[1], *shortfall(*got)])
+    return rows
+
+
 def audit(ctx):
     sec = Section("audit", "Damage per in-combat second per spec and ability")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
@@ -1591,20 +1679,28 @@ def audit(ctx):
     sec.sources += [f"reference {ctx.ref.label} DamageDone/Friendlies and Casts/Friendlies events, {rw.label}",
                     f"ours {ctx.ours_label()}: Combat.damage.done (target_entry > 0), Combat.rotation.cast_verified / cast_unverified "
                     f"(not-cast reasons out), Combat.heal.cast of unverified spells; {len(wp)} parties, window {ctx.win.describe()}",
-                    f"in-combat seconds: a player's damage and cast times merged where <= {GAP_S:g} s apart, +1 s per interval (both sides)"]
+                    f"in-combat seconds: a player's damage and cast times merged where <= {GAP_S:g} s apart, +1 s per interval (both sides)",
+                    "damage = amount plus absorbed on both sides"]
     rdmg = ref_player_damage(ctx.ref, rw.lo, rw.hi)
     rcast = ref_player_casts(ctx.ref, rw.lo, rw.hi)
     ref_p = {spec: [{"damage": rdmg.get(a, []), "casts": [(t, s) for t, s, _, _ in rcast.get(a, [])], "crit": True}
                     for a in ctx.ref_spec(spec)] for spec in both}
+    ref_struck = struck_by_second(*rdmg.values())
+    for p in (p for players in ref_p.values() for p in players):
+        p["struck"] = ref_struck
     ours_p, per_party = defaultdict(list), []
     for P, w in wp:
         row = {"party": P.label, "window_s": (w.hi - w.lo) / 1000, "end": w.label, "specs": {}}
+        damage, crits = {}, {}
+        for g in P.members:
+            hits, crits[g] = our_damage(P, g, w.lo, w.hi), our_crits(P, g, w.lo, w.hi)
+            damage[g] = [((t - w.lo) / 1000, s, a, pet, c, tg) for (t, s, a, pet, tg, te), c in zip(hits, crits[g] or [False] * len(hits))]
+        struck = struck_by_second(*damage.values())
         for g, m in P.members.items():
             if m["spec"] not in both:
                 continue
-            hits, crits = our_damage(P, g, w.lo, w.hi), our_crits(P, g, w.lo, w.hi)
-            p = {"damage": [((t - w.lo) / 1000, s, a, pet, c, tg) for (t, s, a, pet, tg, te), c in zip(hits, crits or [False] * len(hits))],
-                 "casts": [((t - w.lo) / 1000, s) for t, s, src, d in our_casts(P, g, w.lo, w.hi)], "crit": crits is not None}
+            p = {"damage": damage[g],
+                 "casts": [((t - w.lo) / 1000, s) for t, s, src, d in our_casts(P, g, w.lo, w.hi)], "crit": crits[g] is not None, "struck": struck}
             ours_p[m["spec"]].append(p)
             _, tot, secs = summarize([p])
             row["specs"][m["spec"]] = tot / secs if secs else 0
@@ -1648,6 +1744,12 @@ def audit(ctx):
                   ["spell", "ability", "ref cpm", "ref hit/c", "ref %", "ref dmg/hit", "ref crit%", "ref /cs", "ours cpm", "ours hit/c",
                    "ours %", "ours dmg/hit", "ours /cs", "ratio", "lost /cs", "flag", "ours crit%", "ref plain hit", "ours plain hit", "plain ratio"], ab_rows,
                   "cpm = casts per in-combat minute; hit/c = damage events per cast; plain hit = the mean of the hits that are not critical")
+        sec.table(f"{spec}: damage a second by the number of creatures struck, all and the {CREATURE_ABILITIES} largest abilities",
+                  ["ability", "creatures", "ref s", "ref /s", "ref hits/s", "ref per hit", "ours s", "ours /s", "ours hits/s", "ours per hit",
+                   "short /s", "fewer hits", "smaller hits"], creature_table(ctx.spells, ref_p[spec], ours_p[spec]),
+                  "creatures = those the whole party of the side strikes in a 1-s bin; s = the player's in-combat seconds of the class (mean a player), "
+                  "a second with no creature struck is in none; short = reference - ours /s, fewer hits = the missing hits/s at the reference's "
+                  "damage a hit, smaller hits = the rest")
         if ctx.ours:
             for r in ab_rows:
                 if r[7]:
@@ -1656,6 +1758,66 @@ def audit(ctx):
 
 
 # ---------------------------------------------------------------- survival
+
+def ref_taken(ref, spells, events):
+    """{(spec, ability): [hits, unmitigated, before absorbs, absorbed, taken]} a player, of DamageTaken events on the members from
+    what is no member or pet of theirs."""
+    players, own = ref.players(), ref.owner()
+    count = Counter(p["spec"] for p in players.values())
+    abilities = ref.master()[1]
+    out = defaultdict(lambda: [0, 0, 0, 0, 0])
+    for e in events:
+        target, source = e.get("targetID"), e.get("sourceID")
+        if e["type"] != "damage" or target not in players or source in players or source in own or e.get("hitType") in AVOID_WCL or e.get("abilityGameID") in REDIRECTS:
+            continue
+        spell, spec = e.get("abilityGameID"), players[target]["spec"]
+        row = out[spec, "Melee" if spell == 1 else abilities.get(spell) or spells.name(spell)]
+        absorbed = e.get("absorbed", 0)
+        for i, v in enumerate((1, e.get("unmitigatedAmount", 0), e.get("amount", 0) + absorbed + e.get("blocked", 0), absorbed, e.get("amount", 0))):
+            row[i] += v / count[spec]
+    return out
+
+
+def our_taken(spells, parties):
+    """{(spec, ability): [hits, before absorbs, absorbed, taken]} a member of the specialization, of the rows with a creature as their
+    source in each party's window."""
+    count = Counter(m["spec"] for P, _ in parties for m in P.members.values())
+    out = defaultdict(lambda: [0, 0, 0, 0])
+    for P, w in parties:
+        for t, g, d in P.db.rows(list(P.members), "damage", "taken", w.lo, w.hi, P.run):
+            if not d.get("source_entry") or d.get("outcome") in NO_HIT_OURS or d.get("spell") in REDIRECTS:
+                continue
+            spec = P.members[g]["spec"]
+            row = out[spec, spells.name(d.get("spell") or 0)]
+            for i, v in enumerate((1, d.get("original") or 0, d.get("absorbed") or 0, d.get("health_removed") or 0)):
+                row[i] += v / count[spec]
+    return out
+
+
+def taken_table(ctx, sec, rw, events):
+    """The damage each member takes from each enemy ability in the window."""
+    wp = window_parties(ctx)
+    ref, ours = ref_taken(ctx.ref, ctx.spells, events), our_taken(ctx.spells, wp)
+    roles = {p["spec"]: p["role"] for p in ctx.ref.players().values()}
+    roles.update({m["spec"]: m["role"] for P, _ in wp for m in P.members.values()})
+    rows = []
+    for spec in sorted(roles, key=lambda s: (ROLE_ORDER[roles[s]], s)):
+        held = any(m["spec"] == spec for P, _ in wp for m in P.members.values())
+        keys = sorted(by_name({k for k in set(ref) | set(ours) if k[0] == spec}), key=lambda k: -(ref.get(k, [0] * 5)[2] + ours.get(k, [0] * 4)[1]))
+        for k in [None, *keys] if keys else []:
+            a = [sum(ref[x][i] for x in keys if x in ref) for i in range(5)] if k is None else ref.get(k, [0] * 5)
+            b = [sum(ours[x][i] for x in keys if x in ours) for i in range(4)] if k is None else ours.get(k, [0] * 4)
+            rows.append([spec, "all" if k is None else k[1][:40], *a, *(b if held else [None] * 4)])
+    ours_s = med([(w.hi - w.lo) / 1000 for _, w in wp])
+    sec.table(f"Damage taken in the window by member and enemy ability, a member (reference {rw.hi - rw.lo:g} s; ours {cell(ours_s)} s, "
+              f"{len(wp)} parties)",
+              ["member", "ability", "ref hits", "ref unmitigated", "ref before absorbs", "ref absorbed", "ref taken",
+               "ours hits", "ours before absorbs", "ours absorbed", "ours taken"], rows,
+              "hits = the hits that land (no miss, dodge, parry or immune); unmitigated = the log's amount ahead of armor and every reduction, "
+              "which ours does not record; before absorbs = after armor and damage-taken modifiers (log amount + absorbed + blocked, ours "
+              "`original`); taken = health removed; absorbed holds what Stagger takes; a death does not cut the window; damage redirected from an ally (Blessing of Sacrifice) is left out")
+
+
 
 def survival(ctx):
     sec = Section("survival", "Tank survival: damage taken, avoidance, absorbs, the deferred-damage pool, healing received")
@@ -1806,6 +1968,7 @@ def survival(ctx):
     sec.table("Absorbs other than the pool, per second", ["spell", "reference", "ours"],
               [[k, absorb_by.get(k, 0) / dur, o_absorb_by.get(k, 0) / sd] for k in sorted(by_name(set(absorb_by) | set(o_absorb_by)),
                key=lambda k: -(absorb_by.get(k, 0) / dur + o_absorb_by.get(k, 0) / sd))][:10])
+    taken_table(ctx, sec, rw, dt)
     sec.table("Incoming damage by source creature and ability, per second", ["source | ability", "reference", "ours"],
               [[f"{a} | {b}", src_rows.get((a, b), 0) / dur, o_src.get((a, b), 0) / sd]
                for a, b in sorted(by_name(set(src_rows) | set(o_src)), key=lambda k: -(src_rows.get(k, 0) / dur + o_src.get(k, 0) / sd))][:15])
@@ -2147,7 +2310,9 @@ def tank_gather(ctx):
     spec = ctx.ref.players()[T]["spec"]
     sid = SPEC_ID.get(spec)
     rw = ctx.win.ref(ctx.ref, ctx.parties)
-    beg, st = rw.begin, rw.stand
+    beg, st = gather_span(rw)
+    whole = st != rw.stand   # the window marks no begin ahead of its stand: all of it is measured
+    ends, at_end = ("window's start to its end", "end of the window") if whole else ("gather begin to stand", "stand")
     allp = [(P, w) for P, w in window_parties(ctx) if P.tank()]
     wp = [(P, w) for P, w in allp if P.members[P.tank()]["spec"] == spec]
     if not wp and allp:   # no party has the reference tank's spec: the categories still compare one tank with another
@@ -2157,7 +2322,7 @@ def tank_gather(ctx):
     sec.sources += [f"reference {ctx.ref.label} {spec}: Casts/Friendlies {beg:g}-{st:g} s; positions from every cached page with "
                     f"resources; {rw.label}",
                     f"ours {ctx.ours_label()}: the tank's rotation, cooldown, walk (move_ability ok), kick, item and chain "
-                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; gather begin to stand; {len(wp)} parties",
+                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; {ends}; {len(wp)} parties",
                     f"categories: the tool's spec table ({'present' if sid in SPEC_KIT else 'absent'}), DB2 spell effects for the rest; "
                     "speed = distance per second between position samples, seconds under 40 yd/s"]
     rc = [(t, s) for t, s, tg, e in ref_player_casts(ctx.ref, beg - 2, st + 2).get(T, [])]
@@ -2167,7 +2332,8 @@ def tank_gather(ctx):
     o_cat, o_spell, cat_of = Counter(), Counter(), {}
     tot_s, o_spd, durs, hp_end, first_dmg = 0.0, [], [], [], []
     for P, w in wp:
-        o, tank, b, end = P.db, P.tank(), w.begin, w.stand
+        o, tank = P.db, P.tank()
+        b, end = gather_span(w)
         durs.append((end - b) / 1000)
         tot_s += (end - b) / 1000
         cl = dedupe_casts([r for r in our_casts(P, tank, b - 3000, end + 3000, ("rotation", "cooldown", "walk", "kick", "item", "chain"))
@@ -2199,12 +2365,12 @@ def tank_gather(ctx):
     ts_ = tot_s or None
     rows = [[c, rcat.get(c, 0) / rdur, o_cat.get(c, 0) / ts_ if ts_ else None, ratio(o_cat.get(c, 0) / ts_, rcat.get(c, 0) / rdur) if ts_ else None]
             for c in CATEGORIES]
-    sec.table(f"Casts per second of the gather by category (reference {rdur:g} s; ours {tot_s:.0f} party-s over {len(wp)} parties)",
+    sec.table(f"Casts per second of the {'window' if whole else 'gather'} by category (reference {rdur:g} s; ours {tot_s:.0f} party-s over {len(wp)} parties)",
               ["category", "reference /s", "ours /s", "ratio"], rows)
     sec.table("Walk", ["term", "reference", "ours (median)", "ratio"],
               [["tank speed median yd/s", med(spd), med(o_spd), ratio(med(o_spd), med(spd))],
-               ["gather length s (begin to stand)", rdur, med(durs), ratio(med(durs), rdur)],
-               ["first damage to stand s", None, med(first_dmg), None], ["tank health % at the stand", None, med(hp_end), None]])
+               ["window length s" if whole else "gather length s (begin to stand)", rdur, med(durs), ratio(med(durs), rdur)],
+               [f"first damage to {at_end} s", None, med(first_dmg), None], [f"tank health % at the {at_end}", None, med(hp_end), None]])
     sec.gap("tank walk speed", med(spd), med(o_spd), "tank walk", f"tank-gather: {rw.label}")
     if ts_:
         sec.gap("tank mitigation/control casts /s in the gather", rcat.get("mitigation/control", 0) / rdur,
@@ -2221,6 +2387,11 @@ def tank_gather(ctx):
               [[round(t, 2), ctx.spells.name(s), ctx.spells.category(s, sid)] for t, s in rc])
     pergather.tables(sec, ctx)
     return sec
+
+
+def gather_span(w):
+    """(begin, end) of the tank's figures: a window's begin to its stand, or all of a window whose stand is its begin (FROM-TO, a boss)."""
+    return (w.begin, w.stand) if w.stand > w.begin else (w.lo, w.hi)
 
 
 # ---------------------------------------------------------------- tank-position
@@ -4176,6 +4347,18 @@ def all_(**kw):
         sys.exit(1)
 
 
+def align_windows(ctx):
+    """((lo, hi) of the log, {party: (lo, hi)} of ours in key seconds, the window's name) of a named window: each side's own, a gather's
+    from its begin."""
+    def span(w, unit, zero):
+        return (min(w.begin, w.lo) - zero) / unit, (w.hi - zero) / unit
+    log = span(ctx.win.ref(ctx.ref, ctx.parties), 1, 0)
+    got = [(P, ctx.win.ours(P)) for P in ctx.parties]
+    stood = ctx.win.kind in ("gather", "chain")
+    named = f"{ctx.win.spec}: its begin to {ctx.win.after:g} s past its stand" if stood else ctx.win.describe()
+    return log, {P: span(w, 1000, P.start) for P, w in got if w is not None}, named
+
+
 @cli.command("align", help="one stretch of the key, each member beside the logged player of its spec on one clock: the creatures its casts name, "
                           "its casts in order, its damage on the watched creatures, per ability what is missing, its first damage after the pull, the first "
                           "damage on --on, that creature's casts and death, and the target changes by the auto attack")
@@ -4192,9 +4375,14 @@ def all_(**kw):
               "else the window's end); the earlier of the two counts")
 def align_(on, watch, lead, span, step, first_s, casts_of, until, **kw):
     ctx = build_ctx(kw, "audit")
-    lo, hi = [float(x) for x in kw["window"].split("-")] if kw["window"] else (0.0, 300.0)
+    window, ours_windows, named = (0.0, 300.0), None, None
+    if ctx.win.explicit:
+        window = ctx.win.explicit
+    elif kw["window"]:
+        window, ours_windows, named = align_windows(ctx)
     watched = list(dict.fromkeys([on, *(int(x) for x in (watch or "").split(",") if x.strip())]))
-    emit([align.section(ctx.ref, ctx.parties, ctx.spells, on, watched, lead, span, step, (lo, hi), first_s, casts_of, until)], kw, ctx)
+    sec = align.section(ctx.ref, ctx.parties, ctx.spells, on, watched, lead, span, step, window, first_s, casts_of, until, ours_windows, named)
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("timeline", help="each member of our keys beside the logged member of its spec, by phase (draw, stand, walk, boss): distance to the tank, yards, "
