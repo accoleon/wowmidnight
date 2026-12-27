@@ -431,11 +431,24 @@ class RunTest(unittest.TestCase):
     def test_no_trim_when_the_stop_is_on_time(self):
         def probe(argv):
             return 0, json.dumps({"streams": [{"width": 1920, "height": 1080, "nb_read_packets": 6000}],
-                                  "format": {"duration": "100.5"}})
+                                  "format": {"duration": "105.5"}})
         shell = FakeShell(self.root, {"ffprobe": probe})
         self.assertEqual(self.run_take(shell), 0)
         self.assertEqual(self.state()["phases"]["trim"]["status"], "skip")
         self.assertFalse(any(k == "ffmpeg" for k, _, _ in shell.calls))
+
+    def test_a_picture_that_ends_before_the_run_does_is_refused(self):
+        def probe(argv):
+            return 0, json.dumps({"streams": [{"width": 1920, "height": 1080, "nb_read_packets": 60, "duration": "1.0"}], "format": {"duration": "130.0"}})
+        shell = FakeShell(self.root, {"ffprobe": probe})
+        self.assertEqual(self.run_take(shell), 1)
+        self.assertEqual(self.state()["phases"]["trim"]["status"], "fail")
+        self.assertFalse(any(k == "ffmpeg" for k, _, _ in shell.calls))
+
+    def test_a_retake_reads_the_file_the_take_kept(self):
+        self.assertEqual(self.run_take(FakeShell(self.root)), 0)
+        kept = Path(self.state()["file"])
+        self.assertEqual(take.Run(take.parse_take(kept), "s1", FakeShell(self.root), out=self.out).go(), 0)
 
     def test_carrier_installed_once(self):
         shell = FakeShell(self.root)

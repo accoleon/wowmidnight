@@ -940,7 +940,9 @@ class Run:
                 how = f"new slice, {t.pool} pool bots"
         self.take_dir.mkdir(parents=True, exist_ok=True)
         (self.take_dir / f"{t.stem}.stage").write_text(t.stage_text)
-        shutil.copyfile(t.file, self.take_dir / Path(t.file).name)
+        kept = self.take_dir / Path(t.file).name
+        if not (kept.exists() and kept.samefile(t.file)):   # a retake reads the kept file itself
+            shutil.copyfile(t.file, kept)
         self.state["file"] = str(self.take_dir / Path(t.file).name)
         return "pass", f"{how}; {Path(t.file).stem}.stage staged with 0 failed lines"
 
@@ -1093,6 +1095,10 @@ class Run:
         src = Path(self.data["final"])
         cut = self.data.get("cut_at")
         info = self.probe(src)
+        end = self.data["signal_t"] - self.data["record_t0"] if self.data.get("signal_t") else cut
+        if end is not None and info["picture"] < end - 1.0:
+            raise PhaseFailed(f"{src}: the picture ends at {info['picture']:.1f} s, before the take's end at {end:.1f} s: the recorder was behind when "
+                              "it stopped (a longer margin on the `stop` line keeps the end)")
         if cut is None or info["duration"] <= cut + 1.0:
             return "skip", f"{info['duration']:.1f} s, the stop came within 1 s of the signal + margin"
         dst = src.with_name(f"{src.stem}-trim.mp4")
@@ -1105,11 +1111,11 @@ class Run:
 
     def probe(self, video):
         _, out = self.cmd(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
-                           "stream=width,height,nb_read_packets:format=duration", "-of", "json", video], what="ffprobe")
+                           "stream=width,height,nb_read_packets,duration:format=duration", "-of", "json", video], what="ffprobe")
         data = json.loads(out)
         s = data["streams"][0]
         return {"width": int(s["width"]), "height": int(s["height"]), "packets": int(s["nb_read_packets"]),
-                "duration": float(data["format"]["duration"])}
+                "duration": float(data["format"]["duration"]), "picture": float(s.get("duration") or data["format"]["duration"])}
 
     def phase_check(self):
         final = self.data["final"]
