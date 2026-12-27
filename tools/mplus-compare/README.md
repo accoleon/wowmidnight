@@ -21,7 +21,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `gather` | first damage on the new pack from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
 | `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
 | `mana` | the healer's mana every 10 s beside the logged healer's; per spell the casts, mana and healing a minute | Casts/Friendlies (classResources), Healing/Friendlies |
-| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand; then every [gather](#gathers) on the clock of its first blow: its length, the defensives standing 1 s after the stand begins, the tank's lowest health, per creature the tank's first strike and the damage it has done there when another member first strikes it, and its casts second by second from the stand, ours beside the logs' with p values | Casts and DamageDone/Friendlies, DamageTaken/Friendlies, positions (optional) |
+| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand; then every [gather](#gathers) on the clock of its first blow: its length, the defensives standing 1 s after the stand begins, the tank's lowest health, per creature the tank's first strike and the damage it has done there when another member first strikes it, and its casts second by second from the stand, ours beside the logs' with p values (the unit of a p is the log and the key of one party, never a creature or a gather) | Casts and DamageDone/Friendlies, DamageTaken/Friendlies, positions (optional) |
 | `tank-position` | per 0.5 s the tank's speed and direction against its facing (forward, strafe, back), the creatures within 30 and 8 yd and behind, the pack's spread and centroid; per phase (walk, stand) the median speed, direction shares, time to 90% of the pack within 8 yd, spread at stand +0/+4/+8 s | positions (resources) on any cached page; the reference side only: ours carries no creature positions and no continuous tank facing, so it prints a line saying what is missing |
 | `kicks` | enemy casts begun, interrupted, stopped, completed per caster | Casts/Enemies, Interrupts/Friendlies |
 | `census` | every ability's casts and damage events per minute per spec; abilities the reference casts and ours never does; `triggered`: the log counts casts a talent triggers, the damage events compare | Casts/Friendlies |
@@ -35,7 +35,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
 | `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
-| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
+| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It runs its reads and analyses in up to 8 processes at nice 10, on the CPUs its caller may use | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, which of our chains hold the creatures of each, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
 
@@ -85,7 +85,7 @@ ours and the log's are never paired by their number in the order: `1 to 1`, `2 o
 the stand: the log's is where its tank first stands still, once `--gather-min` creatures are in the fight, near where they die; ours is
 the chain's `stand` row. A length is pooled only from parties in which one chain of ours makes that gather alone.
 
-Without a data file for the dungeon, or when the log cannot tell where a place starts (`log_fight_s`), the gathers are the older
+Without a data file for the dungeon, or when the log cannot tell where a place starts, the gathers are the older
 ones and the report says they are approximate, with the reason: the log's first blows split at pauses of 6 s, ours the K-th chain,
 so gather K of one side need not be gather K of the other.
 
@@ -110,8 +110,9 @@ A window the cached pages do not cover stops the command with exit 2 and names t
 
 The places, and where each begins in a key or a log, are `mplus-run`'s: the `[[place]]` rows of the dungeon's data file
 (`--dungeon KEY`; default: the file whose `reference` directory holds the `--ref` run), read by
-`tools/mplus-run/places.py`. A log whose creatures do not tell a place's start takes it from `log_fight_s`; without one the
-place, and the one before it, are left out for that log. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`;
+`tools/mplus-run/places.py`. A log whose creatures do not tell a place's start takes it from the data file's log rules
+(`tools/mplus-run/README.md`, "A dungeon's data file"); where they tell none, the place, and the one before it, are left out for that log, and the
+reason is named. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`;
 logs and keys are read in parallel.
 
 Ratios are taken over a window that begins at the place's first blow on both sides and is equally long on both: `--length`
