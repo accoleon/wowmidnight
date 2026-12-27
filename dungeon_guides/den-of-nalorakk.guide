@@ -11291,7 +11291,7 @@ strike route log-22980036/40-40 spec 261 | 244889 79.9  # log 1174.7 s; Loa Spea
 strike route log-22980036/40-40 spec 71 | 244889 78.8  # log 1173.7 s; Loa Speaker Nanea 33 of 33
 strike route log-22980036/40-40 spec 262 | 244889 79.5  # log 1174.4 s; Loa Speaker Nanea 48 of 48
 
-# The phases of every route, in its order (tools/dungeon-guide/README.md). No server row holds them; a gather's `tank` point is one the server does not use.
+# The phases of every route, in its order (tools/dungeon-guide/README.md), compiled by --phase into bot_dungeon_phase. The `tank` point of a gather says where its stand is; the server sends the tank by the `stand` lines.
 phase keystone gather 12 "first gather"
 phase keystone gather 21 "second gather" tank 4132.6 -5124.1 102.5 | log-26582959: the log's tank at the gather's deaths, 133-211 s
 phase keystone gather 11 "third gather" tank 4258.5 -5243.9 100.3 | log-26582959: the log's tank at the gather's deaths, 269-382 s
