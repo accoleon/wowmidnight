@@ -121,3 +121,13 @@ def test_a_written_route_replaces_its_own_lines_only():
 
 def test_ranges():
     assert rte.ranges([1, 2, 3, 5]) == "1-3,5"
+
+
+def test_a_passage_is_written_as_the_guide_compiler_reads_it():
+    sys.path.insert(0, str(HERE.parents[1] / "dungeon-guide"))
+    import compile_dungeon_guide as cdg
+    text = (HERE.parents[2] / "dungeon_guides" / "den-of-nalorakk.guide").read_text(encoding="utf-8")
+    lines = [x for x in text.splitlines() if x.startswith("passage keystone/log-22980036 ")]
+    assert {kind for x in lines for kind in re.findall(r" by (\w+)", x)} >= {"conceal", "lure"}
+    passages = [p for p in cdg.parse_text(text, "den-of-nalorakk.guide", []).passages if p.route == 16]
+    assert [rte.passage_line("log-22980036", p.id, p, p.before_pull) for p in passages] == lines

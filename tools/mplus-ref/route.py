@@ -257,8 +257,11 @@ def passage_line(name, number, p, before):
     way = " ".join(f"{'jump' if j else 'way'} {num(x)} {num(y)} {num(z)}" for x, y, z, j in p.way)
     by = []
     for kind, spell, hold, turn, at in p.means:
+        if kind == "lure":
+            by.append(f"by lure {hold} drop {spell}" + (f" guard {turn}" if turn else ""))
+            continue
         by.append("by " + kind + (f" {spell}" if spell else "") + (f" {hold}" if hold else "") + (f" turn {turn} at {' '.join(map(num, at))}" if turn else ""))
-    return f"passage keystone/{name} {number} before {before} spawn {','.join(map(str, p.spawns))} {way} {' '.join(by)} | {p.comment}"
+    return f"passage keystone/{name} {number} before {before} spawn {','.join(map(str, p.spawns))} {way}{f' calm {p.calm_s}' if p.calm_s else ''} {' '.join(by)} | {p.comment}"
 
 
 def with_route(text, name, named, by_boss):
