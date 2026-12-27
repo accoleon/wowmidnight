@@ -18,6 +18,9 @@ SOURCES = ("rotation", "heal", "cooldown", "kick", "item", "lust")
 OTHER = "others"
 OPENING_S = 15      # the seconds from second 0 in which the casts' aims are counted
 FIRST_S = 35        # the default seconds of the first damage on the creature of `--on`
+SAME_S = 0.25      # casts of one name this close are one press
+ECHO_S = 0.7        # a spell cast by an ability comes this soon after the press, sooner than the shortest global cooldown
+ECHO_SHARE = 0.8    # the share of an id's casts that do so when the id is never pressed
 CAST_GAP_S = 5      # rows of one ability of one creature this far apart are one cast; its ticks are closer
 
 
@@ -52,14 +55,44 @@ def in_order(casts, names):
     return ", ".join(n + (f" x{c}" if c > 1 else "") for n, c in out)
 
 
-def one_press(casts, name, within_s=0.25):
-    """The casts with one row for each press: an ability and the spell of the same name it casts are one."""
+def follows(rows, first, then):
+    """The share of the casts of id `then` in `rows` [(t, id)] that come up to ECHO_S after a cast of id `first`."""
+    at, near, n = None, 0, 0
+    for t, s in rows:
+        if s == first:
+            at = t
+        elif s == then:
+            n += 1
+            near += at is not None and SAME_S < t - at <= ECHO_S
+    return near / n if n else 0.0
+
+
+def triggered_ids(casts, name):
+    """{(member, id)} that are not pressed: nearly all casts of the id follow a cast of another id of the same name, and not the reverse."""
+    by_name = defaultdict(list)
+    for t, m, s, _ in casts:
+        by_name[(m, name(s))].append((t, s))
+    out = set()
+    for (m, _), rows in by_name.items():
+        ids = {s for _, s in rows}
+        out |= {(m, b) for a in ids for b in ids if a != b and follows(rows, a, b) >= ECHO_SHARE > follows(rows, b, a)}
+    return out
+
+
+def one_press(casts, name, hurts=()):
+    """The casts with one row for each press: an ability and the spells of the same name it casts are one, named by the id in `hurts`
+    (those that deal damage) when they come at once."""
+    skip = triggered_ids(casts, name)
     last, out = {}, []
     for c in casts:
+        if c[1:3] in skip:
+            continue
         key = c[1], name(c[2])
-        if key not in last or c[0] - last[key] > within_s:
+        if key not in last or c[0] - out[last[key]][0] > SAME_S:
+            last[key] = len(out)
             out.append(c)
-        last[key] = c[0]
+        elif c[2] in hurts and out[last[key]][2] not in hurts:
+            out[last[key]] = c
     return out
 
 
@@ -121,6 +154,15 @@ def our_side(P, lo, hi, on=None, casts_of=()):
     return {"label": P.label, "members": {g: m["spec"] for g, m in P.members.items()}, "hits": sorted(hits, key=lambda h: h[0]),
             "casts": sorted(casts, key=lambda c: c[0]), "names": {}, "tank": P.tank(), "died": died, "of": sorted(of),
             "notes": []}
+
+
+def by_id(sides, name):
+    """`name`, with the spell id behind the names under which several ids deal damage in `sides`: each id is a hit of its own."""
+    ids = defaultdict(set)
+    for side in sides:
+        for h in side["hits"]:
+            ids[name(h[2])].add(h[2])
+    return lambda s: f"{name(s)} ({s})" if len(ids[name(s)]) > 1 and name(s) != "Auto Attack" else name(s)
 
 
 def per_ability(side, member, watched, length, name):
@@ -259,9 +301,9 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
         else:
             sides.append(shifted(ours, at[0]))
     for side in sides:
-        side["casts"] = one_press(side["casts"], name)
+        side["casts"] = one_press(side["casts"], name, {h[2] for h in side["hits"]})
     sec.sources += [f"second 0 = the first hit on {label(on)} ({on}); damage and casts of the party in {stretch}, pets with their owner; damage = amount plus absorbed",
-                    f"abilities: seconds 0 to {dead:.0f}, when the logged {label(on)} took its last hit; damage in millions; a cast = one press; a cast at a target = one that names a creature, which an area ability does not"]
+                    f"abilities: seconds 0 to {dead:.0f}, when the logged {label(on)} took its last hit; damage in millions; a cast = one press; ids of one name that deal damage have a row each, the casts on the pressed id's; a cast at a target = one that names a creature, which an area ability does not"]
     rows = []
     for i, side in enumerate(sides):
         who = "log" if not i else side["label"]
@@ -305,7 +347,8 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
                           sum(1 for c in side["casts"] if c[1] == m and 0 <= c[0] <= dead), n,
                           share.get(label(on), 0.0), ", ".join(f"{k} {v:.0%}" for k, v in list(share.items())[:3])])
         tables.append((f"{spec}: casts and damage every {step:g} s", ["s", "side", "aimed at", "casts", *[label(e) + " k" for e in watched], "others k", "struck"], rows))
-        got = [per_ability(s, m, watched, dead, name) for s, m in pairs]
+        effect = by_id([{"hits": [h for h in s["hits"] if h[1] == m]} for s, m in pairs], name)
+        got = [per_ability(s, m, watched, dead, effect) for s, m in pairs]
         rows = []
         for ability in {a for done, _ in got for a, _ in done} | {a for _, cast in got[:1] for a in cast}:
             ours = got[1:]
