@@ -24,6 +24,8 @@ A whole measured set is reported by `tools/mplus-run/mplus-run report`, which ca
 
 | question | subcommand |
 |---|---|
+| one stretch or boss fight, each member beside the logged player of its spec from the first hit on one creature: casts, targets, damage, first strikes | `align --on <creature entry>` (start here for any question about one pull or ability) |
+| each member beside the logged one by phase of the route: casts a minute, seconds without a cast, distance to the tank | `timeline` |
 | which spec or ability deals too little damage, at how many targets | `audit` |
 | why the tank dies: damage taken, avoidance, absorbs, Stagger or another deferred-damage pool, healing received | `survival` |
 | who starts damage late on a gathered pack, which burst and area casts come late or hit fewer creatures | `gather` |
@@ -37,13 +39,14 @@ A whole measured set is reported by `tools/mplus-run/mplus-run report`, which ca
 
 ## Inputs
 
-- `--ref`: a stored `mplus-ref` run id or `CODE#FIGHT` (the `wow-mplus-ref` skill stores one). `anchors` lists the
+- `--ref`: a stored `mplus-ref` run by id, `log-ID`, `run:ID` or route key, or `CODE#FIGHT` (the `wow-mplus-ref` skill stores one). `anchors` lists the
   cached event pages per data type; a missing page is fetched with `tools/wcl-ref/wcl-ref`, never guessed.
 - `--ours PATH[:RUN,...]`: the archive and its runs; `--level` and `--party SUFFIX,...` pick the parties. Specs and
   roles come from the telemetry; ours is matched to the reference by spec (`tank-gather` by role when the specs
   differ). Without `--ours` only the reference side prints.
-- `--window`: `run` (to the first wipe or past `--pulls`), `gather[:K]` (the K-th gather by its chain's begin and
-  stand rows; the reference's K-th first-contact cluster and its tank stop), `chain:N`, or `FROM-TO`.
+- `--window`: `run` (to the first wipe or past `--pulls`), `gather[:K]` (the reference's K-th gather, and in
+  each of our parties the chain holding its creatures; a gather is the creatures of one place drawn to one stand, the
+  same on both sides, and the report says when it is approximate), `chain:N`, or `FROM-TO`.
   `--ref-begin` / `--ref-stand` replace a detected reference anchor; `anchors` shows the detected ones.
 
 ## Reading the ranked gaps
