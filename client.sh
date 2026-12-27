@@ -1390,9 +1390,18 @@ record)
         while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; *) die "unknown option for record stop: $1" ;; esac; shift; done
         cx 'pgrep -x wf-recorder >/dev/null' || die "no recorder is running (./client.sh $slice record start)"
         cx "pkill -INT -x wf-recorder || true"
-        # bounded wait for the INT to finalize the file, then KILL; the mkv is playable either way
+        # After the INT the recorder writes the frames it still holds: the wait lasts while the file grows. A recorder that
+        # writes nothing for 30 s, or is not done after 10 min, is killed; the mkv is playable either way.
         # shellcheck disable=SC2016  # the script runs inside the container
-        cx 'for i in $(seq 1 30); do pgrep -x wf-recorder >/dev/null || exit 0; sleep 1; done; pkill -KILL -x wf-recorder; sleep 1; exit 0'
+        cx 'last=0; still=0
+            for i in $(seq 1 600); do
+                pgrep -x wf-recorder >/dev/null || exit 0
+                size=$(stat -c %s /tmp/rec.mkv 2>/dev/null || echo 0)
+                if [ "$size" = "$last" ]; then still=$((still + 1)); else still=0; last=$size; fi
+                [ "$still" -lt 30 ] || break
+                sleep 1
+            done
+            pkill -KILL -x wf-recorder; sleep 1; exit 0'
         rsize="$(cx 'stat -c %s /tmp/rec.mkv 2>/dev/null || echo 0' | tr -dc 0-9)"
         [ "${rsize:-0}" -ge 1024 ] || die "the take is missing or under 1 KB (${rsize:-0} bytes) - read /tmp/wf-recorder.log (./client.sh $slice exec cat /tmp/wf-recorder.log); a take needs screen damage"
         mkdir -p "$EDIR"
