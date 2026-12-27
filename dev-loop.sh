@@ -440,10 +440,10 @@ configure_if_needed() {
     # Ownership hand-over, once per container: a build dir or ccache written by the old root builder
     # (or a fresh ccache volume, whose root is root-owned) is re-owned to the host user before the
     # first unprivileged exec - the only root exec left. A no-op `find` on an already-owned tree. The files
-    # in ccache's tmp are left out: builds in other containers create and delete them meanwhile.
+    # in ccache's tmp and its lock files are left out: builds in other containers create and delete them meanwhile.
     if [ "$(cat "$BUILD_DIR/.dev-loop-owner" 2>/dev/null || true)" != "$container_id $BUILDER_USER" ]; then
         docker exec -u 0 "$BUILDER" find /build /ccache -ignore_readdir_race \
-            -path '/ccache/tmp/*' -prune -o ! -user "${BUILDER_USER%%:*}" -exec chown -h "$BUILDER_USER" {} + \
+            -path '/ccache/tmp/*' -prune -o ! -name '*.lock' ! -name '*.alive' ! -user "${BUILDER_USER%%:*}" -exec chown -h "$BUILDER_USER" {} + \
             || die "could not hand /build and /ccache in $BUILDER to $BUILDER_USER"
         printf '%s\n' "$container_id $BUILDER_USER" > "$BUILD_DIR/.dev-loop-owner"
     fi
