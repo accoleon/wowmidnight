@@ -1496,6 +1496,8 @@ def summarize(players, aoe_min=None):
         else:
             secs += combat_seconds([d[0] for d in dmg] + [c[0] for c in casts])
         for d in dmg:
+            if d[2] <= 0:       # a miss, a dodge, an immune target
+                continue
             a = ab[(d[3], d[1])]
             a["amount"] += d[2]
             a["hits"] += 1
