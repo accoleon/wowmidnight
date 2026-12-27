@@ -64,6 +64,22 @@ def test_abilities_name_what_is_missing(sec):
 def test_a_press_logged_under_two_ids_of_one_name_is_one_cast(mc):
     casts = [(1.0, 7, 21, None), (1.04, 7, 22, None), (2.0, 7, 21, None), (2.0, 8, 21, None)]
     assert mc.align.one_press(casts, {21: "Shuriken Storm", 22: "Shuriken Storm"}.get) == [casts[0], casts[2], casts[3]]
+    assert mc.align.one_press(casts[:3], {21: "Shuriken Storm", 22: "Shuriken Storm"}.get, {22}) == [casts[1], casts[2]]
+
+
+def test_a_spell_the_ability_casts_later_is_no_press(mc):
+    press = [(t, 7, 31, None) for t in (1.0, 9.0, 20.0)]
+    clones = [(t + .6, 7, 32, None) for t in (1.0, 9.0, 20.0)]
+    names = {31: "Secret Technique", 32: "Secret Technique"}.get
+    assert mc.align.one_press(sorted(press + clones), names) == press
+    apart = sorted([*press, (5.0, 7, 32, None), (12.0, 7, 32, None)])
+    assert mc.align.one_press(apart, names) == apart
+
+
+def test_each_damaging_id_of_a_name_has_its_row(mc):
+    sides = [{"hits": [(0, 7, 41, 100, SPIRIT, "a"), (0, 7, 42, 30, SPIRIT, "a")]}, {"hits": [(0, 9, 43, 100, SPIRIT, "a")]}]
+    label = mc.align.by_id(sides, {41: "Shuriken Storm", 42: "Shuriken Storm", 43: "Backstab"}.get)
+    assert [label(s) for s in (41, 42, 43)] == ["Shuriken Storm (41)", "Shuriken Storm (42)", "Backstab"]
 
 
 def test_the_timeline_puts_the_sides_beside_each_other(sec):
