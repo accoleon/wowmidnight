@@ -212,7 +212,8 @@
     "refreshInterval": 30
   },
   "env": {
-    "CLAUDE_CODE_ENABLE_CFC": "0"
+    "CLAUDE_CODE_ENABLE_CFC": "0",
+    "BASH_ENV": "/home/accoleon/wowmidnight/tools/hooks/bash-env.sh"
   },
   "disableClaudeAiConnectors": true,
   "skillOverrides": {
