@@ -1262,6 +1262,8 @@ pull 16360 of log-22980036 spawn 11000483,11000642,11000643,11000644,11000645 | 
 stand chain 16360 tank | the log's party leaves the packs alive; they stand on the way
 pull 16380 of log-22980036 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000482,11000486 | route log-22980036 pulls 38-39: 8 creatures, 85 forces
 stand chain 16380 tank 4872.0 -4857.5 -54.2 | the log's tank stands at (4872, -4857) from 1100 to 1155 s; first hit 1097 s
+pull 16410 of log-22980036 spawn 11000460,12197001,12197003,12197000,12197002 | route log-22980036 pull 41, carried into Nalorakk
+stand chain 16410 party 4999.5 -4826 -23.3 | the logs' tanks run the carried pack round by the north edge, 52 yd inside the Vine Door
 # route log-22980036 before kill 246404 (Nalorakk): 195 forces, 775 of 729 so far; the log's boss fight 1291-1473 s
 route keystone/log-22980036 36 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
 route keystone/log-22980036 37 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -11567,4 +11569,5 @@ phase keystone/log-22980036 way "walk to the stairs"
 phase keystone/log-22980036 gather 16360 "stairs and causeway" tank 4710.3 -4880.5 -27.5 | log-22980036: the log leaves the gather unfought: its tank's nearest pass, 16 yd from the pack's centre
 phase keystone/log-22980036 gather 16380 "stairs and causeway 2"
 phase keystone/log-22980036 gather pulls 40 "Loa Speaker Nanea" tank 4965.8 -4850.4 -23.4 | log-22980036: the log's tank at the gather's deaths, 1255-1255 s
+phase keystone/log-22980036 gather 16410 "Nalorakk's pack"
 phase keystone/log-22980036 boss 246404 "Nalorakk"
