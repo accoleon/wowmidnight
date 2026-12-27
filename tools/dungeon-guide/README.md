@@ -55,11 +55,11 @@ passage keystone/NAME ID before PULL spawn S[,S...] way X Y Z jump X Y Z by walk
 tip ROLE text                      # ROLE = EVERYONE | TANK | HEALER | DAMAGE, or `-` for none
 ```
 
-`phase` lines name the phases of a route in its order; offline tools read them (`mplus-compare`), nothing compiles them and no server
-row holds them. A gather is one chain (`pull CHAIN of NAME`), or `pulls N,...` for route pulls no `pull` line holds; its creatures are the
+`phase` lines name the phases of a route in its order. `--phase` compiles them into `bot_dungeon_phase`, from which the server knows the phase
+its party is in; offline tools read the lines themselves (`mplus-compare`). A gather is one chain (`pull CHAIN of NAME`), or `pulls N,...` for route pulls no `pull` line holds; its creatures are the
 spawns of that chain which the route's pulls hold. Its stand point is where the tank stops and fights: `tank X Y Z` on the line, else
-the place of the chain's `stand` line (a `stand` line the server reads keeps its meaning, so a point the server does not use stands on
-the phase line). A boss's own line comes before the phases of its fight, each begun by a server event: a cast, an aura or a health
+the place of the chain's `stand` line. The `stand` line says where the server's tank goes; the phase line's own point only says where the
+stand is, so a point the tank is not sent to stands on the phase line. A boss's own line comes before the phases of its fight, each begun by a server event: a cast, an aura or a health
 share. A route with `phase` lines fails the check when a chain that holds creatures of the route is named by none, a gather has no
 stand point, or a gather names no pull of the route. `<guide>.spawns.tsv` beside a guide holds the entry and place (`guid entry x y z`)
 of the spawns its phases mark, for the tools that read a log without a world database.
@@ -227,6 +227,26 @@ tools/dungeon-guide/compile_dungeon_guide.py --strike --write --out F        # b
 | `map_id`, `route`, `spec` | as in `bot_dungeon_burst` |
 | `pull`, `last_pull` | the first and the last route pull of the gather |
 | `step`, `entry`, `lasts_ms`, `to_death` | the kind's place in the order, from 1; the creature entry; milliseconds on it; 1 for `dead` |
+
+The `phase` lines are compiled by `--phase`:
+
+```
+tools/dungeon-guide/compile_dungeon_guide.py --phase --write --out F        # bots_2_data_bot_dungeon_phase.sql
+```
+
+| column | value |
+|---|---|
+| `map_id`, `route` | as in `bot_dungeon_burst` |
+| `ordinal`, `name` | the phase's place in the route, from 1; its name |
+| `kind` | 0 a gather, 1 a boss, 2 a way, 3 a phase of the boss's fight |
+| `chain`, `pulls` | of a gather: its `pull` line, or 0 and the route pulls |
+| `entry` | the boss |
+| `x`, `y`, `z` | where the tank stops and fights a gather |
+| `begins_on`, `begins_value` | of a phase of a fight: 1 a cast, 2 an aura, 3 a health share; the spell or the percent |
+
+The server (`BotRoutePhase`) holds one present phase per party. It goes on when the phase's last creature or its boss is dead, when the party
+draws a later gather, or when a later boss is engaged. A gather has three steps: `walk` until the first blow on a creature it marks, `draw`, and
+`stand` once its packs are drawn and the tank is at the point, or fights them where its walk ended. Each change is a `Group.phase.step` row.
 
 A `carry_kill BOSS ENTRY [ENTRY...] | comment` line is the order the damage dealers kill the creatures carried into
 BOSS's pull in (a `route ... into BOSS` line names the boss): the listed entries first, in order, then the rest. Table
