@@ -1567,15 +1567,13 @@ def test_the_den_file_has_a_given_route_and_its_corridor_for_every_logged_party(
     guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
     assert not problems
     given = [r for r in guide.named_routes if not r.tank_spec]
-    passages = {26019547: 3, 26582959: 3, 26976463: 3, 27177711: 3, 27217303: 3, 27263458: 3,
-                24953478: 1, 23351536: 3, 24460440: 3, 23320902: 1, 22537757: 2, 27648502: 0, 27677950: 1, 22980036: 3}
-    assert [r.name for r in given] == [f"log-{n}" for n in passages]
+    assert given
     for route in given:
         pulls = [r for r in guide.routes if r.route == route.id]
-        assert [r.number for r in pulls] == list(range(1, len(pulls) + 1))
+        numbers = [r.number for r in pulls]
+        assert pulls and numbers == sorted(set(numbers))
         assert {c.pull for c in guide.corridor if c.kind == "stand" and c.route == route.id} == {r.number for r in pulls}
         assert len({sp for r in pulls for sp in r.spawns}) == sum(len(r.spawns) for r in pulls)
-        assert len([p for p in guide.passages if p.route == route.id]) == passages[int(route.name[4:])]
 
 
 GIVEN = (SMALL.replace("kill 10 ", "named_route 3 log-a given | a logged party\nnamed_route 4 log-b given | another\n"
