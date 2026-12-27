@@ -93,6 +93,7 @@ TOOL = "mplus-compare"
 NOT_CAST = ("cancelled_by_core", "dropped_unchecked_bot_stopped", "dropped_unchecked_queue_full", "failed_cast_end", "target_gone")
 AVOID_WCL = {0: "miss", 7: "dodge", 8: "parry", 10: "immune"}
 AVOID_OURS = ("dodge", "parry", "miss")
+SPELL_REFLECTION = 23920
 NO_HIT_OURS = (*AVOID_OURS, "immune", "evade", "deflect", "reflect")
 GAP_S = 5.0            # in-combat seconds: events at most this far apart join one interval
 CLUSTER_GAP_S = 6.0    # first contacts further apart than this start a new cluster
@@ -1392,16 +1393,17 @@ def landed_casts(P, guid, lo, hi, sources):
 
 
 def our_damage(P, guid, lo, hi):
-    """[(t ms, spell, amount + absorbed, pet entry, target guid, target entry)] of Combat.damage.done on creatures."""
+    """[(t ms, spell, amount + absorbed, pet entry, target guid, target entry)] of Combat.damage.done on creatures. A reflected spell counts as
+    Spell Reflection, as in a log."""
     o = P.db
     key = guid, P.run, lo, hi
     if key not in o.damage:
         if o.typed and o.typed_damage:
-            o.damage[key] = o.q("select d.t, coalesce(d.spell, 0), coalesce(d.amount, 0) + coalesce(d.absorbed, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
+            o.damage[key] = o.q(f"select d.t, case when d.flags & 4 then {SPELL_REFLECTION} else coalesce(d.spell, 0) end, coalesce(d.amount, 0) + coalesce(d.absorbed, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
                                 "from damage_done d join unit u on u.id=d.target left join unit s on s.id=d.source "
                                 "where d.guid=? and d.run_id=? and d.t between ? and ? and u.entry order by d.t, d.id", guid, P.run, lo, hi)
         else:
-            o.damage[key] = [(t, d.get("spell") or 0, (d.get("amount") or 0) + (d.get("absorbed") or 0), d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
+            o.damage[key] = [(t, SPELL_REFLECTION if d.get("reflected") else d.get("spell") or 0, (d.get("amount") or 0) + (d.get("absorbed") or 0), d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
                              for t, g, d in o.rows([guid], "damage", "done", lo, hi, P.run) if d.get("target_entry")]
     return o.damage[key]
 
