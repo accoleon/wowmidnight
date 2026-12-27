@@ -202,8 +202,9 @@ def of_log(layout, r, side=None):
 
 
 def bosses(way, layout):
+    """Sets the creature of each boss phase: its `phase` line names the creature, or the encounter of the data file."""
     for p in way.phases:
-        p["creature"] = layout.creature.get(p["entry"])
+        p["creature"] = layout.creature.get(p["entry"], p["entry"])
 
 
 # ---------------------------------------------------------------- a key

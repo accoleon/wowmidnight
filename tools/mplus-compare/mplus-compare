@@ -951,9 +951,11 @@ class Windows:
         self.explicit = (float(m.group(1)), float(m.group(2))) if m else None
         g = re.fullmatch(r"gather(?::(\d+))?", spec)
         c = re.fullmatch(r"chain:(\d+)", spec)
-        if not (self.explicit or g or c or spec == "run"):
-            raise Fail(f"--window takes run, gather[:K], chain:N or FROM-TO, not {spec!r}")
-        self.kind = "explicit" if self.explicit else "gather" if g else "chain" if c else "run"
+        b = re.fullmatch(r"boss:(\d+)", spec)
+        if not (self.explicit or g or c or b or spec == "run"):
+            raise Fail(f"--window takes run, gather[:K], chain:N, boss:ENTRY or FROM-TO, not {spec!r}")
+        self.kind = "explicit" if self.explicit else "gather" if g else "chain" if c else "boss" if b else "run"
+        self.boss = int(b.group(1)) if b else None
         self.k = int(g.group(1) or 1) if g else None
         self.chain_id = int(c.group(1)) if c else None
         self.book, self.used, self.unstood = None, [], {}
@@ -968,7 +970,7 @@ class Windows:
 
     def lines(self):
         """What a report says of the gathers its windows named."""
-        missing = [f"ours has no stand, and is in no figure of this window: {label} ({why})" for label, why in self.unstood.items()]
+        missing = [f"ours has no {'end of the boss' if 'boss' in why else 'stand'}, and is in no figure of this window: {label} ({why})" for label, why in self.unstood.items()]
         if not self.used:
             return missing
         if self.exact() is None:
@@ -1002,6 +1004,11 @@ class Windows:
             if end is None:
                 raise Fail("--window run needs --ref-end (no boss pull or fight end known)")
             return Win(0.0, float(end), 0.0, 0.0, f"seconds 0-{end:g}")
+        if self.kind == "boss":
+            got = gathers.log_boss(ref, self.book.layout, self.boss) if self.book and self.book.layout else None
+            if got is None:
+                raise Fail(f"the reference has no blow on a boss {self.boss} of its route")
+            return Win(*got, got[0], got[0], f"boss {self.boss}: first blow {got[0]:.1f} s, end {got[1]:.1f} s ({got[1] - got[0]:.1f} s)")
         book, k = self.exact(), self.k
         if self.kind == "chain":
             found = [j for P in parties for j, g in (book.ours(P) if book else {}).items() if g["chain"] == self.chain_id]
@@ -1039,6 +1046,14 @@ class Windows:
                 ends += [(t, f"route pull {n} begins") for t, n in P.pulls if n is not None and n > self.pulls][:1]
             end, why = min(ends) if ends else (P.last, "last event")
             return Win(P.start, end, P.start, P.start, f"key start to {why}")
+        if self.kind == "boss":
+            got = next((x for x in self.book.bosses(P) if x[0] == self.boss), None) if self.book and self.book.layout else None
+            if got is None:
+                return None
+            if got[2] is None:
+                self.unstood[P.label] = "the boss does not die"
+                return None
+            return Win(got[1], got[2], got[1], got[1], "boss dead")
         book = self.exact()
         if not book:
             return None
@@ -1388,6 +1403,15 @@ def our_damage(P, guid, lo, hi):
     return o.damage[key]
 
 
+def our_crits(P, guid, lo, hi):
+    """Whether each hit of `our_damage` is a critical one, in its order (bit 2 of `damage_done.flags`); None for an archive without the flag."""
+    o = P.db
+    if not (o.typed and o.typed_damage):
+        return None
+    return [bool(f and f & 2) for f, in o.q("select d.flags from damage_done d join unit u on u.id=d.target where d.guid=? and d.run_id=? "
+                                           "and d.t between ? and ? and u.entry order by d.t, d.id", guid, P.run, lo, hi)]
+
+
 def ref_damage_events(ref, lo, hi):
     """The party's damage events: DamageDone/Friendlies, else the same events read as DamageTaken/Enemies when only those
     pages cover the window."""
@@ -1457,7 +1481,7 @@ def no_parties(ctx, sec):
 # ---------------------------------------------------------------- audit
 
 def summarize(players, aoe_min=None):
-    ab = defaultdict(lambda: {"amount": 0, "hits": 0, "crits": 0, "crit_known": 0, "casts": 0})
+    ab = defaultdict(lambda: {"amount": 0, "hits": 0, "crits": 0, "crit_known": 0, "plain": 0, "casts": 0})
     total, secs = 0, 0.0
     for p in players:
         dmg, casts = p["damage"], p["casts"]
@@ -1479,6 +1503,7 @@ def summarize(players, aoe_min=None):
             if p.get("crit"):
                 a["crit_known"] += 1
                 a["crits"] += bool(d[4])
+                a["plain"] += 0 if d[4] else d[2]
         for c in casts:
             ab[(0, c[1])]["casts"] += 1
     return ab, total, secs
@@ -1497,7 +1522,7 @@ def ability_rows(spells, ref_players, ours_players):
     oab, otot, osecs = summarize(ours_players)
 
     def merge(ab):
-        m = defaultdict(lambda: {"amount": 0, "hits": 0, "crits": 0, "crit_known": 0, "casts": 0})
+        m = defaultdict(lambda: {"amount": 0, "hits": 0, "crits": 0, "crit_known": 0, "plain": 0, "casts": 0})
         for (pet, s), v in ab.items():
             d = m[("pet" if pet else "", s)]
             for f in v:
@@ -1524,6 +1549,11 @@ def ability_rows(spells, ref_players, ours_players):
         return [v["casts"] / (secs / 60) if secs else 0, v["hits"] / nc if nc else None, v["amount"] / tot * 100 if tot else 0,
                 v["amount"] / v["hits"] if v["hits"] else None, v["crits"] / v["crit_known"] * 100 if v["crit_known"] else None,
                 v["amount"] / secs if secs else 0]
+
+    def plain(v):
+        """The mean of the hits that are no critical ones, from five of them on."""
+        n = v["crit_known"] - v["crits"] if v else 0
+        return v["plain"] / n if n >= 5 else None
     rows = []
     for k in by_name(set(rm) | set(om)):
         r, o = rm.get(k), om.get(k)
@@ -1545,7 +1575,8 @@ def ability_rows(spells, ref_players, ours_players):
             flag = ""
         rc, oc = cols(r, rtot, rsecs, rcn, k), cols(o, otot, osecs, ocn, k)
         rows.append([k[1], (("[pet] " if k[0] else "") + spells.name(k[1]))[:40]] + rc + [oc[0], oc[1], oc[2], oc[3], oc[5],
-                                                                                          ratio(od, rd), rd - od, flag])
+                                                                                          ratio(od, rd), rd - od, flag,
+                                                                                          oc[4], plain(r), plain(o), ratio(plain(o), plain(r))])
     rows.sort(key=lambda x: -((x[7] or 0) + (x[12] or 0)))
     return rows
 
@@ -1569,8 +1600,9 @@ def audit(ctx):
         for g, m in P.members.items():
             if m["spec"] not in both:
                 continue
-            p = {"damage": [((t - w.lo) / 1000, s, a, pet, False, tg) for t, s, a, pet, tg, te in our_damage(P, g, w.lo, w.hi)],
-                 "casts": [((t - w.lo) / 1000, s) for t, s, src, d in our_casts(P, g, w.lo, w.hi)], "crit": False}
+            hits, crits = our_damage(P, g, w.lo, w.hi), our_crits(P, g, w.lo, w.hi)
+            p = {"damage": [((t - w.lo) / 1000, s, a, pet, c, tg) for (t, s, a, pet, tg, te), c in zip(hits, crits or [False] * len(hits))],
+                 "casts": [((t - w.lo) / 1000, s) for t, s, src, d in our_casts(P, g, w.lo, w.hi)], "crit": crits is not None}
             ours_p[m["spec"]].append(p)
             _, tot, secs = summarize([p])
             row["specs"][m["spec"]] = tot / secs if secs else 0
@@ -1612,8 +1644,8 @@ def audit(ctx):
         ab_rows = ability_rows(ctx.spells, ref_p[spec], ours_p[spec])
         sec.table(f"{spec}: abilities, reference against ours (pooled)",
                   ["spell", "ability", "ref cpm", "ref hit/c", "ref %", "ref dmg/hit", "ref crit%", "ref /cs", "ours cpm", "ours hit/c",
-                   "ours %", "ours dmg/hit", "ours /cs", "ratio", "lost /cs", "flag"], ab_rows,
-                  "cpm = casts per in-combat minute; hit/c = damage events per cast; ours carries no crit flag on spell damage")
+                   "ours %", "ours dmg/hit", "ours /cs", "ratio", "lost /cs", "flag", "ours crit%", "ref plain hit", "ours plain hit", "plain ratio"], ab_rows,
+                  "cpm = casts per in-combat minute; hit/c = damage events per cast; plain hit = the mean of the hits that are not critical")
         if ctx.ours:
             for r in ab_rows:
                 if r[7]:
@@ -3798,7 +3830,7 @@ def common(f):
         click.option("--ours", "ours_specs", multiple=True, help="bots-events .sqlite or .sqlite.zst, optionally PATH:RUN[,RUN] (repeatable)"),
         click.option("--party", help="only these party suffixes (comma-separated)"),
         click.option("--level", type=int, help="only keys of this level (default: the reference's key level; 0 = any)"),
-        click.option("--window", help="run | gather[:K] | chain:N | FROM-TO (key seconds on both sides; a raid log: from the pull); default per analysis"),
+        click.option("--window", help="run | gather[:K] | chain:N | boss:ENTRY | FROM-TO (key seconds on both sides; a raid log: from the pull); default per analysis"),
         click.option("--before", type=float, default=3.0, show_default=True, help="stand windows: seconds before the stand"),
         click.option("--after", type=float, default=29.0, show_default=True, help="stand windows: seconds after the stand"),
         click.option("--pulls", type=int, help="run window: ours ends when a route pull past N begins"),
@@ -3879,6 +3911,111 @@ def make_command(name):
 
 for _n in ANALYSES:
     make_command(_n)
+
+
+HIT_TENTHS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
+
+
+def aura_up(rows, t):
+    """Whether the aura of [(t, on|change|off)] stands at `t`."""
+    before = [kind for at, kind, *_ in rows if at <= t]
+    return before[-1] != "off" if before else bool(rows) and rows[0][1] != "on"
+
+
+def hit_sizes(ctx, spells, aura=None):
+    """The spread of the plain hits of `spells` per spec: equal lower and middle hits and a smaller mean are a buff that stands for less time,
+    a spread that is smaller throughout is the hit itself."""
+    sec = Section("hits", "The spread of the hits that are not critical, reference against ours")
+    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
+    sec.sources += [f"reference {ctx.ref.label} DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: damage_done without the critical flag, "
+                    f"{len(wp)} parties, {ctx.win.describe()}; pets apart"]
+    rdmg = ref_player_damage(ctx.ref, rw.lo, rw.hi)
+    stands = ref_auras(ctx.ref, 0, rw.hi) if aura else {}
+    if aura:
+        sec.sources.append(f"up / down: {ctx.spells.name(aura)} {aura} stands on the player at the hit")
+    shares, owner = defaultdict(list), ctx.ref.owner()
+    for e in ref_damage_events(ctx.ref, rw.lo, rw.hi):
+        if e["type"] == "damage" and e.get("unmitigatedAmount") and e.get("hitType") != 2 and e.get("abilityGameID") in {s or 1 for s in spells}:
+            src = e.get("sourceID")
+            shares[owner.get(src, src), src in owner, e["abilityGameID"]].append((e.get("amount", 0) + e.get("absorbed", 0)) / e["unmitigatedAmount"])
+    sec.sources.append("after mitigation: the median share of a plain hit's unmitigated amount that lands (armor, the creature's own reductions), the log alone")
+    for spec in ctx.specs()[0]:
+        ref, ours = defaultdict(list), defaultdict(list)
+        for a in ctx.ref_spec(spec):
+            for t, spell, amount, pet, crit, _ in rdmg.get(a, []):
+                if spell in spells and not crit:
+                    ref[bool(pet), spell, bool(aura) and aura_up(stands[a][aura], t)].append(amount)
+        for P, w in wp:
+            held = our_auras(P, w.hi) if aura else {}
+            for g in (g for g, m in P.members.items() if m["spec"] == spec):
+                hits = our_damage(P, g, w.lo, w.hi)
+                for (t, spell, amount, pet, _, _), crit in zip(hits, our_crits(P, g, w.lo, w.hi) or [False] * len(hits)):
+                    if spell in spells and not crit:
+                        ours[bool(pet), spell, bool(aura) and aura_up(held[g][aura], t / 1000)].append(amount)
+        rows = []
+        for key in sorted(set(ref) | set(ours)):
+            share = [x for a in ctx.ref_spec(spec) for x in shares.get((a, key[0], key[1] or 1), [])]
+            for side, got in (("reference", sorted(ref[key])), ("ours", sorted(ours[key]))):
+                rows.append([key[1], ("[pet] " if key[0] else "") + ctx.spells.name(key[1]) + (("", ", down", ", up")[1 + key[2]] if aura else ""), side, len(got)]
+                            + [got[min(int(q * len(got)), len(got) - 1)] if got else None for q in HIT_TENTHS] + [med(share) if side == "reference" else None])
+        if rows:
+            sec.table(spec, ["spell", "ability", "side", "hits"] + [f"{q:.0%} below" for q in HIT_TENTHS] + ["after mitigation"], rows)
+    return sec
+
+
+@cli.command("hits", help="the spread of the plain hits of --spell on each side, per spec")
+@common
+@click.option("--spell", "hit_spells", type=int, multiple=True, required=True, help="a spell id, 0 for the swings (repeatable)")
+@click.option("--aura", type=int, help="count the hits while this aura stands on the player apart from the others")
+def hits_cmd(**kw):
+    ctx = build_ctx(kw, "audit")
+    emit([with_gathers(hit_sizes(ctx, set(kw["hit_spells"]), kw["aura"]), ctx)], kw, ctx)
+
+
+def cooldown_uses(ctx, before):
+    """When each side uses its cooldowns in the window: the seconds from its begin, and the last use in the `before` seconds ahead of it."""
+    sec = Section("uses", "The uses of each cooldown on the clock of the window")
+    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
+    sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: every cast that landed, {len(wp)} parties",
+                    f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute by the reference over its fight; negative = seconds before the window, from "
+                    f"{before:g} s on; ours: the median second of the first, second, … use and the uses a party in the window"]
+    whole = ref_player_casts(ctx.ref, 0, ctx.ref.fs(ctx.ref.end_ms), dedupe_ms=250)
+    name, minutes = ctx.spells.name, ctx.ref.fs(ctx.ref.end_ms) / 60
+
+    def uses(casts, begin, unit):
+        out = defaultdict(list)
+        for t, s in sorted(casts):
+            at = (t - begin) / unit
+            if not out[name(s)] or at - out[name(s)][-1] >= 1.5:
+                out[name(s)].append(at)
+        return out
+    for spec in ctx.specs()[0]:
+        a = ctx.ref_spec(spec)[0]
+        ref = uses([(t, s) for t, s, _, _ in whole.get(a, []) if t <= rw.hi], rw.lo, 1)
+        per_key = Counter(name(s) for _, s, _, _ in whole.get(a, []))
+        ours = [uses([(t, s) for t, s, _, _ in landed_casts(P, g, w.lo - before * 1000, w.hi, ALL_SOURCES)], w.lo, 1000)
+                for P, w in wp for g, m in P.members.items() if m["spec"] == spec]
+        rows = []
+        for n in sorted(set(ref) | {n for u in ours for n in u}):
+            count = lambda u: sum(x >= 0 for x in u.get(n, []))  # noqa: E731
+            mean = sum(count(u) for u in ours) / len(ours) if ours else 0
+            if per_key[n] / minutes > COOLDOWN_CPM or not per_key[n] and mean > 4 or not count(ref) and not mean:
+                continue
+            inside = [[x for x in u.get(n, []) if x >= 0] for u in ours]
+            nth = [med([x[i] for x in inside if len(x) > i]) for i in range(max(map(len, inside), default=0)) if sum(len(x) > i for x in inside) * 2 >= len(ours)]
+            last = [x[-1] for u in ours if (x := [x for x in u.get(n, []) if x < 0])]
+            rows.append([n, per_key[n], " ".join(f"{x:.0f}" for x in ref.get(n, []) if x >= 0), next((round(x) for x in reversed(ref.get(n, [])) if -before <= x < 0), None),
+                         mean, " ".join(f"{x:.0f}" for x in nth), round(med(last)) if last else None, len(last)])
+        sec.table(spec, ["cooldown", "ref uses, key", "ref uses at", "ref last before", "ours uses a party", "ours uses at", "ours last before", "parties"], rows)
+    return sec
+
+
+@cli.command("uses", help="when each cooldown is used in the window, and last before it, on each side's own clock")
+@common
+@click.option("--lead", type=click.FloatRange(min=0), default=120, show_default=True, help="seconds before the window read for the last use")
+def uses_cmd(**kw):
+    ctx = build_ctx(kw, "cooldowns")
+    emit([with_gathers(cooldown_uses(ctx, kw["lead"]), ctx)], kw, ctx)
 
 
 def place_options(f):
