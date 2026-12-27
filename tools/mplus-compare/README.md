@@ -35,6 +35,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
 | `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
+| `kills` | whole key, every stored log of about the keys' level beside every key: how long each creature lives, when each role first damages it, the damage on it by specialization, its finished casts, the kill order of each gather, and the creatures that live longer with us ranked ([Kills](#kills)) | DamageDone, DamageTaken and Casts/Friendlies, Casts/Enemies of the whole fight; Deaths and summon events where cached |
 | `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It runs its reads and analyses in up to 8 processes at nice 10, on the CPUs its caller may use | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, which of our chains hold the creatures of each, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
@@ -159,6 +160,31 @@ tables, `report.json` every number; the terminal shows the ranked list with `--o
 - **The ranking** puts every difference in member seconds of one key; the conversions stand above the list. Both directions are listed.
 
 A log has no auras on members (no Debuffs page is read): an ability that deals no damage and is not cast on a member has no landing in a log.
+
+## Kills
+
+`kills --ours SET [--ours …] [--party …] [--level N] [--around N | --more-refs ID,…] [--out DIR]` (`kills.py`) needs no `--ref` and no window. The logs are
+the stored ones of the dungeon within `--around` key levels (2) of a key of ours whose cached events cover the whole fight; one the cache does not cover is named in
+a note, and two uploads of one key count once. With `--out` the terminal shows the ranked list, the places and the kill order; `report.md` and `report.json` hold
+every table.
+
+- **What a member does to a creature is its damage on it**: area damage, cleave, damage over time, and pets on their owner. The casts that name the creature stand in
+  a column of their own (`aimed`) and judge nothing: a creature nobody names can be everybody's first kill.
+- **Life** runs from the appearance to the death. A summoned creature appears at the log's summon event, else as its summoner's cast of the summoning spell ends (ours:
+  `Combat.timeline.enemy_cast`); which spells summon a creature is read from the summon events of every stored log of the dungeon. Every other creature counts from the
+  first blow on it or by it (at most 5 s before the party's first, as [by place](#by-place)) and is marked `~`, approximate. When one creature of an entry has no
+  appearance on either side, all of the entry count from the first blow on both. 20 s without a blow begin a life anew, a boss's excepted.
+- **A creature counts as killed** by its death event, a killing blow, or a `creature_combat` row that ended `killed` or `yielded`; a boss at its last blow when the
+  encounter was won. The others (despawned with their summoner, left behind) are in the count and in no time. A creature that dies of under 1000 damage is left out.
+- **Cells** are the median with the quartiles in brackets. A specialization's damage a second, and its shares of the party's and of its own damage, are sums over the
+  creature's killed lives in the parties that hold it.
+- **The weight** of the ranked list is our creatures a key x (extra seconds x the damage a second the creature deals to the party in the logs + its extra finished casts
+  a life x the damage of a finished one there), in thousands. A cast-bar spell that deals no damage under its own name (a summon, a heal, a smaller maximum of health)
+  adds nothing: read its count.
+- **Kill order**: per [gather](#gathers) of two creatures or more, the seconds from the stand to each kill, and the entry's place in the order by its median. A log
+  whose blows do not tell where a place starts is in no table by place.
+
+A creature's health grows with the key level, so a log a level lower kills it sooner with the same damage: `damage on it` shows the difference.
 
 ## Acceptance
 

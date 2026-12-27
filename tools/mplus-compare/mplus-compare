@@ -19,6 +19,7 @@
   mplus-compare healing     --ref R --ours DB [...]   heals given and absorbs held, per player and spell
   mplus-compare cooldowns   --ref R --ours DB [...]   the cooldowns the reference casts together, ours beside them
   mplus-compare timeline    --ours DB [...]           each member beside the logged one of its spec by phase, its log chosen by route
+  mplus-compare kills       --ours DB [...]           how long each creature lives, who damages it and the kill order, all stored logs beside our keys
   mplus-compare targets     --ref R --ours DB [...]   what each spec casts by the number of creatures in the fight
   mplus-compare idle        --ref R --ours DB [...]   combat time without an action, and the casts our log leaves out
   mplus-compare leaves      --ref R --ours DB [...]   what is alive in the fight when the tank leaves it for a pull far away
@@ -74,6 +75,7 @@ import byplace  # noqa: E402  (the analyses by place of a dungeon)
 import gathers  # noqa: E402  (the gathers of a dungeon, one definition for both sides)
 import pergather  # noqa: E402  (the tank's draw, gather by gather)
 import timeline  # noqa: E402  (each member beside the logged one by phase)
+import kills  # noqa: E402  (each creature's life and the kill order)
 
 
 class _Self:
@@ -83,7 +85,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = pergather.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = pergather.MC = kills.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -4082,6 +4084,36 @@ def timeline_(ours_specs, ref, dungeon, party, level, top, cache, as_json, out):
     else:
         secs = timeline.sections(doc, top, per_key=False)
         render_text(secs[:1] if out else secs, sys.stdout)
+        if out:
+            print(f"report: {Path(out) / 'report.md'}")
+
+
+@cli.command("kills", help="over whole keys, every stored log of about the keys' level beside every key: how long each creature lives from its appearance, "
+                           "when each role first damages it, the damage on it by spec, its finished casts, the order each gather dies in, and the creatures that live "
+                           "longer with us ranked; by damage done, never by the casts that name a creature")
+@click.option("--ours", "ours_specs", multiple=True, required=True, help="bots-events .sqlite or .sqlite.zst, or a set's directory, optionally PATH:RUN (repeatable)")
+@click.option("--more-refs", help="these logs instead (comma-separated): stored mplus-ref run ids or CODE#FIGHT (default: every stored log of the dungeon within --around)")
+@click.option("--around", type=click.IntRange(min=0), default=kills.AROUND, show_default=True, help="key levels a stored log may lie from ours")
+@click.option("--dungeon", help="the dungeon's data file in tools/mplus-run/dungeons (default: the keys' own)")
+@click.option("--party", help="only these party suffixes (comma-separated)")
+@click.option("--level", type=int, help="only keys of this level")
+@click.option("--top", type=click.IntRange(min=1), default=30, show_default=True, help="rows of the ranked list")
+@click.option("--gather-min", type=int, default=8, show_default=True, help="creatures in the fight before a log's tank can stand")
+@click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
+@click.option("--json", "as_json", is_flag=True, help="print the tables as JSON")
+@click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here; the tables of every creature are then not printed")
+def kills_(ours_specs, more_refs, around, dungeon, party, level, top, gather_min, cache, as_json, out):
+    refs = [x.strip() for x in (more_refs or "").split(",") if x.strip()]
+    secs = kills.sections(*kills.collect(ours_specs, refs, dungeon, set(party.split(",")) if party else None, level, around, cache, gather_min), top)
+    meta = {"ref": ", ".join(refs) or "the stored logs", "ours": list(ours_specs), "command": " ".join([TOOL] + sys.argv[1:]), "clock": []}
+    if out:
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / "report.md").write_text(render_markdown(secs, meta))
+        (Path(out) / "report.json").write_text(json.dumps({"meta": meta, "sections": [s.as_dict() for s in secs]}, indent=1))
+    if as_json:
+        print(json.dumps({"meta": meta, "sections": [s.as_dict() for s in secs]}, indent=1))
+    else:
+        render_text(secs[:-1] if out else secs, sys.stdout)
         if out:
             print(f"report: {Path(out) / 'report.md'}")
 
