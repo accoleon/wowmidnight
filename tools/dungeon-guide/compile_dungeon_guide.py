@@ -236,6 +236,7 @@ class Passage:
     way: list       # (x, y, z, jump)
     means: list     # (kind, spell, hold spawn, turn spell, (turn x, y, z)), in the order they are tried
     comment: str
+    calm_s: int = 0     # the seconds of the dungeon's hazard-free time left at the way's end
 
 
 @dataclass
@@ -1195,7 +1196,7 @@ def _keystone_route(g, token):
 
 
 PASSAGE_USAGE = ("passage DIFFICULTY[/NAME] ID before PULL spawn SPAWN[,SPAWN...] way X Y Z way|jump X Y Z "
-                 "[way|jump X Y Z ...] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN | by lure SPAWN drop SPELL [guard SPELL] ...] | comment")
+                 "[way|jump X Y Z ...] [calm SECONDS] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN | by lure SPAWN drop SPELL [guard SPELL] ...] | comment")
 
 
 def _parse_passage(g, rest, lineno):
@@ -1216,7 +1217,7 @@ def _parse_passage(g, rest, lineno):
     if before == 0:
         raise _Bad("a passage comes before a route pull: its number starts at 1")
     i = 5
-    while i < len(t) and t[i] not in ("way", "jump", "by"):
+    while i < len(t) and t[i] not in ("way", "jump", "calm", "by"):
         i += 1
     spawn_text = "".join(t[5:i])
     if not spawn_text:
@@ -1232,6 +1233,12 @@ def _parse_passage(g, rest, lineno):
         i += 4
     if len(way) < 2:
         raise _Bad("the way of a passage has at least two points")
+    calm_s = 0
+    if i < len(t) and t[i] == "calm":
+        calm_s = _uint(t[i + 1], "calm seconds") if i + 1 < len(t) else 0
+        if not calm_s:
+            raise _Bad("`calm` needs the seconds left at the way's end")
+        i += 2
     means = []
     while i < len(t):
         if t[i] != "by" or i + 1 >= len(t):
@@ -1279,7 +1286,7 @@ def _parse_passage(g, rest, lineno):
     for other in g.passages:
         if (other.difficulty, other.route, other.id) == (difficulty, route, number):
             raise _Bad(f"passage {number} of the route is already given on line {other.line}")
-    return Passage(lineno, difficulty, route, number, before, spawns, way, means, comment)
+    return Passage(lineno, difficulty, route, number, before, spawns, way, means, comment, calm_s)
 
 
 # ---------------------------------------------------------------------------
@@ -2132,6 +2139,8 @@ PASSAGE_MEANS_COLUMNS = (
     ("turn_y", "FLOAT NOT NULL DEFAULT 0"),
     ("turn_z", "FLOAT NOT NULL DEFAULT 0"),
 )
+PASSAGE_CALM_COLUMN = ("calm_s", "INT UNSIGNED NOT NULL DEFAULT 0 COMMENT ''the seconds without the dungeon hazard left where the way ends, "
+                                 "0 = the walk to the nearest shelter''")
 
 
 def passage_sql(guides):
@@ -2139,6 +2148,7 @@ def passage_sql(guides):
     out = [f"CREATE TABLE IF NOT EXISTS `{t}` (\n{_PASSAGE_KEY}{body}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='{c}';\n"
            for t, body, c in PASSAGE_TABLES]
     out += [_add_column_sql("bot_dungeon_passage_means", c, d) for c, d in PASSAGE_MEANS_COLUMNS]
+    out.append(_add_column_sql("bot_dungeon_passage", *PASSAGE_CALM_COLUMN))
     out.append("ALTER TABLE `bot_dungeon_passage_means` MODIFY COLUMN `means` ENUM('walk','conceal','hold','lure') NOT NULL COMMENT 'walk = the way is clear of every creature; conceal = a member casts spell_id over the party; hold = a member holds hold_spawn under a crowd control; lure = hold_spawn notices a member, which casts spell_id when the others are past, turn_spell guards it';\n")
     out += [f"DELETE FROM `{t}`;\n" for t, _body, _c in PASSAGE_TABLES]
     passages, points, spawns, means = [], [], [], []
@@ -2146,13 +2156,13 @@ def passage_sql(guides):
         for body in _bodies(g):
             for p in body.passages:
                 key = f"{g.map_id}, {p.difficulty}, {p.route}, {p.id}"
-                passages.append(f"({key}, {p.before_pull}, {q(p.comment[:255])})")
+                passages.append(f"({key}, {p.before_pull}, {q(p.comment[:255])}, {p.calm_s})")
                 points += [f"({key}, {n}, {fnum(x)}, {fnum(y)}, {fnum(z)}, {jump})" for n, (x, y, z, jump) in enumerate(p.way)]
                 spawns += [f"({key}, {sp})" for sp in p.spawns]
                 means += [f"({key}, {n}, {q(kind)}, {spell}, {hold}, {turn_spell}, {', '.join(map(fnum, turn))})"
                           for n, (kind, spell, hold, turn_spell, turn) in enumerate(p.means)]
     for table, columns, rows in (
-            ("bot_dungeon_passage", "`before_pull`, `comment`", passages),
+            ("bot_dungeon_passage", "`before_pull`, `comment`, `calm_s`", passages),
             ("bot_dungeon_passage_point", "`ordinal`, `x`, `y`, `z`, `jump`", points),
             ("bot_dungeon_passage_spawn", "`spawn_id`", spawns),
             ("bot_dungeon_passage_means", "`ordinal`, `means`, `spell_id`, `hold_spawn`, `turn_spell`, `turn_x`, `turn_y`, "

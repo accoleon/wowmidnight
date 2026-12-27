@@ -1001,7 +1001,7 @@ route keystone/log-22980036 33 spawn 12195085,12195086,12195084 | reference firs
 route keystone/log-22980036 34 spawn 12195087 | reference first hit 747 s, 50 forces: The Winter Squall x1
 route keystone/log-22980036 35 spawn 12195083,12195080,12195081,12195079,12195082 into 244100 keys 20 | reference first hit 818-823 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 924 s, the boss is pulled at 848 s
 lust route log-22980036/30 | the log's Heroism at 635 s, 10 s after the first hit
-passage keystone/log-22980036 1 before 31 spawn 12195069,12195070,12195062,12195063,12195064 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4493 -5447 98.4 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 723 s and never fights the two Glacial Revenants and the three Frostfangs
+passage keystone/log-22980036 1 before 31 spawn 12195069,12195070,12195062,12195063,12195064 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4493 -5447 98.4 calm 17 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 723 s and never fights the two Glacial Revenants and the three Frostfangs
 # route log-22980036: Paladin-Holy casts Burn Incense at 457 s
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall lands where each player stands when the 3 second cast begins, and leaves a wandering tornado there. Stack up before the cast, then walk out of the spot together.
@@ -10785,13 +10785,13 @@ corridor keystone/log-22980036 10 to 8 4241.3 -5135.1 98.4 6.4
 corridor keystone/log-22980036 10 to 9 4228.6 -5142.6 98.3 12.0
 corridor keystone/log-22980036 10 to 10 4215.9 -5150.1 100.4 12.0
 corridor keystone/log-22980036 10 stand 0 4123.9 -5112.9 101.9 14.9
-corridor keystone/log-22980036 11 to 0 4215.3 -5151.8 100.8 12.0
-corridor keystone/log-22980036 11 to 1 4213.8 -5164.7 99.4 12.0
-corridor keystone/log-22980036 11 to 2 4212.3 -5177.5 101.6 9.4
-corridor keystone/log-22980036 11 to 3 4202.4 -5184.2 102.6 12.0
-corridor keystone/log-22980036 11 to 4 4192.2 -5181.3 101.2 10.7
-corridor keystone/log-22980036 11 to 5 4191.3 -5176.6 100.3 6.4
-corridor keystone/log-22980036 11 to 6 4183.2 -5170.6 100.6 12.0
+corridor keystone/log-22980036 11 to 0 4215.3 -5151.8 100.8 3.0
+corridor keystone/log-22980036 11 to 1 4213.8 -5164.7 99.4 3.0
+corridor keystone/log-22980036 11 to 2 4212.3 -5177.5 101.6 3.0
+corridor keystone/log-22980036 11 to 3 4202.4 -5184.2 102.6 3.0
+corridor keystone/log-22980036 11 to 4 4192.2 -5181.3 101.2 3.0
+corridor keystone/log-22980036 11 to 5 4191.3 -5176.6 100.3 3.0
+corridor keystone/log-22980036 11 to 6 4183.2 -5170.6 100.6 3.0
 corridor keystone/log-22980036 11 to 7 4175.1 -5164.5 100.2 6.1
 corridor keystone/log-22980036 11 stand 0 4123.9 -5112.9 101.9 14.9
 corridor keystone/log-22980036 12 to 0 4175.1 -5164.5 100.2 6.1
