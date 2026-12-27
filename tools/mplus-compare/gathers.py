@@ -106,6 +106,17 @@ def read_log(ref, layout):
     return out, None
 
 
+def log_boss(ref, layout, entry):
+    """(first blow, end) of the fight with the boss `entry` in the log, None without a blow on it. The end is its death; a boss that yields
+    has none in a log, and its fight ends with the last blow on it."""
+    side = byplace.places.log_side(MC, layout, ref)
+    read, creatures, _ = phases.of_log(layout, ref, (side[0], side[2]))
+    for x in read:
+        if x["kind"] == "boss" and x["begin"] is not None and creatures[x["keys"][0]][0] == entry:
+            return x["begin"], x["end"] if x["died"] else max(h.t for h in side[0] if h.target in x["keys"])
+    return None
+
+
 def read_key(path, run, instance, layout_path, runtime):
     """(phases, creatures, why none, the key's start ms) of one key of ours, None without such a key."""
     layout = byplace.places.Layout(Path(layout_path))
@@ -164,6 +175,16 @@ class Book:
         elif missing:
             _KEYS[missing[0]] = read_key(*missing[0], runtime)
         return want
+
+    def bosses(self, P):
+        """[(entry, first blow ms, death ms or None)] of the bosses one party struck."""
+        got = _KEYS[self._read_keys()[P]]
+        if got is None or got[2]:
+            return []
+        read, creatures, _, start = got
+        ms = lambda t: None if t is None else start + int(round(t * 1000))  # noqa: E731
+        return [(creatures[x["keys"][0]][0], ms(x["begin"]), ms(x["end"]) if x["died"] else None)
+                for x in read if x["kind"] == "boss" and x["begin"] is not None]
 
     def ours(self, P):
         """{k: one party's gather against the log's gather k} (times in ms): chain, creatures [(first s, creature, entry, died)], first

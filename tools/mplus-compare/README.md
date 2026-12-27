@@ -68,8 +68,10 @@ to its span or its party's first wipe.
   or more hold ten casts on it and each lies ten points off an even split on the same side.
 - A keystone log's seconds count from the start of the key's timer, as ours do (the countdown before it is negative); the report's header gives the
   fight second that is and what it was read from. A raid log's count from its pull. `--window`, `--ref-end`, `--ref-begin` and `--ref-stand` take these seconds.
-- `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO` ([phases and gathers](#phases-and-gathers)).
+- `--window`: `run`, `gather[:K]`, `chain:N`, `boss:ENTRY` (first blow to death, each side on its own clock) or `FROM-TO` ([phases and gathers](#phases-and-gathers)).
   `--ref-begin`/`--ref-stand` replace the detected anchors; `--before`/`--after` cut stand windows.
+- `hits --spell N [--aura A]`: the spread of the plain hits of an ability on both sides, apart by whether the player's aura A stands, and the share of the
+  log's unmitigated amount that lands. `uses [--lead S]`: each cooldown's uses on the clock of the window and the last one before it.
 
 - Per-spec spell roles (interrupt, mobility, mitigation, tag, burst, deferred-damage pool) are the `SPEC_KIT` table
   keyed by spec id; a spell the table does not name falls back to its DB2 SpellEffect rows.
