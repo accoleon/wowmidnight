@@ -489,6 +489,50 @@ lust route log-22980036/9 | the log's Heroism at 34 s, 0 s after the first hit
 # route log-22980036: Rogue-Subtlety casts Gather Berries at 15 s
 # route log-22980036: Paladin-Holy casts Burn Incense at 29 s
 # route log-22980036: Paladin-Holy casts Placing Offering at 209, 212, 215, 218, 221, 226 s
+# route log-27700909: log 27700909: second 0 is the start of the key's timer, fight second 8.1 (the fight's 1565.0 s less the clear time's 1586.8 s without 30 s for deaths)
+named_route 17 log-27700909 given | raider.io run 27700909, Warcraft Logs KdxzMVGT7PgJZ4LW#4
+pull 17010 of log-27700909 spawn 11000473,11000485,11000510,11000513,11000527,11000506,11000522,11000508,11000528,11000520,11000500,12197020,11000543,11000542,11000514,11000533,11000504 | route log-27700909 pulls 1-8: 17 creatures, 99 forces
+stand chain 17010 tank 4306.6 -5086.8 99.9 | the log's tank stands at (4307, -5087) from 33 to 94 s; first hit 12 s
+pull 17090 of log-27700909 spawn 11000622,11000625,11000620,11000603,11000619,11000611,11000613,11000618,11000608 | route log-27700909 pulls 9-11: 9 creatures, 50 forces
+stand chain 17090 tank 4126.4 -5121.1 101.2 | the log's tank stands at (4126, -5121) from 133 to 189 s; first hit 115 s
+# route log-27700909 before kill 241812 (The Hoardmonger): 174 forces, 174 of 729 so far; the log's boss fight 277-469 s
+route keystone/log-27700909 1 spawn 11000473 | reference first hit 12 s, 5 forces: Thornclaw Gatherer x1
+route keystone/log-27700909 2 spawn 11000485 | reference first hit 13 s, 5 forces: Thornclaw Gatherer x1
+route keystone/log-27700909 3 spawn 11000510,11000513 | reference first hit 14-16 s, 10 forces: Thornclaw Gatherer x2
+route keystone/log-27700909 4 spawn 11000527,11000506,11000522 | reference first hit 18-22 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/log-27700909 5 spawn 11000508,11000528 | reference first hit 21 s, 12 forces: Earthwhisper Tender x1, Thornclaw Gatherer x1
+route keystone/log-27700909 6 spawn 11000520,11000500 | reference first hit 23-24 s, 12 forces: Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/log-27700909 7 spawn 12197020,11000543,11000542,11000514,11000533 | reference first hit 25-32 s, 22 forces: Curious Yearling x2, Keen-Eyed Striker x2, Territorial Matriarch x1
+route keystone/log-27700909 8 spawn 11000504 | reference first hit 26 s, 25 forces: Spirit of Hunger x1
+route keystone/log-27700909 9 spawn 11000622,11000625,11000620 | reference first hit 115 s, 37 forces: Earthwhisper Tender x1, Spirit of Hunger x1, Thornclaw Gatherer x1
+route keystone/log-27700909 10 spawn 11000603 | reference first hit 119 s, 5 forces: Thornclaw Gatherer x1 (of its pack the log does not fight 11000594,11000600,11000601)
+route keystone/log-27700909 11 spawn 11000619,11000611,11000613,11000618,11000608 | reference first hit 124-130 s, 8 forces: Curious Yearling x4, Territorial Matriarch x1
+route keystone/log-27700909 12 spawn 11000562,11000564,11000592 into 241812 keys 20 | reference first hit 211-223 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2; fought until 341 s, the boss is pulled at 277 s
+route keystone/log-27700909 13 spawn 11000551,11000557,11000567 into 241812 keys 20 | reference first hit 215-216 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1; fought until 342 s, the boss is pulled at 277 s
+lust route log-27700909/8 | the log's Bloodlust at 31 s, 4 s after the first hit
+# route log-27915621: log 27915621: second 0 is the start of the key's timer, fight second 8.2 (the fight's 1637.1 s less the clear time's 1673.9 s without 45 s for deaths)
+named_route 18 log-27915621 given | raider.io run 27915621, Warcraft Logs t41RFVfwqBxCT8Pr#4
+pull 18010 of log-27915621 spawn 11000510,11000513,11000473,11000485,11000508,11000528,11000527,11000522,11000506,11000520,11000500,11000533,12197020,11000514,11000542,11000543,11000545,11000504 | route log-27915621 pulls 1-9: 18 creatures, 106 forces
+stand chain 18010 tank 4304.1 -5084.9 99.8 | the log's tank stands at (4304, -5085) from 32 to 94 s; first hit 15 s
+pull 18100 of log-27915621 spawn 11000579,11000580,11000585,11000619,11000611,11000608,11000618,11000613,11000620,11000625,11000622,11000603 | route log-27915621 pulls 10-13: 12 creatures, 71 forces
+stand chain 18100 tank 4131 -5123.8 100.3 | the log's tank stands at (4131, -5124) from 121 to 198 s; first hit 104 s
+# route log-27915621 before kill 241812 (The Hoardmonger): 202 forces, 202 of 729 so far; the log's boss fight 274-499 s
+route keystone/log-27915621 1 spawn 11000510,11000513 | reference first hit 15-16 s, 10 forces: Thornclaw Gatherer x2
+route keystone/log-27915621 2 spawn 11000473 | reference first hit 17 s, 5 forces: Thornclaw Gatherer x1
+route keystone/log-27915621 3 spawn 11000485 | reference first hit 18 s, 5 forces: Thornclaw Gatherer x1
+route keystone/log-27915621 4 spawn 11000508,11000528 | reference first hit 21 s, 12 forces: Earthwhisper Tender x1, Thornclaw Gatherer x1
+route keystone/log-27915621 5 spawn 11000527,11000522,11000506 | reference first hit 23-32 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/log-27915621 6 spawn 11000520,11000500 | reference first hit 24-25 s, 12 forces: Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/log-27915621 7 spawn 11000533,12197020,11000514,11000542,11000543 | reference first hit 27-30 s, 22 forces: Curious Yearling x2, Keen-Eyed Striker x2, Territorial Matriarch x1
+route keystone/log-27915621 8 spawn 11000545 | reference first hit 28 s, 7 forces: Keen-Eyed Striker x1
+route keystone/log-27915621 9 spawn 11000504 | reference first hit 29 s, 25 forces: Spirit of Hunger x1
+route keystone/log-27915621 10 spawn 11000579,11000580,11000585 | reference first hit 104 s, 21 forces: Keen-Eyed Striker x3 (of its pack the log does not fight 11000587)
+route keystone/log-27915621 11 spawn 11000619,11000611,11000608,11000618,11000613 | reference first hit 114-120 s, 8 forces: Curious Yearling x4, Territorial Matriarch x1
+route keystone/log-27915621 12 spawn 11000620,11000625,11000622 | reference first hit 117-118 s, 37 forces: Earthwhisper Tender x1, Spirit of Hunger x1, Thornclaw Gatherer x1
+route keystone/log-27915621 13 spawn 11000603 | reference first hit 119 s, 5 forces: Thornclaw Gatherer x1 (of its pack the log does not fight 11000594,11000600,11000601)
+route keystone/log-27915621 14 spawn 11000562,11000564,11000592 into 241812 keys 20 | reference first hit 238-242 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2; fought until 322 s, the boss is pulled at 274 s
+route keystone/log-27915621 15 spawn 11000551,11000557,11000567 into 241812 keys 20 | reference first hit 239 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1; fought until 320 s, the boss is pulled at 274 s
+lust route log-27915621/9 | the log's Heroism at 33 s, 4 s after the first hit
 kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
 tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
 tip EVERYONE Spoiled Supplies grows Rotten Mushrooms around the room. Step on them to destroy them before they burst as Putrid Burst, which can wipe the party.
@@ -1012,6 +1056,66 @@ route keystone/log-22980036 35 spawn 12195083,12195080,12195081,12195079,1219508
 lust route log-22980036/30 | the log's Heroism at 635 s, 10 s after the first hit
 passage keystone/log-22980036 1 before 31 spawn 12195069,12195070,12195062,12195063,12195064 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 way 4493 -5447 98.4 calm 17 by conceal 114018 | the log's party leaves the snow field under Shroud of Concealment at 723 s and never fights the two Glacial Revenants and the three Frostfangs
 # route log-22980036: Paladin-Holy casts Burn Incense at 457 s
+pull 17140 of log-27700909 spawn 12195014,12195089,12195090,12195019,12195020,12195021,12195028,12195027,12195015,12195016,12195017,12195009,12195011,12195013,12195010,12195008,12195012 | route log-27700909 pulls 14-19: 17 creatures, 81 forces
+stand chain 17140 tank 4253.2 -5472.2 71.9 | the log's tank stands at (4253, -5472) from 539 to 581 s; first hit 487 s
+pull 17200 of log-27700909 spawn 12195032,12195035,12195031,12195033,12195034,12195039,12195040,12195041,12195042,12195043,12195047,12195049,12195048,12195051,12195050,12195052,12195057,12195056,12195058 | route log-27700909 pulls 20-26: 19 creatures, 97 forces
+stand chain 17200 tank 4403 -5530.2 97.5 | the log's tank stands at (4403, -5530) from 617 to 684 s; first hit 598 s
+pull 17270 of log-27700909 spawn 12195059,12195060,12195061,12195062,12195063,12195064,12195065,12195091,12195092 | route log-27700909 pulls 27-30: 9 creatures, 76 forces
+stand chain 17270 tank 4500.2 -5535.2 99.5 | the log's tank stands at (4500, -5535) from 700 to 758 s; first hit 687 s
+pull 17310 of log-27700909 spawn 12195071,12195072,12195078,12195077,12195085,12195086,12195084,12195087 | route log-27700909 pulls 31-34: 8 creatures, 120 forces
+stand chain 17310 tank 4520.9 -5296.4 71 | the log's tank stands at (4521, -5296) from 799 to 879 s; first hit 786 s
+# route log-27700909 before kill 244100 (Sentinel of Winter): 407 forces, 581 of 729 so far; the log's boss fight 920-1099 s
+route keystone/log-27700909 14 spawn 12195014 | reference first hit 487 s, 5 forces: Thornclaw Gatherer x1
+route keystone/log-27700909 15 spawn 12195089,12195090 | reference first hit 488 s, 10 forces: Thornclaw Gatherer x2
+route keystone/log-27700909 16 spawn 12195019,12195020,12195021 | reference first hit 490-491 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+route keystone/log-27700909 17 spawn 12195028,12195027 | reference first hit 498-540 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
+route keystone/log-27700909 18 spawn 12195015,12195016,12195017 | reference first hit 499-501 s, 19 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/log-27700909 19 spawn 12195009,12195011,12195013,12195010,12195008,12195012 | reference first hit 502-507 s, 16 forces: Curious Yearling x4, Territorial Matriarch x2
+route keystone/log-27700909 20 spawn 12195032,12195035,12195031,12195033,12195034 | reference first hit 598 s, 18 forces: Curious Yearling x2, Frostfang x2, Territorial Matriarch x1
+route keystone/log-27700909 21 spawn 12195039,12195040 | reference first hit 601-604 s, 14 forces: Keen-Eyed Striker x1, Terra Rumbler x1
+route keystone/log-27700909 22 spawn 12195041,12195042,12195043 | reference first hit 603-604 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/log-27700909 23 spawn 12195047,12195049,12195048 | reference first hit 605-607 s, 15 forces: Frostfang x3
+route keystone/log-27700909 24 spawn 12195051,12195050 | reference first hit 611-612 s, 10 forces: Frostfang x2
+route keystone/log-27700909 25 spawn 12195052 | reference first hit 614 s, 9 forces: Frigid Mauler x1
+route keystone/log-27700909 26 spawn 12195057,12195056,12195058 | reference first hit 616 s, 23 forces: Frigid Mauler x1, Glacial Revenant x1, Terra Rumbler x1
+route keystone/log-27700909 27 spawn 12195059,12195060,12195061 | reference first hit 687-688 s, 15 forces: Frostfang x3
+route keystone/log-27700909 28 spawn 12195062,12195063,12195064 | reference first hit 691-692 s, 15 forces: Frostfang x3
+route keystone/log-27700909 29 spawn 12195065 | reference first hit 697 s, 28 forces: Avatar of Determination x1
+route keystone/log-27700909 30 spawn 12195091,12195092 | reference first hit 699-700 s, 18 forces: Frigid Mauler x2
+route keystone/log-27700909 31 spawn 12195071,12195072 | reference first hit 786-787 s, 18 forces: Frigid Mauler x2
+route keystone/log-27700909 32 spawn 12195078,12195077 | reference first hit 790-791 s, 10 forces: Frostfang x2
+route keystone/log-27700909 33 spawn 12195085,12195086,12195084 | reference first hit 794-795 s, 42 forces: Avatar of Determination x1, Glacial Revenant x1, Terra Rumbler x1
+route keystone/log-27700909 34 spawn 12195087 | reference first hit 797 s, 50 forces: The Winter Squall x1
+route keystone/log-27700909 35 spawn 12195082,12195079,12195081,12195080,12195083 into 244100 keys 20 | reference first hit 887-891 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 985 s, the boss is pulled at 920 s
+lust route log-27700909/26 | the log's Bloodlust at 631 s, 16 s after the first hit
+pull 18160 of log-27915621 spawn 12195014,12195089,12195090,12195019,12195020,12195021,12195015,12195016,12195017,12195013,12195008,12195009,12195010,12195011,12195012,12195028,12195027 | route log-27915621 pulls 16-21: 17 creatures, 81 forces
+stand chain 18160 tank 4240.9 -5454.7 75.2 | the log's tank stands at (4241, -5455) from 537 to 609 s; first hit 514 s
+pull 18220 of log-27915621 spawn 12195031,12195032,12195033,12195035,12195034,12195041,12195042,12195043,12195047,12195049,12195048,12195050,12195051,12195052,12195057,12195058,12195056,12195065,12195059,12195060,12195061,12195091,12195092 | route log-27915621 pulls 22-30: 23 creatures, 144 forces
+stand chain 18220 tank 4493 -5536.1 100.4 | the log's tank stands at (4493, -5536) from 664 to 742 s; first hit 625 s
+pull 18310 of log-27915621 spawn 12195071,12195072,12195078,12195077,12195086,12195084,12195085,12195087 | route log-27915621 pulls 31-34: 8 creatures, 120 forces
+stand chain 18310 tank 4522.1 -5305.5 74.3 | the log's tank stands at (4522, -5306) from 775 to 865 s; first hit 763 s
+# route log-27915621 before kill 244100 (Sentinel of Winter): 378 forces, 580 of 729 so far; the log's boss fight 889-1112 s
+route keystone/log-27915621 16 spawn 12195014 | reference first hit 514 s, 5 forces: Thornclaw Gatherer x1
+route keystone/log-27915621 17 spawn 12195089,12195090 | reference first hit 517 s, 10 forces: Thornclaw Gatherer x2
+route keystone/log-27915621 18 spawn 12195019,12195020,12195021 | reference first hit 519-520 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2
+route keystone/log-27915621 19 spawn 12195015,12195016,12195017 | reference first hit 521-522 s, 19 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1, Thornclaw Gatherer x1
+route keystone/log-27915621 20 spawn 12195013,12195008,12195009,12195010,12195011,12195012 | reference first hit 523-527 s, 16 forces: Curious Yearling x4, Territorial Matriarch x2
+route keystone/log-27915621 21 spawn 12195028,12195027 | reference first hit 536-565 s, 14 forces: Earthwhisper Tender x1, Keen-Eyed Striker x1
+route keystone/log-27915621 22 spawn 12195031,12195032,12195033,12195035,12195034 | reference first hit 625 s, 18 forces: Curious Yearling x2, Frostfang x2, Territorial Matriarch x1
+route keystone/log-27915621 23 spawn 12195041,12195042,12195043 | reference first hit 629-644 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1
+route keystone/log-27915621 24 spawn 12195047,12195049,12195048 | reference first hit 632-639 s, 15 forces: Frostfang x3
+route keystone/log-27915621 25 spawn 12195050,12195051 | reference first hit 635 s, 10 forces: Frostfang x2
+route keystone/log-27915621 26 spawn 12195052 | reference first hit 641 s, 9 forces: Frigid Mauler x1
+route keystone/log-27915621 27 spawn 12195057,12195058,12195056 | reference first hit 656-657 s, 23 forces: Frigid Mauler x1, Glacial Revenant x1, Terra Rumbler x1
+route keystone/log-27915621 28 spawn 12195065 | reference first hit 660 s, 28 forces: Avatar of Determination x1
+route keystone/log-27915621 29 spawn 12195059,12195060,12195061 | reference first hit 662 s, 15 forces: Frostfang x3
+route keystone/log-27915621 30 spawn 12195091,12195092 | reference first hit 663-664 s, 18 forces: Frigid Mauler x2
+route keystone/log-27915621 31 spawn 12195071,12195072 | reference first hit 763 s, 18 forces: Frigid Mauler x2
+route keystone/log-27915621 32 spawn 12195078,12195077 | reference first hit 765-766 s, 10 forces: Frostfang x2
+route keystone/log-27915621 33 spawn 12195086,12195084,12195085 | reference first hit 769-770 s, 42 forces: Avatar of Determination x1, Glacial Revenant x1, Terra Rumbler x1
+route keystone/log-27915621 34 spawn 12195087 | reference first hit 774 s, 50 forces: The Winter Squall x1
+route keystone/log-27915621 35 spawn 12195083,12195081,12195082,12195079,12195080 into 244100 keys 20 | reference first hit 859-863 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 994 s, the boss is pulled at 889 s
+lust route log-27915621/30 | the log's Heroism at 671 s, 8 s after the first hit
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall lands where each player stands when the 3 second cast begins, and leaves a wandering tornado there. Stack up before the cast, then walk out of the spot together.
 tip EVERYONE Shattering Frostspike lands 15 yards to the left and the right of the boss and leaves a Fractured Shivercore at each point. A dead Shivercore leaves a Snowdrift, and a Rimeshatter circle within 10 yards of it.
@@ -1281,6 +1385,31 @@ passage keystone/log-22980036 2 before 38 spawn 11000468,11000452,11000493 way 4
 passage keystone/log-22980036 3 before 38 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
 passage keystone/log-22980036 4 before 38 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
 passage keystone/log-22980036 5 before 38 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | when the longer passage did not serve: through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+pull 17360 of log-27700909 spawn 11000470,12197004,12197005,12197006,12197007,11000482,11000481,11000486 | route log-27700909 pulls 36-37: 8 creatures, 85 forces
+stand chain 17360 tank 4882.8 -4868.9 -54.7 | the log's tank stands at (4883, -4869) from 1160 to 1247 s; first hit 1154 s
+# route log-27700909 before kill 246404 (Nalorakk): 149 forces, 730 of 729 so far; the log's boss fight 1365-1557 s
+route keystone/log-27700909 36 spawn 11000470,12197004,12197005,12197006,12197007 | reference first hit 1154 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
+route keystone/log-27700909 37 spawn 11000482,11000481,11000486 | reference first hit 1159-1160 s, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
+route keystone/log-27700909 38 spawn 12190001 | reference first hit 1263 s, 35 forces: Loa Speaker Nanea x1
+route keystone/log-27700909 39 spawn 12197002,11000460,12197000,12197003,12197001 into 246404 keys 20 | reference first hit 1348-1372 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1474 s, the boss is pulled at 1365 s
+lust route log-27700909/38 | the log's Bloodlust at 1265 s, 2 s after the first hit
+passage keystone/log-27700909 1 before 36 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
+passage keystone/log-27700909 2 before 36 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-27700909 3 before 36 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
+passage keystone/log-27700909 4 before 36 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+# route log-27700909: the log's party strikes 11000483 (Grizzled Warbringer) at 1136 s and leaves it alive
+pull 18360 of log-27915621 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000486,11000482 | route log-27915621 pulls 36-37: 8 creatures, 85 forces
+stand chain 18360 tank 4882.8 -4868.9 -54.7 | the log's tank stands at (4880, -4861) from 1205 to 1268 s; first hit 1176 s
+# route log-27915621 before kill 246404 (Nalorakk): 149 forces, 729 of 729 so far; the log's boss fight 1413-1629 s
+route keystone/log-27915621 36 spawn 11000470,12197004,12197005,12197006,12197007 | reference first hit 1176 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
+route keystone/log-27915621 37 spawn 11000481,11000486,11000482 | reference first hit 1205 s, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
+route keystone/log-27915621 38 spawn 12190001 | reference first hit 1304 s, 35 forces: Loa Speaker Nanea x1
+route keystone/log-27915621 39 spawn 11000460,12197000,12197001,12197002,12197003 into 246404 keys 20 | reference first hit 1382-1383 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1522 s, the boss is pulled at 1413 s
+lust route log-27915621/38 | the log's Heroism at 1308 s, 3 s after the first hit
+passage keystone/log-27915621 1 before 36 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
+passage keystone/log-27915621 2 before 36 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
+passage keystone/log-27915621 3 before 36 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+passage keystone/log-27915621 4 before 36 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
@@ -11362,3 +11491,1327 @@ phase keystone/log-22980036 gather 16380 "stairs and causeway 2"
 phase keystone/log-22980036 gather pulls 40 "Loa Speaker Nanea" tank 4965.8 -4850.4 -23.4 | log-22980036: the log's tank at the gather's deaths, 1255-1255 s
 phase keystone/log-22980036 gather 16410 "Nalorakk's pack"
 phase keystone/log-22980036 boss 246404 "Nalorakk"
+
+# corridor of route keystone/log-27700909: mplus-ref corridor den-of-nalorakk keystone/log-27700909 27700909 26976463 27177711 27217303 27263458 26968381 (the first is the reference; the half widths are from the others)
+corridor keystone/log-27700909 1 to 0 4349.8 -4951.1 105.3 3.0
+corridor keystone/log-27700909 1 to 1 4344.3 -4944.7 104.8 3.0
+corridor keystone/log-27700909 1 to 2 4340.0 -4945.8 104.2 3.1
+corridor keystone/log-27700909 1 to 3 4335.8 -4959.7 103.7 3.0
+corridor keystone/log-27700909 1 to 4 4331.5 -4973.6 102.0 4.3
+corridor keystone/log-27700909 1 to 5 4328.2 -4968.7 101.3 3.0
+corridor keystone/log-27700909 1 to 6 4322.5 -4981.5 101.0 6.9
+corridor keystone/log-27700909 1 stand 0 4303.3 -5002.0 96.8 5.0
+corridor keystone/log-27700909 2 to 0 4322.5 -4981.5 101.0 6.9
+corridor keystone/log-27700909 2 to 1 4321.9 -4990.6 99.9 11.8
+corridor keystone/log-27700909 2 stand 0 4303.3 -5002.0 96.8 5.0
+corridor keystone/log-27700909 3 to 0 4321.9 -4990.6 99.9 11.8
+corridor keystone/log-27700909 3 to 1 4312.0 -4999.7 97.9 6.2
+corridor keystone/log-27700909 3 to 2 4303.3 -5002.0 96.8 3.7
+corridor keystone/log-27700909 3 stand 0 4303.3 -5002.0 96.8 5.0
+corridor keystone/log-27700909 4 to 0 4303.3 -5002.0 96.8 3.7
+corridor keystone/log-27700909 4 to 1 4295.9 -5013.3 101.4 12.0
+corridor keystone/log-27700909 4 to 2 4288.5 -5024.6 101.4 12.0
+corridor keystone/log-27700909 4 to 3 4296.9 -5034.0 101.4 8.9
+corridor keystone/log-27700909 4 to 4 4300.5 -5046.2 99.1 5.3
+corridor keystone/log-27700909 4 stand 0 4309.1 -5060.4 99.1 10.8
+corridor keystone/log-27700909 5 to 0 4309.1 -5060.4 99.1 6.4
+corridor keystone/log-27700909 5 to 1 4303.0 -5047.2 99.1 5.8
+corridor keystone/log-27700909 5 to 2 4296.9 -5034.0 101.4 8.9
+corridor keystone/log-27700909 5 stand 0 4306.6 -5086.8 99.9 10.0
+corridor keystone/log-27700909 6 to 0 4296.9 -5034.0 101.4 8.9
+corridor keystone/log-27700909 6 to 1 4303.0 -5047.2 99.1 5.8
+corridor keystone/log-27700909 6 to 2 4309.1 -5060.4 99.1 6.4
+corridor keystone/log-27700909 6 to 3 4308.9 -5068.1 99.5 5.1
+corridor keystone/log-27700909 6 stand 0 4306.6 -5086.8 99.9 10.0
+corridor keystone/log-27700909 7 to 0 4308.9 -5068.1 99.5 5.1
+corridor keystone/log-27700909 7 to 1 4309.4 -5076.8 100.1 7.4
+corridor keystone/log-27700909 7 to 2 4309.9 -5085.5 100.0 5.0
+corridor keystone/log-27700909 7 to 3 4314.3 -5084.5 100.2 3.3
+corridor keystone/log-27700909 7 to 4 4316.4 -5092.3 100.1 4.9
+corridor keystone/log-27700909 7 stand 0 4306.6 -5086.8 99.9 10.0
+corridor keystone/log-27700909 8 to 0 4306.6 -5086.8 99.9 7.1
+corridor keystone/log-27700909 8 to 1 4307.8 -5077.4 100.1 9.2
+corridor keystone/log-27700909 8 to 2 4308.9 -5068.1 99.5 5.1
+corridor keystone/log-27700909 8 to 3 4309.4 -5076.8 100.1 7.4
+corridor keystone/log-27700909 8 to 4 4309.9 -5085.5 100.0 5.0
+corridor keystone/log-27700909 8 stand 0 4306.6 -5086.8 99.9 10.0
+corridor keystone/log-27700909 9 to 0 4309.9 -5085.5 100.0 12.0
+corridor keystone/log-27700909 9 to 1 4315.7 -5088.0 100.2 12.0
+corridor keystone/log-27700909 9 to 2 4311.0 -5097.1 99.9 8.6
+corridor keystone/log-27700909 9 to 3 4306.3 -5106.2 99.8 5.0
+corridor keystone/log-27700909 9 to 4 4301.7 -5115.4 99.7 7.8
+corridor keystone/log-27700909 9 to 5 4309.2 -5103.3 99.9 4.3
+corridor keystone/log-27700909 9 to 6 4302.8 -5108.9 99.8 5.6
+corridor keystone/log-27700909 9 to 7 4296.4 -5114.5 99.4 5.0
+corridor keystone/log-27700909 9 to 8 4285.7 -5116.6 98.8 9.2
+corridor keystone/log-27700909 9 to 9 4275.1 -5118.7 98.6 3.5
+corridor keystone/log-27700909 9 to 10 4263.2 -5113.0 99.1 8.1
+corridor keystone/log-27700909 9 to 11 4251.4 -5107.3 100.8 3.0
+corridor keystone/log-27700909 9 to 12 4239.6 -5101.7 88.9 3.0
+corridor keystone/log-27700909 9 to 13 4233.8 -5104.3 89.3 5.1
+corridor keystone/log-27700909 9 to 14 4222.3 -5102.8 90.0 8.9
+corridor keystone/log-27700909 9 to 15 4210.9 -5101.4 95.7 12.0
+corridor keystone/log-27700909 9 to 16 4199.5 -5100.0 95.6 12.0
+corridor keystone/log-27700909 9 to 17 4210.3 -5094.7 94.5 7.5
+corridor keystone/log-27700909 9 to 18 4198.3 -5098.2 95.1 12.0
+corridor keystone/log-27700909 9 to 19 4186.2 -5101.8 95.6 12.0
+corridor keystone/log-27700909 9 to 20 4174.2 -5105.3 95.4 12.0
+corridor keystone/log-27700909 9 to 21 4162.1 -5108.8 95.6 7.7
+corridor keystone/log-27700909 9 to 22 4150.1 -5112.3 96.6 10.9
+corridor keystone/log-27700909 9 stand 0 4126.4 -5121.1 101.2 8.9
+corridor keystone/log-27700909 10 to 0 4150.1 -5112.3 96.6 12.0
+corridor keystone/log-27700909 10 to 1 4139.1 -5118.8 97.9 5.6
+corridor keystone/log-27700909 10 to 2 4128.2 -5125.2 101.1 6.6
+corridor keystone/log-27700909 10 to 3 4135.3 -5112.9 98.5 7.6
+corridor keystone/log-27700909 10 stand 0 4126.4 -5121.1 101.2 8.9
+corridor keystone/log-27700909 11 to 0 4135.3 -5112.9 98.5 12.0
+corridor keystone/log-27700909 11 to 1 4135.2 -5117.9 99.0 9.1
+corridor keystone/log-27700909 11 to 2 4142.8 -5119.9 97.7 7.9
+corridor keystone/log-27700909 11 to 3 4146.1 -5126.1 98.6 6.6
+corridor keystone/log-27700909 11 to 4 4141.2 -5120.0 97.9 6.5
+corridor keystone/log-27700909 11 drag 0 4141.2 -5120.0 97.9 6.5
+corridor keystone/log-27700909 11 drag 1 4141.4 -5124.8 98.6 7.4
+corridor keystone/log-27700909 11 drag 2 4134.3 -5129.5 100.1 3.0
+corridor keystone/log-27700909 11 drag 3 4126.4 -5121.1 101.2 4.9
+corridor keystone/log-27700909 11 stand 0 4126.4 -5121.1 101.2 8.9
+corridor keystone/log-27700909 12 to 0 4126.4 -5121.1 101.2 12.0
+corridor keystone/log-27700909 12 to 1 4126.0 -5114.5 101.2 12.0
+corridor keystone/log-27700909 12 to 2 4129.8 -5123.1 100.5 12.0
+corridor keystone/log-27700909 12 to 3 4133.6 -5131.6 100.5 6.8
+corridor keystone/log-27700909 12 to 4 4144.4 -5141.1 100.2 3.5
+corridor keystone/log-27700909 12 to 5 4155.3 -5150.6 99.5 3.0
+corridor keystone/log-27700909 12 to 6 4166.1 -5160.1 98.8 12.0
+corridor keystone/log-27700909 12 to 7 4177.7 -5166.0 100.9 12.0
+corridor keystone/log-27700909 12 to 8 4189.3 -5172.0 100.9 3.0
+corridor keystone/log-27700909 12 to 9 4200.9 -5177.9 101.7 12.0
+corridor keystone/log-27700909 12 to 10 4210.5 -5181.2 101.8 6.2
+corridor keystone/log-27700909 12 to 11 4220.2 -5184.5 102.2 6.2
+corridor keystone/log-27700909 12 to 12 4229.9 -5187.8 104.8 12.0
+corridor keystone/log-27700909 12 to 13 4239.0 -5194.9 104.8 12.0
+corridor keystone/log-27700909 12 to 14 4248.2 -5202.0 106.5 8.9
+corridor keystone/log-27700909 12 to 15 4254.7 -5215.5 109.4 6.1
+corridor keystone/log-27700909 12 to 16 4251.2 -5215.1 109.1 8.8
+corridor keystone/log-27700909 12 to 17 4258.2 -5203.9 108.1 3.0
+corridor keystone/log-27700909 12 to 18 4265.3 -5192.7 102.1 3.9
+corridor keystone/log-27700909 12 to 19 4272.3 -5181.5 99.6 3.0
+corridor keystone/log-27700909 12 to 20 4279.4 -5170.3 99.9 7.3
+corridor keystone/log-27700909 12 to 21 4286.4 -5159.1 100.9 12.0
+corridor keystone/log-27700909 12 to 22 4293.5 -5147.9 100.4 3.0
+corridor keystone/log-27700909 12 to 23 4290.1 -5140.3 100.2 5.4
+corridor keystone/log-27700909 12 to 24 4286.6 -5132.7 100.2 12.0
+corridor keystone/log-27700909 12 to 25 4285.2 -5141.7 100.1 9.2
+corridor keystone/log-27700909 12 to 26 4290.5 -5150.4 100.8 12.0
+corridor keystone/log-27700909 12 to 27 4295.7 -5159.0 100.9 12.0
+corridor keystone/log-27700909 12 to 28 4301.0 -5167.7 100.6 12.0
+corridor keystone/log-27700909 12 stand 0 4295.2 -5167.1 100.8 8.1
+corridor keystone/log-27700909 13 to 0 4117.9 -5127.0 105.1 12.0
+corridor keystone/log-27700909 13 to 1 4129.8 -5118.0 100.0 12.0
+corridor keystone/log-27700909 13 to 2 4126.1 -5118.9 101.0 12.0
+corridor keystone/log-27700909 13 to 3 4133.6 -5131.6 100.5 6.7
+corridor keystone/log-27700909 13 to 4 4144.4 -5141.1 100.2 3.5
+corridor keystone/log-27700909 13 to 5 4155.3 -5150.6 99.5 3.0
+corridor keystone/log-27700909 13 to 6 4166.1 -5160.1 98.8 10.7
+corridor keystone/log-27700909 13 to 7 4179.7 -5156.7 99.2 12.0
+corridor keystone/log-27700909 13 to 8 4193.4 -5153.4 98.8 12.0
+corridor keystone/log-27700909 13 to 9 4207.0 -5150.0 100.3 5.0
+corridor keystone/log-27700909 13 to 10 4220.7 -5146.7 99.4 5.0
+corridor keystone/log-27700909 13 to 11 4234.3 -5143.3 98.4 5.0
+corridor keystone/log-27700909 13 to 12 4248.0 -5140.0 98.8 5.0
+corridor keystone/log-27700909 13 to 13 4261.6 -5136.6 98.3 5.0
+corridor keystone/log-27700909 13 to 14 4275.3 -5133.3 98.9 5.0
+corridor keystone/log-27700909 13 to 15 4288.9 -5129.9 99.5 12.0
+corridor keystone/log-27700909 13 to 16 4294.9 -5139.1 99.7 4.5
+corridor keystone/log-27700909 13 to 17 4286.6 -5132.7 100.2 12.0
+corridor keystone/log-27700909 13 stand 0 4295.2 -5167.1 100.8 8.1
+corridor keystone/log-27700909 14 to 0 4286.6 -5132.7 100.2 5.0
+corridor keystone/log-27700909 14 to 1 4288.9 -5129.9 99.5 5.0
+corridor keystone/log-27700909 14 to 2 4285.2 -5141.7 100.1 5.0
+corridor keystone/log-27700909 14 to 3 4288.7 -5149.1 100.8 5.0
+corridor keystone/log-27700909 14 to 4 4292.2 -5156.4 101.0 5.0
+corridor keystone/log-27700909 14 to 5 4285.2 -5169.0 100.5 5.0
+corridor keystone/log-27700909 14 to 6 4276.0 -5177.8 100.3 5.0
+corridor keystone/log-27700909 14 to 7 4266.9 -5186.6 98.9 5.0
+corridor keystone/log-27700909 14 to 8 4257.7 -5195.4 103.6 5.0
+corridor keystone/log-27700909 14 to 9 4257.7 -5207.9 109.3 5.0
+corridor keystone/log-27700909 14 to 10 4257.6 -5220.4 109.6 12.0
+corridor keystone/log-27700909 14 to 11 4262.2 -5221.7 109.5 5.0
+corridor keystone/log-27700909 14 to 12 4263.0 -5235.8 109.2 12.0
+corridor keystone/log-27700909 14 to 13 4263.8 -5249.9 109.3 12.0
+corridor keystone/log-27700909 14 to 14 4266.9 -5248.1 109.2 12.0
+corridor keystone/log-27700909 14 to 15 4266.3 -5239.1 109.2 12.0
+corridor keystone/log-27700909 14 to 16 4254.2 -5238.3 109.2 12.0
+corridor keystone/log-27700909 14 to 17 4242.0 -5237.6 109.2 9.9
+corridor keystone/log-27700909 14 to 18 4241.6 -5242.8 109.2 5.7
+corridor keystone/log-27700909 14 to 19 4245.5 -5232.7 109.2 12.0
+corridor keystone/log-27700909 14 to 20 4248.9 -5236.2 109.2 12.0
+corridor keystone/log-27700909 14 to 21 4242.1 -5248.4 109.2 6.1
+corridor keystone/log-27700909 14 to 22 4242.4 -5263.3 109.6 8.0
+corridor keystone/log-27700909 14 to 23 4242.8 -5278.1 109.8 6.9
+corridor keystone/log-27700909 14 to 24 4243.2 -5293.0 110.7 5.8
+corridor keystone/log-27700909 14 to 25 4243.5 -5307.8 110.7 12.0
+corridor keystone/log-27700909 14 to 26 4243.9 -5322.7 109.7 4.1
+corridor keystone/log-27700909 14 to 27 4244.2 -5337.5 108.0 3.5
+corridor keystone/log-27700909 14 to 28 4244.6 -5352.3 104.9 3.0
+corridor keystone/log-27700909 14 to 29 4244.9 -5367.2 99.9 3.6
+corridor keystone/log-27700909 14 to 30 4245.3 -5382.0 94.1 9.4
+corridor keystone/log-27700909 14 to 31 4245.7 -5396.9 87.9 7.0
+corridor keystone/log-27700909 14 to 32 4246.0 -5411.7 82.4 9.2
+corridor keystone/log-27700909 14 stand 0 4253.2 -5472.2 71.9 15.0
+corridor keystone/log-27700909 15 to 0 4246.0 -5411.7 82.4 12.0
+corridor keystone/log-27700909 15 to 1 4250.8 -5419.8 80.2 12.0
+corridor keystone/log-27700909 15 stand 0 4253.2 -5472.2 71.9 15.0
+corridor keystone/log-27700909 16 to 0 4250.8 -5419.8 80.2 12.0
+corridor keystone/log-27700909 16 to 1 4256.5 -5432.6 78.2 12.0
+corridor keystone/log-27700909 16 to 2 4262.3 -5445.4 75.7 6.4
+corridor keystone/log-27700909 16 stand 0 4253.2 -5472.2 71.9 15.0
+corridor keystone/log-27700909 17 to 0 4262.3 -5445.4 75.7 12.0
+corridor keystone/log-27700909 17 to 1 4258.7 -5446.0 76.0 12.0
+corridor keystone/log-27700909 17 to 2 4256.4 -5454.1 74.9 5.4
+corridor keystone/log-27700909 17 stand 0 4253.2 -5472.2 71.9 15.0
+corridor keystone/log-27700909 18 to 0 4256.4 -5454.1 74.9 3.0
+corridor keystone/log-27700909 18 to 1 4246.9 -5456.0 75.2 3.9
+corridor keystone/log-27700909 18 to 2 4237.5 -5458.0 74.3 3.0
+corridor keystone/log-27700909 18 stand 0 4253.2 -5472.2 71.9 15.0
+corridor keystone/log-27700909 19 to 0 4237.4 -5458.0 74.2 4.9
+corridor keystone/log-27700909 19 to 1 4233.0 -5459.9 73.5 3.9
+corridor keystone/log-27700909 19 to 2 4239.0 -5453.0 75.4 3.7
+corridor keystone/log-27700909 19 drag 0 4239.0 -5453.0 75.4 3.7
+corridor keystone/log-27700909 19 drag 1 4238.5 -5448.2 76.3 5.7
+corridor keystone/log-27700909 19 drag 2 4243.1 -5446.3 77.0 10.0
+corridor keystone/log-27700909 19 drag 3 4243.1 -5433.9 77.8 12.0
+corridor keystone/log-27700909 19 drag 4 4249.7 -5438.6 77.5 12.0
+corridor keystone/log-27700909 19 drag 5 4256.2 -5443.3 76.7 12.0
+corridor keystone/log-27700909 19 drag 6 4254.7 -5457.7 74.4 4.3
+corridor keystone/log-27700909 19 drag 7 4253.2 -5472.2 71.9 12.0
+corridor keystone/log-27700909 19 stand 0 4253.2 -5472.2 71.9 15.0
+corridor keystone/log-27700909 20 to 0 4253.2 -5472.2 71.9 10.4
+corridor keystone/log-27700909 20 to 1 4253.6 -5461.5 73.7 4.8
+corridor keystone/log-27700909 20 to 2 4250.4 -5474.1 71.2 7.7
+corridor keystone/log-27700909 20 to 3 4247.1 -5486.7 68.7 12.0
+corridor keystone/log-27700909 20 to 4 4239.0 -5495.9 67.7 3.1
+corridor keystone/log-27700909 20 to 5 4240.2 -5488.6 68.0 10.0
+corridor keystone/log-27700909 20 to 6 4235.2 -5496.1 68.4 3.4
+corridor keystone/log-27700909 20 to 7 4235.4 -5506.9 66.5 3.0
+corridor keystone/log-27700909 20 to 8 4235.5 -5517.8 64.3 3.0
+corridor keystone/log-27700909 20 to 9 4235.6 -5528.6 62.9 3.0
+corridor keystone/log-27700909 20 to 10 4234.0 -5542.3 60.7 3.0
+corridor keystone/log-27700909 20 to 11 4232.4 -5556.0 61.3 3.0
+corridor keystone/log-27700909 20 to 12 4230.8 -5569.7 65.1 3.0
+corridor keystone/log-27700909 20 to 13 4229.1 -5583.4 69.1 3.2
+corridor keystone/log-27700909 20 to 14 4234.9 -5584.5 69.7 3.0
+corridor keystone/log-27700909 20 to 15 4235.5 -5593.8 71.0 3.5
+corridor keystone/log-27700909 20 to 16 4243.1 -5602.3 71.7 3.0
+corridor keystone/log-27700909 20 to 17 4250.8 -5610.9 72.7 3.0
+corridor keystone/log-27700909 20 to 18 4257.9 -5614.6 73.2 3.0
+corridor keystone/log-27700909 20 to 19 4265.0 -5618.3 73.4 3.9
+corridor keystone/log-27700909 20 to 20 4276.1 -5618.1 73.0 9.2
+corridor keystone/log-27700909 20 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 21 to 0 4276.2 -5618.1 73.0 5.0
+corridor keystone/log-27700909 21 to 1 4285.5 -5618.6 73.1 5.0
+corridor keystone/log-27700909 21 to 2 4291.9 -5623.9 73.3 5.0
+corridor keystone/log-27700909 21 to 3 4303.4 -5623.9 73.2 5.0
+corridor keystone/log-27700909 21 to 4 4314.9 -5623.9 73.2 5.0
+corridor keystone/log-27700909 21 to 5 4326.4 -5623.9 73.2 5.0
+corridor keystone/log-27700909 21 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 22 to 0 4327.2 -5624.1 73.2 5.0
+corridor keystone/log-27700909 22 to 1 4328.3 -5624.4 73.2 5.0
+corridor keystone/log-27700909 22 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 23 to 0 4328.3 -5624.4 73.2 5.0
+corridor keystone/log-27700909 23 to 1 4334.3 -5625.3 73.3 5.0
+corridor keystone/log-27700909 23 to 2 4342.2 -5619.4 74.5 12.0
+corridor keystone/log-27700909 23 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 24 to 0 4342.2 -5619.4 74.5 12.0
+corridor keystone/log-27700909 24 to 1 4343.4 -5606.9 75.6 11.1
+corridor keystone/log-27700909 24 to 2 4344.7 -5594.4 75.6 6.5
+corridor keystone/log-27700909 24 to 3 4354.3 -5587.2 77.7 6.0
+corridor keystone/log-27700909 24 to 4 4363.9 -5580.0 81.4 4.4
+corridor keystone/log-27700909 24 to 5 4373.6 -5572.8 84.3 12.0
+corridor keystone/log-27700909 24 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 25 to 0 4373.6 -5572.8 84.3 12.0
+corridor keystone/log-27700909 25 to 1 4380.7 -5562.3 87.1 12.0
+corridor keystone/log-27700909 25 to 2 4387.9 -5551.8 90.6 8.1
+corridor keystone/log-27700909 25 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 26 to 0 4387.9 -5551.8 90.6 8.1
+corridor keystone/log-27700909 26 to 1 4393.6 -5546.3 93.5 5.3
+corridor keystone/log-27700909 26 to 2 4399.3 -5540.9 95.4 5.2
+corridor keystone/log-27700909 26 stand 0 4403.0 -5530.2 97.5 5.0
+corridor keystone/log-27700909 27 to 0 4403.0 -5530.2 97.5 11.9
+corridor keystone/log-27700909 27 to 1 4406.9 -5536.2 97.2 12.0
+corridor keystone/log-27700909 27 to 2 4417.3 -5529.9 99.2 12.0
+corridor keystone/log-27700909 27 to 3 4427.7 -5523.6 98.9 10.6
+corridor keystone/log-27700909 27 to 4 4441.6 -5520.8 98.7 5.7
+corridor keystone/log-27700909 27 to 5 4455.6 -5518.0 98.5 3.2
+corridor keystone/log-27700909 27 stand 0 4500.2 -5535.2 99.5 6.8
+corridor keystone/log-27700909 28 to 0 4455.6 -5518.0 98.5 8.3
+corridor keystone/log-27700909 28 to 1 4455.0 -5512.7 98.5 8.4
+corridor keystone/log-27700909 28 to 2 4448.1 -5506.4 99.1 3.2
+corridor keystone/log-27700909 28 to 3 4441.1 -5500.1 100.4 3.0
+corridor keystone/log-27700909 28 stand 0 4500.2 -5535.2 99.5 6.8
+corridor keystone/log-27700909 29 to 0 4441.1 -5500.1 100.4 3.0
+corridor keystone/log-27700909 29 to 1 4440.3 -5508.8 99.7 8.5
+corridor keystone/log-27700909 29 to 2 4444.9 -5518.0 98.9 9.9
+corridor keystone/log-27700909 29 to 3 4452.6 -5524.2 98.4 9.8
+corridor keystone/log-27700909 29 to 4 4461.1 -5522.8 98.4 9.6
+corridor keystone/log-27700909 29 stand 0 4500.2 -5535.2 99.5 6.8
+corridor keystone/log-27700909 30 to 0 4461.1 -5522.8 98.4 5.7
+corridor keystone/log-27700909 30 to 1 4474.0 -5526.4 99.1 3.0
+corridor keystone/log-27700909 30 to 2 4487.0 -5530.1 99.7 4.7
+corridor keystone/log-27700909 30 drag 0 4487.0 -5530.1 99.7 4.7
+corridor keystone/log-27700909 30 drag 1 4500.2 -5535.2 99.5 8.8
+corridor keystone/log-27700909 30 stand 0 4500.2 -5535.2 99.5 6.8
+corridor keystone/log-27700909 31 to 0 4499.8 -5534.9 99.5 11.3
+corridor keystone/log-27700909 31 to 1 4503.4 -5538.7 99.9 12.0
+corridor keystone/log-27700909 31 to 2 4495.1 -5533.0 99.6 6.4
+corridor keystone/log-27700909 31 to 3 4486.7 -5527.4 99.2 9.4
+corridor keystone/log-27700909 31 to 4 4478.3 -5521.8 99.0 12.0
+corridor keystone/log-27700909 31 to 5 4473.0 -5510.8 98.1 11.4
+corridor keystone/log-27700909 31 to 6 4467.7 -5499.8 97.4 3.0
+corridor keystone/log-27700909 31 to 7 4467.6 -5488.1 96.9 3.0
+corridor keystone/log-27700909 31 to 8 4467.5 -5476.4 96.7 3.0
+corridor keystone/log-27700909 31 to 9 4472.0 -5464.9 96.8 3.4
+corridor keystone/log-27700909 31 to 10 4476.5 -5453.4 98.8 6.8
+corridor keystone/log-27700909 31 to 11 4478.2 -5441.2 98.4 5.2
+corridor keystone/log-27700909 31 to 12 4479.9 -5429.0 94.9 3.8
+corridor keystone/log-27700909 31 to 13 4481.6 -5416.9 91.5 3.0
+corridor keystone/log-27700909 31 stand 0 4520.9 -5296.4 71.0 9.0
+corridor keystone/log-27700909 32 to 0 4481.6 -5416.9 91.5 3.0
+corridor keystone/log-27700909 32 to 1 4483.1 -5404.9 88.7 3.0
+corridor keystone/log-27700909 32 to 2 4484.5 -5393.0 86.4 7.6
+corridor keystone/log-27700909 32 to 3 4485.9 -5381.0 85.0 5.1
+corridor keystone/log-27700909 32 stand 0 4520.9 -5296.4 71.0 9.0
+corridor keystone/log-27700909 33 to 0 4485.9 -5381.0 85.0 5.1
+corridor keystone/log-27700909 33 to 1 4491.2 -5369.2 84.2 5.7
+corridor keystone/log-27700909 33 to 2 4496.4 -5357.3 83.6 3.4
+corridor keystone/log-27700909 33 to 3 4501.7 -5345.5 82.2 3.0
+corridor keystone/log-27700909 33 to 4 4506.9 -5333.7 80.0 3.0
+corridor keystone/log-27700909 33 stand 0 4520.9 -5296.4 71.0 9.0
+corridor keystone/log-27700909 34 to 0 4506.9 -5333.7 80.0 3.0
+corridor keystone/log-27700909 34 to 1 4511.1 -5322.0 78.3 3.7
+corridor keystone/log-27700909 34 to 2 4515.3 -5310.3 76.6 3.0
+corridor keystone/log-27700909 34 drag 0 4515.3 -5310.3 76.6 3.0
+corridor keystone/log-27700909 34 drag 1 4518.1 -5303.3 74.3 5.7
+corridor keystone/log-27700909 34 drag 2 4520.9 -5296.4 71.0 12.0
+corridor keystone/log-27700909 34 stand 0 4520.9 -5296.4 71.0 9.0
+corridor keystone/log-27700909 35 to 0 4520.9 -5296.4 71.0 3.0
+corridor keystone/log-27700909 35 to 1 4516.3 -5305.1 75.4 3.0
+corridor keystone/log-27700909 35 to 2 4514.6 -5318.8 77.7 3.0
+corridor keystone/log-27700909 35 to 3 4512.8 -5332.5 79.3 6.8
+corridor keystone/log-27700909 35 to 4 4511.1 -5346.3 81.1 6.2
+corridor keystone/log-27700909 35 to 5 4509.4 -5360.0 84.6 3.0
+corridor keystone/log-27700909 35 to 6 4521.1 -5368.7 82.4 8.4
+corridor keystone/log-27700909 35 to 7 4512.5 -5359.2 84.1 3.0
+corridor keystone/log-27700909 35 drag 0 4512.5 -5359.2 84.1 3.0
+corridor keystone/log-27700909 35 drag 1 4510.5 -5351.8 82.3 3.1
+corridor keystone/log-27700909 35 drag 2 4508.6 -5344.4 81.1 3.6
+corridor keystone/log-27700909 35 drag 3 4503.7 -5350.9 82.7 3.5
+corridor keystone/log-27700909 35 drag 4 4501.8 -5336.8 80.9 7.0
+corridor keystone/log-27700909 35 drag 5 4508.6 -5327.5 79.1 3.0
+corridor keystone/log-27700909 35 drag 6 4515.3 -5318.2 77.6 3.0
+corridor keystone/log-27700909 35 drag 7 4518.9 -5306.4 75.3 3.0
+corridor keystone/log-27700909 35 drag 8 4522.4 -5294.6 70.0 3.0
+corridor keystone/log-27700909 35 drag 9 4526.0 -5282.7 66.4 3.0
+corridor keystone/log-27700909 35 drag 10 4529.5 -5270.9 64.4 4.7
+corridor keystone/log-27700909 35 drag 11 4533.1 -5259.1 63.2 8.6
+corridor keystone/log-27700909 35 drag 12 4540.2 -5251.0 59.9 8.4
+corridor keystone/log-27700909 35 drag 13 4547.3 -5243.0 57.4 6.8
+corridor keystone/log-27700909 35 drag 14 4550.6 -5235.5 55.8 7.5
+corridor keystone/log-27700909 35 drag 15 4553.9 -5228.0 54.2 9.1
+corridor keystone/log-27700909 35 drag 16 4551.8 -5219.0 52.9 12.0
+corridor keystone/log-27700909 35 drag 17 4555.2 -5207.4 52.5 12.0
+corridor keystone/log-27700909 35 drag 18 4558.5 -5195.7 53.0 12.0
+corridor keystone/log-27700909 35 drag 19 4561.9 -5184.0 52.9 12.0
+corridor keystone/log-27700909 35 drag 20 4566.4 -5179.1 52.5 12.0
+corridor keystone/log-27700909 35 drag 21 4578.6 -5183.9 52.4 12.0
+corridor keystone/log-27700909 35 stand 0 4578.6 -5183.9 52.4 8.0
+corridor keystone/log-27700909 36 to 0 4486.4 -4911.8 13.3 3.0
+corridor keystone/log-27700909 36 to 1 4477.7 -4913.6 13.4 8.8
+corridor keystone/log-27700909 36 to 2 4490.0 -4911.7 13.3 3.0
+corridor keystone/log-27700909 36 to 3 4502.2 -4909.7 13.8 5.1
+corridor keystone/log-27700909 36 to 4 4514.5 -4907.8 13.8 12.0
+corridor keystone/log-27700909 36 to 5 4526.7 -4905.8 13.7 3.0
+corridor keystone/log-27700909 36 to 6 4539.0 -4903.9 13.5 11.2
+corridor keystone/log-27700909 36 to 7 4552.9 -4900.1 10.0 3.0
+corridor keystone/log-27700909 36 to 8 4566.9 -4896.3 -0.3 10.9
+corridor keystone/log-27700909 36 to 9 4580.9 -4892.4 -13.8 3.8
+corridor keystone/log-27700909 36 to 10 4593.4 -4887.6 -17.1 7.8
+corridor keystone/log-27700909 36 to 11 4605.9 -4882.7 -19.1 3.0
+corridor keystone/log-27700909 36 to 12 4618.5 -4877.8 -19.0 3.0
+corridor keystone/log-27700909 36 to 13 4631.0 -4872.9 -23.7 3.0
+corridor keystone/log-27700909 36 to 14 4643.5 -4868.1 -28.1 4.6
+corridor keystone/log-27700909 36 to 15 4650.5 -4874.3 -28.5 5.2
+corridor keystone/log-27700909 36 to 16 4657.4 -4880.5 -28.3 7.0
+corridor keystone/log-27700909 36 to 17 4650.6 -4873.3 -28.7 4.3
+corridor keystone/log-27700909 36 to 18 4661.1 -4882.0 -28.1 6.4
+corridor keystone/log-27700909 36 to 19 4672.0 -4884.8 -27.8 3.3
+corridor keystone/log-27700909 36 to 20 4686.0 -4882.7 -26.9 5.7
+corridor keystone/log-27700909 36 to 21 4700.0 -4880.6 -26.1 9.5
+corridor keystone/log-27700909 36 to 22 4713.9 -4878.4 -26.1 10.3
+corridor keystone/log-27700909 36 to 23 4727.9 -4876.3 -26.6 12.0
+corridor keystone/log-27700909 36 to 24 4741.9 -4874.2 -27.6 3.0
+corridor keystone/log-27700909 36 to 25 4755.9 -4872.0 -28.1 12.0
+corridor keystone/log-27700909 36 to 26 4769.9 -4869.9 -38.3 12.0
+corridor keystone/log-27700909 36 to 27 4783.9 -4867.8 -55.4 12.0
+corridor keystone/log-27700909 36 to 28 4797.8 -4865.6 -55.4 5.0
+corridor keystone/log-27700909 36 to 29 4811.8 -4863.5 -55.6 5.0
+corridor keystone/log-27700909 36 to 30 4825.8 -4861.4 -54.7 12.0
+corridor keystone/log-27700909 36 to 31 4839.8 -4859.2 -53.9 4.8
+corridor keystone/log-27700909 36 to 32 4851.6 -4863.1 -53.7 3.0
+corridor keystone/log-27700909 36 stand 0 4882.8 -4868.9 -54.7 15.0
+corridor keystone/log-27700909 37 to 0 4851.6 -4863.1 -53.7 3.0
+corridor keystone/log-27700909 37 to 1 4862.8 -4869.4 -53.7 7.1
+corridor keystone/log-27700909 37 to 2 4877.0 -4870.7 -54.4 11.5
+corridor keystone/log-27700909 37 stand 0 4882.8 -4868.9 -54.7 15.0
+corridor keystone/log-27700909 38 to 0 4882.8 -4868.9 -54.7 9.5
+corridor keystone/log-27700909 38 to 1 4886.9 -4862.3 -55.1 3.2
+corridor keystone/log-27700909 38 to 2 4898.0 -4860.0 -54.6 3.0
+corridor keystone/log-27700909 38 to 3 4910.7 -4858.3 -49.7 3.0
+corridor keystone/log-27700909 38 to 4 4923.5 -4856.7 -38.5 3.0
+corridor keystone/log-27700909 38 to 5 4936.3 -4855.0 -33.1 3.0
+corridor keystone/log-27700909 38 to 6 4949.1 -4853.3 -25.3 3.0
+corridor keystone/log-27700909 38 to 7 4961.9 -4851.7 -23.3 3.0
+corridor keystone/log-27700909 38 to 8 4963.0 -4857.9 -23.3 7.5
+corridor keystone/log-27700909 38 to 9 4967.6 -4858.4 -23.3 9.2
+corridor keystone/log-27700909 38 to 10 4977.1 -4851.0 -23.3 4.8
+corridor keystone/log-27700909 38 stand 0 4976.3 -4851.8 -23.3 13.7
+corridor keystone/log-27700909 39 to 0 4976.3 -4851.8 -23.3 7.5
+corridor keystone/log-27700909 39 to 1 4962.3 -4853.2 -23.3 3.0
+corridor keystone/log-27700909 39 to 2 4948.4 -4854.6 -26.2 3.0
+corridor keystone/log-27700909 39 to 3 4934.4 -4856.0 -33.5 3.0
+corridor keystone/log-27700909 39 to 4 4920.5 -4857.4 -41.2 3.0
+corridor keystone/log-27700909 39 to 5 4906.5 -4858.8 -53.5 3.0
+corridor keystone/log-27700909 39 to 6 4892.6 -4860.2 -55.0 3.0
+corridor keystone/log-27700909 39 to 7 4878.6 -4861.6 -54.6 3.0
+corridor keystone/log-27700909 39 to 8 4867.7 -4864.4 -54.0 3.0
+corridor keystone/log-27700909 39 to 9 4856.8 -4867.1 -53.7 3.0
+corridor keystone/log-27700909 39 drag 0 4856.8 -4867.1 -53.7 3.0
+corridor keystone/log-27700909 39 drag 1 4857.9 -4864.3 -53.7 3.0
+corridor keystone/log-27700909 39 drag 2 4871.9 -4862.1 -54.2 3.0
+corridor keystone/log-27700909 39 drag 3 4885.8 -4859.9 -55.1 3.0
+corridor keystone/log-27700909 39 drag 4 4899.8 -4857.8 -54.6 3.0
+corridor keystone/log-27700909 39 drag 5 4913.7 -4855.6 -46.9 3.3
+corridor keystone/log-27700909 39 drag 6 4927.7 -4853.5 -34.2 4.2
+corridor keystone/log-27700909 39 drag 7 4941.7 -4851.3 -32.3 4.8
+corridor keystone/log-27700909 39 drag 8 4955.6 -4849.1 -23.7 4.4
+corridor keystone/log-27700909 39 drag 9 4967.3 -4842.9 -23.3 5.4
+corridor keystone/log-27700909 39 drag 10 4978.9 -4836.8 -23.3 6.9
+corridor keystone/log-27700909 39 drag 11 4990.5 -4830.6 -23.3 9.4
+corridor keystone/log-27700909 39 drag 12 5002.1 -4824.4 -23.3 4.7
+corridor keystone/log-27700909 39 drag 13 5013.7 -4818.2 -23.3 5.4
+corridor keystone/log-27700909 39 drag 14 5009.1 -4827.6 -23.3 3.0
+corridor keystone/log-27700909 39 drag 15 5004.5 -4836.9 -23.3 8.0
+corridor keystone/log-27700909 39 stand 0 5004.5 -4836.9 -23.3 15.0
+avoid keystone/log-27700909 6.8 spawn 11000452,11000468,11000493 | 6 logs leave it alone
+avoid keystone/log-27700909 15.5 spawn 11000461 | 6 logs leave it alone
+avoid keystone/log-27700909 30.1 spawn 11000505,11000525,11000529,11000530,11000535 | 1 logs leave it alone
+avoid keystone/log-27700909 32.3 spawn 11000518 | 6 logs leave it alone
+avoid keystone/log-27700909 38.5 spawn 11000540 | 6 logs leave it alone
+avoid keystone/log-27700909 43.1 spawn 11000541 | 6 logs leave it alone
+avoid keystone/log-27700909 20.3 spawn 11000545 | 6 logs leave it alone
+avoid keystone/log-27700909 31.8 spawn 11000547,11000549,11000550,11000554 | 6 logs leave it alone
+avoid keystone/log-27700909 36.5 spawn 11000553,11000558,11000566 | 5 logs leave it alone
+avoid keystone/log-27700909 13.7 spawn 11000565 | 6 logs leave it alone
+avoid keystone/log-27700909 21.1 spawn 11000593 | 6 logs leave it alone
+avoid keystone/log-27700909 29.3 spawn 11000594,11000600,11000601 | 6 logs leave it alone
+avoid keystone/log-27700909 33.4 spawn 12195000,12195001,12195002 | 6 logs leave it alone
+avoid keystone/log-27700909 21.4 spawn 12195003,12195004,12195005,12195006,12195007 | 5 logs leave it alone
+avoid keystone/log-27700909 17.2 spawn 12195018 | 6 logs leave it alone
+avoid keystone/log-27700909 22.4 spawn 12195022,12195023 | 4 logs leave it alone
+avoid keystone/log-27700909 10.9 spawn 12195024 | 6 logs leave it alone
+avoid keystone/log-27700909 43.6 spawn 12195036,12195037,12195038 | 6 logs leave it alone
+avoid keystone/log-27700909 17.8 spawn 12195053 | 6 logs leave it alone
+avoid keystone/log-27700909 29.2 spawn 12195054 | 6 logs leave it alone
+avoid keystone/log-27700909 25.1 spawn 12195055 | 6 logs leave it alone
+avoid keystone/log-27700909 34.0 spawn 12195066 | 6 logs leave it alone
+avoid keystone/log-27700909 31.9 spawn 12195067 | 6 logs leave it alone
+avoid keystone/log-27700909 22.9 spawn 12195068 | 6 logs leave it alone
+avoid keystone/log-27700909 8.9 spawn 12195069,12195070 | 5 logs leave it alone
+avoid keystone/log-27700909 26.5 spawn 12195073 | 6 logs leave it alone
+avoid keystone/log-27700909 25.4 spawn 12195074 | 6 logs leave it alone
+avoid keystone/log-27700909 22.9 spawn 12195075 | 6 logs leave it alone
+
+# corridor of route keystone/log-27915621: mplus-ref corridor den-of-nalorakk keystone/log-27915621 27915621 27700909 26976463 27177711 27217303 27263458 26968381 (the first is the reference; the half widths are from the others); pulls 36 and 37 are those of keystone/log-27700909, the log has no place of its tank on the causeway
+corridor keystone/log-27915621 1 to 0 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 1 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 2 to 0 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 2 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 3 to 0 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 3 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 4 to 0 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 4 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 5 to 0 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 5 to 1 4291.2 -5053.8 98.5 5.8
+corridor keystone/log-27915621 5 to 2 4300.4 -5060.6 98.8 6.3
+corridor keystone/log-27915621 5 to 3 4309.5 -5067.4 99.5 4.3
+corridor keystone/log-27915621 5 to 4 4310.4 -5078.8 100.1 6.7
+corridor keystone/log-27915621 5 to 5 4311.2 -5090.1 100.0 3.6
+corridor keystone/log-27915621 5 to 6 4312.6 -5085.1 100.1 4.4
+corridor keystone/log-27915621 5 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 6 to 0 4304.1 -5084.9 99.8 10.3
+corridor keystone/log-27915621 6 to 1 4311.0 -5089.3 100.0 3.7
+corridor keystone/log-27915621 6 to 2 4303.8 -5086.7 99.8 9.6
+corridor keystone/log-27915621 6 to 3 4307.2 -5072.1 99.7 8.1
+corridor keystone/log-27915621 6 to 4 4310.6 -5057.6 99.0 8.5
+corridor keystone/log-27915621 6 to 5 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 6 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 7 to 0 4298.2 -5049.1 99.0 3.0
+corridor keystone/log-27915621 7 to 1 4291.2 -5053.8 98.5 5.8
+corridor keystone/log-27915621 7 to 2 4301.4 -5062.5 98.9 7.4
+corridor keystone/log-27915621 7 to 3 4311.7 -5071.2 99.9 3.6
+corridor keystone/log-27915621 7 to 4 4310.6 -5080.5 100.1 6.6
+corridor keystone/log-27915621 7 to 5 4309.6 -5089.7 100.0 4.2
+corridor keystone/log-27915621 7 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 8 to 0 4309.6 -5089.7 100.0 5.0
+corridor keystone/log-27915621 8 to 1 4313.1 -5080.0 100.2 5.0
+corridor keystone/log-27915621 8 to 2 4316.6 -5070.4 100.3 5.0
+corridor keystone/log-27915621 8 to 3 4316.4 -5079.2 100.4 5.0
+corridor keystone/log-27915621 8 to 4 4316.3 -5088.0 100.2 5.0
+corridor keystone/log-27915621 8 stand 0 4304.1 -5084.9 99.8 12.6
+corridor keystone/log-27915621 9 to 0 4316.3 -5088.0 100.2 3.6
+corridor keystone/log-27915621 9 to 1 4310.3 -5088.3 100.0 3.0
+corridor keystone/log-27915621 9 stand 0 4304.1 -5084.9 99.8 15.0
+corridor keystone/log-27915621 10 to 0 4310.3 -5088.3 100.0 5.0
+corridor keystone/log-27915621 10 to 1 4314.3 -5088.5 100.1 5.0
+corridor keystone/log-27915621 10 stand 0 4131.0 -5123.8 100.3 8.1
+corridor keystone/log-27915621 11 to 0 4314.3 -5088.5 100.1 12.0
+corridor keystone/log-27915621 11 to 1 4325.1 -5096.9 100.3 12.0
+corridor keystone/log-27915621 11 to 2 4317.0 -5101.2 99.9 7.0
+corridor keystone/log-27915621 11 to 3 4308.9 -5105.6 99.9 3.0
+corridor keystone/log-27915621 11 to 4 4300.8 -5116.5 99.6 4.6
+corridor keystone/log-27915621 11 to 5 4298.1 -5128.8 98.9 12.0
+corridor keystone/log-27915621 11 to 6 4293.7 -5129.6 99.1 12.0
+corridor keystone/log-27915621 11 to 7 4284.2 -5126.0 99.7 10.7
+corridor keystone/log-27915621 11 to 8 4274.7 -5122.4 98.5 6.1
+corridor keystone/log-27915621 11 to 9 4260.4 -5122.6 98.8 8.8
+corridor keystone/log-27915621 11 to 10 4253.4 -5112.2 101.0 3.0
+corridor keystone/log-27915621 11 to 11 4240.6 -5104.4 89.3 3.0
+corridor keystone/log-27915621 11 to 12 4227.8 -5096.6 89.4 3.0
+corridor keystone/log-27915621 11 to 13 4215.1 -5088.9 89.4 3.8
+corridor keystone/log-27915621 11 to 14 4207.7 -5081.1 90.5 3.0
+corridor keystone/log-27915621 11 to 15 4200.3 -5073.4 89.5 3.0
+corridor keystone/log-27915621 11 to 16 4192.9 -5065.6 88.7 3.0
+corridor keystone/log-27915621 11 to 17 4184.4 -5077.7 91.4 3.0
+corridor keystone/log-27915621 11 to 18 4175.9 -5089.7 93.4 3.0
+corridor keystone/log-27915621 11 to 19 4167.4 -5101.7 94.9 5.7
+corridor keystone/log-27915621 11 to 20 4163.6 -5110.4 95.8 9.8
+corridor keystone/log-27915621 11 to 21 4159.8 -5119.0 96.6 12.0
+corridor keystone/log-27915621 11 to 22 4152.4 -5122.0 97.5 12.0
+corridor keystone/log-27915621 11 to 23 4144.9 -5125.1 98.4 6.4
+corridor keystone/log-27915621 11 to 24 4130.9 -5124.6 100.4 3.0
+corridor keystone/log-27915621 11 to 25 4132.5 -5119.9 99.5 7.4
+corridor keystone/log-27915621 11 stand 0 4131.0 -5123.8 100.3 8.1
+corridor keystone/log-27915621 12 to 0 4212.7 -5143.5 99.6 5.0
+corridor keystone/log-27915621 12 to 1 4210.2 -5136.2 100.4 5.0
+corridor keystone/log-27915621 12 to 2 4207.7 -5128.8 100.6 5.0
+corridor keystone/log-27915621 12 to 3 4194.6 -5123.7 98.7 5.0
+corridor keystone/log-27915621 12 to 4 4185.9 -5116.3 98.1 5.0
+corridor keystone/log-27915621 12 to 5 4177.2 -5108.8 95.5 12.0
+corridor keystone/log-27915621 12 to 6 4168.5 -5101.4 94.9 6.0
+corridor keystone/log-27915621 12 to 7 4157.8 -5104.2 95.3 8.4
+corridor keystone/log-27915621 12 to 8 4153.7 -5114.0 96.5 6.6
+corridor keystone/log-27915621 12 to 9 4149.6 -5123.9 98.0 10.7
+corridor keystone/log-27915621 12 to 10 4144.1 -5119.5 97.6 7.2
+corridor keystone/log-27915621 12 to 11 4135.6 -5122.8 99.0 4.1
+corridor keystone/log-27915621 12 to 12 4127.2 -5126.1 101.4 3.0
+corridor keystone/log-27915621 12 stand 0 4131.0 -5123.8 100.3 8.1
+corridor keystone/log-27915621 13 to 0 4127.5 -5124.2 101.2 6.2
+corridor keystone/log-27915621 13 to 1 4130.6 -5123.6 100.4 4.0
+corridor keystone/log-27915621 13 stand 0 4131.0 -5123.8 100.3 8.1
+corridor keystone/log-27915621 14 to 0 4130.6 -5123.6 100.4 12.0
+corridor keystone/log-27915621 14 to 1 4128.2 -5115.3 100.7 12.0
+corridor keystone/log-27915621 14 to 2 4127.6 -5123.6 101.1 12.0
+corridor keystone/log-27915621 14 to 3 4133.6 -5131.6 100.5 6.8
+corridor keystone/log-27915621 14 to 4 4144.4 -5141.1 100.2 3.5
+corridor keystone/log-27915621 14 to 5 4155.3 -5150.6 99.5 3.0
+corridor keystone/log-27915621 14 to 6 4166.1 -5160.1 98.8 10.7
+corridor keystone/log-27915621 14 to 7 4177.7 -5166.0 100.9 12.0
+corridor keystone/log-27915621 14 to 8 4189.3 -5172.0 100.9 12.0
+corridor keystone/log-27915621 14 to 9 4200.9 -5177.9 101.7 12.0
+corridor keystone/log-27915621 14 to 10 4210.5 -5181.2 101.8 6.2
+corridor keystone/log-27915621 14 to 11 4220.2 -5184.5 102.2 6.2
+corridor keystone/log-27915621 14 to 12 4229.9 -5187.8 104.8 12.0
+corridor keystone/log-27915621 14 to 13 4239.0 -5194.9 104.8 12.0
+corridor keystone/log-27915621 14 to 14 4248.2 -5202.0 106.5 8.9
+corridor keystone/log-27915621 14 to 15 4254.7 -5215.5 109.4 6.1
+corridor keystone/log-27915621 14 to 16 4251.2 -5215.1 109.1 8.8
+corridor keystone/log-27915621 14 to 17 4258.2 -5203.9 108.1 3.0
+corridor keystone/log-27915621 14 to 18 4265.3 -5192.7 102.1 3.9
+corridor keystone/log-27915621 14 to 19 4272.3 -5181.5 99.6 3.0
+corridor keystone/log-27915621 14 to 20 4279.4 -5170.3 99.9 7.3
+corridor keystone/log-27915621 14 to 21 4286.4 -5159.1 100.9 12.0
+corridor keystone/log-27915621 14 to 22 4293.5 -5147.9 100.4 4.6
+corridor keystone/log-27915621 14 to 23 4303.3 -5155.1 100.1 12.0
+corridor keystone/log-27915621 14 drag 0 4303.3 -5155.1 100.1 12.0
+corridor keystone/log-27915621 14 drag 1 4300.1 -5162.9 100.5 12.0
+corridor keystone/log-27915621 14 drag 2 4296.9 -5170.8 100.8 12.0
+corridor keystone/log-27915621 14 drag 3 4287.9 -5171.2 101.4 7.4
+corridor keystone/log-27915621 14 drag 4 4279.0 -5171.6 100.0 6.5
+corridor keystone/log-27915621 14 drag 5 4271.9 -5179.1 99.6 3.7
+corridor keystone/log-27915621 14 drag 6 4264.8 -5186.6 98.9 3.0
+corridor keystone/log-27915621 14 drag 7 4257.7 -5194.2 102.8 3.0
+corridor keystone/log-27915621 14 drag 8 4257.9 -5203.8 108.0 3.0
+corridor keystone/log-27915621 14 drag 9 4258.1 -5213.4 109.7 4.0
+corridor keystone/log-27915621 14 drag 10 4262.4 -5220.9 109.6 7.0
+corridor keystone/log-27915621 14 drag 11 4266.8 -5228.5 109.2 7.4
+corridor keystone/log-27915621 14 drag 12 4266.8 -5236.9 109.2 12.0
+corridor keystone/log-27915621 14 drag 13 4266.8 -5245.3 109.2 12.0
+corridor keystone/log-27915621 14 drag 14 4260.6 -5253.9 109.4 12.0
+corridor keystone/log-27915621 14 stand 0 4260.6 -5253.9 109.4 15.0
+corridor keystone/log-27915621 15 to 0 4124.3 -5124.9 102.1 12.0
+corridor keystone/log-27915621 15 stand 0 4260.6 -5253.9 109.4 15.0
+corridor keystone/log-27915621 16 to 0 4261.6 -5244.4 109.2 12.0
+corridor keystone/log-27915621 16 to 1 4253.9 -5239.6 109.2 12.0
+corridor keystone/log-27915621 16 to 2 4250.3 -5241.8 109.2 9.4
+corridor keystone/log-27915621 16 stand 0 4240.9 -5454.7 75.2 15.0
+corridor keystone/log-27915621 17 to 0 4250.3 -5241.8 109.2 12.0
+corridor keystone/log-27915621 17 to 1 4248.2 -5237.5 109.2 12.0
+corridor keystone/log-27915621 17 to 2 4239.8 -5237.9 109.2 12.0
+corridor keystone/log-27915621 17 to 3 4242.8 -5252.2 109.3 7.8
+corridor keystone/log-27915621 17 to 4 4245.8 -5266.5 109.7 9.9
+corridor keystone/log-27915621 17 to 5 4245.7 -5279.4 109.8 10.8
+corridor keystone/log-27915621 17 to 6 4245.5 -5292.3 110.1 3.4
+corridor keystone/log-27915621 17 to 7 4245.4 -5305.2 110.2 12.0
+corridor keystone/log-27915621 17 to 8 4244.2 -5318.9 109.9 3.7
+corridor keystone/log-27915621 17 to 9 4243.0 -5332.6 109.3 4.9
+corridor keystone/log-27915621 17 to 10 4241.9 -5346.3 106.4 5.3
+corridor keystone/log-27915621 17 to 11 4240.7 -5359.9 102.6 5.5
+corridor keystone/log-27915621 17 to 12 4239.5 -5373.6 97.9 12.0
+corridor keystone/log-27915621 17 to 13 4238.3 -5387.3 92.0 10.3
+corridor keystone/log-27915621 17 to 14 4237.1 -5401.0 85.8 10.3
+corridor keystone/log-27915621 17 to 15 4236.0 -5414.7 81.1 10.5
+corridor keystone/log-27915621 17 to 16 4234.8 -5428.4 78.8 11.4
+corridor keystone/log-27915621 17 to 17 4233.6 -5442.1 77.0 12.0
+corridor keystone/log-27915621 17 to 18 4232.4 -5455.8 74.2 6.1
+corridor keystone/log-27915621 17 to 19 4241.3 -5452.0 75.7 12.0
+corridor keystone/log-27915621 17 to 20 4249.5 -5453.6 75.5 7.1
+corridor keystone/log-27915621 17 to 21 4257.8 -5455.1 74.6 3.0
+corridor keystone/log-27915621 17 to 22 4259.7 -5441.8 76.6 5.3
+corridor keystone/log-27915621 17 to 23 4256.1 -5428.2 79.3 8.6
+corridor keystone/log-27915621 17 stand 0 4240.9 -5454.7 75.2 14.3
+corridor keystone/log-27915621 18 to 0 4256.1 -5428.2 79.3 7.0
+corridor keystone/log-27915621 18 to 1 4260.7 -5441.3 76.5 6.4
+corridor keystone/log-27915621 18 stand 0 4240.9 -5454.7 75.2 15.0
+corridor keystone/log-27915621 19 to 0 4260.7 -5441.3 76.5 5.9
+corridor keystone/log-27915621 19 to 1 4257.1 -5451.8 75.3 3.7
+corridor keystone/log-27915621 19 to 2 4253.4 -5452.9 75.3 4.6
+corridor keystone/log-27915621 19 stand 0 4240.9 -5454.7 75.2 15.0
+corridor keystone/log-27915621 20 to 0 4253.4 -5452.9 75.3 4.6
+corridor keystone/log-27915621 20 to 1 4242.6 -5458.2 74.6 3.0
+corridor keystone/log-27915621 20 to 2 4231.9 -5463.6 72.5 6.1
+corridor keystone/log-27915621 20 to 3 4233.6 -5467.6 71.6 10.4
+corridor keystone/log-27915621 20 stand 0 4240.9 -5454.7 75.2 15.0
+corridor keystone/log-27915621 21 to 0 4233.6 -5467.6 71.6 10.7
+corridor keystone/log-27915621 21 to 1 4232.9 -5470.5 70.8 12.0
+corridor keystone/log-27915621 21 to 2 4240.8 -5459.4 74.3 12.0
+corridor keystone/log-27915621 21 stand 0 4240.9 -5454.7 75.2 12.4
+corridor keystone/log-27915621 22 to 0 4240.9 -5454.7 75.2 12.0
+corridor keystone/log-27915621 22 to 1 4246.4 -5451.7 76.0 12.0
+corridor keystone/log-27915621 22 to 2 4243.0 -5455.6 75.2 12.0
+corridor keystone/log-27915621 22 to 3 4251.6 -5457.3 74.6 10.8
+corridor keystone/log-27915621 22 to 4 4253.3 -5467.4 72.9 12.0
+corridor keystone/log-27915621 22 to 5 4255.0 -5477.5 70.6 7.3
+corridor keystone/log-27915621 22 to 6 4245.1 -5486.8 68.7 12.0
+corridor keystone/log-27915621 22 to 7 4235.2 -5496.1 68.4 3.4
+corridor keystone/log-27915621 22 to 8 4235.4 -5506.9 66.5 3.0
+corridor keystone/log-27915621 22 to 9 4235.5 -5517.8 64.3 3.0
+corridor keystone/log-27915621 22 to 10 4235.6 -5528.6 62.9 3.0
+corridor keystone/log-27915621 22 to 11 4234.2 -5541.2 61.0 3.0
+corridor keystone/log-27915621 22 to 12 4232.7 -5553.8 61.7 3.0
+corridor keystone/log-27915621 22 to 13 4231.2 -5566.4 64.3 3.0
+corridor keystone/log-27915621 22 to 14 4229.8 -5579.0 67.9 3.0
+corridor keystone/log-27915621 22 to 15 4235.2 -5587.7 70.6 3.0
+corridor keystone/log-27915621 22 to 16 4240.7 -5596.4 71.3 3.0
+corridor keystone/log-27915621 22 to 17 4246.2 -5605.2 71.5 3.0
+corridor keystone/log-27915621 22 to 18 4254.9 -5612.4 73.9 3.0
+corridor keystone/log-27915621 22 to 19 4262.4 -5612.9 73.5 3.0
+corridor keystone/log-27915621 22 to 20 4269.9 -5613.3 73.3 3.0
+corridor keystone/log-27915621 22 to 21 4274.5 -5607.6 73.9 3.1
+corridor keystone/log-27915621 22 stand 0 4493.0 -5536.1 100.4 11.5
+corridor keystone/log-27915621 23 to 0 4274.5 -5607.6 73.9 3.1
+corridor keystone/log-27915621 23 to 1 4265.0 -5613.5 73.6 3.0
+corridor keystone/log-27915621 23 to 2 4275.5 -5602.9 74.0 5.4
+corridor keystone/log-27915621 23 to 3 4285.9 -5592.4 73.2 3.7
+corridor keystone/log-27915621 23 to 4 4296.4 -5581.8 73.2 7.7
+corridor keystone/log-27915621 23 to 5 4308.1 -5577.5 73.2 7.0
+corridor keystone/log-27915621 23 to 6 4314.7 -5577.4 73.2 6.0
+corridor keystone/log-27915621 23 to 7 4318.8 -5583.5 73.2 3.0
+corridor keystone/log-27915621 23 to 8 4328.6 -5589.1 73.7 3.0
+corridor keystone/log-27915621 23 to 9 4338.4 -5594.6 74.8 6.2
+corridor keystone/log-27915621 23 to 10 4346.9 -5594.0 75.8 6.6
+corridor keystone/log-27915621 23 to 11 4355.4 -5593.3 77.4 5.0
+corridor keystone/log-27915621 23 to 12 4358.1 -5585.8 78.8 3.0
+corridor keystone/log-27915621 23 to 13 4360.9 -5578.3 81.4 6.8
+corridor keystone/log-27915621 23 to 14 4368.8 -5573.9 83.4 11.0
+corridor keystone/log-27915621 23 to 15 4376.8 -5569.6 85.6 12.0
+corridor keystone/log-27915621 23 to 16 4385.1 -5561.8 88.0 10.0
+corridor keystone/log-27915621 23 to 17 4393.5 -5554.1 91.7 5.5
+corridor keystone/log-27915621 23 to 18 4396.9 -5546.9 94.0 3.0
+corridor keystone/log-27915621 23 to 19 4400.3 -5539.8 95.7 4.9
+corridor keystone/log-27915621 23 stand 0 4493.0 -5536.1 100.4 11.5
+corridor keystone/log-27915621 24 to 0 4400.3 -5539.8 95.7 4.9
+corridor keystone/log-27915621 24 to 1 4395.2 -5549.4 93.3 3.3
+corridor keystone/log-27915621 24 to 2 4390.1 -5559.0 89.6 6.4
+corridor keystone/log-27915621 24 to 3 4384.9 -5568.6 87.2 8.6
+corridor keystone/log-27915621 24 stand 0 4493.0 -5536.1 100.4 11.5
+corridor keystone/log-27915621 25 to 0 4278.9 -5602.9 73.2 4.0
+corridor keystone/log-27915621 25 to 1 4290.5 -5595.5 73.2 3.0
+corridor keystone/log-27915621 25 to 2 4302.1 -5588.2 73.2 3.0
+corridor keystone/log-27915621 25 to 3 4312.8 -5586.3 73.2 5.5
+corridor keystone/log-27915621 25 stand 0 4493.0 -5536.1 100.4 11.5
+corridor keystone/log-27915621 26 to 0 4312.8 -5586.3 73.2 5.5
+corridor keystone/log-27915621 26 to 1 4305.9 -5584.6 73.2 3.8
+corridor keystone/log-27915621 26 to 2 4313.9 -5582.1 73.2 3.0
+corridor keystone/log-27915621 26 to 3 4326.2 -5585.5 73.5 3.0
+corridor keystone/log-27915621 26 to 4 4333.8 -5593.1 74.4 3.7
+corridor keystone/log-27915621 26 to 5 4341.4 -5600.8 75.0 6.2
+corridor keystone/log-27915621 26 to 6 4348.9 -5608.4 76.8 11.2
+corridor keystone/log-27915621 26 to 7 4359.8 -5598.8 78.4 7.0
+corridor keystone/log-27915621 26 to 8 4360.8 -5590.5 78.3 7.2
+corridor keystone/log-27915621 26 to 9 4361.7 -5582.1 80.5 3.0
+corridor keystone/log-27915621 26 to 10 4366.7 -5574.2 83.0 3.1
+corridor keystone/log-27915621 26 to 11 4371.7 -5566.2 85.1 5.7
+corridor keystone/log-27915621 26 to 12 4379.6 -5561.8 87.0 4.1
+corridor keystone/log-27915621 26 to 13 4391.9 -5563.4 89.2 10.7
+corridor keystone/log-27915621 26 to 14 4396.4 -5553.6 92.6 7.2
+corridor keystone/log-27915621 26 stand 0 4493.0 -5536.1 100.4 11.5
+corridor keystone/log-27915621 27 to 0 4396.4 -5553.6 92.6 7.2
+corridor keystone/log-27915621 27 to 1 4398.5 -5544.1 94.7 3.2
+corridor keystone/log-27915621 27 to 2 4400.5 -5534.5 96.4 9.4
+corridor keystone/log-27915621 27 to 3 4404.0 -5531.0 97.6 8.4
+corridor keystone/log-27915621 27 to 4 4410.9 -5535.1 98.8 6.0
+corridor keystone/log-27915621 27 stand 0 4493.0 -5536.1 100.4 11.5
+corridor keystone/log-27915621 28 to 0 4410.9 -5535.1 98.8 4.8
+corridor keystone/log-27915621 28 to 1 4403.3 -5542.0 95.7 6.8
+corridor keystone/log-27915621 28 to 2 4408.5 -5536.5 97.3 4.2
+corridor keystone/log-27915621 28 to 3 4413.6 -5530.9 99.3 6.3
+corridor keystone/log-27915621 28 to 4 4425.2 -5525.3 99.2 3.0
+corridor keystone/log-27915621 28 to 5 4438.6 -5525.3 98.3 3.6
+corridor keystone/log-27915621 28 to 6 4452.0 -5525.4 98.3 6.3
+corridor keystone/log-27915621 28 stand 0 4493.0 -5536.1 100.4 10.4
+corridor keystone/log-27915621 29 to 0 4452.0 -5525.4 98.3 6.3
+corridor keystone/log-27915621 29 to 1 4460.1 -5525.4 98.4 7.3
+corridor keystone/log-27915621 29 to 2 4468.3 -5525.5 98.8 4.2
+corridor keystone/log-27915621 29 stand 0 4493.0 -5536.1 100.4 10.4
+corridor keystone/log-27915621 30 to 0 4468.3 -5525.5 98.8 4.2
+corridor keystone/log-27915621 30 to 1 4475.2 -5528.8 99.4 3.6
+corridor keystone/log-27915621 30 to 2 4482.1 -5532.1 100.0 4.1
+corridor keystone/log-27915621 30 stand 0 4493.0 -5536.1 100.4 10.4
+corridor keystone/log-27915621 31 to 0 4493.0 -5536.1 100.4 6.9
+corridor keystone/log-27915621 31 to 1 4503.5 -5541.8 100.6 12.0
+corridor keystone/log-27915621 31 stand 0 4522.1 -5305.5 74.3 9.2
+corridor keystone/log-27915621 32 to 0 4503.5 -5541.8 100.6 12.0
+corridor keystone/log-27915621 32 to 1 4497.4 -5536.8 100.1 6.2
+corridor keystone/log-27915621 32 to 2 4499.2 -5532.9 99.2 4.3
+corridor keystone/log-27915621 32 to 3 4492.9 -5520.3 97.7 12.0
+corridor keystone/log-27915621 32 to 4 4486.6 -5507.7 98.3 8.6
+corridor keystone/log-27915621 32 to 5 4480.4 -5495.1 97.3 6.1
+corridor keystone/log-27915621 32 to 6 4478.0 -5482.4 97.1 4.0
+corridor keystone/log-27915621 32 to 7 4475.6 -5469.7 97.0 3.0
+corridor keystone/log-27915621 32 to 8 4473.2 -5457.0 97.8 3.0
+corridor keystone/log-27915621 32 to 9 4474.7 -5448.8 99.5 3.0
+corridor keystone/log-27915621 32 to 10 4476.3 -5440.5 99.2 4.4
+corridor keystone/log-27915621 32 to 11 4473.6 -5437.0 99.6 4.3
+corridor keystone/log-27915621 32 to 12 4477.7 -5427.6 95.0 3.0
+corridor keystone/log-27915621 32 to 13 4481.8 -5418.1 91.8 3.0
+corridor keystone/log-27915621 32 to 14 4481.7 -5405.7 89.0 3.3
+corridor keystone/log-27915621 32 to 15 4481.6 -5393.3 86.7 5.6
+corridor keystone/log-27915621 32 to 16 4484.1 -5385.9 85.6 3.4
+corridor keystone/log-27915621 32 to 17 4486.6 -5378.5 84.9 4.9
+corridor keystone/log-27915621 32 stand 0 4522.1 -5305.5 74.3 9.2
+corridor keystone/log-27915621 33 to 0 4486.6 -5378.5 84.9 4.9
+corridor keystone/log-27915621 33 to 1 4486.9 -5364.1 83.8 5.9
+corridor keystone/log-27915621 33 to 2 4491.5 -5360.0 83.6 4.9
+corridor keystone/log-27915621 33 to 3 4489.4 -5369.4 84.2 4.3
+corridor keystone/log-27915621 33 to 4 4494.5 -5360.1 83.7 3.0
+corridor keystone/log-27915621 33 to 5 4499.6 -5350.9 83.2 4.4
+corridor keystone/log-27915621 33 to 6 4504.6 -5341.7 81.2 3.0
+corridor keystone/log-27915621 33 stand 0 4522.1 -5305.5 74.3 9.2
+corridor keystone/log-27915621 34 to 0 4504.6 -5341.7 81.2 3.0
+corridor keystone/log-27915621 34 to 1 4502.2 -5338.0 81.0 3.2
+corridor keystone/log-27915621 34 to 2 4511.2 -5332.3 79.2 5.4
+corridor keystone/log-27915621 34 to 3 4514.1 -5321.7 78.0 6.1
+corridor keystone/log-27915621 34 to 4 4517.1 -5311.1 76.7 4.2
+corridor keystone/log-27915621 34 stand 0 4522.1 -5305.5 74.3 9.2
+corridor keystone/log-27915621 35 to 0 4522.1 -5305.5 74.3 4.8
+corridor keystone/log-27915621 35 to 1 4511.8 -5303.6 75.6 7.0
+corridor keystone/log-27915621 35 to 2 4521.4 -5300.0 72.3 3.0
+corridor keystone/log-27915621 35 to 3 4516.6 -5310.7 76.6 3.0
+corridor keystone/log-27915621 35 to 4 4511.9 -5321.4 78.2 3.0
+corridor keystone/log-27915621 35 to 5 4507.1 -5332.1 79.6 3.7
+corridor keystone/log-27915621 35 to 6 4512.6 -5323.2 78.3 3.0
+corridor keystone/log-27915621 35 to 7 4510.9 -5333.5 80.1 6.2
+corridor keystone/log-27915621 35 to 8 4509.3 -5343.7 80.9 4.3
+corridor keystone/log-27915621 35 to 9 4507.6 -5354.0 82.9 3.0
+corridor keystone/log-27915621 35 drag 0 4507.6 -5354.0 82.9 3.0
+corridor keystone/log-27915621 35 drag 1 4511.8 -5361.1 84.3 3.0
+corridor keystone/log-27915621 35 drag 2 4504.8 -5348.4 82.2 3.0
+corridor keystone/log-27915621 35 drag 3 4505.1 -5337.1 80.5 5.1
+corridor keystone/log-27915621 35 drag 4 4505.4 -5325.8 79.1 6.1
+corridor keystone/log-27915621 35 drag 5 4511.6 -5317.8 77.7 3.5
+corridor keystone/log-27915621 35 drag 6 4517.9 -5309.8 76.4 3.0
+corridor keystone/log-27915621 35 drag 7 4516.0 -5316.1 77.2 3.0
+corridor keystone/log-27915621 35 drag 8 4518.4 -5305.7 75.2 3.0
+corridor keystone/log-27915621 35 drag 9 4520.7 -5295.4 70.7 3.0
+corridor keystone/log-27915621 35 drag 10 4523.0 -5285.0 67.2 4.7
+corridor keystone/log-27915621 35 drag 11 4522.8 -5294.5 69.9 3.0
+corridor keystone/log-27915621 35 drag 12 4526.5 -5285.7 67.0 3.0
+corridor keystone/log-27915621 35 drag 13 4530.2 -5276.9 65.1 3.0
+corridor keystone/log-27915621 35 drag 14 4538.0 -5270.4 64.0 8.6
+corridor keystone/log-27915621 35 drag 15 4539.8 -5261.1 62.4 6.2
+corridor keystone/log-27915621 35 drag 16 4547.6 -5251.2 58.7 5.0
+corridor keystone/log-27915621 35 drag 17 4555.4 -5241.2 56.1 5.9
+corridor keystone/log-27915621 35 drag 18 4563.2 -5231.3 53.5 6.1
+corridor keystone/log-27915621 35 drag 19 4571.0 -5221.4 52.4 12.0
+corridor keystone/log-27915621 35 drag 20 4573.8 -5208.2 52.4 12.0
+corridor keystone/log-27915621 35 drag 21 4576.7 -5195.1 52.4 12.0
+corridor keystone/log-27915621 35 drag 22 4589.5 -5197.7 52.4 12.0
+corridor keystone/log-27915621 35 drag 23 4602.3 -5200.3 52.4 12.0
+corridor keystone/log-27915621 35 stand 0 4602.3 -5200.3 52.4 15.0
+corridor keystone/log-27915621 36 to 0 4486.4 -4911.8 13.3 3.0
+corridor keystone/log-27915621 36 to 1 4477.7 -4913.6 13.4 8.8
+corridor keystone/log-27915621 36 to 2 4490.0 -4911.7 13.3 3.0
+corridor keystone/log-27915621 36 to 3 4502.2 -4909.7 13.8 5.1
+corridor keystone/log-27915621 36 to 4 4514.5 -4907.8 13.8 12.0
+corridor keystone/log-27915621 36 to 5 4526.7 -4905.8 13.7 3.0
+corridor keystone/log-27915621 36 to 6 4539.0 -4903.9 13.5 11.2
+corridor keystone/log-27915621 36 to 7 4552.9 -4900.1 10.0 3.0
+corridor keystone/log-27915621 36 to 8 4566.9 -4896.3 -0.3 10.9
+corridor keystone/log-27915621 36 to 9 4580.9 -4892.4 -13.8 3.8
+corridor keystone/log-27915621 36 to 10 4593.4 -4887.6 -17.1 7.8
+corridor keystone/log-27915621 36 to 11 4605.9 -4882.7 -19.1 3.0
+corridor keystone/log-27915621 36 to 12 4618.5 -4877.8 -19.0 3.0
+corridor keystone/log-27915621 36 to 13 4631.0 -4872.9 -23.7 3.0
+corridor keystone/log-27915621 36 to 14 4643.5 -4868.1 -28.1 4.6
+corridor keystone/log-27915621 36 to 15 4650.5 -4874.3 -28.5 5.2
+corridor keystone/log-27915621 36 to 16 4657.4 -4880.5 -28.3 7.0
+corridor keystone/log-27915621 36 to 17 4650.6 -4873.3 -28.7 4.3
+corridor keystone/log-27915621 36 to 18 4661.1 -4882.0 -28.1 6.4
+corridor keystone/log-27915621 36 to 19 4672.0 -4884.8 -27.8 3.3
+corridor keystone/log-27915621 36 to 20 4686.0 -4882.7 -26.9 5.7
+corridor keystone/log-27915621 36 to 21 4700.0 -4880.6 -26.1 9.5
+corridor keystone/log-27915621 36 to 22 4713.9 -4878.4 -26.1 10.3
+corridor keystone/log-27915621 36 to 23 4727.9 -4876.3 -26.6 12.0
+corridor keystone/log-27915621 36 to 24 4741.9 -4874.2 -27.6 3.0
+corridor keystone/log-27915621 36 to 25 4755.9 -4872.0 -28.1 12.0
+corridor keystone/log-27915621 36 to 26 4769.9 -4869.9 -38.3 12.0
+corridor keystone/log-27915621 36 to 27 4783.9 -4867.8 -55.4 12.0
+corridor keystone/log-27915621 36 to 28 4797.8 -4865.6 -55.4 5.0
+corridor keystone/log-27915621 36 to 29 4811.8 -4863.5 -55.6 5.0
+corridor keystone/log-27915621 36 to 30 4825.8 -4861.4 -54.7 12.0
+corridor keystone/log-27915621 36 to 31 4839.8 -4859.2 -53.9 4.8
+corridor keystone/log-27915621 36 to 32 4851.6 -4863.1 -53.7 3.0
+corridor keystone/log-27915621 36 stand 0 4882.8 -4868.9 -54.7 15.0
+corridor keystone/log-27915621 37 to 0 4851.6 -4863.1 -53.7 3.0
+corridor keystone/log-27915621 37 to 1 4862.8 -4869.4 -53.7 7.1
+corridor keystone/log-27915621 37 to 2 4877.0 -4870.7 -54.4 11.5
+corridor keystone/log-27915621 37 stand 0 4882.8 -4868.9 -54.7 15.0
+corridor keystone/log-27915621 38 to 0 4880.1 -4861.4 -54.7 6.9
+corridor keystone/log-27915621 38 to 1 4892.2 -4860.3 -55.0 3.0
+corridor keystone/log-27915621 38 to 2 4904.2 -4859.2 -53.8 3.0
+corridor keystone/log-27915621 38 to 3 4916.2 -4858.2 -45.0 3.0
+corridor keystone/log-27915621 38 to 4 4928.2 -4857.1 -34.3 3.0
+corridor keystone/log-27915621 38 to 5 4940.2 -4856.0 -32.5 3.0
+corridor keystone/log-27915621 38 to 6 4946.2 -4852.6 -28.4 3.6
+corridor keystone/log-27915621 38 stand 0 4982.9 -4855.9 -23.3 14.0
+corridor keystone/log-27915621 39 to 0 4982.9 -4855.9 -23.3 12.0
+corridor keystone/log-27915621 39 to 1 4979.0 -4863.9 -23.3 12.0
+corridor keystone/log-27915621 39 to 2 4981.1 -4859.8 -23.3 12.0
+corridor keystone/log-27915621 39 to 3 4970.8 -4850.3 -23.3 4.8
+corridor keystone/log-27915621 39 to 4 4958.9 -4852.0 -23.3 3.0
+corridor keystone/log-27915621 39 to 5 4946.9 -4853.6 -27.7 3.0
+corridor keystone/log-27915621 39 to 6 4935.0 -4855.3 -33.4 3.0
+corridor keystone/log-27915621 39 to 7 4923.1 -4856.9 -38.9 3.0
+corridor keystone/log-27915621 39 to 8 4911.1 -4858.6 -49.3 3.0
+corridor keystone/log-27915621 39 drag 0 4911.1 -4858.6 -49.3 3.0
+corridor keystone/log-27915621 39 drag 1 4925.3 -4855.0 -36.6 3.2
+corridor keystone/log-27915621 39 drag 2 4939.5 -4851.4 -32.5 4.6
+corridor keystone/log-27915621 39 drag 3 4953.6 -4847.8 -23.7 6.3
+corridor keystone/log-27915621 39 drag 4 4967.8 -4844.2 -23.3 4.5
+corridor keystone/log-27915621 39 drag 5 4978.5 -4837.7 -23.3 7.4
+corridor keystone/log-27915621 39 drag 6 4989.1 -4831.1 -23.3 8.1
+corridor keystone/log-27915621 39 drag 7 4999.8 -4824.6 -23.3 12.0
+corridor keystone/log-27915621 39 drag 8 5010.5 -4818.1 -23.3 3.7
+corridor keystone/log-27915621 39 drag 9 5006.6 -4828.8 -23.3 4.3
+corridor keystone/log-27915621 39 drag 10 5002.6 -4839.6 -23.3 12.0
+corridor keystone/log-27915621 39 stand 0 5002.6 -4839.6 -23.3 15.0
+avoid keystone/log-27915621 6.8 spawn 11000452,11000468,11000493 | 7 logs leave it alone
+avoid keystone/log-27915621 15.5 spawn 11000461 | 7 logs leave it alone
+avoid keystone/log-27915621 30.1 spawn 11000505,11000525,11000529,11000530,11000535 | 2 logs leave it alone
+avoid keystone/log-27915621 32.3 spawn 11000518 | 7 logs leave it alone
+avoid keystone/log-27915621 38.5 spawn 11000540 | 7 logs leave it alone
+avoid keystone/log-27915621 43.1 spawn 11000541 | 7 logs leave it alone
+avoid keystone/log-27915621 31.8 spawn 11000547,11000549,11000550,11000554 | 7 logs leave it alone
+avoid keystone/log-27915621 36.5 spawn 11000553,11000558,11000566 | 6 logs leave it alone
+avoid keystone/log-27915621 13.7 spawn 11000565 | 7 logs leave it alone
+avoid keystone/log-27915621 21.1 spawn 11000593 | 7 logs leave it alone
+avoid keystone/log-27915621 29.3 spawn 11000594,11000600,11000601 | 7 logs leave it alone
+avoid keystone/log-27915621 33.4 spawn 12195000,12195001,12195002 | 7 logs leave it alone
+avoid keystone/log-27915621 21.4 spawn 12195003,12195004,12195005,12195006,12195007 | 6 logs leave it alone
+avoid keystone/log-27915621 17.2 spawn 12195018 | 7 logs leave it alone
+avoid keystone/log-27915621 22.4 spawn 12195022,12195023 | 5 logs leave it alone
+avoid keystone/log-27915621 10.9 spawn 12195024 | 7 logs leave it alone
+avoid keystone/log-27915621 43.6 spawn 12195036,12195037,12195038 | 7 logs leave it alone
+avoid keystone/log-27915621 39.7 spawn 12195039,12195040 | 6 logs leave it alone
+avoid keystone/log-27915621 17.8 spawn 12195053 | 7 logs leave it alone
+avoid keystone/log-27915621 29.2 spawn 12195054 | 7 logs leave it alone
+avoid keystone/log-27915621 25.1 spawn 12195055 | 7 logs leave it alone
+avoid keystone/log-27915621 13.1 spawn 12195062,12195063,12195064 | 1 logs leave it alone
+avoid keystone/log-27915621 32.1 spawn 12195066 | 7 logs leave it alone
+avoid keystone/log-27915621 31.9 spawn 12195067 | 7 logs leave it alone
+avoid keystone/log-27915621 22.8 spawn 12195068 | 7 logs leave it alone
+avoid keystone/log-27915621 8.9 spawn 12195069,12195070 | 6 logs leave it alone
+avoid keystone/log-27915621 26.5 spawn 12195073 | 7 logs leave it alone
+avoid keystone/log-27915621 25.4 spawn 12195074 | 7 logs leave it alone
+avoid keystone/log-27915621 22.9 spawn 12195075 | 7 logs leave it alone
+
+# burst windows of route log-27700909: mplus-ref burst 27700909 --route log-27700909; log 27700909: second 0 is the start of the key's timer, fight second 8.1 (the fight's 1565.0 s less the clear time's 1586.8 s without 30 s for deaths)
+burst route log-27700909/7 +0 spec 577 | 258920@0.0, potion@0.0, 198013@0.0, 258860@0.7  # log 32.5 s; 258920 Immolation Aura, potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break
+burst route log-27700909/7 +0 spec 104 | 102558@0.0, potion@0.0, 204066@0.0  # log 32.5 s; 102558 Incarnation: Guardian of Ursoc, potion Light's Potential, 204066 Lunar Beam
+burst route log-27700909/7 +0 spec 261 | 426591@0.0, potion@0.0, trinket@0.0, 121471@0.0, 185313@0.0, 280719@0.0  # log 32.5 s; 426591 Goremaw's Bite, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 121471 Shadow Blades, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27700909/7 +0 spec 71 | potion@0.0, 167105@0.0, 107574@0.0, 227847@0.7  # log 32.5 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/7 +0 spec 264 | haste@0.0, potion@1.9, 378081@2.3  # log 32.5 s; haste Bloodlust, potion Light's Potential, 378081 Nature's Swiftness
+burst route log-27700909/9 +0 spec 577 | 258920@0.0, 198013@0.0, 258860@0.0  # log 133.2 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27700909/9 +0 spec 71 | 167105@0.0, 107574@0.0, 227847@0.0  # log 133.2 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/9 +0 spec 261 | 426591@0.0, trinket@0.0, 121471@0.0, 185313@0.0, 280719@0.0  # log 133.2 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 121471 Shadow Blades, 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27700909/9 +0 spec 104 | 204066@0.0, 102558@0.0  # log 133.2 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc
+burst route log-27700909/9 +0 spec 264 | 378081@0.0  # log 133.2 s; 378081 Nature's Swiftness
+burst boss log-27700909/241812 +2 spec 104 | 102558@0.0, 204066@5.6  # log 279.0 s; 102558 Incarnation: Guardian of Ursoc, 204066 Lunar Beam
+burst boss log-27700909/241812 +2 spec 264 | trinket@0.3  # log 279.0 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27700909/241812 +2 spec 71 | 167105@1.1, 107574@1.2, 227847@3.4  # log 279.0 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27700909/241812 +2 spec 261 | 426591@3.0, trinket@3.9, 121471@3.9, 185313@3.9, 280719@4.0  # log 279.0 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 121471 Shadow Blades, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/241812 +2 spec 577 | 198013@3.3, 258860@4.6  # log 279.0 s; 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/241812 +56 spec 577 | 198013@0.2, 258920@11.2, 258860@13.4  # log 333.0 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst boss log-27700909/241812 +56 spec 261 | 185313@8.7, 280719@8.9  # log 333.0 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/241812 +56 spec 71 | 167105@11.9, 107574@12.0, potion@13.3, 227847@15.1  # log 333.0 s; 167105 Colossus Smash, 107574 Avatar, potion Liquid Luster, 227847 Bladestorm
+burst boss log-27700909/241812 +88 spec 577 | 258920@1.0, 198013@10.4, 258860@13.5  # log 365.0 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/241812 +88 spec 104 | 204066@6.5  # log 365.0 s; 204066 Lunar Beam
+burst boss log-27700909/241812 +88 spec 71 | 167105@10.7, 227847@13.0  # log 365.0 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27700909/241812 +88 spec 261 | 426591@11.2, potion@13.2, trinket@13.2, 185313@13.2, 121471@13.2, 280719@13.2  # log 365.0 s; 426591 Goremaw's Bite, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 121471 Shadow Blades, 280719 Secret Technique
+burst route log-27700909/16 +0 spec 264 | trinket@0.0, potion@0.0, 378081@0.0  # log 538.7 s; trinket Soulcoiler Ritual Vessel, potion Light's Potential, 378081 Nature's Swiftness
+burst route log-27700909/16 +0 spec 104 | 204066@0.0, 102558@0.0, potion@0.0  # log 538.7 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Light's Potential
+burst route log-27700909/16 +0 spec 577 | 198013@0.0, 258860@0.0, 258920@0.0  # log 538.7 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst route log-27700909/16 +0 spec 261 | 426591@0.0, trinket@0.0, 185313@0.0, 121471@0.0, 280719@0.0  # log 538.7 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 121471 Shadow Blades, 280719 Secret Technique
+burst route log-27700909/16 +0 spec 71 | 167105@0.0, 107574@0.0, 227847@0.0  # log 538.7 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/20 +0 spec 577 | 258920@0.0, potion@5.4, 198013@6.2, 258860@10.2  # log 616.6 s; 258920 Immolation Aura, potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break
+burst route log-27700909/20 +0 spec 264 | 378081@0.0, haste@14.7, trinket@24.6  # log 616.6 s; 378081 Nature's Swiftness, haste Bloodlust, trinket Soulcoiler Ritual Vessel
+burst route log-27700909/20 +0 spec 104 | 204066@4.5  # log 616.6 s; 204066 Lunar Beam
+burst route log-27700909/20 +0 spec 261 | 426591@16.2, trinket@17.2, 185313@17.2, 121471@17.2, 280719@17.2  # log 616.6 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 121471 Shadow Blades, 280719 Secret Technique
+burst route log-27700909/20 +0 spec 71 | 167105@16.3, 107574@16.4, 227847@18.2  # log 616.6 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/27 +1 spec 577 | 258920@0.2, 198013@4.3, 258860@5.5  # log 701.1 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27700909/27 +1 spec 104 | 102558@0.6, 204066@3.2  # log 701.1 s; 102558 Incarnation: Guardian of Ursoc, 204066 Lunar Beam
+burst route log-27700909/27 +1 spec 261 | 185313@4.9, 280719@5.0, potion@16.5, 426591@22.7, 121471@23.8, trinket@23.8  # log 701.1 s; 185313 Shadow Dance, 280719 Secret Technique, potion Liquid Luster, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27700909/27 +1 spec 71 | potion@5.1, 167105@5.4, 107574@5.4, 227847@26.9  # log 701.1 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/33 +0 spec 577 | 258920@0.0, 198013@4.1, 258860@5.3  # log 798.7 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27700909/33 +0 spec 261 | 185313@0.0, 280719@0.0, 426591@14.7, 121471@16.7, trinket@16.7  # log 798.7 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek
+burst route log-27700909/33 +0 spec 264 | trinket@0.0, 378081@5.4, potion@12.5  # log 798.7 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness, potion Light's Potential
+burst route log-27700909/33 +0 spec 104 | 204066@1.1, 102558@11.2, potion@11.2  # log 798.7 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Light's Potential
+burst route log-27700909/33 +0 spec 71 | 167105@3.0, 107574@3.1, 227847@7.3  # log 798.7 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27700909/244100 +2 spec 104 | 102558@1.0, 204066@2.5  # log 921.8 s; 102558 Incarnation: Guardian of Ursoc, 204066 Lunar Beam
+burst boss log-27700909/244100 +2 spec 71 | 167105@1.0, 107574@1.1, 227847@4.8  # log 921.8 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst boss log-27700909/244100 +2 spec 261 | 426591@1.2, 121471@2.2, trinket@2.2, 185313@2.2, 280719@2.2  # log 921.8 s; 426591 Goremaw's Bite, 121471 Shadow Blades, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/244100 +2 spec 577 | 198013@3.7, potion@5.1, 258860@5.3, 258920@17.5  # log 921.8 s; 198013 Eye Beam, potion Potion of Recklessness, 258860 Essence Break, 258920 Immolation Aura
+burst boss log-27700909/244100 +2 spec 264 | trinket@6.4  # log 921.8 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27700909/244100 +82 spec 577 | 258920@0.9, 198013@10.5, 258860@24.3  # log 1001.8 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/244100 +82 spec 104 | 204066@7.7  # log 1001.8 s; 204066 Lunar Beam
+burst boss log-27700909/244100 +82 spec 261 | 426591@15.0, trinket@15.9, 121471@15.9, potion@15.9, 185313@15.9, 280719@17.6  # log 1001.8 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 121471 Shadow Blades, potion Potion of Recklessness, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/244100 +82 spec 71 | 167105@16.8, 227847@18.0  # log 1001.8 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27700909/36 +0 spec 577 | 258920@0.0, 198013@4.1, 258860@6.8  # log 1159.7 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst route log-27700909/36 +0 spec 261 | 426591@2.1, trinket@3.4, 185313@3.4, 121471@3.4, 280719@3.4  # log 1159.7 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 121471 Shadow Blades, 280719 Secret Technique
+burst route log-27700909/36 +0 spec 104 | 102558@2.6, potion@2.6, 204066@13.3  # log 1159.7 s; 102558 Incarnation: Guardian of Ursoc, potion Light's Potential, 204066 Lunar Beam
+burst route log-27700909/36 +0 spec 71 | potion@3.0, 167105@3.7, 107574@3.8, 227847@8.4  # log 1159.7 s; potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/36 +0 spec 264 | potion@3.9, trinket@4.2, 378081@7.8  # log 1159.7 s; potion Light's Potential, trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27700909/38 +0 spec 71 | 167105@0.7, 107574@0.8, 227847@1.8  # log 1263.4 s; 167105 Colossus Smash, 107574 Avatar, 227847 Bladestorm
+burst route log-27700909/38 +0 spec 264 | haste@1.2  # log 1263.4 s; haste Bloodlust
+burst route log-27700909/38 +0 spec 261 | 426591@2.0, trinket@3.0, 185313@3.0, 121471@3.0, 280719@3.0  # log 1263.4 s; 426591 Goremaw's Bite, trinket Voracious Heart of Ula'tek, 185313 Shadow Dance, 121471 Shadow Blades, 280719 Secret Technique
+burst route log-27700909/38 +0 spec 104 | 204066@2.3, 102558@7.8  # log 1263.4 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc
+burst route log-27700909/38 +0 spec 577 | 198013@3.9, 258860@5.1, 258920@14.7  # log 1263.4 s; 198013 Eye Beam, 258860 Essence Break, 258920 Immolation Aura
+burst route log-27700909/38 +30 spec 577 | 198013@0.2, 258920@4.3, 258860@8.5  # log 1293.4 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst route log-27700909/38 +30 spec 264 | trinket@1.6, 378081@21.6  # log 1293.4 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27700909/38 +30 spec 261 | 185313@2.0, 280719@2.3  # log 1293.4 s; 185313 Shadow Dance, 280719 Secret Technique
+burst route log-27700909/38 +30 spec 71 | 167105@2.3, 227847@8.0  # log 1293.4 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27700909/38 +30 spec 104 | 204066@13.2  # log 1293.4 s; 204066 Lunar Beam
+burst boss log-27700909/246404 +2 spec 104 | 204066@0.5  # log 1367.3 s; 204066 Lunar Beam
+burst boss log-27700909/246404 +2 spec 577 | potion@1.4, 198013@1.8, 258860@3.2  # log 1367.3 s; potion Potion of Recklessness, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/246404 +12 spec 577 | 198013@0.5, 258920@9.5, 258860@24.9  # log 1377.3 s; 198013 Eye Beam, 258920 Immolation Aura, 258860 Essence Break
+burst boss log-27700909/246404 +12 spec 261 | 426591@4.2, potion@5.4, trinket@5.4, 121471@5.4, 185313@5.4, 280719@6.2  # log 1377.3 s; 426591 Goremaw's Bite, potion Potion of Recklessness, trinket Voracious Heart of Ula'tek, 121471 Shadow Blades, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/246404 +12 spec 71 | 167105@4.8, 227847@11.3, 107574@23.8  # log 1377.3 s; 167105 Colossus Smash, 227847 Bladestorm, 107574 Avatar
+burst boss log-27700909/246404 +12 spec 264 | 378081@6.4  # log 1377.3 s; 378081 Nature's Swiftness
+burst boss log-27700909/246404 +12 spec 104 | 102558@17.7  # log 1377.3 s; 102558 Incarnation: Guardian of Ursoc
+burst boss log-27700909/246404 +42 spec 577 | 258920@0.6, 198013@12.1, 258860@25.9  # log 1407.3 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/246404 +42 spec 104 | 204066@3.2  # log 1407.3 s; 204066 Lunar Beam
+burst boss log-27700909/246404 +42 spec 71 | 167105@9.8, 227847@14.5  # log 1407.3 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27700909/246404 +42 spec 264 | trinket@11.2  # log 1407.3 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27700909/246404 +42 spec 261 | 426591@19.2, 185313@20.0, 280719@20.2  # log 1407.3 s; 426591 Goremaw's Bite, 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/246404 +123 spec 261 | 185313@0.8, 280719@8.2  # log 1488.3 s; 185313 Shadow Dance, 280719 Secret Technique
+burst boss log-27700909/246404 +123 spec 577 | 258920@8.7, 198013@12.6, 258860@13.9  # log 1488.3 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/246404 +123 spec 71 | 227847@10.3, 167105@22.6  # log 1488.3 s; 227847 Bladestorm, 167105 Colossus Smash
+burst boss log-27700909/246404 +123 spec 104 | 204066@14.1, 102558@16.7, potion@16.7  # log 1488.3 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, potion Light's Potential
+burst boss log-27700909/246404 +149 spec 577 | 258920@0.9, 198013@17.0, 258860@19.7  # log 1514.3 s; 258920 Immolation Aura, 198013 Eye Beam, 258860 Essence Break
+burst boss log-27700909/246404 +149 spec 261 | 185313@2.9, 280719@3.0, 426591@10.0  # log 1514.3 s; 185313 Shadow Dance, 280719 Secret Technique, 426591 Goremaw's Bite
+burst boss log-27700909/246404 +149 spec 264 | 378081@3.4, potion@6.3, trinket@27.6  # log 1514.3 s; 378081 Nature's Swiftness, potion Light's Potential, trinket Soulcoiler Ritual Vessel
+burst boss log-27700909/246404 +149 spec 71 | 227847@7.5, potion@15.5, 167105@22.2, 107574@22.2  # log 1514.3 s; 227847 Bladestorm, potion Liquid Luster, 167105 Colossus Smash, 107574 Avatar
+burst boss log-27700909/246404 +149 spec 104 | 204066@28.3  # log 1514.3 s; 204066 Lunar Beam
+
+# guard windows of route log-27700909: mplus-ref guard 27700909 --route log-27700909; log 27700909: second 0 is the start of the key's timer, fight second 8.1 (the fight's 1565.0 s less the clear time's 1586.8 s without 30 s for deaths)
+guard route log-27700909/7 +-14 spec 104 | 22812@0.4  # log 18.5 s; 22812 Barkskin
+guard route log-27700909/7 +3 spec 261 | 31224@0.4  # log 35.5 s; 31224 Cloak of Shadows
+guard route log-27700909/7 +3 spec 71 | 118038@6.7  # log 35.5 s; 118038 Die by the Sword
+guard route log-27700909/7 +3 spec 577 | 198589@10.6  # log 35.5 s; 198589 Blur
+guard route log-27700909/7 +3 spec 104 | 22812@17.6  # log 35.5 s; 22812 Barkskin
+guard route log-27700909/7 +42 spec 71 | healthpot@0.4  # log 74.5 s; healthpot Concentrated Silvermoon Health Potion
+guard route log-27700909/9 +-17 spec 104 | 22812@0.3  # log 116.2 s; 22812 Barkskin
+guard route log-27700909/9 +-17 spec 264 | 108271@9.7, 108280@11.6  # log 116.2 s; 108271 Astral Shift, 108280 Healing Tide Totem
+guard route log-27700909/9 +-17 spec 577 | 198589@13.7  # log 116.2 s; 198589 Blur
+guard route log-27700909/9 +20 spec 104 | 22812@0.9  # log 153.2 s; 22812 Barkskin
+guard route log-27700909/13 +-6 spec 104 | 22812@0.0  # log 216.9 s; 22812 Barkskin
+guard boss log-27700909/241812 +9 spec 264 | 108280@0.6  # log 286.0 s; 108280 Healing Tide Totem
+guard boss log-27700909/241812 +9 spec 104 | 22812@0.8  # log 286.0 s; 22812 Barkskin
+guard boss log-27700909/241812 +51 spec 577 | 198589@0.4  # log 328.0 s; 198589 Blur
+guard boss log-27700909/241812 +51 spec 104 | 22812@4.7  # log 328.0 s; 22812 Barkskin
+guard boss log-27700909/241812 +81 spec 264 | 108271@0.3  # log 358.0 s; 108271 Astral Shift
+guard boss log-27700909/241812 +81 spec 71 | 118038@7.7  # log 358.0 s; 118038 Die by the Sword
+guard boss log-27700909/241812 +81 spec 261 | 5277@8.0  # log 358.0 s; 5277 Evasion
+guard boss log-27700909/241812 +81 spec 577 | 198589@8.9  # log 358.0 s; 198589 Blur
+guard boss log-27700909/241812 +81 spec 104 | 22812@13.9  # log 358.0 s; 22812 Barkskin
+guard boss log-27700909/241812 +131 spec 104 | 22812@0.3  # log 408.0 s; 22812 Barkskin
+guard boss log-27700909/241812 +131 spec 264 | 98008@1.6  # log 408.0 s; 98008 Spirit Link Totem
+guard boss log-27700909/241812 +131 spec 577 | 198589@2.7, healthpot@3.7  # log 408.0 s; 198589 Blur, healthpot Concentrated Silvermoon Health Potion
+guard boss log-27700909/241812 +131 spec 71 | 97462@4.0  # log 408.0 s; 97462 Rallying Cry
+guard boss log-27700909/241812 +165 spec 261 | 31224@0.3  # log 442.0 s; 31224 Cloak of Shadows
+guard boss log-27700909/241812 +165 spec 104 | 22812@1.4  # log 442.0 s; 22812 Barkskin
+guard boss log-27700909/241812 +165 spec 264 | 108280@10.9  # log 442.0 s; 108280 Healing Tide Totem
+guard route log-27700909/16 +-51 spec 104 | 22812@0.5  # log 487.7 s; 22812 Barkskin
+guard route log-27700909/19 +-31 spec 71 | 118038@0.7  # log 507.7 s; 118038 Die by the Sword
+guard route log-27700909/19 +-31 spec 577 | 198589@5.1  # log 507.7 s; 198589 Blur
+guard route log-27700909/19 +-31 spec 104 | 61336@9.7, 22812@15.3  # log 507.7 s; 61336 Survival Instincts, 22812 Barkskin
+guard route log-27700909/17 +3 spec 104 | 61336@0.3, 22812@15.6  # log 541.7 s; 61336 Survival Instincts, 22812 Barkskin
+guard route log-27700909/17 +3 spec 577 | 198589@12.2  # log 541.7 s; 198589 Blur
+guard route log-27700909/20 +-21 spec 104 | 22812@0.9  # log 595.6 s; 22812 Barkskin
+guard route log-27700909/26 +0 spec 264 | 108280@1.0, 108271@10.6  # log 616.6 s; 108280 Healing Tide Totem, 108271 Astral Shift
+guard route log-27700909/26 +0 spec 261 | 31224@1.1  # log 616.6 s; 31224 Cloak of Shadows
+guard route log-27700909/26 +0 spec 577 | 198589@3.2  # log 616.6 s; 198589 Blur
+guard route log-27700909/26 +0 spec 104 | 22812@15.3  # log 616.6 s; 22812 Barkskin
+guard route log-27700909/26 +62 spec 104 | healthpot@0.4, 22812@3.7  # log 678.6 s; healthpot Concentrated Silvermoon Health Potion, 22812 Barkskin
+guard route log-27700909/27 +-1 spec 104 | 61336@0.3  # log 699.1 s; 61336 Survival Instincts
+guard route log-27700909/28 +19 spec 104 | 22812@0.1  # log 719.1 s; 22812 Barkskin
+guard route log-27700909/33 +-12 spec 104 | 22812@0.1  # log 786.7 s; 22812 Barkskin
+guard route log-27700909/33 +12 spec 261 | 31224@0.6  # log 810.7 s; 31224 Cloak of Shadows
+guard route log-27700909/33 +12 spec 71 | 118038@3.8  # log 810.7 s; 118038 Die by the Sword
+guard route log-27700909/33 +12 spec 577 | 198589@8.7, 198589@28.5  # log 810.7 s; 198589 Blur
+guard route log-27700909/33 +12 spec 264 | 108280@14.0  # log 810.7 s; 108280 Healing Tide Totem
+guard route log-27700909/33 +12 spec 104 | 22812@21.8  # log 810.7 s; 22812 Barkskin
+guard boss log-27700909/244100 +-2 spec 104 | 22812@0.0  # log 917.8 s; 22812 Barkskin
+guard boss log-27700909/244100 +32 spec 104 | 22812@0.2  # log 951.8 s; 22812 Barkskin
+guard boss log-27700909/244100 +52 spec 104 | 61336@0.4, healthpot@12.4, 22812@21.6  # log 971.8 s; 61336 Survival Instincts, healthpot Concentrated Silvermoon Health Potion, 22812 Barkskin
+guard boss log-27700909/244100 +52 spec 264 | 108280@4.6  # log 971.8 s; 108280 Healing Tide Totem
+guard boss log-27700909/244100 +52 spec 577 | 198589@8.7, 198589@24.1  # log 971.8 s; 198589 Blur
+guard boss log-27700909/244100 +115 spec 71 | 118038@0.3  # log 1034.8 s; 118038 Die by the Sword
+guard route log-27700909/36 +-7 spec 104 | 22812@0.5, 61336@7.4  # log 1152.7 s; 22812 Barkskin, 61336 Survival Instincts
+guard route log-27700909/36 +-7 spec 261 | 31224@12.0  # log 1152.7 s; 31224 Cloak of Shadows
+guard route log-27700909/37 +30 spec 104 | 22812@0.4, 61336@14.6  # log 1189.7 s; 22812 Barkskin, 61336 Survival Instincts
+guard route log-27700909/37 +30 spec 71 | healthpot@7.6  # log 1189.7 s; healthpot Concentrated Silvermoon Health Potion
+guard route log-27700909/37 +30 spec 261 | 5277@8.3  # log 1189.7 s; 5277 Evasion
+guard route log-27700909/37 +30 spec 264 | 108271@21.5, 98008@22.1, 108280@25.1  # log 1189.7 s; 108271 Astral Shift, 98008 Spirit Link Totem, 108280 Healing Tide Totem
+guard route log-27700909/37 +30 spec 577 | 198589@22.7  # log 1189.7 s; 198589 Blur
+guard route log-27700909/36 +64 spec 104 | 22812@0.6  # log 1223.7 s; 22812 Barkskin
+guard route log-27700909/38 +2 spec 104 | 22812@0.4  # log 1265.4 s; 22812 Barkskin
+guard route log-27700909/38 +19 spec 577 | 198589@0.7  # log 1282.4 s; 198589 Blur
+guard route log-27700909/38 +48 spec 261 | 31224@0.4  # log 1311.4 s; 31224 Cloak of Shadows
+guard route log-27700909/38 +48 spec 577 | 198589@5.6  # log 1311.4 s; 198589 Blur
+guard route log-27700909/38 +48 spec 104 | 22812@11.0  # log 1311.4 s; 22812 Barkskin
+guard boss log-27700909/246404 +7 spec 264 | 108271@0.8  # log 1372.3 s; 108271 Astral Shift
+guard boss log-27700909/246404 +7 spec 104 | 22812@4.6  # log 1372.3 s; 22812 Barkskin
+guard boss log-27700909/246404 +32 spec 71 | 118038@0.5  # log 1397.3 s; 118038 Die by the Sword
+guard boss log-27700909/246404 +47 spec 104 | 22812@0.3  # log 1412.3 s; 22812 Barkskin
+guard boss log-27700909/246404 +86 spec 104 | 22812@0.0  # log 1451.3 s; 22812 Barkskin
+guard boss log-27700909/246404 +112 spec 264 | 108280@0.5  # log 1477.3 s; 108280 Healing Tide Totem
+guard boss log-27700909/246404 +132 spec 104 | 22812@0.1  # log 1497.3 s; 22812 Barkskin
+guard boss log-27700909/246404 +163 spec 577 | 198589@0.5  # log 1528.3 s; 198589 Blur
+guard boss log-27700909/246404 +180 spec 104 | 22812@0.6  # log 1545.3 s; 22812 Barkskin
+
+# strike windows of route log-27700909: mplus-ref strike 27700909 --route log-27700909; log 27700909: second 0 is the start of the key's timer, fight second 8.1 (the fight's 1565.0 s less the clear time's 1586.8 s without 30 s for deaths)
+strike route log-27700909/5-8 spec 71 | 245855 26.3 dead, 241814 6.1 dead, 241808 20.5 dead, 241816 7.5  # log 33.1 s; Spirit of Hunger 12 of 12, Earthwhisper Tender 3 of 3, Territorial Matriarch 8 of 8, Keen-Eyed Striker 6 of 6
+strike route log-27700909/5-8 spec 261 | 245855 22.6 dead, 241814 7.4 dead, 241808 15.0  # log 32.5 s; Spirit of Hunger 111 of 111, Earthwhisper Tender 35 of 35, Territorial Matriarch 50 of 50
+strike route log-27700909/5-8 spec 577 | 245855 23.2 dead, 241814 23.7 dead, 241816 14.3  # log 32.6 s; Spirit of Hunger 33 of 33, Earthwhisper Tender 4 of 4, Keen-Eyed Striker 17 of 17
+strike route log-27700909/9-11 spec 71 | 245855 29.0 dead, 241808 25.6  # log 134.5 s; Spirit of Hunger 10 of 11, Territorial Matriarch 14 of 14
+strike route log-27700909/9-11 spec 261 | 245855 29.2 dead, 241813 11.2, 241808 15.5  # log 133.4 s; Spirit of Hunger 70 of 73, Thornclaw Gatherer 29 of 29, Territorial Matriarch 48 of 48
+strike route log-27700909/9-11 spec 577 | 245855 27.1 dead, 241814 7.5 dead, 241813 10.9, 241808 9.2  # log 134.1 s; Spirit of Hunger 34 of 34, Earthwhisper Tender 6 of 6, Thornclaw Gatherer 14 of 16, Territorial Matriarch 14 of 14
+strike route log-27700909/12-13 spec 261 | 241809 5.4, 241808 33.0  # log 223.7 s; Curious Yearling 12 of 12, Territorial Matriarch 65 of 65
+strike route log-27700909/12-13 spec 577 | 241814 38.5  # log 237.5 s; Earthwhisper Tender 38 of 40
+strike route log-27700909/14-19 spec 71 | 241808 9.9, 241814 18.1 dead, 241808 10.7  # log 542.4 s; Territorial Matriarch 5 of 5, Earthwhisper Tender 9 of 9, Territorial Matriarch 7 of 7
+strike route log-27700909/14-19 spec 261 | 241808 10.2, 241814 17.3 dead, 241816 4.9, 241808 8.0  # log 541.0 s; Territorial Matriarch 26 of 26, Earthwhisper Tender 36 of 36, Keen-Eyed Striker 14 of 14, Territorial Matriarch 25 of 25
+strike route log-27700909/14-19 spec 577 | 241814 26.9 dead, 241813 5.9 dead, 241808 6.0  # log 542.8 s; Earthwhisper Tender 31 of 33, Thornclaw Gatherer 4 of 6, Territorial Matriarch 10 of 10
+strike route log-27700909/20-26 spec 71 | 241911 47.7 dead, 241872 30.9  # log 618.1 s; Terra Rumbler 33 of 35, Frigid Mauler 19 of 19
+strike route log-27700909/20-26 spec 261 | 241872 16.2, 241911 11.6, 241808 40.1, 241876 10.4  # log 616.6 s; Frigid Mauler 42 of 44, Terra Rumbler 51 of 51, Territorial Matriarch 149 of 149, Glacial Revenant 14 of 16
+strike route log-27700909/20-26 spec 577 | 241911 39.3 dead, 241808 24.3 dead, 241872 6.3  # log 624.9 s; Terra Rumbler 60 of 61, Territorial Matriarch 22 of 22, Frigid Mauler 10 of 10
+strike route log-27700909/27-30 spec 71 | 241869 45.4 dead, 241872 6.5  # log 705.3 s; Avatar of Determination 21 of 23, Frigid Mauler 5 of 5
+strike route log-27700909/27-30 spec 261 | 241869 8.9, 241872 4.7, 241869 29.0, 241872 13.7  # log 702.5 s; Avatar of Determination 28 of 31, Frigid Mauler 5 of 5, Avatar of Determination 78 of 85, Frigid Mauler 39 of 39
+strike route log-27700909/27-30 spec 577 | 241869 46.7 dead, 241872 7.8  # log 703.2 s; Avatar of Determination 51 of 54, Frigid Mauler 9 of 9
+strike route log-27700909/31-34 spec 71 | 250478 26.3 dead, 241869 88.5  # log 799.9 s; The Winter Squall 15 of 15, Avatar of Determination 22 of 25
+strike route log-27700909/31-34 spec 261 | 250478 13.6, 241869 55.8, 241911 50.4  # log 799.6 s; The Winter Squall 35 of 35, Avatar of Determination 163 of 168, Terra Rumbler 66 of 66
+strike route log-27700909/31-34 spec 577 | 250478 25.5 dead, 241876 4.5, 241869 48.5 dead, 241911 40.6  # log 800.1 s; The Winter Squall 28 of 28, Glacial Revenant 6 of 6, Avatar of Determination 55 of 55, Terra Rumbler 31 of 31
+strike route log-27700909/36-37 spec 71 | 245139 8.9, 245146 12.3, 245139 36.3, 245146 35.4  # log 1160.6 s; Stormbound Mystic 3 of 3, Grizzled Warbringer 4 of 4, Stormbound Mystic 17 of 17, Grizzled Warbringer 19 of 19
+strike route log-27700909/36-37 spec 261 | 245146 93.8  # log 1160.0 s; Grizzled Warbringer 186 of 189
+strike route log-27700909/36-37 spec 577 | 245146 91.1  # log 1162.8 s; Grizzled Warbringer 117 of 119
+strike route log-27700909/38-38 spec 71 | 244889 72.1  # log 1264.4 s; Loa Speaker Nanea 30 of 30
+strike route log-27700909/38-38 spec 261 | 244889 73.1  # log 1264.0 s; Loa Speaker Nanea 242 of 242
+strike route log-27700909/38-38 spec 577 | 244889 64.1  # log 1268.6 s; Loa Speaker Nanea 59 of 59
+
+# burst windows of route log-27915621: mplus-ref burst 27915621 --route log-27915621; log 27915621: second 0 is the start of the key's timer, fight second 8.2 (the fight's 1637.1 s less the clear time's 1673.9 s without 45 s for deaths)
+burst route log-27915621/7 +0 spec 104 | 102558@0.0, potion@0.0, trinket@0.0, 204066@1.2  # log 32.0 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/7 +0 spec 264 | 378081@0.0, haste@0.6  # log 32.0 s; 378081 Nature's Swiftness, haste Heroism
+burst route log-27915621/7 +0 spec 71 | 107574@1.1, potion@1.3, 167105@1.5, 227847@5.1  # log 32.0 s; 107574 Avatar, potion Potion of Recklessness, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/7 +0 spec 258 | trinket@3.4, 10060@3.4, potion@8.2  # log 32.0 s; trinket Hex Lord's Doom, 10060 Power Infusion, potion Potion of Recklessness
+burst route log-27915621/7 +0 spec 259 | trinket@5.5, potion@6.6, 385627@6.9  # log 32.0 s; trinket Voracious Heart of Ula'tek, potion Potion of Recklessness, 385627 Kingsbane
+burst route log-27915621/11 +0 spec 104 | 102558@0.0, trinket@6.7, 204066@7.1  # log 120.9 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/11 +0 spec 264 | trinket@2.9  # log 120.9 s; trinket Unstable Felheart Crystal
+burst route log-27915621/11 +0 spec 71 | 107574@4.1, 167105@4.6, 227847@5.7  # log 120.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/11 +0 spec 259 | 385627@15.4  # log 120.9 s; 385627 Kingsbane
+burst route log-27915621/12 +25 spec 71 | 227847@1.0, 167105@16.8  # log 145.9 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-27915621/12 +25 spec 264 | trinket@7.0, 378081@9.4  # log 145.9 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27915621/12 +25 spec 258 | 10060@15.1, trinket@15.1  # log 145.9 s; 10060 Power Infusion, trinket Hex Lord's Doom
+burst route log-27915621/12 +25 spec 104 | 204066@23.6  # log 145.9 s; 204066 Lunar Beam
+burst boss log-27915621/241812 +0 spec 104 | 204066@0.0, 102558@3.0, trinket@4.1  # log 274.4 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27915621/241812 +0 spec 259 | trinket@3.6, 385627@4.6  # log 274.4 s; trinket Voracious Heart of Ula'tek, 385627 Kingsbane
+burst boss log-27915621/241812 +0 spec 71 | 107574@4.9, 167105@5.5, 227847@10.1  # log 274.4 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/241812 +0 spec 258 | 10060@13.8, trinket@13.8  # log 274.4 s; 10060 Power Infusion, trinket Hex Lord's Doom
+burst boss log-27915621/241812 +66 spec 259 | 385627@0.1  # log 340.4 s; 385627 Kingsbane
+burst boss log-27915621/241812 +66 spec 264 | trinket@2.0  # log 340.4 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27915621/241812 +66 spec 71 | 107574@7.7, potion@8.2, 167105@8.4, 227847@9.6  # log 340.4 s; 107574 Avatar, potion Potion of Recklessness, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/241812 +66 spec 104 | 204066@16.7  # log 340.4 s; 204066 Lunar Beam
+burst boss log-27915621/241812 +106 spec 71 | 167105@0.8, 227847@5.4  # log 380.4 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/241812 +106 spec 104 | 102558@1.7, potion@1.7, trinket@2.8  # log 380.4 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek
+burst boss log-27915621/241812 +106 spec 264 | 378081@9.4  # log 380.4 s; 378081 Nature's Swiftness
+burst boss log-27915621/241812 +124 spec 104 | 204066@0.3  # log 398.4 s; 204066 Lunar Beam
+burst boss log-27915621/241812 +124 spec 259 | trinket@8.2, potion@9.2, 385627@9.2  # log 398.4 s; trinket Voracious Heart of Ula'tek, potion Potion of Recklessness, 385627 Kingsbane
+burst boss log-27915621/241812 +124 spec 71 | 107574@12.2, 167105@13.3  # log 398.4 s; 107574 Avatar, 167105 Colossus Smash
+burst boss log-27915621/241812 +124 spec 258 | trinket@12.7, 10060@12.7, potion@17.4  # log 398.4 s; trinket Hex Lord's Doom, 10060 Power Infusion, potion Potion of Recklessness
+burst boss log-27915621/241812 +174 spec 71 | 167105@0.7, 227847@1.8  # log 448.4 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/241812 +174 spec 264 | trinket@15.3  # log 448.4 s; trinket Soulcoiler Ritual Vessel
+burst boss log-27915621/241812 +174 spec 259 | 385627@26.2  # log 448.4 s; 385627 Kingsbane
+burst boss log-27915621/241812 +174 spec 104 | 204066@35.6  # log 448.4 s; 204066 Lunar Beam
+burst route log-27915621/20 +0 spec 104 | 102558@0.0, trinket@0.0, 204066@0.0  # log 536.7 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/20 +0 spec 71 | 107574@0.0, 167105@0.0, 227847@0.0  # log 536.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/20 +0 spec 264 | 378081@0.0  # log 536.7 s; 378081 Nature's Swiftness
+burst route log-27915621/20 +0 spec 259 | trinket@0.0, 385627@0.0  # log 536.7 s; trinket Voracious Heart of Ula'tek, 385627 Kingsbane
+burst route log-27915621/20 +0 spec 258 | trinket@0.0, 10060@0.0  # log 536.7 s; trinket Hex Lord's Doom, 10060 Power Infusion
+burst route log-27915621/28 +0 spec 104 | 102558@0.2, trinket@1.3, 204066@21.2  # log 664.3 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/28 +0 spec 264 | trinket@3.0, haste@6.8, 378081@8.6  # log 664.3 s; trinket Soulcoiler Ritual Vessel, haste Heroism, 378081 Nature's Swiftness
+burst route log-27915621/28 +0 spec 71 | 107574@3.8, potion@4.3, 167105@4.7, 227847@8.6  # log 664.3 s; 107574 Avatar, potion Potion of Recklessness, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/28 +0 spec 259 | trinket@5.2, 385627@6.6  # log 664.3 s; trinket Voracious Heart of Ula'tek, 385627 Kingsbane
+burst route log-27915621/28 +0 spec 258 | 10060@5.8, trinket@5.8  # log 664.3 s; 10060 Power Infusion, trinket Hex Lord's Doom
+burst route log-27915621/27 +53 spec 71 | 227847@1.0, 167105@16.0  # log 717.3 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-27915621/27 +53 spec 104 | 204066@8.2  # log 717.3 s; 204066 Lunar Beam
+burst route log-27915621/27 +53 spec 259 | 385627@13.6  # log 717.3 s; 385627 Kingsbane
+burst route log-27915621/27 +53 spec 264 | 378081@16.6  # log 717.3 s; 378081 Nature's Swiftness
+burst route log-27915621/33 +0 spec 104 | 102558@0.0, potion@0.0, trinket@0.5, 204066@3.1  # log 775.4 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/33 +0 spec 71 | 107574@2.8, 167105@3.8, 227847@4.9  # log 775.4 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/33 +16 spec 264 | trinket@0.9, 378081@8.0  # log 791.4 s; trinket Soulcoiler Ritual Vessel, 378081 Nature's Swiftness
+burst route log-27915621/33 +16 spec 258 | trinket@1.4, 10060@1.4  # log 791.4 s; trinket Hex Lord's Doom, 10060 Power Infusion
+burst route log-27915621/33 +16 spec 71 | 227847@6.5, 167105@21.5  # log 791.4 s; 227847 Bladestorm, 167105 Colossus Smash
+burst route log-27915621/33 +16 spec 259 | trinket@8.8, potion@10.0, 385627@10.2  # log 791.4 s; trinket Voracious Heart of Ula'tek, potion Potion of Recklessness, 385627 Kingsbane
+burst boss log-27915621/244100 +0 spec 104 | 102558@1.0, trinket@2.9, 204066@3.3  # log 888.9 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-27915621/244100 +0 spec 71 | 107574@4.9, 167105@5.7, 227847@7.9  # log 888.9 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/244100 +0 spec 264 | 378081@6.3  # log 888.9 s; 378081 Nature's Swiftness
+burst boss log-27915621/244100 +0 spec 259 | 385627@8.0  # log 888.9 s; 385627 Kingsbane
+burst boss log-27915621/244100 +28 spec 258 | potion@0.6, 10060@1.0, trinket@1.0, 205364@14.5  # log 916.9 s; potion Potion of Recklessness, 10060 Power Infusion, trinket Hex Lord's Doom, 205364 Dominate Mind
+burst boss log-27915621/244100 +28 spec 71 | 227847@4.5  # log 916.9 s; 227847 Bladestorm
+burst boss log-27915621/244100 +66 spec 264 | 378081@0.7  # log 954.9 s; 378081 Nature's Swiftness
+burst boss log-27915621/244100 +66 spec 259 | trinket@6.6, 385627@7.6  # log 954.9 s; trinket Voracious Heart of Ula'tek, 385627 Kingsbane
+burst boss log-27915621/244100 +66 spec 71 | 107574@14.9, potion@15.1, 167105@15.8, 227847@17.0  # log 954.9 s; 107574 Avatar, potion Potion of Recklessness, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/244100 +66 spec 104 | 204066@23.6, 102558@27.8, trinket@28.8  # log 954.9 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst route log-27915621/36 +0 spec 104 | 102558@0.0, potion@0.0, trinket@0.0, 204066@0.0  # log 1205.2 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/36 +0 spec 71 | 107574@0.0, 167105@0.0, 227847@0.0  # log 1205.2 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/36 +0 spec 259 | 385627@0.0  # log 1205.2 s; 385627 Kingsbane
+burst route log-27915621/36 +0 spec 264 | 378081@0.0  # log 1205.2 s; 378081 Nature's Swiftness
+burst route log-27915621/36 +0 spec 258 | trinket@0.0, 10060@0.0  # log 1205.2 s; trinket Hex Lord's Doom, 10060 Power Infusion
+burst route log-27915621/37 +5 spec 264 | trinket@0.5  # log 1210.2 s; trinket Soulcoiler Ritual Vessel
+burst route log-27915621/37 +5 spec 71 | 167105@6.0, 227847@7.1  # log 1210.2 s; 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/37 +5 spec 104 | 204066@12.5  # log 1210.2 s; 204066 Lunar Beam
+burst route log-27915621/37 +33 spec 71 | 227847@0.4, 107574@13.5, 167105@13.8  # log 1238.2 s; 227847 Bladestorm, 107574 Avatar, 167105 Colossus Smash
+burst route log-27915621/37 +33 spec 259 | trinket@2.2, potion@3.5, 385627@3.6  # log 1238.2 s; trinket Voracious Heart of Ula'tek, potion Potion of Recklessness, 385627 Kingsbane
+burst route log-27915621/37 +33 spec 264 | 378081@4.7, trinket@21.9  # log 1238.2 s; 378081 Nature's Swiftness, trinket Unstable Felheart Crystal
+burst route log-27915621/37 +33 spec 104 | 204066@24.5  # log 1238.2 s; 204066 Lunar Beam
+burst route log-27915621/38 +0 spec 258 | potion@0.6, trinket@2.6, 10060@2.6  # log 1307.1 s; potion Potion of Recklessness, trinket Hex Lord's Doom, 10060 Power Infusion
+burst route log-27915621/38 +0 spec 264 | haste@0.7  # log 1307.1 s; haste Heroism
+burst route log-27915621/38 +0 spec 104 | 102558@1.0, trinket@2.0, 204066@2.3  # log 1307.1 s; 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst route log-27915621/38 +0 spec 71 | 107574@2.3, potion@2.7, 167105@3.0, 227847@8.0  # log 1307.1 s; 107574 Avatar, potion Potion of Recklessness, 167105 Colossus Smash, 227847 Bladestorm
+burst route log-27915621/38 +0 spec 259 | 385627@2.8  # log 1307.1 s; 385627 Kingsbane
+burst boss log-27915621/246404 +3 spec 104 | 204066@0.9, 102558@15.3, trinket@16.1  # log 1415.7 s; 204066 Lunar Beam, 102558 Incarnation: Guardian of Ursoc, trinket Voracious Heart of Ula'tek
+burst boss log-27915621/246404 +3 spec 71 | 107574@6.5, 167105@7.4, 227847@10.8  # log 1415.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/246404 +3 spec 264 | 378081@7.5  # log 1415.7 s; 378081 Nature's Swiftness
+burst boss log-27915621/246404 +3 spec 259 | trinket@8.3, 385627@9.7  # log 1415.7 s; trinket Voracious Heart of Ula'tek, 385627 Kingsbane
+burst boss log-27915621/246404 +3 spec 258 | trinket@17.2, 10060@17.2  # log 1415.7 s; trinket Hex Lord's Doom, 10060 Power Infusion
+burst boss log-27915621/246404 +76 spec 264 | 378081@0.3, trinket@5.9  # log 1488.7 s; 378081 Nature's Swiftness, trinket Soulcoiler Ritual Vessel
+burst boss log-27915621/246404 +76 spec 259 | 385627@0.3  # log 1488.7 s; 385627 Kingsbane
+burst boss log-27915621/246404 +76 spec 71 | 107574@1.9, 167105@2.8, 227847@3.9  # log 1488.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/246404 +76 spec 104 | 204066@8.5  # log 1488.7 s; 204066 Lunar Beam
+burst boss log-27915621/246404 +112 spec 71 | 167105@1.0, 227847@2.3  # log 1524.7 s; 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/246404 +112 spec 104 | 102558@6.5, potion@6.5, trinket@7.3, 204066@13.1  # log 1524.7 s; 102558 Incarnation: Guardian of Ursoc, potion Liquid Luster, trinket Voracious Heart of Ula'tek, 204066 Lunar Beam
+burst boss log-27915621/246404 +135 spec 259 | trinket@0.7, 385627@1.7, potion@1.8  # log 1547.7 s; trinket Voracious Heart of Ula'tek, 385627 Kingsbane, potion Potion of Recklessness
+burst boss log-27915621/246404 +135 spec 71 | 107574@8.4, 167105@9.3, 227847@10.4  # log 1547.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/246404 +135 spec 258 | trinket@13.6, 10060@13.6  # log 1547.7 s; trinket Hex Lord's Doom, 10060 Power Infusion
+burst boss log-27915621/246404 +135 spec 264 | 378081@16.3  # log 1547.7 s; 378081 Nature's Swiftness
+burst boss log-27915621/246404 +196 spec 259 | 385627@0.7  # log 1608.7 s; 385627 Kingsbane
+burst boss log-27915621/246404 +196 spec 71 | 107574@2.6, 167105@3.8, 227847@4.9  # log 1608.7 s; 107574 Avatar, 167105 Colossus Smash, 227847 Bladestorm
+burst boss log-27915621/246404 +196 spec 258 | potion@3.9  # log 1608.7 s; potion Potion of Recklessness
+burst boss log-27915621/246404 +196 spec 104 | 204066@10.2, trinket@15.9  # log 1608.7 s; 204066 Lunar Beam, trinket Voracious Heart of Ula'tek
+burst boss log-27915621/246404 +196 spec 264 | trinket@15.0  # log 1608.7 s; trinket Soulcoiler Ritual Vessel
+
+# guard windows of route log-27915621: mplus-ref guard 27915621 --route log-27915621; log 27915621: second 0 is the start of the key's timer, fight second 8.2 (the fight's 1637.1 s less the clear time's 1673.9 s without 45 s for deaths)
+guard route log-27915621/7 +-11 spec 104 | 22812@0.0  # log 21.0 s; 22812 Barkskin
+guard route log-27915621/7 +-11 spec 258 | 586@4.5  # log 21.0 s; 586 Fade
+guard route log-27915621/7 +6 spec 259 | 31224@0.4  # log 38.0 s; 31224 Cloak of Shadows
+guard route log-27915621/7 +6 spec 71 | 118038@4.5  # log 38.0 s; 118038 Die by the Sword
+guard route log-27915621/7 +27 spec 264 | 108271@0.3  # log 59.0 s; 108271 Astral Shift
+guard route log-27915621/7 +27 spec 258 | 586@1.4, 19236@1.7  # log 59.0 s; 586 Fade, 19236 Desperate Prayer
+guard route log-27915621/7 +27 spec 104 | 22812@1.9  # log 59.0 s; 22812 Barkskin
+guard route log-27915621/1 +46 spec 104 | 61336@0.8  # log 78.0 s; 61336 Survival Instincts
+guard route log-27915621/1 +46 spec 258 | 586@2.8  # log 78.0 s; 586 Fade
+guard route log-27915621/10 +-25 spec 71 | healthpot@0.1  # log 95.9 s; healthpot Concentrated Silvermoon Health Potion
+guard route log-27915621/10 +-25 spec 104 | 22812@7.5  # log 95.9 s; 22812 Barkskin
+guard route log-27915621/11 +0 spec 104 | healthpot@0.4  # log 120.9 s; healthpot Concentrated Silvermoon Health Potion
+guard route log-27915621/11 +0 spec 258 | 586@6.4, 19236@10.9  # log 120.9 s; 586 Fade, 19236 Desperate Prayer
+guard route log-27915621/11 +0 spec 259 | 5277@7.7  # log 120.9 s; 5277 Evasion
+guard route log-27915621/11 +0 spec 264 | 108280@13.3  # log 120.9 s; 108280 Healing Tide Totem
+guard route log-27915621/12 +25 spec 104 | 22812@0.6  # log 145.9 s; 22812 Barkskin
+guard route log-27915621/12 +25 spec 71 | 97462@4.5, 118038@13.1  # log 145.9 s; 97462 Rallying Cry, 118038 Die by the Sword
+guard route log-27915621/12 +25 spec 258 | 586@6.7  # log 145.9 s; 586 Fade
+guard route log-27915621/12 +53 spec 104 | 61336@0.1  # log 173.9 s; 61336 Survival Instincts
+guard route log-27915621/12 +53 spec 258 | 586@9.4  # log 173.9 s; 586 Fade
+guard route log-27915621/15 +-36 spec 104 | 22812@0.0  # log 236.8 s; 22812 Barkskin
+guard boss log-27915621/241812 +-4 spec 104 | 22812@0.6  # log 270.4 s; 22812 Barkskin
+guard boss log-27915621/241812 +-4 spec 71 | 118038@11.0  # log 270.4 s; 118038 Die by the Sword
+guard boss log-27915621/241812 +-4 spec 258 | 19236@14.3  # log 270.4 s; 19236 Desperate Prayer
+guard boss log-27915621/241812 +35 spec 258 | 586@0.3, 47585@9.2  # log 309.4 s; 586 Fade, 47585 Dispersion
+guard boss log-27915621/241812 +35 spec 104 | 22812@1.4  # log 309.4 s; 22812 Barkskin
+guard boss log-27915621/241812 +35 spec 264 | 108271@13.2  # log 309.4 s; 108271 Astral Shift
+guard boss log-27915621/241812 +83 spec 104 | 22812@0.0  # log 357.4 s; 22812 Barkskin
+guard boss log-27915621/241812 +83 spec 258 | 586@9.5, 19236@9.9  # log 357.4 s; 586 Fade, 19236 Desperate Prayer
+guard boss log-27915621/241812 +117 spec 258 | 586@0.3  # log 391.4 s; 586 Fade
+guard boss log-27915621/241812 +117 spec 259 | 5277@1.1, 31224@2.5  # log 391.4 s; 5277 Evasion, 31224 Cloak of Shadows
+guard boss log-27915621/241812 +117 spec 104 | 22812@2.5  # log 391.4 s; 22812 Barkskin
+guard boss log-27915621/241812 +117 spec 71 | 118038@12.9  # log 391.4 s; 118038 Die by the Sword
+guard boss log-27915621/241812 +117 spec 264 | 108280@15.6  # log 391.4 s; 108280 Healing Tide Totem
+guard boss log-27915621/241812 +156 spec 258 | 586@0.5, 19236@14.1  # log 430.4 s; 586 Fade, 19236 Desperate Prayer
+guard boss log-27915621/241812 +156 spec 104 | 22812@6.1, 61336@10.7  # log 430.4 s; 22812 Barkskin, 61336 Survival Instincts
+guard boss log-27915621/241812 +156 spec 264 | 98008@14.8  # log 430.4 s; 98008 Spirit Link Totem
+guard boss log-27915621/241812 +156 spec 71 | 97462@15.3  # log 430.4 s; 97462 Rallying Cry
+guard boss log-27915621/241812 +200 spec 104 | 22812@0.2  # log 474.4 s; 22812 Barkskin
+guard boss log-27915621/241812 +200 spec 258 | 586@5.4, 47585@9.7  # log 474.4 s; 586 Fade, 47585 Dispersion
+guard route log-27915621/18 +-23 spec 104 | 22812@0.4  # log 513.7 s; 22812 Barkskin
+guard route log-27915621/20 +-7 spec 264 | 108271@0.1  # log 529.7 s; 108271 Astral Shift
+guard route log-27915621/18 +9 spec 258 | 19236@0.6, 586@1.0  # log 545.7 s; 19236 Desperate Prayer, 586 Fade
+guard route log-27915621/18 +9 spec 104 | 22812@3.4  # log 545.7 s; 22812 Barkskin
+guard route log-27915621/18 +9 spec 71 | 118038@8.4  # log 545.7 s; 118038 Die by the Sword
+guard route log-27915621/21 +29 spec 104 | 61336@0.6, 22812@17.8  # log 565.7 s; 61336 Survival Instincts, 22812 Barkskin
+guard route log-27915621/21 +29 spec 258 | 586@10.6  # log 565.7 s; 586 Fade
+guard route log-27915621/22 +-41 spec 104 | 22812@0.9  # log 623.3 s; 22812 Barkskin
+guard route log-27915621/22 +-24 spec 258 | 586@0.4  # log 640.3 s; 586 Fade
+guard route log-27915621/22 +-4 spec 104 | 22812@0.1  # log 660.3 s; 22812 Barkskin
+guard route log-27915621/28 +9 spec 259 | 31224@0.2  # log 673.3 s; 31224 Cloak of Shadows
+guard route log-27915621/22 +23 spec 258 | 586@0.4, 19236@0.9  # log 687.3 s; 586 Fade, 19236 Desperate Prayer
+guard route log-27915621/22 +23 spec 259 | 5277@3.1  # log 687.3 s; 5277 Evasion
+guard route log-27915621/22 +23 spec 71 | 118038@3.5  # log 687.3 s; 118038 Die by the Sword
+guard route log-27915621/22 +23 spec 104 | 22812@8.5, 61336@16.7  # log 687.3 s; 22812 Barkskin, 61336 Survival Instincts
+guard route log-27915621/27 +52 spec 104 | 61336@0.6  # log 716.3 s; 61336 Survival Instincts
+guard route log-27915621/27 +65 spec 104 | 22812@0.7  # log 729.3 s; 22812 Barkskin
+guard route log-27915621/33 +-5 spec 104 | 22812@0.3  # log 770.4 s; 22812 Barkskin
+guard route log-27915621/33 +-5 spec 264 | 198103@6.5, 108280@12.7, 108271@21.3  # log 770.4 s; 198103 Earth Elemental, 108280 Healing Tide Totem, 108271 Astral Shift
+guard route log-27915621/33 +-5 spec 258 | 586@7.5, 19236@7.9, 47585@15.5  # log 770.4 s; 586 Fade, 19236 Desperate Prayer, 47585 Dispersion
+guard route log-27915621/33 +-5 spec 71 | 97462@11.0  # log 770.4 s; 97462 Rallying Cry
+guard route log-27915621/33 +-5 spec 259 | healthpot@13.1, 31224@28.9  # log 770.4 s; healthpot Concentrated Silvermoon Health Potion, 31224 Cloak of Shadows
+guard route log-27915621/33 +34 spec 104 | 22812@0.3  # log 809.4 s; 22812 Barkskin
+guard route log-27915621/33 +68 spec 104 | 22812@0.5, healthpot@2.1  # log 843.4 s; 22812 Barkskin, healthpot Concentrated Silvermoon Health Potion
+guard route log-27915621/35 +-58 spec 258 | 586@0.0  # log 880.2 s; 586 Fade
+guard route log-27915621/35 +-58 spec 104 | 22812@3.1  # log 880.2 s; 22812 Barkskin
+guard boss log-27915621/244100 +40 spec 104 | 22812@0.1  # log 928.9 s; 22812 Barkskin
+guard boss log-27915621/244100 +52 spec 71 | 118038@1.0  # log 940.9 s; 118038 Die by the Sword
+guard boss log-27915621/244100 +52 spec 104 | 61336@5.1  # log 940.9 s; 61336 Survival Instincts
+guard boss log-27915621/244100 +52 spec 259 | 31224@6.1  # log 940.9 s; 31224 Cloak of Shadows
+guard boss log-27915621/244100 +73 spec 258 | 586@0.9, 47585@1.6  # log 961.9 s; 586 Fade, 47585 Dispersion
+guard boss log-27915621/244100 +73 spec 104 | 22812@3.4  # log 961.9 s; 22812 Barkskin
+guard boss log-27915621/244100 +116 spec 264 | 108271@0.9, 108280@4.0  # log 1004.9 s; 108271 Astral Shift, 108280 Healing Tide Totem
+guard boss log-27915621/244100 +116 spec 258 | 586@1.6  # log 1004.9 s; 586 Fade
+guard boss log-27915621/244100 +116 spec 104 | 22812@4.6  # log 1004.9 s; 22812 Barkskin
+guard boss log-27915621/244100 +177 spec 104 | 22812@0.7  # log 1065.9 s; 22812 Barkskin
+guard boss log-27915621/244100 +198 spec 259 | 31224@0.5  # log 1086.9 s; 31224 Cloak of Shadows
+guard boss log-27915621/244100 +198 spec 258 | 586@0.9, 19236@4.7  # log 1086.9 s; 586 Fade, 19236 Desperate Prayer
+guard route log-27915621/36 +-54 spec 104 | 22812@0.3  # log 1151.2 s; 22812 Barkskin
+guard route log-27915621/36 +-30 spec 104 | 61336@0.0  # log 1175.2 s; 61336 Survival Instincts
+guard route log-27915621/37 +-3 spec 104 | 22812@0.8  # log 1202.2 s; 22812 Barkskin
+guard route log-27915621/37 +-3 spec 258 | 586@9.6, 19236@17.7  # log 1202.2 s; 586 Fade, 19236 Desperate Prayer
+guard route log-27915621/37 +-3 spec 71 | 118038@17.4  # log 1202.2 s; 118038 Die by the Sword
+guard route log-27915621/37 +25 spec 104 | 61336@0.1, 22812@8.7  # log 1230.2 s; 61336 Survival Instincts, 22812 Barkskin
+guard route log-27915621/37 +25 spec 264 | 198103@2.9, 108271@5.3  # log 1230.2 s; 198103 Earth Elemental, 108271 Astral Shift
+guard route log-27915621/37 +25 spec 258 | 586@8.0  # log 1230.2 s; 586 Fade
+guard route log-27915621/37 +25 spec 71 | 97462@9.5  # log 1230.2 s; 97462 Rallying Cry
+guard route log-27915621/37 +56 spec 264 | 108280@0.5  # log 1261.2 s; 108280 Healing Tide Totem
+guard route log-27915621/37 +76 spec 258 | 586@0.9  # log 1281.2 s; 586 Fade
+guard route log-27915621/37 +76 spec 104 | 22812@4.6  # log 1281.2 s; 22812 Barkskin
+guard route log-27915621/38 +21 spec 258 | 586@0.7  # log 1328.1 s; 586 Fade
+guard route log-27915621/38 +48 spec 71 | 118038@0.2  # log 1355.1 s; 118038 Die by the Sword
+guard route log-27915621/38 +48 spec 258 | 586@0.4, 19236@5.7  # log 1355.1 s; 586 Fade, 19236 Desperate Prayer
+guard boss log-27915621/246404 +-5 spec 104 | 22812@0.7, 61336@8.4, healthpot@9.5  # log 1407.7 s; 22812 Barkskin, 61336 Survival Instincts, healthpot Concentrated Silvermoon Health Potion
+guard boss log-27915621/246404 +-5 spec 258 | 586@11.3  # log 1407.7 s; 586 Fade
+guard boss log-27915621/246404 +31 spec 264 | 108271@0.8  # log 1443.7 s; 108271 Astral Shift
+guard boss log-27915621/246404 +49 spec 104 | 22812@0.6  # log 1461.7 s; 22812 Barkskin
+guard boss log-27915621/246404 +49 spec 258 | 586@9.3  # log 1461.7 s; 586 Fade
+guard boss log-27915621/246404 +91 spec 104 | 22812@0.0  # log 1503.7 s; 22812 Barkskin
+guard boss log-27915621/246404 +104 spec 258 | 586@0.5, 19236@9.3  # log 1516.7 s; 586 Fade, 19236 Desperate Prayer
+guard boss log-27915621/246404 +104 spec 104 | 61336@11.0  # log 1516.7 s; 61336 Survival Instincts
+guard boss log-27915621/246404 +137 spec 258 | 586@0.8  # log 1549.7 s; 586 Fade
+guard boss log-27915621/246404 +137 spec 259 | 31224@1.8  # log 1549.7 s; 31224 Cloak of Shadows
+guard boss log-27915621/246404 +137 spec 71 | 118038@2.6  # log 1549.7 s; 118038 Die by the Sword
+guard boss log-27915621/246404 +157 spec 104 | 22812@0.2  # log 1569.7 s; 22812 Barkskin
+guard boss log-27915621/246404 +157 spec 264 | 108271@5.9  # log 1569.7 s; 108271 Astral Shift
+guard boss log-27915621/246404 +176 spec 258 | 586@0.6  # log 1588.7 s; 586 Fade
+guard boss log-27915621/246404 +194 spec 104 | 22812@0.8  # log 1606.7 s; 22812 Barkskin
+guard boss log-27915621/246404 +214 spec 259 | 5277@0.1  # log 1626.7 s; 5277 Evasion
+
+# strike windows of route log-27915621: mplus-ref strike 27915621 --route log-27915621; log 27915621: second 0 is the start of the key's timer, fight second 8.2 (the fight's 1637.1 s less the clear time's 1673.9 s without 45 s for deaths)
+strike route log-27915621/1-9 spec 71 | 245855 28.5 dead, 241808 28.2 dead, 241813 7.2  # log 32.1 s; Spirit of Hunger 10 of 16, Territorial Matriarch 17 of 17, Thornclaw Gatherer 4 of 4
+strike route log-27915621/1-9 spec 259 | 241814 4.4, 245855 17.6 dead, 241808 29.0, 241813 11.9  # log 32.5 s; Earthwhisper Tender 17 of 17, Spirit of Hunger 89 of 93, Territorial Matriarch 121 of 121, Thornclaw Gatherer 29 of 29
+strike route log-27915621/10-13 spec 71 | 245855 57.9 dead, 241808 15.8  # log 122.5 s; Spirit of Hunger 17 of 18, Territorial Matriarch 9 of 10
+strike route log-27915621/10-13 spec 259 | 241816 12.2, 245855 45.6 dead, 241813 10.3, 241808 6.6  # log 121.1 s; Keen-Eyed Striker 33 of 33, Spirit of Hunger 140 of 148, Thornclaw Gatherer 30 of 30, Territorial Matriarch 26 of 26
+strike route log-27915621/16-21 spec 258 | 241814 11.0  # log 563.3 s; Earthwhisper Tender 3 of 3
+strike route log-27915621/16-21 spec 71 | 241814 26.9 dead, 241813 4.5, 241808 17.1, 241816 18.0 dead, 241808 4.6  # log 538.1 s; Earthwhisper Tender 13 of 13, Thornclaw Gatherer 3 of 3, Territorial Matriarch 11 of 11, Keen-Eyed Striker 10 of 10, Territorial Matriarch 4 of 4
+strike route log-27915621/16-21 spec 259 | 241814 61.6, 241816 8.5 dead, 241808 4.2  # log 536.7 s; Earthwhisper Tender 164 of 174, Keen-Eyed Striker 13 of 21, Territorial Matriarch 14 of 14
+strike route log-27915621/22-30 spec 258 | 241869 68.3  # log 670.7 s; Avatar of Determination 5 of 7
+strike route log-27915621/22-30 spec 71 | 241869 37.4 dead, 241911 35.9  # log 667.0 s; Avatar of Determination 20 of 23, Terra Rumbler 19 of 22
+strike route log-27915621/22-30 spec 259 | 241869 42.2 dead, 241872 7.1 dead, 241911 23.8  # log 664.6 s; Avatar of Determination 169 of 183, Frigid Mauler 28 of 28, Terra Rumbler 79 of 79
+strike route log-27915621/31-34 spec 71 | 250478 31.4 dead, 241869 34.9 dead, 241911 8.6  # log 776.9 s; The Winter Squall 15 of 15, Avatar of Determination 10 of 11, Terra Rumbler 6 of 6
+strike route log-27915621/31-34 spec 259 | 241869 11.3, 250478 7.3, 241869 53.9 dead, 241911 4.4  # log 775.9 s; Avatar of Determination 27 of 27, The Winter Squall 25 of 25, Avatar of Determination 145 of 145, Terra Rumbler 15 of 15
+strike route log-27915621/36-37 spec 258 | 245146 37.6  # log 1233.2 s; Grizzled Warbringer 4 of 4
+strike route log-27915621/36-37 spec 71 | 245146 90.7  # log 1206.8 s; Grizzled Warbringer 48 of 49
+strike route log-27915621/36-37 spec 259 | 245146 90.8  # log 1207.4 s; Grizzled Warbringer 265 of 273
+strike route log-27915621/38-38 spec 71 | 244889 64.1  # log 1307.8 s; Loa Speaker Nanea 30 of 30
+strike route log-27915621/38-38 spec 259 | 244889 64.4  # log 1307.3 s; Loa Speaker Nanea 184 of 184
+
+phase keystone/log-27700909 gather 17010 "first gather"
+phase keystone/log-27700909 gather 17090 "second gather"
+phase keystone/log-27700909 gather pulls 12,13 "third gather" tank 4263.8 -5247.5 100.3 | log-27700909: the log's tank at the gather's deaths, 283-342 s
+phase keystone/log-27700909 boss 241812 "The Hoardmonger"
+phase keystone/log-27700909 way "walk to the valley"
+phase keystone/log-27700909 gather 17140 "valley"
+phase keystone/log-27700909 gather 17200 "snow field"
+phase keystone/log-27700909 gather 17270 "snow field 2"
+phase keystone/log-27700909 gather 17310 "ridge"
+phase keystone/log-27700909 boss 244100 "Sentinel of Winter"
+phase keystone/log-27700909 way "walk to the stairs"
+phase keystone/log-27700909 gather 17360 "stairs and causeway 2"
+phase keystone/log-27700909 gather pulls 38 "Loa Speaker Nanea" tank 4977.4 -4856.5 -23.4 | log-27700909: the log's tank at the gather's deaths, 1337-1337 s
+phase keystone/log-27700909 boss 246404 "Nalorakk"
+
+phase keystone/log-27915621 gather 18010 "first gather"
+phase keystone/log-27915621 gather 18100 "second gather"
+phase keystone/log-27915621 gather pulls 14,15 "third gather" tank 4268.2 -5238.7 100.3 | log-27915621: the log's tank at the gather's deaths, 272-322 s
+phase keystone/log-27915621 boss 241812 "The Hoardmonger"
+phase keystone/log-27915621 way "walk to the valley"
+phase keystone/log-27915621 gather 18160 "valley"
+phase keystone/log-27915621 gather 18220 "snow field"
+phase keystone/log-27915621 gather 18310 "ridge"
+phase keystone/log-27915621 boss 244100 "Sentinel of Winter"
+phase keystone/log-27915621 way "walk to the stairs"
+phase keystone/log-27915621 gather 18360 "stairs and causeway 2"
+phase keystone/log-27915621 gather pulls 38 "Loa Speaker Nanea" tank 4980.2 -4855.9 -23.4 | log-27915621: the log's tank at the gather's deaths, 1372-1372 s
+phase keystone/log-27915621 boss 246404 "Nalorakk"
