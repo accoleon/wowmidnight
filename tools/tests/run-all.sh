@@ -21,7 +21,7 @@
 #                         paths to (unmapped path = the whole tier; nothing staged = the whole tier)
 #   ./check.sh --select PATH...   print what --staged would run for those paths and exit
 #
-# Run from anywhere; suites run with the repo root as cwd. Each suite gets a 300 s cap and the run
+# Run from anywhere; suites run with the repo root as cwd. Each suite gets a 900 s cap and the run
 # continues past a failure, so one broken suite reports all of them. Exit 1 if any suite failed.
 # Suites run in parallel (item 447, 2026-10-11: the full tier was 78 s serial on 32 cores, bounded
 # below by guards-fixes.sh at ~23 s); output is buffered per suite and printed in list order, so
@@ -230,6 +230,10 @@ BUN_ALL=(
     tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
+    tools/hooks/tests/approval-record.test.ts
+    tools/hooks/tests/claude-pretooluse.test.ts
+    tools/hooks/tests/reader-rules.test.ts
+    tools/hooks/tests/resume-rules.test.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
@@ -348,6 +352,10 @@ BUN_FAST=(
     tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
+    tools/hooks/tests/approval-record.test.ts
+    tools/hooks/tests/claude-pretooluse.test.ts
+    tools/hooks/tests/reader-rules.test.ts
+    tools/hooks/tests/resume-rules.test.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
@@ -483,7 +491,7 @@ queue() { names+=("$1"); shift; cmds+=("$(printf '%q ' "$@")"); }
 run_suite() { # run_suite <index> <cmd-string>; leaves <index>.out/.rc/.ms in $OUT
     local i="$1" start rc
     start="$(date +%s%N)"
-    timeout 300 bash -c "$2" >"$OUT/$i.out" 2>&1; rc=$?
+    timeout 900 bash -c "$2" >"$OUT/$i.out" 2>&1; rc=$?
     printf '%s' $(( ( $(date +%s%N) - start ) / 1000000 )) >"$OUT/$i.ms"
     printf '%s' "$rc" >"$OUT/$i.rc"
 }

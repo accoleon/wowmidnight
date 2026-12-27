@@ -14,6 +14,9 @@
  *   * the slice guard (`slice-rules.ts`): the wow_slice `<engine>` rules as refusals - no
  *     characters-DB writes, no `.learn`/`.aura`-style staging outside the task's `## Staging`, no bot
  *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
+ *   * the reader guard (`reader-rules.ts`), every session: a new script outside `tools/` and `dev-tools/` (a Write,
+ *     or a Bash heredoc or redirect) that loads mplus-compare or reads both a bot event archive and the Warcraft
+ *     Logs cache is refused.
  *   * the stdin guard (`openStdinRefusal`): a `cat` with nothing to read is refused in every session.
  *   * a top-level session is never refused by the subagent guard, including one started with an agent definition
  *     (its inputs carry `agent_type` but no `agent_id`): its live-surface edits go through the `ask`
@@ -41,6 +44,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Approval, approvalsFile } from "./approval-record.ts";
+import { readerBashRefusal, readerWriteRefusal } from "./reader-rules.ts";
 import { resumeRefusal } from "./resume-rules.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -526,6 +530,15 @@ function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string, a
   return added(before, String(ti.content ?? ""));
 }
 
+/** A rule that throws lets the call through. */
+function failingOpen(rule: () => string | undefined): string | undefined {
+  try {
+    return rule();
+  } catch {
+    return undefined;
+  }
+}
+
 export function decide(input: HookInput, root = repoRoot(), acceptance: (item: number, root: string) => string | undefined = lastAcceptanceOf, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
@@ -542,6 +555,8 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     if (aw) return { deny: aw };
     const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader, acceptance);
     if (qa) return { deny: qa };
+    const rd = failingOpen(() => readerBashRefusal(cmd, root, cwd));
+    if (rd) return { deny: rd };
     if (agent) {
       const live = withoutHelpSegments(cmd);
       const exe = executableText(live);
@@ -575,6 +590,10 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook." };
     if (!path) return undefined;
     const abs = isAbsolute(path) ? path : resolve(cwd, path);
+    if (tool === "Write") {
+      const rd = failingOpen(() => readerWriteRefusal(abs, String(ti.content ?? ""), root, cwd));
+      if (rd) return { deny: rd };
+    }
     const rel = inRepo(path, root, cwd);
     // A slice tree is also reached through the runtime directory `stacks/active` links to.
     const sliceRel = rel ?? /\/(stacks\/active\/[^/]+\/tree\/.+)$/.exec(abs)?.[1];
