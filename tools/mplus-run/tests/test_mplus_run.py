@@ -385,10 +385,60 @@ def stored(monkeypatch, **runs):
 def test_a_reference_log_gives_places_and_struck_creatures(world, monkeypatch):
     fake_log(monkeypatch)
     dun = mr.dungeon("test-halls")
-    dun.places[1]["log_fight_s"] = {"5": 17}
+    dun.places[1]["log_creatures"] = [TRASH]
     log, _ = mr.read_log(dun, "5")
     assert [(p["place"], p["seconds"]) for p in log["places"]] == [("start", 10.0), ("hall", 30.0), ("The Boss", 21.0)]
     assert log["struck"]["median"] == 1
+
+
+class Struck:
+    """What `log_starts` reads of a side: the bosses' first and last blows."""
+
+    def __init__(self, **boss):
+        self.boss = boss and {int(k[1:]): v for k, v in boss.items()}
+
+
+def starts_of(blows, near=None, boss=(100.0, 120.0), pause=30, extra=()):
+    """`log_starts` of a dungeon of two gathers, a boss, and the places after it; `blows` [(second, creature, entry)]."""
+    layout = SimpleNamespace(data=dict(log_pause_s=pause), creature={1: 900}, places=[
+        dict(name="start"), dict(name="first", creatures=[1]), dict(name="second", log_pause=True), dict(name="The Boss", boss=1),
+        dict(name="walk", after=1), dict(name="valley", log_new=True), dict(name="field", log_creatures=[7]),
+        dict(name="ridge", log_area=[500, 500, 20]), *extra])
+    damage = [SimpleNamespace(t=t, target=g, entry=e) for t, g, e in blows]
+    return mr.places.log_starts(layout, Struck(b1=boss), damage, near)
+
+
+BLOWS = [(5, "a", 1), (25, "b", 2), (60, "c", 3), (62, "a", 1), (100, "boss", 900), (110, "add", 4), (130, "v", 5), (150, "s", 7),
+         (170, "far", 7), (190, "r", 8)]
+
+
+def test_a_log_starts_its_places_at_the_first_blows_on_their_creatures():
+    at = {"v": (0, 0), "s": (0, 0), "far": (0, 0), "r": (505, 510)}
+    starts, why = starts_of(BLOWS, lambda g, t: at.get(g))
+    # the second gather after the pause; the boss's add struck during the fight is not the valley; a second blow ends no pause
+    assert starts == dict(second=60, valley=130, field=150, ridge=190) and not why
+
+
+def test_a_place_a_log_does_not_tell_has_a_reason():
+    starts, why = starts_of(BLOWS, lambda g, t: None, pause=40)
+    assert "second" not in starts and why["second"].startswith("0 pauses over 40 s between first blows where 1 places take one each")
+    assert "area" in why["ridge"]
+    starts, why = starts_of([b for b in BLOWS if b[2] != 7])
+    assert why["field"] == "no blow on its creatures"
+    assert starts_of(BLOWS, pause=15)[1]["second"].startswith("2 pauses")
+    starts, why = mr.places.log_starts(SimpleNamespace(data={}, creature={1: 900}, places=[dict(name="The Boss", boss=1), dict(name="valley", log_new=True)]),
+                                       Struck(), [])
+    assert why == {"valley": "no blow on the boss before it"}
+    early = starts_of(BLOWS, lambda g, t: (500, 500) if g == "v" else None)
+    assert early[1]["ridge"].startswith("its first blow at 130 s lies before")
+
+
+def test_a_log_without_a_start_is_not_read(world, monkeypatch):
+    fake_log(monkeypatch)
+    dun = mr.dungeon("test-halls")
+    dun.places[1]["log_creatures"] = [12345]
+    with pytest.raises(mr.mpc.Fail, match="no start for hall: no blow on its creatures"):
+        mr.read_log(dun, "5")
 
 
 def on_routes(world, *names):
@@ -470,9 +520,6 @@ def test_the_stored_runs_a_key_can_be_compared_with(world):
         (world / f"store/test-halls/{name}.json").write_text(text)
     assert mr.dungeon("test-halls").logged["1"] == dict(level=10, time=60.0, deaths=0, specs=["DeathKnight-Blood"])
     assert set(mr.dungeon("test-halls").logged) == {"1", "3"}
-    file = world / "dungeons/test-halls.toml"
-    file.write_text(file.read_text().replace('name = "hall"\n', 'name = "hall"\nlog_fight_s = { 3 = 17 }\n'))
-    assert set(mr.dungeon("test-halls").logged) == {"3"}      # the places of the other are not known
 
 
 # ---- changes
@@ -552,7 +599,7 @@ def test_the_report_shows_the_place_a_key_did_not_finish(world, monkeypatch):
     monkeypatch.setattr(mr.mpc, "runtime_root", lambda: world)
     (world / "cache/warcraftlogs").mkdir(parents=True)
     file = world / "dungeons/test-halls.toml"
-    file.write_text(file.read_text().replace('name = "hall"\n', 'name = "hall"\nlog_fight_s = { 5 = 17 }\n'))
+    file.write_text(file.read_text().replace('name = "hall"\n', 'name = "hall"\nlog_new = true\n'))
     con = sqlite3.connect(world / "set.sqlite")
     con.execute("insert into event (run_id, t, guid, subsystem, feature, type, by, payload) values (1,?,21,'Combat','damage','taken','',?)",
                 (T0 + 60000, json.dumps(dict(source_guid=creature(3, BOSS), source_entry=BOSS, source="The Boss", spell=8, hp=60, max_hp=100, health_removed=40, original=40))))
@@ -640,7 +687,7 @@ def test_every_party_of_the_den_plays_the_route_of_its_log(name, level, count):
         route = player.route_of(party)
         run = next(line.split("run ")[1].split(")")[0] for line in party.splitlines() if line.startswith("# races logged"))
         assert den.own_log(route) == run and set(den.route(route).values())
-        assert all(route in p["pulls"] and (run in p.get("log_fight_s", {}) or p.get("creatures")) for p in den.places if "pulls" in p)
+        assert all(route in p["pulls"] and any(field in p for field in ("creatures", *mr.places.LOG_RULES)) for p in den.places if "pulls" in p)
 
 
 # ---- play

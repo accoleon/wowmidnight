@@ -32,6 +32,7 @@ EXACT_P = 20_000    # arrangements up to which a rank test counts every one
 WORKERS = 4         # keys read at once
 
 _KEYS = {}          # (archive, run, instance, data file) -> the creatures and places of a key
+_LOGS = {}          # (report, fight, data file, gather_min) -> (`read_log`, the reference fallbacks it met)
 
 
 # ---------------------------------------------------------------- counting
@@ -168,16 +169,34 @@ def creatures_of(damage, killed):
     return out
 
 
+def log_key(ref, layout, gather_min):
+    return ref.code, ref.fight, ref.zero_ms, ref.selector, str(layout.file), gather_min
+
+
+def fetch_log(ref, layout, gather_min):
+    """(`read_log`, the reference fallbacks it met), read once a process."""
+    key = log_key(ref, layout, gather_min)
+    if key not in _LOGS:
+        had, ref.fallbacks = ref.fallbacks, set()
+        try:
+            _LOGS[key] = read_log(ref, layout, gather_min), ref.fallbacks
+        finally:
+            ref.fallbacks |= had
+    got, met = _LOGS[key]
+    ref.fallbacks |= met
+    return got, met
+
+
 def read_log(ref, layout, gather_min):
     """(the log's gathers of `gather_min` creatures or more, None), or (None, why it has none by place)."""
     try:
         damage, _, side = byplace.places.log_side(MC, layout, ref)
     except byplace.places.Fail as e:
         return None, str(e)
-    killed = {b["encounter"] for b in layout.bosses}
-    bounds = byplace.places.place_bounds(layout.places, side, killed, log=str(ref.record.get("run_id") or ref.selector), lead=ref.lead_s)
+    bounds, why = byplace.places.log_bounds(layout, ref, side, damage)
     if missing := unplaced(bounds, layout.places):
-        return None, f"the data file {layout.file.name} gives log {ref.record.get('run_id') or ref.selector} no start for {', '.join(missing)} (log_fight_s)"
+        reason = byplace.places.why_said({n: why.get(n, "its creatures do not tell it") for n in missing})
+        return None, f"the data file {layout.file.name} gives log {ref.record.get('run_id') or ref.selector} no start for {reason}"
     bosses = set(layout.creature.values())
     listed = [g for g in place_gathers(creatures_of(damage, side.killed), bounds, layout.places, bosses) if len(g["creatures"]) >= gather_min]
     tanks = ref.by_role("tank")
@@ -226,15 +245,31 @@ class Book:
     def log(self):
         """The log's gathers; None with `why`."""
         if self._log is None and self.why is None:
-            self._log, self.why = read_log(self.ref, self.layout, self.gather_min)
+            self._log, self.why = fetch_log(self.ref, self.layout, self.gather_min)[0]
         return self._log
 
     def names(self):
         actors, _ = self.ref.master()
         return {a.get("gameID"): a.get("name") for a in actors.values() if a.get("gameID")}
 
+    def _wanted(self):
+        return {P: (str(P.db.path), P.run, P.instance, str(self.layout.file)) for P in self.parties}
+
+    def preload(self, pool, refs):
+        """Reads the gathers of the logs and keys in `pool`, for the processes forked afterwards. What fails is left to the analysis that
+        needs it to read again and report."""
+        if self.layout is None:
+            return
+        logs = {log_key(r, self.layout, self.gather_min): pool.submit(fetch_log, r, self.layout, self.gather_min) for r in refs}
+        runtime = MC.runtime_root()
+        keys = {k: pool.submit(read_key, *k, runtime) for k in dict.fromkeys(self._wanted().values())}
+        for found, cache in ((logs, _LOGS), (keys, _KEYS)):
+            for key, job in found.items():
+                if job.exception() is None:
+                    cache[key] = job.result()
+
     def _read_keys(self):
-        want = {P: (str(P.db.path), P.run, P.instance, str(self.layout.file)) for P in self.parties}
+        want = self._wanted()
         missing = [k for k in dict.fromkeys(want.values()) if k not in _KEYS]
         runtime = MC.runtime_root()
         if len(missing) > 1:

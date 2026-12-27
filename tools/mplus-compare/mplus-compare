@@ -49,6 +49,7 @@ import gzip
 import hashlib
 import json
 import math
+import multiprocessing
 import os
 import re
 import sqlite3
@@ -57,6 +58,7 @@ import subprocess
 import sys
 import tomllib
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import click
@@ -226,6 +228,50 @@ def combat_seconds(times, gap=GAP_S):
 
 # ---------------------------------------------------------------- spell names and DB2 categories
 
+def db2_data():
+    """The directory of the client DB2 files, None without one."""
+    return os.environ.get("WOWDB2_DATA_DIR") or next(
+        (str(d) for d in (ROOT / "data" / "dbc" / "enUS", runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS") if d.is_dir()), None)
+
+
+@functools.cache
+def db2_columns(data, table, *columns):
+    """[[id, value, ...]] of the columns of one DB2 table. Decoding a large table takes seconds, so the rows are kept under
+    $RUNTIME_ROOT/cache/mplus-compare until the file changes."""
+    path = Path(data) / f"{table}.db2"
+    stat = path.stat()
+    state = hashlib.sha1(f"{path.resolve()} {stat.st_size} {stat.st_mtime_ns} {columns}".encode()).hexdigest()[:16]
+    kept = runtime_root() / "cache" / "mplus-compare" / f"db2-{table}-{state}.json"
+    try:
+        return json.loads(kept.read_text())
+    except (OSError, ValueError):
+        pass
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    import wowdb2
+    out = [[r.get(c) for c in columns] for r in wowdb2.open_table(table, directory=data).records]
+    try:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_suffix(f".{os.getpid()}")
+        part.write_text(json.dumps(out))
+        part.replace(kept)
+    except OSError:
+        pass
+    return out
+
+
+def spell_names(data):
+    return {i: n for i, n in db2_columns(data, "SpellName", "ID", "Name")}
+
+
+@functools.cache
+def spell_effects(data):
+    """{spell: {(Effect, EffectAura)}} of DB2 SpellEffect."""
+    out = defaultdict(set)
+    for spell, effect, aura in db2_columns(data, "SpellEffect", "SpellID", "Effect", "EffectAura"):
+        out[spell].add((effect, aura))
+    return dict(out)
+
+
 class Spells:
     """Spell names (the reference's abilities, the telemetry name cache, DB2 SpellName) and the category of a spell id."""
 
@@ -243,18 +289,10 @@ class Spells:
     def _db2(self):
         if self.tables is None:
             self.tables = False
-            data = os.environ.get("WOWDB2_DATA_DIR") or next(
-                (str(d) for d in (ROOT / "data" / "dbc" / "enUS", runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS")
-                 if d.is_dir()), None)
+            data = db2_data()
             if data and (Path(data) / "SpellName.db2").is_file():
-                sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
                 try:
-                    import wowdb2
-                    names = wowdb2.open_table("SpellName", directory=data)
-                    by_spell = defaultdict(list)
-                    for r in wowdb2.open_table("SpellEffect", directory=data).records:
-                        by_spell[r.get("SpellID")].append((r.get("Effect"), r.get("EffectAura")))
-                    self.tables = (names, by_spell)
+                    self.tables = (spell_names(data), spell_effects(data))
                 except Exception as e:   # DB2 is optional: without it names stay ids and categories "other"
                     print(f"{TOOL}: DB2 not read ({e}); spell names and categories fall back", file=sys.stderr)
         return self.tables
@@ -264,8 +302,8 @@ class Spells:
             return "Melee"
         if sid not in self.names:
             t = self._db2()
-            row = t[0].by_id.get(sid) if t else None
-            self.names[sid] = row["Name"] if row else f"spell {sid}"
+            found = t[0].get(sid) if t else None
+            self.names[sid] = found if found is not None else f"spell {sid}"
         return self.names[sid]
 
     def category(self, sid, spec_id=None):
@@ -318,6 +356,12 @@ def _query_head(path, n=4096):
     return "".join(out)
 
 
+# one report reads a fight many times over; the cache files never change under their names
+_PAGES = {}       # (cache directory, file) -> the parsed response
+_EVENTS = {}      # (cache directory, files read) -> (the merged events, their timestamps, the spans of the unfiltered pages)
+_POSITIONS = {}   # positions file -> {actor: samples}
+
+
 class WclCache:
     """An index of the cached Warcraft Logs responses (file -> query head), kept beside the cache's readers in
     $RUNTIME_ROOT/cache/mplus-compare: the cache files are content-addressed, so a new file is read once."""
@@ -351,16 +395,15 @@ class WclCache:
                 os.replace(tmp, self.index_path)
             except OSError:
                 pass
-        self._pages = {}
 
     def of_code(self, code):
         pat = f'code: "{code}"'
         return {n: q for n, q in self.index.items() if pat in q}
 
     def page(self, name):
-        if name not in self._pages:
-            self._pages[name] = json.load(gzip.open(self.dir / name, "rt"))
-        return self._pages[name]
+        if (self.dir, name) not in _PAGES:
+            _PAGES[self.dir, name] = json.load(gzip.open(self.dir / name, "rt"))
+        return _PAGES[self.dir, name]
 
 
 def _q_int(q, key):
@@ -435,19 +478,7 @@ class RefFight:
         unfiltered cached pages do not cover the window."""
         lo = self.zero_ms + int(round(lo_s * 1000)) if lo_s is not None else self.start_ms
         hi = self.zero_ms + int(round(hi_s * 1000)) if hi_s is not None else (self.end_ms or 10 ** 15)
-        got, spans = {}, []
-        for n, filtered, s, e in self._event_pages(data_type, hostility, extra_ok):
-            d = self.cache.page(n)["data"]["reportData"]["report"]["events"]
-            if not filtered:
-                spans.append((s, d.get("nextPageTimestamp") or e))
-            for ev in d["data"]:
-                if not (lo <= ev["timestamp"] <= hi):
-                    continue
-                k = (ev["timestamp"], ev["type"], ev.get("sourceID"), ev.get("sourceInstance"), ev.get("targetID"),
-                     ev.get("targetInstance"), ev.get("abilityGameID"), ev.get("amount"), ev.get("hitType"),
-                     ev.get("attackerID"), ev.get("extraAbilityGameID"), ev.get("overheal"), ev.get("stack"))
-                if k not in got or len(ev) > len(got[k]):
-                    got[k] = ev
+        merged, stamps, spans = self._merged(data_type, hostility, extra_ok)
         if check:
             cur = lo
             for s, e in sorted(spans):
@@ -457,7 +488,26 @@ class RefFight:
                 have = ", ".join(f"{self.fs(s):.1f}-{self.fs(e):.1f}" for s, e in sorted(spans)[:6]) or "none"
                 raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} from "
                            f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, s: {have})")
-        return sorted(got.values(), key=lambda e: e["timestamp"])
+        return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
+
+    def _merged(self, data_type, hostility, extra_ok):
+        pages = self._event_pages(data_type, hostility, extra_ok)
+        key = self.cache.dir, tuple(pages)
+        if key not in _EVENTS:
+            got, spans = {}, []
+            for n, filtered, s, e in pages:
+                d = self.cache.page(n)["data"]["reportData"]["report"]["events"]
+                if not filtered:
+                    spans.append((s, d.get("nextPageTimestamp") or e))
+                for ev in d["data"]:
+                    k = (ev["timestamp"], ev["type"], ev.get("sourceID"), ev.get("sourceInstance"), ev.get("targetID"),
+                         ev.get("targetInstance"), ev.get("abilityGameID"), ev.get("amount"), ev.get("hitType"),
+                         ev.get("attackerID"), ev.get("extraAbilityGameID"), ev.get("overheal"), ev.get("stack"))
+                    if k not in got or len(ev) > len(got[k]):
+                        got[k] = ev
+            merged = sorted(got.values(), key=lambda e: e["timestamp"])
+            _EVENTS[key] = merged, [e["timestamp"] for e in merged], spans
+        return _EVENTS[key]
 
     def coverage(self):
         """{(data type, hostility): [(from, to) s]} of the cached unfiltered event pages, merged."""
@@ -541,8 +591,11 @@ class RefFight:
         names = sorted(n for n, q in self.pages.items() if "events(" in q)
         key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
         path = runtime_root() / "cache" / "mplus-compare" / f"pos3-{self.code}-{self.fight}-{self.zero_ms}-{key}.json"
+        if path in _POSITIONS:
+            self._pos = _POSITIONS[path]
+            return self._pos
         try:
-            self._pos = json.loads(path.read_text())
+            self._pos = _POSITIONS[path] = json.loads(path.read_text())
             return self._pos
         except (OSError, ValueError):
             pass
@@ -562,7 +615,7 @@ class RefFight:
                                         e.get("hitPoints", 0), e.get("maxHitPoints", 0)])
         for v in pos.values():
             v.sort()
-        self._pos = dict(pos)
+        self._pos = _POSITIONS[path] = dict(pos)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(self._pos))
@@ -758,8 +811,23 @@ class Ours:
         if self.label.startswith("bots-events") and Path(path).parent.name:
             self.label = Path(path).parent.name
         self.runs = {int(x) for x in runs.split(",") if x} if runs else None
-        self.con = sqlite3.connect(f"file:{p}?mode=ro&immutable=1", uri=True)
+        self.connect()
         self.sampled = bool(self.q("select 1 from sqlite_master where name='member_sample'"))
+        # a typed archive's `event` is a view that writes the typed tables' rows as JSON: a feature and type none of them holds is read from
+        # event_row, and damage done from its own table
+        view = self.q("select sql from sqlite_master where type='view' and name='event'")
+        plain = view and self.q("select 1 from sqlite_master where type='table' and name='event_row'")
+        self.typed = set(re.findall(r"d\.guid, '\w+', '(\w+)', '(\w+)'", view[0][0])) if plain else None
+        self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.q("pragma table_info(damage_done)")}
+        self.damage = {}   # (guid, run, lo, hi) -> our_damage
+
+    def connect(self):
+        """A new connection: a forked process opens its own."""
+        self.con = sqlite3.connect(f"file:{self.path}?mode=ro&immutable=1", uri=True)
+
+    def events_of(self, feature, types):
+        """The table that holds every row of a feature and types."""
+        return "event_row" if self.typed and not any((feature, t) in self.typed for t in types) else "event"
 
     def track(self, guid, run, lo, hi):
         """(t, x, y) of a bot in [lo, hi] ms: its samples, or the places its events were written at."""
@@ -776,7 +844,7 @@ class Ours:
         types = (types,) if isinstance(types, str) else tuple(types)
         gl = ",".join(str(int(g)) for g in guids)
         tl = ",".join("?" * len(types))
-        sql = (f"select t, guid, payload from event where guid in ({gl}) and t between ? and ? and feature=? and type in ({tl})"
+        sql = (f"select t, guid, payload from {self.events_of(feature, types)} where guid in ({gl}) and t between ? and ? and feature=? and type in ({tl})"
                + (" and run_id=?" if run is not None else "") + " order by t")
         args = [lo, hi, feature, *types] + ([run] if run is not None else [])
         return [(t, g, json.loads(p) if p and p.startswith("{") else {}) for t, g, p in self.con.execute(sql, args)]
@@ -784,7 +852,7 @@ class Ours:
     def kind_rows(self, subsystem, feature, types, lo, hi, run):
         types = (types,) if isinstance(types, str) else tuple(types)
         tl = ",".join("?" * len(types))
-        sql = (f"select t, guid, type, payload from event where subsystem=? and feature=? and type in ({tl}) and run_id=? "
+        sql = (f"select t, guid, type, payload from {self.events_of(feature, types)} where subsystem=? and feature=? and type in ({tl}) and run_id=? "
                "and t between ? and ? order by t")
         return [(t, g, ty, json.loads(p) if p and p.startswith("{") else {})
                 for t, g, ty, p in self.con.execute(sql, [subsystem, feature, *types, run, lo, hi])]
@@ -1357,8 +1425,17 @@ def landed_casts(P, guid, lo, hi, sources):
 
 def our_damage(P, guid, lo, hi):
     """[(t ms, spell, amount, pet entry, target guid, target entry)] of Combat.damage.done on creatures."""
-    return [(t, d.get("spell") or 0, d.get("amount") or 0, d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
-            for t, g, d in P.db.rows([guid], "damage", "done", lo, hi, P.run) if d.get("target_entry")]
+    o = P.db
+    key = guid, P.run, lo, hi
+    if key not in o.damage:
+        if o.typed and o.typed_damage:
+            o.damage[key] = o.q("select d.t, coalesce(d.spell, 0), coalesce(d.amount, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
+                                "from damage_done d join unit u on u.id=d.target left join unit s on s.id=d.source "
+                                "where d.guid=? and d.run_id=? and d.t between ? and ? and u.entry order by d.t, d.id", guid, P.run, lo, hi)
+        else:
+            o.damage[key] = [(t, d.get("spell") or 0, d.get("amount") or 0, d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
+                             for t, g, d in o.rows([guid], "damage", "done", lo, hi, P.run) if d.get("target_entry")]
+    return o.damage[key]
 
 
 def ref_damage_events(ref, lo, hi):
@@ -3782,7 +3859,8 @@ def common(f):
     return f
 
 
-def build_ctx(kw, name):
+def load(kw):
+    """(ref, ours, parties, more refs, level) of a command's options: what every analysis of one report shares."""
     wc = WclCache(kw["cache"] or runtime_root() / "cache" / "warcraftlogs")
     ref = resolve_ref(kw["ref_sel"], wc)
     level = kw["level"] if kw["level"] is not None else ref.record.get("mythic_level")
@@ -3792,9 +3870,14 @@ def build_ctx(kw, name):
     if ours and not parties:
         raise Fail(f"no keystone party in {', '.join(o.label for o in ours)}" + (f" at level {level}" if level else "")
                    + (f" with suffix {kw['party']}" if sufs else ""))
+    more = [resolve_ref(x.strip(), wc) for x in (kw.get("more_refs") or "").split(",") if x.strip()]
+    return ref, ours, parties, more, level
+
+
+def build_ctx(kw, name, loaded=None):
+    ref, ours, parties, more, level = loaded or load(kw)
     win = Windows(kw["window"] or DEFAULT_WINDOW.get(name, "gather:1"), kw["before"], kw["after"], kw["pulls"], kw["ref_end"],
                   kw["ref_begin"], kw["ref_stand"], kw["gather_min"])
-    more = [resolve_ref(x.strip(), wc) for x in (kw.get("more_refs") or "").split(",") if x.strip()]
     win.bind(ref, parties)
     return Ctx(ref, ours, parties, win, Spells(ref.master()[1]), level, more)
 
@@ -3871,40 +3954,86 @@ for _n in byplace.NAMES:
     make_place_command(_n)
 
 
+# `all` runs its reads and analyses in forked processes: the longest analyses start first
+ALL_WORKERS, ALL_NICE = 8, 10
+SLOWEST = ("targets", "idle", "tank-gather", "census", "audit", "cooldowns", "survival", "gather")
+_REPORT = None   # (options, `load` of them) of the report being made, inherited by the processes that make it
+
+
+def start_worker():
+    """A process of `all`: low priority, on the CPUs its parent may use, with its own database connections."""
+    os.nice(max(0, ALL_NICE - os.nice(0)))
+    for o in _REPORT[1][1]:
+        o.connect()
+
+
+def workers():
+    return ProcessPoolExecutor(min(ALL_WORKERS, len(os.sched_getaffinity(0))), mp_context=multiprocessing.get_context("fork"),
+                               initializer=start_worker)
+
+
+def run_analysis(name):
+    """(section, its failure, the reference fallbacks it met) of one analysis of the report; the section is None where there is nothing to
+    print."""
+    kw, loaded = _REPORT
+    ref = loaded[0]
+    ref.fallbacks = set()
+    try:
+        c = build_ctx(kw, name, loaded)
+        if name == "tank-position" and not ref.positions():
+            return None, None, ref.fallbacks   # no cached page carries positions
+        return with_gathers(ANALYSES[name](c), c), None, ref.fallbacks
+    except Fail as e:
+        sec = Section(name, f"{name}: not run")
+        sec.notes.append(str(e))
+        return sec, str(e), ref.fallbacks
+
+
 @cli.command("all", help="every analysis with its default window (or --window for all); --out writes the bundle")
 @common
 @place_options
 def all_(**kw):
-    secs, ctx, failed = [], None, 0
-    for name in ANALYSES:
-        try:
-            c = build_ctx(kw, name)
-            ctx = ctx or c
-            if name == "tank-position" and not c.ref.positions():
-                continue   # no cached page carries positions: nothing to print
-            sec = with_gathers(ANALYSES[name](c), c)
-        except Fail as e:
-            failed += 1
-            sec = Section(name, f"{name}: not run")
-            sec.notes.append(str(e))
-            print(f"{TOOL}: {name}: {e}", file=sys.stderr)
-        secs.append(sec)
-    if ctx is None:
-        raise Fail("no analysis ran")
+    global _REPORT
+    loaded = load(kw)
+    ctx = build_ctx(kw, next(iter(ANALYSES)), loaded)
+    _REPORT = kw, loaded
+    places = True
     try:
         byplace.dungeon_file(ctx.ref, kw["dungeon"])
     except Fail as e:
         if kw["dungeon"]:
             raise
-        print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {e}", file=sys.stderr)
-    else:
-        try:
-            secs += run_places(byplace.NAMES, kw, ctx)
-        except Fail as e:
-            failed += 1
-            secs.append(Section("abilities", "abilities, uptime, presses: not run"))
-            secs[-1].notes.append(str(e))
-            print(f"{TOOL}: {', '.join(byplace.NAMES)}: {e}", file=sys.stderr)
+        places = False
+        left_out = str(e)
+    # the gathers of the logs and keys are read once, before the processes that all use them begin
+    with workers() as pool:
+        ctx.win.book.preload(pool, [ctx.ref, *ctx.more_refs])
+    ctx.spells._db2()
+    secs, failed, met = [], 0, set()
+    with workers() as pool:
+        reads = byplace.submit(pool, ctx, kw["dungeon"]) if places else None
+        jobs = {n: pool.submit(run_analysis, n) for n in sorted(ANALYSES, key=lambda n: SLOWEST.index(n) if n in SLOWEST else len(SLOWEST))}
+        for name in ANALYSES:
+            sec, why, fallbacks = jobs[name].result()
+            if name == next(iter(ANALYSES)):
+                met = fallbacks
+            if why:
+                failed += 1
+                print(f"{TOOL}: {name}: {why}", file=sys.stderr)
+            if sec:
+                secs.append(sec)
+        ctx.ref.fallbacks = set(met)
+        if not places:
+            print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {left_out}", file=sys.stderr)
+        else:
+            try:
+                logs, keys = [[j.result() for j in side] for side in reads]
+                secs += [byplace.sections(n, logs, keys, kw["length"]) for n in byplace.NAMES]
+            except Fail as e:
+                failed += 1
+                secs.append(Section("abilities", "abilities, uptime, presses: not run"))
+                secs[-1].notes.append(str(e))
+                print(f"{TOOL}: {', '.join(byplace.NAMES)}: {e}", file=sys.stderr)
     emit(secs, kw, ctx)
     if failed:
         sys.exit(1)

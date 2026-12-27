@@ -3,8 +3,9 @@
 A gather is gathers.py's. Per creature: the tank's first strike and the damage it has done there when the first other member strikes it.
 Per gather: the seconds from the first blow to the stand (ours: the parties whose one chain makes the gather), the tank's lowest
 health until STAND_AFTER_S past the stand, its casts by second from the stand and the defensives that stand LANDING_S after the stand
-begins (a log: the `buffs` of its last damage event by then; ours: `member_aura`). p: the rank-sum test for a value, Fisher's exact test for a share; with one log they can hardly fall under 0.1
-(`--more-refs` adds logs).
+begins (a log: the `buffs` of its last damage event by then; ours: `member_aura`). The unit of every p is the log (theirs) and the key of one party
+(ours), never a creature or a gather: a unit's creatures give their median, its gathers the share of them with a defensive up, and the rank-sum test
+compares those; a share at one gather is one yes or no a unit, Fisher's exact test. With one log p can hardly fall under 0.1 (`--more-refs` adds logs).
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
@@ -94,6 +95,22 @@ def our_gather(P, got, names, auras):
     return out
 
 
+def per_unit(side, entry, value):
+    """[median of `value` of one unit's creatures of `entry` (None: all of them)], one a unit of `side` that holds such a creature."""
+    held = ([value(row) for row in x["creatures"] if entry is None or row[0] == entry] for x in side)
+    return [MC.med(v) for v in held if v]
+
+
+def shares(units):
+    """[the share of its gathers with the defensive up] of {unit: [up, known]}; a unit with no known gather has none."""
+    return [up / known for up, known in units.values() if known]
+
+
+def percent(values):
+    v = MC.med(values)
+    return None if v is None else f"{100 * v:.0f} %"
+
+
 def middle(values):
     v = MC.med(values)
     return None if v is None else round(v, 1)
@@ -125,14 +142,14 @@ def tables(sec, ctx):
             seen[g["place"]] += 1
         logs.append((r, other, by))
     summary, creature_rows, cast_rows = [], [], []
-    totals = {d: [0, 0, 0, 0] for d in [*major, ANY]}     # [logs up, logs known, ours up, ours known]
+    totals = {d: ({}, {}) for d in [*major, ANY]}     # (logs, keys): {unit: [gathers with it up, gathers known]}
     seen = Counter()
     for k, g in enumerate(book.log(), 1):
         at = g["place"], seen[g["place"]]
         seen[g["place"]] += 1
-        theirs = [log_gather(r, other, by[at], r.by_role("tank")[0], name) for r, other, by in logs if at in by and r.by_role("tank")]
+        theirs = [dict(log_gather(r, other, by[at], r.by_role("tank")[0], name), unit=r.label) for r, other, by in logs if at in by and r.by_role("tank")]
         got = [(P, book.ours(P).get(k)) for P in parties]
-        ours = [dict(our_gather(P, x, name, auras[P]), alone=len(x["made"]) == 1 and not x["split"]) for P, x in got if x]
+        ours = [dict(our_gather(P, x, name, auras[P]), alone=len(x["made"]) == 1 and not x["split"], unit=P) for P, x in got if x]
         paired = Counter(book.relation(k, x) for _, x in got)
         sec.notes.append(f"gather {k} at {g['place']}: " + ", ".join(f"{n} of {len(parties)} parties {how}" for how, n in paired.most_common()))
         alone = [x for x in ours if x["alone"]]
@@ -141,17 +158,19 @@ def tables(sec, ctx):
             summary.append([k, g["place"], title, middle(a), middle(b), sum(v is not None for v in b), gathers.rank_p(a, b)])
         for d in [*major, ANY]:
             count = []
-            for side in (theirs, ours):
-                known = [x["up"] for x in side if x["up"] is not None]
-                count += [sum(bool(set(major) & up) if d == ANY else d in up for up in known), len(known)]
-            totals[d] = [a + b for a, b in zip(totals[d], count)]
+            for side, units in zip((theirs, ours), totals[d]):
+                known = [(x["unit"], bool(set(major) & x["up"]) if d == ANY else d in x["up"]) for x in side if x["up"] is not None]
+                count += [sum(up for _, up in known), len(known)]
+                for unit, up in known:
+                    have = units.setdefault(unit, [0, 0])
+                    have[0] += up
+                    have[1] += 1
             summary.append([k, g["place"], f"{d} stands as the pack lands", f"{count[0]}/{count[1]}", f"{count[2]}/{count[3]}", count[3], gathers.fisher_p(*count)])
         entries = Counter(c[2] for c in g["creatures"])
         for entry, _ in [*entries.most_common(), (None, 0)]:
-            a, b = ([row for x in side for row in x["creatures"] if entry is None or row[0] == entry] for side in (theirs, ours))
-            struck = [[r[1] for r in side] for side in (a, b)]
-            dealt = [[None if r[2] is None else r[2] / 1000 for r in side] for side in (a, b)]
-            creature_rows.append([k, "all" if entry is None else labels.get(entry, entry), len(a), len(b), middle(struck[0]), middle(struck[1]),
+            struck = [per_unit(side, entry, lambda r: r[1]) for side in (theirs, ours)]
+            dealt = [per_unit(side, entry, lambda r: None if r[2] is None else r[2] / 1000) for side in (theirs, ours)]
+            creature_rows.append([k, "all" if entry is None else labels.get(entry, entry), len(struck[0]), len(struck[1]), middle(struck[0]), middle(struck[1]),
                                   gathers.rank_p(*struck), middle(dealt[0]), middle(dealt[1]), gathers.rank_p(*dealt)])
         logged, mine = defaultdict(list), defaultdict(Counter)
         for x in theirs[:1]:
@@ -163,18 +182,25 @@ def tables(sec, ctx):
                 mine[second][s] += 1
         first = -math.ceil(theirs[0]["length"]) if theirs and theirs[0]["length"] is not None else -10
         for second in range(first, STAND_AFTER_S):
-            often = [f"{s} {100 * n / len(arrived):.0f}%" for s, n in mine[second].most_common() if n >= CAST_SHARE * len(arrived)]
+            often = [f"{s} {100 * n / len(arrived):.0f}%" for s, n in sorted(mine[second].items(), key=lambda x: (-x[1], x[0]))
+                     if n >= CAST_SHARE * len(arrived)]
             if logged[second] or often:
                 cast_rows.append([k, f"{second:+d}", ", ".join(logged[second]) or "-", ", ".join(often) or "-"])
     sec.sources.append("by gather: the clock of the gather's first blow; the logs' value is the median over them (a share: logs that have it), "
-                       "ours over the parties that hold the gather; damage in thousands; p against the logs' values")
+                       "ours over the keys that hold the gather; damage in thousands; p against the logs' values")
     sec.table("By gather: length, health and the defensives that stand as the pack lands",
-              ["#", "place", "term", "logs", "ours", "parties", "p"], summary)
-    landed = [[d, f"{a}/{n}", f"{b}/{m}", gathers.fisher_p(a, n, b, m)] for d, (a, n, b, m) in totals.items()]
-    sec.table(f"Defensives that stand {LANDING_S:g} s after a stand begins, all gathers", ["defensive", "logs", "ours", "p"], landed)
+              ["#", "place", "term", "logs", "ours", "keys", "p"], summary,
+              "one value a log and a key of one party; p between those values (a share: Fisher's exact test of the logs and keys that have it)")
+    landed = [[d, f"{sum(u for u, _ in a.values())}/{sum(n for _, n in a.values())}", f"{sum(u for u, _ in b.values())}/{sum(n for _, n in b.values())}",
+               percent(shares(a)), percent(shares(b)), gathers.rank_p(shares(a), shares(b))] for d, (a, b) in totals.items()]
+    sec.table(f"Defensives that stand {LANDING_S:g} s after a stand begins, all gathers",
+              ["defensive", "logs", "ours", "median log", "median key", "p"], landed,
+              "logs and ours: gathers with it up of the gathers known; the unit of the medians and of p is the log and the key of one party, "
+              "each with the share of its own gathers")
     sec.table("By creature: the tank's first strike (s) and its damage there (k) when another member first strikes it",
-              ["#", "creature", "log n", "our n", "strike log", "ours", "p", "damage log", "ours", "p"], creature_rows)
+              ["#", "creature", "logs", "keys", "strike log", "ours", "p", "damage log", "ours", "p"], creature_rows,
+              "the unit is the log and the key of one party: the median of its creatures of the row, then the median of the units; p between the units' medians")
     sec.table(f"The tank's casts by second from the stand (the first log; ours: the share of the parties, from {CAST_SHARE:.0%})",
               ["#", "s", "log", "ours"], cast_rows)
     if landed and parties:
-        sec.headline.update({f"{d} as the pack lands": f"{b}/{m}" for d, (_, _, b, m) in totals.items()})
+        sec.headline.update({f"{d} as the pack lands": f"{sum(u for u, _ in b.values())}/{sum(n for _, n in b.values())}" for d, (_, b) in totals.items()})

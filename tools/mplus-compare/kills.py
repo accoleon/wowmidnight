@@ -147,7 +147,7 @@ def read_log(selector, layout_path, cache_dir, gather_min):
     ended = {b["encounter"] for b in layout.bosses}
     units = struck(layout, fight, damage, hits, killed, ended)
     name = str(r.record.get("run_id") or r.selector)
-    bounds, notes, tank = places.place_bounds(layout.places, fight, ended, log=name, lead=r.lead_s), [], next(iter(r.by_role("tank")), None)
+    (bounds, why), notes, tank = places.log_bounds(layout, r, fight, damage), [], next(iter(r.by_role("tank")), None)
 
     def stand_of(g, until):
         if tank is None or not r.positions():
@@ -156,8 +156,8 @@ def read_log(selector, layout_path, cache_dir, gather_min):
         there = gathers.where_fought(lambda t: (p := r.near(track, t, 2.0)) and (p[1], p[2]), [c[3] for c in held if c[3] is not None])
         return gathers.tank_stand(lambda t: r.speed(track, t), held[min(gather_min, len(held)) - 1][0], min(until, max(c[3] or until for c in held)), there)
     rows = []
-    if missing := gathers.unplaced(bounds, layout.places):
-        notes.append(f"log {name} is in no table by place: {layout.file.name} gives it no start for {', '.join(missing)} (log_fight_s)")
+    if why:
+        notes.append(f"log {name} is in no table by place, no start for {places.why_said(why)}")
     else:
         rows = by_place(layout, bounds, fight, units, hits, deaths, stand_of, True, fight.n)
     return dict(label=name, log=True, level=r.record.get("mythic_level"), members={m: dict(spec=p["spec"], role=p["role"]) for m, p in players.items()},

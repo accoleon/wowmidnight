@@ -117,10 +117,9 @@ def ref_side(layout_path, selector, cache_dir):
 
 def read_ref(layout, r):
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
-    _, _, side = places.log_side(MC, layout, r)
+    damage, _, side = places.log_side(MC, layout, r)
     selector = str(r.record.get("run_id") or r.selector)
-    killed = {b["encounter"] for b in layout.bosses}
-    bounds = places.place_bounds(layout.places, side, killed, log=selector, lead=r.lead_s)
+    bounds, why = places.log_bounds(layout, r, side, damage)
     creature = {e.get("abilityGameID") for e in r.events("DamageTaken") if e.get("targetID") in players and e.get("sourceID") not in players
                 and e.get("sourceID") not in owner} - {places.MELEE}
     dmg, active, recorded = defaultdict(list), defaultdict(lambda: defaultdict(set)), set()
@@ -144,7 +143,7 @@ def read_ref(layout, r):
                 members=[[str(a), p["spec"]] for a, p in sorted(players.items())], dmg={g: sorted(v) for g, v in dmg.items()},
                 active={g: [[s, sorted(v)] for s, v in sorted(by.items())] for g, by in active.items()},
                 casts={g: sorted(v) for g, v in casts.items()}, recorded=sorted(recorded), potions=[],
-                names={str(i): n for i, n in sorted(abilities.items()) if n})
+                names={str(i): n for i, n in sorted(abilities.items()) if n}, unplaced=places.why_said(why))
 
 
 def aura_up(rows):
@@ -226,16 +225,21 @@ def read_key(path, run, instance, layout_path, label):
     return out
 
 
-def collect(ctx, dungeon=None):
-    """(log sides, key sides) of a context: the reference and `--more-refs`, and every party of `--ours`, read in parallel."""
+def submit(pool, ctx, dungeon=None):
+    """(the log jobs, the key jobs) of a context: the reference and `--more-refs`, and every party of `--ours`."""
     layout = dungeon_file(ctx.ref, dungeon)
     refs = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)]))
-    parties = ctx.parties
-    with ProcessPoolExecutor(min(len(refs) + len(parties), os.cpu_count() or 4), mp_context=multiprocessing.get_context("fork")) as pool:
-        logs = [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir)) for r in refs]
-        keys = [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout),
-                            f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix) for P in parties]
-        return [j.result() for j in logs], [j.result() for j in keys]
+    logs = [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir)) for r in refs]
+    keys = [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout),
+                        f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix) for P in ctx.parties]
+    return logs, keys
+
+
+def collect(ctx, dungeon=None):
+    """(log sides, key sides) of `submit`, read in parallel."""
+    count = len(ctx.parties) + len(ctx.more_refs) + 1
+    with ProcessPoolExecutor(min(count, len(os.sched_getaffinity(0))), mp_context=multiprocessing.get_context("fork")) as pool:
+        return [[j.result() for j in side] for side in submit(pool, ctx, dungeon)]
 
 
 # ---------------------------------------------------------------- counting
@@ -261,14 +265,11 @@ class Book:
 @functools.cache
 def spell_table():
     """{id: name} of DB2 SpellName, read once a process; empty without DB2: a spell then stays its number."""
-    data = os.environ.get("WOWDB2_DATA_DIR") or next(
-        (str(d) for d in (MC.ROOT / "data" / "dbc" / "enUS", MC.runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS") if d.is_dir()), None)
+    data = MC.db2_data()
     if not data or not (Path(data) / "SpellName.db2").is_file():
         return {}
-    sys.path.insert(0, str(MC.ROOT / "dev-tools" / "wowdb2"))
     try:
-        import wowdb2
-        return {r.get("ID"): r.get("Name") for r in wowdb2.open_table("SpellName", directory=data).records}
+        return MC.spell_names(data)
     except Exception as e:
         print(f"{MC.TOOL}: SpellName not read ({e}): spells without a name stay numbers", file=sys.stderr)
         return {}
@@ -510,7 +511,13 @@ def presses(logs, keys):
 
 
 def sections(name, logs, keys, length=LENGTH_S):
-    """One of NAMES as a section."""
+    """One of NAMES as a section; it names the logs that have places without a start."""
+    sec = one_section(name, logs, keys, length)
+    sec.notes += [f"log {j['label']} has no start for {j['unplaced']}" for j in logs if j.get("unplaced")]
+    return sec
+
+
+def one_section(name, logs, keys, length):
     if name != "presses" and not keys:
         sec = MC.Section(name, f"{name}: not run")
         sec.notes.append("it compares our keys with the logs: no --ours party")

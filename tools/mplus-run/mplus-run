@@ -180,13 +180,12 @@ class Dungeon(places.Layout):
 
     @functools.cached_property
     def logged(self):
-        """{stored run: {level, time, deaths, specs}} of the runs a key can be compared with: those with a Warcraft Logs fight and, when the data file
-        gives the places of some logs by `log_fight_s`, every such second."""
-        timed = [set(p["log_fight_s"]) for p in self.places if p.get("log_fight_s")]
+        """{stored run: {level, time, deaths, specs}} of the runs a key can be compared with: those with a Warcraft Logs fight. A log that gives
+        a place no start is found when it is read (`compute_log`)."""
         out = {}
         for run in self.records():
             doc = json.loads((STORE / self.reference / f"{run}.json").read_text())
-            if (doc.get("wcl") or {}).get("report") and doc.get("clear_time_ms") and all(run in runs for runs in timed):
+            if (doc.get("wcl") or {}).get("report") and doc.get("clear_time_ms"):
                 out[run] = dict(level=doc["mythic_level"], time=doc["clear_time_ms"] / 1000, deaths=run_deaths(doc),
                                 specs=sorted(f"{m['class'].replace(' ', '')}-{m['spec'].replace(' ', '')}" for m in doc["roster"]))
         return out
@@ -228,7 +227,7 @@ class Dungeon(places.Layout):
         if not have:
             out.append(f"no stored reference run under {STORE.name}/{self.reference} (mplus-ref)")
         elif not self.logged:
-            out.append("log_fight_s: no stored run has a log and its seconds, so report compares nothing with a log")
+            out.append("no stored run has a Warcraft Logs fight and a clear time, so report compares nothing with a log")
         if not self.limit_s:
             out.append("limit_s: DB2 MapChallengeMode has no limit for it")
         return out
@@ -543,7 +542,9 @@ def compute_log(dun, ref):
     damage, taken, side = places.log_side(mpc, dun, r)
     value, need = mpc.ref_forces(r)
     killed = {b["encounter"] for b in dun.bosses}
-    bounds = place_bounds(dun.places, side, killed, log=ref, lead=r.lead_s)
+    bounds, why = places.log_bounds(dun, r, side, damage)
+    if why:
+        raise mpc.Fail(f"no start for {places.why_said(why)}")
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
     gathers = mpc.ref_gathers(r, 4)
     try:
@@ -1975,7 +1976,7 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
     levels = sorted({k.level for k in every_key})
     choices = lambda unread: [c["log"] for k in every_key if (c := dun.log_beside(k.route, k.level, specs_of(k), unread))]  # noqa: E731
     if not dun.logged:
-        notes.append("no stored run of the dungeon has a log and its places: nothing is compared with a log")
+        notes.append("no stored run of the dungeon has a log: nothing is compared with a log")
     ROUTE_LOGS.clear()
     walks = {}
     routes = sorted({k.route for _, keys in opened.values() for k in keys})
