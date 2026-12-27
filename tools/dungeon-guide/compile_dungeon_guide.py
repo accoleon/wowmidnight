@@ -376,6 +376,7 @@ class Guide:
     boons: list = field(default_factory=list)
     kill_first: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
     focus: list = field(default_factory=list)  # (line, creature entry, comment), in priority order
+    reflects: list = field(default_factory=list)  # (line, spell, still interrupted, comment)
     lusts: list = field(default_factory=list)       # (line, Mythic Keystone route pull number, comment, route id), in file order
     named_routes: list = field(default_factory=list)  # NamedRoute, in file order
     carry_kills: list = field(default_factory=list)  # (line, carry boss entry, creature entry, comment), in kill order
@@ -840,6 +841,19 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                     raise _Bad(f"kill_first entry {entry} is already given on line {other[0]}")
             g.kill_first.append((lineno, entry, comment))
         return prev
+    if word == "reflect":
+        head, comment = _split_label(rest)
+        t = head.split()
+        kicked = t[:1] == ["kicked"]
+        if not t[kicked:]:
+            raise _Bad("expected `reflect [kicked] SPELL [SPELL...] | comment`")
+        for x in t[kicked:]:
+            spell = _uint(x, "spell")
+            for other in g.reflects:
+                if other[1] == spell:
+                    raise _Bad(f"reflect spell {spell} is already given on line {other[0]}")
+            g.reflects.append((lineno, spell, kicked, comment))
+        return prev
     if word == "focus":
         head, comment = _split_label(rest)
         t = head.split()
@@ -1048,7 +1062,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                 raise _Bad(f"spawn {min(set(other.spawns) & set(spawns))} is already avoided on line {other.line}")
         g.avoids.append(Avoid(lineno, route, keep, spawns))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, focus, carry_kill, named_route, lust, stand, phase, walk, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, focus, reflect, carry_kill, named_route, lust, stand, phase, walk, "
                "kill, pull, route, passage, corridor, avoid, burst, guard, strike, wing, encounter)")
 
 
@@ -1903,6 +1917,16 @@ KILL_FIRST_SQL = (
     "  PRIMARY KEY (`map_id`, `entry`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: trash the damage dealers kill first (dungeon guide)';\n")
 
+# `bot_dungeon_reflect`: the spells a Spell Reflection turns back (BotInstanceController::ReflectOf, the rotation gate `reflectable`).
+REFLECT_SQL = (
+    "CREATE TABLE IF NOT EXISTS `bot_dungeon_reflect` (\n"
+    "  `map_id` INT UNSIGNED NOT NULL,\n"
+    "  `spell` INT UNSIGNED NOT NULL COMMENT 'the enemy spell Spell Reflection turns back or deflects',\n"
+    "  `kicked` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1 = the party still interrupts it',\n"
+    "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+    "  PRIMARY KEY (`map_id`, `spell`)\n"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the spells of a dungeon that can be reflected (dungeon guide)';\n")
+
 # `bot_dungeon_focus`: the creatures of a pack the damage dealers stay on until they are dead (BotInstanceController::FocusRank,
 # BotPriorityEnemy::Pick).
 FOCUS_SQL = (
@@ -2330,6 +2354,7 @@ def guide_sql(guide, names, spawns, entrance, offline):
     out.append(f"DELETE FROM bot_dungeon_boon WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_kill_first WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_focus WHERE map_id = {m};\n")
+    out.append(f"DELETE FROM bot_dungeon_reflect WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_lust WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_carry_kill WHERE map_id = {m};\n")
     out.append(f"DELETE FROM bot_dungeon_chain_stand WHERE map_id = {m};\n")
@@ -2379,6 +2404,9 @@ def guide_sql(guide, names, spawns, entrance, offline):
     for idx, (_line, entry, comment) in enumerate(guide.kill_first):
         out.append("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (%d,%d,%d,%s);\n"
                    % (m, idx, entry, q(comment[:255])))
+    for _line, spell, kicked, comment in guide.reflects:
+        out.append("INSERT INTO bot_dungeon_reflect (map_id,spell,kicked,comment) VALUES (%d,%d,%d,%s);\n"
+                   % (m, spell, kicked, q(comment[:255])))
     for idx, (_line, entry, comment) in enumerate(guide.focus):
         out.append("INSERT INTO bot_dungeon_focus (map_id,idx,entry,comment) VALUES (%d,%d,%d,%s);\n"
                    % (m, idx, entry, q(comment[:255])))
@@ -2411,6 +2439,7 @@ def render(compiled, offline):
         head += WING_COLUMN_SQL
     head += BOON_SQL
     head += KILL_FIRST_SQL
+    head += REFLECT_SQL
     head += FOCUS_SQL
     head += CARRY_KILL_SQL
     head += LUST_SQL + lust_route_sql()

@@ -51,7 +51,8 @@ GUARD_INCLUDE = {61336,         # Survival Instincts: scripted, damage taken
                  62618,         # Power Word: Barrier: the zone takes damage off the party in it
                  28880, 59542, 59543, 59544, 59545, 59547, 59548, 121093, 370626, 416250}      # Gift of the Naaru: heals the member it is cast on
 GUARD_EXCLUDE = {106898, 77761, 77764, 192077,     # Stampeding Roar, Wind Rush Totem: the party's movement
-                 212552}                           # Wraith Walk: movement
+                 212552,                           # Wraith Walk: movement
+                 23920}                            # Spell Reflection: goes by the casts it turns back (the guide's `reflect` lines)
 HEALTHSTONES = {6262, 452930}   # Healthstone, Demonic Healthstone
 
 MIN_CD_S = 25           # a shorter cooldown is part of the rotation

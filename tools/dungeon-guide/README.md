@@ -39,6 +39,7 @@ boon 241812 creature 257419 aura 1271545 [refresh S] [form SPELL] | comment   # 
 kill_first 245567 [ENTRY...] | comment   # trash the damage dealers switch to while it fights the party
 focus 241869 [ENTRY...] | comment        # the creature of a pack the damage dealers stay on until it is dead
 carry_kill 241812 241809 [ENTRY...] | comment   # the kill order of the creatures carried into the boss's pull
+reflect [kicked] 1241214 [SPELL...] | comment   # enemy spells a Spell Reflection turns back or deflects
 stand chain CHAIN party X Y Z [tag SPAWN,...] | comment   # the members wait at the place, the tank brings the gather there
 stand chain CHAIN tank [X Y Z] | comment   # the party goes with the tank to its last pack, or to the place
 named_route ID NAME tank SPECIALIZATION [seconds N] | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
@@ -77,6 +78,11 @@ by one, as a prison is) and no encounter policy of the guide is engaged, the ins
 (`BotAI::PlanTargetOrders`, `BotTargetPlan::Plan`) orders every damage dealer onto the first one (lowest priority, then
 the one summoned first); the tank is ordered onto it only while it tanks nothing else, and the healers are not ordered.
 Table `bot_dungeon_kill_first`, loaded by `BotInstanceController::LoadKillFirst`.
+
+A `reflect` line lists enemy spells a warrior's Spell Reflection turns back at the caster or deflects. In a dungeon with `reflect` lines the
+rotation gate `reflectable(N)` holds for these spells alone, and the party leaves a cast of one aimed at a warrior whose Spell Reflection is
+ready to finish. `reflect kicked` is a spell that is still interrupted, because it goes on to other members. Table `bot_dungeon_reflect`,
+loaded by `BotInstanceController::LoadReflect`.
 
 A `focus` line lists creature entries the damage dealers of a running Mythic Keystone stay on until they are dead, the first by its place across the
 lines (an entry once per guide, none that is a `kill_first` one). From the moment such a creature stands in the stack on the tank the target lane makes
@@ -268,6 +274,7 @@ For each file, the migration deletes the map's native rows and inserts them agai
 | `gate` + `with` | `bot_dungeon_gate` |
 | `boon` | `bot_dungeon_boon` (created by the migration when missing) |
 | `kill_first` | `bot_dungeon_kill_first` (`map_id`, `idx` = the entry's place across the lines, `entry`; created by the migration when missing) |
+| `reflect` | `bot_dungeon_reflect` (`map_id`, `spell`, `kicked`; created by the migration when missing) |
 | `focus` | `bot_dungeon_focus` (`map_id`, `idx` = the entry's place across the lines, `entry`; created by the migration when missing) |
 | `lust` | `bot_dungeon_lust` (`map_id`, `difficulty_id` = 8, `pull`; created by the migration when missing) |
 | the header | `bot_dungeon_guide` (replaces any source's row of the map: the runtime keeps the last key per map) |

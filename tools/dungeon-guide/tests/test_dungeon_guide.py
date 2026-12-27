@@ -102,6 +102,7 @@ def test_den_sql_rows():
         "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_kill_first WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_focus WHERE map_id = 2825;",
+        "DELETE FROM bot_dungeon_reflect WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_lust WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_carry_kill WHERE map_id = 2825;",
         "DELETE FROM bot_dungeon_chain_stand WHERE map_id = 2825;"]
@@ -189,6 +190,14 @@ def test_den_kill_first_rows():
     assert len(rows) == 5
     assert rows[0].startswith("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (2825,0,245567,'Starvation Effigy")
     assert rows[4].startswith("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (2825,4,244759,")
+
+
+def test_reflect_lines_compile_into_rows():
+    guide, problems = parse(SMALL.replace("gate 10 77 3\n", "reflect 7 8 | a\nreflect kicked 9 | b\ngate 10 77 3\n", 1))
+    assert not problems
+    assert [(spell, kicked) for _l, spell, kicked, _c in guide.reflects] == [(7, False), (8, False), (9, True)]
+    for bad in ("reflect | a\n", "reflect kicked | a\n", "reflect 7 | a\nreflect 7 | b\n"):
+        assert parse(SMALL.replace("gate 10 77 3\n", bad + "gate 10 77 3\n", 1))[1]
 
 
 def test_kill_first_several_entries_on_one_line_keep_their_order():
