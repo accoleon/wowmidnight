@@ -444,13 +444,17 @@ class Plan:
             path.write_text(re.sub(rf"^([ \t]*{re.escape(k)}[ \t]*=).*$", rf"\g<1> {v}", text, flags=re.M), encoding="utf-8")
         self.say("restarting the server" + (" with " + ", ".join(f"{k} = {v}" for k, v in wrong.items()) if wrong else ": a setting file is newer than it"))
         self.must(self.restart(), 180, "restarting the server")
+        self.await_console()
+
+    def await_console(self):
+        """Returns when the started server answers its console: before that nothing can be staged."""
         until = self.clock.time() + BOOT_S
         while True:
             code, text = self.shell.run(self.console("server info"), 60)
             if not code and "rev." in text:
                 return
             if self.clock.time() >= until:
-                raise PlayError(f"the server did not answer within {BOOT_S} s of its restart")
+                raise PlayError(f"the server did not answer within {BOOT_S} s of its start")
             self.clock.sleep(5)
 
     def played_keys(self):
@@ -467,6 +471,7 @@ class Plan:
         if played := self.played_keys():
             self.must([self.stack, "reset-db", self.name], 600, "resetting the slice's database")
             self.must([self.stack, "up", self.name], BOOT_S * 2, "starting the slice")
+            self.await_console()
             self.say(f"{len(played)} keys had been played on this slice: its database and event archive were reset")
 
     def preflight(self):
