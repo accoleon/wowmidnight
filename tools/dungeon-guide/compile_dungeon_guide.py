@@ -1195,7 +1195,7 @@ def _keystone_route(g, token):
 
 
 PASSAGE_USAGE = ("passage DIFFICULTY[/NAME] ID before PULL spawn SPAWN[,SPAWN...] way X Y Z way|jump X Y Z "
-                 "[way|jump X Y Z ...] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN ...] | comment")
+                 "[way|jump X Y Z ...] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN | by lure SPAWN drop SPELL [guard SPELL] ...] | comment")
 
 
 def _parse_passage(g, rest, lineno):
@@ -1238,8 +1238,8 @@ def _parse_passage(g, rest, lineno):
             raise _Bad(usage)
         kind, i = t[i + 1], i + 2
         spell, hold, turn_spell, turn = 0, 0, 0, (0.0, 0.0, 0.0)
-        if kind not in ("walk", "conceal", "hold"):
-            raise _Bad(f"unknown means {kind!r} (walk, conceal, hold)")
+        if kind not in ("walk", "conceal", "hold", "lure"):
+            raise _Bad(f"unknown means {kind!r} (walk, conceal, hold, lure)")
         if kind == "conceal":
             spell = _uint(t[i], "conceal spell") if i < len(t) else 0
             if not spell:
@@ -1260,6 +1260,21 @@ def _parse_passage(g, rest, lineno):
             if hold not in spawns:
                 raise _Bad(f"hold spawn {hold} is not a spawn of the passage")
             i += 1
+        elif kind == "lure":
+            hold = _uint(t[i], "lure spawn", 0xFFFFFFFFFFFFFFFF) if i < len(t) else 0
+            if hold not in spawns:
+                raise _Bad(f"`by lure` needs a spawn of the passage, not {hold}")
+            if len(t) - i < 3 or t[i + 1] != "drop":
+                raise _Bad("expected `by lure SPAWN drop SPELL [guard SPELL]`")
+            spell = _uint(t[i + 2], "drop spell")
+            if not spell:
+                raise _Bad("`drop` needs the spell that takes the member out of the creature's sight")
+            i += 3
+            if i < len(t) and t[i] == "guard":
+                turn_spell = _uint(t[i + 1], "guard spell") if i + 1 < len(t) else 0
+                if not turn_spell:
+                    raise _Bad("`guard` needs a spell")
+                i += 2
         means.append((kind, spell, hold, turn_spell, turn))
     for other in g.passages:
         if (other.difficulty, other.route, other.id) == (difficulty, route, number):
@@ -2103,7 +2118,7 @@ PASSAGE_TABLES = (
      "Bots: the creatures a passage leads past"),
     ("bot_dungeon_passage_means",
      "  `ordinal` INT UNSIGNED NOT NULL COMMENT 'the order the means are tried in',\n"
-     "  `means` ENUM('walk','conceal','hold') NOT NULL COMMENT 'walk = the way is clear of every creature; conceal = a member casts spell_id over the party; hold = a member holds hold_spawn under a crowd control',\n"
+     "  `means` ENUM('walk','conceal','hold','lure') NOT NULL COMMENT 'walk = the way is clear of every creature; conceal = a member casts spell_id over the party; hold = a member holds hold_spawn under a crowd control; lure = hold_spawn notices a member, which casts spell_id when the others are past, turn_spell guards it',\n"
      "  `spell_id` INT UNSIGNED NOT NULL DEFAULT 0,\n"
      "  `hold_spawn` BIGINT UNSIGNED NOT NULL DEFAULT 0,\n"
      "  PRIMARY KEY (`map_id`, `difficulty_id`, `route`, `passage`, `ordinal`)\n",
@@ -2124,6 +2139,7 @@ def passage_sql(guides):
     out = [f"CREATE TABLE IF NOT EXISTS `{t}` (\n{_PASSAGE_KEY}{body}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='{c}';\n"
            for t, body, c in PASSAGE_TABLES]
     out += [_add_column_sql("bot_dungeon_passage_means", c, d) for c, d in PASSAGE_MEANS_COLUMNS]
+    out.append("ALTER TABLE `bot_dungeon_passage_means` MODIFY COLUMN `means` ENUM('walk','conceal','hold','lure') NOT NULL COMMENT 'walk = the way is clear of every creature; conceal = a member casts spell_id over the party; hold = a member holds hold_spawn under a crowd control; lure = hold_spawn notices a member, which casts spell_id when the others are past, turn_spell guards it';\n")
     out += [f"DELETE FROM `{t}`;\n" for t, _body, _c in PASSAGE_TABLES]
     passages, points, spawns, means = [], [], [], []
     for g in guides:

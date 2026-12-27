@@ -452,8 +452,8 @@ lust route log-27677950/8 | the log's Heroism at 85 s, 5 s after the first hit
 # route log-27677950: Hunter-Survival casts Gather Berries at 16 s
 # route log-27677950: Shaman-Restoration casts Burn Incense at 253 s
 # The keystone route of a logged +21 party of route blood's five specializations, written and followed as the others (`given`). The Grizzled Warbringer
-# 11000483 and the pack 11000642-11000645 of the Heart of Rage are pulls of it for the same reason as on the others: its party runs past both, the second under
-# the Shroud of Concealment that covers the causeway pack too, and no member has a control that holds the Warbringer.
+# 11000483 and the pack 11000642-11000645 of the Heart of Rage are no pulls of it, as in its log: a member draws the Warbringer away and drops it, and the pack is
+# passed with the causeway pack under one Shroud of Concealment.
 # route log-22980036: log 22980036: second 0 is the start of the key's timer, fight second 8.7 (the fight's 1481.7 s less the clear time's 1518.0 s without 45 s for deaths)
 named_route 16 log-22980036 given | raider.io run 22980036, Warcraft Logs VqtQ1w4mBkYLD68A#29
 pull 16010 of log-22980036 spawn 11000510,11000513,11000528,11000508,11000485,11000527,11000506,11000522,11000500,11000520,11000473,11000514,11000533,11000542,11000543,12197020,11000545,11000504 | route log-22980036 pulls 1-9: 18 creatures, 106 forces
@@ -1258,22 +1258,20 @@ route keystone/log-27677950 37 spawn 11000482,11000481,11000486 | reference firs
 route keystone/log-27677950 38 spawn 12190001 | reference first hit 1343 s, 35 forces: Loa Speaker Nanea x1
 # route log-27677950: the log's Heroism at 1464 s, 18 s after the first hit on Nalorakk: the boss's pull plan casts it
 passage keystone/log-27677950 1 before 33 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
-pull 16360 of log-22980036 spawn 11000483,11000642,11000643,11000644,11000645 | route log-22980036 pulls 36-37: 5 creatures, 46 forces
-stand chain 16360 tank | the log's party leaves the packs alive; they stand on the way
 pull 16380 of log-22980036 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000482,11000486 | route log-22980036 pulls 38-39: 8 creatures, 85 forces
 stand chain 16380 tank 4872.0 -4857.5 -54.2 | the log's tank stands at (4872, -4857) from 1100 to 1155 s; first hit 1097 s
 pull 16410 of log-22980036 spawn 11000460,12197001,12197003,12197000,12197002 | route log-22980036 pull 41, carried into Nalorakk
 stand chain 16410 party 4999.5 -4826 -23.3 | the logs' tanks run the carried pack round by the north edge, 52 yd inside the Vine Door
 # route log-22980036 before kill 246404 (Nalorakk): 195 forces, 775 of 729 so far; the log's boss fight 1291-1473 s
-route keystone/log-22980036 36 spawn 11000483 | the log's party leaves it alive; it stands on the way, 25 forces: Grizzled Warbringer x1
-route keystone/log-22980036 37 spawn 11000642,11000643,11000644,11000645 | the log's party leaves it alive; it stands on the way, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
 route keystone/log-22980036 38 spawn 11000470,12197004,12197005,12197006,12197007 | reference first hit 1097-1098 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
 route keystone/log-22980036 39 spawn 11000481,11000482,11000486 | reference first hit 1100 s, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
 route keystone/log-22980036 40 spawn 12190001 | reference first hit 1172 s, 35 forces: Loa Speaker Nanea x1
 route keystone/log-22980036 41 spawn 11000460,12197001,12197003,12197000,12197002 into 246404 keys 20 | reference first hit 1265-1286 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1357 s, the boss is pulled at 1291 s
 # route log-22980036: the log's Heroism at 1293 s, 2 s after the first hit on Nalorakk: the boss's pull plan casts it
-passage keystone/log-22980036 2 before 36 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
-passage keystone/log-22980036 3 before 38 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
+passage keystone/log-22980036 2 before 38 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
+passage keystone/log-22980036 3 before 38 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
+passage keystone/log-22980036 4 before 38 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+passage keystone/log-22980036 5 before 38 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | when the longer passage did not serve: through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
 tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
 tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
@@ -11022,29 +11020,6 @@ corridor keystone/log-22980036 35 drag 15 4565.8 -5220.2 52.4 10.5
 corridor keystone/log-22980036 35 drag 16 4570.0 -5213.5 52.4 8.0
 corridor keystone/log-22980036 35 drag 17 4567.5 -5202.0 52.4 12.0
 corridor keystone/log-22980036 35 stand 0 4567.5 -5202.0 52.4 13.5
-corridor keystone/log-22980036 36 to 0 4486.4 -4911.8 13.3 3.0
-corridor keystone/log-22980036 36 to 1 4491.2 -4914.4 13.2 4.2
-corridor keystone/log-22980036 36 to 2 4504.4 -4911.9 14.1 12.0
-corridor keystone/log-22980036 36 to 3 4517.6 -4909.3 14.0 3.1
-corridor keystone/log-22980036 36 to 4 4530.9 -4906.8 13.7 7.1
-corridor keystone/log-22980036 36 to 5 4544.7 -4907.7 13.7 12.0
-corridor keystone/log-22980036 36 to 6 4558.6 -4908.7 7.8 12.0
-corridor keystone/log-22980036 36 to 7 4572.5 -4909.6 -1.7 12.0
-corridor keystone/log-22980036 36 to 8 4586.4 -4910.5 -15.3 8.3
-corridor keystone/log-22980036 36 to 9 4600.3 -4911.5 -17.5 12.0
-corridor keystone/log-22980036 36 to 10 4613.6 -4915.3 -19.1 6.3
-corridor keystone/log-22980036 36 to 11 4626.9 -4919.2 -20.9 12.0
-corridor keystone/log-22980036 36 to 12 4636.4 -4913.4 -23.6 12.0
-corridor keystone/log-22980036 36 to 13 4645.9 -4907.7 -26.0 12.0
-corridor keystone/log-22980036 36 to 14 4655.4 -4901.9 -27.7 11.7
-corridor keystone/log-22980036 36 to 15 4647.6 -4890.1 -26.6 12.0
-corridor keystone/log-22980036 36 stand 0 4697.4 -4880.9 -26.2 10.6
-corridor keystone/log-22980036 37 to 0 4697.4 -4880.9 -26.2 9.0
-corridor keystone/log-22980036 37 to 1 4699.5 -4889.4 -26.2 3.9
-corridor keystone/log-22980036 37 to 2 4712.5 -4886.3 -26.2 3.0
-corridor keystone/log-22980036 37 to 3 4725.5 -4883.2 -26.6 3.0
-corridor keystone/log-22980036 37 to 4 4738.6 -4880.1 -27.3 5.1
-corridor keystone/log-22980036 37 stand 0 4745.8 -4881.6 -27.7 7.6
 corridor keystone/log-22980036 38 to 0 4697.4 -4880.9 -26.2 7.3
 corridor keystone/log-22980036 38 to 1 4709.8 -4882.2 -26.1 8.1
 corridor keystone/log-22980036 38 to 2 4722.2 -4883.5 -26.5 12.0
@@ -11566,7 +11541,6 @@ phase keystone/log-22980036 gather 16220 "snow field"
 phase keystone/log-22980036 gather 16310 "ridge"
 phase keystone/log-22980036 boss 244100 "Sentinel of Winter"
 phase keystone/log-22980036 way "walk to the stairs"
-phase keystone/log-22980036 gather 16360 "stairs and causeway" tank 4710.3 -4880.5 -27.5 | log-22980036: the log leaves the gather unfought: its tank's nearest pass, 16 yd from the pack's centre
 phase keystone/log-22980036 gather 16380 "stairs and causeway 2"
 phase keystone/log-22980036 gather pulls 40 "Loa Speaker Nanea" tank 4965.8 -4850.4 -23.4 | log-22980036: the log's tank at the gather's deaths, 1255-1255 s
 phase keystone/log-22980036 gather 16410 "Nalorakk's pack"

@@ -116,7 +116,7 @@ A `passage` line is a stretch of a pull route on which the party passes creature
 
 ```
 passage DIFFICULTY[/NAME] ID before PULL spawn S[,S...] way X Y Z way|jump X Y Z [way|jump X Y Z ...] [by MEANS ...] | comment
-MEANS = walk | conceal SPELL [turn SPELL at X Y Z] | hold SPAWN
+MEANS = walk | conceal SPELL [turn SPELL at X Y Z] | hold SPAWN | lure SPAWN drop SPELL [guard SPELL]
 
 passage keystone/blood 2 before 32 spawn 11000460,12197000 way 4780 -4868 -42 way 4798 -4868.5 -55.9 jump 4818.8 -4860.9 -55.4 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment
 ```
@@ -125,8 +125,10 @@ DIFFICULTY and `/NAME` are a `route` line's; ID (from 1, unique in its route) nu
 pull of the same route it leads to. `spawn` lists the creatures passed (`creature.guid`). The points are the way in order:
 the party gathers at the first and the passage ends at the last; `jump` is a point reached by a jump from the one before
 it. Each `by` is a means, tried in line order: `walk` (the way is clear of every creature), `conceal SPELL` (a member casts
-it over the party; with `turn`, that member casts the turn spell at X Y Z on the walk, turning the creatures there) and
-`hold SPAWN` (a member holds one of the passed creatures under a crowd control). With no means left, or no `by` at all,
+it over the party; with `turn`, that member casts the turn spell at X Y Z on the walk, turning the creatures there),
+`hold SPAWN` (a member holds one of the passed creatures under a crowd control) and `lure SPAWN drop SPELL [guard SPELL]` (a member
+lets the creature notice it and casts the drop spell once the others are out of its reach; the guard spell, its own or another
+member's, is cast on it first). With no means left, or no `by` at all,
 the creatures are pulled. Tables `bot_dungeon_passage`, `bot_dungeon_passage_point`, `bot_dungeon_passage_spawn` and
 `bot_dungeon_passage_means` (`ordinal` = place in the line), compiled by `--encounters`, which deletes every row of the
 four and inserts the guides' rows again.
