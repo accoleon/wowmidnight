@@ -16,8 +16,8 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 
 | subcommand | question it answers | reference pages it needs |
 |---|---|---|
-| `audit` | damage per in-combat second per spec and per ability; casts/min, hits/cast, per hit, crit, targets per second | DamageDone/Friendlies (else DamageTaken/Enemies), Casts/Friendlies |
-| `survival` | the tank's incoming damage, avoidance, absorbs, the spec's deferred-damage pool (Stagger), healing received, effective loss | DamageTaken/Friendlies, Healing/Friendlies |
+| `audit` | damage per in-combat second per spec and per ability; casts/min, hits/cast, per hit, crit, targets per second; per spec, for all damage and the ten largest abilities, [damage by the number of creatures struck](#damage-and-windows) | DamageDone/Friendlies (else DamageTaken/Enemies), Casts/Friendlies |
+| `survival` | the tank's incoming damage, avoidance, absorbs, the spec's deferred-damage pool (Stagger), healing received, effective loss; [damage taken in the window](#damage-and-windows) by member and enemy ability | DamageTaken/Friendlies, Healing/Friendlies |
 | `gather` | first damage on the new pack (on both sides the creatures of the window's fight, none damaged before it) from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
 | `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
 | `mana` | the healer's mana every 10 s beside the logged healer's; per spell the casts, mana and healing a minute | Casts/Friendlies (classResources), Healing/Friendlies |
@@ -29,7 +29,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `buffs` | every buff each player holds, applications a minute and time up, with the buffs only one side has |
 | `healing` | heals given by player and spell, and the absorbs that stopped damage on each player |
 | `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack |
-| `align --on ENTRY [--watch ENTRY,…]` | one stretch of the key, each member beside the logged player of its spec on one clock (second 0 = the party's first hit on ENTRY): the life of the watched creatures, the creatures its casts name, its casts in order, its damage on them every `--step` seconds, and per ability casts, hits, damage per hit and what is missing; one log and its party per call (`--ref`, `--party`), `--window FROM-TO` in key seconds. Also: each member's first damage after the pull (the first damage of its side in the window), the creature and whether the tank had struck it; the party's damage, in all and on the first creature of ENTRY, in the first `--first` seconds (35) after its first hit; that creature's death and each cast of `--casts-of SPELL` (repeatable; ticks 5 s apart or closer are one cast); how often each member changes its target ([Target changes](#target-changes)) |
+| `align --on ENTRY [--watch ENTRY,…]` | one stretch of the key, each member beside the logged player of its spec on one clock (second 0 = the party's first hit on ENTRY): the life of the watched creatures, the creatures its casts name, its casts in order, its damage on them every `--step` seconds, and per ability casts, hits, damage per hit and what is missing; one log and its party per call (`--ref`, `--party`), `--window` ([`align` windows](#damage-and-windows)). Also: each member's first damage after the pull (the first damage of its side in the window), the creature and whether the tank had struck it; the party's damage, in all and on the first creature of ENTRY, in the first `--first` seconds (35) after its first hit; that creature's death and each cast of `--casts-of SPELL` (repeatable; ticks 5 s apart or closer are one cast); how often each member changes its target ([Target changes](#target-changes)) |
 | `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike; what the damage dealers aim their targeted casts at while creatures of several entries live, per log of `--ref` and `--more-refs` and ours, and the pairs the logs agree on | Casts and DamageDone/Friendlies |
 | `idle` | the share of combat without an action, over the fight and after each cooldown; our hits that have no cast row, counted as actions |
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
@@ -76,6 +76,21 @@ to its span or its party's first wipe.
 
 - Per-spec spell roles (interrupt, mobility, mitigation, tag, burst, deferred-damage pool) are the `SPEC_KIT` table
   keyed by spec id; a spell the table does not name falls back to its DB2 SpellEffect rows.
+
+## Damage and windows
+
+- **Damage dealt** is amount plus absorbed on both sides, in every analysis: a creature's ward takes no part of a hit away.
+- **By the number of creatures struck** (`audit`): each second of a player's combat is in one class, 1, 2-4, 5-8 or 9+, the creatures the whole
+  party of its side strikes in it. Per class: seconds, damage a second, hits a second and damage a hit, and the shortfall split into fewer hits
+  (the missing hits a second at the reference's damage a hit) and smaller hits (the rest). The column of 7 and more targets in the table per
+  spec counts the creatures the player itself strikes.
+- **Damage taken in the window** (`survival`, with `--window` FROM-TO, `gather:K`, `chain:N` or `boss:ENTRY`): per member and enemy ability
+  the hits that land, the damage before absorbs, absorbed and taken, a member of the specialization; the logs' unmitigated damage too, which
+  ours does not record.
+- **`align` windows**: `--window FROM-TO` is the same key seconds on both sides (default 0-300). A named window is each side's own: a gather's
+  from its begin to `--after` seconds past its stand, a boss's from its first blow to its death.
+- **`tank-gather` windows**: a gather's figures are those from its begin to its stand; a window that marks no begin ahead of its stand
+  (FROM-TO, a boss) is measured whole.
 
 ## Phases and gathers
 

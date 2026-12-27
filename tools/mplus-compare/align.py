@@ -188,15 +188,19 @@ def cast_seconds(of, spell, key):
     return out
 
 
-def swing_tables(sec, ref, parties, start, hi, until):
-    """Each member's target changes beside its logged player, from second `start` of the key to `until`, else to our party's first
-    wipe, else to `hi`."""
+def swing_tables(sec, ref, parties, log_start, log_hi, until, ours_windows=None):
+    """Each member's target changes beside its logged player, from the start of the party's window to `until`, else to its first wipe,
+    else to the window's end; the log over as many seconds from `log_start`. Without `ours_windows` a party's window is the log's."""
     rows, why, without = [], [], []
     for P in parties:
+        if ours_windows is not None and P not in ours_windows:
+            continue
+        start, hi = (log_start, log_hi) if ours_windows is None else ours_windows[P]
         deaths = [((t - P.start) / 1000, g) for g, times in P.deaths.items() for t in times]
         revived = [((t - P.start) / 1000, g) for t, g, _ in P.db.rows(list(P.members), "death", "revived", P.start, P.start + int(1e8), P.run)]
         wipe = MC.swings.first_wipe(deaths, revived, set(P.members), float("inf"))
         end = MC.swings.span_end(until, wipe and wipe[0], hi)
+        log_end = log_start + (end - start)
         players = ref.players()
         for g, m in sorted(P.members.items(), key=lambda x: x[1]["spec"]):
             logged = next((a for a, p in players.items() if p["spec"] == m["spec"]), None)
@@ -204,13 +208,13 @@ def swing_tables(sec, ref, parties, start, hi, until):
                 without.append(m["spec"])
                 continue
             ours, kicks, assist = MC.swings.our_side(P.db.q, P.run, g, P.start, end)
-            log = MC.swings.log_side(ref, logged, m["spec"], end)
-            a = MC.swings.measure([x for x in log[0] if x[0] >= start], [x for x in log[1] if x[0] >= start])
+            log = MC.swings.log_side(ref, logged, m["spec"], log_end)
+            a = MC.swings.measure([x for x in log[0] if x[0] >= log_start], [x for x in log[1] if x[0] >= log_start])
             b = MC.swings.measure([x for x in ours if x[0] >= start], [x for x in kicks if x[0] >= start])
             if not a or not b:
                 without.append(f"{m['spec']} (no swing in {'the log' if not a else P.label})")
                 continue
-            rows += [[m["spec"], "log", f"{start:g}-{end:.0f}", *MC.swings.rates(a)], [m["spec"], P.label, f"{start:g}-{end:.0f}", *MC.swings.rates(b)]]
+            rows += [[m["spec"], "log", f"{log_start:g}-{log_end:.0f}", *MC.swings.rates(a)], [m["spec"], P.label, f"{start:g}-{end:.0f}", *MC.swings.rates(b)]]
             why += [[m["spec"], P.label, reason, n] for reason, n in sorted(MC.swings.reasons(b["pairs"], assist).items(), key=lambda x: (-x[1], x[0]))]
     if without:
         sec.notes.append("no target changes by the auto attack for: " + ", ".join(dict.fromkeys(without)))
@@ -218,9 +222,14 @@ def swing_tables(sec, ref, parties, start, hi, until):
     sec.table("our target changes by the reason of the target row before them", ["spec", "side", "reason", "changes"], why)
 
 
-def section(ref, parties, spells, on, watched, before, after, step, key_window, first_s=FIRST_S, casts_of=(), until=None):
+def section(ref, parties, spells, on, watched, before, after, step, key_window, first_s=FIRST_S, casts_of=(), until=None,
+            ours_windows=None, named=None):
+    """`key_window` (lo, hi) key seconds of both sides; a named window gives each party its own in `ours_windows`, and its `named`."""
     sec = MC.Section("align", "One stretch of the key, member beside member on one clock")
     lo, hi = key_window
+    if ours_windows is None:
+        ours_windows = {P: key_window for P in parties}
+    stretch = f"the window {named}" if named else f"{lo:g} to {hi:g} s of the key"
     r = ref_side(ref, lo, hi, on, casts_of)
     label = lambda e: r["names"].get(e) or str(e)  # noqa: E731
     name = lambda s: "Auto Attack" if not s or s in (1, 6603, 75) else spells.name(s)  # noqa: E731
@@ -229,13 +238,16 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
         raise MC.Fail(f"the reference hits no creature {on} from {lo:g} to {hi:g} s")
     sides, dead = [shifted(r, zero[0])], zero[1] - zero[0]
     for P in parties:
-        ours = our_side(P, lo, hi, on, casts_of)
+        if P not in ours_windows:
+            sec.notes.append(f"{P.label}: no {named}")
+            continue
+        ours = our_side(P, *ours_windows[P], on, casts_of)
         at = first_life(lives_of(ours["hits"]), on)
         if at is None:
-            sec.notes.append(f"{P.label}: no hit on {label(on)} from {lo:g} to {hi:g} s")
+            sec.notes.append(f"{P.label}: no hit on {label(on)} in {stretch}")
         else:
             sides.append(shifted(ours, at[0]))
-    sec.sources += [f"second 0 = the first hit on {label(on)} ({on}); damage and casts of the party from {lo:g} to {hi:g} s of the key, pets with their owner",
+    sec.sources += [f"second 0 = the first hit on {label(on)} ({on}); damage and casts of the party in {stretch}, pets with their owner; damage = amount plus absorbed",
                     f"abilities: seconds 0 to {dead:.0f}, when the logged {label(on)} took its last hit; damage in thousands"]
     rows = []
     for i, side in enumerate(sides):
@@ -245,7 +257,7 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
                 rows.append([label(entry), who, a + side["zero"], a, b, b - a, total / 1e3])
     sec.table("life of the watched creatures", ["creature", "side", "key s", "first hit", "last hit", "lived", "damage k"], rows)
     sec.notes += [n for s in sides for n in s.get("notes", [])]
-    sec.table(f"first damage after the pull (the first damage of each side from {lo:g} to {hi:g} s of the key)",
+    sec.table(f"first damage after the pull (the first damage of each side in {stretch})",
               ["spec", "side", "key s", "s after the pull", "creature struck", "tank had struck it"], first_damage(sides, label))
     got, keys = first_seconds(sides, on, first_s)
     sec.table(f"damage in the first {first_s:g} s after the first hit on {label(on)}", ["member", "side", "all k", f"on {label(on)} k"], got)
@@ -258,7 +270,7 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
     sec.table(f"{label(on)}: its death and casts, seconds after the first hit on it",
               ["side", "first hit, key s", "died", *[f"{name(s)} ({s})" for s in casts_of]], rows)
     if parties:
-        swing_tables(sec, ref, parties, lo, hi, until)
+        swing_tables(sec, ref, parties, lo, hi, until, ours_windows)
     whole, tables = [], []
     for member, spec in sorted(r["members"].items(), key=lambda x: x[1]):
         pairs = [(sides[0], member)] + [(s, g) for s in sides[1:] for g, sp in s["members"].items() if sp == spec]

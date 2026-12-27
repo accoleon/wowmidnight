@@ -889,3 +889,35 @@ def test_the_forces_of_a_run_without_details_are_those_of_its_season(mc, tmp_pat
     assert mc.ref_forces(SimpleNamespace(record=record)) == ({7: 5, 8: 0}, 700)
     assert mc.ref_forces(SimpleNamespace(record=json.loads((tmp_path / "halls/2.json").read_text()))) == ({7: 5, 8: 0}, 500)
     assert mc.ref_forces(SimpleNamespace(record={})) == ({}, 0)
+
+
+def test_damage_by_creatures_struck_and_the_split_of_the_shortfall(mc):
+    """Hand-worked: the reference strikes 1 creature in seconds 0 and 1, the party 3 in second 2. Ours hits half as often on the one, and
+    as often but half as hard on the three."""
+    spells = SimpleNamespace(name=lambda s: "Slam")
+
+    def player(hits, ally=()):
+        damage = [(t, 100, amount, 0, False, key) for t, amount, key in hits]
+        return {"damage": damage, "casts": [], "struck": mc.struck_by_second(damage + [(t, 100, 1, 0, False, key) for t, key in ally])}
+    ref = player([(0.1, 100, "a"), (1.1, 100, "a"), (2.1, 100, "a"), (2.2, 100, "b"), (2.3, 100, "c")])
+    ours = player([(0.1, 100, "a"), (1.1, 0, "a"), (2.1, 50, "a"), (2.2, 50, "b"), (2.3, 50, "c")], ally=[(1.5, "a")])
+    rows = {(r[0], r[1]): r[2:] for r in mc.creature_table(spells, [ref], [ours])}
+    # one creature: the reference 200 in 2 s; ours 100 in 2 s (the hit of 0 is no hit; the ally's hit puts second 1 in the class)
+    assert rows["all damage", "1"] == [2, 100, 1, 100, 2, 50, 0.5, 100, 50, 50, 0]
+    # 2-4: 300 against 150 in one second, three hits each: all of it smaller hits
+    assert rows["Slam", "2-4"] == [1, 300, 3, 100, 1, 150, 3, 50, 150, 0, 150]
+    assert mc.shortfall((600, 6, 2), (100, 1, 2)) == (250, 250, 0)
+    assert mc.shortfall((600, 6, 2), (0, 0, 2)) == (300, 300, 0)
+
+
+def test_damage_taken_is_a_mean_of_the_players_of_a_spec(mc):
+    """Two players of one spec: each figure is half their sum; before absorbs = amount + absorbed + blocked; a member's own damage, a dodge
+    and a redirect are no hit."""
+    players = {1: {"spec": "Rogue-Outlaw"}, 2: {"spec": "Rogue-Outlaw"}}
+    ref = SimpleNamespace(players=lambda: players, owner=dict, master=lambda: ({}, {50: "Dive"}))
+
+    def hit(target, **kw):
+        return {"type": "damage", "sourceID": 9, "targetID": target, "abilityGameID": 50, "hitType": 1, **kw}
+    got = mc.ref_taken(ref, None, [hit(1, amount=60, absorbed=30, blocked=10, unmitigatedAmount=400), hit(2, amount=100, unmitigatedAmount=200),
+                                   hit(1, amount=0, hitType=7), hit(1, amount=5, sourceID=2), hit(2, amount=5, abilityGameID=6940)])
+    assert dict(got) == {("Rogue-Outlaw", "Dive"): [1, 300, 100, 15, 80]}
