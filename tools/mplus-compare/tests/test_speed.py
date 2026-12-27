@@ -92,5 +92,5 @@ def test_all_prints_each_analysis_as_it_prints_alone(env):
             assert sections[name] == json.loads(alone.stdout)["sections"][0], name
         else:
             assert sections[name]["title"] == f"{name}: not run", name
-    assert list(sections) == [n for n in ("audit", "survival", "gather", "healer", "mana", "tank-gather", "kicks", "census", "buffs",
-                                          "healing", "cooldowns", "targets", "idle", "leaves", "follow") if n in sections]
+    assert list(sections) == [n for n in ("audit", "survival", "gather", "healer", "mana", "tank-gather", "tank-position", "kicks", "census", "buffs",
+                                          "healing", "cooldowns", "targets", "idle", "leaves", "follow", "abilities", "uptime", "presses") if n in sections]

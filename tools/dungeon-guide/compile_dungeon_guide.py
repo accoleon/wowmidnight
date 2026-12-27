@@ -178,6 +178,24 @@ class ChainStand:
 
 
 @dataclass
+class Phase:
+    """A `phase keystone[/NAME] ...` line: one phase of a route by name, in the order of the route. `gather CHAIN` (or `gather pulls
+    N[,N...]` for route pulls no `pull` line holds) with the tank's stand point where the chain's `stand` line gives none; `boss
+    ENTRY`; `way`, what lies between the phase before and the next; `boss ENTRY "name" on cast|aura SPELL | on health PCT`, a phase
+    of the boss's fight and the server event that begins it. Offline tools read them (`mplus-compare`); nothing is compiled."""
+    line: int
+    route: int
+    kind: str           # gather | boss | way | boss_phase
+    name: str
+    chain: int = 0
+    pulls: tuple = ()
+    entry: int = 0
+    point: tuple | None = None
+    on: str | None = None      # boss_phase: cast | aura | health
+    value: int = 0
+
+
+@dataclass
 class Pull:
     """A `pull CHAIN spawn S[,S...] | label` line: the creature spawns one chained pull gathers."""
     line: int
@@ -361,6 +379,7 @@ class Guide:
     named_routes: list = field(default_factory=list)  # NamedRoute, in file order
     carry_kills: list = field(default_factory=list)  # (line, carry boss entry, creature entry, comment), in kill order
     chain_stands: list = field(default_factory=list)  # ChainStand, in file order
+    phases: list = field(default_factory=list)      # Phase, in file order
     kills: list = field(default_factory=list)
     pulls: list = field(default_factory=list)
     pull_entries: dict = field(default_factory=dict)  # spawn id -> creature entry, read from world.creature
@@ -540,6 +559,7 @@ def parse_text(text, path, problems):
             problems.add(path, p.line, f"passage {p.id} comes before route pull {p.before_pull}, which is not a "
                                        f"`route {word}{of} {p.before_pull}` line of the guide")
     _check_corridor(guide, path, problems)
+    _check_phases(guide, path, problems)
     routed = {r.route for r in guide.routes}
     for named in guide.named_routes:
         if named.id not in routed:
@@ -862,6 +882,9 @@ def _parse_line(g, word, rest, lineno, pending, prev):
             g.chain_stands.append(ChainStand(lineno, chain, "party", (_num(m.group(6), "x"), _num(m.group(7), "y"),
                                                                      _num(m.group(8), "z")), tags, comment))
         return prev
+    if word == "phase":
+        g.phases.append(_parse_phase(g, rest, lineno))
+        return prev
     if word == "named_route":
         head, comment = _split_label(rest)
         m = re.fullmatch(r"(\d+)\s+([a-z][a-z0-9-]*)\s+(?:given|tank\s+(\d+)(?:\s+seconds\s+(\d+))?)", head)
@@ -1024,7 +1047,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                 raise _Bad(f"spawn {min(set(other.spawns) & set(spawns))} is already avoided on line {other.line}")
         g.avoids.append(Avoid(lineno, route, keep, spawns))
         return prev
-    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, focus, carry_kill, named_route, lust, stand, walk, "
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, boon, kill_first, focus, carry_kill, named_route, lust, stand, phase, walk, "
                "kill, pull, route, passage, corridor, avoid, burst, guard, strike, wing, encounter)")
 
 
@@ -1091,6 +1114,76 @@ def _parse_window(g, word, rest, lineno):
         actions.append((action if action in words else int(action), at, target))
     log = re.search(r"\blog (-?\d+(?:\.\d+)?) s\b", comment)
     return Burst(lineno, route, anchor, anchor_id, anchor_s, spec, actions, float(log.group(1)) if log else None)
+
+
+PHASE_USAGE = ('phase keystone[/NAME] gather CHAIN|pulls N[,N...] "name" [tank X Y Z] | boss ENTRY "name" [on cast|aura SPELL | on health PCT] '
+               '| way "name"')
+
+
+def _parse_phase(g, rest, lineno):
+    head = _split_label(rest)[0]
+    m = re.fullmatch(r'(\S+)\s+(?:gather\s+(?:(\d+)|pulls\s+([\d,]+))\s+"([^"]+)"(?:\s+tank\s+(\S+)\s+(\S+)\s+(\S+))?'
+                     r'|boss\s+(\d+)\s+"([^"]+)"(?:\s+on\s+(cast|aura|health)\s+(\d+))?|way\s+"([^"]+)")', head)
+    if not m:
+        raise _Bad(f"expected `{PHASE_USAGE}`")
+    route = _keystone_route(g, m[1])
+    if m[4] is not None:
+        pulls = tuple(int(x) for x in m[3].split(",") if x) if m[3] else ()
+        point = tuple(_num(v, a) for v, a in zip(m.group(5, 6, 7), "xyz")) if m[5] else None
+        return Phase(lineno, route, "gather", m[4], chain=int(m[2] or 0), pulls=pulls, point=point)
+    if m[9] is not None:
+        if m[10] == "health" and not 0 < int(m[11]) < 100:
+            raise _Bad("the health share is 1 to 99 percent")
+        return Phase(lineno, route, "boss_phase" if m[10] else "boss", m[9], entry=int(m[8]), on=m[10], value=int(m[11] or 0))
+    return Phase(lineno, route, "way", m[12])
+
+
+def gather_point(guide, phase):
+    """Where the tank stops and fights a gather: the phase line's point, else the place of its chain's `stand` line; None without one."""
+    if phase.point:
+        return phase.point
+    return next((s.point for s in guide.chain_stands if s.chain == phase.chain and any(s.point)), None)
+
+
+def _check_phases(guide, path, problems):
+    keystone = ROUTE_DIFFICULTIES["keystone"]
+    bosses = {k.entry for k in guide.kills}
+    for route in sorted({p.route for p in guide.phases}):
+        of = _route_text(guide, route)
+        mine = [p for p in guide.phases if p.route == route]
+        pulls = {r.number: set(r.spawns) for r in guide.routes if r.difficulty == keystone and r.route == route}
+        spawns = set().union(*pulls.values()) if pulls else set()
+        chains = {p.chain: p for p in guide.pulls if p.route == route}
+        names, gathered, fought = set(), set(), set()
+        for i, p in enumerate(mine):
+            key = (p.entry if p.kind == "boss_phase" else 0, p.name)
+            if key in names:
+                problems.add(path, p.line, f"phase {p.name!r} is already named for {of}")
+            names.add(key)
+            if p.kind == "way" and not i:
+                problems.add(path, p.line, f"way {p.name!r} has no phase before it")
+            if p.kind in ("boss", "boss_phase") and p.entry not in bosses:
+                problems.add(path, p.line, f"boss {p.entry} has no `kill` line")
+            if p.kind == "boss_phase" and p.entry not in fought:
+                problems.add(path, p.line, f"phase {p.name!r} of boss {p.entry} stands before the boss's own `phase` line")
+            if p.kind == "boss":
+                fought.add(p.entry)
+            if p.kind != "gather":
+                continue
+            if p.chain:
+                if p.chain not in chains or not set(chains[p.chain].spawns) & spawns:
+                    problems.add(path, p.line, f"phase {p.name!r} names no pull: {of} has no `pull {p.chain}` with a creature of its pulls")
+                    continue
+                if p.chain in gathered:
+                    problems.add(path, p.line, f"chain {p.chain} is already named for {of}")
+                gathered.add(p.chain)
+            elif missing := [n for n in p.pulls if n not in pulls]:
+                problems.add(path, p.line, f"phase {p.name!r} names no pull: {of} has no route pull {missing[0]}")
+            if gather_point(guide, p) is None:
+                problems.add(path, p.line, f"gather {p.name!r} has no stand point (`tank X Y Z`, or a `stand chain` line with one)")
+        for chain, pull in chains.items():
+            if chain not in gathered and set(pull.spawns) & spawns:
+                problems.add(path, pull.line, f"pull {chain} of {of} is named by no `phase` line")
 
 
 def _keystone_route(g, token):

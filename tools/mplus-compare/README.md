@@ -18,10 +18,10 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 |---|---|---|
 | `audit` | damage per in-combat second per spec and per ability; casts/min, hits/cast, per hit, crit, targets per second | DamageDone/Friendlies (else DamageTaken/Enemies), Casts/Friendlies |
 | `survival` | the tank's incoming damage, avoidance, absorbs, the spec's deferred-damage pool (Stagger), healing received, effective loss | DamageTaken/Friendlies, Healing/Friendlies |
-| `gather` | first damage on the new pack from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
+| `gather` | first damage on the new pack (on both sides the creatures of the window's fight, none damaged before it) from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
 | `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
 | `mana` | the healer's mana every 10 s beside the logged healer's; per spell the casts, mana and healing a minute | Casts/Friendlies (classResources), Healing/Friendlies |
-| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand; then every [gather](#gathers) on the clock of its first blow: its length, the defensives standing 1 s after the stand begins, the tank's lowest health, per creature the tank's first strike and the damage it has done there when another member first strikes it, and its casts second by second from the stand, ours beside the logs' with p values (the unit of a p is the log and the key of one party, never a creature or a gather) | Casts and DamageDone/Friendlies, DamageTaken/Friendlies, positions (optional) |
+| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand ([the stand](#phases-and-gathers)); then every [gather](#phases-and-gathers) on the clock of its first blow: its length, the defensives standing 1 s after the stand begins, the tank's lowest health, per creature the tank's first strike and the damage it has done there when another member first strikes it, and its casts second by second from the stand, ours beside the logs' with p values (the unit of a p is the log and the key of one party, never a creature or a gather) | Casts and DamageDone/Friendlies, DamageTaken/Friendlies, positions (optional) |
 | `tank-position` | per 0.5 s the tank's speed and direction against its facing (forward, strafe, back), the creatures within 30 and 8 yd and behind, the pack's spread and centroid; per phase (walk, stand) the median speed, direction shares, time to 90% of the pack within 8 yd, spread at stand +0/+4/+8 s | positions (resources) on any cached page; the reference side only: ours carries no creature positions and no continuous tank facing, so it prints a line saying what is missing |
 | `kicks` | enemy casts begun, interrupted, stopped, completed per caster | Casts/Enemies, Interrupts/Friendlies |
 | `census` | every ability's casts and damage events per minute per spec; abilities the reference casts and ours never does; `triggered`: the log counts casts a talent triggers, the damage events compare | Casts/Friendlies |
@@ -68,27 +68,42 @@ to its span or its party's first wipe.
   or more hold ten casts on it and each lies ten points off an even split on the same side.
 - A keystone log's seconds count from the start of the key's timer, as ours do (the countdown before it is negative); the report's header gives the
   fight second that is and what it was read from. A raid log's count from its pull. `--window`, `--ref-end`, `--ref-begin` and `--ref-stand` take these seconds.
-- `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. `gather:K` is the reference's K-th [gather](#gathers) and, in each
-  of our parties, the chain that holds most of its creatures; the report names the place, the creatures and the pairing. A window
-  begins at the gather's first blow and its stand is the stand described there. `chain:N` is our chain N and the gather it makes.
+- `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO` ([phases and gathers](#phases-and-gathers)).
   `--ref-begin`/`--ref-stand` replace the detected anchors; `--before`/`--after` cut stand windows.
 
 - Per-spec spell roles (interrupt, mobility, mitigation, tag, burst, deferred-damage pool) are the `SPEC_KIT` table
   keyed by spec id; a spell the table does not name falls back to its DB2 SpellEffect rows.
 
-## Gathers
+## Phases and gathers
 
-A gather is the creatures of one place of the dungeon drawn to one stand, on both sides; the places are those [by place](#by-place),
-boss places excepted. A pause inside a place does not end a gather; a place holds two only when every creature of the first is dead
-before the next is struck. A walk place belongs to the place after it. A creature of ours is paired with the log's by place and entry, so
-ours and the log's are never paired by their number in the order: `1 to 1`, `2 of ours make 1 of the log's`, `1 of ours makes gathers
-4, 5 of the log's` and `none of ours holds its creatures` are what the pairing table says. A gather's length runs from its first blow to
-the stand: the log's is where its tank first stands still, once `--gather-min` creatures are in the fight, near where they die; ours is
-the chain's `stand` row. A length is pooled only from parties in which one chain of ours makes that gather alone.
+A phase is what the route of a side marks in the dungeon guide (`phase` lines, `tools/dungeon-guide/README.md`): a gather, a boss, or
+the way after one. No command reads a phase or a stand from how a side moved. Every command that names one (`anchors`, `gather`,
+`survival`, `healer`, `mana`, `tank-gather`, `tank-position`, `timeline`, `kills`, the analyses [by place](#by-place) and `--window
+gather:K` or `chain:N`) reads it through `phases.py`, the same for a log and for a key of ours:
 
-Without a data file for the dungeon, or when the log cannot tell where a place starts, the gathers are the older
-ones and the report says they are approximate, with the reason: the log's first blows split at pauses of 6 s, ours the K-th chain,
-so gather K of one side need not be gather K of the other.
+- **begin**: the first blow on a creature the phase marks (a boss: on the boss);
+- **stand** (gathers): the first second from the begin at which the tank is within 10 yd of the marked stand point, while the gather's
+  creatures live;
+- **end**: the last death of a marked creature. A phase one of whose creatures is not seen to die has the last death seen;
+- **way**: from the end of the phase before to the begin of the next.
+
+A key's route is the one its party was given; a log's is its own route `log-<run id>`, and a log without one has no phases. A creature of
+ours is the spawn its `pull engaged` row names; another creature, and every creature of a log, is the spawn of its entry nearest to where
+it was first seen (`<guide>.spawns.tsv`, within mplus-ref's 45 yd). The tank's places are the log's resources, and our `member_sample`
+rows (the events' own places in an archive without them). A tank that never comes to the point is reported as `never at the marked
+stand, nearest N yd`, and one without places as `no positions of the tank`: that gather has no stand, no draw and no stand window.
+`--ref-stand` replaces the log's stand alone.
+
+The K-th gather of `gather:K` is the K-th gather phase of the log's route, in the route's order, whose creatures the log struck; a party's
+gather K is the phase of its route with that name. `chain:N` is the phase of our chain N. Without a data file, a guide or a route with
+phases, a stand window needs `--ref-begin` and `--ref-stand`, and ours has none.
+
+The chain's `stand` row is the controller's own order. It stands in one column, `controller's stand order, s after arrival`: the seconds
+from the tank's arrival at the marked point to that row. It is compared with no log.
+
+`phase-points --dungeon D` prints stand points for gather lines that hold `tank 0 0 0`: where the tank of the route's log stands when the
+gather's creatures die, or, for a gather it leaves unfought (under half of them die), its nearest pass by the pack. `--log ROUTE=RUN` names
+the log of a route that is not named `log-RUN`.
 
 ## Casts of ours
 
@@ -109,12 +124,9 @@ A window the cached pages do not cover stops the command with exit 2 and names t
 
 ## By place
 
-The places, and where each begins in a key or a log, are `mplus-run`'s: the `[[place]]` rows of the dungeon's data file
-(`--dungeon KEY`; default: the file whose `reference` directory holds the `--ref` run), read by
-`tools/mplus-run/places.py`. A log whose creatures do not tell a place's start takes it from the data file's log rules
-(`tools/mplus-run/README.md`, "A dungeon's data file"); where they tell none, the place, and the one before it, are left out for that log, and the
-reason is named. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`;
-logs and keys are read in parallel.
+A place here is a [phase](#phases-and-gathers) of the side's route, from its begin to the next phase's begin (`--dungeon KEY` names the
+data file whose guide marks them; default: the file whose `reference` directory holds the `--ref` run). A log without phases of its own
+route is refused. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`; logs and keys are read in parallel.
 
 Ratios are taken over a window that begins at the place's first blow on both sides and is equally long on both: `--length`
 seconds (100), cut at the end of the shorter side (its next place, the first wipe of ours in the place, or the end of the
@@ -144,10 +156,9 @@ the tables state the length, the keys and the logs.
 with the log `mplus-run report` compares it with (`Dungeon.log_beside`: the log its route was read from), or with `--ref`. `report.md` holds the
 tables, `report.json` every number; the terminal shows the ranked list with `--out`, every table but the per-key ones without.
 
-- **Phases** begin and end with an event: a gather's `draw` (the place's first blow to the stand), `stand` (to the last kill), `walk` (to the next
-  place's first blow), and a boss. The stand is the tank's first stop with nine tenths of the gather's creatures in the fight, on both sides. A
-  phase our key ends early is compared with as many seconds of the log's. A place entered before an earlier gather is left out and named in a note.
-- **Seconds before the party's first death** are compared and ranked; those after it have their own tables. A dead member's seconds count nowhere.
+- **Phases** are [the route's](#phases-and-gathers): a gather's `draw` (begin to stand), `stand` (to its end), `walk` (a way of the route,
+  or what follows a phase to the next begin), and a boss. A gather without a stand has no `draw` and no `stand` phase and is named in a
+  note. A phase our key ends early is compared with as many seconds of the log's.
 - **Places** are read at a member's casts on both sides, as a log has them only there. A distance needs three casts.
 - **Seconds without a cast** and casts count the spells both sides cast, by name (an override has another id), over every feature that writes
   a cast of ours: `rotation`, `heal`, `cooldown`, `encounter.move_ability`, trinkets, interrupts, the gather's `chain`. What one side alone casts is
@@ -181,8 +192,10 @@ every table.
 - **The weight** of the ranked list is our creatures a key x (extra seconds x the damage a second the creature deals to the party in the logs + its extra finished casts
   a life x the damage of a finished one there), in thousands. A cast-bar spell that deals no damage under its own name (a summon, a heal, a smaller maximum of health)
   adds nothing: read its count.
-- **Kill order**: per [gather](#gathers) of two creatures or more, the seconds from the stand to each kill, and the entry's place in the order by its median. A log
-  whose blows do not tell where a place starts is in no table by place.
+- **By phase**, both sides: from the last death before the phase to its begin, from that death to the stand, the phase's begin to its end,
+  and the controller's column.
+- **Kill order**: per [gather](#phases-and-gathers) of two creatures or more, the seconds from the stand to each kill, and the entry's place in the order by its median. A log
+  or key whose route has no phases is in no table by phase.
 
 A creature's health grows with the key level, so a log a level lower kills it sooner with the same damage: `damage on it` shows the difference.
 

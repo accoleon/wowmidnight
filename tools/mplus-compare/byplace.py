@@ -23,6 +23,7 @@ if str(RUN_DIR) not in sys.path:
 
 import archive as arc  # noqa: E402
 import places  # noqa: E402
+import phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
 
 MC = None
 NAMES = ("abilities", "uptime", "presses")
@@ -93,7 +94,8 @@ def ref_side(layout_path, selector, cache_dir):
     layout = places.Layout(Path(layout_path))
     r = MC.resolve_ref(selector, MC.WclCache(cache_dir))
     state = hashlib.sha256()
-    for f in (HERE / "mplus-compare", HERE / "byplace.py", RUN_DIR / "places.py", HERE.parent / "lib" / "wcl.py"):
+    for f in (HERE / "mplus-compare", HERE / "byplace.py", HERE / "phases.py", RUN_DIR / "places.py", HERE.parent / "lib" / "wcl.py",
+              *(p for p in phases.files(layout) if p)):
         state.update(f.read_bytes())
     state.update(json.dumps([layout.data, r.record, sorted(r.pages)], sort_keys=True, default=str).encode())
     kept = MC.runtime_root() / "cache" / "mplus-compare" / f"places-{selector.replace('#', '-')}-{state.hexdigest()[:16]}.json"
@@ -119,7 +121,10 @@ def read_ref(layout, r):
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
     damage, _, side = places.log_side(MC, layout, r)
     selector = str(r.record.get("run_id") or r.selector)
-    bounds, why = places.log_bounds(layout, r, side, damage)
+    read, _, why = phases.of_log(layout, r, (damage, side))
+    if why:
+        raise places.Fail(f"log {selector} has no phases: {why}")
+    bounds = phases.bounds(read)
     creature = {e.get("abilityGameID") for e in r.events("DamageTaken") if e.get("targetID") in players and e.get("sourceID") not in players
                 and e.get("sourceID") not in owner} - {places.MELEE}
     dmg, active, recorded = defaultdict(list), defaultdict(lambda: defaultdict(set)), set()
@@ -139,11 +144,11 @@ def read_ref(layout, r):
     for e in r.events("Casts", "Friendlies"):
         if e["type"] == "cast" and e.get("sourceID") in players and e.get("abilityGameID") not in MC.NOT_A_CAST:
             casts[str(e["sourceID"])].append([round(r.fs(e["timestamp"]), 3), e.get("abilityGameID")])
-    return dict(label=selector, log=True, places=intervals(bounds, side.n, True), order=[p["name"] for p in layout.places], wipes=[],
+    return dict(label=selector, log=True, places=intervals(bounds, side.n, True), order=[x["name"] for x in read], wipes=[],
                 members=[[str(a), p["spec"]] for a, p in sorted(players.items())], dmg={g: sorted(v) for g, v in dmg.items()},
                 active={g: [[s, sorted(v)] for s, v in sorted(by.items())] for g, by in active.items()},
                 casts={g: sorted(v) for g, v in casts.items()}, recorded=sorted(recorded), potions=[],
-                names={str(i): n for i, n in sorted(abilities.items()) if n}, unplaced=places.why_said(why))
+                names={str(i): n for i, n in sorted(abilities.items()) if n})
 
 
 def aura_up(rows):
@@ -220,9 +225,15 @@ def read_key(path, run, instance, layout_path, label):
         raise MC.Fail(f"{path} run {run} holds no keystone of instance {instance} in {layout.name}")
     rows = db.read(key)
     side = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
-    out = ours_side(MC.Ours(str(path)), key, places.key_bounds(layout, rows, side), rows.end, rows.wipes)
+    out = key_side(layout, path, key, rows, side)
     out["label"] = label or out["label"]
     return out
+
+
+def key_side(layout, path, key, rows, side):
+    """`ours_side` of one read key, its places the phases of its route as a log's are."""
+    read, _, why = phases.of_key(layout, path, key, rows, side)
+    return ours_side(MC.Ours(str(path)), key, phases.bounds(read), rows.end, rows.wipes) | ({"unplaced": why} if why else {})
 
 
 def submit(pool, ctx, dungeon=None):
@@ -513,7 +524,6 @@ def presses(logs, keys):
 def sections(name, logs, keys, length=LENGTH_S):
     """One of NAMES as a section; it names the logs that have places without a start."""
     sec = one_section(name, logs, keys, length)
-    sec.notes += [f"log {j['label']} has no start for {j['unplaced']}" for j in logs if j.get("unplaced")]
     return sec
 
 

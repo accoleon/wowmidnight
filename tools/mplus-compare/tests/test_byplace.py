@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from guides import write_guide
+
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parent / "mplus-compare"
 CODE, START, T0 = "PlacesLog", 10_000, 1_000_000
@@ -53,7 +55,7 @@ def make_log(root, seconds=60):
                       f'startTime: {START - 8000}, endTime: {START + 200_000}) {{ data }} }} }} }}')
     events = lambda v: {"reportData": {"report": {"events": {"data": v, "nextPageTimestamp": None}}}}
     hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 10 if t < 40 else 11, "abilityGameID": 100, "amount": 1000,
-             "buffs": "400.300." if t < 20 else "400."} for t in range(10, seconds)]
+             "buffs": "400.300." if t < 20 else "400.", "x": 0, "y": (300 if t < 40 else 600) * 100, "resourceActor": 2} for t in range(10, seconds)]
     page(cache, 3, q("DamageDone"), events(hits))
     page(cache, 4, q("Casts"), events([{"timestamp": ms(12), "type": "cast", "sourceID": 3, "abilityGameID": 201},
                                        {"timestamp": ms(12.5), "type": "cast", "sourceID": 3, "abilityGameID": 400},
@@ -65,8 +67,9 @@ def make_log(root, seconds=60):
     (store / "7.json").write_text(json.dumps({"run_id": 7, "mythic_level": 10, "clear_time_ms": 200_000, "roster": [], "wcl": {
         "report": CODE, "fight": 1, "report_start_ms": 0, "fight_start_ms": START - 8000, "fight_end_ms": START + 200_000}}))
     (root / "dungeons").mkdir()
+    halls = write_guide(root / "dungeons", "test-halls", [(1, "hall", {1: (CRITTER, 300, 0)}, (5, 0)), (2, "den", {2: (BRUTE, 600, 0)}, (605, 0))], logs=(7,))
     (root / "dungeons" / "test-halls.toml").write_text(
-        f'name = "Test Halls"\nmap = 77\nchallenge_mode = 9\n[[place]]\nname = "start"\n[[place]]\nname = "hall"\ncreatures = [{CRITTER}]\n'
+        f'name = "Test Halls"\nmap = 77\nchallenge_mode = 9\nguide = "{halls}"\n[[place]]\nname = "start"\n[[place]]\nname = "hall"\ncreatures = [{CRITTER}]\n'
         f'[[place]]\nname = "den"\ncreatures = [{BRUTE}]\n')
     return cache
 
@@ -98,6 +101,8 @@ def make_db(root, wipe_at=None):
     ev(-10, 3, "Combat.spec.spec_set", {"to": 71})
     ev(-5, 3, "Group.run.enter", who)
     ev(5, None, "Group.run.keystone", who | {"result": "running", "level": 10, "challenge_mode": 9, "elapsed_ms": 5000})
+    ev(19, 3, "Group.pull.engaged", {"guid": "C", "spawn_id": 1, "entry": CRITTER})
+    ev(19, 3, "Group.pull.engaged", {"guid": "B", "spawn_id": 2, "entry": BRUTE})
     for t in range(20, 60):
         brute = t >= 50
         spell = 102 if t == 21 else 0 if t % 3 == 0 else 101

@@ -43,6 +43,9 @@ stand chain CHAIN party X Y Z [tag SPAWN,...] | comment   # the members wait at 
 stand chain CHAIN tank [X Y Z] | comment   # the party goes with the tank to its last pack, or to the place
 named_route ID NAME tank SPECIALIZATION [seconds N] | comment   # another Mythic Keystone route of the dungeon; stands above the lines that name it
 named_route ID NAME given | comment   # a route only a party that was given it by name follows
+phase keystone[/NAME] gather CHAIN|pulls N[,N...] "name" [tank X Y Z] | comment   # a gather of the route (below)
+phase keystone[/NAME] boss ENTRY "name" [on cast|aura SPELL | on health PCT]   # a boss of the route, or a phase of its fight
+phase keystone[/NAME] way "name"       # what lies between the phase before and the next
 lust route [NAME/]7 | comment             # a Mythic Keystone route pull the party casts its Bloodlust on
 walk X Y Z UIMAP | label           # a point walked before the next kill (z is for the checks only)
 kill 241812 X Y UIMAP [radius R] | boss name
@@ -51,6 +54,15 @@ route keystone/NAME PULL spawn S[,S...] [into BOSS [keys MIN[-MAX]]] | label   #
 passage keystone/NAME ID before PULL spawn S[,S...] way X Y Z jump X Y Z by walk | comment   # creatures passed unfought (below)
 tip ROLE text                      # ROLE = EVERYONE | TANK | HEALER | DAMAGE, or `-` for none
 ```
+
+`phase` lines name the phases of a route in its order; offline tools read them (`mplus-compare`), nothing compiles them and no server
+row holds them. A gather is one chain (`pull CHAIN of NAME`), or `pulls N,...` for route pulls no `pull` line holds; its creatures are the
+spawns of that chain which the route's pulls hold. Its stand point is where the tank stops and fights: `tank X Y Z` on the line, else
+the place of the chain's `stand` line (a `stand` line the server reads keeps its meaning, so a point the server does not use stands on
+the phase line). A boss's own line comes before the phases of its fight, each begun by a server event: a cast, an aura or a health
+share. A route with `phase` lines fails the check when a chain that holds creatures of the route is named by none, a gather has no
+stand point, or a gather names no pull of the route. `<guide>.spawns.tsv` beside a guide holds the entry and place (`guid entry x y z`)
+of the spawns its phases mark, for the tools that read a log without a world database.
 
 A `boon` names the kill step it belongs to (its boss entry, like `gate`). While that step is current and the party is
 out of combat, a living member without the aura (or, with `refresh`, holding it under S seconds) sends the puller to
