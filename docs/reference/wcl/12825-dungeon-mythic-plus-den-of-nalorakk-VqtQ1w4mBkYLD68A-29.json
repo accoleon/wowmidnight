@@ -5568,5 +5568,523 @@
    "pet_owner": null
   }
  ],
- "keystone": 21
+ "keystone": 21,
+ "player_buffs": {
+  "Rogue-Subtlety 1": {
+   "duration_s": 1481.711,
+   "auras": [
+    {
+     "spell": 196911,
+     "name": "Shadow Techniques",
+     "applications": 2430,
+     "per_min": 98.4,
+     "uptime_pct": 96.6
+    },
+    {
+     "spell": 1269163,
+     "name": "Ancient Arts",
+     "applications": 1560,
+     "per_min": 63.17,
+     "uptime_pct": 29.1
+    },
+    {
+     "spell": 1264521,
+     "name": "Find Weakness",
+     "applications": 1531,
+     "per_min": 62.0,
+     "uptime_pct": 82.9
+    },
+    {
+     "spell": 1310414,
+     "name": "Devastating Power",
+     "applications": 660,
+     "per_min": 26.73,
+     "uptime_pct": 87.2
+    },
+    {
+     "spell": 441326,
+     "name": "Flawless Form",
+     "applications": 562,
+     "per_min": 22.76,
+     "uptime_pct": 83.5
+    },
+    {
+     "spell": 1264297,
+     "name": "Cold Blood",
+     "applications": 397,
+     "per_min": 16.08,
+     "uptime_pct": 44.7
+    },
+    {
+     "spell": 428488,
+     "name": "Exhilarating Execution",
+     "applications": 395,
+     "per_min": 16.0,
+     "uptime_pct": 42.7
+    },
+    {
+     "spell": 112942,
+     "name": "Shadow Focus",
+     "applications": 248,
+     "per_min": 10.04,
+     "uptime_pct": 47.2
+    },
+    {
+     "spell": 441786,
+     "name": "Escalating Blade",
+     "applications": 236,
+     "per_min": 9.56,
+     "uptime_pct": 83.3
+    },
+    {
+     "spell": 1287771,
+     "name": "Rune of Masterful Cunning",
+     "applications": 193,
+     "per_min": 7.82,
+     "uptime_pct": 73.8
+    },
+    {
+     "spell": 385727,
+     "name": "Silent Storm",
+     "applications": 147,
+     "per_min": 5.95,
+     "uptime_pct": 51.4
+    },
+    {
+     "spell": 1305376,
+     "name": "Devoured Strength",
+     "applications": 112,
+     "per_min": 4.54,
+     "uptime_pct": 15.6
+    },
+    {
+     "spell": 1245369,
+     "name": "Beacon of the Savior",
+     "applications": 106,
+     "per_min": 4.29,
+     "uptime_pct": 22.0
+    },
+    {
+     "spell": 1244893,
+     "name": "Beacon of the Savior",
+     "applications": 97,
+     "per_min": 3.93,
+     "uptime_pct": 16.9
+    },
+    {
+     "spell": 1229746,
+     "name": "Arcanoweave Insight",
+     "applications": 84,
+     "per_min": 3.4,
+     "uptime_pct": 63.3
+    },
+    {
+     "spell": 196980,
+     "name": "Master of Shadows",
+     "applications": 79,
+     "per_min": 3.2,
+     "uptime_pct": 16.0
+    },
+    {
+     "spell": 386237,
+     "name": "Fade to Nothing",
+     "applications": 79,
+     "per_min": 3.2,
+     "uptime_pct": 41.9
+    },
+    {
+     "spell": 343173,
+     "name": "Premeditation",
+     "applications": 75,
+     "per_min": 3.04,
+     "uptime_pct": 18.6
+    },
+    {
+     "spell": 1287665,
+     "name": "Rune of Lingering",
+     "applications": 73,
+     "per_min": 2.96,
+     "uptime_pct": 32.0
+    },
+    {
+     "spell": 441640,
+     "name": "Smokescreen",
+     "applications": 71,
+     "per_min": 2.88,
+     "uptime_pct": 10.4
+    },
+    {
+     "spell": 157128,
+     "name": "Saved by the Light",
+     "applications": 70,
+     "per_min": 2.83,
+     "uptime_pct": 14.2
+    },
+    {
+     "spell": 185422,
+     "name": "Shadow Dance",
+     "applications": 65,
+     "per_min": 2.63,
+     "uptime_pct": 36.5
+    },
+    {
+     "spell": 385960,
+     "name": "Lingering Shadow",
+     "applications": 65,
+     "per_min": 2.63,
+     "uptime_pct": 67.2
+    },
+    {
+     "spell": 393969,
+     "name": "Danse Macabre",
+     "applications": 65,
+     "per_min": 2.63,
+     "uptime_pct": 35.4
+    },
+    {
+     "spell": 432607,
+     "name": "Holy Bulwark",
+     "applications": 55,
+     "per_min": 2.23,
+     "uptime_pct": 16.8
+    },
+    {
+     "spell": 1317581,
+     "name": "Venomcursed Ascendance",
+     "applications": 49,
+     "per_min": 1.98,
+     "uptime_pct": 33.8
+    },
+    {
+     "spell": 1966,
+     "name": "Feint",
+     "applications": 43,
+     "per_min": 1.74,
+     "uptime_pct": 17.3
+    },
+    {
+     "spell": 1307927,
+     "name": "Venomcursed Haste",
+     "applications": 39,
+     "per_min": 1.58,
+     "uptime_pct": 30.0
+    },
+    {
+     "spell": 1297663,
+     "name": "Halazzi's Rite",
+     "applications": 37,
+     "per_min": 1.5,
+     "uptime_pct": 26.1
+    },
+    {
+     "spell": 1241866,
+     "name": "Glistening Radiance",
+     "applications": 34,
+     "per_min": 1.38,
+     "uptime_pct": 10.0
+    },
+    {
+     "spell": 1297664,
+     "name": "Akil'zon's Rite",
+     "applications": 28,
+     "per_min": 1.13,
+     "uptime_pct": 19.4
+    },
+    {
+     "spell": 434029,
+     "name": "Vampiric Speed",
+     "applications": 22,
+     "per_min": 0.89,
+     "uptime_pct": 7.4
+    },
+    {
+     "spell": 1295898,
+     "name": "Versatile Ritual",
+     "applications": 17,
+     "per_min": 0.69,
+     "uptime_pct": 16.4
+    },
+    {
+     "spell": 36554,
+     "name": "Shadowstep",
+     "applications": 16,
+     "per_min": 0.65,
+     "uptime_pct": 2.2
+    },
+    {
+     "spell": 1239091,
+     "name": "Lesser Weapon",
+     "applications": 16,
+     "per_min": 0.65,
+     "uptime_pct": 6.7
+    },
+    {
+     "spell": 432502,
+     "name": "Sacred Weapon",
+     "applications": 15,
+     "per_min": 0.61,
+     "uptime_pct": 20.3
+    },
+    {
+     "spell": 1295901,
+     "name": "Masterful Ritual",
+     "applications": 14,
+     "per_min": 0.57,
+     "uptime_pct": 13.1
+    },
+    {
+     "spell": 2983,
+     "name": "Sprint",
+     "applications": 13,
+     "per_min": 0.53,
+     "uptime_pct": 10.5
+    },
+    {
+     "spell": 121471,
+     "name": "Shadow Blades",
+     "applications": 13,
+     "per_min": 0.53,
+     "uptime_pct": 14.0
+    },
+    {
+     "spell": 1297761,
+     "name": "Voracious Heart of Ula'tek",
+     "applications": 13,
+     "per_min": 0.53,
+     "uptime_pct": 17.6
+    },
+    {
+     "spell": 1295899,
+     "name": "Critical Ritual",
+     "applications": 12,
+     "per_min": 0.49,
+     "uptime_pct": 10.9
+    },
+    {
+     "spell": 1295900,
+     "name": "Hasty Ritual",
+     "applications": 12,
+     "per_min": 0.49,
+     "uptime_pct": 11.8
+    },
+    {
+     "spell": 1784,
+     "name": "Stealth",
+     "applications": 11,
+     "per_min": 0.45,
+     "uptime_pct": 11.1
+    },
+    {
+     "spell": 432496,
+     "name": "Holy Bulwark",
+     "applications": 11,
+     "per_min": 0.45,
+     "uptime_pct": 14.9
+    },
+    {
+     "spell": 1242775,
+     "name": "Farstrider's Step",
+     "applications": 11,
+     "per_min": 0.45,
+     "uptime_pct": 0.0
+    },
+    {
+     "spell": 434107,
+     "name": "Vampiric Aura",
+     "applications": 10,
+     "per_min": 0.4,
+     "uptime_pct": 5.4
+    },
+    {
+     "spell": 1239002,
+     "name": "Lesser Bulwark",
+     "applications": 9,
+     "per_min": 0.36,
+     "uptime_pct": 7.1
+    },
+    {
+     "spell": 465,
+     "name": "Devotion Aura",
+     "applications": 8,
+     "per_min": 0.32,
+     "uptime_pct": 91.8
+    },
+    {
+     "spell": 1307578,
+     "name": "Soulcoil Barrier",
+     "applications": 8,
+     "per_min": 0.32,
+     "uptime_pct": 7.6
+    },
+    {
+     "spell": 185311,
+     "name": "Crimson Vial",
+     "applications": 7,
+     "per_min": 0.28,
+     "uptime_pct": 1.9
+    },
+    {
+     "spell": 59628,
+     "name": "Tricks of the Trade",
+     "applications": 6,
+     "per_min": 0.24,
+     "uptime_pct": 96.9
+    },
+    {
+     "spell": 65116,
+     "name": "Stoneform",
+     "applications": 6,
+     "per_min": 0.24,
+     "uptime_pct": 3.2
+    },
+    {
+     "spell": 462854,
+     "name": "Skyfury",
+     "applications": 5,
+     "per_min": 0.2,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 1224098,
+     "name": "Tricks of the Trade",
+     "applications": 5,
+     "per_min": 0.2,
+     "uptime_pct": 3.1
+    },
+    {
+     "spell": 1236616,
+     "name": "Light's Potential",
+     "applications": 5,
+     "per_min": 0.2,
+     "uptime_pct": 10.1
+    },
+    {
+     "spell": 1297665,
+     "name": "Nalorakk's Rite",
+     "applications": 5,
+     "per_min": 0.2,
+     "uptime_pct": 5.1
+    },
+    {
+     "spell": 5277,
+     "name": "Evasion",
+     "applications": 4,
+     "per_min": 0.16,
+     "uptime_pct": 2.7
+    },
+    {
+     "spell": 31224,
+     "name": "Cloak of Shadows",
+     "applications": 4,
+     "per_min": 0.16,
+     "uptime_pct": 1.4
+    },
+    {
+     "spell": 192082,
+     "name": "Wind Rush",
+     "applications": 4,
+     "per_min": 0.16,
+     "uptime_pct": 2.4
+    },
+    {
+     "spell": 1297655,
+     "name": "Jan'alai's Rite",
+     "applications": 4,
+     "per_min": 0.16,
+     "uptime_pct": 3.3
+    },
+    {
+     "spell": 6673,
+     "name": "Battle Shout",
+     "applications": 3,
+     "per_min": 0.12,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 11327,
+     "name": "Vanish",
+     "applications": 3,
+     "per_min": 0.12,
+     "uptime_pct": 0.0
+    },
+    {
+     "spell": 32182,
+     "name": "Heroism",
+     "applications": 3,
+     "per_min": 0.12,
+     "uptime_pct": 8.1
+    },
+    {
+     "spell": 315496,
+     "name": "Slice and Dice",
+     "applications": 3,
+     "per_min": 0.12,
+     "uptime_pct": 96.0
+    },
+    {
+     "spell": 114018,
+     "name": "Shroud of Concealment",
+     "applications": 2,
+     "per_min": 0.08,
+     "uptime_pct": 2.0
+    },
+    {
+     "spell": 1271545,
+     "name": "Warding Incense",
+     "applications": 2,
+     "per_min": 0.08,
+     "uptime_pct": 69.3
+    },
+    {
+     "spell": 1044,
+     "name": "Blessing of Freedom",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 0.5
+    },
+    {
+     "spell": 97463,
+     "name": "Rallying Cry",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 1.1
+    },
+    {
+     "spell": 156910,
+     "name": "Beacon of Faith",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 0.5
+    },
+    {
+     "spell": 1235108,
+     "name": "Flask of the Magisters",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 100.0
+    },
+    {
+     "spell": 1250805,
+     "name": "Summoning Ritual",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 0.1
+    },
+    {
+     "spell": 1264426,
+     "name": "Void-Touched",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 99.7
+    },
+    {
+     "spell": 1285644,
+     "name": "Hearty Well Fed",
+     "applications": 1,
+     "per_min": 0.04,
+     "uptime_pct": 100.0
+    }
+   ]
+  }
+ }
 }
