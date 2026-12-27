@@ -396,7 +396,7 @@ class Run:
         if extra and not o["force"]:
             raise Fail(f"{self.s} already holds {len(extra)} staged bot(s) outside the pool cap ({', '.join(extra[:5])}; "
                        "an earlier staged run): the stage names collide and a staged group comes back online at a "
-                       "restart: use a fresh slice, or --force")
+                       f"restart: ./stack.sh reset-db {self.s}, then ./stack.sh up {self.s}, or --force")
         boot = min([*o["steps"], *o["down"]])
         self.boot_n = boot
         write_conf(self.s, {"Bot.AutoLogin.Min": boot, "Bot.AutoLogin.Max": boot, "Bot.AutoLogin.Races": o["races"],

@@ -115,6 +115,14 @@
 #                                          trap slice-stale-seeded-build). Each stack's network is its own
 #                                          /24 from STACK_SUBNET_POOL (default 10.200.0.0/14), recorded as
 #                                          STACK_SUBNET in the stack's .env, not a /16 of the daemon's pool
+#   ./stack.sh reset-db <name>             a slice's bots start over without a new build: take its containers down
+#                                          (as `down`), replace its MySQL datadir with a new reflink of the DB
+#                                          template (as `new` does) and remove the bots' event archive
+#                                          (logs/worldserver/bots-events.sqlite, -wal, -shm). The tree, build,
+#                                          configs, deploy directory, logs and branch stay. `up` then starts
+#                                          it, with the compiled guides and the branch's SQL applied as after
+#                                          `new`. Refused while an `mplus-run play` or `dev-loop.sh` of the
+#                                          slice runs; slices only, never the live stack.
 #   ./stack.sh prune-networks [--remove]   the wow-* project networks that have no stack directory under
 #                                          stacks/active/ and no running container: listed (dry run), and
 #                                          removed only with --remove
@@ -279,6 +287,20 @@ report_template_age() {
         info "warning:   the branch's sql/), so a conclusion that depends on the live world needs a"
         info "warning:   refresh: ./stack.sh template   (it quiesces the live stack for ~20 s)"
     fi
+}
+# clone_db_template <name> [subdir] - a slice's MySQL datadir: a reflink of the DB template under
+# stacks/active/<name>/<subdir> (default mysql).
+clone_db_template() {
+    local name="$1" sub="${2:-mysql}" used_before used_after clone_kib
+    log "Reflink-cloning the DB template"
+    used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
+    copy_reflink stacks/db-template/mysql "stacks/active/$name/$sub"
+    used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
+    # The clone's CoW share is the filesystem delta / (a second helper container measuring the
+    # datadir with `du`) used to say it as a percentage - a whole extra `docker run` per `new` for
+    # one info line. The delta alone carries the information, and the line is measured, not guessed.
+    clone_kib="$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$used_before" --after "$used_after")"
+    info "mysql: $(stack_dir "$name")/mysql (filesystem gained $(( clone_kib / 1024 )) MiB; the rest is shared with the template)"
 }
 datadir_size() { # datadir_size <stack> - reported from inside the stack's db container
     docker exec "wow-$1-db" du -sh /var/lib/mysql 2>/dev/null | cut -f1 || echo '?'
@@ -822,16 +844,7 @@ cmd_new() {
     info "worktree: $dir/tree"
 
     # 2. the data: a reflink clone of the DB template (~1 s, no extra bytes)
-    log "Reflink-cloning the DB template"
-    local used_before used_after
-    used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
-    copy_reflink stacks/db-template/mysql "stacks/active/$name/mysql"
-    used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
-    # The clone's CoW share is the filesystem delta / (a second helper container measuring the
-    # datadir with `du`) used to say it as a percentage - a whole extra `docker run` per `new` for
-    # one info line. The delta alone carries the information, and the line is measured, not guessed.
-    local clone_kib; clone_kib="$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$used_before" --after "$used_after")"
-    info "mysql: $dir/mysql (filesystem gained $(( clone_kib / 1024 )) MiB; the rest is shared with the template)"
+    clone_db_template "$name"
 
     # 3. the configs: the main configs with slice-safe values
     log "Preparing configs (bot pool $bots/$max${clone_data:+, data cloned})"
@@ -1682,6 +1695,12 @@ compose_up_tolerant() {
 cmd_up() {
     local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; ensure_stack_subnet "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
     if slice_client_pending "$n"; then slice_client_setup "$n"; fi
+    # A datadir `reset-db` replaced gets the compiled guides `new` imports, before the worldserver reads them;
+    # the marker stays when the import fails, so the next `up` tries again.
+    if [ -f "$(stack_dir "$n")/.fresh-db" ]; then
+        log "Checking the compiled guides"
+        if ensure_slice_guides "$n"; then rm -f "$(stack_dir "$n")/.fresh-db"; fi
+    fi
     restore_slice_deploy "$n"
     wait_world_ready "$n"; ensure_slice_rev "$n"
 }
@@ -1690,6 +1709,59 @@ cmd_up() {
 # the datadir, configs, logs and deploy dir are bind mounts, and `up` puts the deployed binaries back
 # (restore_slice_deploy). The builder is not a compose service and is untouched.
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" down; }
+
+# slice_busy <name> -> "<pid>: <command line>" of an `mplus-run play` or `dev-loop.sh --stack` of the slice,
+# empty when none runs. This process's ancestors do not count: `mplus-run play` calls `reset-db` itself.
+slice_busy() {
+    local name="$1" own=" " pid="$$" f arg prev tool play named stack args
+    while [ "${pid:-0}" -gt 1 ]; do own+="$pid "; pid="$(proc_ppid "$pid")"; done
+    for f in "$PROC_ROOT"/[0-9]*/cmdline; do
+        pid="${f%/cmdline}"; pid="${pid##*/}"
+        case "$own" in *" $pid "*) continue ;; esac
+        mapfile -d '' -t args 2>/dev/null < "$f" || continue
+        prev="" tool="" play=0 named=0 stack=0
+        for arg in "${args[@]}"; do
+            case "${arg##*/}" in mplus-run|dev-loop.sh) tool="${arg##*/}" ;; esac
+            [ "$arg" != play ] || play=1
+            [ "$arg" != "$name" ] || named=1
+            if [ "$prev" = --stack ] && [ "$arg" = "$name" ]; then stack=1; fi
+            prev="$arg"
+        done
+        if { [ "$tool" = mplus-run ] && [ "$play$named" = 11 ]; } || { [ "$tool" = dev-loop.sh ] && [ "$stack" = 1 ]; }; then
+            printf '%s: %s' "$pid" "${args[*]}"
+            return 0
+        fi
+    done
+}
+
+# reset-db <name> - a new datadir and event archive for a slice; everything else of the stack stays.
+cmd_reset_db() {
+    local name="$1" dir busy
+    valid_stack_name "$name" || die "not a stack name: '$name' (one path component, no '/')"
+    case "$name" in wowmidnight|wow-*) die "reset-db works on a slice only, never on the live stack ('$name')" ;; esac
+    require_stack "$name"
+    dir="$(stack_dir "$name")"
+    if [ -L "$dir" ] || ! grep -qx "STACK_NAME=$name" "$(env_file "$name")"; then
+        die "'$name' is not a slice: $dir is a link or its .env does not name it"
+    fi
+    [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
+    busy="$(slice_busy "$name")"
+    [ -z "$busy" ] || die "slice '$name' is in use, wait for it or stop it - $busy"
+
+    log "Resetting the database of stack '$name'"
+    cmd_down "$name"
+    # Cloned beside the old datadir first: a copy that fails leaves the slice as it was.
+    rm -rf "$dir/mysql.new"
+    clone_db_template "$name" mysql.new
+    rm -rf "$dir/mysql"
+    mv "$dir/mysql.new" "$dir/mysql"
+    rm -f "$dir/logs/worldserver/bots-events.sqlite"{,-wal,-shm}
+    # What `new` writes into a slice's database: the guides and, with a client, the realm row. `up` writes both
+    # again when it finds the marker and no CLIENT_ACCOUNT_ID.
+    sed -i '/^CLIENT_ACCOUNT_ID=/d' "$(env_file "$name")"
+    : > "$dir/.fresh-db"
+    info "database and event archive of '$name' are fresh - start it with ./stack.sh up $name"
+}
 
 # rev <name> - the running worldserver's revision against the tree's HEAD (trap
 # slice-stale-seeded-build). `up` runs the same check; this is the standalone form, and the shape the
@@ -2392,6 +2464,7 @@ case "${1:-}" in
               cmd_db "$batch" "${1:?usage: stack.sh db [--batch] <name> \"<sql>\"}" "${@:2}" ;;
     up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
     down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
+    reset-db) shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_reset_db "${1:?usage: stack.sh reset-db <name>}" ;;
     rev)      shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_rev "${1:?usage: stack.sh rev <name>}" ;;
     opcode-trace) shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_opcode_trace "${1:?usage: stack.sh opcode-trace <name> [on|off|status]}" "${@:2}" ;;
     hold)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_hold "${1:?usage: stack.sh hold <name> [reason]}" "${@:2}" ;;

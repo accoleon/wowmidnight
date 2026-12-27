@@ -66,7 +66,7 @@ under the table and not compared.
 
 ## Limits
 
-- Use a fresh slice per run: a slice that already holds staged bots besides the five its template database
+- Every run needs a fresh database (a new slice, or `./stack.sh reset-db SLICE` and `up`): a slice that already holds staged bots besides the five its template database
   carries (Keelor, Vpdkrune, Vpdkrunf, Lumenhald, Kalvin) is refused (`--force` overrides), because they would log
   in again at the restart and the stage names would collide.
 - The run leaves the slice conf at its last step's Max and Perf on.
