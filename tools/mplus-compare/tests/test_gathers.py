@@ -161,3 +161,39 @@ def test_rank_and_share_p(mc):  # noqa: F811
     assert mc.gathers.rank_p(range(30), range(100, 130)) < 1e-6
     assert mc.gathers.fisher_p(5, 5, 0, 5) == pytest.approx(2 / 252)
     assert mc.gathers.fisher_p(1, 1, 7, 14) == 1.0
+
+
+def test_the_unit_of_a_p_is_the_log_and_the_key(mc, monkeypatch):  # noqa: F811
+    """Two gathers: the log's one unit and two keys of ours, one of which holds ten creatures to the other's one."""
+    gather = {"place": "hall", "creatures": [(0, "a", 500, None)]}
+    tank = type("Party", (), {"members": {1: {"spec": "Monk-Brewmaster"}}, "tank": lambda self: 1, "last": 1})
+    ours = [tank(), tank()]
+    paired = {"made": [1], "split": [], "n": None}
+
+    class Book:
+        gather_min = 8
+        log = staticmethod(lambda: [gather, gather])
+        ours = staticmethod(lambda P: {1: dict(paired, n=ours.index(P)), 2: dict(paired, n=ours.index(P))})
+        relation = staticmethod(lambda k, got: "1 to 1")
+        names = staticmethod(lambda: {500: "Brute"})
+
+    ref = type("Ref", (), {"label": "log", "players": lambda self: {1: {"spec": "Monk-Brewmaster"}}, "by_role": lambda self, role: [1]})()
+    book = Book()
+    ctx = type("Ctx", (), {"ref": ref, "more_refs": [], "parties": ours, "win": type("W", (), {"exact": lambda self: book})(),
+                           "spells": type("S", (), {"name": staticmethod(str)})()})()
+    side = lambda strikes, up: {"creatures": [(500, s, None) for s in strikes], "length": 1.0, "low": 50.0, "casts": [], "up": up}  # noqa: E731
+    major = sorted(mc.own_defensives(268).values())[0]
+    monkeypatch.setattr(mc.pergather, "log_gather", lambda *a: side([1.0], {major}))
+    monkeypatch.setattr(mc.pergather, "our_gather", lambda P, got, names, auras: side([2.0] * 10 if got["n"] == 0 else [8.0], set() if got["n"] else {major}))
+    monkeypatch.setattr(mc, "aura_casters", lambda db: False)
+    for P in ours:
+        P.db = None
+    sec = mc.Section("tank-gather", "t")
+    mc.pergather.tables(sec, ctx)
+    tables = {t["title"].split(":")[0]: t for t in sec.tables}
+    creature = next(r for r in tables["By creature"]["rows"] if r[:2] == [1, "Brute"])
+    # one value a unit: the key with ten creatures weighs what the key with one does
+    assert creature[2:6] == [1, 2, 1.0, 5.0]
+    landed = next(r for k, t in tables.items() if k.startswith("Defensives that stand") for r in t["rows"] if r[0] == major)
+    assert landed[1:5] == ["2/2", "2/4", "100 %", "50 %"] and landed[5] == mc.gathers.rank_p([1.0], [1.0, 0.0])
+    assert all("key" in t["source"] for k, t in tables.items() if not k.startswith("The tank's casts"))
