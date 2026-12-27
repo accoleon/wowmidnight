@@ -826,7 +826,8 @@ def test_play_resets_a_slice_that_played_a_set(slice_root, capsys):
     shell = Resets(**{"reset-db": (0, ""), "up": (0, "")})
     plan = make_plan(slice_root, shell, clock=clock)
     plan.fresh_database()
-    assert shell.calls == [["./stack.sh", "reset-db", "s1"], ["./stack.sh", "up", "s1"]]
+    assert shell.calls[:2] == [["./stack.sh", "reset-db", "s1"], ["./stack.sh", "up", "s1"]]
+    assert [c[1:] for c in shell.calls[2:]] == [["s1", "console", "server info"]]     # it returns when the started server answers
     assert "2 keys had been played on this slice" in capsys.readouterr().out
     assert archive.read_bytes() != empty and not plan.played_keys()
     shell.calls.clear()
