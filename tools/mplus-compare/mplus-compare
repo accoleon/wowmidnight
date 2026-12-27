@@ -3972,6 +3972,48 @@ def hits_cmd(**kw):
     emit([with_gathers(hit_sizes(ctx, set(kw["hit_spells"]), kw["aura"]), ctx)], kw, ctx)
 
 
+def cast_power(ctx):
+    """The share of its full power each spec holds as it casts: what stands unused at the limit, and the casts that go out there."""
+    sec = Section("power", "Power held at each cast, % of the most")
+    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
+    sec.sources += [f"reference {ctx.ref.label}: classResources of Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: `power_before` of the verified casts, "
+                    f"{len(wp)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held"]
+    pl, held = ctx.ref.players(), defaultdict(lambda: defaultdict(list))
+    for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi):
+        if e["type"] != "cast" or e.get("sourceID") not in pl or e.get("abilityGameID") in NOT_A_CAST:
+            continue
+        got = [r for r in e.get("classResources") or [] if r.get("max") and r.get("type") != 4]
+        if got:
+            r = next((r for r in got if r.get("cost")), got[0])
+            held[pl[e["sourceID"]]["spec"]][e["abilityGameID"]].append((100 * r["amount"] / r["max"], r.get("cost") or 0))
+    for spec in ctx.specs()[0]:
+        mine = defaultdict(list)
+        for P, w in wp:
+            for g, m in P.members.items():
+                if m["spec"] == spec:
+                    casts = with_mana(our_casts(P, g, w.lo, w.hi))
+                    top = max((d["power_before"] for _, _, _, d in casts), default=0)
+                    for _, s, _, d in casts:
+                        mine[s].append(100 * d["power_before"] / top)
+        full = lambda xs: 100 * sum(x >= 97 for x in xs) / len(xs) if xs else None  # noqa: E731
+        ref = {s: [x for x, _ in xs] for s, xs in held[spec].items()}
+        paid = {s: any(c for _, c in xs) for s, xs in held[spec].items()}
+        rows = [["all casts", None, None, len(a := sum(ref.values(), [])), med(a) if a else None, full(a), len(b := sum(mine.values(), [])), med(b) if b else None, full(b)]]
+        rows += [[ctx.spells.name(s), s, "yes" if paid.get(s) else "", len(ref.get(s, [])), med(ref[s]) if s in ref else None, full(ref.get(s, [])),
+                  len(mine.get(s, [])), med(mine[s]) if s in mine else None, full(mine.get(s, []))]
+                 for s in sorted(set(ref) | set(mine), key=lambda s: -len(ref.get(s, [])) - len(mine.get(s, [])) / max(1, len(wp)))
+                 if len(ref.get(s, [])) >= 5 or len(mine.get(s, [])) >= 5 * max(1, len(wp))]
+        sec.table(spec, ["spell", "id", "costs", "ref casts", "ref held %", "ref at full %", "ours casts", "ours held %", "ours at full %"], rows)
+    return sec
+
+
+@cli.command("power", help="the energy, rage, Maelstrom … each spec holds at its casts, and the casts that go out at the limit")
+@common
+def power_cmd(**kw):
+    ctx = build_ctx(kw, "audit")
+    emit([with_gathers(cast_power(ctx), ctx)], kw, ctx)
+
+
 def cooldown_uses(ctx, before):
     """When each side uses its cooldowns in the window: the seconds from its begin, and the last use in the `before` seconds ahead of it."""
     sec = Section("uses", "The uses of each cooldown on the clock of the window")
