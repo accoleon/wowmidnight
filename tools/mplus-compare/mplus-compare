@@ -29,7 +29,7 @@
 
 accept prints pass or fail per point and exits 0 (all pass), 1 (a failed or unmeasured point) or 2 (unusable input).
 
---ref is a stored mplus-ref run id (docs/reference/mplus) or CODE#FIGHT. The reference is read from the Warcraft Logs response
+--ref is a stored mplus-ref run (docs/reference/mplus) by id, log-ID, run:ID or route key, or CODE#FIGHT. The reference is read from the Warcraft Logs response
 cache ($RUNTIME_ROOT/cache/warcraftlogs, tools/lib/wcl.py's cache) only: a window the cached event pages do not cover stops the
 command (exit 2) and names the data type and the cached span. --ours is a bots-events .sqlite or .sqlite.zst (decompressed once
 through tools/lib/zstcache.py), optionally `PATH:RUN[,RUN]`; parties are the Group.run.keystone `running` rows (--level, --party
@@ -37,12 +37,13 @@ SUFFIX,...), their members' spec from Combat.spec.spec_set, their role from the 
 and role, never by name. --ours may be left out: the reference side alone is printed.
 
 Windows (--window): `run` (ours key start to the first wipe or the first route pull past --pulls; the reference 0 to --ref-end),
-`gather[:K]` (the K-th gather: ours the K-th chain whose begin row holds a pack of --gather-min creatures or more, at its tank's
-`stand` row; the reference's K-th cluster of first contacts with --gather-min creatures, its stand where the tank stops), `chain:N`
-(ours chain N; the reference gather of the same order), or `FROM-TO` key seconds on both sides. --before and
+`gather[:K]` (the reference's K-th gather, and in each of our parties the chain holding its creatures; a gather is the creatures
+of one place of the dungeon drawn to one stand, the same on both sides, approximate without a dungeon data file), `chain:N` (ours
+chain N and the gather it makes), or `FROM-TO` key seconds on both sides. --before and
 --after cut the stand windows; --ref-begin / --ref-stand replace the detected reference anchors. Every table names its source rows.
 """
 import bisect
+import functools
 import gzip
 import hashlib
 import json
@@ -53,6 +54,7 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+import tomllib
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -67,6 +69,8 @@ sys.path.insert(0, str(HERE))
 import align  # noqa: E402  (one stretch, member beside member)
 import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
+import gathers  # noqa: E402  (the gathers of a dungeon, one definition for both sides)
+import pergather  # noqa: E402  (the tank's draw, gather by gather)
 import timeline  # noqa: E402  (each member beside the logged one by phase)
 
 
@@ -77,7 +81,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = pergather.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -577,13 +581,49 @@ class RefFight:
         return [aid for aid, p in sorted(self.players().items()) if p["role"] == role]
 
 
+def stored_runs():
+    """Every stored mplus-ref run."""
+    out = []
+    for p in sorted(MPLUS_STORE.glob("*/*.json")):
+        try:
+            d = json.loads(p.read_text())
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("run_id"):
+            out.append(d)
+    return out
+
+
+def run_id_of(selector):
+    """The stored run id a name stands for: the id itself, log-ID (the guides' and data files' route and stage name), run:ID
+    (wcl-ref's name) or the run's route key. CODE#FIGHT and anything unknown are returned as they are."""
+    if m := re.fullmatch(r"(?:log-|run:)?(\d+)", selector):
+        return m.group(1)
+    if "#" in selector:
+        return selector
+    hits = [str(d["run_id"]) for d in stored_runs() if d.get("route_key") == selector]
+    if len(hits) > 1:
+        raise Fail(f"--ref {selector}: the route key of several stored runs ({', '.join(hits)}); name one by its run id")
+    return hits[0] if hits else selector
+
+
+def known_runs():
+    names = []
+    for d in stored_runs():
+        w = d.get("wcl") or {}
+        other = [f"log-{d['run_id']}", d.get("route_key"), f"{w['report']}#{w['fight']}" if w.get("report") else None]
+        names.append(f"  {d['run_id']} +{d.get('mythic_level', '?')} ({', '.join(x for x in other if x)})" + ("" if w.get("report") else " no log"))
+    return "\n".join(names) or "  none"
+
+
 def resolve_ref(selector, cache):
-    """A stored mplus-ref run id or CODE#FIGHT -> RefFight."""
+    """A stored mplus-ref run by any of its names (`run_id_of`), or CODE#FIGHT -> RefFight."""
     rec = None
+    given, selector = selector, run_id_of(selector)
     if re.fullmatch(r"\d+", selector):
         hits = list(MPLUS_STORE.glob(f"*/{selector}.json"))
         if not hits:
-            raise Fail(f"no stored mplus-ref run {selector} under {MPLUS_STORE} (mplus-ref list)")
+            raise Fail(f"no stored mplus-ref run {given} under {MPLUS_STORE}; known:\n{known_runs()}")
         rec = json.loads(hits[0].read_text())
         w = rec.get("wcl") or {}
         if not w.get("report"):
@@ -592,7 +632,8 @@ def resolve_ref(selector, cache):
     else:
         m = re.fullmatch(r"([A-Za-z0-9]+)#(\d+)", selector)
         if not m:
-            raise Fail(f"--ref takes a stored mplus-ref run id or CODE#FIGHT, not {selector!r}")
+            raise Fail(f"--ref takes a stored mplus-ref run (its id, log-ID, run:ID, route key or CODE#FIGHT), not {given!r}; "
+                       f"known:\n{known_runs()}")
         code, fight = m.group(1), int(m.group(2))
         for p in MPLUS_STORE.glob("*/*.json"):
             d = json.loads(p.read_text())
@@ -876,12 +917,32 @@ class Windows:
         self.k = int(g.group(1) or 1) if g else None
         self.chain_id = int(c.group(1)) if c else None
         self._ref_gathers = None
+        self.book, self.used = None, []
+
+    def bind(self, ref, parties):
+        """Gathers by place for this reference and these parties (gathers.py)."""
+        self.book = gathers.Book(ref, parties, self.gather_min)
+
+    def exact(self):
+        """The gathers by place, None where only the approximate splitting is to be had."""
+        return self.book if self.book is not None and self.book.log() is not None else None
+
+    def lines(self):
+        """What a report says of the gathers its windows named."""
+        if not self.used:
+            return []
+        if self.exact() is None:
+            return [f"gathers approximate (the log's first blows split at pauses of {CLUSTER_GAP_S:g} s, ours the K-th chain, so the two may "
+                    f"name different fights): {self.book.why if self.book else 'no dungeon layout'}"]
+        return [line for k in sorted(set(self.used)) for line in self.book.said(k)]
 
     def stand_kind(self):
         """A copy that resolves a stand window (gather:1) when this one is a run window."""
         if self.kind != "run":
             return self
-        return Windows("gather:1", self.before, self.after, self.pulls, self.ref_end, self.ref_begin, self.ref_stand, self.gather_min)
+        out = Windows("gather:1", self.before, self.after, self.pulls, self.ref_end, self.ref_begin, self.ref_stand, self.gather_min)
+        out.book, out.used = self.book, self.used
+        return out
 
     def describe(self):
         if self.kind in ("gather", "chain"):
@@ -902,17 +963,26 @@ class Windows:
             if end is None:
                 raise Fail("--window run needs --ref-end (no boss pull or fight end known)")
             return Win(0.0, float(end), 0.0, 0.0, f"seconds 0-{end:g}")
-        k = self.k
+        book, k = self.exact(), self.k
         if self.kind == "chain":
-            orders = [our_gather_chains(P, self.gather_min).index(self.chain_id) + 1 for P in parties
-                      if self.chain_id in our_gather_chains(P, self.gather_min)]
+            if book:
+                orders = [j for P in parties for j, g in book.ours(P).items() if self.chain_id in [c for c, _, _ in g["made"]]]
+            else:
+                orders = [our_gather_chains(P, self.gather_min).index(self.chain_id) + 1 for P in parties
+                          if self.chain_id in our_gather_chains(P, self.gather_min)]
             k = Counter(orders).most_common(1)[0][0] if orders else 1
-        begin, stand = self.ref_begin, self.ref_stand
+        self.used.append(k)
+        begin, stand, named = self.ref_begin, self.ref_stand, ""
+        if book and k <= len(book.log()):
+            named = f" at {book.log()[k - 1]['place']} ({gathers.creatures_text(book.log()[k - 1]['creatures'], book.names())})"
         if stand is None or begin is None:
-            if self._ref_gathers is None:
-                self._ref_gathers = ref_gathers(ref, self.gather_min)
-            gs = self._ref_gathers
-            if len(gs) < k:
+            if book:
+                gs = [dict(g, begin=round(g["first"], 1), contact=round(g["first"], 1)) for g in book.log()]
+            else:
+                if self._ref_gathers is None:
+                    self._ref_gathers = ref_gathers(ref, self.gather_min)
+                gs = self._ref_gathers
+            if not 0 < k <= len(gs):
                 raise Fail(f"the reference shows {len(gs)} gathers of {self.gather_min}+ creatures; gather {k} does not exist (--ref-stand)")
             g = gs[k - 1]
             if g["stand"] is None and stand is None:
@@ -921,7 +991,8 @@ class Windows:
             stand = stand if stand is not None else g["stand"]
         how = "given" if self.ref_stand is not None else "detected"
         return Win(stand - self.before, stand + self.after, begin, stand,
-                   f"gather {k}: begin {begin:g} s, stand {stand:g} s ({how}); window {stand - self.before:g}-{stand + self.after:g} s")
+                   f"gather {k}{named}: {'first blow' if book else 'begin'} {begin:g} s, stand {stand:g} s ({how}); "
+                   f"window {stand - self.before:g}-{stand + self.after:g} s")
 
     def ours(self, P, open_end=False):
         """Win in ms for one party, or None when the party lacks the window. open_end: a gather with no stand row ends at the
@@ -935,15 +1006,26 @@ class Windows:
                 ends += [(t, f"route pull {n} begins") for t, n in P.pulls if n is not None and n > self.pulls][:1]
             end, why = min(ends) if ends else (P.last, "last event")
             return Win(P.start, end, P.start, P.start, f"key start to {why}")
-        ch = P.chains()
+        ch, book = P.chains(), self.exact()
         if self.kind == "chain":
-            cid = self.chain_id
+            cid, e = self.chain_id, ch.get(self.chain_id)
+            if e and book:   # the chain's first blow, not its order to begin
+                blows = [g["begin"] for g in book.ours(P).values() if g["main"] == cid]
+                e = dict(e, begin=min(blows)) if blows else e
+        elif book:
+            self.used.append(self.k)
+            got = book.ours(P).get(self.k)
+            if got is None:
+                return None
+            cid = got["main"]
+            e = {"begin": got["begin"], "stand": got["stand"]}
         else:
+            self.used.append(self.k)
             gl = our_gather_chains(P, self.gather_min)
             if len(gl) < self.k:
                 return None
             cid = gl[self.k - 1]
-        e = ch.get(cid)
+            e = ch.get(cid)
         if not e or (e["stand"] is None and not (open_end and e["begin"])):
             return None
         st = e["stand"]
@@ -1089,7 +1171,87 @@ class Ctx:
 VERIFY_MAX_MS = 6000
 
 
+# Casts another than the member's own rotation ordered: the rows of some carry them, the defensive plan writes `rotation.defensive_order`
+# (a row with a `what` is one it held back), a fired `guard` order writes none, and a self defensive still left over is its aura.
+ORDER_ROWS = ("dispel_cast", "external_cast", "stop_cast", "after_tank_cast")
+# not `kick`: its `spell` is the cast to be stopped, and every kick has its own row
+ORDER_KINDS = ("defensive", "guard", "external", "group_cooldown", "burst", "lust", "dispel")
+ORDER_SAME_MS = 1500      # one cast's rows, its order and its aura lie this close together
+DEFENSIVES = HERE.parent / "mplus-run" / "defensives.toml"
+
+
+@functools.cache
+def own_defensives(spec_id):
+    """{spell: name} of the defensives a specialization casts on itself (mplus-run's defensives.toml)."""
+    try:
+        with open(DEFENSIVES, "rb") as f:
+            return {int(k): v[0] for k, v in tomllib.load(f)["own"].get(str(spec_id), {}).items()}
+    except OSError:
+        return {}
+
+
+def aura_casters(db):
+    """Whether the archive's `member_aura` names the spell, the change and the caster."""
+    return {"spell", "what", "caster"} <= {r[1] for r in db.q("pragma table_info(member_aura)")}
+
+
+def ordered_casts(P, guid, lo, hi):
+    """[(t ms, spell, "order", payload)] of the casts ordered for a member, every record of each: the caller keeps one a cast. Then the
+    applications of its self defensives [(t ms, spell, "aura", {})], the record of a cast no row names."""
+    o, out, own = P.db, [], set(own_defensives((getattr(P, "members", {}).get(guid) or {}).get("spec_id")))
+    for t, _, d in o.rows([guid], "rotation", ORDER_ROWS, lo, hi, P.run):
+        if d.get("result", "ok") == "ok":
+            out.append((t, d.get("spell"), "order", d))
+    out += [(t, d.get("cast") or d.get("spell"), "order", d) for t, _, d in o.rows([guid], "rotation", "defensive_order", lo, hi, P.run)
+            if "what" not in d]
+    for t, _, d in o.rows([guid], "controller", "order", lo, hi, P.run):
+        if d.get("kind") in ORDER_KINDS and d.get("spell"):
+            if d["kind"] in ("defensive", "guard") and (d.get("cover") == "self" or d.get("target_guid") == guid):
+                own.add(d["spell"])
+            if d.get("state") == "fired":
+                out.append((t, d["spell"], "order", d))
+    auras = []
+    if own and aura_casters(o):
+        marks = ",".join("?" * len(own))
+        auras = [(t, s, "aura", {}) for t, s in o.q(
+            f"select t, spell from member_aura where guid=? and run_id=? and t between ? and ? and what=0 and coalesce(caster, guid)=guid "
+            f"and spell in ({marks}) order by t", guid, P.run, lo, hi, *sorted(own))]
+    return out + auras
+
+
 def our_casts(P, guid, lo, hi, sources=("rotation", "heal")):
+    """[(t ms, spell, source, payload)] of one member's casts, whoever ordered them: the rows of `row_casts` of `sources`, and with
+    `rotation` among them each cast of `ordered_casts` no row of the same spell within ORDER_SAME_MS already counts (source `order`, or
+    `aura` where an aura application is all there is)."""
+    if "rotation" not in sources:
+        return row_casts(P, guid, lo, hi, sources)
+    first, last = lo - ORDER_SAME_MS, hi + ORDER_SAME_MS
+    rows = row_casts(P, guid, first, last, sources)
+    seen = defaultdict(list)
+    # a kick, an item and the raid haste are their own rows: an order for one adds nothing, asked for or not
+    unasked = tuple({"item", "lust"} - set(sources)) + (("kick",) if "kick" not in sources and getattr(P, "members", None) else ())
+    for r in rows + (row_casts(P, guid, first, last, unasked) if unasked else []):
+        seen[r[1]].append(r[0])
+    for t, _, d in P.db.rows([guid], "rotation", ("cast_verified", "cast_unverified"), first, last + VERIFY_MAX_MS, P.run):
+        if d.get("why") in NOT_CAST:
+            seen[d.get("spell")].append(t - (d.get("read_ms") or 0))
+    # an order names a spell, the cast rows the override the member cast in its place (`rotation.cast` what `override`)
+    other, override = defaultdict(set), defaultdict(list)
+    for t, _, d in P.db.rows([guid], "rotation", "cast", first, last, P.run):
+        if d.get("what") == "override" and d.get("cast_id"):
+            other[d["spell"]].add(d["cast_id"])
+            other[d["cast_id"]].add(d["spell"])
+            override[d["spell"]].append((t, d["cast_id"]))
+    for t, spell, source, d in ordered_casts(P, guid, first, last):
+        if not spell or any(abs(t - x) <= ORDER_SAME_MS for s in (spell, *other[spell]) for x in seen[s]):
+            continue
+        spell = next((c for at, c in override[spell] if abs(at - t) <= ORDER_SAME_MS), spell)
+        seen[spell].append(t)
+        rows.append((t, spell, source, d))
+    return sorted((r for r in rows if lo <= r[0] <= hi), key=lambda r: r[0])
+
+
+def row_casts(P, guid, lo, hi, sources):
     """[(t ms, spell, source, payload)] of one member. rotation: cast_verified / cast_unverified minus the not-cast reasons;
     heal: a Combat.heal.cast of a spell with no rotation row, and the controller's heals ahead of a blow, which have none; cooldown; kick (the spec's interrupt); item (trinket and
     consumable used); lust; chain (the gather's draw, tag_cast and ring rows with cast_result 0); walk (move_ability ok).
@@ -1110,7 +1272,7 @@ def our_casts(P, guid, lo, hi, sources=("rotation", "heal")):
     if "cooldown" in sources:
         out += [(t, d.get("spell"), "cooldown", d) for t, g, d in o.rows([guid], "cooldown", "cast", lo, hi, P.run)]
     if "kick" in sources or "lust" in sources:
-        kick = SPEC_KIT.get(P.members[guid]["spec_id"], {}).get("kick")
+        kick = SPEC_KIT.get(P.members[guid]["spec_id"], {}).get("kick") if "kick" in sources else None
         for t, g, d in o.rows([guid], "rotation", ("interrupt", "lust_order"), lo, hi, P.run):
             if "kick" in sources and d.get("what") == "kick" and kick:
                 out.append((t, kick, "kick", d))
@@ -1599,8 +1761,8 @@ def gather(ctx):
     both, _, _ = ctx.specs()
     sec.sources += [f"reference {ctx.ref.label}: DamageDone/Friendlies and Casts/Friendlies events {lo:g}-{hi:g} s; {rw.label}",
                     f"ours {ctx.ours_label()}: Combat.damage.done and every cast row (rotation, heal, cooldown, kick, item, lust, the "
-                    f"chain's draw / tag_cast / ring), each party's chain begin and stand rows ({ctx.win.spec}); {len(wp)} parties, "
-                    "each from the chain begin - 6 s to the party's next wipe or stand + 30 s",
+                    f"chain's draw / tag_cast / ring), each party's gather window ({ctx.win.spec}); {len(wp)} parties, "
+                    "each from the gather's begin - 6 s to the party's next wipe or stand + 30 s",
                     "creatures = distinct creatures the player damages in the 3 s after the cast; the new pack = creatures first hit "
                     "from begin - 1 s that took no damage before the window"]
     rdmg = ref_player_damage(ctx.ref, lo, hi)
@@ -1712,7 +1874,7 @@ def healer(ctx):
     sec.sources += [f"reference {ctx.ref.label} healer {pl[hs[0]]['spec'] if hs else '-'}: DamageTaken/Friendlies, Healing/Friendlies, "
                     f"Casts/Friendlies {rw.begin - 2:g}-{st + 31:g} s ({rw.label})",
                     f"ours {ctx.ours_label()}: the healer's Combat.heal.cast (the projection the heal pick read), Combat.heal.done, "
-                    f"Combat.rotation.cast_verified, the members' Combat.damage.taken; {len(wp)} parties, chain begin - 2 s to stand + 31 s",
+                    f"Combat.rotation.cast_verified, the members' Combat.damage.taken; {len(wp)} parties, gather begin - 2 s to stand + 31 s",
                     "projection check: the pick's numbers against the target's damage in the next 2.5 s (`original`, pool ticks out) "
                     "and the health removed (pool ticks in), % of max health; taken = amount + absorbed, pool ticks out"]
     ref_rows, rcasts = None, []
@@ -1926,7 +2088,7 @@ def tank_gather(ctx):
     sec.sources += [f"reference {ctx.ref.label} {spec}: Casts/Friendlies {beg:g}-{st:g} s; positions from every cached page with "
                     f"resources; {rw.label}",
                     f"ours {ctx.ours_label()}: the tank's rotation, cooldown, walk (move_ability ok), kick, item and chain "
-                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; chain begin to stand (no stand: to the wipe, "
+                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; gather begin to stand (no stand: to the wipe, "
                     f"the tank's death or begin + 60 s); {len(wp)} parties",
                     f"categories: the tool's spec table ({'present' if sid in SPEC_KIT else 'absent'}), DB2 spell effects for the rest; "
                     "speed = distance per second between position samples, seconds under 40 yd/s"]
@@ -1989,6 +2151,7 @@ def tank_gather(ctx):
                for s in sorted(by_name(set(rs) | set(o_spell)), key=lambda s: -(rs.get(s, 0) / rdur + (o_spell.get(s, 0) / ts_ if ts_ else 0)))])
     sec.table("Reference cast timeline (s of the log's clock)", ["t", "spell", "category"],
               [[round(t, 2), ctx.spells.name(s), ctx.spells.category(s, sid)] for t, s in rc])
+    pergather.tables(sec, ctx)
     return sec
 
 
@@ -3630,7 +3793,14 @@ def build_ctx(kw, name):
     win = Windows(kw["window"] or DEFAULT_WINDOW.get(name, "gather:1"), kw["before"], kw["after"], kw["pulls"], kw["ref_end"],
                   kw["ref_begin"], kw["ref_stand"], kw["gather_min"])
     more = [resolve_ref(x.strip(), wc) for x in (kw.get("more_refs") or "").split(",") if x.strip()]
+    win.bind(ref, parties)
     return Ctx(ref, ours, parties, win, Spells(ref.master()[1]), level, more)
+
+
+def with_gathers(sec, ctx):
+    """The section with the creatures and place of the gather its window names, on each side."""
+    sec.sources += ctx.win.lines()
+    return sec
 
 
 def emit(sections, kw, ctx):
@@ -3663,7 +3833,7 @@ def make_command(name):
     @common
     def cmd(**kw):
         ctx = build_ctx(kw, name)
-        emit([ANALYSES[name](ctx)], kw, ctx)
+        emit([with_gathers(ANALYSES[name](ctx), ctx)], kw, ctx)
     return cmd
 
 
@@ -3710,7 +3880,7 @@ def all_(**kw):
             ctx = ctx or c
             if name == "tank-position" and not c.ref.positions():
                 continue   # no cached page carries positions: nothing to print
-            sec = ANALYSES[name](c)
+            sec = with_gathers(ANALYSES[name](c), c)
         except Fail as e:
             failed += 1
             sec = Section(name, f"{name}: not run")
@@ -3796,9 +3966,16 @@ def anchors(**kw):
     sec.table("Reference event pages cached (unfiltered), seconds of the log's clock", ["data type", "hostility", "spans"],
               [[d, h, " ".join(f"{a:g}-{b:g}" for a, b in v)] for (d, h), v in sorted(ctx.ref.coverage().items()) if h != "?"])
     sec.table("Reference players", ["actor", "spec", "role"], [[a, p["spec"], p["role"]] for a, p in sorted(ctx.ref.players().items())])
-    sec.table("Reference gathers (first-contact clusters)", ["#", "first contact", "last contact", "creatures", "begin", "stand", "stand from"],
-              [[i + 1, g["contact"], g["last_contact"], g["creatures"], g["begin"], g["stand"], g["how"]]
-               for i, g in enumerate(ref_gathers(ctx.ref, kw["gather_min"]))])
+    book = ctx.win.book
+    if book.log() is not None:
+        gathers.anchor_tables(sec, book)
+    else:
+        sec.notes.append(f"gathers approximate: {book.why}. The log's are split at pauses of {CLUSTER_GAP_S:g} s between first blows, ours "
+                         "are the tank's chains, and gather K of one side need not be gather K of the other")
+        sec.table("Reference gathers, approximate (first-contact clusters)",
+                  ["#", "first contact", "last contact", "creatures", "begin", "stand", "stand from"],
+                  [[i + 1, g["contact"], g["last_contact"], g["creatures"], g["begin"], g["stand"], g["how"]]
+                   for i, g in enumerate(ref_gathers(ctx.ref, kw["gather_min"]))])
     rows = []
     for P in ctx.parties:
         for c, e in sorted(P.chains().items(), key=lambda kv: kv[1]["begin"] or 1e18):

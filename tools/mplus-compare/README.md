@@ -21,7 +21,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `gather` | first damage on the new pack from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
 | `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
 | `mana` | the healer's mana every 10 s beside the logged healer's; per spell the casts, mana and healing a minute | Casts/Friendlies (classResources), Healing/Friendlies |
-| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand | Casts/Friendlies, positions (optional) |
+| `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand; then every [gather](#gathers) on the clock of its first blow: its length, the defensives standing 1 s after the stand begins, the tank's lowest health, per creature the tank's first strike and the damage it has done there when another member first strikes it, and its casts second by second from the stand, ours beside the logs' with p values | Casts and DamageDone/Friendlies, DamageTaken/Friendlies, positions (optional) |
 | `tank-position` | per 0.5 s the tank's speed and direction against its facing (forward, strafe, back), the creatures within 30 and 8 yd and behind, the pack's spread and centroid; per phase (walk, stand) the median speed, direction shares, time to 90% of the pack within 8 yd, spread at stand +0/+4/+8 s | positions (resources) on any cached page; the reference side only: ours carries no creature positions and no continuous tank facing, so it prints a line saying what is missing |
 | `kicks` | enemy casts begun, interrupted, stopped, completed per caster | Casts/Enemies, Interrupts/Friendlies |
 | `census` | every ability's casts and damage events per minute per spec; abilities the reference casts and ours never does; `triggered`: the log counts casts a talent triggers, the damage events compare | Casts/Friendlies |
@@ -36,7 +36,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
 | `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
 | `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps | all of the above |
-| `anchors` | the cached reference pages, the reference players and gathers, every party's chains | - |
+| `anchors` | the cached reference pages, the reference players and gathers, which of our chains hold the creatures of each, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
 
 ### Target changes
@@ -55,7 +55,8 @@ to its span or its party's first wipe.
 
 ## Inputs
 
-- `--ref`: a stored `mplus-ref` run id (`docs/reference/mplus/<dungeon>/<id>.json`) or `CODE#FIGHT`. Fetch missing pages
+- `--ref`: a stored `mplus-ref` run by any of its names (`ID`, `log-ID`, `run:ID`, its route key, `CODE#FIGHT`;
+  `docs/reference/mplus/<dungeon>/<id>.json`; an unknown name lists the stored ones) or `CODE#FIGHT`. Fetch missing pages
   with `tools/wcl-ref/wcl-ref` first; `anchors` lists what the cache holds per data type.
 - `--ours PATH[:RUN,...]` (repeatable; optional, without it only the reference is printed). Parties are the
   `Group.run.keystone` rows with `result=running`; `--level` (default: the reference's key level, 0 = any) and
@@ -66,12 +67,34 @@ to its span or its party's first wipe.
   or more hold ten casts on it and each lies ten points off an even split on the same side.
 - A keystone log's seconds count from the start of the key's timer, as ours do (the countdown before it is negative); the report's header gives the
   fight second that is and what it was read from. A raid log's count from its pull. `--window`, `--ref-end`, `--ref-begin` and `--ref-stand` take these seconds.
-- `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. Ours' gather is the K-th `Group.pull.chain` whose begin
-  row holds `--gather-min` creatures or more, at its tank's `stand` row; the reference's is the K-th cluster of
-  first contacts, its stand where the tank stops (two seconds under 7.5 yd/s). `--ref-begin`/`--ref-stand` replace
-  the detected anchors; `--before`/`--after` cut stand windows.
+- `--window`: `run`, `gather[:K]`, `chain:N` or `FROM-TO`. `gather:K` is the reference's K-th [gather](#gathers) and, in each
+  of our parties, the chain that holds most of its creatures; the report names the place, the creatures and the pairing. A window
+  begins at the gather's first blow and its stand is the stand described there. `chain:N` is our chain N and the gather it makes.
+  `--ref-begin`/`--ref-stand` replace the detected anchors; `--before`/`--after` cut stand windows.
+
 - Per-spec spell roles (interrupt, mobility, mitigation, tag, burst, deferred-damage pool) are the `SPEC_KIT` table
   keyed by spec id; a spell the table does not name falls back to its DB2 SpellEffect rows.
+
+## Gathers
+
+A gather is the creatures of one place of the dungeon drawn to one stand, on both sides; the places are those [by place](#by-place),
+boss places excepted. A pause inside a place does not end a gather; a place holds two only when every creature of the first is dead
+before the next is struck. A walk place belongs to the place after it. A creature of ours is paired with the log's by place and entry, so
+ours and the log's are never paired by their number in the order: `1 to 1`, `2 of ours make 1 of the log's`, `1 of ours makes gathers
+4, 5 of the log's` and `none of ours holds its creatures` are what the pairing table says. A gather's length runs from its first blow to
+the stand: the log's is where its tank first stands still, once `--gather-min` creatures are in the fight, near where they die; ours is
+the chain's `stand` row. A length is pooled only from parties in which one chain of ours makes that gather alone.
+
+Without a data file for the dungeon, or when the log cannot tell where a place starts (`log_fight_s`), the gathers are the older
+ones and the report says they are approximate, with the reason: the log's first blows split at pauses of 6 s, ours the K-th chain,
+so gather K of one side need not be gather K of the other.
+
+## Casts of ours
+
+A cast is counted once, whoever ordered it: the `rotation`, `heal`, `cooldown`, `consumable`, `trinket`, interrupt and gather rows,
+and for a cast none of them holds the order's fired row (`controller.order`, `rotation.defensive_order` and the external, dispel, stop
+and follow-up orders) or the aura a member's own defensive puts on itself. An order whose spell has a row within 1.5 s, under its own
+id or the override cast in its place, is that cast.
 
 ## Output
 
