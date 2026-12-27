@@ -50,15 +50,20 @@ def test_both_sides_start_at_their_first_hit(sec):
 
 def test_members_aims_and_damage(sec):
     log, ours = rows(sec, "members:")
-    assert (log[2], log[3], log[4], log[5]) == (8, 8, 3, 1.0)       # until the logged Spirit's last hit, at second 10
-    assert (ours[2], ours[4], ours[5]) == (1, 2, .5)
+    assert (log[2], log[3], log[4], log[5], log[6]) == (.008, .008, 2, 3, 1.0)       # until the logged Spirit's last hit, at second 10
+    assert (ours[2], ours[4], ours[5], ours[6]) == (.001, 2, 2, .5)
 
 
 def test_abilities_name_what_is_missing(sec):
     total, first, second = rows(sec, "abilities until")
-    assert total[-1] == 7
-    assert (first[0], first[1], first[2], first[-1]) == ("Glacial Advance", 1, 2, 4)
-    assert (second[0], second[1], second[2], second[-1]) == ("Exterminate", 1, 0, 3)
+    assert total[-1] == pytest.approx(.007)
+    assert (first[0], first[1], first[2], first[-1]) == ("Glacial Advance", 1, 2, .004)
+    assert (second[0], second[1], second[2], second[-1]) == ("Exterminate", 1, 0, .003)
+
+
+def test_a_press_logged_under_two_ids_of_one_name_is_one_cast(mc):
+    casts = [(1.0, 7, 21, None), (1.04, 7, 22, None), (2.0, 7, 21, None), (2.0, 8, 21, None)]
+    assert mc.align.one_press(casts, {21: "Shuriken Storm", 22: "Shuriken Storm"}.get) == [casts[0], casts[2], casts[3]]
 
 
 def test_the_timeline_puts_the_sides_beside_each_other(sec):
