@@ -3980,11 +3980,12 @@ def cast_power(ctx):
     rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
     sec.sources += [f"reference {ctx.ref.label}: classResources of Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: `power_before` of the verified casts, "
                     f"{len(wp)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held"]
-    pl, held = ctx.ref.players(), defaultdict(lambda: defaultdict(list))
+    pl, held, healers = ctx.ref.players(), defaultdict(lambda: defaultdict(list)), ctx.ref.by_role("healer")
     for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi):
         if e["type"] != "cast" or e.get("sourceID") not in pl or e.get("abilityGameID") in NOT_A_CAST:
             continue
-        got = [r for r in e.get("classResources") or [] if r.get("max") and r.get("type") != 4]
+        # 0 is mana, which only the healer runs short of; 4 is combo points.
+        got = [r for r in e.get("classResources") or [] if r.get("max") and r.get("type") != 4 and (r.get("type") != 0 or e["sourceID"] in healers)]
         if got:
             r = next((r for r in got if r.get("cost")), got[0])
             held[pl[e["sourceID"]]["spec"]][e["abilityGameID"]].append((100 * r["amount"] / r["max"], r.get("cost") or 0))
