@@ -888,7 +888,7 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     out["no_fight"] = quiet
     out = tidy(out)
     if with_side:
-        out["byplace"] = mpc.byplace.ours_side(mpc.Ours(str(db.path)), key, bounds, rows.end, rows.wipes)
+        out["byplace"] = mpc.byplace.key_side(dun, db.path, key, rows, side)
     return out, t1 - t0, time.monotonic() - t1
 
 

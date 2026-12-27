@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from guides import write_guide
+
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parent / "mplus-compare"
 CODE, FIGHT, START = "AbCdEf", 1, 10_000
@@ -35,6 +37,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("RUNTIME_ROOT", str(tmp_path / "rt"))
     monkeypatch.setenv("WOWDB2_DATA_DIR", str(tmp_path / "no-db2"))
     monkeypatch.setenv("MPLUS_COMPARE_STORE", str(tmp_path / "store"))
+    monkeypatch.setenv("MPLUS_RUN_DUNGEONS", str(tmp_path / "dungeons"))
     return tmp_path
 
 
@@ -61,7 +64,7 @@ def ms(t):
     return START + int(t * 1000)
 
 
-def make_cache(root):
+def make_cache(root, placed=True):
     """A reference fight: tank actor 1 (Monk-Brewmaster), healer 2 (Shaman-Restoration), dps 3 (Warrior-Arms); creatures 10.x."""
     cache = root / "wcl"
     actors = [{"id": 1, "gameID": 1, "name": "T", "type": "Player", "subType": "Monk"},
@@ -77,11 +80,14 @@ def make_cache(root):
     page(cache, 2, '{ reportData { report(code: "%s") { playerDetails(fightIDs: [%d], includeCombatantInfo: true) } } }' % (CODE, FIGHT),
          {"reportData": {"report": {"playerDetails": {"data": {"playerDetails": pd}}}}})
     # DamageDone: the dps hits 10 creatures from 20 s, 1000 per hit, one hit per s per creature for 10 s
+    at = lambda x: {"x": 0, "y": x * 100, "resourceActor": 2} if placed else {}     # the creature's place, x yd of the world
     dd = [{"timestamp": ms(20 + s), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i, "abilityGameID": 100,
-           "amount": 1000, "hitType": 1} for s in range(10) for i in range(10)]
+           "amount": 1000, "hitType": 1, **at(300)} for s in range(10) for i in range(10)]
+    dd += [{"timestamp": ms(70), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": 10, "abilityGameID": 100, "amount": 1000, "hitType": 1, **at(600)}]
     page(cache, 3, ev_query("DamageDone", "Friendlies", LOG0, START + 100_000), events(dd))
     casts = [{"timestamp": ms(20 + s), "type": "cast", "sourceID": 3, "abilityGameID": 100} for s in range(10)]
-    casts += [{"timestamp": ms(31), "type": "cast", "sourceID": 1, "abilityGameID": 119582}]
+    casts += [{"timestamp": ms(31), "type": "cast", "sourceID": 1, "abilityGameID": 119582,
+               **({"x": 0, "y": 30_500, "resourceActor": 1} if placed else {})}]     # the tank at the gather's marked point
     page(cache, 4, ev_query("Casts", "Friendlies", LOG0, START + 100_000), events(casts))
     # the tank: window 28-60 s; 10 landed swings of 100 (amount), 2 dodges; pool in 400, 2 ticks of 10; heal 300
     dt = [{"timestamp": ms(30 + i), "type": "damage", "sourceID": 10, "targetID": 1, "abilityGameID": 1, "amount": 100, "hitType": 1}
@@ -101,6 +107,10 @@ def make_cache(root):
     (store / "123.json").write_text(json.dumps({"run_id": 123, "mythic_level": 10, "clear_time_ms": 100_000, "roster": [], "pulls": [],
                                                 "wcl": {"report": CODE, "fight": FIGHT, "report_start_ms": 0, "fight_start_ms": LOG0,
                                                         "fight_end_ms": START + 100_000}}))
+    halls = write_guide(root / "dungeons", "test-dungeon", [(12, "hall", {s: (500, 300, 0) for s in range(11, 21)}, (305, 0)),
+                                                            (21, "far", {21: (500, 600, 0)}, (605, 0))], logs=(123,))
+    (root / "dungeons" / "test-dungeon.toml").write_text(f'name = "Test"\nmap = 77\nchallenge_mode = 9\nreference = "test-dungeon"\nguide = "{halls}"\n'
+                                                          '[[place]]\nname = "hall"\n')
     return cache
 
 
@@ -112,11 +122,15 @@ T0 = 1_000_000
 
 
 def make_db(root, wipe_at=None):
-    """One +10 party (suffix 'qa'): tank 1 Brewmaster, healer 2 Restoration, dps 3 Arms; key start T0; chain 12 begin +15 s
-    (pack 17), stand +30 s; chain 21 begins without a stand."""
+    """One +10 party (suffix 'qa'): tank 1 Brewmaster, healer 2 Restoration, dps 3 Arms; key start T0. Gather "hall" (chain 12): struck
+    from +20 s, the tank at its point from +30 s; gather "far" (chain 21): struck at +200 s, the tank never at its point."""
     p = root / "ours.sqlite"
     con = sqlite3.connect(p)
-    con.executescript(SCHEMA)
+    con.executescript(SCHEMA + """create table run (run_id integer primary key, started_ms integer, build text, label text);
+        create table if not exists encounter (id integer primary key, run_id integer, map integer, instance_id integer, difficulty integer,
+          encounter_id integer, name text, opened_ms integer, ended_ms integer, result text);
+        create table if not exists encounter_player (encounter integer, guid integer, spec integer);
+        insert into run values (1, 1, 'abc', '');""")
     con.executemany("insert into bot values (?,?,?,?)", [(1, "Tankqa", 1, 10), (2, "Healqa", 1, 7), (3, "Dpsqa", 1, 1)])
     rows = []
 
@@ -125,7 +139,7 @@ def make_db(root, wipe_at=None):
     for g, sid in ((1, 268), (2, 264), (3, 71)):
         ev(-100, g, "Combat", "spec", "spec_set", {"to": sid})
         ev(0, g, "Group", "run", "enter", {"group": "Party-1", "instance_id": 7})
-    ev(5, None, "Group", "run", "keystone", {"group": "Party-1", "instance_id": 7, "result": "running", "level": 10, "elapsed_ms": 5000})
+    ev(5, None, "Group", "run", "keystone", {"group": "Party-1", "instance_id": 7, "result": "running", "level": 10, "challenge_mode": 9, "elapsed_ms": 5000})
     ev(15, 1, "Group", "pull", "chain", {"chain": 12, "result": "begin", "pack": 17})
     ev(30, 1, "Group", "pull", "chain", {"chain": 12, "result": "stand"})
     ev(200, 1, "Group", "pull", "chain", {"chain": 21, "result": "begin", "pack": 15})
@@ -144,9 +158,17 @@ def make_db(root, wipe_at=None):
         ev(42 + i, 1, "Combat", "damage", "taken", {"spell": 0, "source_entry": 500, "source": "Brute", "outcome": "dodge"})
     ev(45, 1, "Combat", "damage", "taken", {"spell": 124255, "health_removed": 5, "original": 5})
     ev(46, 1, "Combat", "damage", "stagger_cleared", {"spell": 119582, "amount": 100})
+    # the creatures of the gathers: the spawn of each of ours
+    for i in range(5):
+        ev(15, 1, "Group", "pull", "engaged", {"guid": f"C{i}", "spawn_id": 11 + i, "entry": 500})
+    ev(200, 1, "Group", "pull", "engaged", {"guid": "D0", "spawn_id": 21, "entry": 500})
+    ev(200, 3, "Combat", "damage", "done", {"spell": 100, "amount": 500, "target_entry": 500, "target_guid": "D0"})
     ev(47, 2, "Combat", "heal", "done", {"spell": 1064, "target": "Tankqa", "effective": 200})
     for i, (x, y) in enumerate([(0, 0), (7, 0), (14, 0), (21, 0)]):
         ev(16 + i, 1, "Combat", "target", "decision", {}, x, y)
+    for t in range(16, 46):   # the tank's places at its casts: it walks to where it stands at +30 s
+        ev(t + .0, 1, "Combat", "rotation", "cast_verified", {"spell": 100780}, min(t, 30) * 10, 0)
+    ev(201, 1, "Combat", "rotation", "cast_verified", {"spell": 100780}, 300, 0)
     if wipe_at is not None:
         ev(wipe_at, None, "Group", "wipe", "wipe", {"group": "Party-1", "result": "detected"})
     con.executemany("insert into event (run_id, t, guid, subsystem, feature, type, x, y, payload) values (?,?,?,?,?,?,?,?,?)", rows)
@@ -188,22 +210,26 @@ def test_parties_and_windows(mc, env):
     assert {m["spec"]: m["role"] for m in P.members.values()} == {"Monk-Brewmaster": "tank", "Shaman-Restoration": "healer",
                                                                   "Warrior-Arms": "dps"}
     assert o.parties(level=11) == []
-    w = mc.Windows("run", 3, 29, None, None, None, None, 8).ours(P)
+    w = mc.Windows("run", 3, 29, None, None, None, None).ours(P)
     assert (w.lo, w.hi) == (T0, T0 + 100_000)
     # the reference's run window is its whole fight; with --pulls it ends at the first boss pull
     ref = SimpleNamespace(record={"pulls": [{"fight_start_s": 240.0}, {"fight_start_s": 900.0}]}, end_ms=1_801_000,
                           fs=lambda ts: ts / 1000 - 9, of_fight=lambda s: s - 8)
-    assert mc.Windows("run", 3, 29, None, None, None, None, 8).ref(ref).hi == 1792
-    assert mc.Windows("run", 3, 29, 10, None, None, None, 8).ref(ref).hi == 232
-    assert mc.Windows("run", 3, 29, None, 125, None, None, 8).ref(ref).hi == 125
-    g = mc.Windows("gather:1", 3, 29, None, None, None, None, 8).ours(P)
+    assert mc.Windows("run", 3, 29, None, None, None, None).ref(ref).hi == 1792
+    assert mc.Windows("run", 3, 29, 10, None, None, None).ref(ref).hi == 232
+    assert mc.Windows("run", 3, 29, None, 125, None, None).ref(ref).hi == 125
+    ref123 = mc.resolve_ref("123", mc.WclCache(make_cache(env)))
+    first = mc.Windows("gather:1", 3, 29, None, None, None, None)
+    first.bind(ref123, [P])
+    g = first.ours(P)
     assert (g.stand, g.lo, g.chain) == (T0 + 30_000, T0 + 27_000, 12)
-    # gather 2 is chain 21 (begin order), which has no stand: no window, unless open-ended
-    w2 = mc.Windows("gather:2", 3, 29, None, None, None, None, 8)
+    # gather 2 is "far": the tank is never at its point, so it has no stand and no window, and the report says so
+    w2 = mc.Windows("gather:2", 3, 29, None, None, None, None)
+    w2.bind(ref123, [P])
     assert w2.ours(P) is None
-    assert w2.ours(P, open_end=True).stand == T0 + 260_000
+    assert "no stand" in w2.lines()[-1] and "never at the marked stand, nearest 305.0 yd" in w2.lines()[-1]
     with pytest.raises(mc.Fail):
-        mc.Windows("bogus", 3, 29, None, None, None, None, 8)
+        mc.Windows("bogus", 3, 29, None, None, None, None)
 
 
 def test_audit_cli(env):
@@ -396,7 +422,7 @@ def test_tank_position_ours_from_the_samples(env):
         create table creature_sample (run_id int, t int, instance_id int, unit int, x int, y int, o int, hp int, max_hp int);
         insert into unit values (5, 'C5', 5, 500, 'Brute');""")
     for i in range(0, 90):
-        x = min(i, 60) * 350
+        x = min(i, 60) * 500
         con.execute("insert into member_sample values (1,?,1,7,?,0,0,10,10)", (T0 + i * 500, x))
         if i % 2 == 0:
             con.execute("insert into creature_sample values (1,?,7,5,?,0,0,10,10)", (T0 + i * 500, x - 400))
@@ -407,13 +433,13 @@ def test_tank_position_ours_from_the_samples(env):
     sec = json.loads(r.stdout)["sections"][0]
     table = next(t for t in sec["tables"] if t["title"].startswith("Ours per phase"))
     phases = {row[1]: row for row in table["rows"]}
-    assert phases["walk"][3] == pytest.approx(7, abs=0.1) and phases["walk"][5] == 100
+    assert phases["walk"][3] == pytest.approx(10, abs=0.1) and phases["walk"][5] == 100
     assert phases["stand"][9] == 1 and phases["stand"][10] == 0
     assert "no positions" not in r.stdout
 
 
 def test_tank_position_without_cached_positions_stops(env):
-    make_cache(env)
+    make_cache(env, placed=False)
     r = run(env, "tank-position", "--ref", "123", "--ref-begin", "4", "--ref-stand", "10", "--cache", str(env / "wcl"))
     assert r.returncode == 2
     assert "carries positions" in r.stderr
@@ -446,16 +472,16 @@ def make_accept_db(root, pull_s=60, result="kill", amount=1000, casts=(5, 25, 45
     """make_db plus the trash kill and the party's boss pull at key +100 s."""
     p = make_db(root)
     con = sqlite3.connect(p)
-    con.executescript("""create table encounter (id integer primary key, run_id int, map int, instance_id int, encounter_id int,
-      opened_ms int, ended_ms int, result text); create table encounter_player (encounter int, guid int);""")
+    con.executescript("""create table if not exists encounter (id integer primary key, run_id int, map int, instance_id int, encounter_id int,
+      opened_ms int, ended_ms int, result text); create table if not exists encounter_player (encounter int, guid int);""")
 
     def ev(t, guid, sub, feat, typ, payload):
         con.execute("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,?,?,?,?,?)",
                     (T0 + int(t * 1000), guid, sub, feat, typ, json.dumps(payload)))
     ev(50, 1, "Group", "pull", "kill", {"group": "Party-1", "entry": 500, "guid": "C0"})
     if encounter:
-        con.execute("insert into encounter values (1, 1, 1, 7, 77, ?, ?, ?)", (T0 + 100_000, T0 + 100_000 + pull_s * 1000, result))
-        con.executemany("insert into encounter_player values (1, ?)", [(1,), (2,), (3,)])
+        con.execute("insert into encounter (id, run_id, map, instance_id, encounter_id, opened_ms, ended_ms, result) values (1, 1, 1, 7, 77, ?, ?, ?)", (T0 + 100_000, T0 + 100_000 + pull_s * 1000, result))
+        con.executemany("insert into encounter_player (encounter, guid) values (1, ?)", [(1,), (2,), (3,)])
     for t in casts:
         ev(100 + t, None, "Combat", "timeline", "enemy_cast_begin", {"spell": 900, "caster_entry": 501, "instance_id": 7})
         for guid, a in ((1, amount), (2, amount // 10)):

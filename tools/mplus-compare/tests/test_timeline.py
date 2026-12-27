@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from guides import write_guide  # noqa: E402
 from test_byplace import CLI, CODE, BRUTE, CRITTER, START, T0, page  # noqa: E402
 
 TANK, DPS = "Monk-Brewmaster", "Warrior-Arms"
@@ -84,7 +85,8 @@ def test_yards_do_not_grow_with_the_number_of_casts(mc):
 
 def test_a_missing_health_value_is_not_zero_health(mc):
     T = mc.timeline
-    assert T.health_pct(None, None) is None and T.health_pct(None, 100) is None and T.health_pct(0, 100) == 0
+    pct = mc.timeline.health_pct
+    assert pct(None, None) is None and pct(None, 100) is None and pct(0, 100) == 0
     track = {3: [[1, 0, 0, None], [2, 0, 0, 80.0], [3, 0, 0, None]], 1: [[1, 3, 4, None], [2, 3, 4, None], [3, 3, 4, None]]}
     got = T.measure(a_side(track=track), 3, 0, 20, set())
     assert got["health"] == 80 and got["distance"] == 5
@@ -104,26 +106,18 @@ def test_a_phase_cut_by_a_death_is_compared_with_as_much_of_the_log(mc):
     assert not any(r["who"] == DPS for r in T.ranked([m for m in middle if m["after_death"]], [], [], [], [], 1))
 
 
-class Fight:
-    def __init__(self, n, lives):
-        self.n, self.killed = n, {k: b for k, (a, b) in lives.items()}
-        self.alive = [{k for k, (a, b) in lives.items() if a <= s <= b} for s in range(n)]
+def phase(name, begin, end, kind="gather", stand=None, died=True):
+    """One phase of `phases.read`."""
+    return dict(kind=kind, name=name, begin=begin, end=end, stand=stand, died=died, why=None if stand is not None or kind != "gather" else "never at the marked stand, nearest 40 yd")
 
 
-def test_the_stand_waits_for_the_gather_and_a_place_out_of_order_is_left_out(mc):
+def test_a_gather_without_a_stand_has_neither_draw_nor_stand(mc):
     T = mc.timeline
-    layout = [dict(name="start"), dict(name="one"), dict(name="two"), dict(name="three")]
-    # the tank stops at 12-15 with one creature of ten, walks to 30 and stands
-    track = [[t, 0 if t < 12 else 0 if t < 15 else min(t, 30) * 10, 0, None] for t in range(0, 80)]
-    fight = Fight(80, {i: (10 if i == 0 else 25, 60) for i in range(10)})
-    phases, events, skipped = T.cut_phases([("start", 0, 10), ("one", 10, 70), ("two", 70, None), ("three", None, None)], fight, layout, track)
-    assert [(p["place"], p["part"]) for p in phases][:4] == [("start", "walk"), ("one", "draw"), ("one", "stand"), ("one", "walk")]
-    assert events[0][1] == 10 and 28 <= events[0][2] <= 31 and events[0][3] == 60 and skipped is None
-    phases, _, skipped = T.cut_phases([("start", 0, 10), ("one", 10, None), ("two", None, 40), ("three", 40, None)], fight, layout, track)
-    assert "three began before two" in skipped and "three" not in {p["place"] for p in phases}
-    # a key staged at the third place has no earlier one, and is not out of order
-    phases, _, skipped = T.cut_phases([("start", 0, None), ("one", None, None), ("two", None, 10), ("three", 10, 70)], fight, layout, track)
-    assert skipped is None and "three" in {p["place"] for p in phases}
+    read = [phase("one", 10, 60, stand=30), phase("way to two", 60, 70, kind="way"), phase("two", 70, 90), phase("boss", 95, 140, kind="boss"), phase("never", None, None)]
+    phases, events = T.cut_phases(read, 150)
+    assert [(p["place"], p["part"], p["a"], p["b"]) for p in phases] == [
+        ("one", "draw", 10, 30), ("one", "stand", 30, 60), ("way to two", "walk", 60, 70), ("two", "walk", 90, 95), ("boss", "boss", 95, 140), ("boss", "walk", 140, 150)]
+    assert events == [("one", 10, 30, 60), ("two", 70, None, 90)]
 
 
 # ---------------------------------------------------------------- what follows an ability
@@ -210,9 +204,9 @@ def make_log(root):
     cast = lambda t, who, spell, x, **more: {"timestamp": ms(t), "type": "cast", "sourceID": who, "abilityGameID": spell, "x": x * 100, "y": 0, "resourceActor": 1, **more}
     casts = [cast(t, 3, 7, 10) for t in range(10, 40, 2)] + [cast(t + .5, 3, 50, 10) for t in range(10, 40)] + [cast(12, 3, 100, 10), cast(45, 3, 1239490, 10)]
     casts += [cast(t, 1, 60, 0, hitPoints=50, maxHitPoints=100) for t in range(10, 60, 1)]
-    hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i, "abilityGameID": 7, "amount": 100, **({"overkill": 1} if t == 40 else {})}
+    hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i, "abilityGameID": 7, "amount": 100, **({"overkill": 1} if t == 40 else {}), "x": 0, "y": 3000, "resourceActor": 2}
             for t in range(10, 41) for i in range(10)]
-    hits += [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 11, "abilityGameID": 7, "amount": 100} for t in range(60, 90)]
+    hits += [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 11, "abilityGameID": 7, "amount": 100, "x": 500, "y": 3000, "resourceActor": 2} for t in range(60, 90)]
     pages = {("DamageDone", "Friendlies"): hits, ("Casts", "Friendlies"): sorted(casts, key=lambda e: e["timestamp"]), ("DamageTaken", "Friendlies"): [], ("Casts", "Enemies"): [],
              ("Interrupts", "Friendlies"): [], ("Deaths", "Friendlies"): [{"timestamp": ms(50), "type": "death", "targetID": 3}]}
     for n, ((kind, side), events) in enumerate(pages.items(), 3):
@@ -223,8 +217,10 @@ def make_log(root):
     (store / "7.json").write_text(json.dumps({"run_id": 7, "mythic_level": 10, "clear_time_ms": 200_000, "roster": [{"class": "Monk", "spec": "Brewmaster"}, {"class": "Warrior", "spec": "Arms"}],
                                               "wcl": {"report": CODE, "fight": 1, "report_start_ms": 0, "fight_start_ms": START - 8000, "fight_end_ms": START + 200_000}}))
     (root / "dungeons").mkdir()
+    halls = write_guide(root / "dungeons", "test-halls", [(1, "hall", {s: (CRITTER, 30, 0) for s in range(1, 11)}, (3, 0)),
+                                                          (2, "den", {11: (BRUTE, 30, -5)}, (3, 0))], logs=(7,))
     (root / "dungeons" / "test-halls.toml").write_text(
-        f'name = "Test Halls"\nmap = 77\nchallenge_mode = 9\nlimit_s = 1000\n[[place]]\nname = "start"\n[[place]]\nname = "hall"\ncreatures = [{CRITTER}]\n'
+        f'name = "Test Halls"\nmap = 77\nchallenge_mode = 9\nlimit_s = 1000\nguide = "{halls}"\n[[place]]\nname = "start"\n[[place]]\nname = "hall"\ncreatures = [{CRITTER}]\n'
         f'[[place]]\nname = "den"\ncreatures = [{BRUTE}]\n')
     return cache
 
@@ -255,6 +251,9 @@ def make_db(root):
         ev(-10, g, "Combat.spec.spec_set", {"to": spec})
         ev(-5, g, "Group.run.enter", who)
     ev(5, None, "Group.run.keystone", who | {"result": "running", "level": 10, "challenge_mode": 9, "elapsed_ms": 5000})
+    for i in range(10):
+        ev(14, 3, "Group.pull.engaged", {"guid": f"C{i}", "spawn_id": 1 + i, "entry": CRITTER})
+    ev(64, 3, "Group.pull.engaged", {"guid": "B", "spawn_id": 11, "entry": BRUTE})
     for t in range(15, 46):
         for i in range(10):
             ev(t, 3, "Combat.damage.done", {"spell": 7, "amount": 100, "target_entry": CRITTER, "target_guid": f"C{i}", "killed": t == 45})
@@ -272,6 +271,7 @@ def make_db(root):
         t = half / 2
         con.execute("insert into member_sample values (1,?,1,0,0,50,100)", (T0 + int(t * 1000),))
         con.execute("insert into member_sample values (1,?,3,?,0,90,100)", (T0 + int(t * 1000), 1000 if t % 2 == 0 or t == 17 else 9000))
+    con.execute("update event set x=0, y=0 where guid=1 and type='cast_verified'")   # the tank's places at its casts
     con.commit()
     con.close()
     return p

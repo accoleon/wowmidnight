@@ -23,7 +23,7 @@ from itertools import accumulate
 from pathlib import Path
 
 import byplace
-import gathers
+import phases
 import timeline
 
 arc, places = byplace.arc, byplace.places
@@ -75,30 +75,24 @@ def struck(layout, fight, damage, hits, killed, ended):
     return {k: u for k, u in out.items() if u["died"] is None or sum(u["by"].values()) >= CRITTER}
 
 
-def by_place(layout, bounds, fight, units, hits, deaths, stand_of, log, end):
-    """[{place, boss, dps, to_stand, deaths, killed [(entry, s after the stand, creature)]}] of the places a side reached. `stand_of`: (gather, the next
-    one's first blow) -> the second its stand begins or None."""
-    creatures = {k: (u["entry"], u["ever"], u["died"]) for k, u in units.items()}
-    found = gathers.place_gathers(creatures, bounds, layout.places, set(layout.creature.values()))
-    spans, kinds, out = byplace.intervals(bounds, end, log), {p["name"]: p for p in layout.places}, []
-    begins = [g["creatures"][0][0] for g in found] + [end]
+def by_place(read, units, hits, deaths, fight, end):
+    """[{place, boss, dps, to_blow, to_stand, to_last, order, deaths, killed [(entry, s after the stand, creature)]}] of the gather and boss
+    phases a side began, from `phases.read`."""
+    out, by_name = [], {x["name"]: x for x in read}
     died = sorted(u["died"] for u in units.values() if u["died"] is not None)
-    for name, (a, b) in spans.items():
-        mine = [(g, begins[i + 1]) for i, g in enumerate(found) if g["place"] == name]
-        boss = bool(kinds[name].get("boss"))
-        if not boss and not mine:
+    for name, a, b in phases.bounds(read):
+        x = by_name[name]
+        if x["kind"] == "way":
             continue
-        a = a if boss else begins[found.index(mine[0][0])]
-        killed, stands = [], []
-        for g, until in mine:
-            stands.append(stand_of(g, until) if len(g["creatures"]) >= LEAST else None)
-            if stands[-1] is not None:
-                killed += [(c[2], c[3] - stands[-1], c[1]) for c in g["creatures"] if c[3] is not None]
+        b = end if b is None else b
+        stand, keys = x["stand"], [k for k in x["keys"] if k in units]
+        killed = [(units[k]["entry"], units[k]["died"] - stand, k) for k in keys if units[k]["died"] is not None] if stand is not None and len(keys) >= LEAST else []
         fought = sum(fight.fight[int(a):int(b)])
         left = died[bisect.bisect_left(died, a) - 1] if died and died[0] < a else 0.0
-        arrived = a if boss else stands[0]
-        out.append(dict(place=name, boss=boss, dps=sum(x[3] for x in hits if a <= x[0] < b) / fought if fought else None, deaths=sum(a <= t < b for t in deaths),
-                        to_stand=None if arrived is None else arrived - left, killed=killed))
+        order = x.get("order")
+        out.append(dict(place=name, boss=x["kind"] == "boss", dps=sum(h[3] for h in hits if a <= h[0] < b) / fought if fought else None,
+                        deaths=sum(a <= t < b for t in deaths), to_blow=a - left, to_stand=None if stand is None else stand - left,
+                        to_last=None if x["end"] is None else x["end"] - a, order=None if order is None or stand is None else order - stand, killed=killed))
     return out
 
 
@@ -120,7 +114,7 @@ def read_spells(selector, cache_dir):
     return {(entry, spell) for _, spell, entry in summons_of(MC.resolve_ref(selector, MC.WclCache(cache_dir))).values()}
 
 
-def read_log(selector, layout_path, cache_dir, gather_min):
+def read_log(selector, layout_path, cache_dir):
     layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.WclCache(cache_dir))
     players, (actors, abilities) = r.players(), r.master()
     try:
@@ -147,19 +141,13 @@ def read_log(selector, layout_path, cache_dir, gather_min):
     ended = {b["encounter"] for b in layout.bosses}
     units = struck(layout, fight, damage, hits, killed, ended)
     name = str(r.record.get("run_id") or r.selector)
-    (bounds, why), notes, tank = places.log_bounds(layout, r, fight, damage), [], next(iter(r.by_role("tank")), None)
-
-    def stand_of(g, until):
-        if tank is None or not r.positions():
-            return None
-        track, held = f"{tank}.0", g["creatures"]
-        there = gathers.where_fought(lambda t: (p := r.near(track, t, 2.0)) and (p[1], p[2]), [c[3] for c in held if c[3] is not None])
-        return gathers.tank_stand(lambda t: r.speed(track, t), held[min(gather_min, len(held)) - 1][0], min(until, max(c[3] or until for c in held)), there)
-    rows = []
+    notes, rows = [], []
+    read, _, why = phases.of_log(layout, r, (damage, fight))
     if why:
-        notes.append(f"log {name} is in no table by place, no start for {places.why_said(why)}")
+        notes.append(f"log {name} is in no table by phase: {why}")
     else:
-        rows = by_place(layout, bounds, fight, units, hits, deaths, stand_of, True, fight.n)
+        notes += phases.said(read, f"log {name}")
+        rows = by_place(read, units, hits, deaths, fight, fight.n)
     return dict(label=name, log=True, level=r.record.get("mythic_level"), members={m: dict(spec=p["spec"], role=p["role"]) for m, p in players.items()},
                 twin=(sorted(str(p["name"]) for p in players.values()), (r.end_ms or 0) - r.start_ms), units=units, begun=begun, casts=casts, summons={k: v[:2] for k, v in summons_of(r).items()}, combat={},
                 aims=dict(aims), dealt={e: dict(v) for e, v in dealt.items()}, places=rows, notes=notes, spells={i: n for i, n in abilities.items() if n},
@@ -203,16 +191,10 @@ def read_key(path, run, instance, layout_path, label):
     hits = our_hits(db, key, rows)
     ended = {e.encounter for e in rows.encounters if e.result == "kill"}
     units = struck(layout, fight, rows.damage, hits, killed, ended)
-    chains = P.chains()
-    begins = sorted((second(c["begin"]), i) for i, c in chains.items() if c["begin"] is not None)
-
-    def stand_of(g, _):
-        held = Counter(next((i for b, i in reversed(begins) if b <= c[0] + .5), None) for c in g["creatures"])
-        stand = (chains.get(held.most_common(1)[0][0]) or {}).get("stand")
-        return second(stand) if stand is not None and second(stand) >= g["creatures"][0][0] else None
+    read, _, why = phases.of_key(layout, path, key, rows, fight)
     return dict(label=label, log=False, level=key.level, members={m: dict(spec=p["spec"], role=p["role"]) for m, p in key.members.items()}, units=units, begun=begun,
-                casts=casts, summons={}, combat=combat, aims=dict(aims), dealt={}, spells={}, names={}, notes=[],
-                places=by_place(layout, places.key_bounds(layout, rows, fight), fight, units, hits, [t for t, _ in rows.died], stand_of, False, rows.end))
+                casts=casts, summons={}, combat=combat, aims=dict(aims), dealt={}, spells={}, names={}, notes=phases.said(read, f"key {label}") + ([f"key {label} is in no table by phase: {why}"] if why else []),
+                places=by_place(read, units, hits, [t for t, _ in rows.died], fight, rows.end))
 
 
 # ---------------------------------------------------------------- counting
@@ -429,11 +411,11 @@ def sections(logs, keys, known, notes, top):
     sec.notes.append(f"not ranked: a creature killed fewer than {MIN_LIVES} times on either side. A cast whose spell deals no damage of its own name adds nothing to the weight; its count stands beside it")
     out.append(sec)
 
-    sec = MC.Section("kills-stage", "By place: damage, the way to the stand, deaths")
-    sec.sources += ["damage a second, thousands: all damage on creatures from the place's first blow to the next place's, over the seconds with a blow (gaps up to 5 s closed); "
-                    "the damage on a gather dragged into the next place's fight counts there",
-                    "to the stand: from the last kill before the place's first blow (the first place: the key's start) to the stand (a log: where its tank first stands near where the gather dies; "
-                    "ours: the chain's `stand` row, `-` without one); a boss: to the first blow on it. Deaths: Deaths/Friendlies; death.died; those of all runs over the runs"]
+    sec = MC.Section("kills-stage", "By phase: damage, the intervals to the first blow, the stand and the last kill, deaths")
+    sec.sources += ["damage a second, thousands: all damage on creatures from the phase's begin to the next one's, over the seconds with a blow (gaps up to 5 s closed)",
+                    "s last kill to begin: from the last death before the phase's begin (the first: the key's start) to the begin; s to the stand: from that death to the stand "
+                    "(a boss has none); s begin to end: the phase's own length; controller: seconds from the tank's arrival at the marked point to its chain's `stand` row",
+                    phases.RULE, "Deaths: Deaths/Friendlies; death.died; those of all runs over the runs"]
     order = list(dict.fromkeys(p["place"] for s in sorted((*logs, *keys), key=lambda s: -len(s["places"])) for p in s["places"]))
     if keys and logs:
         full = max((*logs, *keys), key=lambda s: len(s["places"]))["places"]
@@ -441,10 +423,12 @@ def sections(logs, keys, known, notes, top):
     rows = []
     for name in order:
         a, b = ([p for s in sides for p in s["places"] if p["place"] == name] for sides in (logs, keys))
-        stood = lambda v: spread([p["to_stand"] for p in v])  # noqa: E731
-        rows.append([name, len(a), len(b), spread([p["dps"] for p in a], 1000, 0), spread([p["dps"] for p in b], 1000, 0), stood(a), stood(b),
+        col = lambda v, k: spread([p[k] for p in v])  # noqa: E731
+        rows.append([name, len(a), len(b), spread([p["dps"] for p in a], 1000, 0), spread([p["dps"] for p in b], 1000, 0),
+                     *[col(v, k) for k in ("to_blow", "to_stand", "to_last") for v in (a, b)], col(b, "order"),
                      *[f"{sum(p['deaths'] for p in v)}/{len(v)}" if v else "-" for v in (a, b)]])
-    sec.table("Places", ["place", "logs", "keys", "damage k/s log", "ours", "s to the stand log", "ours", "deaths log", "ours"], rows)
+    sec.table("Places", ["phase", "logs", "keys", "damage k/s log", "ours", "s last kill to begin log", "ours", "s to the stand log", "ours",
+                         "s begin to end log", "ours", "controller's stand order, s after arrival", "deaths log", "ours"], rows)
     out.append(sec)
 
     sec = MC.Section("kills-order", "Kill order of each gather")
@@ -497,7 +481,7 @@ def stored_logs(layout, levels, around):
             and any(abs(d.get("mythic_level", 0) - v) <= around for v in levels)]
 
 
-def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUND, cache=None, gather_min=8):
+def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUND, cache=None):
     """(logs, keys, {creature entry: the spells that summon it} by every stored log of the dungeon, notes): every key of the archives and every log of `refs`, else the stored ones of about their level, read in parallel."""
     cache, found, notes = str(cache or MC.runtime_root() / "cache" / "warcraftlogs"), [], []
     for spec in specs:
@@ -517,7 +501,7 @@ def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUN
     with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=multiprocessing.get_context("fork")) as pool:
         jobs = [pool.submit(read_key, str(db.path), k.run, k.instance, str(path), f"{db.label} {k.label}" if many else k.label) for db, k in found]
         logs = []
-        for run, job in [(run, pool.submit(read_log, run, str(path), cache, gather_min)) for run in wanted]:
+        for run, job in [(run, pool.submit(read_log, run, str(path), cache)) for run in wanted]:
             try:
                 logs.append(job.result())
             except MC.Fail as e:

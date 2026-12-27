@@ -38,10 +38,10 @@ SUFFIX,...), their members' spec from Combat.spec.spec_set, their role from the 
 and role, never by name. --ours may be left out: the reference side alone is printed.
 
 Windows (--window): `run` (ours key start to the first wipe or the first route pull past --pulls; the reference 0 to --ref-end),
-`gather[:K]` (the reference's K-th gather, and in each of our parties the chain holding its creatures; a gather is the creatures
-of one place of the dungeon drawn to one stand, the same on both sides, approximate without a dungeon data file), `chain:N` (ours
-chain N and the gather it makes), or `FROM-TO` key seconds on both sides. --before and
---after cut the stand windows; --ref-begin / --ref-stand replace the detected reference anchors. Every table names its source rows.
+`gather[:K]` (the K-th gather phase of the reference's route that its log fought, and in each of our parties the phase of its route
+with that name; a phase is what the `phase` lines of the route in the dungeon guide mark, its stand the tank at the marked point),
+`chain:N` (the gather phase of our chain N and the log's phase of that name), or `FROM-TO` key seconds on both sides. --before and
+--after cut the stand windows; --ref-begin / --ref-stand replace the reference gather's own. Every table names its source rows.
 """
 import bisect
 import functools
@@ -72,7 +72,8 @@ sys.path.insert(0, str(HERE))
 import align  # noqa: E402  (one stretch, member beside member)
 import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
-import gathers  # noqa: E402  (the gathers of a dungeon, one definition for both sides)
+import phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
+import gathers  # noqa: E402  (the gathers of a log beside those of our keys)
 import pergather  # noqa: E402  (the tank's draw, gather by gather)
 import timeline  # noqa: E402  (each member beside the logged one by phase)
 import kills  # noqa: E402  (each creature's life and the kill order)
@@ -85,7 +86,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = pergather.MC = kills.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -93,8 +94,6 @@ NOT_CAST = ("cancelled_by_core", "dropped_unchecked_bot_stopped", "dropped_unche
 AVOID_WCL = {0: "miss", 7: "dodge", 8: "parry", 10: "immune"}
 AVOID_OURS = ("dodge", "parry", "miss")
 GAP_S = 5.0            # in-combat seconds: events at most this far apart join one interval
-STAND_YD_S = 7.5       # the reference stand: the first of two tank seconds slower than this after the gather's first contact
-GATHER_LEAD_S = 4.5    # the reference gather begins this long before its first contact
 CLUSTER_GAP_S = 6.0    # first contacts further apart than this start a new cluster
 TP_STEP_S = 0.5        # tank-position: one row per this many seconds
 TP_TOL_S = 0.6         # the nearest creature or tank sample for a row must lie within this many seconds
@@ -926,57 +925,28 @@ class Win:
 
 
 def ref_gathers(ref, gather_min):
-    """The reference's gathers: clusters of first contacts (the party's first damage on a creature) with gather_min creatures or
-    more; begin = GATHER_LEAD_S before the first contact, stand = the first of two tank seconds slower than STAND_YD_S from it."""
-    pl = ref.players()
-    fr = set(pl) | set(ref.owner())
+    """The first blows of the party on creatures, split at pauses over CLUSTER_GAP_S, the groups of `gather_min` creatures or more: what
+    `mplus-run report` counts in a log beside its parties' chains. No command reads a phase or a stand from it (phases.py)."""
+    friends = set(ref.players()) | set(ref.owner())
     actors, _ = ref.master()
     first = {}
-    evs = ref.events("DamageDone", "Friendlies", check=False) + ref.events("DamageTaken", "Enemies", check=False)
-    for e in sorted(evs, key=lambda e: e["timestamp"]):   # detection reads what is cached; `anchors` shows the spans
-        if e["type"] == "damage" and e.get("targetID") not in fr and e.get("sourceID") in fr:
-            if actors.get(e.get("targetID"), {}).get("type") == "NPC" and e.get("targetID", -1) > 0:
-                first.setdefault(f'{e["targetID"]}.{e.get("targetInstance", 0)}', ref.fs(e["timestamp"]))
-    clusters, cur = [], []
-    for t in sorted(first.values()):
-        if cur and t - cur[-1] > CLUSTER_GAP_S:
-            clusters.append(cur)
-            cur = []
-        cur.append(t)
-    if cur:
-        clusters.append(cur)
-    tanks = ref.by_role("tank")
+    for e in ref.events("DamageDone", "Friendlies", check=False) + ref.events("DamageTaken", "Enemies", check=False):
+        target = e.get("targetID", -1)
+        if e["type"] == "damage" and target not in friends and e.get("sourceID") in friends and target > 0 and actors.get(target, {}).get("type") == "NPC":
+            key = f'{target}.{e.get("targetInstance", 0)}'
+            first[key] = min(first.get(key, math.inf), ref.fs(e["timestamp"]))
     out = []
-    for c in clusters:
-        if len(c) < gather_min:
-            continue
-        stand = None
-        if tanks:
-            key = f"{tanks[0]}.0"
-            for s in range(int(c[0]), int(c[-1]) + 30):
-                a, b = ref.speed(key, s + 0.5), ref.speed(key, s + 1.5)
-                if a is not None and b is not None and a < STAND_YD_S and b < STAND_YD_S:
-                    stand = float(s)
-                    break
-        how = "tank stops"
-        if stand is None and not ref.positions():
-            stand, how = round(c[-1], 1), "last contact (no positions cached)"
-        out.append({"contact": round(c[0], 2), "begin": round(c[0] - GATHER_LEAD_S, 1), "stand": stand, "creatures": len(c),
-                    "last_contact": round(c[-1], 2), "how": how if stand is not None else "-"})
-    return out
-
-
-def our_gather_chains(party, gather_min):
-    """The party's gather chains in begin order: a chain whose begin row holds gather_min creatures or more (with or without a
-    stand row, so the K-th gather names the same chain in a party whose earlier gather never stood)."""
-    return [c for c, e in sorted(party.chains().items(), key=lambda kv: kv[1]["begin"] or 1e18)
-            if e["begin"] is not None and (e["pack"] or 0) >= gather_min]
+    for t in sorted(first.values()):
+        if not out or t - out[-1][-1] > CLUSTER_GAP_S:
+            out.append([])
+        out[-1].append(t)
+    return [c for c in out if len(c) >= gather_min]
 
 
 class Windows:
-    def __init__(self, spec, before, after, pulls, ref_end, ref_begin, ref_stand, gather_min):
+    def __init__(self, spec, before, after, pulls, ref_end, ref_begin, ref_stand):
         self.spec, self.before, self.after, self.pulls = spec, before, after, pulls
-        self.ref_end, self.ref_begin, self.ref_stand, self.gather_min = ref_end, ref_begin, ref_stand, gather_min
+        self.ref_end, self.ref_begin, self.ref_stand = ref_end, ref_begin, ref_stand
         m = re.fullmatch(r"(-?[\d.]+)-([\d.]+)", spec)
         self.explicit = (float(m.group(1)), float(m.group(2))) if m else None
         g = re.fullmatch(r"gather(?::(\d+))?", spec)
@@ -986,32 +956,31 @@ class Windows:
         self.kind = "explicit" if self.explicit else "gather" if g else "chain" if c else "run"
         self.k = int(g.group(1) or 1) if g else None
         self.chain_id = int(c.group(1)) if c else None
-        self._ref_gathers = None
-        self.book, self.used = None, []
+        self.book, self.used, self.unstood = None, [], {}
 
     def bind(self, ref, parties):
-        """Gathers by place for this reference and these parties (gathers.py)."""
-        self.book = gathers.Book(ref, parties, self.gather_min)
+        """The gathers of this reference and of these parties (gathers.py)."""
+        self.book = gathers.Book(ref, parties)
 
     def exact(self):
-        """The gathers by place, None where only the approximate splitting is to be had."""
+        """The gathers, None where the reference has none."""
         return self.book if self.book is not None and self.book.log() is not None else None
 
     def lines(self):
         """What a report says of the gathers its windows named."""
+        missing = [f"ours has no stand, and is in no figure of this window: {label} ({why})" for label, why in self.unstood.items()]
         if not self.used:
-            return []
+            return missing
         if self.exact() is None:
-            return [f"gathers approximate (the log's first blows split at pauses of {CLUSTER_GAP_S:g} s, ours the K-th chain, so the two may "
-                    f"name different fights): {self.book.why if self.book else 'no dungeon layout'}"]
-        return [line for k in sorted(set(self.used)) for line in self.book.said(k)]
+            return [f"no gathers by the route's phases: {self.book.why if self.book else 'no dungeon layout'}", *missing]
+        return [line for k in sorted(set(self.used)) for line in self.book.said(k)] + [phases.RULE, *missing]
 
     def stand_kind(self):
         """A copy that resolves a stand window (gather:1) when this one is a run window."""
         if self.kind != "run":
             return self
-        out = Windows("gather:1", self.before, self.after, self.pulls, self.ref_end, self.ref_begin, self.ref_stand, self.gather_min)
-        out.book, out.used = self.book, self.used
+        out = Windows("gather:1", self.before, self.after, self.pulls, self.ref_end, self.ref_begin, self.ref_stand)
+        out.book, out.used, out.unstood = self.book, self.used, self.unstood
         return out
 
     def describe(self):
@@ -1035,38 +1004,32 @@ class Windows:
             return Win(0.0, float(end), 0.0, 0.0, f"seconds 0-{end:g}")
         book, k = self.exact(), self.k
         if self.kind == "chain":
-            if book:
-                orders = [j for P in parties for j, g in book.ours(P).items() if self.chain_id in [c for c, _, _ in g["made"]]]
-            else:
-                orders = [our_gather_chains(P, self.gather_min).index(self.chain_id) + 1 for P in parties
-                          if self.chain_id in our_gather_chains(P, self.gather_min)]
-            k = Counter(orders).most_common(1)[0][0] if orders else 1
+            found = [j for P in parties for j, g in (book.ours(P) if book else {}).items() if g["chain"] == self.chain_id]
+            if book and not found:
+                raise Fail(f"chain {self.chain_id} is no gather of the parties' routes that the log fought too")
+            k = Counter(found).most_common(1)[0][0] if found else 1
         self.used.append(k)
         begin, stand, named = self.ref_begin, self.ref_stand, ""
         if book and k <= len(book.log()):
             named = f" at {book.log()[k - 1]['place']} ({gathers.creatures_text(book.log()[k - 1]['creatures'], book.names())})"
+        if stand is not None and begin is None and not book:
+            begin = stand - self.before
         if stand is None or begin is None:
-            if book:
-                gs = [dict(g, begin=round(g["first"], 1), contact=round(g["first"], 1)) for g in book.log()]
-            else:
-                if self._ref_gathers is None:
-                    self._ref_gathers = ref_gathers(ref, self.gather_min)
-                gs = self._ref_gathers
-            if not 0 < k <= len(gs):
-                raise Fail(f"the reference shows {len(gs)} gathers of {self.gather_min}+ creatures; gather {k} does not exist (--ref-stand)")
-            g = gs[k - 1]
+            if not book:
+                raise Fail(f"no gathers by the route's phases ({self.book.why if self.book else 'no dungeon layout'}); pass --ref-begin and --ref-stand")
+            if not 0 < k <= len(book.log()):
+                raise Fail(f"the reference shows {len(book.log())} gathers; gather {k} does not exist (--ref-stand)")
+            g = book.log()[k - 1]
             if g["stand"] is None and stand is None:
-                raise Fail(f"no tank stop found after the reference's gather {k} (contact {g['contact']} s); pass --ref-stand")
-            begin = begin if begin is not None else g["begin"]
+                raise Fail(f"the reference's gather {k} has no stand ({g['how']}); pass --ref-stand")
+            begin = begin if begin is not None else round(g["first"], 1)
             stand = stand if stand is not None else g["stand"]
-        how = "given" if self.ref_stand is not None else "detected"
+        how = "given" if self.ref_stand is not None else "at the marked point"
         return Win(stand - self.before, stand + self.after, begin, stand,
-                   f"gather {k}{named}: {'first blow' if book else 'begin'} {begin:g} s, stand {stand:g} s ({how}); "
-                   f"window {stand - self.before:g}-{stand + self.after:g} s")
+                   f"gather {k}{named}: begin {begin:g} s, stand {stand:g} s ({how}); window {stand - self.before:g}-{stand + self.after:g} s")
 
-    def ours(self, P, open_end=False):
-        """Win in ms for one party, or None when the party lacks the window. open_end: a gather with no stand row ends at the
-        party's wipe, the tank's death or begin + 60 s, whichever is first."""
+    def ours(self, P):
+        """Win in ms for one party, or None when the party lacks the window; a gather without a stand is no window (`lines` says so)."""
         if self.kind == "explicit":
             lo, hi = self.explicit
             return Win(P.start + lo * 1000, P.start + hi * 1000, P.start + lo * 1000, P.start + lo * 1000, f"key {lo:g}-{hi:g} s")
@@ -1076,34 +1039,21 @@ class Windows:
                 ends += [(t, f"route pull {n} begins") for t, n in P.pulls if n is not None and n > self.pulls][:1]
             end, why = min(ends) if ends else (P.last, "last event")
             return Win(P.start, end, P.start, P.start, f"key start to {why}")
-        ch, book = P.chains(), self.exact()
+        book = self.exact()
+        if not book:
+            return None
         if self.kind == "chain":
-            cid, e = self.chain_id, ch.get(self.chain_id)
-            if e and book:   # the chain's first blow, not its order to begin
-                blows = [g["begin"] for g in book.ours(P).values() if g["main"] == cid]
-                e = dict(e, begin=min(blows)) if blows else e
-        elif book:
-            self.used.append(self.k)
-            got = book.ours(P).get(self.k)
-            if got is None:
-                return None
-            cid = got["main"]
-            e = {"begin": got["begin"], "stand": got["stand"]}
+            got = next((g for g in book.ours(P).values() if g["chain"] == self.chain_id), None)
         else:
             self.used.append(self.k)
-            gl = our_gather_chains(P, self.gather_min)
-            if len(gl) < self.k:
-                return None
-            cid = gl[self.k - 1]
-            e = ch.get(cid)
-        if not e or (e["stand"] is None and not (open_end and e["begin"])):
+            got = book.ours(P).get(self.k)
+        if got is None:
             return None
-        st = e["stand"]
-        if st is None:
-            b = e["begin"]
-            st = min(x for x in ([w for w in P.wipes if w >= b][:1] + [P.first_death(P.tank(), b)] + [b + 60000]) if x)
-            return Win(st - self.before * 1000, st + self.after * 1000, b, st, f"chain {cid} (no stand)", chain=cid)
-        return Win(st - self.before * 1000, st + self.after * 1000, e["begin"], st, f"chain {cid}", chain=cid)
+        if got["stand"] is None:
+            self.unstood[P.label] = got["why"]
+            return None
+        st = got["stand"]
+        return Win(st - self.before * 1000, st + self.after * 1000, got["begin"], st, f"chain {got['chain']}", chain=got["chain"])
 
 
 # ---------------------------------------------------------------- sections and output
@@ -1489,10 +1439,10 @@ def ref_player_casts(ref, lo, hi, dedupe_ms=0):
     return out
 
 
-def window_parties(ctx, open_end=False):
+def window_parties(ctx):
     out = []
     for P in ctx.parties:
-        w = ctx.win.ours(P, open_end)
+        w = ctx.win.ours(P)
         if w is not None and w.hi > w.lo:
             out.append((P, w))
     return out
@@ -1843,7 +1793,7 @@ def gather(ctx):
                     f"chain's draw / tag_cast / ring), each party's gather window ({ctx.win.spec}); {len(wp)} parties, "
                     "each from the gather's begin - 6 s to the party's next wipe or stand + 30 s",
                     "creatures = distinct creatures the player damages in the 3 s after the cast; the new pack = creatures first hit "
-                    "from begin - 1 s that took no damage before the window"]
+                    "from begin - 1 s that took no damage before the window, on both sides"]
     rdmg = ref_player_damage(ctx.ref, lo, hi)
     seen_before = {d[5] for v in ref_player_damage(ctx.ref, 0, lo).values() for d in v}
     rcast = ref_player_casts(ctx.ref, lo, hi)
@@ -1857,16 +1807,22 @@ def gather(ctx):
     for P, w in wp:
         b, s = w.begin, w.stand
         end = min([x for x in P.wipes if x > b] + [s + 30000])
+        struck = {}
+        for g in P.members:
+            for r in our_damage(P, g, b - 6000, end + 3000):
+                struck[r[4]] = min(struck.get(r[4], r[0]), r[0])
+        old = {r[4] for g in P.members for r in our_damage(P, g, P.start, b - 6000)}
+        new = {k for k, t in struck.items() if t >= b - 1000 and k not in old}
         for g, m in P.members.items():
             if m["spec"] not in both:
                 continue
             dmg_all = our_damage(P, g, b - 6000, end + 3000)
             dmg = [r for r in dmg_all if r[0] <= end]
-            first = next((t for t, *_ in dmg if t >= b), None)
+            first = next((r[0] for r in dmg if r[4] in new), None)
             if first is not None:
                 our_first[m["spec"]].append((first - s) / 1000)
-            our_g[m["spec"]].append(sum(r[2] for r in dmg if b <= r[0] < s) / max(0.001, (s - b) / 1000))
-            our_s[m["spec"]].append(sum(r[2] for r in dmg if s <= r[0] < s + 30000) / max(0.001, (min(end, s + 30000) - s) / 1000))
+            our_g[m["spec"]].append(sum(r[2] for r in dmg if r[4] in new and b <= r[0] < s) / max(0.001, (s - b) / 1000))
+            our_s[m["spec"]].append(sum(r[2] for r in dmg if r[4] in new and s <= r[0] < s + 30000) / max(0.001, (min(end, s + 30000) - s) / 1000))
             kit = SPEC_KIT.get(m["spec_id"], {}).get("burst", [])
             firsts = defaultdict(list)
             for t, sp, src, d in our_casts(P, g, b - 6000, end, ALL_SOURCES):
@@ -2158,7 +2114,7 @@ def tank_gather(ctx):
     sid = SPEC_ID.get(spec)
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     beg, st = rw.begin, rw.stand
-    allp = [(P, w) for P, w in window_parties(ctx, open_end=True) if P.tank()]
+    allp = [(P, w) for P, w in window_parties(ctx) if P.tank()]
     wp = [(P, w) for P, w in allp if P.members[P.tank()]["spec"] == spec]
     if not wp and allp:   # no party has the reference tank's spec: the categories still compare one tank with another
         wp = allp
@@ -2167,8 +2123,7 @@ def tank_gather(ctx):
     sec.sources += [f"reference {ctx.ref.label} {spec}: Casts/Friendlies {beg:g}-{st:g} s; positions from every cached page with "
                     f"resources; {rw.label}",
                     f"ours {ctx.ours_label()}: the tank's rotation, cooldown, walk (move_ability ok), kick, item and chain "
-                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; gather begin to stand (no stand: to the wipe, "
-                    f"the tank's death or begin + 60 s); {len(wp)} parties",
+                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; gather begin to stand; {len(wp)} parties",
                     f"categories: the tool's spec table ({'present' if sid in SPEC_KIT else 'absent'}), DB2 spell effects for the rest; "
                     "speed = distance per second between position samples, seconds under 40 yd/s"]
     rc = [(t, s) for t, s, tg, e in ref_player_casts(ctx.ref, beg - 2, st + 2).get(T, [])]
@@ -2330,8 +2285,9 @@ def ours_tank_position(ctx, sec, parties, after_s):
     pct = lambda x: None if x is None else round(100 * x)
     walk, close, spreads, rows = [], [], defaultdict(list), []
     for P, w in parties:
-        lo, end = (w.begin - P.start) / 1000, (w.stand - P.start) / 1000
-        at = OurPositions(P, w.begin - 2000, w.stand + int(after_s * 1000) + 2000)
+        first = min(w.begin, w.lo)     # as the reference's samples: from the gather's begin, or `--before` ahead of the stand
+        lo, end = (first - P.start) / 1000, (w.stand - P.start) / 1000
+        at = OurPositions(P, first - 2000, w.stand + int(after_s * 1000) + 2000)
         ph = phase_summary(tank_position_rows(at, P.tank(), lo, end + after_s), end)
         walk.append(ph["walk"]["speed"])
         close.append(ph["stand"]["t90"])
@@ -2384,8 +2340,8 @@ def tank_position(ctx):
     sec.headline = {"walk median yd/s": ph["walk"]["speed"], "stand: s to 90% within 8": ph["stand"]["t90"],
                     "spread +0/+4/+8 s": "/".join(cell(sp.get(o)) for o in (0, 4, 8))}
     if ctx.ours:
-        wp = [(P, w) for P, w in window_parties(ctx, open_end=True) if P.tank()]
-        sampled = [(P, w) for P, w in wp if P.db.sampled and w.stand is not None]
+        wp = [(P, w) for P, w in window_parties(ctx) if P.tank()]
+        sampled = [(P, w) for P, w in wp if P.db.sampled]
         if sampled:
             ours_tank_position(ctx, sec, sampled, hi - stand)
             return sec
@@ -3847,9 +3803,8 @@ def common(f):
         click.option("--after", type=float, default=29.0, show_default=True, help="stand windows: seconds after the stand"),
         click.option("--pulls", type=int, help="run window: ours ends when a route pull past N begins"),
         click.option("--ref-end", type=float, help="run window: the reference's end, seconds of its clock (default: its end; with --pulls the first boss pull)"),
-        click.option("--ref-begin", type=float, help="the reference gather's begin (s), replacing the detected one"),
-        click.option("--ref-stand", type=float, help="the reference gather's stand (s), replacing the detected one"),
-        click.option("--gather-min", type=int, default=8, show_default=True, help="creatures that make a gather (both sides)"),
+        click.option("--ref-begin", type=float, help="the reference gather's begin (s), replacing the phase's"),
+        click.option("--ref-stand", type=float, help="the reference gather's stand (s), replacing the marked one"),
         click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)"),
         click.option("--json", "as_json", is_flag=True, help="the sections as JSON"),
         click.option("--out", type=click.Path(file_okay=False), help="write report.md (tables + ranked gaps) and report.json here"),
@@ -3877,7 +3832,7 @@ def load(kw):
 def build_ctx(kw, name, loaded=None):
     ref, ours, parties, more, level = loaded or load(kw)
     win = Windows(kw["window"] or DEFAULT_WINDOW.get(name, "gather:1"), kw["before"], kw["after"], kw["pulls"], kw["ref_end"],
-                  kw["ref_begin"], kw["ref_stand"], kw["gather_min"])
+                  kw["ref_begin"], kw["ref_stand"])
     win.bind(ref, parties)
     return Ctx(ref, ours, parties, win, Spells(ref.master()[1]), level, more)
 
@@ -4098,13 +4053,12 @@ def timeline_(ours_specs, ref, dungeon, party, level, top, cache, as_json, out):
 @click.option("--party", help="only these party suffixes (comma-separated)")
 @click.option("--level", type=int, help="only keys of this level")
 @click.option("--top", type=click.IntRange(min=1), default=30, show_default=True, help="rows of the ranked list")
-@click.option("--gather-min", type=int, default=8, show_default=True, help="creatures in the fight before a log's tank can stand")
 @click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
 @click.option("--json", "as_json", is_flag=True, help="print the tables as JSON")
 @click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here; the tables of every creature are then not printed")
-def kills_(ours_specs, more_refs, around, dungeon, party, level, top, gather_min, cache, as_json, out):
+def kills_(ours_specs, more_refs, around, dungeon, party, level, top, cache, as_json, out):
     refs = [x.strip() for x in (more_refs or "").split(",") if x.strip()]
-    secs = kills.sections(*kills.collect(ours_specs, refs, dungeon, set(party.split(",")) if party else None, level, around, cache, gather_min), top)
+    secs = kills.sections(*kills.collect(ours_specs, refs, dungeon, set(party.split(",")) if party else None, level, around, cache), top)
     meta = {"ref": ", ".join(refs) or "the stored logs", "ours": list(ours_specs), "command": " ".join([TOOL] + sys.argv[1:]), "clock": []}
     if out:
         Path(out).mkdir(parents=True, exist_ok=True)
@@ -4116,6 +4070,37 @@ def kills_(ours_specs, more_refs, around, dungeon, party, level, top, gather_min
         render_text(secs[:-1] if out else secs, sys.stdout)
         if out:
             print(f"report: {Path(out) / 'report.md'}")
+
+
+@cli.command("phase-points", help="stand points for a guide's `phase ... gather` lines that hold `tank 0 0 0`, from the tank of the log of each route")
+@click.option("--dungeon", required=True, help="the dungeon's data file in tools/mplus-run/dungeons, or its path")
+@click.option("--log", "logs", multiple=True, metavar="ROUTE=RUN", help="the log of a route that is not named log-RUN (repeatable)")
+@click.option("--route", "routes", multiple=True, help="only these routes (default: every route with phases)")
+@click.option("--all", "every", is_flag=True, help="every gather, not only those at 0 0 0")
+@click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
+def phase_points(dungeon, logs, routes, every, cache):
+    path = Path(dungeon)
+    if not path.is_file():
+        path = byplace.RUN_DIR / "dungeons" / f"{dungeon}.toml"
+    layout = phases.places.Layout(path)
+    guide, _ = phases.files(layout)
+    if guide is None:
+        raise Fail(f"{path.name} names no guide")
+    given = dict(x.split("=", 1) for x in logs)
+    parsed = phases._guide(str(guide), guide.stat().st_mtime_ns)
+    names = ["default", *(r.name for r in parsed.named_routes)]
+    wc = WclCache(str(cache or runtime_root() / "cache" / "warcraftlogs"))
+    for name in routes or names:
+        way, why = phases.route(layout, name)
+        if way is None or not every and not any(p["point"] == (0.0, 0.0) for p in way.phases):
+            continue
+        run = given.get(name) or (name[4:] if name.startswith("log-") else None)
+        if run is None:
+            print(f"{name}: no log; pass --log {name}=RUN")
+            continue
+        for p, point, how in phases.propose_points(layout, name, resolve_ref(run, wc), every):
+            what = p["chain"] or "-"
+            print(f"{name}\t{what}\t{p['name']}\t{'-' if point is None else ' '.join(f'{v:g}' for v in point)}\tlog-{run}: {how}")
 
 
 @cli.command(help="the reference's players and gathers, and each party's chains")
@@ -4131,12 +4116,7 @@ def anchors(**kw):
     if book.log() is not None:
         gathers.anchor_tables(sec, book)
     else:
-        sec.notes.append(f"gathers approximate: {book.why}. The log's are split at pauses of {CLUSTER_GAP_S:g} s between first blows, ours "
-                         "are the tank's chains, and gather K of one side need not be gather K of the other")
-        sec.table("Reference gathers, approximate (first-contact clusters)",
-                  ["#", "first contact", "last contact", "creatures", "begin", "stand", "stand from"],
-                  [[i + 1, g["contact"], g["last_contact"], g["creatures"], g["begin"], g["stand"], g["how"]]
-                   for i, g in enumerate(ref_gathers(ctx.ref, kw["gather_min"]))])
+        sec.notes.append(f"no gathers by the route's phases: {book.why}")
     rows = []
     for P in ctx.parties:
         for c, e in sorted(P.chains().items(), key=lambda kv: kv[1]["begin"] or 1e18):
@@ -4144,7 +4124,7 @@ def anchors(**kw):
                          None if e["stand"] is None else round((e["stand"] - P.start) / 1000, 1)])
     if ctx.parties:
         sec.table("Our parties' specs", ["party", "specs"], [[P.label, ", ".join(m["spec"] for m in P.members.values())] for P in ctx.parties])
-        sec.table("Our parties' chains (s from the key start)", ["party", "chain", "pack", "begin", "stand"], rows)
+        sec.table("Our parties' chains (s from the key start)", ["party", "chain", "pack", "begin", "controller's stand order"], rows)
     emit([sec], kw, ctx)
 
 
@@ -4160,7 +4140,7 @@ def anchors(**kw):
 def accept(plan, limit_sec, json_out, **kw):
     checks = parse_plan(plan) if plan else []
     ctx = build_ctx({**kw, "window": "run", "before": 0, "after": 0, "pulls": None, "ref_end": None, "ref_begin": None,
-                     "ref_stand": None, "gather_min": 8}, "accept")
+                     "ref_stand": None}, "accept")
     rep = accept_report(ctx.ref, ctx.ours, ctx.parties, ctx.spells, limit_sec, checks, plan)
     rep["ref"], rep["ours"] = ctx.ref.label, [o.label for o in ctx.ours]
     if json_out:   # a time never reached is inf: written as the string "never"

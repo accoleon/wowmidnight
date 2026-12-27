@@ -1,100 +1,25 @@
-"""Offline tests of the gathers by place (gathers.py), of casts ordered by another than the caster and of the names of a stored run."""
+"""Offline tests of the gathers' counting (gathers.py), of casts ordered by another than the caster and of the names of a stored run."""
 import json
 import sqlite3
 
 import pytest
 
-from test_mplus_compare import CODE, FIGHT, T0, env, ev_query, events, load, make_cache, make_db, mc, ms, page, LOG0, START  # noqa: F401
-
-PLACES = [{"name": "start"}, {"name": "first gather", "pulls": {}}, {"name": "second gather", "pulls": {}}, {"name": "boss", "boss": 1},
-          {"name": "walk", "after": 1}, {"name": "valley", "pulls": {}}]
-BOUNDS = [("start", 0, 10), ("first gather", 10, 100), ("second gather", 100, 200), ("boss", 200, 300), ("walk", 300, 320), ("valley", 320, None)]
+from test_mplus_compare import CODE, FIGHT, T0, env, make_cache, make_db, mc  # noqa: F401
 
 
-def names(found):
-    return [(g["place"], [c[1] for c in g["creatures"]]) for g in found]
-
-
-def test_a_pause_does_not_end_a_gather(mc):  # noqa: F811
-    # b is struck 25 s after a, which still lives: one gather; c is struck after both are dead: another one of the same place
-    creatures = {"a": (500, 12, 80), "b": (500, 37, 70), "c": (501, 90, None)}
-    assert names(mc.gathers.place_gathers(creatures, BOUNDS, PLACES)) == [("first gather", ["a", "b"]), ("first gather", ["c"])]
-
-
-def test_places_fold_and_bosses_hold_no_gather(mc):  # noqa: F811
-    creatures = {"early": (500, 3, None), "edge": (500, 99.5, None), "boss": (900, 210, 290), "add": (901, 220, 230), "walked": (500, 310, None),
-                 "far": (500, 330, None)}
-    assert names(mc.gathers.place_gathers(creatures, BOUNDS, PLACES, {900})) == [
-        ("first gather", ["early"]), ("second gather", ["edge"]), ("valley", ["walked", "far"])]
-    assert mc.gathers.unplaced([("start", 0, None), ("first gather", None, None)], PLACES[:2]) == ["first gather"]
-
-
-def group(place, *creatures):
-    return {"place": place, "creatures": [(first, key, entry, None) for key, entry, first in creatures]}
-
-
-def test_pairing_by_creatures_names_what_is_split_and_merged(mc):  # noqa: F811
-    log = [group("first gather", ("1", 500, 10), ("2", 501, 11), ("3", 501, 12)), group("second gather", ("4", 502, 100), ("5", 502, 101))]
-    # two chains of ours make the log's first gather; one chain holds the first and the second
-    ours = [group("first gather", ("a", 500, 10), ("b", 501, 11), ("c", 501, 12), ("d", 777, 13)), group("second gather", ("e", 502, 100), ("f", 502, 101))]
-    got = mc.gathers.pair(log, ours, {"a": 1, "b": 2, "c": 2, "d": 2, "e": 2, "f": 2})
-    assert [(chain, len(held), shared) for chain, held, shared in got[1]] == [(2, 3, 2), (1, 1, 1)]
-    assert [(chain, len(held), shared) for chain, held, shared in got[2]] == [(2, 2, 2)]
-    assert [p[0] for p in mc.gathers.makers(got[1])] == [2]        # one creature of another chain strays into the gather
-    # a gather of ours that holds none of the log's creatures is not paired
-    assert mc.gathers.pair(log, [group("first gather", ("x", 999, 10))], {}) == {}
-
-
-def test_one_chain_over_two_gathers_of_a_place_makes_both(mc):  # noqa: F811
-    log = [group("first gather", ("1", 500, 10), ("2", 500, 11)), group("first gather", ("3", 501, 60), ("4", 501, 61))]
-    # ours never lets the first die, so its one gather holds both of the log's
-    ours = [group("first gather", ("a", 500, 10), ("b", 500, 11), ("c", 501, 40), ("d", 501, 41))]
-    got = mc.gathers.pair(log, ours, dict.fromkeys("abcd", 7))
-    assert {k: [(chain, len(held), shared) for chain, held, shared in v] for k, v in got.items()} == {1: [(7, 2, 2)], 2: [(7, 2, 2)]}
-
-
-def layout_env(env, monkeypatch):  # noqa: F811
-    """A data file whose reference holds the stored run 123: one gather place."""
-    folder = env / "dungeons"
-    folder.mkdir()
-    (folder / "test.toml").write_text('name = "Test"\nmap = 1\nchallenge_mode = 1\nreference = "test-dungeon"\n\n[[place]]\nname = "hall"\n')
-    monkeypatch.setenv("MPLUS_RUN_DUNGEONS", str(folder))
-
-
-def paused_cache(env):  # noqa: F811
-    """make_cache with half of the creatures first struck 12 s after the others."""
-    cache = make_cache(env)
-    dd = [{"timestamp": ms((20 if i < 5 else 32) + s), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i,
-           "abilityGameID": 100, "amount": 1000, "hitType": 1} for s in range(20) for i in range(10)]
-    page(cache, 3, ev_query("DamageDone", "Friendlies", LOG0, START + 100_000), events(dd))
-    return cache
-
-
-def test_a_chain_with_a_pause_is_one_gather_on_both_sides(mc, env, monkeypatch):  # noqa: F811
-    layout_env(env, monkeypatch)
-    ref = mc.resolve_ref("123", mc.WclCache(paused_cache(env)))
-    assert [g["creatures"] for g in mc.ref_gathers(ref, 8)] == []                      # split at the pause, neither half is a gather
-    (P,) = mc.Ours(str(make_db(env))).parties(level=10)
-    ours = [{"place": "hall", "creatures": [(20 + i % 2 * 8, f"C{i}", 500, None) for i in range(10)]}]
-    monkeypatch.setattr(mc.gathers, "read_key", lambda *a: (ours, T0))
-    mc.gathers._KEYS.clear()
-    win = mc.Windows("gather:1", 3, 29, None, None, None, None, 8)
-    win.bind(ref, [P])
-    log = win.ref(ref, [P])
-    assert (log.begin, log.stand) == (20, 32)           # no positions cached: the stand is the last first blow
-    assert "hall (10 creatures: 10x Brute)" in log.label
-    w = win.ours(P)
-    assert (w.chain, w.begin, w.stand) == (12, T0 + 20_000, T0 + 30_000)
-    said = "\n".join(win.lines())
-    assert "log AbCdEf#1 gather 1 at hall (10 creatures" in said and "1 of 1 parties 1 to 1 (10 creatures, 10 of the log's entries)" in said
-
-
-def test_without_a_data_file_the_gathers_are_marked_approximate(mc, env):  # noqa: F811
+def test_without_a_data_file_there_are_no_gathers(mc, env, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("MPLUS_RUN_DUNGEONS", str(env / "none"))
     ref = mc.resolve_ref("123", mc.WclCache(make_cache(env)))
-    win = mc.Windows("gather:1", 3, 29, None, None, None, 30.0, 8)
+    (env / "dungeons" / "test-dungeon.toml").unlink()
+    win = mc.Windows("gather:1", 3, 29, None, None, None, 30.0)
     win.bind(ref, [])
-    assert win.ref(ref).stand == 30.0
-    assert "approximate" in win.lines()[0] and "data file" in win.lines()[0]
+    got = win.ref(ref)
+    assert (got.stand, got.begin, got.lo) == (30.0, 27.0, 27.0)
+    assert "no gathers by the route's phases" in win.lines()[0] and "data file" in win.lines()[0]
+    bare = mc.Windows("gather:1", 3, 29, None, None, None, None)
+    bare.bind(ref, [])
+    with pytest.raises(mc.Fail, match="--ref-begin and --ref-stand"):
+        bare.ref(ref)
 
 
 def test_every_name_of_a_stored_run(mc, env):  # noqa: F811
@@ -168,10 +93,9 @@ def test_the_unit_of_a_p_is_the_log_and_the_key(mc, monkeypatch):  # noqa: F811
     gather = {"place": "hall", "creatures": [(0, "a", 500, None)]}
     tank = type("Party", (), {"members": {1: {"spec": "Monk-Brewmaster"}}, "tank": lambda self: 1, "last": 1})
     ours = [tank(), tank()]
-    paired = {"made": [1], "split": [], "n": None}
+    paired = {"chain": 1, "n": None}
 
     class Book:
-        gather_min = 8
         log = staticmethod(lambda: [gather, gather])
         ours = staticmethod(lambda P: {1: dict(paired, n=ours.index(P)), 2: dict(paired, n=ours.index(P))})
         relation = staticmethod(lambda k, got: "1 to 1")

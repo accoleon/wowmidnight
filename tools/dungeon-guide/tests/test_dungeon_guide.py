@@ -1616,3 +1616,48 @@ def test_a_stand_of_the_tank_may_have_a_place(tmp_path):
 @pytest.mark.parametrize("head", ["tank 10.5 -20", "party", "party 1 2", "tank 1 2 3 tag 5001"])
 def test_a_stand_with_a_part_of_a_place_is_refused(head):
     assert any("expected `stand chain" in m for _p, _l, m in refusal(PULLS + f"stand chain 11 {head} | x\n"))
+
+
+# -- the phases of a route ------------------------------------------------------------------------------------
+
+PHASED = SMALL + """route keystone 1 spawn 1,2
+route keystone 2 spawn 3
+pull 5 spawn 1,2 | a
+stand chain 5 tank
+phase keystone gather 5 "first" tank 1 2 3
+phase keystone gather pulls 2 "second" tank 4 5 6
+phase keystone boss 10 "one"
+phase keystone boss 10 "shield" on health 40
+phase keystone way "onwards"
+"""
+
+
+def test_phases_of_a_route_compile_nothing(tmp_path):
+    guide, problems = parse(PHASED)
+    assert not problems
+    assert [(p.kind, p.name, p.chain, p.pulls, p.entry, p.on, p.value) for p in guide.phases] == [
+        ("gather", "first", 5, (), 0, None, 0), ("gather", "second", 0, (2,), 0, None, 0), ("boss", "one", 0, (), 10, None, 0),
+        ("boss_phase", "shield", 0, (), 10, "health", 40), ("way", "onwards", 0, (), 0, None, 0)]
+    assert cdg.gather_point(guide, guide.phases[0]) == (1.0, 2.0, 3.0)
+    sql = []
+    for name, text in (("with", PHASED), ("without", "".join(x for x in PHASED.splitlines(True) if not x.startswith("phase")))):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "a.guide").write_text(text)
+        sql.append([x for x in offline_sql(tmp_path / name).splitlines() if not x.startswith("--")])
+    assert sql[0] == sql[1]
+
+
+@pytest.mark.parametrize("old, new, what", [
+    ('phase keystone gather 5 "first" tank 1 2 3\n', "", "pull 5 of keystone is named by no `phase` line"),
+    (' "first" tank 1 2 3', ' "first"', "gather 'first' has no stand point"),
+    ('gather 5 "first"', 'gather 6 "first"', "names no pull"),
+    ("pulls 2", "pulls 9", "has no route pull 9"),
+    ('boss 10 "one"', 'boss 12 "one"', "has no `kill` line"),
+    ('phase keystone boss 10 "one"\n', "", "stands before the boss's own `phase` line"),
+    ('"second"', '"first"', "already named"),
+    ("on health 40", "on health 100", "1 to 99"),
+    ("on health 40", "on death 40", "expected `phase"),
+])
+def test_phase_refusals(old, new, what):
+    assert PHASED.count(old) == 1
+    assert any(what in p[2] for p in refusal(PHASED.replace(old, new)))

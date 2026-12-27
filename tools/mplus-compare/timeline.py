@@ -2,7 +2,7 @@
 
 Each side, a log or a key of ours, is read into one plain dictionary (`read_log`, `read_key`) and every number is counted from those by one
 rule. A key is compared with the log `mplus-run report` compares it with. A phase begins and ends with an event: a gather's `draw` runs from
-the place's first blow to the stand, `stand` from there to the last kill, `walk` from there to the next place's first blow; a boss is one
+its begin to its stand, `stand` from there to its end, `walk` from there to the next phase's begin (phases.py); a boss is one
 phase. A phase our key ends early, by a death or the end of the archive, is compared with as many seconds of the log's phase.
 
 What the two sources hold differs, and the reading levels it: a log has a member's place only at its casts, so ours is read at casts too; a
@@ -31,6 +31,7 @@ if str(RUN_DIR) not in sys.path:
 
 import archive as arc  # noqa: E402
 import places  # noqa: E402
+import phases as route_phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
 
 MC = None
 CAST_S = 2.5         # a member is without a cast from this long after its last one
@@ -42,7 +43,6 @@ STEP_S = 2           # yards moved are the chords between the places of every so
 JUMP_YD = 60         # a longer chord is a teleport
 SAME_S = .35         # one spell of one member this close together is one press
 ROWS_S = 3           # rows of two features about one press lie this close together
-PEAK_SHARE = .9      # a gather is assembled when this share of its most creatures stand in the fight
 STAY_S = 3.5         # hits of one ability on one member this close together are one landing
 CAST_LEAD_S = 3      # the creature's cast that made a landing is this close before its first hit
 STOP_S = 12          # an interrupt belongs to a cast begun at most this long before
@@ -145,51 +145,32 @@ def rates(x):
                 health=x["health"])
 
 
-def tank_stop(track, lo, hi):
-    """The first of two seconds from `lo` in which the tank is slower than the stand speed."""
-    def speed(t):
-        a, b = near(track, t - .5, 1), near(track, t + .5, 1)
-        return ((a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) ** .5 / (b[0] - a[0]) if a and b and b[0] - a[0] >= .3 else None
-    for s in range(int(lo), int(hi)):
-        a, b = speed(s + .5), speed(s + 1.5)
-        if a is not None and b is not None and a < MC.STAND_YD_S and b < MC.STAND_YD_S:
-            return max(float(s), lo)
-    return None
-
-
-def cut_phases(bounds, fight, layout_places, track):
-    """(phases, events, why a place is left out) of one side. A place entered before an earlier
-    gather was is left out: its phases hold that gather's fight too. A key staged to begin at a later place has none of the earlier ones. The stand is the tank's first stop once PEAK_SHARE of the gather's most creatures are in the fight (without
-    one, that second); the kill is the last death of a creature before the next place."""
-    kinds, phases, events, skipped = {p["name"]: p for p in layout_places}, [], [], None
-    add = lambda name, part, a, b, running=False: phases.append(dict(place=name, part=part, a=a, b=b, running=running)) if b > a else None  # noqa: E731
-    before = {name: [(n, s) for n, s, _ in bounds[:i]] for i, (name, _, _) in enumerate(bounds)}
-    for i, (name, a, b, done) in enumerate(places.reached(bounds, fight.n)):
-        p = kinds[name]
-        began = [k for k, (n, s) in enumerate(before[name]) if s is not None and s < a and not kinds[n].get("boss") and k]
-        if late := [n for k, (n, s) in enumerate(before[name]) if not kinds[n].get("boss") and not kinds[n].get("after")
-                    and (s is not None and s > a or s is None and began and k > began[0])]:
-            skipped = skipped or f"{name} began before {late[0]}"
+def cut_phases(read, end):
+    """(phases, events) of one side from `phases.read`. A gather's `draw` runs from its begin to its stand, its `stand` to its end; without
+    a stand it has neither. A `walk` is a way of the route, or else what follows a phase to the next begin."""
+    out, events = [], []
+    add = lambda name, part, a, b, running=False: out.append(dict(place=name, part=part, a=a, b=b, running=running)) if a is not None and b > a else None  # noqa: E731
+    next_of = {name: b for name, _, b in route_phases.bounds(read)}
+    for i, x in enumerate(read):
+        a, name = x["begin"], x["name"]
+        if a is None:
             continue
-        if p.get("boss"):
-            add(name, "boss", a, b, not done)
+        after = next_of[name]
+        b = end if after is None else after
+        if x["kind"] == "way":
+            add(name, "walk", a, b)
             continue
-        alive = [len(fight.alive[s]) for s in range(int(a), min(fight.n, int(b)))]
-        if p.get("after") or i == 0 and a == 0 or not any(alive):
-            add(name, "walk", a, b, not done)
-            continue
-        ready = a + next(k for k, n in enumerate(alive) if n >= PEAK_SHARE * max(alive))
-        stand = tank_stop(track, ready, b) or ready
-        kills = [t for t in fight.killed.values() if stand < t < b]
-        kill = max(kills, default=None)
-        if not done and alive[-1]:
-            kill = None
-        add(name, "draw", a, stand, not done and stand >= b)
-        add(name, "stand", stand, kill or b, not done and kill is None)
-        if kill:
-            add(name, "walk", kill, b, not done)
-        events.append((name, a, stand, kill))
-    return phases, events, skipped
+        done = x["end"] if x["died"] else None
+        if x["kind"] == "boss":
+            add(name, "boss", a, b if done is None else done, done is None and after is None)
+        else:
+            if x["stand"] is not None:
+                add(name, "draw", a, x["stand"])
+                add(name, "stand", x["stand"], b if done is None else done, done is None and after is None)
+            events.append((name, a, x["stand"], done))
+        if done is not None and not (i + 1 < len(read) and read[i + 1]["kind"] == "way"):
+            add(name, "walk", done, b)
+    return sorted(out, key=lambda p: p["a"]), events
 
 
 def phase_at(side, t):
@@ -232,13 +213,13 @@ def read_log(selector, layout_path, cache_dir):
                 dead[e["targetID"]].append((t, next((p[0] for p in track[e["targetID"]] if p[0] > t + 1), fight.n)))
     except places.Fail as e:
         raise MC.Fail(str(e))
-    bounds, why = places.log_bounds(layout, r, fight, damage)
+    read, _, why = route_phases.of_log(layout, r, (damage, fight))
     if why:
-        raise MC.Fail(f"log {selector} has no start for {places.why_said(why)}")
-    phases, events, skipped = cut_phases(bounds, fight, layout.places, track.get(tank, []))
+        raise MC.Fail(f"log {selector} has no phases: {why}")
+    phases, events = cut_phases(read, fight.n)
     return dict(label=str(selector), log=True, end=fight.n, tank=tank, members={g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()},
                 raw=dict(presses), track=dict(track), dead=dict(dead), phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in taken if x.spell and x.original],
-                enemy=enemy, stops=stops, applied=[], clicks=[], asked=[], auras={}, notes=([f"log {selector}: {skipped}, left out"] if skipped else []), clock=r.clock(),
+                enemy=enemy, stops=stops, applied=[], clicks=[], asked=[], auras={}, notes=route_phases.said(read, f"log {selector}"), clock=r.clock(),
                 names={i: n for i, n in abilities.items() if n})
 
 
@@ -324,14 +305,14 @@ def read_key(path, run, instance, layout_path, label):
     applied = [(second(t), d["target_guid"], d.get("aura"), d.get("dispel_type")) for t, _, d in ours.rows(list(key.members), "dispel", "applied", lo, hi, run)
                if d.get("target_guid") in key.members]
     clicks, asked = our_clicks(P, lo, hi)
-    bounds = places.key_bounds(layout, rows, fight)
-    phases, events, skipped = cut_phases(bounds, fight, layout.places, track.get(tank, []))
+    read, _, why = route_phases.of_key(layout, path, key, rows, fight)
+    phases, events = cut_phases(read, rows.end)
     auras = {g: sorted({s for s, in ours.q("select distinct spell from member_aura where guid=? and run_id=? and t between ? and ?", g, run, lo, hi)})
              for g in key.members} if ours.q("select 1 from sqlite_master where name='member_aura'") else {}
     return dict(label=label, log=False, route=key.route, level=key.level, end=rows.end, tank=tank,
                 members={g: dict(spec=m["spec"], role=m["role"]) for g, m in key.members.items()}, raw=raw, track=track, dead={g: v for g, v in dead.items() if v},
                 phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in rows.taken if x.spell and x.entry and (x.original or x.absorbed)], enemy=enemy, stops=stops,
-                applied=applied, clicks=clicks, asked=asked, auras=auras, notes=[f"key {label}: {skipped}, left out"] if skipped else [], names={})
+                applied=applied, clicks=clicks, asked=asked, auras=auras, notes=route_phases.said(read, f"key {label}") + ([f"key {label} has no phases: {why}"] if why else []), names={})
 
 
 # ---------------------------------------------------------------- names and what a creature's ability is
@@ -876,7 +857,7 @@ def sections(doc, top=30, per_key=True):
     out.append(s)
     each = lambda by: " ".join(f"{k}:{t:.0f}" for k, t in sorted(by.items())) or "-"  # noqa: E731
     s = S("phases", "Phases by event: log / ours")
-    s.sources.append("draw: the first blow of the gather; stand: the tank's first stop with nine tenths of the creatures in the fight; kill: the last creature's death")
+    s.sources.append(f"draw: a gather's begin; stand: its stand; kill: its end; {route_phases.RULE}")
     s.table("Seconds of the key", ["route", "place", "event", "log", "ours, median", "keys", "each key", "after a death"],
             [[e["route"], e["place"], e["event"], round(e["log"]), round(MC.med(e["ours"].values())) if e["ours"] else None, len(e["ours"]), each(e["ours"]), each(e["after_death"])]
              for e in doc["events"]])

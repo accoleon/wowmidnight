@@ -1,7 +1,7 @@
 """`tank-gather`'s tables of every gather, on the clock of its first blow, the logs beside ours.
 
 A gather is gathers.py's. Per creature: the tank's first strike and the damage it has done there when the first other member strikes it.
-Per gather: the seconds from the first blow to the stand (ours: the parties whose one chain makes the gather), the tank's lowest
+Per gather: the seconds from the first blow to the stand, the tank's lowest
 health until STAND_AFTER_S past the stand, its casts by second from the stand and the defensives that stand LANDING_S after the stand
 begins (a log: the `buffs` of its last damage event by then; ours: `member_aura`). The unit of every p is the log (theirs) and the key of one party
 (ours), never a creature or a gather: a unit's creatures give their median, its gathers the share of them with a defensive up, and the rank-sum test
@@ -13,6 +13,7 @@ import math
 from collections import Counter, defaultdict
 
 import gathers
+import phases
 
 MC = None
 LANDING_S = 1.0         # the defensives are read this long after the stand begins: the pack has arrived at the tank
@@ -75,7 +76,7 @@ def our_gather(P, got, names, auras):
     end = (stand if stand is not None else last) + STAND_AFTER_S * 1000
     lo = min(got["first"].values()) - 1000
     hits = lambda guids: sorted((t / 1000, d, a) for g in guids for t, _, a, _, d, _ in MC.our_damage(P, g, lo, end + 25_000))  # noqa: E731
-    creatures = [(c[1], c[2]) for _, held, _ in got["parts"] for c in held]
+    creatures = [(c[1], c[2]) for c in got["creatures"]]
     out = {"creatures": strikes(creatures, hits([tank]), hits([g for g in P.members if g != tank]), begin / 1000),
            "length": None if stand is None else (stand - begin) / 1000, "casts": [], "up": None}
     if P.db.sampled:
@@ -131,7 +132,7 @@ def tables(sec, ctx):
     auras = {P: MC.our_auras(P, P.last or 2 ** 62) if MC.aura_casters(P.db) else None for P in parties}
     logs = []
     for r in [ctx.ref, *ctx.more_refs]:
-        other = book if r is ctx.ref else gathers.Book(r, [], book.gather_min)
+        other = book if r is ctx.ref else gathers.Book(r, [])
         listed = other.log()
         if listed is None:
             sec.notes.append(f"log {r.label} is left out of the tables by gather: {other.why}")
@@ -149,11 +150,10 @@ def tables(sec, ctx):
         seen[g["place"]] += 1
         theirs = [dict(log_gather(r, other, by[at], r.by_role("tank")[0], name), unit=r.label) for r, other, by in logs if at in by and r.by_role("tank")]
         got = [(P, book.ours(P).get(k)) for P in parties]
-        ours = [dict(our_gather(P, x, name, auras[P]), alone=len(x["made"]) == 1 and not x["split"], unit=P) for P, x in got if x]
+        ours = [dict(our_gather(P, x, name, auras[P]), unit=P) for P, x in got if x]
         paired = Counter(book.relation(k, x) for _, x in got)
         sec.notes.append(f"gather {k} at {g['place']}: " + ", ".join(f"{n} of {len(parties)} parties {how}" for how, n in paired.most_common()))
-        alone = [x for x in ours if x["alone"]]
-        for title, key, side in (("seconds from the first blow to the stand", "length", alone), ("tank's lowest health %", "low", ours)):
+        for title, key, side in (("seconds from the first blow to the stand", "length", ours), ("tank's lowest health %", "low", ours)):
             a, b = [x[key] for x in theirs], [x[key] for x in side]
             summary.append([k, g["place"], title, middle(a), middle(b), sum(v is not None for v in b), gathers.rank_p(a, b)])
         for d in [*major, ANY]:
@@ -186,6 +186,7 @@ def tables(sec, ctx):
                      if n >= CAST_SHARE * len(arrived)]
             if logged[second] or often:
                 cast_rows.append([k, f"{second:+d}", ", ".join(logged[second]) or "-", ", ".join(often) or "-"])
+    sec.sources.append(phases.RULE)
     sec.sources.append("by gather: the clock of the gather's first blow; the logs' value is the median over them (a share: logs that have it), "
                        "ours over the keys that hold the gather; damage in thousands; p against the logs' values")
     sec.table("By gather: length, health and the defensives that stand as the pack lands",
