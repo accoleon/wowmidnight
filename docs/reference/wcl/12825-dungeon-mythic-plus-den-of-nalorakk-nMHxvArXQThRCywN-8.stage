@@ -1,0 +1,196 @@
+# stage-library from-report: report nMHxvArXQThRCywN, fight 8
+# reference: 12825-dungeon-mythic-plus-den-of-nalorakk-nMHxvArXQThRCywN-8.json
+# encounter: Den of Nalorakk (12825), difficulty: difficulty 10, kill, 5 players
+# bot item level (Warcraft Logs average equipped):
+#   Vaflorvok    Monk         Brewmaster     335
+#   Hoshour      Shaman       Restoration    336
+#   Larglarl     Warrior      Arms           338
+#   Rudrarvlorl  Druid        Feral          335
+#   Ronibis      Rogue        Outlaw         336
+# races logged (mplus-ref run 26218741): Vaflorvok Human, Hoshour Goblin, Larglarl NightElf, Rudrarvlorl NightElf, Ronibis Dwarf
+# Hoshour: Goblin, in a group of the Alliance: the server needs AllowTwoSide.Interaction.Group = 1
+# bot names are generated; no player name is in this file
+# logged: race, faction, class, spec, talents, item ids, bonus ids, enchants and gems, item level; derived, assumed and not staged values are named above each bot
+# assumed for every bot: gender
+
+# reference-player: Monk-Brewmaster 1
+# derived: crafted stats of chest, hands, shoulder, back: within 1 of the logged sheet, which also holds The Human Spirit
+# assumed: food 242275: aura 1294727 Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 242275 aura 1294727, 243734 enchant 8052, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=331 trinket1=341 trinket2=341 back=334 main_hand=341
+# sheet: item-level 335 strength 267 agility 2519 intellect 620 stamina 66180 armor 1800 | crit 1367 haste 107 mastery 732 versatility 951 within 1 | flat 50
+bot Vaflorvok Human Female Monk Brewmaster 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZbzYGGzyMzGzMjBAAAAAAYZBzEzMwMM2AmZmZY2GzMmZZYZ7B22mNMLAAwysMtMbzsMAAAAG2AzMgpxAAAG
+  gear
+    head=,id=271519,bonus_id=13335/40/13696/13692/13698/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240910/240910
+    shoulder=,id=271517,bonus_id=6652/12854/13694/13697/1587,enchant_id=8031,crafted_stats=32/49 # stats-from-sheet (within 1; off the sheet: The Human Spirit)
+    back=,id=271514,bonus_id=12854/1587,crafted_stats=32/40 # stats-from-sheet (within 1; off the sheet: The Human Spirit)
+    chest=,id=271522,bonus_id=6652/13690/13698/12854,enchant_id=7987,crafted_stats=40/32 # stats-from-sheet (within 1; off the sheet: The Human Spirit)
+    shirt=,id=167196
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/13454/8960/8795/13836/13696,gem_id=240910
+    hands=,id=271520,bonus_id=13335/12854/43/13691/13697/1587,crafted_stats=40/49 # stats-from-sheet (within 1; off the sheet: The Human Spirit)
+    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8795/13836/13696
+    legs=,id=271518,bonus_id=12854/13335/13693/6652/13698,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/12497/13751/14001/12715/8795/13836,enchant_id=7993
+    finger1=,id=251148,bonus_id=6652/13668/12854,enchant_id=7967,gem_id=240910
+    finger2=,id=251513,bonus_id=12214/8960/13667/12497/13751/14001/13836,enchant_id=7967,gem_id=240983
+    trinket1=,id=270175,bonus_id=6652/13334/12856
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Vaflorvok 241320 1
+  .bots give Vaflorvok 242275 1
+  .bots give Vaflorvok 243734 1
+  .bots give Vaflorvok 241308 5
+
+# reference-player: Shaman-Restoration 1
+# derived: crafted stats of head, legs, hands: within 8 of the logged sheet
+# derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
+# assumed: food 242747: aura 1233724 Hearty Well Fed names no food
+# assumed: the keystone: the log does not name its holder, the healer has it
+# consumables: 242747 aura 1233724, 241320 aura 1235057
+# item-levels: head=334 neck=341 shoulder=344 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
+# sheet: item-level 336 strength 264 agility 621 intellect 3682 stamina 50466 armor 3032 | crit 1580 haste 595 mastery 230 versatility 639 within 8 | flat 50
+bot Hoshour Goblin Female Shaman Restoration 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
+  talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMbzMGNLLzMbmhNWMmZMGzyMAAMAmZwMDAjBD
+  gear
+    head=,id=271483,bonus_id=6652/13335/12854/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240898,crafted_stats=40/32 # stats-from-sheet (within 8)
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240890/240969
+    shoulder=,id=268231,bonus_id=6652/13662/13335/13848,enchant_id=8001
+    back=,id=268248,bonus_id=6652/13662/13335/12854
+    chest=,id=271486,bonus_id=13335/13690/6652/13698/12854,enchant_id=8013
+    wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836/13696
+    hands=,id=271484,bonus_id=6652/13335/12854/13691/13697/1587,enchant_id=8727,crafted_stats=36/32 # stats-from-sheet (within 8)
+    waist=,id=268216,bonus_id=6652/13696/13662/13335/12854/13695,gem_id=240910
+    legs=,id=271482,bonus_id=6652/13693/13698/12854,enchant_id=7937,crafted_stats=32/36 # stats-from-sheet (within 8)
+    feet=,id=244577,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836,enchant_id=7963
+    finger1=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7997,gem_id=240910
+    finger2=,id=272148,bonus_id=13668/12854,enchant_id=7997,gem_id=240914
+    trinket1=,id=250255,bonus_id=6652/12856
+    trinket2=,id=270162,bonus_id=6652/13335/12856
+    main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8039
+    off_hand=,id=268196,bonus_id=6652/13335/12856
+  bags
+    bag1=,id=114821
+  .bots give Hoshour 241320 1
+  .bots give Hoshour 242747 1
+  .bots give Hoshour 271884 1
+  keystone 586 22
+
+# reference-player: Warrior-Arms 1
+# derived: crafted stats of chest, legs, shoulder: within 2 of the logged sheet
+# assumed: food 242747: aura 1233724 Hearty Well Fed names no food
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1233724, 243191 aura 1234969, 243734 enchant 8052, 241324 aura 1235110
+# item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=334 feet=331 wrist=331 hands=334 finger1=331 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
+# sheet: item-level 338 strength 3196 agility 430 intellect 422 stamina 49263 armor 2825 | crit 1071 haste 933 mastery 914 versatility 107 within 2 | flat 75
+bot Larglarl NightElf Female Warrior Arms 90
+  runes 1279599 1279603 1287555 1279610 1279614
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxwMbLzMzMDzYmBAAAAwYZmBmwYZbgFwAmhJwMYDMzYZYwsMz2AMzAgZYA
+  gear
+    head=,id=271456,bonus_id=13334/6652/14049/13696/13692/13698/12854/13695,enchant_id=7961,gem_id=240906
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240967/240906
+    shoulder=,id=271454,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=7973,crafted_stats=49/36 # stats-from-sheet (within 2)
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271459,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987,crafted_stats=36/49 # stats-from-sheet (within 2)
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240890
+    hands=,id=271457,bonus_id=13691/13697/12854
+    waist=,id=268259,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240908
+    legs=,id=271455,bonus_id=13334/6652/13708/12854/13693/13698/1587,enchant_id=8163,crafted_stats=49/32 # stats-from-sheet (within 2)
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=8019
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240890
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240898
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=40/13335/13848
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Larglarl 241324 1
+  .bots give Larglarl 243191 1
+  .bots give Larglarl 242747 1
+  .bots give Larglarl 243734 1
+  .bots give Larglarl 241288 4
+
+# reference-player: Druid-Feral 1
+# derived: crafted stats of head, chest, shoulder, feet: within 1 of the logged sheet
+# assumed: food 242747: aura 1233724 Hearty Well Fed names no food
+# not staged: the tabard: it has no stats
+# consumables: 243191 aura 1234969, 242747 aura 1233724, 243734 enchant 8052, 241322 aura 1235108
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=334 wrist=331 hands=331 finger1=334 finger2=334 trinket1=341 trinket2=341 back=331 main_hand=341
+# sheet: item-level 335 strength 265 agility 2653 intellect 620 stamina 45310 armor 1232 | crit 717 haste 891 mastery 1294 versatility 223 within 1 | flat 75
+bot Rudrarvlorl NightElf Female Druid Feral 90
+  runes 1279599 1279603 1287555 1279609 1279614
+  talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmZ2YmZmxY2M2mZZGzMmZAAAAYJY2M8AmZUzYWMzMzsMmhBAAAAAwADAAAgmZZWmZmBAsAzMDwCDGAAAzshB
+  gear
+    head=,id=271528,bonus_id=13334/6652/13696/13847/13692/13698/12854/13695,enchant_id=7959,gem_id=240900,crafted_stats=32/36 # stats-from-sheet (within 1)
+    neck=,id=268265,bonus_id=41/13668/13334/13987/12856,gem_id=240900/240900
+    shoulder=,id=271526,bonus_id=12854/13694/13697/1587,enchant_id=8031,crafted_stats=49/36 # stats-from-sheet (within 1)
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836
+    chest=,id=271531,bonus_id=13334/6652/12854/14049/13690/13698/1587,enchant_id=7987,crafted_stats=36/40 # stats-from-sheet (within 1)
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8793/13836/13696,gem_id=240890
+    hands=,id=244575,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=8727
+    waist=,id=271525,bonus_id=6652/13335/12854/13696/1587
+    legs=,id=271527,bonus_id=6652/12854/13440/13693/13698/1587,enchant_id=8159
+    feet=,id=271530,bonus_id=6652/12854/13440/1587,enchant_id=7993,crafted_stats=36/40 # stats-from-sheet (within 1)
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240900
+    finger2=,id=268249,bonus_id=13668/13334/13696/12854,enchant_id=7967,gem_id=240983
+    trinket1=,id=270175,bonus_id=6652/13334/12856
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Rudrarvlorl 241322 1
+  .bots give Rudrarvlorl 243191 1
+  .bots give Rudrarvlorl 242747 1
+  .bots give Rudrarvlorl 243734 1
+  .bots give Rudrarvlorl 241288 3
+  .bots give Rudrarvlorl 271887 2
+
+# reference-player: Rogue-Outlaw 1
+# derived: crafted stats of head, chest, hands, shoulder: within 8 of the logged sheet, which also holds Venomcursed Ascendance mastery, Devastating Power x5
+# assumed: food 242747: aura 1233724 Hearty Well Fed names no food
+# assumed: 5 of augment rune 259085: the log shows one at the pull, and a death takes it
+# not staged: aura 1303171 Vantus Rune: Tides: it works against one raid boss, and no line gives it
+# not staged: aura 1303187 Vantus Rune: Ula'tek: it works against one raid boss, and no line gives it
+# consumables: 242747 aura 1233724, 259085 aura 1264426, 243734 enchant 8052, 241326 aura 1235111
+# item-levels: head=334 neck=341 shoulder=334 chest=334 waist=331 legs=331 feet=331 wrist=334 hands=334 finger1=334 finger2=331 trinket1=341 trinket2=344 back=344 main_hand=341 off_hand=341
+# sheet: item-level 336 strength 517 agility 2970 intellect 421 stamina 45862 armor 1166 | crit 952 haste 827 mastery 673 versatility 478 within 8 | flat 75
+bot Ronibis Dwarf Male Rogue Outlaw 90
+  runes 1279599 1279604 1287555 1279609 1279614
+  talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMzMzsNzMzMzMjFwMbTLD2mBAAAAAMbLzMzwMjZWMzMbDAAAAjBAjZxwADMLsQLsxAMzgBG
+  gear
+    head=,id=271510,bonus_id=13334/6652/12854/13696/13847/13692/13698/1587,enchant_id=8017,crafted_stats=32/36 # stats-from-sheet (within 8; off the sheet: Venomcursed Ascendance mastery, Devastating Power x5)
+    neck=,id=268265,bonus_id=42/13668/13334/13987/13696/12856,gem_id=240983/240890
+    shoulder=,id=271508,bonus_id=12854/42/13440/13694/13697/1587,enchant_id=7999,crafted_stats=36/49 # stats-from-sheet (within 8; off the sheet: Venomcursed Ascendance mastery, Devastating Power x5)
+    back=,id=268253,bonus_id=41/13662/13335/13848
+    chest=,id=271513,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987,crafted_stats=36/32 # stats-from-sheet (within 8; off the sheet: Venomcursed Ascendance mastery, Devastating Power x5)
+    shirt=,id=138385
+    wrist=,id=268240,bonus_id=6652/13696/13662/13334/12854
+    hands=,id=271511,bonus_id=6652/13335/13691/13697/12854,crafted_stats=36/49 # stats-from-sheet (within 8; off the sheet: Venomcursed Ascendance mastery, Devastating Power x5)
+    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836/13696
+    legs=,id=244574,bonus_id=12214/13667/12497/13751/14001/8795/13836,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240898
+    finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8795/13836,enchant_id=7967,gem_id=240890
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=6652/13335/13848
+    main_hand=,id=268209,bonus_id=6652/13334/12856,enchant_id=8039
+    off_hand=,id=271093,bonus_id=6652/13334/12856,enchant_id=8689
+  bags
+    bag1=,id=114821
+  .bots give Ronibis 241326 1
+  .bots give Ronibis 259085 5
+  .bots give Ronibis 242747 1
+  .bots give Ronibis 243734 2
+  .bots give Ronibis 241308 5
+
+party Vaflorvok,Hoshour,Larglarl,Rudrarvlorl,Ronibis
+  instance 2825 mythic
+  keystone_route log-26218741
