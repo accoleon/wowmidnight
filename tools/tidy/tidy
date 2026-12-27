@@ -628,10 +628,12 @@ def gate_cmd(base, tip, repo, jobs, max_tus):
     old = merge({t: res_a[t] for t in comparable if res_a[t]["status"] == "ok"})
     new = merge({t: res_b[t] for t in comparable})
     fresh, existing, accepted = [], [], []
+    # A header the diff leaves alone carries what it carried: a TU that includes it since this diff only shows it.
+    touched = set(changed_files(repo, a, b))
     for key, fs in new.items():
         extra = len(fs) - len(old.get(key, ()))
         for i, f in enumerate(fs):
-            if i >= len(fs) - max(extra, 0):
+            if i >= len(fs) - max(extra, 0) and f["file"] in touched:
                 (accepted if suppressed_by(f, rows) else fresh).append(f)
             else:
                 existing.append(f)
