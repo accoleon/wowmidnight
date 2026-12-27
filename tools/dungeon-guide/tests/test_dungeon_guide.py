@@ -1218,7 +1218,7 @@ def test_named_route_refusals(old, new, fragment):
 # The hand-written migrations of the Den's passages, in the order the updater applies them.
 HAND_WRITTEN = os.path.join(HERE, "fixtures", "passage")
 PASSAGE_COLUMNS = {
-    "bot_dungeon_passage": "before_pull, comment",
+    "bot_dungeon_passage": "before_pull, comment, calm_s DEFAULT 0",
     "bot_dungeon_passage_point": "ordinal, x, y, z, jump",
     "bot_dungeon_passage_spawn": "spawn_id",
     "bot_dungeon_passage_means": "ordinal, means, spell_id, hold_spawn, turn_spell DEFAULT 0, turn_x DEFAULT 0, "
