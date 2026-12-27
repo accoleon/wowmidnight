@@ -121,9 +121,8 @@ Every key is compared with one stored log, the same in every table and in `mplus
    time; without a log of that level, of those of the nearest level.
 
 *The log each key is compared with*, at the top of the report, names per party and route the log, its level, its group, the specializations it shares and why it
-was chosen. Eligible is every run in `docs/reference/mplus/REFERENCE` with a Warcraft Logs fight that stands in every `log_fight_s` of the data file (a
-place the log's creatures do not tell begins nowhere without it); a new log joins by its stored run, its cached events and those seconds. A log that
-cannot be read is left out with a note, and the next choice takes its place. The deaths of a run raider.io joins to no log are counted from the penalties in its time.
+was chosen. Eligible is every run in `docs/reference/mplus/REFERENCE` with a Warcraft Logs fight; a new log joins by its stored run and its cached events. A log that cannot be read, or that gives a place of the data
+file no start, is left out with a note that names the reason, and the next choice takes its place. The deaths of a run raider.io joins to no log are counted from the penalties in its time.
 
 A set whose keys have different logs gets the section *Each key beside its log*: the result, the seconds lost and the largest losses, and the seconds per
 place of every set's keys (out of combat; creatures in the fight), with `to` for a place the key has not finished. `mplus-compare` then judges each group of keys by its log.
@@ -152,7 +151,9 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 | `stage` | the one-party stage file; the party of a logged run is the `.stage` of its reference (`wcl-ref path run:RUN`), `dungeons/KEY-parties.stage` and `dungeons/KEY-parties-LEVEL.stage` hold several, written by `stage-library compose` |
 | `strikes_from_afar` | creatures whose blows land before the party fights them |
 | `[[boss]]` | `encounter` (DungeonEncounter id), `creature`; `name` only where DB2 has none |
-| `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them), and `log_fight_s` (the fight second in a reference run) where the log's creatures do not tell it; a run without it is compared with no key. The first place starts at 0 |
+| `[[place]]` | in the order of the way: `name` and how it starts - `boss` (encounter), `after` (the boss's last blow), `pulls` (route pulls per route name), `creatures` (first blow on one of them). The first place starts at 0. A place a log does not tell by these takes one of the log rules below, which `places.py` applies to the party's first blow on each creature |
+| `log_pause` (of a place), `log_pause_s` | the places before one boss with `log_pause = true` begin after the pauses of over `log_pause_s` without a first blow on a new creature; the log has to make as many pauses as there are such places |
+| `log_new`, `log_creatures`, `log_area` (of a place) | from the boss before the place: the first blow on a creature not struck before (`log_new = true`), on one of these entries, or on one that stands within `[x, y, yards]` at its first blow (cached positions) |
 
 `defensives.toml` holds the defensive spells and cooldowns a death's row checks, by specialization and race.
 

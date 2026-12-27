@@ -85,7 +85,7 @@ ours and the log's are never paired by their number in the order: `1 to 1`, `2 o
 the stand: the log's is where its tank first stands still, once `--gather-min` creatures are in the fight, near where they die; ours is
 the chain's `stand` row. A length is pooled only from parties in which one chain of ours makes that gather alone.
 
-Without a data file for the dungeon, or when the log cannot tell where a place starts (`log_fight_s`), the gathers are the older
+Without a data file for the dungeon, or when the log cannot tell where a place starts, the gathers are the older
 ones and the report says they are approximate, with the reason: the log's first blows split at pauses of 6 s, ours the K-th chain,
 so gather K of one side need not be gather K of the other.
 
@@ -110,8 +110,9 @@ A window the cached pages do not cover stops the command with exit 2 and names t
 
 The places, and where each begins in a key or a log, are `mplus-run`'s: the `[[place]]` rows of the dungeon's data file
 (`--dungeon KEY`; default: the file whose `reference` directory holds the `--ref` run), read by
-`tools/mplus-run/places.py`. A log whose creatures do not tell a place's start takes it from `log_fight_s`; without one the
-place, and the one before it, are left out for that log. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`;
+`tools/mplus-run/places.py`. A log whose creatures do not tell a place's start takes it from the data file's log rules
+(`tools/mplus-run/README.md`, "A dungeon's data file"); where they tell none, the place, and the one before it, are left out for that log, and the
+reason is named. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`;
 logs and keys are read in parallel.
 
 Ratios are taken over a window that begins at the place's first blow on both sides and is equally long on both: `--length`

@@ -232,7 +232,9 @@ def read_log(selector, layout_path, cache_dir):
                 dead[e["targetID"]].append((t, next((p[0] for p in track[e["targetID"]] if p[0] > t + 1), fight.n)))
     except places.Fail as e:
         raise MC.Fail(str(e))
-    bounds = places.place_bounds(layout.places, fight, {b["encounter"] for b in layout.bosses}, log=str(r.record.get("run_id") or r.selector), lead=r.lead_s)
+    bounds, why = places.log_bounds(layout, r, fight, damage)
+    if why:
+        raise MC.Fail(f"log {selector} has no start for {places.why_said(why)}")
     phases, events, skipped = cut_phases(bounds, fight, layout.places, track.get(tank, []))
     return dict(label=str(selector), log=True, end=fight.n, tank=tank, members={g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()},
                 raw=dict(presses), track=dict(track), dead=dict(dead), phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in taken if x.spell and x.original],

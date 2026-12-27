@@ -193,10 +193,10 @@ def read_log(ref, layout, gather_min):
         damage, _, side = byplace.places.log_side(MC, layout, ref)
     except byplace.places.Fail as e:
         return None, str(e)
-    killed = {b["encounter"] for b in layout.bosses}
-    bounds = byplace.places.place_bounds(layout.places, side, killed, log=str(ref.record.get("run_id") or ref.selector), lead=ref.lead_s)
+    bounds, why = byplace.places.log_bounds(layout, ref, side, damage)
     if missing := unplaced(bounds, layout.places):
-        return None, f"the data file {layout.file.name} gives log {ref.record.get('run_id') or ref.selector} no start for {', '.join(missing)} (log_fight_s)"
+        reason = byplace.places.why_said({n: why.get(n, "its creatures do not tell it") for n in missing})
+        return None, f"the data file {layout.file.name} gives log {ref.record.get('run_id') or ref.selector} no start for {reason}"
     bosses = set(layout.creature.values())
     listed = [g for g in place_gathers(creatures_of(damage, side.killed), bounds, layout.places, bosses) if len(g["creatures"]) >= gather_min]
     tanks = ref.by_role("tank")

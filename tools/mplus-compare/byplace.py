@@ -117,10 +117,9 @@ def ref_side(layout_path, selector, cache_dir):
 
 def read_ref(layout, r):
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
-    _, _, side = places.log_side(MC, layout, r)
+    damage, _, side = places.log_side(MC, layout, r)
     selector = str(r.record.get("run_id") or r.selector)
-    killed = {b["encounter"] for b in layout.bosses}
-    bounds = places.place_bounds(layout.places, side, killed, log=selector, lead=r.lead_s)
+    bounds, why = places.log_bounds(layout, r, side, damage)
     creature = {e.get("abilityGameID") for e in r.events("DamageTaken") if e.get("targetID") in players and e.get("sourceID") not in players
                 and e.get("sourceID") not in owner} - {places.MELEE}
     dmg, active, recorded = defaultdict(list), defaultdict(lambda: defaultdict(set)), set()
@@ -144,7 +143,7 @@ def read_ref(layout, r):
                 members=[[str(a), p["spec"]] for a, p in sorted(players.items())], dmg={g: sorted(v) for g, v in dmg.items()},
                 active={g: [[s, sorted(v)] for s, v in sorted(by.items())] for g, by in active.items()},
                 casts={g: sorted(v) for g, v in casts.items()}, recorded=sorted(recorded), potions=[],
-                names={str(i): n for i, n in sorted(abilities.items()) if n})
+                names={str(i): n for i, n in sorted(abilities.items()) if n}, unplaced=places.why_said(why))
 
 
 def aura_up(rows):
@@ -512,7 +511,13 @@ def presses(logs, keys):
 
 
 def sections(name, logs, keys, length=LENGTH_S):
-    """One of NAMES as a section."""
+    """One of NAMES as a section; it names the logs that have places without a start."""
+    sec = one_section(name, logs, keys, length)
+    sec.notes += [f"log {j['label']} has no start for {j['unplaced']}" for j in logs if j.get("unplaced")]
+    return sec
+
+
+def one_section(name, logs, keys, length):
     if name != "presses" and not keys:
         sec = MC.Section(name, f"{name}: not run")
         sec.notes.append("it compares our keys with the logs: no --ours party")
