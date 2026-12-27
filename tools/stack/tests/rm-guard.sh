@@ -11,6 +11,7 @@
 #
 # Usage: tools/stack/tests/rm-guard.sh
 #
+# shellcheck disable=SC2015  # fail() exits, so `A && B || fail` cannot run it after a passing A && B
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -298,5 +299,38 @@ set +e; out="$("$TMP/repo/stack.sh" rm --all 2>&1)"; rc=$?; set -e
 [ -d "$TMP/repo/stacks/active/p5" ] || fail "rm --all reaped the dirty stack"
 [ -d "$TMP/repo/stacks/active/p6" ] && fail "rm --all left the clean stack"
 ok "rm --all keeps a dirty stack and reaps the clean one"
+
+# reset-db: the datadir is replaced by the template's and the event archive goes; the build directory stays.
+# It refuses the live stack and a slice that `mplus-run play` or `dev-loop.sh` is working on.
+mkdir -p "$TMP/repo/stacks/db-template/mysql"
+echo template > "$TMP/repo/stacks/db-template/mysql/data"
+mkprobe r1 clean
+R1="$TMP/repo/stacks/active/r1"
+printf 'STACK_NAME=r1\nCLIENT_ACCOUNT_ID=7\n' > "$R1/.env"
+mkdir -p "$R1/build" "$R1/mysql" "$R1/logs/worldserver"
+echo object > "$R1/build/obj"
+echo played > "$R1/mysql/data"; echo stale > "$R1/mysql/extra"
+touch "$R1/logs/worldserver/bots-events.sqlite"{,-wal,-shm}
+for tool in 'dev-loop.sh --stack r1' 'mplus-run play r1'; do
+    read -ra argv <<<"$tool"
+    printf 'sleep 60\n' > "$TMP/bin/${argv[0]}"
+    bash "$TMP/bin/${argv[0]}" "${argv[@]:1}" >/dev/null 2>&1 & busy=$!
+    sleep 0.2
+    set +e; out="$("$TMP/repo/stack.sh" reset-db r1 2>&1)"; rc=$?; set -e
+    pkill -P "$busy" 2>/dev/null || true; kill "$busy" 2>/dev/null || true; wait "$busy" 2>/dev/null || true
+    [ "$rc" != 0 ] && [ "$(cat "$R1/mysql/data")" = played ] || fail "reset-db ran beside '$tool': $out"
+    printf '%s' "$out" | grep -q "in use" || fail "reset-db did not say why it refused '$tool': $out"
+done
+ok "reset-db refuses a slice in use"
+set +e; out="$("$TMP/repo/stack.sh" reset-db wowmidnight 2>&1)"; rc=$?; set -e
+[ "$rc" != 0 ] && printf '%s' "$out" | grep -q "never on the live stack" || fail "reset-db took the live stack: $out"
+ok "reset-db refuses the live stack"
+set +e; out="$("$TMP/repo/stack.sh" reset-db r1 2>&1)"; rc=$?; set -e
+[ "$rc" = 0 ] || fail "reset-db exited $rc: $out"
+[ "$(cat "$R1/build/obj")" = object ] && [ -d "$R1/tree/.git" ] || fail "reset-db touched the build directory or the tree"
+[ "$(cat "$R1/mysql/data")" = template ] && [ ! -e "$R1/mysql/extra" ] && [ ! -e "$R1/mysql.new" ] || fail "reset-db did not replace the datadir: $out"
+compgen -G "$R1/logs/worldserver/bots-events.sqlite*" >/dev/null && fail "reset-db kept the event archive"
+[ -e "$R1/.fresh-db" ] && ! grep -q CLIENT_ACCOUNT_ID "$R1/.env" || fail "reset-db left no work for up"
+ok "reset-db replaces the datadir and the event archive, keeps the build directory"
 
 printf '\n%d assertions passed\n' "$pass"

@@ -36,7 +36,9 @@ touched (the other tables count every key), and says so where two sets are compa
 
 It runs from the checkout that holds `stacks/active/SLICE` and refuses the live stack.
 
-1. Writes the settings of a measured set (`EXPECTED` in `play.py`) into the slice's own configuration files and restarts its
+1. A slice whose event archive holds keys gets a fresh database and archive first (`./stack.sh reset-db SLICE`, then
+   `./stack.sh up SLICE`; tree, build, configs and branch stay). The archive of the earlier set is removed: what is kept of it
+   is what its `--out` saved. Then writes the settings of a measured set (`EXPECTED` in `play.py`) into the slice's own configuration files and restarts its
    server when one differs. Then checks, all named at once when they fail: the server runs the slice tree's committed
    revision, no migration is pending, no `FATAL` or `Missing name` line since the start, no key was played on the slice, and the
    tree's generated rotation SQL carries `contrib/bots/rotations/` (`compile_dsl.py --verify-migrations` in the slice's tree;

@@ -804,8 +804,34 @@ def test_play_names_every_failed_check(slice_root):
 
 def test_play_refuses_a_slice_that_played_a_set(slice_root):
     staged(slice_root, FakeClock(time.time()))()
-    with pytest.raises(player.PlayError, match="2 keys were played on this slice"):
-        make_plan(slice_root, FakeShell()).run()
+    shell = FakeShell()
+    assert any("2 keys were played on this slice" in b and "./stack.sh reset-db s1" in b for b in make_plan(slice_root, shell).preflight())
+
+
+def test_play_resets_a_slice_that_played_a_set(slice_root, capsys):
+    clock = FakeClock(time.time())
+    staged(slice_root, clock)()
+    archive = slice_root / "stacks/active/s1" / player.arc.LIVE_FILE
+    empty = archive.read_bytes()
+
+    class Resets(FakeShell):
+        def run(self, args, timeout=120):
+            if "reset-db" in args:
+                archive.unlink()
+            if "up" in args:
+                db = Db(archive)
+                db.close()
+            return super().run(args, timeout)
+
+    shell = Resets(**{"reset-db": (0, ""), "up": (0, "")})
+    plan = make_plan(slice_root, shell, clock=clock)
+    plan.fresh_database()
+    assert shell.calls == [["./stack.sh", "reset-db", "s1"], ["./stack.sh", "up", "s1"]]
+    assert "2 keys had been played on this slice" in capsys.readouterr().out
+    assert archive.read_bytes() != empty and not plan.played_keys()
+    shell.calls.clear()
+    plan.fresh_database()
+    assert not shell.calls
 
 
 def test_play_sets_a_new_slice_up(slice_root):

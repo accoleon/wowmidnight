@@ -365,6 +365,7 @@ class Plan:
         n = len(self.keys)
         print(f"{n} keys of {self.dun.name} on slice {self.name}: " + ", ".join(f"+{lv}" for lv in self.keys))
         print(f"1. check the slice: {self.dir}")
+        print(f"  a slice that played keys is reset first: ./stack.sh reset-db {self.name}, then ./stack.sh up {self.name}")
         print("\n".join(show(c) for c in (self.rev(), self.migrations(), self.rotations(), self.bad_log())))
         print("  read configs/worldserver.conf and configs/bots.d/*.conf: " + ", ".join(f"{k} = {v}" for k, v in EXPECTED.items())
               + "; write what differs and restart the server")
@@ -452,6 +453,22 @@ class Plan:
                 raise PlayError(f"the server did not answer within {BOOT_S} s of its restart")
             self.clock.sleep(5)
 
+    def played_keys(self):
+        """The keys the slice's event archive holds."""
+        if not self.archive.is_file():
+            return []
+        db = arc.Archive(self.archive, live=True)
+        played = db.keys(self.spec_names, self.dun.mode)
+        db.con.close()
+        return played
+
+    def fresh_database(self):
+        """A slice that played keys gets a new database and event archive and is started again: what a set leaves on the bots changes the next."""
+        if played := self.played_keys():
+            self.must([self.stack, "reset-db", self.name], 600, "resetting the slice's database")
+            self.must([self.stack, "up", self.name], BOOT_S * 2, "starting the slice")
+            self.say(f"{len(played)} keys had been played on this slice: its database and event archive were reset")
+
     def preflight(self):
         """The failed checks, all of them."""
         bad = []
@@ -478,9 +495,9 @@ class Plan:
         if self.archive.is_file():
             db = arc.Archive(self.archive, live=True)
             boot = db.boot_ms() / 1000
-            if played := db.keys(self.spec_names, self.dun.mode):
-                bad.append(f"bots: {len(played)} keys were played on this slice, and what they left on the bots changes a second set: recreate it "
-                           f"(./stack.sh rm {self.name} --keep-branch, then ./stack.sh new)")
+            if played := self.played_keys():
+                bad.append(f"bots: {len(played)} keys were played on this slice, and what they left on the bots changes a second set: reset its database "
+                           f"(./stack.sh reset-db {self.name}, then ./stack.sh up {self.name})")
             for f in files:
                 if f.stat().st_mtime > boot:
                     bad.append(f"setting: {f.name} was written after the server started: restart the slice")
@@ -762,6 +779,7 @@ class Plan:
         handlers = {sig: signal.signal(sig, self._interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
         done, over, sampler, checker = threading.Event(), threading.Event(), None, None   # over: no key is left to check the bots of
         try:
+            self.fresh_database()
             self.ready_settings()
             if bad := self.preflight():
                 failed = ", ".join(dict.fromkeys(b.split(":", 1)[0] for b in bad))

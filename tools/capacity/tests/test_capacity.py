@@ -376,7 +376,7 @@ def test_run_refuses_a_stage_failure_and_a_staged_slice(world):
     (root / "state.json").write_text(json.dumps(st))
     p = cli(env, "run", "--slice", "s1", "--steps", "100", "--down", "1", "--stage", str(tmp / "ok.stage"),
             "--out", str(tmp / "o2"), *FAST, check=False)
-    assert p.returncode == 2 and "fresh slice" in p.stderr and "Zed" in p.stderr and "Keelor" not in p.stderr
+    assert p.returncode == 2 and "reset-db" in p.stderr and "Zed" in p.stderr and "Keelor" not in p.stderr
 
 
 def test_fresh_slice_with_the_template_staged_bots_runs_without_force(world):
