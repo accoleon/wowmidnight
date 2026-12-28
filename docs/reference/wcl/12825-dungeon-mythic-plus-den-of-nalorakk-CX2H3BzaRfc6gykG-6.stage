@@ -62,7 +62,7 @@ bot Vlounian NightElf Female Druid Guardian 90
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
 # sheet: item-level 335 strength 270 agility 617 intellect 3504 stamina 50304 armor 3018 | crit 1394 haste 514 mastery 351 versatility 845 within 6 | flat 75
 bot Boutretraer Orc Male Shaman Restoration 90
-  runes 1279599 1279605 1287555 1279613 1279614
+  runes 1279599 1279605 1287555 1279613 1279614 1324888 1324904
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
   gear
     head=,id=271483,bonus_id=13335/40/13696/13692/12854/13658,enchant_id=8017
@@ -100,7 +100,7 @@ bot Boutretraer Orc Male Shaman Restoration 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
 # sheet: item-level 338 strength 513 agility 2948 intellect 620 stamina 45479 armor 1203 | flat 75
 bot Shavloshorl NightElf Female DemonHunter Havoc 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYGMzMz2MmZmZGzkxMDAAAAAAY2MmtBzMz2MzYZmxMWmZYsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
   gear
     head=,id=271537,bonus_id=6652/13335/13847/13848/13695/13692/13698/1597,enchant_id=8017,gem_id=240908
@@ -175,7 +175,7 @@ bot Lartrarvlout Dwarf Female Rogue Subtlety 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
 # sheet: item-level 339 strength 3242 agility 426 intellect 421 stamina 49977 armor 2856 | crit 1160 haste 809 mastery 946 versatility 123 within 5 | flat 75
 bot Drirodrarm Dwarf Female Warrior Arms 90
-  runes 1279599 1279603 1287555 1279610 1279614
+  runes 1279599 1279603 1287555 1279610 1279614 1324888 1324904
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
     head=,id=271456,bonus_id=6652/13335/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240906

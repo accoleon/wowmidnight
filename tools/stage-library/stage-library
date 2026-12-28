@@ -1208,6 +1208,8 @@ RUNE_TIERS = (
     ("stat", {"Critical Power": 1279609, "Burning Haste": 1279610, "Masterful Cunning": 1279612,
               "Versatile Warrior": 1279613}),
     ("capstone", {"Overload": 1279614, "Residual Energy": 1279615, "Echoes": 1279616}),
+    ("tier 6", {"Empowerment": 1324888}),
+    ("tier 7", {"Critical Mass": 1324904}),
 )
 RUNE_FIRE = {"damage": 1286970, "heal": 1263002}      # Unleashed Fire: hit and heal half
 RUNE_ORBS = {"damage": 1286716, "heal": 1286721}      # Void-Touched Orbs: hit and heal half
@@ -1216,17 +1218,22 @@ RUNE_MENDING = 1287908                                # Self-Mending heal
 RUNE_SHELL = 1287955                                  # Void-Tainted Shell (damage and buff)
 RUNE_LINGER = {"damage": 1287663, "heal": 1287665}    # Lingering ticks and heal
 RUNE_ECHOES = 1289063                                 # Echoes
+RUNE_CRITICAL_MASS = (1325140, 1325431, 1325540)      # Critical Mass: fire, void and heal blasts
 # stat rune buff on the carrier -> the rune passive
 RUNE_STAT_BUFFS = {1287772: 1279609, 1287774: 1279610, 1287771: 1279612, 1287770: 1279613}
 RUNE_STAT_NAMES = {1287772: "Critical Power", 1287774: "Burning Haste", 1287771: "Masterful Cunning",
                    1287770: "Versatile Warrior"}
 RUNE_BUFF_STAT = {1287772: "crit", 1287774: "haste", 1287771: "mastery", 1287770: "versatility"}
 RUNE_ABILITIES = sorted({*RUNE_FIRE.values(), *RUNE_ORBS.values(), RUNE_ORBS_AURA, RUNE_MENDING, RUNE_SHELL,
-                         *RUNE_LINGER.values(), RUNE_ECHOES, *RUNE_STAT_BUFFS})
+                         *RUNE_LINGER.values(), RUNE_ECHOES, *RUNE_CRITICAL_MASS, *RUNE_STAT_BUFFS})
 # Overload doubles the Core Rune: its damage hit is about 6000 unmitigated with it and about 3000 without (the
 # heal half runs about 2.2 times the hit). A hit above the midpoint is Overloaded.
 OVERLOAD_HIT = 4500
 OVERLOAD_HEAL_HIT = 9500
+# The game's later tuning triples every Core Rune hit and heal: in such a log a player's median hit is above CURRENT_HIT,
+# which lies between the old Overloaded hit and the tripled plain one.
+CURRENT_SCALE = 3
+CURRENT_HIT = 7500
 LINGER_MIN_EVENTS = 3
 
 
@@ -1498,6 +1505,15 @@ def _median(values):
     return values[n // 2] if n % 2 else (values[n // 2 - 1] + values[n // 2]) / 2
 
 
+def rune_scale(events):
+    """1, or CURRENT_SCALE when the fight's Core Rune hits have the tripled size."""
+    hits = {}
+    for e in events:
+        if e.get("abilityGameID") in (RUNE_FIRE["damage"], RUNE_ORBS["damage"]) and e.get("type") == "damage" and _hit_size(e, False) > 0:
+            hits.setdefault(e.get("sourceID"), []).append(_hit_size(e, False))
+    return CURRENT_SCALE if any(_median(sizes) > CURRENT_HIT for sizes in hits.values()) else 1
+
+
 def rune_build(events, actor):
     """(rune spell ids in tier order, comment lines) of one player, read from the events it is the source of; auras
     other players received (Lingering heals, Echoes) never count. A tier with no evidence is left out, so the line is
@@ -1547,21 +1563,26 @@ def rune_build(events, actor):
                          % ", ".join("%s %d" % (RUNE_STAT_NAMES[a], n) for a, n in sorted(stat.items())))
         ids.append(RUNE_STAT_BUFFS[best])
 
+    critical_mass = sum(count(a, "damage", "heal") for a in RUNE_CRITICAL_MASS)
     if count(RUNE_ECHOES, "damage", "heal", "applybuff", "applydebuff", "applybuffstack", "applydebuffstack"):
         ids.append(1279616)
     elif core:
         table = RUNE_FIRE if core == "fire" else RUNE_ORBS
         hits = sized(table["damage"], "damage")
+        scale = rune_scale(events)
         if hits:
-            if _median(hits) > OVERLOAD_HIT:
+            if _median(hits) > OVERLOAD_HIT * scale:
                 ids.append(1279614)
         else:
             heals = sized(table["heal"], "heal")
-            if heals and max(heals) > OVERLOAD_HEAL_HIT:
+            if heals and max(heals) > OVERLOAD_HEAL_HIT * scale:
                 ids.append(1279614)
                 notes.append("Overload sized from the Core Rune heal half (no damage hit logged)")
             else:
                 notes.append("Overload cannot be sized (no Core Rune hit logged): left out")
+    if critical_mass:
+        # Tier 7 opens behind tier 6, whose one rune, Empowerment, leaves no event.
+        ids += [1324888, 1324904]
     return ids, notes
 
 

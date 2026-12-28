@@ -674,7 +674,7 @@ bot Vlounian NightElf Female Druid Guardian 90
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
 # sheet: item-level 335 strength 270 agility 617 intellect 3504 stamina 50304 armor 3018 | crit 1394 haste 514 mastery 351 versatility 845 within 6 | flat 75
 bot Boutretraer Orc Male Shaman Restoration 90
-  runes 1279599 1279605 1287555 1279613 1279614
+  runes 1279599 1279605 1287555 1279613 1279614 1324888 1324904
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
   gear
     head=,id=271483,bonus_id=13335/40/13696/13692/12854/13658,enchant_id=8017
@@ -712,7 +712,7 @@ bot Boutretraer Orc Male Shaman Restoration 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
 # sheet: item-level 338 strength 513 agility 2948 intellect 620 stamina 45479 armor 1203 | flat 75
 bot Shavloshorl NightElf Female DemonHunter Havoc 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYGMzMz2MmZmZGzkxMDAAAAAAY2MmtBzMz2MzYZmxMWmZYsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
   gear
     head=,id=271537,bonus_id=6652/13335/13847/13848/13695/13692/13698/1597,enchant_id=8017,gem_id=240908
@@ -787,7 +787,7 @@ bot Lartrarvlout Dwarf Female Rogue Subtlety 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
 # sheet: item-level 339 strength 3242 agility 426 intellect 421 stamina 49977 armor 2856 | crit 1160 haste 809 mastery 946 versatility 123 within 5 | flat 75
 bot Drirodrarm Dwarf Female Warrior Arms 90
-  runes 1279599 1279603 1287555 1279610 1279614
+  runes 1279599 1279603 1287555 1279610 1279614 1324888 1324904
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
     head=,id=271456,bonus_id=6652/13335/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240906
@@ -842,7 +842,7 @@ party Vlounian,Boutretraer,Shavloshorl,Lartrarvlout,Drirodrarm
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=331 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
 # sheet: item-level 337 strength 265 agility 2577 intellect 620 stamina 68160 armor 3992 | crit 1083 haste 1089 mastery 738 versatility 261 within 3 | flat 75
 bot Brelgeifous NightElf Male Druid Guardian 90
-  runes 1279599 1279605 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614 1324888 1324904
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMMAAAAAgZsZAbbzMYMLDgJAAAgNMzAsYgBsYBgZGAD
   gear
     head=,id=271528,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240890,crafted_stats=32/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
@@ -880,7 +880,7 @@ bot Brelgeifous NightElf Male Druid Guardian 90
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
 # sheet: item-level 335 strength 270 agility 617 intellect 3504 stamina 50304 armor 3018 | crit 1394 haste 521 mastery 351 versatility 862 within 7 | flat 75
 bot Naeziadrarx Orc Male Shaman Restoration 90
-  runes 1279599 1279605 1287555 1279613 1279614
+  runes 1279599 1279605 1287555 1279613 1279614 1324888 1324904
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsttMmZmZMzMjZMsAbwMW0YbAMDshZGMLzMGNLLzMbmxsxixMjBzyMAAMAmZwMDAjBD
   gear
     head=,id=271483,bonus_id=13335/40/13696/13692/12854/13658/13695,enchant_id=8017,gem_id=240916,crafted_stats=40/32 # stats-from-sheet (within 7; off the sheet: Liquid Luster (item level 278))
@@ -917,7 +917,7 @@ bot Naeziadrarx Orc Male Shaman Restoration 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
 # sheet: item-level 339 strength 3242 agility 426 intellect 421 stamina 49977 armor 2856 | crit 1160 haste 809 mastery 946 versatility 123 within 5 | flat 75
 bot Rarshaethax Dwarf Male Warrior Arms 90
-  runes 1279599 1279603 1287555 1279610 1279614
+  runes 1279599 1279603 1287555 1279610 1279614 1324888 1324904
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
     head=,id=271456,bonus_id=6652/13335/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240906
@@ -954,7 +954,7 @@ bot Rarshaethax Dwarf Male Warrior Arms 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=331 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=341
 # sheet: item-level 338 strength 517 agility 2820 intellect 421 stamina 45474 armor 1201 | crit 822 haste 763 mastery 1412 versatility 192 within 19 | flat 75
 bot Flisothar Dwarf Female Rogue Subtlety 90
-  runes 1279599 1279603 1287555 1279612 1279614
+  runes 1279599 1279603 1287555 1279612 1279614 1324888 1324904
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYmZbZmZMzMjBMz2AAAAwgxAGzihBGYWYhWshZAzMYmZA
   gear
@@ -991,7 +991,7 @@ bot Flisothar Dwarf Female Rogue Subtlety 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344 off_hand=337
 # sheet: item-level 338 strength 513 agility 2933 intellect 620 stamina 45123 armor 1195 | crit 1032 haste 747 mastery 1148 versatility 108 within 3 | flat 75
 bot Riagarbias NightElf Male DemonHunter Havoc 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYGMzMz2MmZmZGzkxMDAAAAAAY2MmtBzMz2MzYZmxMWmZYsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
   gear
     head=,id=271537,bonus_id=6652/13335/13847/13848/13695/13692/13698/1597,enchant_id=8017,gem_id=240908,crafted_stats=49/36 # stats-from-sheet (within 3; off the sheet: Liquid Luster (item level 295))
@@ -1047,7 +1047,7 @@ party Brelgeifous,Naeziadrarx,Rarshaethax,Flisothar,Riagarbias
 # item-levels: head=344 neck=344 shoulder=331 chest=334 waist=344 legs=344 feet=331 wrist=334 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
 # sheet: item-level 339 strength 265 agility 2615 intellect 620 stamina 69595 armor 4070 | crit 725 haste 1260 mastery 945 versatility 257 within 11 | flat 75
 bot Dialeiselth NightElf Male Druid Guardian 90
-  runes 1279599 1279605 1287555 1279609 1279614
+  runes 1279599 1279605 1287555 1279609 1279614 1324888 1324904
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZbAMBAAAshZGgFjhBsYBgZGAD
   gear
     head=,id=271528,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240914,crafted_stats=36/49 # stats-from-sheet (within 11)
@@ -1083,7 +1083,7 @@ bot Dialeiselth NightElf Male Druid Guardian 90
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
 # sheet: item-level 335 strength 269 agility 618 intellect 3690 stamina 50172 armor 3018 | crit 1323 haste 594 mastery 105 versatility 956 within 5 | flat 75
 bot Dabom Dwarf Female Shaman Restoration 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMbzMGNLLzMbmxsxixMjxYWmBAgBwMDmZAYAD
   gear
     head=,id=271483,bonus_id=6652/13335/12854/13696/13692/13698/1587,enchant_id=8017,crafted_stats=32/40 # stats-from-sheet (within 5)
@@ -1122,7 +1122,7 @@ bot Dabom Dwarf Female Shaman Restoration 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=331 trinket1=344 trinket2=344 back=344 main_hand=344
 # sheet: item-level 339 strength 2878 agility 246 intellect 678 stamina 50132 armor 3214 | crit 951 haste 852 mastery 1276 versatility 107 within 3 | flat 75
 bot Zunelr Draenei Female Paladin Retribution 90
-  runes 1279599 1279604 1287555 1279612 1279614
+  runes 1279599 1279604 1287555 1279612 1279614 1324888 1324904
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmZ2Gz2wMbzYMGDzYhNAMLz2Mzs1AAAALAGAMmZDYGzMbAzMDjhBD
   gear
@@ -1161,7 +1161,7 @@ bot Zunelr Draenei Female Paladin Retribution 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=337
 # sheet: item-level 338 strength 517 agility 2819 intellect 421 stamina 45480 armor 1203 | flat 75
 bot Braegle Dwarf Male Rogue Subtlety 90
-  runes 1279599 1279603 1287555 1279612 1279614
+  runes 1279599 1279603 1287555 1279612 1279614 1324888 1324904
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGbTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNYAzMYmZA
   gear
     head=,id=271875,bonus_id=40/13696/13662/13335/13848/13847/13695,enchant_id=7961,gem_id=240898
@@ -1199,7 +1199,7 @@ bot Braegle Dwarf Male Rogue Subtlety 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
 # sheet: item-level 339 strength 3244 agility 430 intellect 422 stamina 50102 armor 2826 | crit 1184 haste 854 mastery 893 versatility 107 within 2 | flat 75
 bot Zeiriam NightElf Female Warrior Arms 90
-  runes 1279599 1279605 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614 1324888 1324904
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGmZbZmZmZYGzMAAAAAGLzMwEGLbDsAGwMMBmBbgZGGGMLzsNAzMAYGGA
   gear
     head=,id=271456,bonus_id=13334/6652/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240890,crafted_stats=36/32 # stats-from-sheet (within 2)
@@ -1252,7 +1252,7 @@ party Dialeiselth,Dabom,Zunelr,Braegle,Zeiriam
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
 # sheet: item-level 339 strength 265 agility 2615 intellect 620 stamina 69633 armor 4074 | crit 744 haste 1303 mastery 945 versatility 196 within 21 | flat 75
 bot Taborl NightElf Female Druid Guardian 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMGAAAAAgZsZALbzMYMbDgJAAAgNMzAsYgBsYBgZGAD
   gear
     head=,id=271528,bonus_id=13335/41/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240910,crafted_stats=36/49 # stats-from-sheet (within 21; off the sheet: Liquid Luster (item level 295))
@@ -1289,7 +1289,7 @@ bot Taborl NightElf Female Druid Guardian 90
 # item-levels: head=334 neck=344 shoulder=344 chest=344 waist=334 legs=344 feet=334 wrist=331 hands=331 finger1=334 finger2=334 trinket1=341 trinket2=341 back=344 main_hand=344 off_hand=341
 # sheet: item-level 338 strength 269 agility 618 intellect 3751 stamina 52162 armor 3077 | crit 1193 haste 482 mastery 589 versatility 833 within 4 | flat 75
 bot Vlelziavoux Dwarf Female Shaman Restoration 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMMsAbwMW0YbAMDshZmhZZmxoZZZmZzMmNWMmZMGzyMAAMAmZwMDAjBD
   gear
@@ -1327,7 +1327,7 @@ bot Vlelziavoux Dwarf Female Shaman Restoration 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=344 back=344 main_hand=344
 # sheet: item-level 339 strength 3244 agility 430 intellect 422 stamina 50102 armor 2826 | crit 1184 haste 854 mastery 893 versatility 107 within 2 | flat 75
 bot Lishia NightElf Male Warrior Arms 90
-  runes 1279599 1279605 1287555 1279610 1279614
+  runes 1279599 1279605 1287555 1279610 1279614 1324888 1324904
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGzMbmZmZGmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
     head=,id=271456,bonus_id=13334/6652/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240890,crafted_stats=36/32 # stats-from-sheet (within 2)
@@ -1365,7 +1365,7 @@ bot Lishia NightElf Male Warrior Arms 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=337
 # sheet: item-level 338 strength 517 agility 2809 intellect 421 stamina 45480 armor 1203 | flat 75
 bot Heitriarors Dwarf Male Rogue Subtlety 90
-  runes 1279599 1279603 1287555 1279612 1279614
+  runes 1279599 1279603 1287555 1279612 1279614 1324888 1324904
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGbTMbLjxMMjhZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNYAzMYmZA
   gear
     head=,id=271875,bonus_id=40/13696/13662/13335/13848/13847/13695,enchant_id=7961,gem_id=240898
@@ -1404,7 +1404,7 @@ bot Heitriarors Dwarf Male Rogue Subtlety 90
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=331 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=344
 # sheet: item-level 339 strength 2912 agility 543 intellect 354 stamina 54104 armor 2729 | crit 1123 haste 738 mastery 1217 versatility 107 within 5 | flat 75
 bot Natheilil Dwarf Female DeathKnight Frost 90
-  runes 1279599 1279605 1287555 1279612 1279614
+  runes 1279599 1279605 1287555 1279612 1279614 1324888 1324904
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CsPAAAAAAAAAAAAAAAAAAAAAAMAzMjZMGDzyMzMzMbzY0MjxYYmxgZmZmZmZmZAAAAAAAAAYMbDMgFwywEYsgZGzMDMAMMzAwgB
   gear

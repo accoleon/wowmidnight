@@ -595,6 +595,14 @@ class RuneBuild(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("heal half", notes[0])
 
+    def test_a_tripled_plain_hit_is_not_overload_and_critical_mass_brings_empowerment(self):
+        plain = [ev(7, 1286970, "damage", 9, unmitigatedAmount=9060)] * 3
+        self.assertEqual(sl.rune_build(plain, 7)[0], [1279599])
+        overloaded = [ev(7, 1286970, "damage", 9, unmitigatedAmount=18100)] * 3 + [ev(7, 1325140, "damage", 9)]
+        self.assertEqual(sl.rune_build(overloaded, 7)[0], [1279599, 1279614, 1324888, 1324904])
+        before = [ev(7, 1286970, "damage", 9, unmitigatedAmount=6040)] * 3 + [ev(7, 1325140, "damage", 9)]
+        self.assertEqual(sl.rune_build(before, 7)[0], [1279599, 1279614, 1324888, 1324904])
+
     def test_received_auras_and_others_events_do_not_count(self):
         events = [ev(5, 1289063, "applybuff", 4), ev(5, 1287665, "heal", 4)] * 5
         # player 4 only received Lingering heals and Echoes from player 5
