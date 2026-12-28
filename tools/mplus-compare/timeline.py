@@ -720,7 +720,7 @@ def click_counts(pairs):
 
 # ---------------------------------------------------------------- which log, and the whole
 
-SHARED = ("byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch")   # the modules that hold `MC`
+SHARED = ("byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch", "topped")   # the modules that hold `MC`
 
 
 def load_run():
@@ -751,8 +751,9 @@ def data_file(keys, name):
     return found[0]
 
 
-def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None):
-    """(pairs [(key, log)], notes): every key of the archives beside its log, read in parallel."""
+def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, readers=None):
+    """(pairs [(key, log)], notes): every key of the archives beside its log, read in parallel. `readers`: another (read_key, read_log)."""
+    key_reader, log_reader = readers or (read_key, read_log)
     cache, found, notes = str(cache or MC.runtime_root() / "cache" / "warcraftlogs"), [], []
     for spec in specs:
         try:
@@ -776,9 +777,9 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None):
         return got["log"] if got else None
     MC.WclCache(cache)      # the index of the cache is written once, before the processes read it
     with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=multiprocessing.get_context("fork")) as pool:
-        jobs = [pool.submit(read_key, str(db.path), k.run, k.instance, str(layout), f"{db.label} {k.label}" if many else k.label) for db, k in found]
+        jobs = [pool.submit(key_reader, str(db.path), k.run, k.instance, str(layout), f"{db.label} {k.label}" if many else k.label) for db, k in found]
         while want := {c for _, k in found if (c := chosen(k))} - set(logs):
-            for run, job in {run: pool.submit(read_log, run, str(layout), cache) for run in sorted(want)}.items():
+            for run, job in {run: pool.submit(log_reader, run, str(layout), cache) for run in sorted(want)}.items():
                 try:
                     logs[run] = job.result()
                 except MC.Fail as e:

@@ -47,7 +47,7 @@ def our_heals(P, w):
         if target in names and spell:
             amount, absorbed = amount or 0, absorbed or 0
             out.append((t / 1000, P.members[g]["spec"], spell, bool(pet), amount, max(0, amount - absorbed - (eff or 0)), bool(flags & 1), bool(flags & 2),
-                        names[target], names[target] == g, most, g, (None, None, None), 100 * left / most if most else None))
+                        names[target], names[target] == g, most, g, (None, None, None), 100 * (left - (eff or 0)) / most if most else None))
     return out
 
 

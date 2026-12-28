@@ -80,6 +80,7 @@ import pergather  # noqa: E402  (the tank's draw, gather by gather)
 import timeline  # noqa: E402  (each member beside the logged one by phase)
 import kills  # noqa: E402  (each creature's life and the kill order)
 import heals  # noqa: E402  (single heals and shields)
+import topped  # noqa: E402  (how full the healer keeps its party)
 import stretch  # noqa: E402  (which keys count, and over what stretch of the route)
 
 
@@ -90,7 +91,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -1328,9 +1329,12 @@ def row_casts(P, guid, lo, hi, sources):
             if d.get("why") not in NOT_CAST and lo <= begun <= hi:
                 out.append((begun, d.get("spell"), "rotation", d))
     if "heal" in sources:
+        # a heal names its button, the rotation row the override the member cast in its place
+        override = {(t, d.get("spell")): d.get("cast_id") for t, _, d in o.rows([guid], "rotation", "cast", lo, hi, P.run) if d.get("what") == "override"}
         for t, g, d in o.rows([guid], "heal", "cast", lo, hi, P.run):
-            if d.get("spell") not in verified:
-                out.append((t, d.get("spell"), "heal", d))
+            spell = override.get((t, d.get("spell"))) or d.get("spell")
+            if spell not in verified:
+                out.append((t, spell, "heal", d))
         out += [(t, d.get("spell"), "heal", d) for t, g, d in o.rows([guid], "rotation", "blow_heal", lo, hi, P.run) if d.get("what") in ("cast", "own_cast")]
     if "cooldown" in sources:
         out += [(t, d.get("spell"), "cooldown", d) for t, g, d in o.rows([guid], "cooldown", "cast", lo, hi, P.run)]
@@ -4607,6 +4611,37 @@ def timeline_(ours_specs, ref, dungeon, party, level, top, cache, as_json, out):
         render_text(secs[:1] if out else secs, sys.stdout)
         if out:
             print(f"report: {Path(out) / 'report.md'}")
+
+
+@cli.command("topped", help="how full the healer keeps its party, each key beside the log its route was read from: the members' health in combat, the seconds "
+                            "from a hit to full health and who heals it, what the healer does while somebody is hurt, the health at each cast's begin, "
+                            "overhealing, and deaths replayed from full health")
+@click.option("--ours", "ours_specs", multiple=True, required=True, help="bots-events .sqlite or .sqlite.zst, or a set's directory, optionally PATH:RUN (repeatable)")
+@click.option("--ref", help="compare every key with this log: a stored mplus-ref run id, or CODE#FIGHT")
+@click.option("--party", help="only these party suffixes (comma-separated)")
+@click.option("--level", type=int, help="only keys of this level")
+@click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
+@click.option("--show", help="FROM-TO seconds of the one key of --party: every member's health each half second, its blows and the healer's casts")
+@click.option("--json", "as_json", is_flag=True, help="print the tables as JSON")
+@click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here")
+def topped_(ours_specs, ref, party, level, cache, show, as_json, out):
+    pairs, notes = timeline.collect(ours_specs, ref, None, set(party.split(",")) if party else None, level, cache, (topped.read_key, topped.read_log))
+    if show:
+        a, b = map(float, show.split("-"))
+        return render_text([topped.shown(key, a, b) for key, _ in pairs], sys.stdout)
+    secs = topped.analyse(pairs)
+    secs[0].notes += notes
+    doc = [s.as_dict() for s in secs]
+    if out:
+        meta = {"ref": "each key's log", "ours": list(ours_specs), "command": " ".join([TOOL] + sys.argv[1:]), "clock": [c for c in dict.fromkeys(b["clock"] for _, b in pairs) if c]}
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / "report.md").write_text(render_markdown(secs, meta))
+        (Path(out) / "report.json").write_text(json.dumps(doc, indent=1))
+        print(f"report: {Path(out) / 'report.md'}")
+    elif as_json:
+        print(json.dumps(doc, indent=1))
+    else:
+        render_text(secs, sys.stdout)
 
 
 @cli.command("kills", help="over whole keys, every stored log of about the keys' level beside every key: how long each creature lives from its appearance, "
