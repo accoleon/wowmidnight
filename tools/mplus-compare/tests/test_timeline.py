@@ -108,7 +108,7 @@ def test_a_phase_cut_by_a_death_is_compared_with_as_much_of_the_log(mc):
 
 def phase(name, begin, end, kind="gather", stand=None, died=True):
     """One phase of `phases.read`."""
-    return dict(kind=kind, name=name, begin=begin, end=end, stand=stand, died=died, why=None if stand is not None or kind != "gather" else "the tank never stops with the pack on it")
+    return dict(kind=kind, name=name, begin=begin, end=end, stand=stand, died=died, why=None if stand is not None or kind != "gather" else "never at the marked stand, nearest 40 yd")
 
 
 def test_a_gather_without_a_stand_has_neither_draw_nor_stand(mc):
@@ -204,7 +204,7 @@ def make_log(root):
     cast = lambda t, who, spell, x, **more: {"timestamp": ms(t), "type": "cast", "sourceID": who, "abilityGameID": spell, "x": x * 100, "y": 0, "resourceActor": 1, **more}
     casts = [cast(t, 3, 7, 10) for t in range(10, 40, 2)] + [cast(t + .5, 3, 50, 10) for t in range(10, 40)] + [cast(12, 3, 100, 10), cast(45, 3, 1239490, 10)]
     casts += [cast(t, 1, 60, 0, hitPoints=50, maxHitPoints=100) for t in range(10, 60, 1)]
-    hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i, "abilityGameID": 7, "amount": 100, **({"overkill": 1} if t == 40 else {}), "x": 0, "y": 800, "resourceActor": 2}
+    hits = [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 10, "targetInstance": i, "abilityGameID": 7, "amount": 100, **({"overkill": 1} if t == 40 else {}), "x": 0, "y": 3000, "resourceActor": 2}
             for t in range(10, 41) for i in range(10)]
     hits += [{"timestamp": ms(t), "type": "damage", "sourceID": 3, "targetID": 11, "abilityGameID": 7, "amount": 100, "x": 500, "y": 3000, "resourceActor": 2} for t in range(60, 90)]
     pages = {("DamageDone", "Friendlies"): hits, ("Casts", "Friendlies"): sorted(casts, key=lambda e: e["timestamp"]), ("DamageTaken", "Friendlies"): [], ("Casts", "Enemies"): [],
@@ -240,8 +240,6 @@ def make_db(root):
                                 encounter_id integer, name text, opened_ms integer, ended_ms integer, result text);
         create table encounter_player (encounter integer, guid integer, spec integer);
         create table member_sample (run_id integer, t integer, guid integer, x integer, y integer, hp integer, max_hp integer);
-        create table unit (id integer primary key, guid text, low integer, entry integer, name text);
-        create table creature_sample (run_id integer, t integer, instance_id integer, unit integer, x integer, y integer, hp integer, max_hp integer);
         insert into run values (1, 1, 'abc', '');
         insert into bot values (1, 'Tankqa', 1, 10), (3, 'Dpsqa', 1, 1);
     """)
@@ -255,8 +253,6 @@ def make_db(root):
     ev(5, None, "Group.run.keystone", who | {"result": "running", "level": 10, "challenge_mode": 9, "elapsed_ms": 5000})
     for i in range(10):
         ev(14, 3, "Group.pull.engaged", {"guid": f"C{i}", "spawn_id": 1 + i, "entry": CRITTER})
-        con.execute("insert into unit values (?,?,?,?,'Critter')", (i + 1, f"C{i}", i, CRITTER))
-        con.executemany("insert into creature_sample values (1,?,7,?,800,0,50,100)", [(T0 + t * 1000, i + 1) for t in range(15, 46)])
     ev(64, 3, "Group.pull.engaged", {"guid": "B", "spawn_id": 11, "entry": BRUTE})
     for t in range(15, 46):
         for i in range(10):

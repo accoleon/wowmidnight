@@ -123,7 +123,7 @@ T0 = 1_000_000
 
 def make_db(root, wipe_at=None):
     """One +10 party (suffix 'qa'): tank 1 Brewmaster, healer 2 Restoration, dps 3 Arms; key start T0. Gather "hall" (chain 12): struck
-    from +20 s, the tank stops with its creatures from +30 s; gather "far" (chain 21): struck at +200 s, the tank never near it."""
+    from +20 s, the tank at its point from +30 s; gather "far" (chain 21): struck at +200 s, the tank never at its point."""
     p = root / "ours.sqlite"
     con = sqlite3.connect(p)
     con.executescript(SCHEMA + """create table run (run_id integer primary key, started_ms integer, build text, label text);
@@ -228,11 +228,11 @@ def test_parties_and_windows(mc, env):
     first.bind(ref123, [P])
     g = first.ours(P)
     assert (g.stand, g.lo, g.chain) == (T0 + 30_000, T0 + 27_000, 12)
-    # gather 2 is "far": the tank is never near its creature, so it has no stand and no window, and the report says so
+    # gather 2 is "far": the tank is never at its point, so it has no stand and no window, and the report says so
     w2 = mc.Windows("gather:2", 3, 29, None, None, None, None)
     w2.bind(ref123, [P])
     assert w2.ours(P) is None
-    assert "no stand" in w2.lines()[-1] and "the tank never stops with the pack on it" in w2.lines()[-1]
+    assert "no stand" in w2.lines()[-1] and "never at the marked stand, nearest 305.0 yd" in w2.lines()[-1]
     with pytest.raises(mc.Fail):
         mc.Windows("bogus", 3, 29, None, None, None, None)
 

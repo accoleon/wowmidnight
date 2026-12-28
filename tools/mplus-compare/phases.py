@@ -24,16 +24,16 @@ import places  # noqa: E402
 import route as rte  # noqa: E402
 
 MC = None
-RADIUS_YD = 10.0        # a tank this near a place is at it, a creature this near the tank is on it
-HALT_YD, HALT_S = 5.0, 2.0      # a tank that moves less than this in this long has stopped
+RADIUS_YD = 10.0        # a tank this near the marked stand point is at it, where the phase line holds no radius
+HALT_YD, HALT_S = 5.0, 2.0      # PACKED: a tank that moves less than this in this long has stopped
 STAY_YD, STAY_S = 20.0, 10.0    # and stands there when it stays this near for this long: it shifts as it fights, a halt of the way ends in a walk
-ON_TANK = 2 / 3         # the pack is on the tank when this share of its living creatures is
+ON_TANK, ON_TANK_YD = 2 / 3, 10.0      # the pack is at the tank when this share of its living creatures is this near it
 SEEN_S = 2.0            # a creature's place is its sample at most this far from the second asked for
 RULE = (f"phases: the route's `phase` lines in the dungeon guide. A phase begins at the first blow on a creature it marks and ends at the last death of "
-        f"one; a gather's stand begins, on both sides, at the first second from its begin at which the tank stops (under {HALT_YD:g} yd in the next "
-        f"{HALT_S:g} s, and within {STAY_YD:g} yd of there for {STAY_S:g} s or until the pack is dead) with "
-        f"two thirds or more of the gather's living creatures within {RADIUS_YD:g} yd of it; the marked stand point plays no part in it; a way runs from the end before it "
-        "to the next begin")
+        f"one; a gather's stand begins at the first second from its begin at which the tank is within the marked radius of the marked "
+        f"stand point ({RADIUS_YD:g} yd where the line holds none), also while packs still arrive; a way runs from the end before it to the next begin")
+PACKED = (f"pack at the tank: from the gather's begin to the first second the tank stops (under {HALT_YD:g} yd in the next {HALT_S:g} s, within {STAY_YD:g} yd for "
+          f"{STAY_S:g} s or until the pack is dead) with two thirds of the gather's living creatures within {ON_TANK_YD:g} yd of it; the stand and every other figure leave it out")
 
 
 # ---------------------------------------------------------------- the guide
@@ -68,7 +68,7 @@ def files(layout):
 
 
 def route(layout, name):
-    """(SimpleNamespace(name, phases [dict(kind, name, chain, spawns, point, entry)], spawns {id: Spawn}), None), or (None, why it has no phases)."""
+    """(SimpleNamespace(name, phases [dict(kind, name, chain, spawns, point, radius, entry)], spawns {id: Spawn}), None), or (None, why it has no phases)."""
     path, table = files(layout)
     if path is None:
         return None, f"the data file {layout.file.name} names no guide"
@@ -87,7 +87,7 @@ def route(layout, name):
     for p in mine:
         got = [s for s in chains.get(p.chain, ()) if s in on_route] if p.chain else [s for n in p.pulls for s in pulls.get(n, ())]
         point = cdg.gather_point(guide, p) if p.kind == "gather" else None
-        out.append(dict(kind=p.kind, name=p.name, chain=p.chain, spawns=frozenset(got), point=point and tuple(point[:2]), entry=p.entry))
+        out.append(dict(kind=p.kind, name=p.name, chain=p.chain, spawns=frozenset(got), point=point and tuple(point[:2]), radius=p.radius or RADIUS_YD, entry=p.entry))
     return SimpleNamespace(name=name, phases=out, spawns=_spawns(str(table), table.stat().st_mtime_ns) if table else {}), None
 
 
@@ -106,8 +106,8 @@ def identify(way, creatures):
     return out
 
 
-def arrival(track, point, lo, hi):
-    """(the first second from `lo` to `hi` at which the tank is within RADIUS_YD of `point`, its nearest distance in them or None
+def arrival(track, point, radius, lo, hi):
+    """(the first second from `lo` to `hi` at which the tank is within `radius` of `point`, its nearest distance in them or None
     without a place of it then)."""
     track = [list(p) for p in track]
     start = MC.near_sample(track, lo, 1.0)
@@ -115,36 +115,35 @@ def arrival(track, point, lo, hi):
     near = None
     for p in held:
         d = math.dist((p[1], p[2]), point)
-        if d <= RADIUS_YD:
+        if d <= radius:
             return p[0], d
         near = d if near is None else min(near, d)
     return None, near
 
 
 def standing(track, pack, place, lo, hi):
-    """The first second from `lo` to `hi` at which the tank of `track` [(s, x, y)] stops with its pack on it (RULE), or None. `pack`: [(creature,
+    """The first second from `lo` to `hi` at which the tank of `track` [(s, x, y)] stops with its pack on it (PACKED), or None. `pack`: [(creature,
     died or None)]; `place(creature, s)`: its (x, y) then, None unseen; an unseen creature is not on the tank."""
     held, last = [p for p in track if lo <= p[0] <= hi + STAY_S], 0
     for i, (t, *here) in enumerate(held):
         if t > hi:
             return None
-        until, last = min(t + STAY_S, hi), max(last, i)
+        until, last = max(min(t + STAY_S, hi), t + HALT_S), max(last, i)
         while last + 1 < len(held) and held[last + 1][0] <= until:
             last += 1
         if held[last][0] < t + (until - t) / 2 or \
                 any(math.dist(p[1:3], here) > (HALT_YD if p[0] <= t + HALT_S else STAY_YD) for p in held[i + 1:last + 1]):
             continue
         living = [k for k, died in pack if died is None or died > t]
-        near = sum((at := place(k, t)) is not None and math.dist(at, here) <= RADIUS_YD for k in living)
+        near = sum((at := place(k, t)) is not None and math.dist(at, here) <= ON_TANK_YD for k in living)
         if living and near >= ON_TANK * len(living) - 1e-9:
             return t
     return None
 
 
 def read(way, creatures, track, end, place):
-    """The phases of one side in the route's order: dict(kind, name, chain, keys, marked, begin, stand, end, died (all of them), at_point (the
-    first second within RADIUS_YD of the marked stand point), nearest (the nearest it comes to it instead), why (a gather without a stand)).
-    `place`: as in `standing`. A phase nothing of which was struck has no begin."""
+    """The phases of one side in the route's order: dict(kind, name, chain, keys, marked, begin, stand, end, died (all of them), nearest,
+    why (a gather without a stand), pack_at_tank (the second PACKED is about; `place`: as in `standing`)). A phase nothing of which was struck has no begin."""
     spawn = identify(way, creatures)
     out = []
     for p in way.phases:
@@ -154,9 +153,9 @@ def read(way, creatures, track, end, place):
             keys = [k for k, s in spawn.items() if s in p["spawns"]]
         keys.sort(key=lambda k: (creatures[k][1], str(k)))
         deaths = [creatures[k][2] for k in keys if creatures[k][2] is not None]
-        out.append(dict(kind=p["kind"], name=p["name"], chain=p["chain"], point=p["point"], keys=keys, marked=1 if p["kind"] == "boss" else len(p["spawns"]),
+        out.append(dict(kind=p["kind"], name=p["name"], chain=p["chain"], point=p["point"], radius=p["radius"], keys=keys, marked=1 if p["kind"] == "boss" else len(p["spawns"]),
                         begin=creatures[keys[0]][1] if keys else None, end=max(deaths, default=None), died=bool(keys) and len(deaths) == len(keys),
-                        stand=None, at_point=None, nearest=None, why=None))
+                        stand=None, nearest=None, why=None, pack_at_tank=None))
     begins = sorted(x["begin"] for x in out if x["begin"] is not None)
     for i, x in enumerate(out):
         if x["kind"] == "way":
@@ -167,12 +166,11 @@ def read(way, creatures, track, end, place):
         if x["kind"] != "gather" or x["begin"] is None:
             continue
         hi = x["end"] if x["died"] else next((b for b in begins if b > x["begin"]), end)
-        x["at_point"], near = arrival(track, x["point"], x["begin"], hi)
-        x["nearest"] = near if x["at_point"] is None else None
-        x["stand"] = standing(track, [(k, creatures[k][2]) for k in x["keys"]], place, x["begin"], hi)
-        if x["stand"] is None:
-            seen = any(place(k, t) for t, *_ in track if x["begin"] <= t <= hi for k in x["keys"])
-            x["why"] = "no positions of the tank" if near is None else "the tank never stops with the pack on it" if seen else "no positions of the creatures"
+        at, near = arrival(track, x["point"], x["radius"], x["begin"], hi)
+        x["pack_at_tank"] = standing(track, [(k, creatures[k][2]) for k in x["keys"]], place, x["begin"], hi)
+        x["stand"], x["nearest"] = at, None if at is not None else near
+        if at is None:
+            x["why"] = "no positions of the tank" if near is None else f"never at the marked stand, nearest {near:.1f} yd"
     return out
 
 
@@ -298,7 +296,7 @@ def of_key(layout, path, key, rows, fight=None):
 
 
 def said(read_phases, label):
-    """The notes of the gathers of a side without a stand."""
+    """The notes of the gathers of a side whose tank is not at its marked stand."""
     return [f"{label}: {x['name']}: {x['why']}" for x in read_phases if x["why"]]
 
 

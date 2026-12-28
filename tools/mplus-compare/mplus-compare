@@ -39,7 +39,7 @@ and role, never by name. --ours may be left out: the reference side alone is pri
 
 Windows (--window): `run` (ours key start to the first wipe or the first route pull past --pulls; the reference 0 to --ref-end),
 `gather[:K]` (the K-th gather phase of the reference's route that its log fought, and in each of our parties the phase of its route
-with that name; a phase is what the `phase` lines of the route in the dungeon guide mark, its stand the tank stopped with its pack on it),
+with that name; a phase is what the `phase` lines of the route in the dungeon guide mark, its stand the tank at the marked point),
 `chain:N` (the gather phase of our chain N and the log's phase of that name), or `FROM-TO` key seconds on both sides. audit, hits,
 uses, power, healing, survival and mana count only the keys of the reference's run (`stretch.py`; --party counts the parties it names),
 and a run window that no --window, --pulls or --ref-end sets ends on both sides with the last gather or boss the key killed. --before and
@@ -1065,7 +1065,7 @@ class Windows:
                 raise Fail(f"the reference's gather {k} has no stand ({g['how']}); pass --ref-stand")
             begin = begin if begin is not None else round(g["first"], 1)
             stand = stand if stand is not None else g["stand"]
-        how = "given" if self.ref_stand is not None else gathers.STANDS
+        how = "given" if self.ref_stand is not None else "at the marked point"
         return Win(stand - self.before, stand + self.after, begin, stand,
                    f"gather {k}{named}: begin {begin:g} s, stand {stand:g} s ({how}); window {stand - self.before:g}-{stand + self.after:g} s")
 
@@ -4185,7 +4185,7 @@ def common(f):
         click.option("--pulls", type=int, help="run window: ours ends when a route pull past N begins"),
         click.option("--ref-end", type=float, help="run window: the reference's end, seconds of its clock (default: its end; with --pulls the first boss pull)"),
         click.option("--ref-begin", type=float, help="the reference gather's begin (s), replacing the phase's"),
-        click.option("--ref-stand", type=float, help="the reference gather's stand (s), replacing the one read"),
+        click.option("--ref-stand", type=float, help="the reference gather's stand (s), replacing the marked one"),
         click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)"),
         click.option("--json", "as_json", is_flag=True, help="the sections as JSON"),
         click.option("--out", type=click.Path(file_okay=False), help="write report.md (tables + ranked gaps) and report.json here"),

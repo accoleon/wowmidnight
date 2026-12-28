@@ -1654,7 +1654,18 @@ def test_phases_of_a_route_compile_nothing(tmp_path):
     assert sql[0] == sql[1]
 
 
+def test_the_radius_of_a_phase_is_read_and_no_sql_row_holds_it():
+    guide, problems = parse(PHASED.replace("tank 4 5 6", "tank 4 5 6 radius 12.5 | wide").replace('"first" tank 1 2 3', '"first" tank 1 2 3 radius 6'))
+    assert not problems
+    assert [(p.name, p.point, p.radius) for p in guide.phases if p.kind == "gather"] == [("first", (1.0, 2.0, 3.0), 6.0), ("second", (4.0, 5.0, 6.0), 12.5)]
+    rows = [[x for x in cdg.phase_sql([g]).splitlines() if not x.startswith("--")] for g in (guide, parse(PHASED)[0])]
+    assert rows[0] == rows[1]
+
+
 @pytest.mark.parametrize("old, new, what", [
+    ("tank 4 5 6", "tank 4 5 6 radius 0", "above 0"),
+    ("tank 4 5 6", "tank 4 5 6 radius nan", "above 0"),
+    ("tank 4 5 6", "tank 4 5 6 radius", "expected `phase"),
     ('phase keystone gather 5 "first" tank 1 2 3\n', "", "pull 5 of keystone is named by no `phase` line"),
     (' "first" tank 1 2 3', ' "first"', "gather 'first' has no stand point"),
     ('gather 5 "first"', 'gather 6 "first"', "names no pull"),
