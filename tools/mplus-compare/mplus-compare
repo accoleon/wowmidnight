@@ -79,6 +79,7 @@ import gathers  # noqa: E402  (the gathers of a log beside those of our keys)
 import pergather  # noqa: E402  (the tank's draw, gather by gather)
 import timeline  # noqa: E402  (each member beside the logged one by phase)
 import kills  # noqa: E402  (each creature's life and the kill order)
+import heals  # noqa: E402  (single heals and shields)
 import stretch  # noqa: E402  (which keys count, and over what stretch of the route)
 
 
@@ -89,7 +90,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -4315,6 +4316,20 @@ def hit_sizes(ctx, spells, aura=None, target_aura=None, by_struck=False):
 def hits_cmd(**kw):
     ctx = build_ctx(kw, "audit")
     emit([with_gathers(hit_sizes(ctx, set(kw["hit_spells"]), kw["aura"], kw["target_aura"], kw["by_struck"]), ctx)], kw, ctx)
+
+
+@cli.command("heal-hits", help="every heal's plain amount and every shield's, per spec; --spell adds the spread")
+@common
+@click.option("--spell", "heal_spells", type=int, multiple=True, help="only these spell ids, with their spread (repeatable)")
+@click.option("--by-struck", is_flag=True, help="count the heals apart by the members one strike of the spell heals")
+@click.option("--least", type=int, default=5, show_default=True, help="leave out a spell with fewer heals on both sides")
+@click.option("--aura", type=int, help="count the heals while this aura stands on the healer apart from the others")
+@click.option("--copied-by", "copy", type=int, help="also which heals this heal follows on the same target, and its amount of theirs")
+@click.option("--copied-elsewhere", "elsewhere", is_flag=True, help="with --copied-by: the copy lands on another member than the heal (a beacon)")
+@click.option("--list", "show", type=int, default=0, help="also the first N heals of --spell one by one, with the auras that change beside them")
+def heal_hits_cmd(**kw):
+    ctx = build_ctx(kw, "audit")
+    emit([with_gathers(heals.heal_hits(ctx, set(kw["heal_spells"]), kw["by_struck"], kw["least"], kw["aura"], kw["show"], kw["copy"], kw["elsewhere"]), ctx)], kw, ctx)
 
 
 def cast_power(ctx):
