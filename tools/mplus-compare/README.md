@@ -35,7 +35,6 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
-| `topped` | how full the healer keeps its party, each key beside the log its route was read from ([Topped](#topped)) | DamageTaken, DamageDone, Healing and Casts/Friendlies of the whole fight |
 | `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
 | `kills` | whole key, every stored log of about the keys' level beside every key: how long each creature lives, when each role first damages it, the damage on it by specialization, its finished casts, the kill order of each gather, and the creatures that live longer with us ranked ([Kills](#kills)) | DamageDone, DamageTaken and Casts/Friendlies, Casts/Enemies of the whole fight; Deaths and summon events where cached |
 | `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It runs its reads and analyses in up to 8 processes at nice 10, on the CPUs its caller may use | all of the above |
@@ -190,20 +189,6 @@ tables, `report.json` every number; the terminal shows the ranked list with `--o
 - **The ranking** puts every difference in member seconds of one key; the conversions stand above the list. Both directions are listed.
 
 A log has no auras on members (no Debuffs page is read): an ability that deals no damage and is not cast on a member has no landing in a log.
-
-## Topped
-
-`topped --ours SET [--ours …] [--party …] [--level N] [--ref LOG] [--out DIR]` (`topped.py`), whole key and by phase, every cell log / ours:
-
-- member seconds in combat at 99 % health and more, under 90, 70 and 50 %; the seconds from a hit that takes a member under 80 % until it stands at 95 %
-  again, and who healed it back; health taken, given and overhealed, in % of a member's health a second;
-- what the healer does in every second in combat (heal, damage, other cast, broken cast, nothing on the move, nothing standing) by the health of the lowest member;
-  at each cast's begin the lowest member's health, the target's, and whether a member under 90 % loses 20 % and more in the next 4 s;
-- deaths and falls under 25 %: the health before the first blow of the series (blows at most 3 s apart, 12 s in all), the lowest point when the same blows and heals
-  meet a full member, and whether a member that stood full 4, 2, 1 or 0.3 s before its death would have lived.
-
-`--party P --show FROM-TO` prints that stretch of a key: every member's health each half second, the blows and the healer's casts.
-A log's health is that of its events with hit points and stands between them.
 
 ## Kills
 
