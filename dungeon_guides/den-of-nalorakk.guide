@@ -31,10 +31,13 @@ with creature 245716 | Barrel of Apples (4 spawns inside the Barrel of Apples ga
 with creature 245821 | Food Offering urns (6 spawns, spawned at Offerings Acquired 6/6)
 
 # Warding Incense 257419 (2 spawns): Burn Incense gives every player +5% Versatility for 10 min (1271545). A Druid in
-# Bear Form or 25 Midnight Alchemy burns it. The reference (Feral Druid) burns the one by the dream arrival at the start
-# and the one by The Hoardmonger's ramp after the kill, before the first runs out.
-boon 241812 creature 257419 aura 1271545 form 5487 | Warding Incense: the first, on arrival in the dream
-boon 244100 creature 257419 aura 1271545 refresh 600 form 5487 | Warding Incense: the second, after The Hoardmonger
+# Bear Form or 25 Midnight Alchemy burns it. The logged parties burn the one by the dream arrival at 19-24 s: the tank has drawn the
+# Thornclaw Gatherers beside it and walks 35-65 yd on, a damage dealer stays behind for the 4 s cast and is at the stand 5-10 s after
+# it. The one by The Hoardmonger's ramp they burn 5-15 s after they leave his place, before the first runs out: the member walks 90 yd to
+# it while the tank goes on to the snow valley, and is at the valley's stand 15-20 s after the tank. The run 27915621 burns only the
+# second, at 209 s; its route uses both all the same.
+boon 241812 creature 257419 aura 1271545 form 5487 | Warding Incense: the first, while the tank draws the first gather
+boon 244100 creature 257419 aura 1271545 refresh 600 form 5487 | Warding Incense: the second, after The Hoardmonger, on the way to the snow valley
 # Kill-first trash: while one fights the party the damage dealers switch to it (the first listed first), the tank keeps
 # the rest. In the Mythic+ logs each dies within seconds of its summon.
 kill_first 245567 | Starvation Effigy (Spirit of Hunger 1238760): casts Insatiable Hunger 1238801 every 6 s; retail parties kill it 9.4 s after its summon (median of 20, four logged runs +2..+24), 0-1 casts completed
