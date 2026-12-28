@@ -2285,10 +2285,10 @@ def phase_sql(guides):
             ordinal = numbers[p.route] = numbers.get(p.route, 0) + 1
             x, y, z = (gather_point(g, p) if p.kind == "gather" else None) or (0, 0, 0)
             rows.append(f"({g.map_id}, {p.route}, {ordinal}, {PHASE_KINDS[p.kind]}, {q(p.name)}, {p.chain}, {q(','.join(map(str, p.pulls)))}, "
-                        f"{p.entry}, {fnum(x)}, {fnum(y)}, {fnum(z)}, {PHASE_BEGINS[p.on]}, {p.value})")
+                        f"{p.entry}, {fnum(x)}, {fnum(y)}, {fnum(z)}, {fnum(p.radius)}, {PHASE_BEGINS[p.on]}, {p.value})")
         if rows:
             out.append("INSERT INTO `bot_dungeon_phase` (`map_id`, `route`, `ordinal`, `kind`, `name`, `chain`, `pulls`, `entry`, `x`, `y`, `z`, "
-                       "`begins_on`, `begins_value`) VALUES\n" + ",\n".join(rows) + ";\n")
+                       "`radius`, `begins_on`, `begins_value`) VALUES\n" + ",\n".join(rows) + ";\n")
     return "".join(out)
 
 

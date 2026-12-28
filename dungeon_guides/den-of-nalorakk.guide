@@ -578,7 +578,7 @@ route keystone/log-26218741 12 spawn 11000594,11000601,11000603 | reference firs
 route keystone/log-26218741 13 spawn 11000562,11000592,11000564 into 241812 keys 20 | reference first hit 220-221 s, 17 forces: Earthwhisper Tender x1, Thornclaw Gatherer x2; fought until 309 s, the boss is pulled at 256 s
 route keystone/log-26218741 14 spawn 11000551,11000557,11000567 into 241812 keys 20 | reference first hit 232 s, 8 forces: Curious Yearling x2, Territorial Matriarch x1; fought until 315 s, the boss is pulled at 256 s
 lust route log-26218741/8 | the log's Bloodlust at 29 s, 4 s after the first hit
-kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
+kill 241812 4258 -5250 2514 | The Hoardmonger
 tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
 tip EVERYONE Spoiled Supplies grows Rotten Mushrooms around the room. Step on them to destroy them before they burst as Putrid Burst, which can wipe the party.
 tip EVERYONE Step out of the Earthshatter Slam frontal and out of the ground left by Bonespike Slam.
@@ -1551,7 +1551,7 @@ route keystone/log-26218741 38 spawn 11000460,12197001,12197002,12197003,1219700
 passage keystone/log-26218741 2 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
 passage keystone/log-26218741 3 before 35 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 58984 guard 118038 at 4648 -4870.1 -28.3 | a member draws the Grizzled Warbringer and drops it with Shadowmeld: the log's Arms Warrior taunts it from (4648, -4870) at 1106 s, faces it there under Die by the Sword while the party runs past, leaps after them at 1112 s and hides where it lands
 passage keystone/log-26218741 4 before 35 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4722 -4877 -26.4 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
-passage keystone/log-26218741 5 before 29 spawn 12195069,12195070 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 calm 17 by walk | the log's tank waits at the first point for the storm and the two Glacial Revenants (732-735 s), runs past and strikes the three Frostfangs beyond their walk; the calm left at the end is for the walk with the Frostfangs to the ridge's stand
+passage keystone/log-26218741 5 before 29 spawn 12195069,12195070 way 4478 -5511 98.3 way 4479.5 -5494 97.2 way 4484 -5478 97.5 way 4490 -5456 98.6 calm 23 by walk | the log's tank waits at the first point for the storm and the two Glacial Revenants (732-735 s), runs past and strikes the three Frostfangs beyond their walk; the calm left at the end is for the walk with the Frostfangs to the ridge's stand
 # route log-26218741: the log's Bloodlust at 1358 s, 2 s after the first hit on Nalorakk: the boss's pull plan casts it
 # route log-26218741: the log's party strikes 11000483 (Grizzled Warbringer) at 1110 s and leaves it alive
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
@@ -11384,10 +11384,10 @@ strike route log-22980036/40-40 spec 262 | 244889 79.5  # log 1174.4 s; Loa Spea
 # The phases of every route, in its order (tools/dungeon-guide/README.md), compiled by --phase into bot_dungeon_phase. The `tank` point of a gather says where its stand is; the server sends the tank by the `stand` lines.
 phase keystone gather 12 "first gather"
 phase keystone gather 21 "second gather" tank 4132.6 -5124.1 102.5 | log-26582959: the log's tank at the gather's deaths, 133-211 s
-phase keystone gather 11 "third gather" tank 4258.5 -5243.9 100.3 | log-26582959: the log's tank at the gather's deaths, 269-382 s
+phase keystone gather 11 "third gather" tank 4248 -5242 100.3 radius 15 | log-26582959: the log's tank with its pack on it, 240-382 s
 phase keystone boss 241812 "The Hoardmonger"
 phase keystone way "walk to the valley"
-phase keystone gather 51 "valley" tank 4233.7 -5539.1 70.6 | log-26582959: the log's tank at the gather's deaths, 543-626 s
+phase keystone gather 51 "valley" tank 4243.9 -5453 70.6 radius 20 | log-26582959: the log's tank with its pack on it, 520-626 s
 phase keystone gather 61 "valley 2" tank 4497.4 -5535.5 100.2 | log-26582959: the log's tank at the gather's deaths, 747-758 s
 phase keystone gather 62 "valley 3" tank 4494.3 -5529.5 84.3 | log-26582959: the log's tank at the gather's deaths, 744-744 s
 phase keystone gather 72 "snow field" tank 4497 -5528.9 99.4 | log-26582959: the log's tank at the gather's deaths, 749-766 s
@@ -11400,7 +11400,7 @@ phase keystone gather 113 "stairs and causeway 3" tank 4643.2 -4916.3 -27.4 | lo
 phase keystone gather 114 "stairs and causeway 4" tank 4998.8 -4840.1 -55.9 | log-26582959: the log's tank at the gather's deaths, 1482-1613 s
 phase keystone gather 115 "stairs and causeway 5" tank 4886 -4860.2 -53.7 | log-26582959: the log's tank at the gather's deaths, 1260-1307 s
 phase keystone gather 116 "stairs and causeway 6" tank 4889.3 -4861.4 -54.4 | log-26582959: the log's tank at the gather's deaths, 1262-1303 s
-phase keystone gather pulls 28 "Loa Speaker Nanea" tank 4953.4 -4848.9 -23.4 | log-26582959: the log's tank at the gather's deaths, 1389-1389 s
+phase keystone gather pulls 28 "Loa Speaker Nanea" tank 4974.7 -4847 -23.4 radius 15 | log-26582959: the log's tank with its pack on it, 1294-1389 s
 phase keystone boss 246404 "Nalorakk"
 phase keystone/blood gather 1010 "first gather"
 phase keystone/blood gather 1060 "second gather"
@@ -11442,25 +11442,25 @@ phase keystone/log-26019547 boss 244100 "Sentinel of Winter"
 phase keystone/log-26019547 way "walk to the stairs"
 phase keystone/log-26019547 gather 3350 "stairs and causeway" tank 4760 -4876.7 -27.4 | log-26019547: the log leaves the gather unfought: its tank's nearest pass, 34 yd from the pack's centre
 phase keystone/log-26019547 gather 3370 "stairs and causeway 2"
-phase keystone/log-26019547 gather pulls 39 "Loa Speaker Nanea" tank 4900 -4857.9 -23.4 | log-26019547: the log's tank at the gather's deaths, 1407-1407 s
+phase keystone/log-26019547 gather pulls 39 "Loa Speaker Nanea" tank 4974.2 -4851.8 -23.4 radius 20 | log-26019547: the log's tank with its pack on it, 1315-1407 s
 phase keystone/log-26019547 boss 246404 "Nalorakk"
 phase keystone/log-26582959 gather 4010 "first gather"
-phase keystone/log-26582959 gather 4100 "second gather"
-phase keystone/log-26582959 gather pulls 14,15,16 "third gather" tank 4258.5 -5243.6 100.3 | log-26582959: the log's tank at the gather's deaths, 269-382 s
+phase keystone/log-26582959 gather 4100 "second gather" tank 4130 -5119.4 101.4 radius 15 | log-26582959: the log's tank with its pack on it, 118-211 s
+phase keystone/log-26582959 gather pulls 14,15,16 "third gather" tank 4248 -5242 100.3 radius 15 | log-26582959: the log's tank with its pack on it, 240-382 s
 phase keystone/log-26582959 boss 241812 "The Hoardmonger"
 phase keystone/log-26582959 way "walk to the valley"
-phase keystone/log-26582959 gather 4170 "valley"
+phase keystone/log-26582959 gather 4170 "valley" tank 4243.9 -5453 72.4 radius 20 | log-26582959: the log's tank with its pack on it, 520-626 s
 phase keystone/log-26582959 gather 4230 "snow field"
 phase keystone/log-26582959 gather 4310 "ridge"
 phase keystone/log-26582959 boss 244100 "Sentinel of Winter"
 phase keystone/log-26582959 way "walk to the stairs"
 phase keystone/log-26582959 gather 4360 "stairs and causeway" tank 4643.2 -4916.3 -28 | log-26582959: the log leaves the gather unfought: its tank's nearest pass, 90 yd from the pack's centre
 phase keystone/log-26582959 gather 4380 "stairs and causeway 2"
-phase keystone/log-26582959 gather pulls 40 "Loa Speaker Nanea" tank 4953.4 -4848.9 -23.4 | log-26582959: the log's tank at the gather's deaths, 1389-1389 s
+phase keystone/log-26582959 gather pulls 40 "Loa Speaker Nanea" tank 4974.7 -4847 -23.4 radius 15 | log-26582959: the log's tank with its pack on it, 1294-1389 s
 phase keystone/log-26582959 boss 246404 "Nalorakk"
 phase keystone/log-26976463 gather 5010 "first gather"
 phase keystone/log-26976463 gather 5090 "second gather"
-phase keystone/log-26976463 gather pulls 12,13 "third gather" tank 4261.1 -5249.9 100.3 | log-26976463: the log's tank at the gather's deaths, 272-397 s
+phase keystone/log-26976463 gather pulls 12,13 "third gather" tank 4260.5 -5240 100.3 radius 15 | log-26976463: the log's tank with its pack on it, 266-397 s
 phase keystone/log-26976463 boss 241812 "The Hoardmonger"
 phase keystone/log-26976463 way "walk to the valley"
 phase keystone/log-26976463 gather 5140 "valley"
@@ -11470,7 +11470,7 @@ phase keystone/log-26976463 boss 244100 "Sentinel of Winter"
 phase keystone/log-26976463 way "walk to the stairs"
 phase keystone/log-26976463 gather 5350 "stairs and causeway" tank 4697.2 -4892.8 -28 | log-26976463: the log leaves the gather unfought: its tank's nearest pass, 31 yd from the pack's centre
 phase keystone/log-26976463 gather 5370 "stairs and causeway 2"
-phase keystone/log-26976463 gather pulls 39 "Loa Speaker Nanea" tank 4878.6 -4861.6 -23.4 | log-26976463: the log's tank at the gather's deaths, 1418-1418 s
+phase keystone/log-26976463 gather pulls 39 "Loa Speaker Nanea" tank 4988.6 -4841.4 -23.4 radius 15 | log-26976463: the log's tank with its pack on it, 1341-1418 s
 phase keystone/log-26976463 boss 246404 "Nalorakk"
 phase keystone/log-27177711 gather 6010 "first gather"
 phase keystone/log-27177711 gather 6090 "second gather"
@@ -11484,11 +11484,11 @@ phase keystone/log-27177711 boss 244100 "Sentinel of Winter"
 phase keystone/log-27177711 way "walk to the stairs"
 phase keystone/log-27177711 gather 6350 "stairs and causeway" tank 4692.8 -4886.8 -28 | log-27177711: the log leaves the gather unfought: its tank's nearest pass, 34 yd from the pack's centre
 phase keystone/log-27177711 gather 6370 "stairs and causeway 2"
-phase keystone/log-27177711 gather pulls 39 "Loa Speaker Nanea" tank 4884 -4862.4 -23.4 | log-27177711: the log's tank at the gather's deaths, 1388-1388 s
+phase keystone/log-27177711 gather pulls 39 "Loa Speaker Nanea" tank 4985.7 -4840.9 -23.4 radius 20 | log-27177711: the log's tank with its pack on it, 1316-1388 s
 phase keystone/log-27177711 boss 246404 "Nalorakk"
 phase keystone/log-27217303 gather 7010 "first gather"
 phase keystone/log-27217303 gather 7090 "second gather"
-phase keystone/log-27217303 gather pulls 12,13 "third gather" tank 4235.6 -5231.7 98.3 | log-27217303: the log's tank at the gather's deaths, 281-345 s
+phase keystone/log-27217303 gather pulls 12,13 "third gather" tank 4256.4 -5242.8 98.3 radius 15 | log-27217303: the log's tank with its pack on it, 268-345 s
 phase keystone/log-27217303 boss 241812 "The Hoardmonger"
 phase keystone/log-27217303 way "walk to the valley"
 phase keystone/log-27217303 gather 7140 "valley"
@@ -11512,7 +11512,7 @@ phase keystone/log-27263458 boss 244100 "Sentinel of Winter"
 phase keystone/log-27263458 way "walk to the stairs"
 phase keystone/log-27263458 gather 8350 "stairs and causeway" tank 4710.8 -4874.9 -27.5 | log-27263458: the log leaves the gather unfought: its tank's nearest pass, 17 yd from the pack's centre
 phase keystone/log-27263458 gather 8370 "stairs and causeway 2"
-phase keystone/log-27263458 gather pulls 39 "Loa Speaker Nanea" tank 4958.8 -4854.3 -23.4 | log-27263458: the log's tank at the gather's deaths, 1364-1364 s
+phase keystone/log-27263458 gather pulls 39 "Loa Speaker Nanea" tank 4979.5 -4850.9 -23.4 radius 15 | log-27263458: the log's tank with its pack on it, 1299-1364 s
 phase keystone/log-27263458 boss 246404 "Nalorakk"
 phase keystone/log-24953478 gather 9010 "first gather"
 phase keystone/log-24953478 gather 9070 "second gather"
@@ -11575,7 +11575,7 @@ phase keystone/log-23320902 gather pulls 40 "Loa Speaker Nanea" tank 4992.4 -484
 phase keystone/log-23320902 boss 246404 "Nalorakk"
 phase keystone/log-22537757 gather 13010 "first gather"
 phase keystone/log-22537757 gather 13070 "second gather"
-phase keystone/log-22537757 gather pulls 10,11 "third gather" tank 4258.5 -5251.9 98.3 | log-22537757: the log's tank at the gather's deaths, 249-341 s
+phase keystone/log-22537757 gather pulls 10,11 "third gather" tank 4256 -5243 98.3 radius 20 | log-22537757: the log's tank with its pack on it, 246-341 s
 phase keystone/log-22537757 boss 241812 "The Hoardmonger"
 phase keystone/log-22537757 way "walk to the valley"
 phase keystone/log-22537757 gather 13120 "valley"
@@ -11594,7 +11594,7 @@ phase keystone/log-27648502 gather 14070 "second gather"
 phase keystone/log-27648502 gather pulls 10 "third gather" tank 4256.9 -5255.1 98.3 | log-27648502: the log's tank at the gather's deaths, 216-260 s
 phase keystone/log-27648502 boss 241812 "The Hoardmonger"
 phase keystone/log-27648502 way "walk to the valley"
-phase keystone/log-27648502 gather 14110 "valley"
+phase keystone/log-27648502 gather 14110 "valley" tank 4229 -5447 74.8 radius 20 | log-27648502: the log's tank with its pack on it, 432-496 s
 phase keystone/log-27648502 gather 14160 "snow field"
 phase keystone/log-27648502 gather 14230 "snow field 2"
 phase keystone/log-27648502 gather 14280 "ridge"
@@ -11603,7 +11603,7 @@ phase keystone/log-27648502 way "walk to the stairs"
 phase keystone/log-27648502 gather 14330 "stairs and causeway"
 phase keystone/log-27648502 gather 14350 "stairs and causeway 2"
 phase keystone/log-27648502 gather 14370 "stairs and causeway 3"
-phase keystone/log-27648502 gather pulls 39 "Loa Speaker Nanea" tank 4993.9 -4856.9 -23.4 | log-27648502: the log's tank at the gather's deaths, 1396-1396 s
+phase keystone/log-27648502 gather pulls 39 "Loa Speaker Nanea" tank 4991 -4838 -23.4 radius 20 | log-27648502: the log's tank with its pack on it, 1320-1396 s
 phase keystone/log-27648502 boss 246404 "Nalorakk"
 phase keystone/log-27677950 gather 15010 "first gather"
 phase keystone/log-27677950 gather 15060 "first gather 2"
@@ -11633,7 +11633,7 @@ phase keystone/log-22980036 boss 244100 "Sentinel of Winter"
 phase keystone/log-22980036 way "walk to the stairs"
 phase keystone/log-22980036 gather 16380 "stairs and causeway 2"
 phase keystone/log-22980036 gather pulls 40 "Loa Speaker Nanea" tank 4965.8 -4850.4 -23.4 | log-22980036: the log's tank at the gather's deaths, 1255-1255 s
-phase keystone/log-22980036 gather 16410 "Nalorakk's pack"
+phase keystone/log-22980036 gather 16410 "Nalorakk's pack" tank 4987 -4855.2 -23.3 radius 15 | log-22980036: the log's tank with its pack on it, 1296-1357 s
 phase keystone/log-22980036 boss 246404 "Nalorakk"
 
 # corridor of route keystone/log-27700909: mplus-ref corridor den-of-nalorakk keystone/log-27700909 27700909 26976463 27177711 27217303 27263458 26968381 (the first is the reference; the half widths are from the others)
@@ -13736,23 +13736,23 @@ strike route log-27915621/38-38 spec 259 | 244889 64.4  # log 1307.3 s; Loa Spea
 
 phase keystone/log-27700909 gather 17010 "first gather"
 phase keystone/log-27700909 gather 17090 "second gather"
-phase keystone/log-27700909 gather pulls 12,13 "third gather" tank 4263.8 -5247.5 100.3 | log-27700909: the log's tank at the gather's deaths, 283-342 s
+phase keystone/log-27700909 gather pulls 12,13 "third gather" tank 4263.8 -5247.5 100.3 radius 15 | log-27700909: the log's tank at the gather's deaths, 283-342 s
 phase keystone/log-27700909 boss 241812 "The Hoardmonger"
 phase keystone/log-27700909 way "walk to the valley"
-phase keystone/log-27700909 gather 17140 "valley"
+phase keystone/log-27700909 gather 17140 "valley" tank 4245 -5456 71.9 radius 20 | log-27700909: the log's tank with its pack on it, 507-582 s
 phase keystone/log-27700909 gather 17200 "snow field"
 phase keystone/log-27700909 gather 17270 "snow field 2"
 phase keystone/log-27700909 gather 17310 "ridge"
 phase keystone/log-27700909 boss 244100 "Sentinel of Winter"
 phase keystone/log-27700909 way "walk to the stairs"
 phase keystone/log-27700909 gather 17360 "stairs and causeway 2"
-phase keystone/log-27700909 gather pulls 38 "Loa Speaker Nanea" tank 4977.4 -4856.5 -23.4 | log-27700909: the log's tank at the gather's deaths, 1337-1337 s
+phase keystone/log-27700909 gather pulls 38 "Loa Speaker Nanea" tank 4977.4 -4856.5 -23.4 radius 20 | log-27700909: the log's tank at the gather's deaths, 1337-1337 s
 phase keystone/log-27700909 gather 17390 "Nalorakk's pack"
 phase keystone/log-27700909 boss 246404 "Nalorakk"
 
 phase keystone/log-27915621 gather 18010 "first gather"
 phase keystone/log-27915621 gather 18100 "second gather"
-phase keystone/log-27915621 gather pulls 14,15 "third gather" tank 4268.2 -5238.7 100.3 | log-27915621: the log's tank at the gather's deaths, 272-322 s
+phase keystone/log-27915621 gather pulls 14,15 "third gather" tank 4261 -5249 100.3 radius 15 | log-27915621: the log's tank with its pack on it, 266-322 s
 phase keystone/log-27915621 boss 241812 "The Hoardmonger"
 phase keystone/log-27915621 way "walk to the valley"
 phase keystone/log-27915621 gather 18160 "valley"
@@ -13760,25 +13760,25 @@ phase keystone/log-27915621 gather 18220 "snow field"
 phase keystone/log-27915621 gather 18310 "ridge"
 phase keystone/log-27915621 boss 244100 "Sentinel of Winter"
 phase keystone/log-27915621 way "walk to the stairs"
-phase keystone/log-27915621 gather 18360 "stairs and causeway 2"
-phase keystone/log-27915621 gather pulls 38 "Loa Speaker Nanea" tank 4980.2 -4855.9 -23.4 | log-27915621: the log's tank at the gather's deaths, 1372-1372 s
+phase keystone/log-27915621 gather 18360 "stairs and causeway 2" tank 4876 -4863 -54.7 radius 15 | log-27915621: the log's tank with its pack on it, 1208-1298 s
+phase keystone/log-27915621 gather pulls 38 "Loa Speaker Nanea" tank 4980.2 -4855.9 -23.4 radius 20 | log-27915621: the log's tank at the gather's deaths, 1372-1372 s
 phase keystone/log-27915621 gather 18390 "Nalorakk's pack"
 phase keystone/log-27915621 boss 246404 "Nalorakk"
 
 phase keystone/log-24504698 gather 19010 "first gather"
-phase keystone/log-24504698 gather 19090 "second gather"
-phase keystone/log-24504698 gather pulls 11,12 "third gather" tank 4260.4 -5216.7 100.3 | log-24504698: the log's tank at the gather's deaths, 241-310 s
+phase keystone/log-24504698 gather 19090 "second gather" radius 20
+phase keystone/log-24504698 gather pulls 11,12 "third gather" tank 4252 -5245 100.3 radius 15 | log-24504698: the log's tank with its pack on it, 232-310 s
 phase keystone/log-24504698 boss 241812 "The Hoardmonger"
 phase keystone/log-24504698 way "walk to the valley"
-phase keystone/log-24504698 gather 19130 "valley"
+phase keystone/log-24504698 gather 19130 "valley" tank 4250 -5468 69.8 radius 20 | log-24504698: the log's tank with its pack on it, 478-559 s
 phase keystone/log-24504698 gather 19190 "snow field"
 phase keystone/log-24504698 gather 19280 "ridge"
 phase keystone/log-24504698 boss 244100 "Sentinel of Winter"
 phase keystone/log-24504698 way "walk to the stairs"
 phase keystone/log-24504698 gather 19330 "stairs and causeway"
 phase keystone/log-24504698 gather 19350 "stairs and causeway 2"
-phase keystone/log-24504698 gather pulls 37 "Loa Speaker Nanea" tank 4975.1 -4851.8 -23.4 | log-24504698: the log's tank at the gather's deaths, 1434-1434 s
-phase keystone/log-24504698 gather 19380 "Nalorakk's pack"
+phase keystone/log-24504698 gather pulls 37 "Loa Speaker Nanea" tank 4983.6 -4849 -23.4 radius 15 | log-24504698: the log's tank with its pack on it, 1326-1434 s
+phase keystone/log-24504698 gather 19380 "Nalorakk's pack" tank 4983 -4843.2 -23.3 radius 15 | log-24504698: the log's tank with its pack on it, 1474-1551 s
 phase keystone/log-24504698 boss 246404 "Nalorakk"
 
 phase keystone/log-26218741 gather 20010 "first gather"
@@ -13792,8 +13792,8 @@ phase keystone/log-26218741 gather 20290 "ridge"
 phase keystone/log-26218741 boss 244100 "Sentinel of Winter"
 phase keystone/log-26218741 way "walk to the stairs"
 phase keystone/log-26218741 gather 20350 "stairs and causeway 2"
-phase keystone/log-26218741 gather pulls 37 "Loa Speaker Nanea" tank 4973.9 -4835.5 -23.4 | log-26218741: the log's tank at the gather's deaths, 1318-1318 s
-phase keystone/log-26218741 gather 20380 "Nalorakk's pack"
+phase keystone/log-26218741 gather pulls 37 "Loa Speaker Nanea" tank 4983.2 -4854.1 -23.4 radius 15 | log-26218741: the log's tank with its pack on it, 1222-1318 s
+phase keystone/log-26218741 gather 20380 "Nalorakk's pack" tank 4986 -4839 -23.3 radius 15 | log-26218741: the log's tank with its pack on it, 1362-1465 s
 phase keystone/log-26218741 boss 246404 "Nalorakk"
 
 # burst windows of route log-24504698: mplus-ref burst 24504698 --route log-24504698; log 24504698: second 0 is the start of the key's timer, fight second 8.6 (the fight's 1707.2 s less the clear time's 1698.6 s)

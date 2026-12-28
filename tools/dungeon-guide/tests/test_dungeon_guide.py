@@ -113,7 +113,7 @@ def test_den_sql_rows():
     kills = [l for l in steps if ",'kill'," in l]
     assert len(kills) == 3
     assert ("VALUES (1002825001,'native','Den of Nalorakk','Both',NULL,NULL,1,'kill',NULL,NULL,NULL,NULL,241812,"
-            "'The Hoardmonger',NULL,NULL,NULL,NULL,0,0,0,2825,1,4251.58,-5241.55,NULL,NULL,NULL,NULL,"
+            "'The Hoardmonger',NULL,NULL,NULL,NULL,0,0,0,2825,1,4258.0,-5250.0,NULL,NULL,NULL,NULL,"
             "'kill The Hoardmonger',2825,'zone',2514,NULL);") in kills[0]
     assert ",241812," in kills[0] and ",244100," in kills[1] and ",246404," in kills[2]
     assert "2825,2,4998.93,-4852.36" in kills[2] and "'zone',2513,NULL);" in kills[2]
@@ -1654,12 +1654,15 @@ def test_phases_of_a_route_compile_nothing(tmp_path):
     assert sql[0] == sql[1]
 
 
-def test_the_radius_of_a_phase_is_read_and_no_sql_row_holds_it():
+def test_the_radius_of_a_phase_is_in_its_row_and_0_without_one():
     guide, problems = parse(PHASED.replace("tank 4 5 6", "tank 4 5 6 radius 12.5 | wide").replace('"first" tank 1 2 3', '"first" tank 1 2 3 radius 6'))
     assert not problems
     assert [(p.name, p.point, p.radius) for p in guide.phases if p.kind == "gather"] == [("first", (1.0, 2.0, 3.0), 6.0), ("second", (4.0, 5.0, 6.0), 12.5)]
-    rows = [[x for x in cdg.phase_sql([g]).splitlines() if not x.startswith("--")] for g in (guide, parse(PHASED)[0])]
-    assert rows[0] == rows[1]
+    for g, first, second in ((guide, "6", "12.5"), (parse(PHASED)[0], "0", "0")):
+        sql = cdg.phase_sql([g])
+        assert "`z`, `radius`, `begins_on`" in sql
+        assert f"'first', 5, '', 0, 1, 2, 3, {first}, 0, 0)" in sql
+        assert f"'second', 0, '2', 0, 4, 5, 6, {second}, 0, 0)" in sql
 
 
 @pytest.mark.parametrize("old, new, what", [
