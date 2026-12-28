@@ -279,4 +279,44 @@ WOW_TIDY_NICE=7 gate "$P3" HEAD >/dev/null
 bare=$(work_execs | grep -Ev '^exec [^ ]+ nice -n 7 ' || true)
 if [ -z "$bare" ] && work_execs | grep -q ' clang-tidy'; then ok "WOW_TIDY_NICE overrides the nice value"; else bad "WOW_TIDY_NICE: ${bare:-no work exec}"; fi
 
+# `after`: one run at a time on the newest recorded tip; a finding opens one item; a run that cannot be made keeps its landings.
+mkdir -p "$TMP/runtime"
+cat >"$TMP/bin/gate" <<'SH'
+#!/bin/bash
+echo "gate $2 $4" >>"$AFTER_CALLS"
+while [ -e "$TMP_DIR/hold" ]; do sleep 0.1; done
+cat "$TMP_DIR/gate.out" 2>/dev/null
+exit "$(cat "$TMP_DIR/gate.rc" 2>/dev/null || echo 0)"
+SH
+cat >"$TMP/bin/roadmap" <<'SH'
+#!/bin/bash
+if [ "$1" = --json ]; then grep -qF "$3" "$TMP_DIR/items" 2>/dev/null && echo '[{"num": 1, "lifecycle": "open"}]' || echo '[]'; exit 0; fi
+printf '%s\n' "$*" >>"$TMP_DIR/items"
+echo "add" >>"$AFTER_CALLS"
+SH
+chmod +x "$TMP/bin/gate" "$TMP/bin/roadmap"
+export TMP_DIR="$TMP" AFTER_CALLS="$TMP/after.log"
+after() { env -u WOW_TIDY_DIR RUNTIME_ROOT="$TMP/runtime" WOW_TIDY_GATE_CMD="$TMP/bin/gate" WOW_ROADMAP_CMD="$TMP/bin/roadmap" "$T/tools/tidy/tidy" after "$@" 2>&1; }
+PEND="$TMP/runtime/queue/tidy-pending.json"
+: >"$AFTER_CALLS"
+out=$(after --base a0 --tip b1 --items 1,2); rc=$?
+if [ "$rc" = 0 ] && [ "$(cat "$AFTER_CALLS")" = "gate a0 b1" ] && [ ! -e "$PEND" ]; then ok "after: a clean run covers the landing"; else bad "after clean: rc $rc $out"; fi
+until_grep() { for _ in $(seq 300); do grep -q "$1" "$2" 2>/dev/null && return; sleep 0.1; done; }   # up to 30 s
+: >"$AFTER_CALLS"; touch "$TMP/hold"
+after --base b1 --tip c1 --items 3 >/dev/null & until_grep "gate b1 c1" "$AFTER_CALLS"
+after --base c1 --tip c2 --items 4 >/dev/null & until_grep '"tip": "c2"' "$PEND"
+after --base c2 --tip c3 --items 5 >/dev/null & until_grep '"tip": "c3"' "$PEND"
+rm -f "$TMP/hold"; wait
+if [ "$(cat "$AFTER_CALLS")" = "$(printf 'gate b1 c1\ngate c1 c3')" ] && [ ! -e "$PEND" ]; then ok "after: landings made during a run share one run over all of them"; else bad "after shared: $(cat "$AFTER_CALLS")"; fi
+printf 'tidy: NEW src/a/Z.cpp:12: clang-analyzer-core.NullDereference: null (loaded from x) (in Z::Tick) [fp:0123456789ab]\ntidy: NEW src/a/Z.cpp:14: clang-analyzer-core.NullDereference: null (loaded from x) (in Z::Tick) [fp:0123456789ab]\n' >"$TMP/gate.out"; echo 1 >"$TMP/gate.rc"; : >"$AFTER_CALLS"
+after --base c3 --tip d1 --items 6,7 >/dev/null
+sed -i 's/cpp:12/cpp:16/' "$TMP/gate.out"
+after --base d1 --tip d2 --items 8 >/dev/null
+if [ "$(grep -c '^add' "$AFTER_CALLS")" = 1 ] && grep -q "item(s) 6, 7" "$TMP/items" && grep -q -- "--priority 2" "$TMP/items" \
+    && grep -q "clang-tidy: clang-analyzer-core.NullDereference in Z::Tick" "$TMP/items"; then ok "after: a finding opens one priority 2 item naming the landed items; the same finding again opens none"; else bad "after finding: $(cat "$AFTER_CALLS" "$TMP/items")"; fi
+echo 2 >"$TMP/gate.rc"; : >"$AFTER_CALLS"
+after --base d2 --tip e1 --items 9 >/dev/null; rc=$?
+echo 0 >"$TMP/gate.rc"
+if [ "$rc" = 2 ] && grep -q '"items": \["9"\]' "$PEND" && out=$(after --base e1 --tip e2 --items 10) && grep -q "item(s) 9, 10" <<<"$out" && [ ! -e "$PEND" ]; then ok "after: a run that could not be made leaves its landings to the next"; else bad "after rc 2: rc $rc $(cat "$PEND" 2>/dev/null) $out"; fi
+
 if [ "$fails" = 0 ]; then echo "tidy: all assertions passed"; else echo "tidy: $fails failed"; exit 1; fi

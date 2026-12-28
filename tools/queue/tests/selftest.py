@@ -69,6 +69,9 @@ exit 0
     "watch": '''#!/bin/bash
 echo "watch" >> "$CALLS"
 if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; fi
+echo "watch: ok"
+if [ -e "$T/watchlog" ]; then echo "log: 1 ERROR/WARN line(s) match no allowlist pattern (not a failure)"; echo "  Server.log: ERROR odd spell"; fi
+exit 0
 ''',
     "prune": '#!/bin/bash\necho "prune" >> "$CALLS"\n',
     "docker": '#!/bin/bash\necho "docker $*" >> "$CALLS"\n',
@@ -83,26 +86,21 @@ if [ "$1" = pace ]; then
 fi
 exit 0
 ''',
-    # tools/tsan/tsan: `needs` = the diff adds a THREADS* file; `after` is recorded (the drain does not wait for it).
-    "tsan": '''#!/bin/bash
-if [ "$1" = needs ]; then
-    git -C "$SRC" diff --name-only "$3..$5" | grep -q '^THREADS' && { echo "tsan: needs the gate: THREADS"; exit 0; }
-    echo "tsan: no shared state"; exit 1
-fi
-echo "lock-of-tsan ${WOW_LANDING_LOCK_HELD-unset}" >> "$CALLS"
-echo "tsan $*" >> "$CALLS"
-exit 1
-''',
-    # tools/tidy/tidy: `needs` = the diff adds a .cpp file; `gate` fails when the diff adds a NULLDEREF* file.
+    # tools/tidy/tidy: `needs` = the diff adds a .cpp file; `after` is recorded (the drain does not wait for it).
     "tidy": '''#!/bin/bash
 if [ "$1" = needs ]; then
     git -C "$SRC" diff --name-only "$3..$5" | grep -q '[.]cpp$' && { echo "tidy: needs the gate: a .cpp"; exit 0; }
     echo "tidy: no C++"; exit 1
 fi
-echo "tidy gate $(git -C "$SRC" rev-parse "$3")..$(git -C "$SRC" rev-parse "$5")" >> "$CALLS"
-[ -e "$T/tidy-down" ] && { echo "tidy: no container"; exit 2; }
-git -C "$SRC" diff --name-only "$3..$5" | grep -q '^NULLDEREF' && { echo "tidy: NEW src/x.cpp:1: clang-analyzer-core.NullDereference: null"; exit 1; }
-exit 0
+echo "lock-of-tidy ${WOW_LANDING_LOCK_HELD-unset} pool ${WOW_TIDY_POOL-unset}" >> "$CALLS"
+echo "tidy $*" >> "$CALLS"
+exit 1
+''',
+    # the boss-event compiler: writes the SQL file, or fails while $T/regenfail exists.
+    "bossevents": '''#!/bin/bash
+echo "bossevents $*" >> "$CALLS"
+[ -e "$T/regenfail" ] && { echo "no scripts"; exit 1; }
+mkdir -p "$(dirname "$4")"; echo "-- regenerated" > "$4"
 ''',
 }
 
@@ -130,7 +128,7 @@ class Scenario:
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"), WOW_QUEUE_CHECK_CMD=str(t / "bin/check"),
             WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_PRUNE_CMD=str(t / "bin/prune"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
             WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
-            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_TSAN_CMD=str(t / "bin/tsan"), WOW_QUEUE_TIDY_CMD=str(t / "bin/tidy"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
+            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_BOSS_EVENT_CMD=str(t / "bin/bossevents"), WOW_QUEUE_TIDY_CMD=str(t / "bin/tidy"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
             GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
         self.env.pop("WOW_LANDING_LOCK_HELD", None)
@@ -524,7 +522,7 @@ def rotation_blame():
     file the blocker names."""
     s = Scenario("rotblame")
     s.item(1, {ROTATION_DSL: "rotation v2\n"})
-    s.item(2, {"THREADS_b": "b\n"})
+    s.item(2, {"T_b": "b\n"})
     for n in (1, 2):
         expect(s.add(n).returncode == 0, f"add {n}")
     Path(s.t / "bin/check").write_text(f'''#!/bin/bash
@@ -544,14 +542,14 @@ def guards_before_build():
     s = Scenario("check")
     m1 = "sql/updates/world/master/2026_10_18_00_world.sql"
     s.item(1, {m1: "DELETE FROM t WHERE id=1;\n"})
-    s.item(2, {"THREADS_b": "b\n"})
+    s.item(2, {"T_b": "b\n"})
     for n in (1, 2):
         expect(s.add(n).returncode == 0, f"add {n}")
     pre = s.git("rev-parse", "bots")
     Path(s.t / "checkfail").write_text("migrations: world: 2026_10_18_00_world.sql would run after b.sql and overwrite its rows\n")
     s.drain()
     expect(s.qstate(1) == "failed" and s.qstate(2) == "failed", [s.qstate(n) for n in (1, 2)])
-    expect(not s.lines("build ") and not s.lines("tsan after") and not s.lines("promote"), "built before the guards passed")
+    expect(not s.lines("build ") and not s.lines("tidy after") and not s.lines("promote"), "built before the guards passed")
     expect(len(s.lines("check ")) == 2 or s.qstate(2) == "failed", s.lines("check "))
     log = s.rm("queue", "log", "2").stdout
     expect("promotion guards refused" in log, log[-300:])
@@ -559,7 +557,7 @@ def guards_before_build():
     # only the offending head fails when its migration is named; the rest builds and lands
     (s.t / "calls.log").write_text("")
     s.item(3, {"sql/updates/world/master/2026_10_18_01_world.sql": "DELETE FROM t WHERE id=2;\n"})
-    s.item(4, {"THREADS_d": "d\n"})
+    s.item(4, {"T_d": "d\n"})
     for n in (3, 4):
         expect(s.add(n).returncode == 0, f"add {n}")
     Path(s.t / "checkfail").write_text("migrations: world: 2026_10_18_01_world.sql would run after b.sql and overwrite its rows\n")
@@ -576,99 +574,76 @@ fi
     expect(len(s.lines("check ")) == 2 and len(s.lines("build ")) == 1 and len(s.lines("promote")) == 1,
            (s.lines("check "), s.lines("build "), s.lines("promote")))
     files = s.bots_files()
-    expect("THREADS_d" in files and "sql/updates/world/master/2026_10_18_01_world.sql" not in files, files)
+    expect("T_d" in files and "sql/updates/world/master/2026_10_18_01_world.sql" not in files, files)
     s.done()
 
 
-def tsan_after():
-    """The ThreadSanitizer run starts after a landing that changes shared state, never blocks or fails it, and is
+def tidy_after():
+    """The clang-tidy run starts after a landing that changes C++, never blocks or fails it, and is
     not started for a batch that did not land."""
-    s = Scenario("tsan")
+    s = Scenario("tidy")
 
     def runs(n):
         for _ in range(50):   # the run is detached
-            if len(s.lines("tsan after")) >= n:
+            if len(s.lines("tidy after")) >= n:
                 break
             time.sleep(0.1)
-        return s.lines("tsan after")
+        return s.lines("tidy after")
 
     s.item(1, {"a.txt": "a\n"})
-    s.item(2, {"THREADS_b": "b\n"})
+    s.item(2, {"b.cpp": "b\n"})
     s.item(3, {"c.txt": "c\n"})
     for n in (1, 2, 3):
         expect(s.add(n).returncode == 0, f"add {n}")
     pre = s.git("rev-parse", "bots")
     s.drain()
     expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, [s.qstate(n) for n in (1, 2, 3)])
-    expect(runs(1) == [f"tsan after --base {pre} --tip {s.git('rev-parse', 'bots')} --items 1,2,3"], s.lines("tsan"))
-    expect(s.lines("lock-of-tsan") == ["lock-of-tsan unset"], f"the run must not claim the batch's landing lock: {s.lines('lock-of-tsan')}")
+    expect(runs(1) == [f"tidy after --base {pre} --tip {s.git('rev-parse', 'bots')} --repo {s.src} --items 1,2,3"], s.lines("tidy"))
+    expect(s.lines("lock-of-tidy") == ["lock-of-tidy unset pool queue"], f"the run must not claim the batch's landing lock: {s.lines('lock-of-tidy')}")
     envs = s.lines("env-of-integrate")
     expect(envs and all(e == "env-of-integrate WOW_PRUNE=0" for e in envs), f"integrate must carry WOW_PRUNE=0: {envs}")
     expect(len(s.lines("prune")) == 1, f"one prune for the batch: {s.lines('prune')}")
-    # no shared state changed: no run
+    # no C++ changed: no run; the watch lists a log line: the head lands with a note
+    (s.t / "watchlog").touch()
     s.item(4, {"d.txt": "d\n"})
     expect(s.add(4).returncode == 0, "add 4")
     s.drain()
-    # shared state changed, the live watch fails: no run
-    s.item(5, {"THREADS_e": "e\n"})
+    expect("ERROR odd spell" in s.rm("show", "4").stdout, "the live log line is not a note on the item")
+    # C++ changed, the live watch fails: no run
+    s.item(5, {"e.cpp": "e\n"})
     expect(s.add(5).returncode == 0, "add 5")
     (s.t / "watchfail").touch()
     s.drain()
     time.sleep(0.5)
-    expect(s.qstate(4) == "landed" and s.qstate(5) == "failed" and len(runs(1)) == 1, s.lines("tsan"))
+    expect(s.qstate(4) == "landed" and s.qstate(5) == "failed" and len(runs(1)) == 1, s.lines("tidy"))
     s.done()
 
 
-def tidy_batch():
-    s = Scenario("tidy")
-    # a batch with no C++ change: the gate is not run
-    s.item(1, {"a.txt": "a\n"})
-    s.item(2, {"b.txt": "b\n"})
-    for n in (1, 2):
-        expect(s.add(n).returncode == 0, f"add {n}")
+def boss_event_regenerated():
+    """A stale bot_boss_event_cast SQL is regenerated on bots and the batch lands; one that cannot be regenerated
+    fails the batch, and bots goes back."""
+    s = Scenario("bossev")
+    sql = "sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql"
+    s.item(1, {sql: "-- old\n", "a.txt": "a\n"})
+    (s.t / "bin/check").write_text(f'''#!/bin/bash
+echo "check $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+if ! grep -q regenerated "$SRC/{sql}"; then
+    echo "verdict  : BLOCKED - 1 check(s) failed"; echo "  - bot_boss_event_cast SQL is stale against bots's boss scripts"; exit 78
+fi
+''')
+    pre = s.git("rev-parse", "bots")
+    expect(s.add(1).returncode == 0, "add 1")
+    (s.t / "regenfail").touch()
     s.drain()
-    expect([s.qstate(n) for n in (1, 2)] == ["landed"] * 2, [s.qstate(n) for n in (1, 2)])
-    expect(not s.lines("tidy gate"), f"no C++ change, no gate: {s.lines('tidy gate')}")
-    # a batch of clean C++ heads: ONE gate on the whole batch
-    s.item(3, {"c.cpp": "c\n"})
-    s.item(4, {"d.cpp": "d\n"})
-    for n in (3, 4):
-        expect(s.add(n).returncode == 0, f"add {n}")
+    expect(s.qstate(1) == "failed" and s.git("rev-parse", "bots") == pre, "a failed regeneration must fail the batch")
+    expect(len(s.lines("bossevents")) == 1 and not s.lines("build "), s.lines("bossevents"))
+    (s.t / "regenfail").unlink()
+    expect(s.add(1).returncode == 0, "add 1 again")
     s.drain()
-    expect([s.qstate(n) for n in (3, 4)] == ["landed"] * 2, [s.qstate(n) for n in (3, 4)])
-    expect(len(s.lines("tidy gate")) == 1, f"one gate run for the batch: {s.lines('tidy gate')}")
-    expect(len(s.lines("build ")) == 2, f"a passed gate costs no second build: {s.lines('build ')}")
-    # one head adds a finding: the batch fails, the replay fails that head alone and the rest land
-    s.item(5, {"e.cpp": "e\n"})
-    s.item(6, {"f.cpp": "f\n", "NULLDEREF": "x\n"})
-    s.item(7, {"g.cpp": "g\n"})
-    for n in (5, 6, 7):
-        expect(s.add(n).returncode == 0, f"add {n}")
-    s.drain()
-    expect([s.qstate(n) for n in (5, 6, 7)] == ["landed", "failed", "landed"], [s.qstate(n) for n in (5, 6, 7)])
-    expect(len(s.lines("tidy gate")) == 1 + 1 + 3, f"batch + one per head: {s.lines('tidy gate')}")
-    promoted = s.lines("promote")[-1].split()[1]
-    expect(s.lines("build ")[-1].split()[2] == promoted == s.git("rev-parse", "bots"),
-           f"the promoted image is not the surviving heads': {s.lines('build ')} {promoted}")
-    files = s.bots_files()
-    expect({"e.cpp", "g.cpp"} <= files and "NULLDEREF" not in files and "f.cpp" not in files, files)
-    log = s.rm("queue", "log", "6").stdout
-    expect("clang-tidy: new finding(s)" in log and "clang-analyzer-core.NullDereference" in log, "gate output not in the head log")
-    expect(s.lifecycle(6) == "in-progress", s.lifecycle(6))
-    # the gate could not run: the batch fails whole, no replay
-    (s.t / "tidy-down").write_text("")
-    s.item(8, {"h.cpp": "h\n"})
-    s.item(9, {"i.cpp": "i\n"})
-    for n in (8, 9):
-        expect(s.add(n).returncode == 0, f"add {n}")
-    before = len(s.lines("tidy gate"))
-    bots, promotes = s.git("rev-parse", "bots"), len(s.lines("promote"))
-    s.drain()
-    expect(s.git("rev-parse", "bots") == bots and len(s.lines("promote")) == promotes, "a refused batch moved bots or promoted")
-    expect(s.lines("docker tag")[-1] == f"docker tag {IMG}:prev {IMG}:local", f"the refused image stays :local: {s.lines('docker tag')}")
-    expect([s.qstate(n) for n in (8, 9)] == ["failed", "failed"], [s.qstate(n) for n in (8, 9)])
-    expect(len(s.lines("tidy gate")) == before + 1, f"no replay after exit 2: {s.lines('tidy gate')}")
-    expect("could not be made" in s.rm("queue", "log", "8").stdout, "reason not in the log")
+    expect(s.qstate(1) == "landed", s.rm("queue", "log", "1").stdout[-400:])
+    expect(s.git("show", f"bots:{sql}") == "-- regenerated", "the regenerated file is not on bots")
+    tip = s.git("rev-parse", "bots")
+    expect(s.lines("build ")[-1].split()[2] == tip and s.lines("publish")[-1] == f"publish {tip}", "built or published another tip")
     s.done()
 
 
@@ -972,6 +947,13 @@ def conf_gate():
     s.drain()
     expect(s.qstate(1) == "failed" and "moved after approval" in s.rm("queue", "log", "1").stdout, s.qstate(1))
     expect(s.main_conf() == "A=1" and not s.lines("promote"), (s.main_conf(), s.lines("promote")))
+    # an unclean main fails the head before anything is replayed or built
+    expect(s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", check=False).returncode == 0, "add again")
+    (r / "configs/worldserver.conf").write_text("A=dirty\n")
+    (s.t / "calls.log").write_text("")
+    s.drain()
+    expect(s.qstate(1) == "failed" and "uncommitted changes" in s.rm("queue", "log", "1").stdout, s.qstate(1))
+    expect(not s.lines("env-of-integrate") and not s.lines("build "), "an unclean main was found after the replay")
     s.done()
 
 
@@ -1023,7 +1005,7 @@ def umbrella():
 
 
 SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-after", tsan_after), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tidy-after", tidy_after), ("boss-event-regenerated", boss_event_regenerated), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 

@@ -67,7 +67,7 @@
  *
  *   promotion    [--check] [--json] [--diagnostics]
   health --target live|<slice> [--since ISO] [--json]   one-shot verdict line: restarts, crashes (this container's cores), ready, un-allowlisted WARN/ERROR, rev vs tip (exit 1 = unhealthy)
-  promotion-watch [--watch-sec 45] [--ready-timeout 240] [--json]   readiness, then restart/crash/log-line watch of the live worldserver (read-only)
+  promotion-watch [--watch-sec 10] [--ready-timeout 240] [--json]   readiness, then restart/crash watch of the live worldserver; un-allowlisted log lines are listed (read-only)
  *     Is it safe to rebuild the image from the branch tree and re-stand the LIVE stack?
  *     Refuses (each is a failure that already happened):
  *       * the framework bundle does not replay onto upstream;

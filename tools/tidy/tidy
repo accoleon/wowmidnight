@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
 # ///
-"""tidy - the clang-tidy static-analysis gate of the merge queue.
+"""tidy - the clang-tidy static analysis of what the merge queue landed.
 
   tidy needs --base A --tip B [--repo DIR]
       exit 0 when the diff A..B changes a .cpp/.h/.hpp under src/ (dep/ is not analyzed); the files are
@@ -16,6 +16,12 @@
       revision at or before A that has one; only a TU with a finding that result lacks is analyzed at A
       itself. A finding is judged by file + check + enclosing function + normalized message, not by line, so
       a code move does not make an old finding new. Upstream code counts like project code.
+  tidy after --base A --tip B [--items N,...]
+      the merge queue's run after a landing that `needs` it: records the landing in
+      $RUNTIME_ROOT/queue/tidy-pending.json and gates base..tip of everything recorded, one run at a time
+      (landings made during a run share the next one). Each new finding opens a priority 2 roadmap item that names
+      the landed items, unless an open item already carries its fingerprint. A run that could not be made keeps its
+      landings recorded for the next one.
   tidy baseline [--rev R] [--only SUBSTRING]... [--jobs N]
       analyze every translation unit under src/ at R (default `bots`); the report is written to
       $RUNTIME_ROOT/tidy/baseline-<sha>.json and .txt (grouped by check and directory). No roadmap writes.
@@ -650,6 +656,103 @@ def gate_cmd(base, tip, repo, jobs, max_tus):
     if fresh:
         say("clang-tidy: new finding(s)")
     sys.exit(1 if fresh else 0)
+
+
+# ---- the run after a landing
+
+NEW_FINDING = re.compile(r"^tidy: NEW (?P<where>\S+:\d+): (?P<check>\S+): (?P<msg>.*) \(in (?P<fn>.*)\) \[fp:(?P<fp>[0-9a-f]+)\]$", re.M)
+
+
+def queue_dir():
+    d = tidy_dir().parent / "queue"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+class Locked:
+    """An exclusive flock on a file of the queue directory."""
+
+    def __init__(self, name):
+        self.path = queue_dir() / name
+
+    def __enter__(self):
+        self.f = open(self.path, "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+
+    def __exit__(self, *a):
+        self.f.close()
+
+
+def pending(change=None):
+    """The landings no run has covered yet: {"base", "tip", "items"} or None. `change(doc) -> doc` updates them."""
+    path = queue_dir() / "tidy-pending.json"
+    with Locked("tidy-pending.lock"):
+        doc = json.loads(path.read_text()) if path.is_file() else None
+        if change:
+            doc = change(doc)
+            if doc is None:
+                path.unlink(missing_ok=True)
+            else:
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(doc) + "\n")
+                os.replace(tmp, path)
+    return doc
+
+
+def run(argv):
+    """-> (rc, combined output)."""
+    rc, out, err = local[argv[0]][argv[1:]].run(retcode=None)
+    return rc, out + err
+
+
+def open_items(report, source):
+    """One roadmap item per new finding of a gate report, unless an open item already carries its fingerprint."""
+    roadmap = shlex.split(os.environ.get("WOW_ROADMAP_CMD") or str(ROOT / "tools/roadmap/roadmap"))
+    found = {}
+    for m in NEW_FINDING.finditer(report):
+        found.setdefault(m["fp"], []).append(m)
+    for fp, ms in found.items():
+        name, m = f"fp:{fp}", ms[0]
+        rc, out = run(roadmap + ["--json", "search", name])
+        try:
+            known = [r for r in json.loads(out) if r.get("lifecycle") not in ("verified", "closed", "gap")] if rc == 0 else []
+        except ValueError:
+            known = []
+        if known:
+            say(f"tidy: an open roadmap item already carries {name}")
+            continue
+        where = ", ".join(x["where"] for x in ms[:5])
+        what = (f"{source} reported a new clang-tidy finding ({name}): {m['check']}: {m['msg']} (in {m['fn']}) at {where}. "
+                f"Done when: it is fixed, or it is a false alarm and a reasoned line in tools/tidy/suppressions.txt.")
+        rc, out = run(roadmap + ["add", "--qualifier", f"clang-tidy: {m['check']} in {m['fn']}"[:120], "--what", what,
+                                 "--priority", "2"])
+        say(f"tidy: opened a roadmap item for {name}: {out.strip()}" if rc == 0
+            else f"tidy: roadmap add failed (rc {rc}): {out.strip()}")
+
+
+@cli.command("after")
+@click.option("--base", required=True)
+@click.option("--tip", required=True)
+@click.option("--items", default="", help="the landed item numbers, comma-separated")
+@repo_option
+def after_cmd(base, tip, items, repo):
+    """The merge queue's run after a landing (see the module docstring)."""
+    new = [i for i in items.split(",") if i]
+    pending(lambda d: {"base": d["base"] if d else base, "tip": tip, "items": (d["items"] if d else []) + new})
+    gate = shlex.split(os.environ.get("WOW_TIDY_GATE_CMD") or f"{shlex.quote(str(Path(__file__).resolve()))} gate")
+    with Locked("tidy-after.lock"):   # wait for a running one; the landings it did not cover are still recorded
+        while doc := pending():
+            covered = ", ".join(doc["items"]) or "unnamed"
+            say(f"tidy: {time.strftime('%Y-%m-%d %H:%M:%S')} run on {doc['base'][:12]}..{doc['tip'][:12]} for the landed item(s) {covered}")
+            rc, out = run(gate + ["--base", doc["base"], "--tip", doc["tip"], "--repo", str(repo)])
+            say(out.strip())
+            if rc not in (0, 1):
+                say(f"tidy: the run could not be made (rc {rc}); its landings stay recorded for the next one")
+                sys.exit(2)
+            if rc == 1:
+                open_items(out, f"The clang-tidy run after landing item(s) {covered} (bots {doc['base'][:12]}..{doc['tip'][:12]})")
+            pending(lambda d: None if d["tip"] == doc["tip"] else
+                    {"base": doc["tip"], "tip": d["tip"], "items": d["items"][len(doc["items"]):]})
 
 
 @cli.command("baseline")
