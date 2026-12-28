@@ -1186,7 +1186,7 @@ route keystone/log-24504698 30 spawn 12195086,12195085,12195084 | reference firs
 route keystone/log-24504698 31 spawn 12195087 | reference first hit 786 s, 50 forces: The Winter Squall x1
 route keystone/log-24504698 32 spawn 12195082,12195079,12195080,12195081,12195083 into 244100 keys 20 | reference first hit 869-894 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 972 s, the boss is pulled at 900 s
 lust route log-24504698/27 | the log's Heroism at 640 s, 20 s after the first hit
-passage keystone/log-24504698 1 before 19 spawn 12195031,12195032,12195033,12195034,12195035 way 4231.7 -5578.1 67.8 way 4232.5 -5598.4 71.2 way 4237.1 -5606 71.5 way 4254.9 -5609.3 73.3 way 4271 -5604 73.4 way 4288 -5597 73.4 way 4304 -5590 73.2 by conceal 114018 | past the Territorial Matriarch, two Frostfangs and two yearlings above the stairs under Shroud of Concealment at 596 s; never fought
+passage keystone/log-24504698 1 before 19 spawn 12195031,12195032,12195033,12195034,12195035 way 4237 -5604 71.8 way 4257 -5617 72.9 way 4261.5 -5624.5 72.9 way 4270 -5631 72.8 way 4282 -5634 72.9 way 4297 -5625 73.2 way 4309 -5619 73.2 by walk by conceal 114018 | south of the Territorial Matriarch, two Frostfangs and two yearlings above the stairs, out of the reach of every pack; the log's party rides round them at 559-580 s without Shroud of Concealment and never fights them
 pull 20150 of log-26218741 spawn 12195090,12195089,12195014,12195019,12195020,12195021,12195015,12195016,12195017,12195011,12195012,12195013,12195008,12195009,12195010 | route log-26218741 pulls 15-19: 15 creatures, 67 forces
 stand chain 20150 tank 4241.6 -5438.6 77.3 | the log's tank stands at (4242, -5439) from 491 to 521 s; first hit 478 s
 pull 20210 of log-26218741 spawn 12195047,12195048,12195049,12195041,12195050,12195051,12195052,12195057,12195056,12195058,12195059,12195060,12195061,12195065,12195091,12195092 | route log-26218741 pulls 21-28: 16 creatures, 126 forces
@@ -1215,7 +1215,7 @@ route keystone/log-26218741 32 spawn 12195084,12195085,12195086 | reference firs
 route keystone/log-26218741 33 spawn 12195087 | reference first hit 751 s, 50 forces: The Winter Squall x1
 route keystone/log-26218741 34 spawn 12195082,12195081,12195079,12195080,12195083 into 244100 keys 20 | reference first hit 860-864 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 957 s, the boss is pulled at 887 s
 lust route log-26218741/28 | the log's Bloodlust at 637 s, 9 s after the first hit
-passage keystone/log-26218741 1 before 21 spawn 12195031,12195032,12195033,12195034,12195035 way 4231.7 -5578.1 67.8 way 4232.5 -5598.4 71.2 way 4237.1 -5606 71.5 way 4254.9 -5609.3 73.3 way 4271 -5604 73.4 way 4288 -5597 73.4 way 4304 -5590 73.2 by conceal 114018 | past the Territorial Matriarch, two Frostfangs and two yearlings above the stairs under Shroud of Concealment at 596 s; never fought
+passage keystone/log-26218741 1 before 21 spawn 12195031,12195032,12195033,12195034,12195035 way 4237 -5604 71.8 way 4257 -5617 72.9 way 4261.5 -5624.5 72.9 way 4270 -5631 72.8 way 4282 -5634 72.9 way 4297 -5625 73.2 way 4309 -5619 73.2 by walk by conceal 114018 | south of the Territorial Matriarch, two Frostfangs and two yearlings above the stairs, out of the reach of every pack; the log's party runs there under Shroud of Concealment at 587-597 s and never fights them
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall lands where each player stands when the 3 second cast begins, and leaves a wandering tornado there. Stack up before the cast, then walk out of the spot together.
 tip EVERYONE Shattering Frostspike lands 15 yards to the left and the right of the boss and leaves a Fractured Shivercore at each point. A dead Shivercore leaves a Snowdrift, and a Rimeshatter circle within 10 yards of it.
@@ -1494,9 +1494,9 @@ route keystone/log-27700909 38 spawn 12190001 | reference first hit 1263 s, 35 f
 route keystone/log-27700909 39 spawn 12197002,11000460,12197000,12197003,12197001 into 246404 keys 20 | reference first hit 1348-1372 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1474 s, the boss is pulled at 1365 s
 lust route log-27700909/38 | the log's Bloodlust at 1265 s, 2 s after the first hit
 passage keystone/log-27700909 1 before 36 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
-passage keystone/log-27700909 2 before 36 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
-passage keystone/log-27700909 3 before 36 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
-passage keystone/log-27700909 4 before 36 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+passage keystone/log-27700909 2 before 36 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 58984 guard 22812 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld; the log's Guardian Druid does so at 1131-1139 s
+passage keystone/log-27700909 3 before 36 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4722 -4877 -26.4 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+passage keystone/log-27700909 4 before 36 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 # route log-27700909: the log's party strikes 11000483 (Grizzled Warbringer) at 1136 s and leaves it alive
 pull 18360 of log-27915621 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000486,11000482 | route log-27915621 pulls 36-37: 8 creatures, 85 forces
 stand chain 18360 tank 4882.8 -4868.9 -54.7 | the log's tank stands at (4880, -4861) from 1205 to 1268 s; first hit 1176 s
@@ -1507,8 +1507,8 @@ route keystone/log-27915621 38 spawn 12190001 | reference first hit 1304 s, 35 f
 route keystone/log-27915621 39 spawn 11000460,12197000,12197001,12197002,12197003 into 246404 keys 20 | reference first hit 1382-1383 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1522 s, the boss is pulled at 1413 s
 lust route log-27915621/38 | the log's Heroism at 1308 s, 3 s after the first hit
 passage keystone/log-27915621 1 before 36 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
-passage keystone/log-27915621 2 before 36 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
-passage keystone/log-27915621 3 before 36 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+passage keystone/log-27915621 2 before 36 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 58984 guard 22812 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld; the log's Guardian Druid does so under Barkskin at 1147-1157 s
+passage keystone/log-27915621 3 before 36 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4722 -4877 -26.4 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
 passage keystone/log-27915621 4 before 36 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 pull 19330 of log-24504698 spawn 11000483,11000642,11000643,11000644,11000645 | route log-24504698 pulls 33-34: 5 creatures, 46 forces
 stand chain 19330 tank 4739.3 -4880.3 -27.4 | the log's tank stands at (4739, -4880) from 1159 to 1216 s; first hit 1152 s
@@ -1532,8 +1532,8 @@ route keystone/log-26218741 36 spawn 11000481,11000482,11000486 | reference firs
 route keystone/log-26218741 37 spawn 12190001 | reference first hit 1221 s, 35 forces: Loa Speaker Nanea x1
 route keystone/log-26218741 38 spawn 11000460,12197001,12197002,12197003,12197000 into 246404 keys 20 | reference first hit 1329 s, 29 forces: Bonded Beasttamer x2, Loyal Saberfang x2, Stormbound Mystic x1; fought until 1465 s, the boss is pulled at 1356 s
 passage keystone/log-26218741 2 before 35 spawn 11000468,11000452,11000493 way 4590 -4906 -16.4 way 4602 -4912.3 -17.5 jump 4610 -4915 -19.1 way 4620 -4918 -20.3 way 4632 -4917 -22.3 way 4643 -4914 -24.4 by walk by hold 11000493 | past the two Stormbound Mystics and the Ruthless Totemcaller below the stairs, over the barrier on the south side; never fought
-passage keystone/log-26218741 3 before 35 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 1856 guard 5277 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld or Vanish; the log's Death Knight does so under Blessing of Protection
-passage keystone/log-26218741 4 before 35 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4718 -4879 -26.2 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
+passage keystone/log-26218741 3 before 35 spawn 11000483 way 4653 -4896.5 -27.5 way 4655 -4892 -27.5 way 4665 -4882 -27.3 way 4680 -4880 -26.7 way 4706 -4880 -26.1 by lure 11000483 drop 58984 guard 1022 by lure 11000483 drop 58984 guard 118038 | a member draws the Grizzled Warbringer, runs through and drops it with Shadowmeld; the log's Arms Warrior does so under Die by the Sword at 1106-1113 s
+passage keystone/log-26218741 4 before 35 spawn 11000642,11000643,11000644,11000645,11000460,12197000,12197001,12197002,12197003 way 4722 -4877 -26.4 way 4728 -4873.5 -26.6 way 4734 -4870 -27 way 4739.4 -4869.8 -27.6 way 4741.6 -4870.6 -28 way 4755 -4871 -28.1 way 4765 -4871 -30.4 way 4770 -4871 -32.3 way 4775 -4870 -37.1 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment past the pack on the upper stairs and the causeway pack that is carried into Nalorakk later
 # route log-26218741: the log's Bloodlust at 1358 s, 2 s after the first hit on Nalorakk: the boss's pull plan casts it
 # route log-26218741: the log's party strikes 11000483 (Grizzled Warbringer) at 1110 s and leaves it alive
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
@@ -12534,26 +12534,17 @@ corridor keystone/log-24504698 9 to 0 4314.1 -5093.2 100.1 12.0
 corridor keystone/log-24504698 9 to 1 4308.9 -5089.6 100.0 12.0
 corridor keystone/log-24504698 9 to 2 4313.2 -5102.2 99.8 10.6
 corridor keystone/log-24504698 9 to 3 4306.1 -5105.5 99.8 5.6
-corridor keystone/log-24504698 9 to 4 4307.3 -5110.2 99.8 5.2
-corridor keystone/log-24504698 9 to 5 4300.8 -5116.5 99.6 3.7
-corridor keystone/log-24504698 9 to 6 4298.1 -5128.8 98.9 12.0
-corridor keystone/log-24504698 9 to 7 4286.4 -5125.6 99.7 8.2
-corridor keystone/log-24504698 9 to 8 4274.7 -5122.4 98.5 3.7
-corridor keystone/log-24504698 9 to 9 4260.4 -5122.6 98.8 8.5
-corridor keystone/log-24504698 9 to 10 4253.4 -5112.2 101.0 12.0
-corridor keystone/log-24504698 9 to 11 4240.6 -5104.4 89.3 6.8
-corridor keystone/log-24504698 9 to 12 4227.8 -5096.6 89.4 6.8
-corridor keystone/log-24504698 9 to 13 4215.1 -5088.9 89.4 12.0
-corridor keystone/log-24504698 9 to 14 4207.7 -5081.1 90.5 12.0
-corridor keystone/log-24504698 9 to 15 4200.3 -5073.4 89.5 3.0
-corridor keystone/log-24504698 9 to 16 4192.9 -5065.6 88.7 3.0
-corridor keystone/log-24504698 9 to 17 4184.4 -5077.7 91.4 3.0
-corridor keystone/log-24504698 9 to 18 4175.9 -5089.7 93.4 3.4
-corridor keystone/log-24504698 9 to 19 4167.4 -5101.7 94.9 5.7
-corridor keystone/log-24504698 9 to 20 4163.6 -5110.4 95.8 9.8
-corridor keystone/log-24504698 9 to 21 4159.8 -5119.0 96.6 11.8
-corridor keystone/log-24504698 9 to 22 4147.7 -5126.2 98.5 7.7
-corridor keystone/log-24504698 9 to 23 4135.6 -5133.5 100.6 6.5
+corridor keystone/log-24504698 9 to 4 4300.0 -5108.0 99.8 3.0
+corridor keystone/log-24504698 9 to 5 4289.0 -5113.0 99.6 3.0
+corridor keystone/log-24504698 9 to 6 4276.0 -5118.0 98.6 3.0
+corridor keystone/log-24504698 9 to 7 4262.0 -5123.0 98.8 3.0
+corridor keystone/log-24504698 9 to 8 4245.0 -5127.0 98.6 3.0
+corridor keystone/log-24504698 9 to 9 4228.0 -5131.0 98.4 3.0
+corridor keystone/log-24504698 9 to 10 4211.0 -5134.0 98.4 3.0
+corridor keystone/log-24504698 9 to 11 4192.0 -5134.5 98.4 3.0
+corridor keystone/log-24504698 9 to 12 4174.0 -5135.0 98.6 3.0
+corridor keystone/log-24504698 9 to 13 4156.0 -5135.0 99.4 3.0
+corridor keystone/log-24504698 9 to 14 4138.0 -5135.0 100.6 3.0
 corridor keystone/log-24504698 9 stand 0 4135.5 -5115.1 98.6 12.3
 corridor keystone/log-24504698 10 to 0 4135.6 -5133.5 100.6 6.5
 corridor keystone/log-24504698 10 to 1 4130.5 -5124.6 100.5 4.8
@@ -12660,22 +12651,19 @@ corridor keystone/log-24504698 19 to 3 4243.0 -5507.0 67.9 8.1
 corridor keystone/log-24504698 19 to 4 4239.5 -5521.6 63.6 5.1
 corridor keystone/log-24504698 19 to 5 4235.9 -5536.1 61.8 3.0
 corridor keystone/log-24504698 19 to 6 4232.4 -5550.6 62.0 3.0
-corridor keystone/log-24504698 19 to 7 4233.0 -5561.9 61.7 3.0
-corridor keystone/log-24504698 19 to 8 4233.7 -5573.2 66.9 4.4
-corridor keystone/log-24504698 19 to 9 4234.3 -5584.4 69.7 4.8
+corridor keystone/log-24504698 19 to 7 4229.6 -5567.1 64.0 3.0
+corridor keystone/log-24504698 19 to 8 4228.6 -5580.7 68.2 3.0
+corridor keystone/log-24504698 19 to 9 4229.9 -5588.5 70.4 3.0
 corridor keystone/log-24504698 19 to 10 4234.9 -5595.7 71.1 5.0
-corridor keystone/log-24504698 19 to 11 4243.0 -5608.3 72.0 4.1
-corridor keystone/log-24504698 19 to 12 4251.1 -5620.9 72.8 3.0
-corridor keystone/log-24504698 19 to 13 4259.2 -5633.5 72.5 3.0
-corridor keystone/log-24504698 19 to 14 4267.3 -5646.1 72.7 3.0
-corridor keystone/log-24504698 19 to 15 4275.4 -5658.7 73.5 3.0
-corridor keystone/log-24504698 19 to 16 4283.9 -5664.2 72.9 3.0
-corridor keystone/log-24504698 19 to 17 4292.4 -5669.8 72.4 3.0
-corridor keystone/log-24504698 19 to 18 4286.9 -5668.8 72.7 3.0
-corridor keystone/log-24504698 19 to 19 4298.5 -5663.2 72.8 5.0
-corridor keystone/log-24504698 19 to 20 4310.2 -5657.5 73.3 3.0
-corridor keystone/log-24504698 19 to 21 4321.8 -5651.9 73.2 3.0
-corridor keystone/log-24504698 19 to 22 4333.4 -5646.2 73.2 5.0
+corridor keystone/log-24504698 19 to 11 4237.0 -5604.0 71.8 3.0
+corridor keystone/log-24504698 19 to 12 4257.0 -5617.0 72.9 3.0
+corridor keystone/log-24504698 19 to 13 4261.5 -5624.5 72.9 3.0
+corridor keystone/log-24504698 19 to 14 4270.0 -5631.0 72.8 3.0
+corridor keystone/log-24504698 19 to 15 4282.0 -5634.0 72.9 3.0
+corridor keystone/log-24504698 19 to 16 4297.0 -5625.0 73.2 3.0
+corridor keystone/log-24504698 19 to 17 4309.0 -5619.0 73.2 3.0
+corridor keystone/log-24504698 19 to 18 4322.0 -5621.0 73.3 3.0
+corridor keystone/log-24504698 19 to 19 4333.4 -5630.0 73.4 3.0
 corridor keystone/log-24504698 19 stand 0 4497.4 -5535.7 99.9 5.9
 corridor keystone/log-24504698 20 to 0 4333.4 -5646.2 73.2 5.0
 corridor keystone/log-24504698 20 to 1 4337.4 -5639.6 73.6 9.1
@@ -13103,20 +13091,15 @@ corridor keystone/log-26218741 21 to 7 4229.6 -5567.1 64.0 3.0
 corridor keystone/log-26218741 21 to 8 4228.6 -5580.7 68.2 11.2
 corridor keystone/log-26218741 21 to 9 4229.9 -5588.5 70.4 12.0
 corridor keystone/log-26218741 21 to 10 4231.2 -5596.2 71.0 8.4
-corridor keystone/log-26218741 21 to 11 4239.0 -5606.1 71.8 7.3
-corridor keystone/log-26218741 21 to 12 4246.2 -5605.2 71.5 6.8
-corridor keystone/log-26218741 21 to 13 4254.9 -5612.4 73.9 3.0
-corridor keystone/log-26218741 21 to 14 4258.3 -5620.2 73.4 3.0
-corridor keystone/log-26218741 21 to 15 4267.2 -5619.2 73.2 5.4
-corridor keystone/log-26218741 21 to 16 4276.1 -5618.1 73.0 9.7
-corridor keystone/log-26218741 21 to 17 4281.6 -5628.0 72.9 10.6
-corridor keystone/log-26218741 21 to 18 4293.6 -5624.2 73.3 3.0
-corridor keystone/log-26218741 21 to 19 4305.7 -5620.4 73.2 3.0
-corridor keystone/log-26218741 21 to 20 4297.8 -5623.6 73.3 3.0
-corridor keystone/log-26218741 21 to 21 4307.3 -5623.1 73.2 3.0
-corridor keystone/log-26218741 21 to 22 4316.9 -5622.6 73.2 3.0
-corridor keystone/log-26218741 21 to 23 4326.0 -5616.8 73.2 3.0
-corridor keystone/log-26218741 21 to 24 4333.8 -5621.0 73.4 10.1
+corridor keystone/log-26218741 21 to 11 4237.0 -5604.0 71.8 3.0
+corridor keystone/log-26218741 21 to 12 4257.0 -5617.0 72.9 3.0
+corridor keystone/log-26218741 21 to 13 4261.5 -5624.5 72.9 3.0
+corridor keystone/log-26218741 21 to 14 4270.0 -5631.0 72.8 3.0
+corridor keystone/log-26218741 21 to 15 4282.0 -5634.0 72.9 3.0
+corridor keystone/log-26218741 21 to 16 4297.0 -5625.0 73.2 3.0
+corridor keystone/log-26218741 21 to 17 4309.0 -5619.0 73.2 3.0
+corridor keystone/log-26218741 21 to 18 4322.0 -5621.0 73.3 3.0
+corridor keystone/log-26218741 21 to 19 4333.8 -5621.0 73.4 3.0
 corridor keystone/log-26218741 21 stand 0 4493.1 -5534.1 99.9 7.9
 corridor keystone/log-26218741 22 to 0 4333.8 -5621.0 73.4 10.1
 corridor keystone/log-26218741 22 to 1 4343.4 -5620.0 74.7 12.0
