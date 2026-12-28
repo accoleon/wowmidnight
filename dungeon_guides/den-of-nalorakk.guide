@@ -560,7 +560,7 @@ lust route log-24504698/8 | the log's Heroism at 39 s, 1 s after the first hit
 named_route 20 log-26218741 given | raider.io run 26218741, Warcraft Logs nMHxvArXQThRCywN#8
 pull 20010 of log-26218741 spawn 11000510,11000513,11000473,11000485,11000508,11000528,11000500,11000520,11000522,11000527,11000506,11000514,11000533,11000542,11000543,12197020,11000504 | route log-26218741 pulls 1-8: 17 creatures, 99 forces
 stand chain 20010 party 4308.1 -5076.8 100 tag 11000510,11000513,11000508,11000528,11000522,11000527,11000506 | the log's tank stands at (4307, -5077) from 30 to 43 s; the Outlaw draws the western packs with Pistol Shot (16-23 s) while the tank walks the eastern side; first hit 16 s
-pull 20090 of log-26218741 spawn 11000579,11000580,11000585,11000608,11000611,11000613,11000618,11000619,11000620,11000622,11000625,11000594,11000601,11000603 | route log-26218741 pulls 9-12: 14 creatures, 83 forces
+pull 20090 of log-26218741 spawn 11000579,11000580,11000585,11000608,11000611,11000613,11000618,11000619,11000620,11000622,11000625 | route log-26218741 pulls 9-11: 11 creatures, 66 forces; the log's tank fights at the stand from 111 s and first strikes pull 12 (11000594, 11000601, 11000603) at 132 s
 stand chain 20090 tank 4134.3 -5122.5 100.6 | the log's tank stands at (4133, -5122) from 139 to 204 s; first hit 89 s
 # route log-26218741 before kill 241812 (The Hoardmonger): 207 forces, 207 of 729 so far; the log's boss fight 256-462 s
 route keystone/log-26218741 1 spawn 11000510,11000513 | reference first hit 16-17 s, 10 forces: Thornclaw Gatherer x2
@@ -1490,6 +1490,8 @@ passage keystone/log-22980036 4 before 38 spawn 11000642,11000643,11000644,11000
 passage keystone/log-22980036 5 before 38 spawn 11000460,12197000,12197001,12197002,12197003 way 4780 -4868 -42 way 4798 -4868.5 -55.9 way 4800 -4864.3 -55.9 way 4811.5 -4855.5 -55.7 jump 4818.8 -4860.9 -55.4 way 4833.5 -4857.5 -54.3 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | when the longer passage did not serve: through the causeway pack that is carried into Nalorakk later; one Shroud of Concealment
 pull 17360 of log-27700909 spawn 11000470,12197004,12197005,12197006,12197007,11000482,11000481,11000486 | route log-27700909 pulls 36-37: 8 creatures, 85 forces
 stand chain 17360 tank 4882.8 -4868.9 -54.7 | the log's tank stands at (4883, -4869) from 1160 to 1247 s; first hit 1154 s
+pull 17390 of log-27700909 spawn 11000460,12197001,12197003,12197000,12197002 | route log-27700909 pull 39, carried into Nalorakk
+stand chain 17390 party 4999.5 -4826 -23.3 | 52 yd inside the Vine Door, which shuts as Nalorakk is pulled: a Bonded Beasttamer shoots from 40 yd and stays in the doorway while the tank stands nearer
 # route log-27700909 before kill 246404 (Nalorakk): 149 forces, 730 of 729 so far; the log's boss fight 1365-1557 s
 route keystone/log-27700909 36 spawn 11000470,12197004,12197005,12197006,12197007 | reference first hit 1154 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
 route keystone/log-27700909 37 spawn 11000482,11000481,11000486 | reference first hit 1159-1160 s, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
@@ -1505,6 +1507,8 @@ passage keystone/log-27700909 6 before 31 spawn 12195069,12195070 way 4478 -5511
 # route log-27700909: the log's party strikes 11000483 (Grizzled Warbringer) at 1136 s and leaves it alive
 pull 18360 of log-27915621 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000486,11000482 | route log-27915621 pulls 36-37: 8 creatures, 85 forces
 stand chain 18360 tank 4882.8 -4868.9 -54.7 | the log's tank stands at (4880, -4861) from 1205 to 1268 s; first hit 1176 s
+pull 18390 of log-27915621 spawn 11000460,12197001,12197003,12197000,12197002 | route log-27915621 pull 39, carried into Nalorakk
+stand chain 18390 party 4999.5 -4826 -23.3 | 52 yd inside the Vine Door, which shuts as Nalorakk is pulled: a Bonded Beasttamer shoots from 40 yd and stays in the doorway while the tank stands nearer
 # route log-27915621 before kill 246404 (Nalorakk): 149 forces, 729 of 729 so far; the log's boss fight 1413-1629 s
 route keystone/log-27915621 36 spawn 11000470,12197004,12197005,12197006,12197007 | reference first hit 1176 s, 28 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2, Stormbound Mystic x1
 route keystone/log-27915621 37 spawn 11000481,11000486,11000482 | reference first hit 1205 s, 57 forces: Grizzled Warbringer x2, Stormbound Mystic x1
@@ -1521,6 +1525,8 @@ pull 19330 of log-24504698 spawn 11000483,11000642,11000643,11000644,11000645 | 
 stand chain 19330 tank 4739.3 -4880.3 -27.4 | the log's tank stands at (4739, -4880) from 1159 to 1216 s; first hit 1152 s
 pull 19350 of log-24504698 spawn 11000470,12197004,12197005,12197006,12197007,11000481,11000486,11000482 | route log-24504698 pulls 35-36: 8 creatures, 85 forces
 stand chain 19350 tank 4870.7 -4867.6 -54.1 | the log's tank stands at (4864, -4868) from 1239 to 1304 s; first hit 1227 s
+pull 19380 of log-24504698 spawn 11000460,12197001,12197003,12197000,12197002 | route log-24504698 pull 38, carried into Nalorakk
+stand chain 19380 party 4999.5 -4826 -23.3 | 52 yd inside the Vine Door, which shuts as Nalorakk is pulled: a Bonded Beasttamer shoots from 40 yd and stays in the doorway while the tank stands nearer
 # route log-24504698 before kill 246404 (Nalorakk): 195 forces, 730 of 729 so far; the log's boss fight 1475-1698 s
 route keystone/log-24504698 33 spawn 11000483 | reference first hit 1152 s, 25 forces: Grizzled Warbringer x1
 route keystone/log-24504698 34 spawn 11000642,11000643,11000644,11000645 | reference first hit 1157 s, 21 forces: Bonded Beasttamer x1, Loyal Saberfang x1, Ruthless Totemcaller x2
@@ -12879,7 +12885,7 @@ avoid keystone/log-24504698 13.7 spawn 11000565 | 8 logs leave it alone
 avoid keystone/log-24504698 21.1 spawn 11000593 | 8 logs leave it alone
 avoid keystone/log-24504698 28.1 spawn 11000594,11000600,11000601,11000603 | 4 logs leave it alone
 avoid keystone/log-24504698 33.4 spawn 12195000,12195001,12195002 | 8 logs leave it alone
-avoid keystone/log-24504698 14.5 spawn 12195008,12195009,12195010,12195011,12195012,12195013 | 2 logs leave it alone
+avoid keystone/log-24504698 21.8 spawn 12195008,12195009,12195010,12195011,12195012,12195013 | 2 logs leave it alone
 avoid keystone/log-24504698 17.2 spawn 12195018 | 8 logs leave it alone
 avoid keystone/log-24504698 5.7 spawn 12195022,12195023 | 6 logs leave it alone
 avoid keystone/log-24504698 6.7 spawn 12195024 | 8 logs leave it alone
@@ -13739,6 +13745,7 @@ phase keystone/log-27700909 boss 244100 "Sentinel of Winter"
 phase keystone/log-27700909 way "walk to the stairs"
 phase keystone/log-27700909 gather 17360 "stairs and causeway 2"
 phase keystone/log-27700909 gather pulls 38 "Loa Speaker Nanea" tank 4977.4 -4856.5 -23.4 | log-27700909: the log's tank at the gather's deaths, 1337-1337 s
+phase keystone/log-27700909 gather 17390 "Nalorakk's pack"
 phase keystone/log-27700909 boss 246404 "Nalorakk"
 
 phase keystone/log-27915621 gather 18010 "first gather"
@@ -13753,6 +13760,7 @@ phase keystone/log-27915621 boss 244100 "Sentinel of Winter"
 phase keystone/log-27915621 way "walk to the stairs"
 phase keystone/log-27915621 gather 18360 "stairs and causeway 2"
 phase keystone/log-27915621 gather pulls 38 "Loa Speaker Nanea" tank 4980.2 -4855.9 -23.4 | log-27915621: the log's tank at the gather's deaths, 1372-1372 s
+phase keystone/log-27915621 gather 18390 "Nalorakk's pack"
 phase keystone/log-27915621 boss 246404 "Nalorakk"
 
 phase keystone/log-24504698 gather 19010 "first gather"
@@ -13768,6 +13776,7 @@ phase keystone/log-24504698 way "walk to the stairs"
 phase keystone/log-24504698 gather 19330 "stairs and causeway"
 phase keystone/log-24504698 gather 19350 "stairs and causeway 2"
 phase keystone/log-24504698 gather pulls 37 "Loa Speaker Nanea" tank 4975.1 -4851.8 -23.4 | log-24504698: the log's tank at the gather's deaths, 1434-1434 s
+phase keystone/log-24504698 gather 19380 "Nalorakk's pack"
 phase keystone/log-24504698 boss 246404 "Nalorakk"
 
 phase keystone/log-26218741 gather 20010 "first gather"
