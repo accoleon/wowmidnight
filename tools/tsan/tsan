@@ -327,7 +327,7 @@ def gate(rev, seconds, bots, keep, stack=STACK):
     say(f"tsan: stack '{stack}' on {sha[:12]} ({bots} pool bots, {seconds} s after ready)")
     t0 = time.time()
     try:
-        rc, out = run([str(ROOT / "stack.sh"), "new", stack, "--from", sha, "--bots", str(bots), "--no-wait",
+        rc, out = run([str(ROOT / "stack.sh"), "new", stack, "--from", sha, "--bots", str(bots), "--no-wait", "--force",
                        "--no-sweep"], timeout=1200)
         if rc != 0:
             raise Fail(f"./stack.sh new {stack} failed (rc {rc}):\n{out[-3000:]}")
