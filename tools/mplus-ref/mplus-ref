@@ -1189,6 +1189,12 @@ def route(run_id, name, number, also, without, objects, guide_path, db, spawn_fi
     for t, pack, yd in rte.concealed(log.track, [t for t, s, _ in casts if s == rte.CONCEAL], [s for s in spawns if s.entry in forces and forces[s.entry]], log.spawn):
         notes.append(f"concealed at {t:.0f} s: passes {', '.join(str(s.id) for s in pack)} ({names.get(pack[0].entry, pack[0].entry)}) at {yd:.0f} yd"
                      + (", a pull of this route" if {s.id for s in pack} & {sp for p in built.pulls for sp in p.spawns} else ""))
+    own = {tuple(sorted(p.spawns)): p for p in guide.passages if p.route == number}
+    for p, yd in built.elsewhere:
+        mine, far = own.get(tuple(sorted(p.spawns))), f"{yd:.0f} yd from a point of its way" if yd < math.inf else "not near both its ends"
+        if mine or yd < math.inf:
+            notes.append(f"the passage past {', '.join(map(str, p.spawns))} is left out, the log's tank walks elsewhere: {far}"
+                         + (f"; the guide has it on this route, before pull {mine.before_pull}" if mine else ""))
     by_boss = rte.guide_lines(name, number, built, spawns, names, forces, bosses, need, offerings)
     log_of = ref.record.get("wcl") or {}
     head = [f"# route {name}: {ref.clock()}", f"named_route {number} {name} given | raider.io run {run_id}" + (f", Warcraft Logs {log_of['report']}#{log_of['fight']}" if log_of.get("report") else "")]
@@ -1425,11 +1431,8 @@ def replay_file(run_id, ref, mpc, dbc, lo, hi):
         at += [(ref.fs(t), member[a], x, y) for t, x, y in kept]
     body += [f"at {t:.2f} {n} {x:.2f} {y:.2f}" for t, n, x, y in sorted(at)]
 
-    kinds, mapped = Counter(), Counter()
+    kinds = Counter()
     for p in presses:
-        spell = burst_spells.SPELL_AS.get(p.spell, p.spell)
-        if spell != p.spell:
-            mapped[p.spell, spell] += 1
         target, actor = p.target, actors.get(p.target)
         if target == p.source:
             on = "self"
@@ -1441,7 +1444,7 @@ def replay_file(run_id, ref, mpc, dbc, lo, hi):
         else:
             on = "none"
         kinds[member[p.source], on.split()[0]] += 1
-        body.append(f"cast {ref.fs(p.t):.2f} {member[p.source]} {spell} {on}")
+        body.append(f"cast {ref.fs(p.t):.2f} {member[p.source]} {p.spell} {on}")
 
     doubts, total = [], Counter(p.spell for p in presses)
     for found, how in ((rpl.shared_millisecond(presses), "at the millisecond of another cast"),
@@ -1452,7 +1455,6 @@ def replay_file(run_id, ref, mpc, dbc, lo, hi):
     notes = [f"left out: {pet_casts} casts of pets, totems and guardians"]
     notes += [f"left out: {spell} {name(spell)}, passive in DB2: {n} casts" for spell, n in sorted(passive.items())]
     notes += [f"left out: {spell} {name(spell)}, a pickup the log writes as a cast: {n}" for spell, n in sorted(pickups.items())]
-    notes += [f"written as {book}: the log's {spell} {name(spell)}, {n} casts" for (spell, book), n in sorted(mapped.items())]
     if repeats:
         notes.append(f"listed once: casts within {rpl.SAME_CAST_MS} ms of the same player's cast of the spell, whole log: "
                      + ", ".join(f"{spell} {name(spell)} {n}" for spell, n in repeats.most_common()))

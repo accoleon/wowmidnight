@@ -171,8 +171,9 @@ class Dungeon(places.Layout):
         return m[1].split() if m else []
 
     def own_log(self, name):
-        """The stored run a route was read from; None for a route without a corridor."""
-        return next((r for r in self.corridor_runs(name)[:1] if r in self.records()), None)
+        """The stored run a route was read from: the first of its corridor, or RUN of a route named log-RUN; None when it is not stored."""
+        named = re.fullmatch(r"log-(\d+)", name)
+        return next((r for r in (self.corridor_runs(name) or (named.groups() if named else ()))[:1] if r in self.records()), None)
 
     def settings(self):
         """What the data file and DB2 say, for a kept result's state; not what is read from the stored runs."""
@@ -198,10 +199,13 @@ class Dungeon(places.Layout):
 
     def log_beside(self, route, level, specs, unread=()):
         """The log a key is compared with: {log, own, shared}; None without one. The log its route was read from when that was played at the key's
-        level, else of `level_logs` the one whose group has the most specializations of the party, then the fewest deaths, then the shortest time."""
+        level, which no other log replaces: when it is in `unread` {log: why} the comparison is refused. Else of
+        `level_logs` the one whose group has the most specializations of the party, then the fewest deaths, then the shortest time."""
         shared = lambda r: sum((Counter(specs) & Counter(self.logged[r]["specs"])).values())  # noqa: E731
         own = self.own_log(route)
-        if own in self.logged and own not in unread and self.logged[own]["level"] == level:
+        if own in self.logged and self.logged[own]["level"] == level:
+            if own in unread:
+                raise mpc.Fail(f"route {route} was read from log {own}, which cannot be read, and its keys are compared with no other: {unread[own]}")
             return dict(log=own, own=True, shared=shared(own))
         order = sorted(self.level_logs(level, unread), key=lambda r: (-shared(r), self.logged[r]["deaths"], self.logged[r]["time"], r))
         return dict(log=order[0], own=order[0] == own, shared=shared(order[0])) if order else None
@@ -1841,15 +1845,15 @@ def compare_groups(keys, log_of):
 
 
 def read_logs(dun, pool, wanted, notes, clock):
-    """({log: its tables}, the logs that cannot be read) of what `wanted(unread)` names: a log that cannot be read is replaced by the next choice."""
-    logs, unread = {}, []
+    """({log: its tables}, {log that cannot be read: why}) of what `wanted(unread)` names: a log that cannot be read is replaced by the next choice."""
+    logs, unread = {}, {}
     while left := [r for r in wanted(unread) if r not in logs]:
         for run, job in [(r, pool.submit(read_log, dun, r)) for r in left]:
             try:
                 logs[run], took = job.result()
                 clock.part(f"  log {run}", took)
             except mpc.Fail as e:
-                unread.append(run)
+                unread[run] = str(e)
                 notes.append(f"log {run} cannot be read, so no key is compared with it: {e}")
     return logs, unread
 

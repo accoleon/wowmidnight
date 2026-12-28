@@ -156,7 +156,7 @@ def make_db(root, wipe_at=None):
                                                      "original": 80, "staggered": 40, "health_removed": 40, "front": i % 2 == 0})
     for i in range(2):
         ev(42 + i, 1, "Combat", "damage", "taken", {"spell": 0, "source_entry": 500, "source": "Brute", "outcome": "dodge"})
-    ev(45, 1, "Combat", "damage", "taken", {"spell": 124255, "health_removed": 5, "original": 5})
+    ev(45, 1, "Combat", "damage", "taken", {"spell": 124255, "health_removed": 5, "original": 69, "absorbed": 64, "absorbs": "1300642:64"})
     ev(46, 1, "Combat", "damage", "stagger_cleared", {"spell": 119582, "amount": 100})
     # the creatures of the gathers: the spawn of each of ours
     for i in range(5):
@@ -262,6 +262,36 @@ def test_survival_pool(env):
     # ours: taken 405 (ticks 5), staggered 400, cleared 100, heal 200, over 32 alive s
     assert sec["headline"]["effective loss ours /s"] == pytest.approx((405 - 5 + 400 - 100 - 200) / 32)
     assert terms["Stagger cleared share"][2] == pytest.approx(0.25)
+    assert terms["absorbs other than the pool /s"][2] == pytest.approx(64 / 32)      # a shield on a Stagger tick; it is no incoming damage
+    assert terms["incoming after mitigation /s"][2] == pytest.approx(800 / 32)
+
+
+def test_the_hits_of_a_log_apart_by_the_aura_on_the_target_and_the_creatures_struck(mc):
+    """Player 2 strikes creature 50 and 51 at once at 10 s and 50 alone at 20 s; its aura 208086 stands on 50 from 5 to 15 s. Another player's
+    aura is not its own, and a page that also asks for a type is not every event of the aura."""
+    def fight(filters):
+        f = mc.RefFight.__new__(mc.RefFight)
+        f.start_ms, f.end_ms, f.zero_ms, f.fight, f.code, f.label = 0, 30_000, 0, 1, "Xy", "Xy#1"
+        f.players, f.owner = lambda: {2: {"spec": "Warrior-Arms"}, 3: {"spec": "Rogue-Outlaw"}}, dict
+        ev = lambda t, kind, source, target: dict(timestamp=t, type=kind, sourceID=source, targetID=target, abilityGameID=208086)  # noqa: E731
+        got = [ev(5000, "applydebuff", 2, 50), ev(6000, "applydebuff", 3, 51), ev(15000, "removedebuff", 2, 50)]
+        f.pages = {"a": 'events(dataType: All, fightIDs: [1], filterExpression: "%s", limit: 10000)' % filters}
+        f.cache = SimpleNamespace(dir=filters, page=lambda n: {"data": events(got)})
+        return f
+    rows = fight("ability.id in (334783,208086)").creature_aura(208086, 30)
+    assert mc.aura_up(rows[2, "50.0"], 10) and not mc.aura_up(rows[2, "50.0"], 20) and not mc.aura_up(rows[2, "51.0"], 10)
+    for other in ("ability.id in (1208086)", "ability.id in (208086) and type = 'cast'"):
+        with pytest.raises(mc.Fail, match="no events of aura 208086 on creatures"):
+            fight(other).creature_aura(208086, 30)
+    blow = (False, 845)
+    assert mc.strikes([(10, blow, "50"), (10.03, blow, "51"), (20, blow, "50"), (20, (True, 845), "51")]) == \
+        {(10, blow, "50"): 2, (10.03, blow, "51"): 2, (20, blow, "50"): 1, (20, (True, 845), "51"): 1}
+
+
+def test_align_takes_a_boss_as_its_window(env):
+    make_cache(env)
+    r = run(env, "align", "--ref", "123", "--window", "boss:77", "--on", "500", "--cache", str(env / "wcl"))
+    assert r.returncode == 2 and "the reference has no blow on a boss 77" in r.stderr
 
 
 def test_uncovered_window_fails_loudly(env):

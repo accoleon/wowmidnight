@@ -9,14 +9,14 @@ import re
 from collections import Counter, defaultdict, namedtuple
 
 import corridor as cor
-from ways import AGGRO_YD, way_distance
+from ways import AGGRO_YD, segment_distance, way_distance
 
 Creature = namedtuple("Creature", "key entry t x y last died")          # died: the second of its death, None when the log has none
 Boss = namedtuple("Boss", "entry first last")
 Pull = namedtuple("Pull", "number spawns first last into lives extra")  # last: of the pack's first blows; lives: its last blow; extra: not in the log
 Gather = namedtuple("Gather", "pulls first came stand until")           # stand (x, y); the tank is there from `came` to `until`
 Lust = namedtuple("Lust", "t spell pull boss after")                    # after: seconds from the pull's (the boss's) first blow
-Built = namedtuple("Built", "pulls gathers lusts left lost passages forces")
+Built = namedtuple("Built", "pulls gathers lusts left lost passages forces elsewhere", defaults=((),))
 
 DRAG_YD = 200.0        # a creature dragged with a pack is first struck at most this far from its spawn
 SAME_FIGHT_S = 120.0   # and at most this long before or after a creature of that pack
@@ -24,8 +24,8 @@ HALF = .5              # the share of a pack that has to be paired for a dragged
 SAME_WALK_S = 35.0     # a pull struck this soon after the last first blow of a gather that still lives is drawn to it
 CARRY_KEYS = 20        # the key level from which a carried pull is carried
 CONCEAL_S = 15.0       # Shroud of Concealment
-PASSED_YD = 15.0       # the tank is past a passage when it comes this near its last point
-BESIDE_YD = 45.0       # or, on another way past the same creatures, where it comes nearest to it within this distance
+BESIDE_YD = 45.0       # a tank this near the first and the last point of a passage may be walking it: it is when its way comes within `cor.SAME_WAY_YD` of every point
+WALK_S = 90.0          # from the first point to the last within this time
 
 LUSTS = {2825: "Bloodlust", 32182: "Heroism", 80353: "Time Warp", 264667: "Primal Rage", 390386: "Fury of the Aspects"}
 CONCEAL = 114018
@@ -95,8 +95,9 @@ def built(log, creatures, spawns, bosses, forces, lusts=(), also=(), passages=()
         carried = boss and not extra and 2 * sum(dead[sp].last > boss.first for sp in ids) > len(ids)
         pulls.append(Pull(number, ids, first, last, boss.entry if carried else 0, lives, extra))
     log.spawn = {sp: c for sp, c in dead.items()}
-    return Built(pulls, gathers(log, pulls), [lust(t, spell, pulls, bosses) for t, spell in lusts], left, lost,
-                 taken_over(passages, pulls, dead, log.track), sum(forces.get(spot[sp].entry, 0) for p in pulls for sp in p.spawns))
+    taken, elsewhere = taken_over(passages, pulls, dead, log.track)
+    return Built(pulls, gathers(log, pulls), [lust(t, spell, pulls, bosses) for t, spell in lusts], left, lost, taken,
+                 sum(forces.get(spot[sp].entry, 0) for p in pulls for sp in p.spawns), elsewhere)
 
 
 def passed_at(track, places, until):
@@ -150,24 +151,56 @@ def lust(t, spell, pulls, bosses):
     return Lust(t, spell, begun[-1].number, None, t - begun[-1].first) if begun else Lust(t, spell, None, None, 0)
 
 
-def taken_over(passages, pulls, dead, track):
-    """[(passage, route pull it comes before)] of the guide's passages whose creatures this log's party also left standing as its tank came past
-    them. A passage is taken over once, whichever route it was written for."""
-    out, seen = [], set()
-    for p in passages:
-        if tuple(sorted(p.spawns)) in seen:
+def followed(way, track):
+    """(yards, second past it) of the time a tank keeps nearest to the way of a passage: the distance of the way's point furthest from the
+    tank's own way, on straight lines between its samples, from its approach to the first point to the one to the last; None when it
+    never comes near both ends in that order."""
+    ends = [approaches(track, way[i][:2]) for i in (0, -1)]
+    best = None
+    for past in ends[1]:
+        begun = [t for t in ends[0] if past - WALK_S <= t < past]
+        if not begun:
             continue
-        x, y = p.way[-1][:2]
-        near = [(math.dist((u, v), (x, y)), t) for t, u, v in track if t < min((dead[sp].t for sp in p.spawns if sp in dead), default=math.inf)]
-        past = next((t for d, t in near if d <= PASSED_YD), None) or next((t for d, t in sorted(near)[:1] if d <= BESIDE_YD and not dead.keys() & set(p.spawns)), None)
-        if past is None:
+        path = [(x, y) for t, x, y in cor.between(track, begun[-1], past)]
+        yd = max(min((segment_distance(p[:2], a, b) for a, b in zip(path, path[1:])), default=math.inf) for p in way)
+        best = min(best or (yd, past), (yd, past))
+    return best
+
+
+def approaches(track, place):
+    """The seconds of the samples at which a tank is nearest to a place, one for each time it comes within BESIDE_YD."""
+    out, near = [], []
+    for t, x, y in [*track, (math.inf, math.inf, math.inf)]:
+        if (yd := math.dist((x, y), place)) <= BESIDE_YD:
+            near.append((yd, t))
+        elif near:
+            out.append(min(near)[1])
+            near = []
+    return out
+
+
+def taken_over(passages, pulls, dead, track):
+    """([(passage, route pull it comes before)], [(passage, yards)] of those its tank does not walk) of the guide's passages whose
+    creatures this log's party also left standing as its tank walked the way of the passage: every point of it within `cor.SAME_WAY_YD`. The
+    yards are infinite when it does not come near both its ends. Of the passages past the same creatures, whichever route they were written for,
+    it is the one the tank keeps nearest to."""
+    fits = defaultdict(list)
+    for n, p in enumerate(passages):
+        until = min((dead[sp].t for sp in p.spawns if sp in dead), default=math.inf)
+        yd, past = followed(p.way, [s for s in track if s[0] < until]) or (math.inf, None)
+        fits[tuple(sorted(p.spawns))].append((yd, n, past))
+    out, elsewhere = [], []
+    for found in fits.values():
+        yd, n, past = min(found)
+        p = passages[n]
+        if yd > cor.SAME_WAY_YD:
+            elsewhere.append((p, yd))
             continue
         # The first blow on a pull may come from afar before the tank is past; a pack the log's party passes has its second from the tank's own way.
         before = next((q.number for q in pulls if q.first >= past - (0 if q.extra else cor.CONTACT_GAP_S) and not set(q.spawns) & set(p.spawns)), None)
         if before:
-            seen.add(tuple(sorted(p.spawns)))
             out.append((p, before))
-    return sorted(out, key=lambda row: row[1])
+    return sorted(out, key=lambda row: row[1]), elsewhere
 
 
 def concealed(track, casts, spawns, dead):

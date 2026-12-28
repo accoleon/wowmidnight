@@ -757,7 +757,7 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None):
     dun = load_run().Dungeon(layout)
     found = [(db, k) for db, k in found if k.challenge_mode == dun.mode]
     many = len({db.label for db, _ in found}) > 1
-    unread, logs = set(), {}
+    unread, logs = {}, {}
     specs_of = lambda k: [m["spec"] for m in k.members.values()]  # noqa: E731
 
     def chosen(k):
@@ -775,7 +775,7 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None):
                 except MC.Fail as e:
                     if ref:
                         raise
-                    unread.add(run)
+                    unread[run] = str(e)
                     notes.append(f"log {run} is not read: {e}")
         sides = [j.result() for j in jobs]
     pairs = [(s, logs[c]) for s, (_, k) in zip(sides, found) if (c := chosen(k))]

@@ -481,20 +481,39 @@ class RefFight:
         unfiltered cached pages do not cover the window."""
         lo = self.zero_ms + int(round(lo_s * 1000)) if lo_s is not None else self.start_ms
         hi = self.zero_ms + int(round(hi_s * 1000)) if hi_s is not None else (self.end_ms or 10 ** 15)
-        merged, stamps, spans = self._merged(data_type, hostility, extra_ok)
+        merged, stamps, spans = self._merged(self._event_pages(data_type, hostility, extra_ok))
         if check:
-            cur = lo
-            for s, e in sorted(spans):
-                if s <= cur:
-                    cur = max(cur, e)
-            if cur < hi and not (self.end_ms and cur >= self.end_ms):
+            if not self._covered(spans, lo, hi):
                 have = ", ".join(f"{self.fs(s):.1f}-{self.fs(e):.1f}" for s, e in sorted(spans)[:6]) or "none"
                 raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} from "
                            f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, s: {have})")
         return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
 
-    def _merged(self, data_type, hostility, extra_ok):
-        pages = self._event_pages(data_type, hostility, extra_ok)
+    def _covered(self, spans, lo, hi):
+        cur = lo
+        for s, e in sorted(spans):
+            if s <= cur:
+                cur = max(cur, e)
+        return cur >= hi or bool(self.end_ms and cur >= self.end_ms)
+
+    def creature_aura(self, aura, hi_s):
+        """{(player, "id.instance" of the creature): [(s, on|change|off)]} of an aura the players put on creatures, from the fight's start to
+        `hi_s`. No page of every debuff is cached, but pages of all events of some abilities are: read where the aura is one of them."""
+        kinds = {"applydebuff": "on", "removedebuff": "off", "refreshdebuff": "change", "applydebuffstack": "change", "removedebuffstack": "change"}
+        pages = [(n, False, s, e) for n, _, s, e in self._event_pages("All", "Friendlies", True)
+                 if (m := re.search(r'filterExpression: "ability\.id in \(([\d, ]+)\)"', self.pages[n])) and str(aura) in re.split(r", ?", m[1])]
+        merged, _, spans = self._merged(pages)
+        if not self._covered(spans, self.start_ms, self.zero_ms + int(hi_s * 1000)):
+            raise Fail(f"the Warcraft Logs cache has no events of aura {aura} on creatures over the window of {self.label}: it needs the pages of "
+                       f'events(dataType: All, fightIDs: [{self.fight}], filterExpression: "ability.id in ({aura})")')
+        players, owner, out = self.players(), self.owner(), defaultdict(list)
+        for e in merged:
+            source = owner.get(e.get("sourceID"), e.get("sourceID"))
+            if e["type"] in kinds and e.get("abilityGameID") == aura and source in players:
+                out[source, f'{e["targetID"]}.{e.get("targetInstance", 0)}'].append((self.fs(e["timestamp"]), kinds[e["type"]]))
+        return out
+
+    def _merged(self, pages):
         key = self.cache.dir, tuple(pages)
         if key not in _EVENTS:
             got, spans = {}, []
@@ -1908,6 +1927,11 @@ def survival(ctx):
                     O["swings_avoided"] += 1
                 continue
             O["taken"] += d.get("health_removed") or 0
+            for part in (d.get("absorbs") or "").split(","):   # a tick of the pool is absorbed too
+                if ":" in part:
+                    s, a = part.split(":")[:2]
+                    if not pool or int(s) != pool["absorb"]:
+                        o_absorb_by[ctx.spells.name(int(s))] += int(a)
             if pool and d.get("spell") == pool["tick"] and not d.get("source_entry"):
                 O["tick"] += d.get("health_removed") or 0
                 continue
@@ -1919,11 +1943,6 @@ def survival(ctx):
                 O["swings"] += 1
                 O["landed"] += 1
                 O["behind"] += d.get("front") is False
-            for part in (d.get("absorbs") or "").split(","):
-                if ":" in part:
-                    s, a = part.split(":")[:2]
-                    if not pool or int(s) != pool["absorb"]:
-                        o_absorb_by[ctx.spells.name(int(s))] += int(a)
         if pool:
             for t, g, d in o.rows([tank], "damage", "stagger_cleared", w.lo, end, P.run):
                 if d.get("spell"):   # spell 0 is the pool reset at death
@@ -4088,6 +4107,7 @@ for _n in ANALYSES:
     make_command(_n)
 
 
+STRIKE_S = 0.05     # the hits of one ability on several creatures lie this close
 HIT_TENTHS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 
 
@@ -4097,41 +4117,82 @@ def aura_up(rows, t):
     return before[-1] != "off" if before else bool(rows) and rows[0][1] != "on"
 
 
-def hit_sizes(ctx, spells, aura=None):
+def strikes(hits):
+    """{(t, kind, creature): creatures struck} of one player's hits [(t s, kind, creature)], kind an ability of it or of its pet: the hits
+    at most STRIKE_S after the first of them are one strike."""
+    out, open_ = {}, {}
+    for t, kind, target in sorted(hits, key=lambda h: h[0]):
+        if kind not in open_ or t - open_[kind][0] > STRIKE_S:
+            open_[kind] = t, set()
+        open_[kind][1].add(target)
+        out[t, kind, target] = open_[kind][1]
+    return {k: len(v) for k, v in out.items()}
+
+
+def hit_sizes(ctx, spells, aura=None, target_aura=None, by_struck=False):
     """The spread of the plain hits of `spells` per spec: equal lower and middle hits and a smaller mean are a buff that stands for less time,
-    a spread that is smaller throughout is the hit itself."""
+    a spread that is smaller throughout is the hit itself. Apart by an aura on the player, by one of the player's own on the creature it hits (the
+    log alone) and by the creatures one strike hits."""
     sec = Section("hits", "The spread of the hits that are not critical, reference against ours")
     rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
     sec.sources += [f"reference {ctx.ref.label} DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: damage_done without the critical flag, "
                     f"{len(wp)} parties, {ctx.win.describe()}; pets apart"]
     rdmg = ref_player_damage(ctx.ref, rw.lo, rw.hi)
     stands = ref_auras(ctx.ref, 0, rw.hi) if aura else {}
+    on_creature = ctx.ref.creature_aura(target_aura, rw.hi) if target_aura else {}
     if aura:
         sec.sources.append(f"up / down: {ctx.spells.name(aura)} {aura} stands on the player at the hit")
+    if target_aura:
+        sec.sources.append(f"on / not on the target: the player's own {ctx.spells.name(target_aura)} {target_aura} stands on the creature at the hit")
+        if wp:
+            sec.notes.append("ours is not split by the aura on the target: the archive holds the auras of members alone")
+    if by_struck:
+        sec.sources.append(f"N struck: the creatures the strike hits, critical hits among them; a strike = the hits of one ability of one player at most {STRIKE_S * 1000:g} ms after its first")
     shares, owner = defaultdict(list), ctx.ref.owner()
+
+    def parts(pet, spell, held, own, struck, t, target):
+        """The row a hit counts in: `held` the player's rows of `aura`, `own` those of `target_aura` on the creature (None: not known)."""
+        return (bool(pet), spell, bool(aura) and aura_up(held, t), None if own is None else aura_up(own, t),
+                target_group(struck[t, (bool(pet), spell), target]) if by_struck else 0)
+
+    def label(key):
+        pet, spell, up, on, struck = key
+        said = [("down", "up")[up]] if aura else []
+        said += [("not on the target", "on the target")[on]] if on is not None else []
+        said += [f"{TARGET_GROUPS[struck][1]} struck"] if by_struck else []
+        return ", ".join([("[pet] " if pet else "") + ctx.spells.name(spell), *said])
+    ref_struck = {a: strikes([(t, (bool(pet), spell), target) for t, spell, _, pet, _, target in rows if spell in spells]) for a, rows in rdmg.items()} if by_struck else {}
+    ref_parts = lambda a, pet, spell, t, target: parts(pet, spell, stands[a][aura] if aura else (), on_creature.get((a, target), []) if target_aura else None,  # noqa: E731
+                                                       ref_struck.get(a), t, target)
+    creatures = {(a, h[0], h[5]) for a, rows in rdmg.items() for h in rows if h[1] in spells}
     for e in ref_damage_events(ctx.ref, rw.lo, rw.hi):
         if e["type"] == "damage" and e.get("unmitigatedAmount") and e.get("hitType") != 2 and e.get("abilityGameID") in {s or 1 for s in spells}:
-            src = e.get("sourceID")
-            shares[owner.get(src, src), src in owner, e["abilityGameID"]].append((e.get("amount", 0) + e.get("absorbed", 0)) / e["unmitigatedAmount"])
+            src, t, target = e.get("sourceID"), ctx.ref.fs(e["timestamp"]), f'{e["targetID"]}.{e.get("targetInstance", 0)}'
+            a, spell = owner.get(src, src), 0 if e["abilityGameID"] == 1 else e["abilityGameID"]
+            if (a, t, target) in creatures:
+                shares[a, ref_parts(a, src in owner, spell, t, target)].append((e.get("amount", 0) + e.get("absorbed", 0)) / e["unmitigatedAmount"])
     sec.sources.append("after mitigation: the median share of a plain hit's unmitigated amount that lands (armor, the creature's own reductions), the log alone")
     for spec in ctx.specs()[0]:
         ref, ours = defaultdict(list), defaultdict(list)
         for a in ctx.ref_spec(spec):
-            for t, spell, amount, pet, crit, _ in rdmg.get(a, []):
+            for t, spell, amount, pet, crit, target in rdmg.get(a, []):
                 if spell in spells and not crit:
-                    ref[bool(pet), spell, bool(aura) and aura_up(stands[a][aura], t)].append(amount)
+                    ref[ref_parts(a, pet, spell, t, target)].append(amount)
         for P, w in wp:
             held = our_auras(P, w.hi) if aura else {}
             for g in (g for g, m in P.members.items() if m["spec"] == spec):
                 hits = our_damage(P, g, w.lo, w.hi)
-                for (t, spell, amount, pet, _, _), crit in zip(hits, our_crits(P, g, w.lo, w.hi) or [False] * len(hits)):
+                struck = strikes([(t / 1000, (bool(pet), spell), target) for t, spell, _, pet, target, _ in hits if spell in spells]) if by_struck else None
+                for (t, spell, amount, pet, target, _), crit in zip(hits, our_crits(P, g, w.lo, w.hi) or [False] * len(hits)):
                     if spell in spells and not crit:
-                        ours[bool(pet), spell, bool(aura) and aura_up(held[g][aura], t / 1000)].append(amount)
+                        ours[parts(pet, spell, held[g][aura] if aura else (), None, struck, t / 1000, target)].append(amount)
         rows = []
-        for key in sorted(set(ref) | set(ours)):
-            share = [x for a in ctx.ref_spec(spec) for x in shares.get((a, key[0], key[1] or 1), [])]
+        for key in sorted(set(ref) | set(ours), key=lambda k: (k[0], k[1], k[2], k[4], k[3] is None, k[3] or False)):
+            share = [x for a in ctx.ref_spec(spec) for x in shares.get((a, key), [])]
             for side, got in (("reference", sorted(ref[key])), ("ours", sorted(ours[key]))):
-                rows.append([key[1], ("[pet] " if key[0] else "") + ctx.spells.name(key[1]) + (("", ", down", ", up")[1 + key[2]] if aura else ""), side, len(got)]
+                if target_aura and not got:
+                    continue
+                rows.append([key[1], label(key), side, len(got)]
                             + [got[min(int(q * len(got)), len(got) - 1)] if got else None for q in HIT_TENTHS] + [med(share) if side == "reference" else None])
         if rows:
             sec.table(spec, ["spell", "ability", "side", "hits"] + [f"{q:.0%} below" for q in HIT_TENTHS] + ["after mitigation"], rows)
@@ -4142,9 +4203,12 @@ def hit_sizes(ctx, spells, aura=None):
 @common
 @click.option("--spell", "hit_spells", type=int, multiple=True, required=True, help="a spell id, 0 for the swings (repeatable)")
 @click.option("--aura", type=int, help="count the hits while this aura stands on the player apart from the others")
+@click.option("--target-aura", type=int, help="count the log's hits on a creature that carries this aura of the player apart from the others (a debuff id; "
+              "needs its events in the cache; ours records no aura of a creature)")
+@click.option("--by-struck", is_flag=True, help="count the hits apart by the creatures one strike of the ability hits")
 def hits_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    emit([with_gathers(hit_sizes(ctx, set(kw["hit_spells"]), kw["aura"]), ctx)], kw, ctx)
+    emit([with_gathers(hit_sizes(ctx, set(kw["hit_spells"]), kw["aura"], kw["target_aura"], kw["by_struck"]), ctx)], kw, ctx)
 
 
 def cast_power(ctx):

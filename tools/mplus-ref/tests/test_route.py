@@ -90,6 +90,23 @@ def test_a_passage_is_taken_over_when_its_creatures_stay_alive():
     assert not killed.passages
 
 
+def test_a_passage_the_log_walks_around_is_not_taken_over():
+    """The passage crosses beside the archer; the log's tank comes within 30 yd of its end by another way and leaves the creature alive too."""
+    around = SimpleNamespace(spawns=(401,), way=[(190, 0, 0, False), (200, 60, 0, False), (215, 0, 0, False)], means=[("conceal", 114018, 0, 0, None)], comment="")
+    apart = SimpleNamespace(spawns=(401,), way=[(190, 80, 0, False), (215, 30, 0, False)], means=[], comment="")
+    got = route(passages=[around, apart])
+    assert not got.passages and [(p is around, round(yd)) for p, yd in got.elsewhere] == [(True, 60)]
+    back = SimpleNamespace(spawns=(401,), way=[(215, 0, 0, False), (120, 0, 0, False)], means=[], comment="")
+    assert not route(passages=[back]).passages      # the tank walks it the other way
+
+
+def test_of_the_ways_past_one_pack_the_one_the_log_walks_is_taken():
+    wide = SimpleNamespace(spawns=(401,), way=[(190, 12, 0, False), (215, 12, 0, False)], means=[], comment="")
+    near = SimpleNamespace(spawns=(401,), way=[(190, 2, 0, False), (215, 2, 0, False)], means=[], comment="")
+    ((p, _),) = route(passages=[wide, near]).passages
+    assert p is near
+
+
 def test_a_pack_beside_the_way_of_a_concealed_party_is_named():
     ((t, pack, yd),) = rte.concealed(TRACK, [60], SPAWNS[4:], {})
     assert t == 60 and pack[0].id == 401 and yd == 5

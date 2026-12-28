@@ -13,7 +13,7 @@ from pathlib import Path
 
 # Raid haste: action `haste`, whichever class brings it.
 HASTE = {2825, 32182, 80353, 264667, 272678, 390386, 466904}
-# Casts the log gives under another id than the button of the player's spellbook.
+# Casts the log gives under another id than the button of the player's spellbook: a guide's line names the button.
 SPELL_AS = {446035: 227847,     # Bladestorm (Slayer) -> Bladestorm
             432472: 432459}     # Sacred Weapon -> Holy Armaments (Holy Bulwark): one button
 # Counted whatever the data says. WINDOW spells open windows like any long cooldown; MEMBER spells are placed wherever they are
@@ -21,6 +21,8 @@ SPELL_AS = {446035: 227847,     # Bladestorm (Slayer) -> Bladestorm
 WINDOW, MEMBER, FOLLOW = "window", "member", "follow"
 INCLUDE = {114050: WINDOW,      # Ascendance: a scripted effect
            265221: WINDOW,      # Fireblood: strength; the data's other effect is a dispel
+           360194: WINDOW,      # Deathmark: a bleed, and more damage taken from its rogue
+           228260: WINDOW,      # Voidform: scripted, spell damage
            432459: FOLLOW,      # Holy Armaments: two charges spent as a generator, listed with the windows
            443454: FOLLOW,      # Ancestral Swiftness: 30 s, an instant cast spent in the rotation
            378081: FOLLOW,      # Nature's Swiftness: as Ancestral Swiftness

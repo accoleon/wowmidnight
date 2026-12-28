@@ -2,8 +2,11 @@
 
 Run: tools/mplus-ref/tests/selftest.sh
 """
+import importlib.machinery
+import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import replay as rpl  # noqa: E402
@@ -34,3 +37,16 @@ def test_a_targets_position_is_never_the_players():
     found = rpl.places([hit, own])
     assert found[PLAYER, 0] == [(2000, 3.0, -1.0)]
     assert found[CREATURE, 0] == [(1000, 7.0, -5.0)]
+
+
+def test_a_replay_writes_the_spell_the_log_says_was_cast(monkeypatch):
+    """Sacred Weapon 432472 stands on Holy Bulwark's button, a Slayer's Bladestorm 446035 on Bladestorm's: each is a cast of its own."""
+    loader = importlib.machinery.SourceFileLoader("mplus_ref_replay", str(Path(__file__).resolve().parent.parent / "mplus-ref"))
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_ref_replay", loader))
+    loader.exec_module(tool)
+    monkeypatch.setattr(tool.rpl, "spell_facts", lambda dbc, ids: {})
+    casts = [event(t, spell=spell) for t, spell in ((1000, 432472), (5000, 432459), (9000, 446035))]
+    ref = SimpleNamespace(master=lambda: ({}, {}), players=lambda: {PLAYER: dict(spec="Paladin-Holy", role="healer", name="Someone")}, owner=dict,
+                          events=lambda kind, side: casts if (kind, side) == ("Casts", "Friendlies") else [], fs=lambda t: t / 1000, zero_ms=0, clock=lambda: "clock")
+    lines, _ = tool.replay_file(7, ref, SimpleNamespace(NOT_A_CAST=()), None, 0, 100)
+    assert [x for x in lines if x.startswith("cast")] == ["cast 1.00 1 432472 none", "cast 5.00 1 432459 none", "cast 9.00 1 446035 none"]
