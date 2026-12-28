@@ -15,11 +15,13 @@
 #
 # The image is produced by docker/Dockerfile.trinitycore, which enforces the same
 # identity rules and resolves the same commit (tools/build/release-source.sh on
-# the host, tools/build/select-source.sh + stage-source.sh + release-build.sh in
-# the builder); `docker compose build` reaches it too. The build is incremental:
-# the objects and the staged sources live in a persistent BuildKit cache mount and
-# the build reconfigures itself when the revision, the source-file membership or
-# the toolchain/configure identity changes (docs/build-tooling.md).
+# the host). The compile runs in a container like a slice's builder and shares the
+# slices' ccache (tools/build/release-container.sh); the Dockerfile packages its
+# result. With --in-image the Dockerfile's own compile stage runs instead, as in
+# `docker compose build` (select-source.sh + stage-source.sh + release-build.sh in
+# the builder, its objects and ccache in BuildKit cache mounts). Both are
+# incremental and reconfigure when the revision, the source-file membership or the
+# toolchain/configure identity changes (docs/build-tooling.md).
 #
 # Usage:
 #   ./build-trinitycore.sh [options]
@@ -35,6 +37,8 @@
 #                        (writes nothing, builds nothing) and exit
 #       --json           Print the identity as one JSON object (implies --print-plan),
 #                        for tools that would otherwise parse the text
+#       --in-image       Compile in the Dockerfile's own stage, with a ccache of its own
+#                        (--no-cache and --force-run imply it)
 #       --no-cache       Do not use Docker's layer cache. On this daemon BuildKit
 #                        also serves the builder RUN's cache mounts empty, so this
 #                        is always a cold full build; use --force-run to re-run
@@ -85,6 +89,7 @@ APPLY_FRAMEWORK=1
 BUILD_TESTING=0
 NO_CACHE=0
 FORCE_RUN=0
+IN_IMAGE=0
 USE_CCACHE=1
 PROGRESS="auto"
 PRINT_PLAN=0
@@ -103,8 +108,9 @@ while [ $# -gt 0 ]; do
         --no-framework)  APPLY_FRAMEWORK=0; shift ;;
         --print-plan)    PRINT_PLAN=1; shift ;;
         --json)          AS_JSON=1; PRINT_PLAN=1; shift ;;
-        --no-cache)      NO_CACHE=1; shift ;;
-        --force-run)     FORCE_RUN=1; shift ;;
+        --in-image)      IN_IMAGE=1; shift ;;
+        --no-cache)      NO_CACHE=1; IN_IMAGE=1; shift ;;
+        --force-run)     FORCE_RUN=1; IN_IMAGE=1; shift ;;
         --no-ccache)     USE_CCACHE=0; shift ;;
         --plain)         PROGRESS="plain"; shift ;;
         -h|--help)       usage; exit 0 ;;
@@ -268,6 +274,16 @@ trap 'build_marker_stop "$IMAGE_BUILD_MARKER"' EXIT
 
 log "Building image $IMAGE from $MODE source ${SOURCE_SHORT} (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
 if docker buildx version >/dev/null 2>&1; then
+    if [ "$IN_IMAGE" = 0 ]; then
+        compiled="$(mktemp)"
+        trap 'build_marker_stop "$IMAGE_BUILD_MARKER"; rm -f "$compiled"' EXIT
+        bounded_run "build-trinitycore-compile" -- env TRINITY_BUILD_TYPE="$BUILD_TYPE" \
+            TRINITY_BUILD_TESTING="$BUILD_TESTING" TRINITY_USE_CCACHE="$USE_CCACHE" BUILDER_IMAGE="$BUILDER_BASE_IMAGE" \
+            "$ROOT/tools/build/release-container.sh" --repo "$SRC_PATH" --rev "$SOURCE_REV" --mode "$MODE" \
+            --jobs "$JOBS" --result "$compiled"
+        # The compiled tree stands for the Dockerfile's compile stage, which then does not run.
+        build_args+=(--build-context "builder=$(cat "$compiled")")
+    fi
     bounded_run "build-trinitycore" -- env DOCKER_BUILDKIT=1 docker buildx build \
         --load \
         --progress "$PROGRESS" \

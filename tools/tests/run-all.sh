@@ -129,10 +129,10 @@ SH_ALL=(
     tools/usage/tests/transcript-audit.sh
     tools/hooks/tests/statusline.sh
     tools/hooks/tests/sweep-attn.sh
-    # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
-    # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
+    # Trap bot-mgr-shared-container-race: the race gate itself is the nightly ThreadSanitizer run
+    # (tools/tsan/tsan nightly); this is its offline report-reading test.
     tools/tests/tsan.sh
-    # The queue's clang-tidy gate (tools/tidy/tidy): offline, a fake container.
+    # The clang-tidy run after a landing (tools/tidy/tidy): offline, a fake container.
     tools/tests/tidy.sh
     tools/tests/arg-guard.sh
     # No literal /home/<user> path in a tracked file outside docs/evidence and local_sql_fixes.
@@ -293,10 +293,10 @@ SH_FAST=(
     # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
     # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh
-    # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
-    # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
+    # Trap bot-mgr-shared-container-race: the race gate itself is the nightly ThreadSanitizer run
+    # (tools/tsan/tsan nightly); this is its offline report-reading test.
     tools/tests/tsan.sh
-    # The queue's clang-tidy gate (tools/tidy/tidy): offline, a fake container.
+    # The clang-tidy run after a landing (tools/tidy/tidy): offline, a fake container.
     tools/tests/tidy.sh
     tools/tests/arg-guard.sh
     # No literal /home/<user> path in a tracked file outside docs/evidence and local_sql_fixes.

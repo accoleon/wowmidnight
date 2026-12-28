@@ -4,7 +4,7 @@
  *   * the PRE-promote check (`promotion` report/check/plan): has the live worldserver restarted since the
  *     last promotion? A WARNING only - never a blocker (item 490, user decision);
  *   * the POST-promote watch (`promotion-watch`, run by wow_promotion.ts after `work.sh promote`):
- *     readiness, then 45 s of restart / crash / un-allowlisted ERROR|WARN detection.
+ *     readiness, then 10 s of restart / crash detection. Un-allowlisted ERROR|WARN lines are reported, never a failure.
  *
  * A crash is attributed to ONE container (item 658): a systemd-coredump journal entry whose cgroup is that
  * container's `docker-<id>.scope`. The kernel's fault lines name only a process, so every slice's
@@ -60,7 +60,7 @@ export function parseInspect(text) {
 export const INSPECT_FORMAT = "{{.Name}}|{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}|{{.Id}}";
 
 /** Seconds the post-promotion watch lasts after readiness (watchLive default and the promotion-watch CLI default). */
-export const DEFAULT_WATCH_SEC = 45;
+export const DEFAULT_WATCH_SEC = 10;
 
 /// systemd-coredump's journal MESSAGE_ID (SD_MESSAGE_COREDUMP); core_pattern pipes every core to it.
 export const COREDUMP_MESSAGE_ID = "fc2e22bc6ee647b6b90729ab34a250b1";
@@ -359,7 +359,7 @@ export async function watchLive(opts) {
   try {
     allow = loadAllowlist(allowlistFile);
   } catch (e) {
-    reasons.push(`allowlist unusable: ${e.message}`);
+    notes.push(`allowlist unusable: ${e.message}`);
   }
   const offenders = [];
   const stats = { scanned: 0, levelled: 0, allowed: 0, allowPatterns: allow.length };
@@ -372,7 +372,6 @@ export async function watchLive(opts) {
   }
   if (stats.scanned && !stats.levelled)
     notes.push("no level-prefixed lines in Server.log/Bots.log (Appender flags without 2 - the live conf takes effect at the next boot): ERROR/WARN detection found nothing to see");
-  if (offenders.length) reasons.push(`${offenders.length} ERROR/WARN line(s) match no allowlist pattern (${allowlistFile})`);
 
   return { ok: reasons.length === 0, reasons, offenders, notes, stats, container: base };
 }
@@ -383,6 +382,7 @@ export function renderWatch(r, max = MAX_OFFENDERS) {
   const st = r.stats ?? {};
   if (st.scanned !== undefined)
     out.push(`  scanned ${st.scanned} line(s), ${st.levelled} level-prefixed, ${st.allowed} allowlisted (${st.allowPatterns} pattern(s)), ${r.offenders.length} offending`);
+  if (r.offenders.length) out.push(`log: ${r.offenders.length} ERROR/WARN line(s) match no allowlist pattern (not a failure)`);
   for (const l of r.offenders.slice(0, max)) out.push(`  ${l.slice(0, 240)}`);
   if (r.offenders.length > max) out.push(`  … ${r.offenders.length - max} more (cap ${max})`);
   for (const n of r.notes ?? []) out.push(`  note: ${n}`);

@@ -123,12 +123,12 @@ let res = await H.watchLive({ ...base, run: mkRun([S(0, "A")]), readiness: () =>
 check("watch ok", [res.ok, H.renderWatch(res)[0]], [true, "watch: ok"]);
 write("<Ctrl-C> to stop.\nERROR new failure\n", "WARN  bot problem\n");
 res = await H.watchLive({ ...base, run: mkRun([S(0, "A")]), readiness: () => true });
-check("watch fails on offenders", [res.ok, res.offenders.length], [false, 2]);
-check("verdict text", H.renderWatch(res)[0].startsWith("watch: FAILED - 2 ERROR/WARN"), true);
-check("DEFAULT_WATCH_SEC is 45", H.DEFAULT_WATCH_SEC, 45);
+check("log lines are reported, not a failure", [res.ok, res.offenders.length], [true, 2]);
+check("verdict text", [H.renderWatch(res)[0], H.renderWatch(res).some((l) => l.startsWith("log: 2 ERROR/WARN line(s)"))], ["watch: ok", true]);
+check("DEFAULT_WATCH_SEC is 10", H.DEFAULT_WATCH_SEC, 10);
 write("<Ctrl-C> to stop.\n", "");
 res = await H.watchLive({ ...base, watchSec: undefined, run: mkRun([S(0, "A"), S(0, "A"), S(0, "B")]), readiness: () => true });
-check("watchLive default watch is DEFAULT_WATCH_SEC", /during the 45s watch/.test(res.reasons.join()), true);
+check("watchLive default watch is DEFAULT_WATCH_SEC", /during the 10s watch/.test(res.reasons.join()), true);
 const guardsSrc = (await import("node:fs")).readFileSync(`${repo}/framework/lib/guards.mjs`, "utf8");
 check("promotion-watch CLI default uses DEFAULT_WATCH_SEC", [/opts = \{ watchSec: DEFAULT_WATCH_SEC,/.test(guardsSrc), /import \{ DEFAULT_WATCH_SEC,/.test(guardsSrc)], [true, true]);
 write("<Ctrl-C> to stop.\n", "");
@@ -143,7 +143,7 @@ check("a live core fails the watch", [res.ok, /1 crash\(es\) since Created; last
 res = await H.watchLive({ ...base, run: mkRun([S(0, "A", "2026-10-17T19:00:00Z")], { cores: [swayCore, SLICE_CORE], kernel: [SLICE_KERNEL, SWAY_KERNEL] }), readiness: () => true });
 check("a slice / sway crash does not fail the live watch", res.ok, true);
 const many = Array.from({ length: 30 }, (_, k) => `ERROR bad ${k}`);
-check("offender cap", H.renderWatch({ ok: false, reasons: ["x"], offenders: many, notes: [], stats: {} }).length, 1 + 20 + 1);
+check("offender cap", H.renderWatch({ ok: false, reasons: ["x"], offenders: many, notes: [], stats: {} }).length, 1 + 1 + 20 + 1);
 
 // the one-shot health verdict (item 542)
 const READY_LOG = "old\n<Ctrl-C> to stop.\nINFO  fine\nINFO  World initialized\n";

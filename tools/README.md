@@ -41,7 +41,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `tc-probe/` | `tools/tc-probe/tc-probe snapshot status` | the world-DB snapshot (TDB + updates via `worldserver -u`) and the world facts both compilers check against: spawns, event-only gate, quest givers, phase reach |
 | `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
 | `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
-| `tidy/` | `tools/tidy/tidy gate --base REV --tip REV` | the merge queue's clang-tidy gate, in containers of the builder image; its configure, build and clang-tidy run at nice 19 (`WOW_TIDY_NICE`), as `dev-loop.sh`'s configure and build do (`BUILDER_NICE`) |
+| `tidy/` | `tools/tidy/tidy gate --base REV --tip REV` | clang-tidy on a diff, in containers of the builder image; the merge queue starts `tidy after` on what it landed, and a new finding opens a roadmap item; its configure, build and clang-tidy run at nice 19 (`WOW_TIDY_NICE`), as `dev-loop.sh`'s configure and build do (`BUILDER_NICE`) |
 | `travel-compiler/` | `python3 tools/travel-compiler/compile_travel.py --help` | LibRover instant-travel data -> the `bot_travel_edge` + gate `bot_condition` migration |
 | `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
 | `usage/` | `tools/usage/usage now` | Claude plan quota meter and router (`now`, `mark`, `delta`, `route`) |

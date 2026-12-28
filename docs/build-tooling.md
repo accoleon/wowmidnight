@@ -102,14 +102,30 @@ Prerequisites that are easy to miss:
 | Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (`Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
-compiles the working tree (read-only mount), keeps its own build directory and ccache, and never
-touches an image or the bundle. `./update-trinitycore.sh` is the upstream maintenance path: it
+compiles the working tree (read-only mount), keeps its own build directory, shares its ccache with the release build,
+and never touches an image or the bundle. `./update-trinitycore.sh` is the upstream maintenance path: it
 fast-forwards `master` (reporting `bots` drift, `--rebase-bots` to rebase it) and rebuilds through
 `./build-trinitycore.sh`.
 
 ## How an image build stays incremental
 
-Compilation is persistent, packaging is per build.
+Compilation is persistent, packaging is per build. `./build-trinitycore.sh` compiles in a container like a slice's
+builder (`tools/build/release-container.sh`): the same image, the source at `/src`, the build directory at `/build` and the
+volume `wowmidnight-builder-ccache`. ccache finds an object again only when the compile is the same to the byte, paths
+included, so what a slice compiled is not compiled again for the image that lands it.
+
+```
+$RUNTIME_ROOT/release-build/src    a clone that borrows the objects of trinitycore/, checked out at the revision
+$RUNTIME_ROOT/release-build/build  cmake build directory, objects, PCH, the last build identity
+$RUNTIME_ROOT/release-build/out    the install prefix of this build; it stands for the Dockerfile's compile stage
+                                   (`--build-context builder=...`), so the Dockerfile only packages it
+```
+
+The release compile runs on every hyperthread at nice 19; a slice's compile keeps to the CPUs of
+`tools/build/compile-cpus.sh`. Release builds take turns on a lock.
+
+`--in-image` (implied by `--no-cache` and `--force-run`) and `docker compose build` compile in the Dockerfile's own stage,
+with a ccache of their own:
 
 ```
 /cache/src    the staged revision (a git worktree of the copied tree, refreshed in place)
@@ -146,12 +162,12 @@ The cache therefore never decides what is built, and the revision stamp cannot g
 * a core-header or included-SQL change rebuilds its users through make/ccache, and an object can
   never be reused across a toolchain change because that wipes the directory;
 * simultaneous image builds serialise on the cache mount (`sharing=locked`), each resolving and
-  asserting its own revision; slice work does not use this mount at all.
+  asserting its own revision; slices and the default release build do not use this mount.
 
 ### Re-running the builder step (how to observe incremental work)
 
-A plain rerun of an unchanged `./build-trinitycore.sh` is a **BuildKit layer-cache
-hit**: docker serves the previous layer and the builder RUN does not execute at all,
+This section is about the Dockerfile's own compile stage. A plain rerun of an unchanged `--in-image` build is a
+**BuildKit layer-cache hit**: docker serves the previous layer and the builder RUN does not execute at all,
 so the returned image (and the `build-action` recorded in it) is from the last real
 execution - that proves nothing about what a warm rebuild would recompile.
 
@@ -176,11 +192,12 @@ want.
 
 | what | where | keyed by | stale risk |
 |---|---|---|---|
-| image objects / PCH | BuildKit cache mount `wowmidnight-trinity-images` (`/cache/build`) | revision + membership + toolchain/config guard, then make timestamps | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
-| image staged sources | same mount (`/cache/src`), refreshed by `git checkout` | content (only differing files are rewritten) | none: the staged tree is asserted to be the selected commit, clean |
-| image ccache | BuildKit cache mount `wowmidnight-trinity-ccache` | preprocessed source + flags | none: content-keyed |
+| release build | host directory `$RUNTIME_ROOT/release-build` | revision + membership + toolchain/config guard, then make timestamps | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
+| `--in-image` objects / PCH | BuildKit cache mount `wowmidnight-trinity-images` (`/cache/build`) | revision + membership + toolchain/config guard, then make timestamps | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
+| `--in-image` staged sources | same mount (`/cache/src`), refreshed by `git checkout` | content (only differing files are rewritten) | none: the staged tree is asserted to be the selected commit, clean |
+| `--in-image` ccache | BuildKit cache mount `wowmidnight-trinity-ccache` | preprocessed source + flags | none: content-keyed |
 | dev loop build | host directory `build/dev-loop` (live) or `stacks/active/<name>/build` (a slice) | make timestamps + `.d` files, plus a source-set fingerprint **and the configure-argv sha** (`.dev-loop-source-files` / `.dev-loop-argv-sha`), which force a reconfigure - and, on an argv change, a wipe of the objects | none, same membership argument as above; the argv marker is what stops a build directory from silently keeping the flags of an older `cmake-common.sh` |
-| dev loop ccache | named volume `wowmidnight-builder-ccache`, shared by slices | preprocessed source + flags | none; `TRINITY_CCACHE_SLOPPINESS`/`MAXSIZE` come from the shared file |
+| shared ccache | named volume `wowmidnight-builder-ccache`: slices, the live dev loop and the release build | preprocessed source + flags | none; `TRINITY_CCACHE_SLOPPINESS`/`MAXSIZE` come from the shared file |
 
 ## The dev loop (`./dev-loop.sh`)
 

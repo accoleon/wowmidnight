@@ -79,7 +79,7 @@ Run `tools/status/status` before acting on live state; never act on an earlier t
   in one step without asking again: `tools/framework/framework land <name> --item N --evidence "…"`
   (merge into main, `isolate remove <name>`, `roadmap done N`; `--lifecycle L` records that lifecycle instead, and an `umbrella` item lands with `--lifecycle open`).
 - **Park a branch an item deliberately leaves un-integrated as `hold/<name>`**.
-- **Restart live to apply a landed fix** that needs one (pre-restart check + the ready+45s watch), not a
+- **Restart live to apply a landed fix** that needs one (pre-restart check + the ready+10s watch), not a
   non-persistent GM workaround.
 - **Choices that need the user's call go in a decision digest**: a batched AskUserQuestion (4 per round,
   tradeoffs, recommended marked), never a question in prose - a report, an answer or a background job's

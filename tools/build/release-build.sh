@@ -196,12 +196,10 @@ else
     printf 'release-build: no configure (up to date: %s %s)\n' "$branch" "${revision:0:12}"
 fi
 
-# The compile keeps to the CPUs compiles may use; `nproc` counts those then.
-cpus="$(bash "$(dirname "${BASH_SOURCE[0]}")/compile-cpus.sh")"
-[ -z "$cpus" ] || taskset -pc "$cpus" $$ >/dev/null || printf 'release-build: warning: the compile is not confined to CPUs %s\n' "$cpus" >&2
 jobs="$JOBS"
 case "$jobs" in ''|0) jobs="$(nproc)" ;; esac
-# At the lowest priority: it compiles on every hyperthread while game servers run on the same host.
+# On every hyperthread, at the lowest priority: the game servers on the same host come first. A slice's compile keeps to
+# the CPUs of compile-cpus.sh; a landing waits for this one.
 nice -n "${RELEASE_BUILD_NICE:-19}" cmake --build "$BUILD" -- -j"$jobs" -k
 mkdir -p "$INSTALL"
 cmake --install "$BUILD" --prefix "$INSTALL"

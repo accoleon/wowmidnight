@@ -202,15 +202,16 @@ batch (a build failure bisects the batch), `:local` tagged `:prev` first and ret
 SHA when the live watch fails (the log names the migrations that stay applied); a batch that added a schema
 migration is held instead (no retag, `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`), then the plan of each auto-vplan head
 is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one headless judge: quota-gated on the plan, capped on the API key - *Headless Claude billing* above).
-Beside the build the batch passes the clang-tidy gate on its C++ (`tools/tidy/tidy`, below; the batch tip, then head by
-head from the pre-batch tip when it fails, so only the head that adds the problem fails and the rest is built again).
-After a landing whose diff changes shared state the queue starts `tools/tsan/tsan after` detached: the ThreadSanitizer
-gate on the newest landed tip, one run at a time, output in `$RUNTIME_ROOT/queue/tsan.log`; a race opens a priority 1
-roadmap item.
+The live watch fails on a crash, a restart or a server that does not get ready, and lasts 10 s once it is ready; a log
+line that matches no allowlist pattern is a note on the landed items. A slice head refused because the
+`bot_boss_event_cast` SQL is stale has it regenerated and committed on `bots`. A head with a companion conf branch fails
+before the build while main has uncommitted changes.
+After a landing the queue starts `tools/tidy/tidy after` detached on the landed diff: one run at a time, output in
+`$RUNTIME_ROOT/queue/tidy.log`. A new clang-tidy finding opens a priority 2 roadmap item and the landing stays.
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain
 install|status|release|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
 
-## Static analysis gate (clang-tidy)
+## Static analysis (clang-tidy)
 
 `tools/tidy/tidy gate --base A --tip B` analyzes the translation units a diff touches at B: every changed `.cpp`, and one
 including `.cpp` for a changed header no changed `.cpp` includes (capped with the cap reported). A TU's findings at A come
@@ -225,8 +226,8 @@ built on first use) against a worktree and a build directory per revision under 
 revision. A TU past `--tu-timeout` is reported as `timeout`, one that does not compile as `error`; neither is a finding.
 `tidy needs --base A --tip B` says whether a diff has C++ under `src/`; `tidy baseline [--rev R]` analyzes the whole
 tree into `$RUNTIME_ROOT/tidy/baseline-<sha>.{json,txt}`. An accepted finding is a reasoned line in
-`tools/tidy/suppressions.txt` (its `fp:` fingerprint or a substring of `file|check|function|message`). The queue runs the
-gate through `WOW_QUEUE_TIDY_CMD`; `tools/tests/tidy.sh` is its offline test.
+`tools/tidy/suppressions.txt` (its `fp:` fingerprint or a substring of `file|check|function|message`). The queue runs
+`tidy after` through `WOW_QUEUE_TIDY_CMD`; `tools/tests/tidy.sh` is its offline test.
 
 ## Source identity and image builds
 

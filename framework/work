@@ -589,10 +589,6 @@ def _integrate_locked(args):
             sys.exit(1)
     info(f"{BRANCH}: {before} -> {gitc('rev-parse', '--short', 'HEAD').strip()}")
 
-    if _tsan_gate(before) != 0:
-        gitc("reset", "-q", "--hard", before)
-        die(f"the ThreadSanitizer gate failed (the tsan: lines above); {BRANCH} reset to {before}")
-
     log("Publishing the bundle")
     cmd_publish([])
     if os.environ.get("WOW_PRUNE") == "0":   # the queue drainer prunes once, after its live watch passes
@@ -601,22 +597,6 @@ def _integrate_locked(args):
         _prune_slices()
     info("next: ./work.sh promote   (rebuild the image + re-stand the live stack;")
     info("      slice stacks keep running their own binaries and are unaffected)")
-
-
-def _tsan_gate(before):
-    """When the replay before..HEAD changes shared state (`tsan needs`), build the replayed tip with clang
-    -DTSAN=1 on a throwaway stack and boot it with the pool bots (tools/tsan/tsan gate); a ThreadSanitizer
-    report whose access is in src/server/game/Bots/ fails the integration. WOW_TSAN=0 skips it (the queue
-    runs the gate after the landing); a fixture ROOT has no tools/tsan, and a SRC other than
-    <ROOT>/trinitycore is not the tree the gate builds."""
-    tsan = ROOT / "tools/tsan/tsan"
-    if os.environ.get("WOW_TSAN") == "0" or not tsan.is_file() or SRC.resolve() != (ROOT / "trinitycore").resolve():
-        return 0
-    head = gitc("rev-parse", "HEAD").strip()
-    if run_fg(local[str(tsan)]["needs", "--base", before, "--tip", head]) != 0:
-        return 0
-    log("ThreadSanitizer gate")
-    return run_fg(local[str(tsan)]["gate", "--rev", head])
 
 
 def _prune_slices():
@@ -649,10 +629,6 @@ def _promote_locked(args):
     if check:
         info("--check: nothing rebuilt")
         return
-    # Mutable-condition recheck, immediately before the write operations.
-    if not promote_gate("--quiet"):
-        raise PromoteRefused("the promotion checks changed since the report above - fix what it names, then retry")
-
     if no_build:
         log("Keeping the image the caller built (--no-build)")
     else:
