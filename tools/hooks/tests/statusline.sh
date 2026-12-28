@@ -81,8 +81,8 @@ absent "NO_COLOR emits no escapes" "${ESC}[" "$OUT"
 LEDGER="$TMP/api-ledger.jsonl"
 printf '%s\n' '{"ts":"2026-11-20T10:00:00Z","tool":"research","cost_usd":1.5}' '{"ts":"2026-11-01T00:00:00Z","cost_usd":9}' \
   'not json' '{"ts":"2026-12-01T00:00:00Z","tool":"bot-watch","cost_usd":0.255}' >"$LEDGER"
-pace_cache() { # room cap api_room api_cap [server_room server_cap] -> the usage pace cache
-    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"slice_cap":%s,"api_slice_room":%s,"api_slice_cap":%s,"host_server_room":%s,"host_server_cap":%s,"ledger":"%s"}' \
+pace_cache() { # room cap api_room api_cap [server_room server_cap] -> the usage pace cache (the writer's share: 0)
+    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"slice_cap":%s,"api_slice_room":%s,"api_slice_cap":%s,"host_server_room":0,"host_server_total_room":%s,"host_server_cap":%s,"ledger":"%s"}' \
       "$1" "$2" "$3" "$4" "${5:-null}" "${6:-null}" "$LEDGER" \
       >"$WOW_STATE_DIR/usage-pace.json"
 }

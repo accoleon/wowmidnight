@@ -37,6 +37,7 @@ FAKE
 chmod +x "$TMP/bin/docker"
 PATH="$TMP/bin:$PATH"
 export FAKE_LOG="$TMP/docker.log" FAKE_REALM="127.0.0.1:8185" FAKE_ACCT=7
+export RUNTIME_ROOT="$TMP/rt"    # `up` records the server's owner there
 
 mkdir -p "$TMP/repo/stacks/active" "$TMP/repo/stacks/client-template"
 printf 'fixed\n' > "$TMP/repo/stacks/client-template/machine-id"
