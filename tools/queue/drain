@@ -43,8 +43,10 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      refused before the re-stand; live untouched) is neither: conf merges revert, `:prev` goes back to `:local`, bots
      returns to the pre-batch SHA, every head fails with the guard text, and nothing restarts or holds;
      the passed watch (or the hold) moves `refs/promoted/bots`, the last promoted revision, to the batch's tip; a
-     rollback leaves it alone, and after the heads land the drain runs the slice-branch prune once (best effort; it passes WOW_PRUNE=0 so
-     `work integrate` never prunes);
+     rollback leaves it alone, and after the heads land the drain reaps the stack of each landed slice head that is not
+     running and whose tree is clean at the landed sha (`stack.sh rm <name> --keep-branch`), then runs the slice-branch
+     prune once, which archives the landed branches (both best effort; it passes WOW_PRUNE=0 so `work integrate` never
+     prunes);
   4b. a landed batch that changed shared state (`tools/tsan/tsan needs`) starts `tsan after` detached: the ThreadSanitizer
      gate on the newest landed tip, one run at a time, outside the landing lock; a race opens a roadmap item. Its output
      is `$RUNTIME_ROOT/queue/tsan.log`;
@@ -170,6 +172,8 @@ class Drain:
         # The slice-branch prune runs once per landed batch, after its heads land (`work promote --no-build` and
         # `work integrate` under WOW_PRUNE=0 skip it).
         self.prune_cmd = argv_of("WOW_QUEUE_PRUNE_CMD", [str(ROOT / "tools/framework/framework"), "prune", "prune"])
+        # The stack registry whose landed stacks are reaped; none for a fixture SRC.
+        self.stack = argv_of("WOW_QUEUE_STACK_CMD", [str(ROOT / "stack.sh")] if real else [])
         self.docker = argv_of("WOW_QUEUE_DOCKER", ["docker"])
         self.compose_file = os.environ.get("WOW_QUEUE_COMPOSE_FILE") or str(ROOT / "docker-compose.yml")
         # Restarts the live servers so they read the merged configs/ (the rollback re-stand uses the same argv).
@@ -243,6 +247,43 @@ class Drain:
         rc, out = self.git("update-ref", PROMOTED_REF, sha)
         if rc != 0:
             self.say(f"cannot update {PROMOTED_REF} to {sha[:12]}: {out}")
+
+    def reap_stacks(self, heads):
+        """Reap the stack of each landed slice head that is not running and whose tree is clean at the landed sha.
+        Best effort: a stack that is left is logged and never fails the batch."""
+        if not self.stack:
+            return
+        rc, out = sh(self.stack + ["list"], cwd=str(ROOT), timeout=STEP_TIMEOUT)
+        rows = [line.split() for line in out.splitlines()]
+        if rc != 0 or not rows or rows[0][:1] != ["SLICE"] or rows[0][2:3] != ["STATE"]:
+            self.say(f"stack reap skipped: cannot read the stack list (rc={rc})")
+            return
+        trees, path = {}, ""
+        for line in self.git("worktree", "list", "--porcelain")[1].splitlines():
+            if line.startswith("worktree "):
+                path = line[len("worktree "):]
+            elif line.startswith("branch refs/heads/"):
+                trees[line[len("branch refs/heads/"):]] = path
+        for h in heads:
+            branch = h["branch"]
+            row = next((r for r in rows[1:] if len(r) >= 3 and r[1] == branch), None)
+            if not row:
+                continue
+            name, state, tree = row[0], row[2], trees.get(branch)
+            if state not in ("exited", "stopped", "created", "dead"):
+                left = f"it is {state}"
+            elif not tree:
+                left = f"{branch} has no worktree to check"
+            elif self.tip(f"refs/heads/{branch}") != h["sha"]:
+                left = f"{branch} moved past the landed {h['sha'][:12]}"
+            elif self.git("status", "--porcelain", "--untracked-files=all", cwd=tree) != (0, ""):
+                left = f"{tree} is not clean"
+            else:
+                rc, out = sh(self.stack + ["rm", name, "--keep-branch"], cwd=str(ROOT), timeout=STEP_TIMEOUT)
+                last = (out.strip().splitlines() or [""])[-1]
+                self.say(f"stack {name} reap rc={rc}" + ("" if rc == 0 else f": {last[:200]}"))
+                continue
+            self.say(f"stack {name} left: {left}")
 
     def prune_slices(self):
         """Best effort: a prune failure is logged and never fails the batch."""
@@ -950,6 +991,7 @@ class Drain:
         landed_slices = self.land_slices(slices)
         landed += landed_slices
         if landed_slices:
+            self.reap_stacks(landed_slices)
             self.prune_slices()
         for h in landed:
             try:

@@ -15,8 +15,9 @@
  * below is this tool's, run immediately after the snapshot it deletes by.
  *
  *   op=report (default)  classify every `slice/*` and `hold/*` branch + list the stale stacks
- *   op=prune             `git branch -D` the branches that passed the test, move the squashed, merged or idle ones to
- *                        `refs/archive/<date>/slice/<name>-<sha>`, delete the archived refs past their keep time
+ *   op=prune             `git branch -D` the branches that passed the test, move the landed (by the merge queue),
+ *                        squashed, merged or idle ones to `refs/archive/<date>/slice/<name>-<sha>`, delete the
+ *                        archived refs past their keep time
  *   idle_hours=N         how old an un-landed branch's tip is before it is archived (default 24)
  *   branches=[a,b]       scope either op to the named branches only (item 451): a named branch that
  *                        did not pass is reported and never deleted, and no other branch is touched

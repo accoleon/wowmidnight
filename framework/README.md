@@ -192,10 +192,12 @@ The other verbs in the loop:
   queue runs it once per batch.
 - `./framework/work.sh log [args...]` — `git log --oneline` of the framework commits.
 - `./framework/work.sh finish` — back to `master`, branch kept.
-- `./framework/work.sh hygiene` — the read-only slice-branch hygiene line (`tools/status/status` prints it).
+- `./framework/work.sh hygiene` — runs the slice-branch prune (skipped while a landing holds the lock), then prints the
+  hygiene line for what is left (`tools/status/status` prints it).
 - `tools/framework/framework squash <slice> --into <slice> --message "…"` — one reviewed slice branch as one commit on another slice's
-  branch, with a `Squashed-Slice` trailer; the source branch moves to `refs/archive/<date>/`. `framework prune prune` (after each
-  landing and at session start) archives squashed, merged and 24 h idle branches the same way and deletes an archive after 30 days.
+  branch, with a `Squashed-Slice` trailer; the source's stack is reaped and its branch moves to `refs/archive/<date>/`. The merge
+  queue reaps the stopped, clean stack of a slice it landed. `framework prune prune` (after each landing, at session start and
+  in `work.sh hygiene`) archives landed, squashed, merged and 24 h idle branches the same way and deletes an archive after 30 days.
 
 ### Iterating
 

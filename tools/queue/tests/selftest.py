@@ -975,6 +975,37 @@ def conf_gate():
     s.done()
 
 
+def reap_stacks():
+    """After a landed batch: a landed head's stopped, clean stack is reaped; a running or dirty one is left."""
+    s = Scenario("reap")
+    trees = {}
+    for n in (1, 2, 3):
+        s.item(n, {f"f{n}.txt": "x\n"})
+        trees[n] = s.t / f"tree{n}"
+        s.git("worktree", "add", "-q", str(trees[n]), f"slice/i{n}")
+    (trees[3] / "leftover.txt").write_text("uncommitted\n")
+    fake = s.t / "bin/stack"
+    fake.write_text("""#!/bin/bash
+if [ "$1" = list ]; then
+    echo "SLICE BRANCH STATE BOTS AGE CLIENT HOLD"
+    echo "i1 slice/i1 exited - 1h - held"
+    echo "i2 slice/i2 running 5 1h - -"
+    echo "i3 slice/i3 exited - 1h - -"
+else
+    echo "stack $*" >> "$CALLS"
+fi
+""")
+    fake.chmod(0o755)
+    for n in (1, 2, 3):
+        expect(s.add(n).returncode == 0, "add")
+    out = s.drain(WOW_QUEUE_STACK_CMD=str(fake))
+    expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, out)
+    calls = [ln for ln in s.lines("") if ln.startswith("stack ") or ln == "prune"]
+    expect(calls == ["stack rm i1 --keep-branch", "prune"], calls)
+    expect("stack i2 left: it is running" in out and "is not clean" in out, out)
+    s.done()
+
+
 def umbrella():
     s = Scenario("umbrella")
     s.item(1, {"a.txt": "a\n"}, plan="1. Run `echo hello-queue`. Expected: exit 0 and `hello-queue` in the output.\n")
@@ -991,7 +1022,7 @@ def umbrella():
     s.done()
 
 
-SCENARIOS = [("umbrella", umbrella), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
+SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
              ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-after", tsan_after), ("tidy-batch", tidy_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 

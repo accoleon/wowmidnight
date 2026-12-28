@@ -106,7 +106,9 @@
  *     registered stacks are down. A branch is PRUNABLE when it is not checked out in a worktree, no
  *     stack the registry calls running owns it, and every commit `git cherry -v bots <branch>` marks
  *     `+` has its subject in `bots`' own log (the integration rewrites shas, so subject containment,
- *     not patch-id equality, is the signal - exactly what `wow_prune_slices` documents). READ-ONLY:
+ *     not patch-id equality, is the signal - exactly what `wow_prune_slices` documents). A branch the
+ *     merge queue still has to land is kept; one whose tip it landed is archived; a `slice/*` ref written
+ *     less than an hour ago is kept unless its tip was squashed or landed. READ-ONLY:
  *     the `git branch -D` stays in that tool, which re-runs this snapshot from `guards prune --json`
  *     immediately before it deletes. `./stack.sh list` whose STATE column is not where it was is
  *     treated as an unreadable registry and EVERY branch is kept (failing closed instead of deleting a
@@ -849,6 +851,7 @@ export async function integrationSnapshot(runner) {
   // `cherryRows` computes the same verdict from cached per-commit patch-ids, once per snapshot.
   const cherries = cherryRows(runner, cfg.branch, names).map(cherriesFrom);
   const roadmap = roadmapLifecycles(runner);
+  const queue = queuedBranches(runner);
   for (const [i, name] of names.entries()) {
     const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
     const cherry = cherries[i];
@@ -903,7 +906,7 @@ export async function integrationSnapshot(runner) {
     const unlanded = cherry.subjects.filter((s) => !botsSubjects.has(s)).length;
     const owner = branchOwner(name, roadmap, cfg);
     const itemState = owner.finished ? "finished" : owner.why ? "unknown" : "open";
-    slices.push({ name, short, pending, alreadyPresent, unlanded, item: owner.item, itemState, held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, heldStack, state, why });
+    slices.push({ name, short, pending, alreadyPresent, unlanded, item: owner.item, itemState, queued: queue.names.has(name), held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, heldStack, state, why });
   }
 
   const framework = {
@@ -1132,9 +1135,14 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   // stale branch with un-landed commits is work whose ONLY copy is that branch (`prune` will not touch it
   // and `integrate` refuses it). 2026-10-08: thirteen such branches had accumulated, and no status
   // output said so - this is the surfacing half of that fix, the `hold/*` prefix is the other half.
-  if (ready.length || staleUnlanded.length)
+  // Only what a person has to decide: the queue lands a queued branch, and `prune` removes a branch of a
+  // finished item and one with nothing un-landed.
+  const undecided = (s) => !s.queued && s.itemState !== "finished" && s.unlanded > 0;
+  const toLand = ready.filter(undecided);
+  const onlyCopy = staleUnlanded.filter(undecided);
+  if (toLand.length || onlyCopy.length)
     out.push(
-      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land them before the session ends (a stale base needs its rebase first; to decline the work, \`framework hold <slice> --item N\` moves the branch to ${cfg.holdPrefix}*, and \`prune\` releases it once item N is verified or closed; \`prune\` otherwise moves a branch squashed or merged into another one, or idle for ${cfg.archiveIdleHours} h to ${cfg.archivePrefix}<date>/, deleted after ${cfg.archiveKeepDays} days)`,
+      `attention: ${toLand.length} ready branch(es) not integrated${onlyCopy.length ? `; ${onlyCopy.length} stale branch(es) hold un-landed commits - the branch is the only copy (${onlyCopy.map((s) => s.name).join(", ")})` : ""} - decide each: land it (review it, then \`roadmap queue add\`; a stale base needs its rebase first) or decline it (\`framework hold <slice> --item N\` moves it to ${cfg.holdPrefix}*). The tools do the rest themselves: the queue lands a queued branch and reaps its stopped stack; \`prune\` archives a landed, squashed, merged or ${cfg.archiveIdleHours} h idle branch to ${cfg.archivePrefix}<date>/ (deleted after ${cfg.archiveKeepDays} days) and releases the branches of a verified or closed item`,
     );
   // The other stale class, which `prune` DOES clear: its verdict is `missing.length ? keep : prune` and
   // `missing` filters `git cherry`'s `+` subjects - for a stale branch those are its own commits only,
@@ -1285,20 +1293,34 @@ export function roadmapLifecycles(runner) {
 }
 
 /**
- * The branches the merge queue still has to land (`queued`/`landing` rows of `roadmap queue status --json`) as
- * `{ names, error }`. An unreadable queue is an error, so a caller fails closed.
+ * The merge queue's claims on branches, from `roadmap queue status --json` (the whole history): `names` are the
+ * branches it still has to land (`queued`/`landing` rows), `landed` maps a branch to the tip shas it landed.
+ * An unreadable queue is an error, so a caller fails closed.
  */
 export function queuedBranches(runner) {
   const cfg = runner.cfg;
   const override = process.env.WOW_ROADMAP_CMD;
   const args = ["queue", "status", "--json"];
   const r = override ? runner.run(override, args) : runner.run(cfg.python, [cfg.roadmap, ...args]);
-  if (r.code !== 0) return { names: new Set(), error: `roadmap queue status failed (${r.err || r.code})` };
+  const none = (error) => ({ names: new Set(), landed: new Map(), error });
+  if (r.code !== 0) return none(`roadmap queue status failed (${r.err || r.code})`);
   try {
-    return { names: new Set(JSON.parse(r.out).map((row) => row.branch)), error: null };
+    const rows = JSON.parse(r.out);
+    const names = new Set(rows.filter((row) => row.state === "queued" || row.state === "landing").map((row) => row.branch));
+    const landed = new Map();
+    for (const row of rows)
+      if (row.state === "landed" && row.sha) landed.set(row.branch, (landed.get(row.branch) ?? new Set()).add(row.sha));
+    return { names, landed, error: null };
   } catch {
-    return { names: new Set(), error: "roadmap queue status printed no JSON" };
+    return none("roadmap queue status printed no JSON");
   }
+}
+
+/** Unix time of the last write of a branch's ref, from its reflog; null when there is no entry to read. */
+function refWrittenAt(runner, name) {
+  const r = runner.gitc(["log", "-g", "-1", "--date=unix", "--format=%gd", `refs/heads/${name}`, "--"]);
+  const at = /@\{(\d+)\}/.exec(r.out);
+  return r.code === 0 && at ? Number(at[1]) : null;
 }
 
 /// The commit trailer `framework squash` writes: `Squashed-Slice: slice/<name> <sha of its tip>`.
@@ -1355,9 +1377,12 @@ export function branchOwner(name, roadmap, cfg = DEFAULTS) {
  * Classify every `slice/*` branch with the workflow's own prunability test (the one `wow_prune_slices`
  * documents): a branch is PRUNABLE when it is not checked out in a worktree, no stack the registry calls
  * running owns it, and every commit `git cherry -v bots <branch>` marks `+` has its subject in `bots`'s
- * own log. An un-landed `slice/*` branch with no worktree and no stack that the merge queue does not name gets
- * the verdict `archive` when its tip was squashed (a `Squashed-Slice` trailer) or merged into another branch, or is
- * `idleHours` old: a squash has a new subject, so neither patch-id nor subject proves such a branch landed. Read-only - the delete stays in the tool, which re-runs this immediately before it acts.
+ * own log. A branch the merge queue still has to land is kept. A `slice/*` branch with no worktree and no stack
+ * gets the verdict `archive` when its tip is the sha of a `landed` queue row, or, un-landed, when its tip was
+ * squashed (a `Squashed-Slice` trailer) or merged into another branch, or is `idleHours` old: a squash has a new
+ * subject, so neither patch-id nor subject proves such a branch landed. A `slice/*` ref written less than an hour
+ * ago (or with no reflog to tell) is kept unless its tip was squashed or landed. Read-only - the delete stays in the
+ * tool, which re-runs this immediately before it acts.
  */
 export async function pruneSnapshot(runner, { idleHours = runner.cfg.archiveIdleHours } = {}) {
   const cfg = runner.cfg;
@@ -1412,6 +1437,7 @@ export async function pruneSnapshot(runner, { idleHours = runner.cfg.archiveIdle
       .map((l) => l.split(" "))
       .find(([other, otherSha]) => other !== name && otherSha !== sha)?.[0];
   const idleBefore = Date.now() / 1000 - idleHours * 3600;
+  const freshAfter = Date.now() / 1000 - 3600;
 
   const branches = [];
   for (const name of names) {
@@ -1431,17 +1457,35 @@ export async function pruneSnapshot(runner, { idleHours = runner.cfg.archiveIdle
     if (worktree) why = "checked out in a worktree (a slice in flight)";
     else if (running) why = `stack ${row.slice} is running`;
     else if (registryUnknown) why = `${registryUnknown} - failing closed`;
-    else if (owner.finished && (isHold || missing.length)) release = true;
+    else if (queue.names.has(name)) why = "the merge queue still has to land it";
+    else if (!isHold && queue.landed.get(name)?.has(tips.get(name)?.sha)) {
+      if (row) why = `landed by the merge queue; stack ${row.slice} is still registered`;
+      else {
+        archive = true;
+        why = "landed by the merge queue";
+      }
+    } else if (owner.finished && (isHold || missing.length)) release = true;
     else if (isHold) why = owner.why ? `held, owner unknown: ${owner.why}` : `held for item ${owner.item} (${owner.lifecycle})`;
     else if (missing.length) {
       why = `pending work: ${missing.slice(0, 2).join(" | ")}`;
       const tip = tips.get(name);
-      if (tip && !row && !queue.error && !queue.names.has(name)) {
+      if (tip && !row && !queue.error) {
         const into = mergedInto(name, tip.sha);
         if (squashed.get(name)?.has(tip.sha)) why = "squashed into another branch";
         else if (into) why = `merged into ${into}`;
         else if (tip.unix <= idleBefore) why = `un-landed, idle ${idleHours} h`;
         archive = !why.startsWith("pending work");
+      }
+    }
+
+    let verdict = archive ? "archive" : why ? "keep" : "prune";
+    const sha = tips.get(name)?.sha;
+    if (!isHold && verdict !== "keep" && !squashed.get(name)?.has(sha) && !queue.landed.get(name)?.has(sha)) {
+      const written = refWrittenAt(runner, name);
+      if (written === null || written > freshAfter) {
+        verdict = "keep";
+        release = false;
+        why = written === null ? "no reflog to date its ref" : "its ref was written less than an hour ago";
       }
     }
 
@@ -1456,7 +1500,7 @@ export async function pruneSnapshot(runner, { idleHours = runner.cfg.archiveIdle
       item: owner.item,
       lifecycle: owner.lifecycle,
       release,
-      verdict: archive ? "archive" : why ? "keep" : "prune",
+      verdict,
       why,
     });
   }
