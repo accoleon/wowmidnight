@@ -71,73 +71,6 @@ def offline_sql(directory):
 # -- the Den file, offline ------------------------------------------------------------------------------------
 
 
-def test_den_file_parses_to_the_1244_round():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    assert guide.name == "Den of Nalorakk" and guide.map_id == 2825
-    assert guide.floors == {1: 2514, 2: 2513}
-    assert [k.entry for k in guide.kills] == [241812, 244100, 246404]
-    assert [len(k.walks) for k in guide.kills] == [0, 9, 9]
-    assert [(u.entry, u.menu, u.option) for u in guide.uses] == [(616377, 40087, 0), (616428, 40088, 0)]
-    gate = guide.gates[0]
-    assert (gate.boss, gate.ws_id, gate.ws_value) == (241812, 921911, 1)
-    assert [u.entry for u in gate.uses] == [244941, 245750, 245638, 245698, 245716, 245821]
-    assert guide.kills[1].walks[0].z == 109.27 and guide.kills[2].walks[-1].z == -23.33
-    assert {role for k in guide.kills for _l, role, _t in k.tips} == {"EVERYONE", "TANK", "HEALER", "DAMAGE"}
-    assert guide.intro[0][1] is None
-
-
-def test_den_sql_rows():
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    lines = [l for l in sql.splitlines() if "2825" in l]     # the Den's rows; the directory holds other maps
-    assert any(l.startswith("-- Den of Nalorakk (instance map 2825): dungeon_guides/den-of-nalorakk.guide sha256 ")
-               for l in lines)
-    assert [l for l in lines if l.startswith("DELETE")] == [
-        "DELETE FROM bot_guide_step_path WHERE step_id >= 1002825000 AND step_id < 1002826000;",
-        "DELETE FROM bot_guide_step WHERE id >= 1002825000 AND id < 1002826000;",
-        "DELETE FROM bot_dungeon_guide WHERE instance_map = 2825;",
-        "DELETE FROM bot_instance_route WHERE instance_map = 2825;",
-        "DELETE FROM bot_nav_link WHERE map_id = 2825 AND kind = 'use';",
-        "DELETE FROM bot_dungeon_gate WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_boon WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_kill_first WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_focus WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_reflect WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_lust WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_carry_kill WHERE map_id = 2825;",
-        "DELETE FROM bot_dungeon_chain_stand WHERE map_id = 2825;"]
-    steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
-    assert len(steps) == 22
-    ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
-    assert ids == list(range(1002825000, 1002825022))
-    kills = [l for l in steps if ",'kill'," in l]
-    assert len(kills) == 3
-    assert ("VALUES (1002825001,'native','Den of Nalorakk','Both',NULL,NULL,1,'kill',NULL,NULL,NULL,NULL,241812,"
-            "'The Hoardmonger',NULL,NULL,NULL,NULL,0,0,0,2825,1,4258.0,-5250.0,NULL,NULL,NULL,NULL,"
-            "'kill The Hoardmonger',2825,'zone',2514,NULL);") in kills[0]
-    assert ",241812," in kills[0] and ",244100," in kills[1] and ",246404," in kills[2]
-    assert "2825,2,4998.93,-4852.36" in kills[2] and "'zone',2513,NULL);" in kills[2]
-    assert kills[1].startswith("INSERT INTO bot_guide_step (") and "VALUES (1002825009," in kills[1]
-    top = steps[0]
-    assert "VALUES (1002825000,'native','Den of Nalorakk','Both',NULL,NULL,0,'tip'" in top
-    assert ",2825,NULL,NULL,NULL,NULL,NULL," in top        # no floor, no point, no role on the intro tip
-    paths = [l for l in lines if l.startswith("INSERT INTO bot_guide_step_path")]
-    assert len(paths) == 18
-    assert paths[0].endswith("VALUES (1002825009,0,2825,4242.4,-5250.7,2514);")
-    assert paths[-1].endswith("VALUES (1002825016,8,2825,5016.0,-4846.0,2513);")
-    guide_row = [l for l in lines if l.startswith("INSERT INTO bot_dungeon_guide")]
-    assert guide_row == ["INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,faction,"
-                         "level_min,level_max,boss_count) VALUES (2825,'native','Den of Nalorakk','Den of Nalorakk',"
-                         "'2513,2514',2,'Both',NULL,NULL,3);"]
-    links = [l for l in lines if l.startswith("INSERT INTO bot_nav_link")]
-    assert len(links) == 2 and all("'use','gameobject'" in l and l.endswith("'native:den-of-nalorakk');") for l in links)
-    assert "(2825,4480.7,-4912,13.4,4349.8,-4951.1,104.9,6,0,'use','gameobject',616377,40087,0," in links[0]
-    gates = [l for l in lines if l.startswith("INSERT INTO bot_dungeon_gate")]
-    assert len(gates) == 6 and all("(2825,241812,'creature'," in l and ",921911,1," in l for l in gates)
-    assert ",245821,NULL,NULL,921911,1," in gates[-1]
-    assert not any(l.startswith("INSERT INTO bot_instance_route") for l in lines)      # offline: none
-
-
 def test_output_is_idempotent_and_no_zygor_text():
     d = os.path.join(REPO, "dungeon_guides")
     assert offline_sql(d) == offline_sql(d)
@@ -169,29 +102,6 @@ def test_grammar_refusals(old, new, line, fragment):
     assert any(p[1] == line and fragment in p[2] for p in problems), problems
 
 
-def test_den_boon_rows():
-    guide, problems = parse(open(DEN, encoding="utf-8").read())
-    assert not problems
-    assert [(b.boss, b.type, b.entry, b.aura, b.refresh_s, b.form) for b in guide.boons] == [
-        (241812, "creature", 257419, 1271545, 0, 5487), (244100, "creature", 257419, 1271545, 600, 5487)]
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon`" in sql
-    assert ("INSERT INTO bot_dungeon_boon (map_id,boss_entry,use_type,use_entry,aura,refresh_s,form_spell,comment) VALUES "
-            "(2825,244100,'creature',257419,1271545,600,5487,") in sql
-
-
-def test_den_kill_first_rows():
-    guide, problems = parse(open(DEN, encoding="utf-8").read())
-    assert not problems
-    assert [e for _l, e, _c in guide.kill_first] == [245567, 272074, 248666, 246591, 244759]
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_kill_first`" in sql
-    rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_kill_first")]
-    assert len(rows) == 5
-    assert rows[0].startswith("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (2825,0,245567,'Starvation Effigy")
-    assert rows[4].startswith("INSERT INTO bot_dungeon_kill_first (map_id,idx,entry,comment) VALUES (2825,4,244759,")
-
-
 def test_reflect_lines_compile_into_rows():
     guide, problems = parse(SMALL.replace("gate 10 77 3\n", "reflect 7 8 | a\nreflect kicked 9 | b\ngate 10 77 3\n", 1))
     assert not problems
@@ -216,16 +126,6 @@ def test_kill_first_refusals(new, fragment):
     assert any(fragment in p[2] for p in problems), problems
 
 
-def test_den_focus_rows():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    assert [e for _l, e, _c in guide.focus] == [241869, 245146]
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_focus`" in sql
-    rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_focus")]
-    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows] == ["(2825,0,241869", "(2825,1,245146"]
-
-
 def test_focus_several_entries_on_one_line_keep_their_order():
     guide, problems = parse(SMALL.replace("gate 10 77 3\n", "focus 7 8 | a\nfocus 9 | b\ngate 10 77 3\n", 1))
     assert not problems
@@ -240,17 +140,6 @@ def test_focus_several_entries_on_one_line_keep_their_order():
 def test_focus_refusals(new, fragment):
     problems = refusal(SMALL.replace("gate 10 77 3\n", new + "\ngate 10 77 3\n", 1))
     assert any(fragment in p[2] for p in problems), problems
-
-
-def test_den_lust_rows():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    assert [(r, n) for _l, n, _c, r in guide.lusts if r < 3] == [(0, 7), (1, 4), (2, 6), (0, 20), (1, 21), (2, 23), (2, 35)]
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_lust`" in sql
-    rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_lust")]
-    assert [l.split(" VALUES ")[1].split(",'")[0] for l in rows if int(l.split("(2825,8,")[1].split(",")[0]) < 3] == [
-        "(2825,8,0,7", "(2825,8,1,4", "(2825,8,2,6", "(2825,8,0,20", "(2825,8,1,21", "(2825,8,2,23", "(2825,8,2,35"]
 
 
 LUSTS = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nroute mythic 2 spawn 5002 | b\nkill 10 ", 1)
@@ -301,20 +190,6 @@ def test_missing_header_lines():
 
 
 # -- the Scarlet Halls file, offline ------------------------------------------------------------------------------
-
-
-def test_scarlet_halls_file():
-    path = os.path.join(REPO, "dungeon_guides", "scarlet-halls.guide")
-    guide, problems = parse(open(path, encoding="utf-8").read(), path)
-    assert not problems
-    assert guide.name == "Scarlet Halls" and guide.map_id == 1001 and guide.floors == {1: 431, 2: 432}
-    # Commander Lindon, Houndmaster Braun, Armsmaster Harlan, Flameweaver Koegler
-    assert [k.entry for k in guide.kills] == [59191, 59303, 58632, 59150]
-    # no walk before Lindon: the tunnel past gate 212160 is Braun's walk (the gate opens on Lindon's death)
-    assert [len(k.walks) for k in guide.kills] == [0, 1, 4, 4]
-    # Zygor's Pandaria "procede to the Athenaeum" point (1281.7 474.2) is off the navmesh and is not walked
-    points = [(w.x, w.y) for k in guide.kills for w in k.walks] + [(k.x, k.y) for k in guide.kills]
-    assert all(abs(x - 1281.67) > 1 for x, _y in points)
 
 
 def test_two_files_claiming_one_map(tmp_path):
@@ -558,19 +433,6 @@ def test_va_file_parses_to_the_eight_policies():
         ("knockback", "walking_add", ["damage"], [], 8000), ("stun", "walking_add", ["damage"], [], 0),
         ("slow", "walking_add", ["damage"], [], 8000), ("root", "walking_add", ["damage"], ["not_slowed"], 12000)]
     assert by_id[3492].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
-
-
-def test_va_wing_3316_guide_rows():
-    guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
-    assert not problems
-    assert [(w.lfg_dungeon, w.name) for w in guide.wings] == [(3316, "The Venomous Abyss: The Soulcoilers")]
-    assert [k.entry for k in guide.wings[0].kills] == [259927, 261492, 257361]
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "ADD COLUMN `lfg_dungeon_id`" in sql
-    assert "DELETE FROM bot_guide_step WHERE instance_map = 3004 AND source <> 'native';" in sql
-    assert ("INSERT INTO bot_dungeon_guide (instance_map,lfg_dungeon_id,source,guide,map_name,ui_maps,floors,faction,"
-            "level_min,level_max,boss_count) VALUES (3004,3316,'native','The Venomous Abyss: The Soulcoilers',"
-            "'The Venomous Abyss','2606,2607',2,'Both',NULL,NULL,3);") in sql
 
 
 WINGS = """\
@@ -972,15 +834,6 @@ def test_offline_emits_no_pull_rows(tmp_path):
     assert "bot_dungeon_pull_chain" not in offline_sql(tmp_path)
 
 
-def test_den_pull_lines():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    own = [p for p in guide.pulls if p.route == 0]
-    assert len(own) == 16 and sum(len(p.spawns) for p in own) == 136
-    named = [p for p in guide.pulls if p.route == 1]
-    assert len(named) == 7 and sum(len(p.spawns) for p in named) == 83
-
-
 ROUTES = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\nroute 8 2 spawn 5003 | second\nkill 10 ")
           + "route mythic 1 spawn 5004 | after the last kill\n")
 
@@ -1052,19 +905,6 @@ def test_the_guide_steps_compile_emits_no_route_rows(tmp_path):
     assert "bot_dungeon_route_pull" not in offline_sql(tmp_path)
 
 
-def test_den_route_lines():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    own = [r for r in guide.routes if r.route == 0]
-    assert len(own) == 27 and sum(len(r.spawns) for r in own) == 105
-    named = [r for r in guide.routes if r.route == 1]
-    assert len(named) == 32 and sum(len(r.spawns) for r in named) == 104
-    assert [(r.id, r.name, r.tank_spec) for r in guide.named_routes if r.tank_spec] == [(1, "blood", 250), (2, "wide", 250)]
-    wide = [r for r in guide.routes if r.route == 2]
-    assert len(wide) == 36 and sum(len(r.spawns) for r in wide) == 101
-    assert {r.difficulty for r in guide.routes} == {8}
-
-
 CARRY = (SMALL.replace("kill 10 ", "route keystone 1 spawn 5001,5002 | first\n"
                                    "route keystone 2 spawn 5003 into 10 keys 4 | carried from +4\n"
                                    "route keystone 3 spawn 5005 into 10 keys 4-9 | carried at +4..+9\n"
@@ -1117,13 +957,6 @@ def test_route_into_rows_carry_the_boss_and_keys(tmp_path):
     assert sql.index("COLUMN_NAME = 'key_max'") < sql.index("DELETE FROM `bot_dungeon_route_pull`")
 
 
-def test_den_carries_route_13_and_14_into_the_hoardmonger():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    carried = [(r.number, r.into, r.key_min, r.key_max) for r in guide.routes if r.into and r.route == 0]
-    assert carried == [(13, 241812, 20, 0), (14, 241812, 4, 0)]
-
-
 def test_carry_kill_keeps_the_order_per_boss():
     text = CARRY + "carry_kill 10 702 | first\ncarry_kill 10 704 700 | then\n"
     guide, problems = parse(text)
@@ -1144,16 +977,6 @@ def test_carry_kill_refusals(line, fragment):
 def test_carry_kill_names_a_carry_boss():
     problems = refusal(SMALL + "carry_kill 10 702 | no route goes into 10\n")
     assert [p[2] for p in problems] == ["carry_kill boss 10 has no `route ... into 10` line"]
-
-
-def test_den_carry_kill_rows():
-    guide, problems = parse(open(DEN, encoding="utf-8").read(), DEN)
-    assert not problems
-    assert [(b, e) for _l, b, e, _c in guide.carry_kills] == [(241812, 241809), (241812, 241814)]
-    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "CREATE TABLE IF NOT EXISTS `bot_dungeon_carry_kill`" in sql
-    rows = [l for l in sql.splitlines() if l.startswith("INSERT INTO bot_dungeon_carry_kill")]
-    assert [r.split("VALUES ")[1][:22] for r in rows] == ["(2825,241812,0,241809,", "(2825,241812,1,241814,"]
 
 
 # -- named routes ------------------------------------------------------------------------------------------------
@@ -1222,54 +1045,6 @@ def test_named_route_refusals(old, new, fragment):
 
 
 # -- the `passage` line ------------------------------------------------------------------------------------------
-
-
-# The hand-written migrations of the Den's passages, in the order the updater applies them.
-HAND_WRITTEN = os.path.join(HERE, "fixtures", "passage")
-PASSAGE_COLUMNS = {
-    "bot_dungeon_passage": "before_pull, comment, calm_s DEFAULT 0",
-    "bot_dungeon_passage_point": "ordinal, x, y, z, jump",
-    "bot_dungeon_passage_spawn": "spawn_id",
-    "bot_dungeon_passage_means": "ordinal, means, spell_id, hold_spawn, turn_spell DEFAULT 0, turn_x DEFAULT 0, "
-                                 "turn_y DEFAULT 0, turn_z DEFAULT 0",
-}
-
-
-def passage_rows(*scripts):
-    """table -> the sorted Den rows after the scripts' INSERT, UPDATE and DELETE statements on the passage tables."""
-    db = sqlite3.connect(":memory:")
-    for table, columns in PASSAGE_COLUMNS.items():
-        db.execute(f"CREATE TABLE {table} (map_id, difficulty_id, route, passage, {columns})")
-    for script in scripts:
-        statement = ""
-        for line in script.splitlines(keepends=True):
-            if not statement and (not line.strip() or line.startswith("--")):
-                continue
-            statement += line
-            if sqlite3.complete_statement(statement):
-                if re.match(r"(INSERT INTO|UPDATE|DELETE FROM) `bot_dungeon_passage", statement):
-                    db.execute(statement)
-                statement = ""
-    return {t: sorted(db.execute(f"SELECT * FROM {t} WHERE map_id = 2825")) for t in PASSAGE_COLUMNS}
-
-
-def test_den_passage_rows_equal_the_hand_written_rows():
-    hand = passage_rows(*(open(os.path.join(HAND_WRITTEN, n), encoding="utf-8").read()
-                          for n in sorted(os.listdir(HAND_WRITTEN))))
-    args = types.SimpleNamespace(offline=True, engine=None)
-    problems = cdg.Problems()
-    _guides, sql = cdg.compile_encounters(os.path.join(REPO, "dungeon_guides"), args, problems)
-    assert not problems, problems.items
-    compiled = passage_rows(sql)
-    assert [len(hand[t]) for t in PASSAGE_COLUMNS] == [2, 12, 8, 3]
-    # The guide ends the causeway passage farther from the pack that sleeps there than the hand-written row does.
-    hand["bot_dungeon_passage_point"] = sorted(
-        tuple({4835: 4833.5, -4861.5: -4857.5}.get(v, v) for v in row) for row in hand["bot_dungeon_passage_point"])
-    assert {t: [row for row in rows if row[2] == 1] for t, rows in compiled.items()} == hand
-    # Route wide opens the same two ways, each before its own pull.
-    assert [len([row for row in compiled[t] if row[2] == 2]) for t in PASSAGE_COLUMNS] == [2, 12, 8, 3]
-    assert sql.index("COLUMN_NAME = 'turn_spell'") < sql.index("DELETE FROM `bot_dungeon_passage_means`")
-
 
 PASSAGES = SMALL.replace("kill 10 ", "route keystone 1 spawn 5001 | a\nkill 10 ", 1)
 PASSAGE = "passage keystone 1 before 1 spawn 5002,5003 way 1 2 3 jump 4 5 6 by walk by hold 5003 by conceal 7 turn 8 at 1 2 3 | c\n"

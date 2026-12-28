@@ -50,6 +50,11 @@ kill_first 244759 | Fractured Shivercore (Sentinel of Winter 1235783): Winter's 
 # Yearlings: the logs do not agree (45 to 97 % on her), and one that Mother's Wrath enrages is struck first without a line.
 focus 241869 | Avatar of Determination: against each creature it stands with 68-100 % of the casts on either are on it, in every log (Terra Rumbler 82-99 %, Frigid Mauler 72-94 %)
 focus 245146 | Grizzled Warbringer: 70-100 % against Bonded Beasttamer, Loyal Saberfang, Stormbound Mystic and Ruthless Totemcaller, in every log
+focus 245855 | Spirit of Hunger: 86-100 % against Earthwhisper Tender, Territorial Matriarch, Thornclaw Gatherer, Keen-Eyed Striker and Curious Yearling, in every log
+focus 241814 | Earthwhisper Tender (Healing Breeze, Earth Bolt): 78-100 % against Territorial Matriarch, Thornclaw Gatherer, Keen-Eyed Striker and Curious Yearling, in every log
+focus 241911 | Terra Rumbler (Rumbling Ward shields it anew every 18 s): 80-100 % against Frostfang, Glacial Revenant and Territorial Matriarch, in every log
+focus 245139 | Stormbound Mystic: 93-100 % against Bonded Beasttamer, Loyal Saberfang and Ruthless Totemcaller, in every log
+focus 241872 | Frigid Mauler: 81-98 % against Frostfang and Glacial Revenant, in every log
 
 # The spells a warrior's Spell Reflection turns back or deflects: Maxroll's Spell Reflect Guide, Den of Nalorakk.
 reflect 1234734 | Spoiled Supplies (The Hoardmonger): damages the boss
