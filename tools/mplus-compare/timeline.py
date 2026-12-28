@@ -6,7 +6,7 @@ its begin to its stand, `stand` from there to its end, `walk` from there to the 
 phase. A phase our key ends early, by a death or the end of the archive, is compared with as many seconds of the log's phase.
 
 What the two sources hold differs, and the reading levels it: a log has a member's place only at its casts, so ours is read at casts too; a
-log's `cast` events hold procs and item effects, so idle seconds and casts count the spells both sides cast; our movement abilities are
+log's `cast` events hold casts that other abilities make, which `made_casts` leaves out, and item effects, so idle seconds and casts count the spells both sides cast; our movement abilities are
 `encounter.move_ability` rows, our offerings `gate` and `boon` rows; an event without a health value has no health, which is not zero; a dead
 member's seconds are left out of its idle seconds.
 
@@ -30,6 +30,7 @@ if str(RUN_DIR) not in sys.path:
     sys.path.append(str(RUN_DIR))
 
 import archive as arc  # noqa: E402
+import behind  # noqa: E402  (the casts the dungeon puts on a player)
 import places  # noqa: E402
 import phases as route_phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
 
@@ -62,6 +63,12 @@ MOVES = {"Roll", "Chi Torpedo", "Tiger's Lust", "Charge", "Heroic Leap", "Interv
 CLICKS = {"Placing Offering": "offering", "Gather Berries": "gather", "Burn Incense": "incense"}   # the logs' casts of a use
 DISPEL_TYPES = {1: "magic", 2: "curse", 3: "disease", 4: "poison", 9: "enrage", 11: "bleed"}
 MELEE = (0, 1)
+TOTEMS = {5394, 1267068, 108280, 98008}     # Healing Stream, Stormstream, Healing Tide, Spirit Link: each makes a free Chain Heal (Lively Totems)
+# casts without a cost that another ability makes and a log does not mark `fake`, by specialization: {spell: the casts beside which it is one, None: always}
+MADE = {"Shaman-Restoration": {1064: TOTEMS}, "Warrior-Arms": {12294: None}, "Rogue-Outlaw": {185763: None}, "Rogue-Subtlety": {282449: None},
+        "DemonHunter-Havoc": {185123: None}, "Paladin-Retribution": {408385: None}}
+# 1261781 is a Defensive Stance that members of every class cast
+ENVIRONMENT = behind.ENVIRONMENT | {1261781}
 
 
 # ---------------------------------------------------------------- pure counting
@@ -183,20 +190,50 @@ def first_death(side):
 
 # ---------------------------------------------------------------- reading a log
 
+def made_casts(casts, spec):
+    """The indices of [cast event] of one logged member, in the order of time, that it did not press: marked `fake`, put on it by the dungeon, or
+    made by another of its abilities (MADE)."""
+    out, table = set(), MADE.get(spec, {})
+    for i, e in enumerate(casts):
+        spell = e["abilityGameID"]
+        if e.get("fake") or spell in ENVIRONMENT:
+            out.add(i)
+        elif spell in table and not any(x.get("cost") for x in e.get("classResources") or []):
+            beside = (x["abilityGameID"] for x in casts if abs(x["timestamp"] - e["timestamp"]) <= 1000 * WITH_S)
+            if table[spell] is None or any(x in table[spell] for x in beside):
+                out.add(i)
+    return out
+
+
+def cast_key(e):
+    return e["timestamp"], e["sourceID"], e["abilityGameID"]
+
+
+def made_of(r):
+    """{`cast_key`} of the casts in a log that no player pressed."""
+    players, by = r.players(), defaultdict(list)
+    for e in r.events("Casts", "Friendlies", check=False):
+        if e["type"] == "cast" and e.get("sourceID") in players:
+            by[e["sourceID"]].append(e)
+    return {cast_key(v[i]) for g, v in by.items() for i in made_casts(v, players[g]["spec"])}
+
+
 def read_log(selector, layout_path, cache_dir):
     layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.WclCache(cache_dir))
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
     try:
         damage, taken, fight = places.log_side(MC, layout, r)
         tank = next(iter(r.by_role("tank")), None)
-        presses, track = defaultdict(list), defaultdict(list)
+        presses, track, made, freed = defaultdict(list), defaultdict(list), made_of(r), defaultdict(list)
         for e in r.events("Casts", "Friendlies"):
             g, t = e.get("sourceID"), r.fs(e["timestamp"])
             if e["type"] != "cast" or g not in players:
                 continue
             if e.get("x") is not None and e.get("resourceActor", 1) == 1:
                 track[g].append([t, e["x"] / 100, e["y"] / 100, health_pct(e.get("hitPoints"), e.get("maxHitPoints"))])
-            if e.get("abilityGameID") not in MC.NOT_A_CAST and e.get("abilityGameID") not in MELEE:
+            if cast_key(e) in made:
+                freed[g].append((t, e["abilityGameID"]))
+            elif e.get("abilityGameID") not in MC.NOT_A_CAST and e.get("abilityGameID") not in MELEE:
                 presses[g].append((t, e["abilityGameID"], e["targetID"] if e.get("targetID") in players else None, "log"))
         key = lambda e, who: f"{e.get(who + 'ID')}.{e.get(who + 'Instance', 0)}"  # noqa: E731
         enemy, stops = [], []
@@ -218,7 +255,7 @@ def read_log(selector, layout_path, cache_dir):
         raise MC.Fail(f"log {selector} has no phases: {why}")
     phases, events = cut_phases(read, fight.n)
     return dict(label=str(selector), log=True, end=fight.n, tank=tank, members={g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()},
-                raw=dict(presses), track=dict(track), dead=dict(dead), phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in taken if x.spell and x.original],
+                raw=dict(presses), freed=dict(freed), track=dict(track), dead=dict(dead), phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in taken if x.spell and x.original],
                 enemy=enemy, stops=stops, applied=[], clicks=[], asked=[], auras={}, notes=route_phases.said(read, f"log {selector}"), clock=r.clock(),
                 names={i: n for i, n in abilities.items() if n})
 
@@ -312,7 +349,9 @@ def read_key(path, run, instance, layout_path, label):
     return dict(label=label, log=False, route=key.route, level=key.level, end=rows.end, tank=tank,
                 members={g: dict(spec=m["spec"], role=m["role"]) for g, m in key.members.items()}, raw=raw, track=track, dead={g: v for g, v in dead.items() if v},
                 phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in rows.taken if x.spell and x.entry and (x.original or x.absorbed)], enemy=enemy, stops=stops,
-                applied=applied, clicks=clicks, asked=asked, auras=auras, notes=route_phases.said(read, f"key {label}") + ([f"key {label} has no phases: {why}"] if why else []), names={})
+                applied=applied, clicks=clicks, asked=asked, auras=auras, notes=route_phases.said(read, f"key {label}") + ([f"key {label} has no phases: {why}"] if why else []),
+                names={d["spell"]: d["name"] for feature, kind in (("consumable", "used"), ("encounter", "move_ability"))
+                       for _, _, d in ours.rows(list(key.members), feature, kind, lo, hi, run) if d.get("spell") and d.get("name")})
 
 
 # ---------------------------------------------------------------- names and what a creature's ability is

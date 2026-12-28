@@ -63,9 +63,9 @@ def waves_of(side, entry, summons, burns):
 def sections(pairs, entry, summons, burns):
     said, seen = {}, set()
     for ours, log in pairs:
-        said.update(log["names"])
-        said.update({s: n for s, n in (ours.get("names") or {}).items() if s not in said})
-    call = lambda s: "auto attack" if s in timeline.MELEE or not s else said.get(s, str(s))  # noqa: E731
+        said = {**ours["names"], **said, **log["names"]}
+    spells = MC.Spells(extra=said)
+    call = lambda s: "auto attack" if s in timeline.MELEE or not s else spells.name(s)  # noqa: E731
     num = lambda v, d=1: "-" if v is None else f"{v:.{d}f}"  # noqa: E731
     rows = []
     for ours, log in pairs:

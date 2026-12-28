@@ -18,6 +18,7 @@ LOW = 25                 # a near death
 AHEAD_S = 4              # the damage a hurt member takes this long after a damage cast begins
 GAP_S, SERIES_S = 3, 12  # the blows of a series follow each other at most the first apart, over at most the second
 NEAR_S = 1.2             # samples of a moving healer
+MADE_S = 0.35            # a heal made by a cast lands this soon after it
 BEFORE_S = (4, 2, 1, 0.3)  # full so many seconds before its death, would the member live
 STEPS = ("full", "under 90", "under 70", "under 50")
 DOING = ("heal", "damage", "other cast", "broken cast", "nothing, moving", "nothing, standing")
@@ -63,12 +64,15 @@ def read_log(selector, layout_path, cache_dir):
             times.append(r.fs(e["timestamp"]))
             if e.get("sourceID") == healer or owner.get(e.get("sourceID")) == healer:
                 hurts.add(e["abilityGameID"])
-    casts, open_ = [], None
+    casts, open_, made = [], None, timeline.made_of(r)
     for e in r.events("Casts", "Friendlies"):
         if e.get("sourceID") != healer or e["type"] not in ("begincast", "cast") or e["abilityGameID"] in MC.NOT_A_CAST or e["abilityGameID"] in timeline.MELEE:
             continue
         t, spell = r.fs(e["timestamp"]), e["abilityGameID"]
         target = e.get("targetID") if e.get("targetID") in players else None
+        if e["type"] == "cast" and timeline.cast_key(e) in made:
+            open_ = None if open_ and open_[1] == spell else open_
+            continue
         if e["type"] == "begincast":
             if open_:
                 casts.append([open_[0], min(t, open_[0] + GCD_S), open_[1], open_[2], True])
@@ -80,7 +84,20 @@ def read_log(selector, layout_path, cache_dir):
             casts.append([t, t, spell, target, False])   # a spell of the same name beside it is the one it triggers
     places = r.positions().get(f"{healer}.0", [])
     moving = [((a[0] + b[0]) / 2, MC.math.hypot(b[1] - a[1], b[2] - a[2]) / (b[0] - a[0]) > 2) for a, b in zip(places, places[1:]) if 0.2 <= b[0] - a[0] <= 3]
+    side["made"] = [x for x in side["freed"].get(healer, []) if x[1] in timeline.MADE.get(players[healer]["spec"], {})]
     return finish(side, healer, taken, healed, times, casts, hurts, moving, most)
+
+
+def made_heals(heals, triggers):
+    """[s] of the heals [s] of one spell that a cast of `triggers` [s] made; the heals of one strike are one."""
+    out, last = [], None
+    for t in sorted(heals):
+        if last is None or t - last > MC.STRIKE_S:
+            i = bisect.bisect_right(triggers, t) - 1
+            if i >= 0 and t - triggers[i] <= MADE_S:
+                out.append(t)
+            last = t
+    return out
 
 
 def read_key(path, run, instance, layout_path, label):
@@ -126,6 +143,10 @@ def read_key(path, run, instance, layout_path, label):
         while i < len(seen) and seen[i] - end <= 1.2 * MC.SAMPLE_MS and bars[i][1] == spell:
             end, i = seen[i], i + 1
         casts.append([second(t), second(end + MC.SAMPLE_MS // 2 if end > t else t), spell, names.get(target), broken])
+    side["made"] = []
+    for spell, makers in timeline.MADE.get(side["members"].get(healer, {}).get("spec"), {}).items():
+        at = sorted(second(t) for t, s, _, _ in rows if s in makers)
+        side["made"] += [(t, spell) for t in made_heals([x[0] for x in healed if x[1] == healer and x[3] == spell], at)]
     side["health"] = {g: sorted(v, key=lambda r: r[0]) for g, v in health.items()}
     return finish(side, healer, taken, healed, times, casts, hurts, moving, most)
 
@@ -299,7 +320,7 @@ def count(side, name):
                                   by=[(name(s) if s else "swing", round(v)) for _, _, v, s in blows if v >= 3][-8:], part=part_of(t), saved=saved_from(side, g, t),
                                   did=[f"{a:.1f} {n}{' on ' + to if to else ''}" for a, n, to in did]))
     mana = [t for t, n, _ in ((x[0], name(x[1]), 0) for x in side["raw"].get(H, [])) if n in DRINKS]
-    return dict(label=side["label"], share={k: dict(v) for k, v in share.items()}, doing={k: dict(v) for k, v in doing.items()}, back=dict(back), begins=dict(begins),
+    return dict(label=side["label"], share={k: dict(v) for k, v in share.items()}, doing={k: dict(v) for k, v in doing.items()}, back=dict(back), begins=dict(begins), made=Counter(name(s) for t, s in side["made"] if inside(side["fights"], t)),
                 flow={k: dict(v) for k, v in flow.items()}, spells=dict(spells), falls=sorted(falls, key=lambda f: f["t"]), drinks=len(mana), others=others, end=side["end"])
 
 
@@ -373,7 +394,7 @@ def sections(groups, parts):
                   [[p, s, pair(a["s"], b["s"] / len(ours)), *(pair(pct(a, w), pct(b, w)) for w in DOING)]
                    for p in names for s in ("every second", "all at 90 and more", "lowest 70 to 90", "lowest 50 to 70", "lowest under 50")
                    if p == "all" or s in ("every second",) for a, b in [both("doing", (p, s))] if a["s"] or b["s"]])
-        rows = []
+        rows, free = [], {n for d in (log, *ours) for n in d["made"]}
         for kind in ("heal", "damage"):
             spells = Counter()
             for d in (log, *ours):
@@ -383,11 +404,13 @@ def sections(groups, parts):
             for n in [None, *(n for n, c in spells.most_common(14) if c >= 5)]:
                 got = [[x for d in side for (p, k, m), v in d["begins"].items() if p == "all" and k == kind and n in (None, m) for x in v] for side in ([log], ours)]
                 per = lambda test: pair(*(100 * sum(map(test, v)) / len(v) if v else None for v in got))  # noqa: E731
-                rows.append([kind, n or "all", pair(len(got[0]) / log["end"] * 60, len(got[1]) / sum(d["end"] for d in ours) * 60), pair(*(middle(v, 0) for v in got)),
+                rows.append([kind, n or "all", pair(len(got[0]) / log["end"] * 60, len(got[1]) / sum(d["end"] for d in ours) * 60),
+                             pair(log["made"][n] / log["end"] * 60, sum(d["made"][n] for d in ours) / sum(d["end"] for d in ours) * 60) if n in free else None, pair(*(middle(v, 0) for v in got)),
                              per(lambda x: x[0] < 90), per(lambda x: x[0] < 70), per(lambda x: x[2] >= 20), pair(*(middle(v, 1) for v in got)),
                              pair(*(100 * sum(x[1] >= 90 for x in w) / len(w) if (w := [x for x in v if x[1] is not None]) else None for v in got))])
-        sec.table("At the begin of each cast in combat", ["kind", "spell", "a minute", "lowest member, middle", "somebody under 90, %", "under 70, %",
-                                                          f"a member under 90 loses 20 and more in {AHEAD_S} s, %", "target's health, middle", "target at 90 and more, %"], rows)
+        sec.table("At the begin of each cast in combat", ["kind", "spell", "pressed a minute", "made by another cast a minute", "lowest member, middle", "somebody under 90, %", "under 70, %",
+                                                          f"a member under 90 loses 20 and more in {AHEAD_S} s, %", "target's health, middle", "target at 90 and more, %"], rows,
+                  f"a cast another one makes (a totem's free Chain Heal) is in no other column: a log has it as a cast without a cost beside the totem, ours as a heal within {MADE_S:g} s of it")
         other = Counter()
         for d in (log, *ours):
             other.update(d["others"])
