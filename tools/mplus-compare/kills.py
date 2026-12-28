@@ -414,7 +414,7 @@ def sections(logs, keys, known, notes, top):
     sec = MC.Section("kills-stage", "By phase: damage, the intervals to the first blow, the stand and the last kill, deaths")
     sec.sources += ["damage a second, thousands: all damage on creatures from the phase's begin to the next one's, over the seconds with a blow (gaps up to 5 s closed)",
                     "s last kill to begin: from the last death before the phase's begin (the first: the key's start) to the begin; s to the stand: from that death to the stand "
-                    "(a boss has none); s begin to end: the phase's own length; controller: seconds from the tank's arrival at the marked point to its chain's `stand` row",
+                    "(a boss has none); s begin to end: the phase's own length; controller: seconds from the stand to its chain's `stand` row",
                     phases.RULE, "Deaths: Deaths/Friendlies; death.died; those of all runs over the runs"]
     order = list(dict.fromkeys(p["place"] for s in sorted((*logs, *keys), key=lambda s: -len(s["places"])) for p in s["places"]))
     if keys and logs:
@@ -428,7 +428,7 @@ def sections(logs, keys, known, notes, top):
                      *[col(v, k) for k in ("to_blow", "to_stand", "to_last") for v in (a, b)], col(b, "order"),
                      *[f"{sum(p['deaths'] for p in v)}/{len(v)}" if v else "-" for v in (a, b)]])
     sec.table("Places", ["phase", "logs", "keys", "damage k/s log", "ours", "s last kill to begin log", "ours", "s to the stand log", "ours",
-                         "s begin to end log", "ours", "controller's stand order, s after arrival", "deaths log", "ours"], rows)
+                         "s begin to end log", "ours", "controller's stand order, s after the stand", "deaths log", "ours"], rows)
     out.append(sec)
 
     sec = MC.Section("kills-order", "Kill order of each gather")

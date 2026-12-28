@@ -123,14 +123,19 @@ T0 = 1_000_000
 
 def make_db(root, wipe_at=None):
     """One +10 party (suffix 'qa'): tank 1 Brewmaster, healer 2 Restoration, dps 3 Arms; key start T0. Gather "hall" (chain 12): struck
-    from +20 s, the tank at its point from +30 s; gather "far" (chain 21): struck at +200 s, the tank never at its point."""
+    from +20 s, the tank stops with its creatures from +30 s; gather "far" (chain 21): struck at +200 s, the tank never near it."""
     p = root / "ours.sqlite"
     con = sqlite3.connect(p)
     con.executescript(SCHEMA + """create table run (run_id integer primary key, started_ms integer, build text, label text);
         create table if not exists encounter (id integer primary key, run_id integer, map integer, instance_id integer, difficulty integer,
           encounter_id integer, name text, opened_ms integer, ended_ms integer, result text);
         create table if not exists encounter_player (encounter integer, guid integer, spec integer);
+        create table unit (id integer primary key, guid text, low int, entry int, name text);
+        create table creature_sample (run_id int, t int, instance_id int, unit int, x int, y int, o int, hp int, max_hp int);
         insert into run values (1, 1, 'abc', '');""")
+    for i, (guid, x, at) in enumerate([*((f"C{i}", 305, 20) for i in range(5)), ("D0", 600, 200)], 100):
+        con.execute("insert into unit values (?,?,?,500,'Brute')", (i, guid, i))
+        con.executemany("insert into creature_sample values (1,?,7,?,?,0,0,10,10)", [(T0 + t * 1000, i, x * 100) for t in range(at, at + 25)])
     con.executemany("insert into bot values (?,?,?,?)", [(1, "Tankqa", 1, 10), (2, "Healqa", 1, 7), (3, "Dpsqa", 1, 1)])
     rows = []
 
@@ -223,11 +228,11 @@ def test_parties_and_windows(mc, env):
     first.bind(ref123, [P])
     g = first.ours(P)
     assert (g.stand, g.lo, g.chain) == (T0 + 30_000, T0 + 27_000, 12)
-    # gather 2 is "far": the tank is never at its point, so it has no stand and no window, and the report says so
+    # gather 2 is "far": the tank is never near its creature, so it has no stand and no window, and the report says so
     w2 = mc.Windows("gather:2", 3, 29, None, None, None, None)
     w2.bind(ref123, [P])
     assert w2.ours(P) is None
-    assert "no stand" in w2.lines()[-1] and "never at the marked stand, nearest 305.0 yd" in w2.lines()[-1]
+    assert "no stand" in w2.lines()[-1] and "the tank never stops with the pack on it" in w2.lines()[-1]
     with pytest.raises(mc.Fail):
         mc.Windows("bogus", 3, 29, None, None, None, None)
 
@@ -447,9 +452,7 @@ def test_tank_position_ours_from_the_samples(env):
     add_positions(env)
     db = make_db(env)
     con = sqlite3.connect(db)
-    con.executescript("""create table unit (id integer primary key, guid text, low int, entry int, name text);
-        create table member_sample (run_id int, t int, guid int, instance_id int, x int, y int, o int, hp int, max_hp int);
-        create table creature_sample (run_id int, t int, instance_id int, unit int, x int, y int, o int, hp int, max_hp int);
+    con.executescript("""create table member_sample (run_id int, t int, guid int, instance_id int, x int, y int, o int, hp int, max_hp int);
         insert into unit values (5, 'C5', 5, 500, 'Brute');""")
     for i in range(0, 90):
         x = min(i, 60) * 500
@@ -464,7 +467,7 @@ def test_tank_position_ours_from_the_samples(env):
     table = next(t for t in sec["tables"] if t["title"].startswith("Ours per phase"))
     phases = {row[1]: row for row in table["rows"]}
     assert phases["walk"][3] == pytest.approx(10, abs=0.1) and phases["walk"][5] == 100
-    assert phases["stand"][9] == 1 and phases["stand"][10] == 0
+    assert phases["stand"][9] == 6 and phases["stand"][10] == 0
     assert "no positions" not in r.stdout
 
 
@@ -899,8 +902,22 @@ def test_leaves(mc):
     track = [(t, 0.0, 0.0) for t in range(20)] + [(20 + i, 10.0 * i, 0.0) for i in range(7)] + [(t, 60.0, 0.0) for t in range(27, 60)]
     # The first creature of the far pack begins at 26, sixty yards on; the tank stood until 20. The ones met at the stand are no departure.
     assert mc.departures([5, 6, 26, 28, 50], track) == [(20, 60.0, 26)]
-    foes = [("Mauler", 0, 40, lambda t: 0.3), ("Yearling", 12, 40, lambda t: 0.9), ("Striker", 0, 18, lambda t: 0.1), ("Next", 26, 60, lambda t: 1.0)]
-    assert mc.left_alive(foes, 20) == [("Mauler", 0.3, 20), ("Yearling", 0.9, 8)]
+    still = [(0, 0.0, 0.0), (60, 0.0, 0.0)]
+    foes = [("Mauler", 0, 40, lambda t: 0.3, still), ("Yearling", 12, 40, lambda t: 0.9, track), ("Striker", 0, 18, lambda t: 0.1, still), ("Next", 26, 60, lambda t: 1.0, track)]
+    assert mc.left_alive(foes, [track], 20, 26) == [("Mauler", 0.3, 20, True), ("Yearling", 0.9, 8, False)]
+
+
+def test_what_stays_behind(mc):
+    party = [(t, 10.0 * max(0, t - 10), 0.0) for t in range(17)] + [(60, 60.0, 0.0)]     # walks sixty yards from 10 to 16 and stays
+    stays = lambda track, end, *others: mc.stays_behind(track, end, [party, *others], 10, 41)  # noqa: E731
+    still = [(0, 0.0, 0.0), (60, 0.0, 0.0)]
+    assert stays(still, 60)
+    assert not stays(still, 20)                                                         # dead before it was away long enough
+    assert not stays(still, 60, [(0, 0.0, 0.0), (60, 5.0, 0.0)])                         # a member still fights it
+    assert not stays([(0, 0.0, 0.0), (17, 0.0, 0.0), (22, 40.0, 0.0), (60, 60.0, 0.0)], 60)         # catches up
+    assert not stays([(t, 3.0 * max(0, t - 10) - 50, 0.0) for t in range(61)], 60)                  # follows, slower than the party
+    assert not stays([(0, 0.0, 0.0), (12, 0.0, 0.0), (40, 60.0, 0.0)], 60)               # a log's: unseen on the way, seen with the party again
+    assert not stays([], 60)
 
 
 def test_walks_with_fight(mc):

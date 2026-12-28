@@ -17,6 +17,7 @@ import phases
 
 MC = None
 EXACT_P = 20_000    # arrangements up to which a rank test counts every one
+STANDS = "stands with its pack"
 WORKERS = 4         # keys read at once
 
 _KEYS = {}          # (archive, run, instance, data file) -> `read_key`
@@ -102,7 +103,7 @@ def read_log(ref, layout):
             continue
         held = creatures_of(x, creatures)
         out.append(dict(place=x["name"], chain=x["chain"], marked=x["marked"], creatures=held, first=x["begin"], last=held[-1][0], stand=x["stand"],
-                        end=x["end"], how=x["why"] or "at the marked stand"))
+                        at_point=x["at_point"], end=x["end"], how=x["why"] or STANDS))
     return out, None
 
 
@@ -188,8 +189,8 @@ class Book:
 
     def ours(self, P):
         """{k: one party's gather against the log's gather k} (times in ms): chain, creatures [(first s, creature, entry, died)], first
-        ({creature: first blow}), begin, stand (None without one, with `why`), order (the chain's `stand` row, the controller's stand
-        order)."""
+        ({creature: first blow}), begin, stand (None without one, with `why`), at_point (first at the marked stand
+        point), order (the chain's `stand` row, the controller's stand order)."""
         if P in self._ours:
             return self._ours[P]
         log = self.log()
@@ -208,7 +209,7 @@ class Book:
                 if x := mine.get(g["place"]):
                     held = creatures_of(x, creatures)
                     self._ours[Q][k] = dict(chain=x["chain"], creatures=held, first={c[1]: ms(c[0]) for c in held}, begin=ms(x["begin"]),
-                                            stand=ms(x["stand"]), why=x["why"], order=ms(x["order"]))
+                                            stand=ms(x["stand"]), at_point=ms(x["at_point"]), why=x["why"], order=ms(x["order"]))
         return self._ours[P]
 
     # ------------------------------------------------------------ saying what was paired
@@ -217,7 +218,7 @@ class Book:
         """How one party's gather k stands to the log's."""
         if got is None:
             return "none of its creatures struck"
-        return got["why"] or "at the marked stand"
+        return got["why"] or STANDS
 
     def log_text(self, k):
         g = self.log()[k - 1]
@@ -248,9 +249,10 @@ def anchor_tables(sec, book):
     log, names = book.log(), book.names()
     sec.sources.append(phases.RULE)
     sec.table("Reference gathers (the gather phases of its route)", ["#", "phase", "chain", "creatures", "of the marked", "begin", "stand", "stand - begin",
-                                                                    "end", "at the stand", "dead by the stand", "creatures held"],
+                                                                    "marked point - begin", "end", "how", "dead by the stand", "creatures held"],
               [[k, g["place"], g["chain"] or None, len(g["creatures"]), g["marked"], round(g["first"], 1), g["stand"],
-                None if g["stand"] is None else round(g["stand"] - g["first"], 1), g["end"], g["how"],
+                None if g["stand"] is None else round(g["stand"] - g["first"], 1),
+                None if g["at_point"] is None else round(g["at_point"] - g["first"], 1), g["end"], g["how"],
                 None if g["stand"] is None else sum(c[3] is not None and c[3] <= g["stand"] for c in g["creatures"]), creatures_text(g["creatures"], names).split(": ", 1)[1]]
                for k, g in enumerate(log, 1)])
     if not book.parties:
@@ -260,11 +262,14 @@ def anchor_tables(sec, book):
         for P in book.parties:
             got = book.ours(P).get(k)
             if got is None:
-                rows.append([k, g["place"], P.label, None, None, None, None, None, None, book.relation(k, got)])
+                rows.append([k, g["place"], P.label, None, None, None, None, None, None, None, book.relation(k, got)])
                 continue
             second = lambda t: None if t is None else round((t - P.start) / 1000, 1)  # noqa: E731
             rows.append([k, g["place"], P.label, got["chain"] or None, len(got["creatures"]), second(got["begin"]), second(got["stand"]),
                          None if got["stand"] is None else round((got["stand"] - got["begin"]) / 1000, 1),
+                         None if got["at_point"] is None else round((got["at_point"] - got["begin"]) / 1000, 1),
                          None if got["stand"] is None or got["order"] is None else round((got["order"] - got["stand"]) / 1000, 1), book.relation(k, got)])
     sec.table("Our gathers of the same phases (seconds of the key)",
-              ["#", "phase", "party", "chain", "creatures", "begin", "stand", "stand - begin", "controller's stand order, s after arrival", "at the stand"], rows)
+              ["#", "phase", "party", "chain", "creatures", "begin", "stand", "stand - begin", "marked point - begin",
+               "controller's stand order, s after the stand", "how"], rows,
+              "marked point: the first second the tank is within 10 yd of the guide's stand point, no part of the stand")

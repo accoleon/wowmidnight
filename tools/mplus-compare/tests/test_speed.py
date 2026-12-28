@@ -11,17 +11,13 @@ def typed(path):
     con = sqlite3.connect(path)
     con.executescript("""
         alter table event rename to event_row;
-        create table unit (id integer primary key, guid text, entry int);
         create table damage_done (id integer primary key, run_id int, t int, guid int, spell int, target int, source int, amount int,
           absorbed int, flags int);""")
     rows = con.execute("select id, run_id, t, guid, payload from event_row where feature='damage' and type='done' order by id").fetchall()
-    units = {}
+    units = {(guid, entry): i for i, guid, entry in con.execute("select id, guid, entry from unit")}
     for n, run_id, t, guid, payload in rows:
         d = json.loads(payload)
         key = d["target_guid"], d["target_entry"]
-        if key not in units:
-            units[key] = len(units) + 1
-            con.execute("insert into unit values (?,?,?)", (units[key], *key))
         con.execute("insert into damage_done values (?,?,?,?,?,?,null,?,0,0)", (n, run_id, t, guid, d["spell"], units[key], d["amount"]))
     con.executescript("""
         delete from event_row where feature='damage' and type='done';
