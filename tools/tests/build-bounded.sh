@@ -49,10 +49,21 @@ printf 'BUNDLE_SYNC=in-sync\n'
 STUB
 chmod +x "$FAKE/tools/build/release-source.sh"
 
+# A stub compile (tools/build/release-container.sh): records its arguments and names the compiled tree.
+cat > "$FAKE/tools/build/release-container.sh" <<'STUB'
+#!/usr/bin/env bash
+printf 'compile %s\n' "$*" >> "$CALLS_LOG"
+[ ! -e "$CALLS_LOG.fail" ] || { echo "error: compile failed"; exit 9; }
+while [ $# -gt 1 ]; do [ "$1" != --result ] || echo /compiled > "$2"; shift; done
+STUB
+chmod +x "$FAKE/tools/build/release-container.sh"
+export CALLS_LOG="$TMP/calls.log"
+
 # A stub docker: the builder base image exists, BuildKit is present, and the image build emits a
 # long log whose one error sits in the middle - then fails with a distinctive exit code.
 cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$CALLS_LOG"
 case "${1:-}" in
     image) exit 0 ;;
     buildx)
@@ -94,6 +105,7 @@ check "the full log is complete" "101" "$(wc -l < "$path" 2>/dev/null | tr -d ' 
 # elision marker, a readable full-output file, and the script's own `verdict  :` line still visible.
 cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$CALLS_LOG"
 case "${1:-}" in
     image) printf '1048576\n'; exit 0 ;;
     buildx)
@@ -135,5 +147,19 @@ fi
 contains "the full identity keeps the mode line" "source-mode=framework" "$(cat "$ident_path" 2>/dev/null)"
 check "the full identity is complete (>=100 lines)" 1 \
     "$([ "$(wc -l < "$ident_path" 2>/dev/null | tr -d ' ')" -ge 100 ] && echo 1 || echo 0)"
+
+# --- where the compile runs -------------------------------------------------------------------------
+build() { : > "$CALLS_LOG"; OUT="$(PATH="$TMP/bin:$PATH" CLAUDE_SCRATCHPAD="$TMP/scratch" "$FAKE/build-trinitycore.sh" "$@" 2>&1)"; RC=$?; }
+build
+contains "the compile gets the resolved revision" "--rev 0123456789ab0123456789ab0123456789abcd --mode framework" "$(grep '^compile' "$CALLS_LOG")"
+contains "the image is packaged from the compiled tree" "--build-context builder=/compiled" "$(grep '^docker buildx build' "$CALLS_LOG")"
+for flag in --in-image --no-cache --force-run; do
+    build "$flag"
+    absent "$flag compiles in the Dockerfile" "compile " "$(cat "$CALLS_LOG")"
+    absent "$flag passes no compiled tree" "--build-context" "$(cat "$CALLS_LOG")"
+done
+: > "$CALLS_LOG.fail"; build; rm -f "$CALLS_LOG.fail"
+exit_is "a failed compile fails the build with its code" 9 "$RC"
+absent "a failed compile packages nothing" "docker buildx build" "$(cat "$CALLS_LOG")"
 
 finish "build-bounded"
