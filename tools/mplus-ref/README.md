@@ -18,6 +18,7 @@ tools/mplus-ref/mplus-ref races [RUN_ID...] [--offline]
 tools/mplus-ref/mplus-ref events RUN_ID... [--offline] [--reserve N] [--wait]
 tools/mplus-ref/mplus-ref path RUN_ID [--file json|wcl|video]
 tools/mplus-ref/mplus-ref corridor DUNGEON ROUTE RUN_ID... [--guide F] [--db CMD | --spawns TSV] [--mmaps DIR] [--write] [--json]
+tools/mplus-ref/mplus-ref replay RUN_ID --out FILE [--from SEC] [--until SEC] [--dbc DIR]
 ```
 
 `DUNGEON` is raider.io's slug (`den-of-nalorakk`). `list`, `show` and `path` read the store only (no network).
@@ -145,6 +146,33 @@ prints (or with `--write` puts in the guide) the `strike` lines of `tools/dungeo
 - A step is a turn to a kind that lasts 4 s and has 3 attacks. A shorter one (an interrupt, a stop, a step out of reach) is left out and its
   time goes to the step before it. A step is `dead` when the creature the member struck last was dead as it turned to the next kind. Beside each step stand its attacks on the kind of all the member's attacks in those seconds.
 - A gather with too few attacks of a member has no line for it; a note names it. Of two members of one specialization the first is read.
+
+## The replay file
+
+`replay RUN_ID --out FILE` writes where each player of a stored run stood and what it cast, from the run's cached log, on the key's
+clock. The file is UTF-8 text with `#` comments and fields separated by one space; seconds have two decimals and may be negative in
+the countdown; rows of one kind are sorted by second. It holds the logged character names: keep it outside git.
+
+```
+run <raider.io id>
+member <n> <class> <spec> <logged name>          n = 1..5: the tank, the healer, the damage dealers
+at <second> <n> <x> <y>                          the player's place in the game's map coordinates (yards)
+cast <second> <n> <spellId> self
+cast <second> <n> <spellId> member <m>
+cast <second> <n> <spellId> creature <entry> [<x> <y>]     x y: where the creature was at the cast, when the log has it
+cast <second> <n> <spellId> none
+```
+
+- A place comes from any event whose resources are the player's own (`resourceActor`), as source or as target. A repeated place is
+  kept once a second.
+- A cast is a completed cast at the second the server presses it: of one with a cast bar, the second the bar began. A cancelled bar
+  gives no second to a later instant cast (the bound is the spell's cast time in the client data). Repeats of one spell within
+  0.25 s are one cast.
+- The log gives no ground point, so no row says `ground`; a ground-targeted spell is `none`.
+- `SPELL_AS` of `tools/lib/burst_spells.py` writes a cast under its spellbook id.
+- Left out and counted: casts of pets, totems and guardians, spells the client data marks passive, pickups the log writes as casts.
+- `doubtful` ids stay in the file and are listed in its comments and the output: casts at the millisecond of another cast, and casts
+  soon after another id of the same name (a triggered copy).
 
 ## The route
 

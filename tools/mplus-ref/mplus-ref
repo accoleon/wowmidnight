@@ -23,6 +23,7 @@
   mplus-ref burst RUN_ID --route NAME [--write]                 when the run's party pressed its offensive cooldowns, as `burst` lines of the guide
   mplus-ref guard RUN_ID --route NAME [--write]                 when it pressed its defensives and healing cooldowns, as `guard` lines
   mplus-ref strike RUN_ID --route NAME [--write]                which creatures each damage dealer strikes in turn, as `strike` lines
+  mplus-ref replay RUN_ID --out FILE [--from S] [--until S]     where each player stood and what it cast, on the key's clock, as a replay file
 
 The raider.io API takes no key-level filter and ends at page 100 without an access key, so `find` lists the best runs by score
 (the top keys); `--character` and `--wcl-key` reach lower keys. Responses are cached under $RUNTIME_ROOT/cache/raiderio and
@@ -57,6 +58,7 @@ import burst_spells  # noqa: E402
 import strike as stk  # noqa: E402
 import corridor as cor  # noqa: E402
 import route as rte  # noqa: E402
+import replay as rpl  # noqa: E402
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
 
 STORE = ROOT / "docs" / "reference" / "mplus"
@@ -1382,6 +1384,122 @@ def write_windows(word, run_id, route, guide_path, db, spawn_file, dbc, write):
         click.echo(f"{guide_path}: {len(found)} {'gathers' if word == 'strike' else 'windows'} in {len(lines)} lines")
     else:
         click.echo("\n".join(lines))
+
+
+# ---------------------------------------------------------------- replay
+
+ROLE_ORDER = {"tank": 0, "healer": 1, "dps": 2}
+
+
+def replay_file(run_id, ref, mpc, dbc, lo, hi):
+    """(the replay file's lines, the summary's lines) of a cached fight, key seconds `lo` to `hi`."""
+    actors, abilities = ref.master()
+    players, pets = ref.players(), ref.owner()
+    events = {key: ref.events(*key) for key in EVENT_PAGES}
+    casting = events["Casts", "Friendlies"]
+    every = [e for rows in events.values() for e in rows]
+    where = rpl.places(every)
+    pet_casts = sum(e["type"] == "cast" and e.get("sourceID") in pets for e in casting)
+    ids = {e.get("abilityGameID") for e in casting if e.get("sourceID") in players}
+    facts = rpl.spell_facts(dbc, ids)
+    presses, repeats = rpl.presses(casting, players, facts)
+    presses = [p for p in presses if lo <= ref.fs(p.t) <= hi]
+    name = lambda spell: abilities.get(spell, "?")  # noqa: E731
+    pickups = Counter(p.spell for p in presses if p.spell in mpc.NOT_A_CAST)
+    passive = Counter(p.spell for p in presses if p.spell not in pickups and p.spell in facts and facts[p.spell].passive)
+    presses = [p for p in presses if p.spell not in pickups and p.spell not in passive]
+    order = sorted(players, key=lambda a: (ROLE_ORDER.get(players[a]["role"], 3), a))
+    member = {a: n for n, a in enumerate(order, 1)}
+
+    head = [f"# mplus-ref replay {run_id}", f"# {ref.clock()}", "# places are the game's map x y (yards); a cast with a cast bar has the second its bar began"]
+    body = [f"run {run_id}"]
+    for a in order:
+        cls, _, spec = players[a]["spec"].partition("-")
+        body.append(f"member {member[a]} {cls} {spec or '?'} {players[a]['name']}")
+
+    at, gaps = [], {}
+    for a in order:
+        samples = [s for s in where.get((a, 0), []) if lo <= ref.fs(s[0]) <= hi]
+        kept = rpl.thinned(samples, ref.zero_ms)
+        gaps[a] = rpl.longest_gap(kept)
+        at += [(ref.fs(t), member[a], x, y) for t, x, y in kept]
+    body += [f"at {t:.2f} {n} {x:.2f} {y:.2f}" for t, n, x, y in sorted(at)]
+
+    kinds, mapped = Counter(), Counter()
+    for p in presses:
+        spell = burst_spells.SPELL_AS.get(p.spell, p.spell)
+        if spell != p.spell:
+            mapped[p.spell, spell] += 1
+        target, actor = p.target, actors.get(p.target)
+        if target == p.source:
+            on = "self"
+        elif target in players:
+            on = f"member {member[target]}"
+        elif actor and actor.get("gameID"):
+            spot = rpl.near(where.get((target, p.instance)), p.t)
+            on = f"creature {actor['gameID']}" + (f" {spot[0]:.2f} {spot[1]:.2f}" if spot else "")
+        else:
+            on = "none"
+        kinds[member[p.source], on.split()[0]] += 1
+        body.append(f"cast {ref.fs(p.t):.2f} {member[p.source]} {spell} {on}")
+
+    doubts, total = [], Counter(p.spell for p in presses)
+    for found, how in ((rpl.shared_millisecond(presses), "at the millisecond of another cast"),
+                       (rpl.after_namesake(presses, abilities), f"within {rpl.NAMESAKE_MS} ms after another id of the same name")):
+        doubts += [f"doubtful {spell} {name(spell)}: {count} of {total[spell]} casts {how} ("
+                   + ", ".join(f"{other} {name(other)} {n}" for other, n in beside.most_common(3)) + ")"
+                   for spell, (count, beside) in sorted(found.items())]
+    notes = [f"left out: {pet_casts} casts of pets, totems and guardians"]
+    notes += [f"left out: {spell} {name(spell)}, passive in DB2: {n} casts" for spell, n in sorted(passive.items())]
+    notes += [f"left out: {spell} {name(spell)}, a pickup the log writes as a cast: {n}" for spell, n in sorted(pickups.items())]
+    notes += [f"written as {book}: the log's {spell} {name(spell)}, {n} casts" for (spell, book), n in sorted(mapped.items())]
+    if repeats:
+        notes.append(f"listed once: casts within {rpl.SAME_CAST_MS} ms of the same player's cast of the spell, whole log: "
+                     + ", ".join(f"{spell} {name(spell)} {n}" for spell, n in repeats.most_common()))
+    notes.append("no `ground` row: the log carries no ground point of a cast")
+    notes += doubts
+
+    summary = []
+    for a in order:
+        n = member[a]
+        mine = {kind: count for (m, kind), count in kinds.items() if m == n}
+        ms, since = gaps[a]
+        summary.append(f"member {n} {players[a]['spec']}: at {sum(m == n for _, m, _, _ in at)}, cast {sum(mine.values())} ("
+                       + ", ".join(f"{kind} {count}" for kind, count in sorted(mine.items())) + "), "
+                       + f"{sum(p.bar for p in presses if p.source == a)} with a cast bar; longest gap without a place "
+                       + (f"{ms / 1000:.2f} s from {ref.fs(since):.2f} s" if since is not None else "-"))
+    return [*head, *(f"# {x}" for x in notes), *body], [ref.clock(), *summary, *notes]
+
+
+@cli.command()
+@click.argument("run_id", type=int)
+@click.option("--out", required=True, type=click.Path(dir_okay=False, path_type=Path), help="the replay file to write")
+@click.option("--from", "lo", type=float, default=-math.inf, help="leave out rows before this second of the key's timer")
+@click.option("--until", "hi", type=float, default=math.inf, help="leave out rows after this second of the key's timer")
+@click.option("--dbc", type=click.Path(file_okay=False), help="client DB2 directory (default: data/dbc/enUS)")
+def replay(run_id, out, lo, hi, dbc):
+    """Where each player of the stored run RUN_ID stood and what it cast, on the key's clock, written to --out. The log is read from
+    the Warcraft Logs response cache (`events` fills it). The file holds the logged character names: keep it outside git.
+
+    \b
+    run <raider.io id>
+    member <n> <class> <spec> <logged name>
+    at <second> <n> <x> <y>
+    cast <second> <n> <spellId> self | member <m> | creature <entry> [<x> <y>] | none
+    """
+    mpc = load_tool("mplus_compare", COMPARE)
+    cdg = load_tool("compile_dungeon_guide", ROOT / "tools" / "dungeon-guide" / "compile_dungeon_guide.py")
+    find_stored(run_id)
+    try:
+        ref = mpc.resolve_ref(str(run_id), mpc.WclCache(runtime_root() / "cache" / "warcraftlogs"))
+        lines, summary = replay_file(run_id, ref, mpc, dbc or cdg._shared(os.path.join("data", "dbc", "enUS")), lo, hi)
+    except mpc.Fail as e:
+        raise Fail(str(e))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n")
+    for line in summary:
+        click.echo(line)
+    click.echo(f"wrote {out}")
 
 
 def main():
