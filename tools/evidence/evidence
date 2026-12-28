@@ -10,6 +10,7 @@
   evidence resolve <old path>        the current path of a file a RAW-WINDOWS.md cites by an old path
   evidence report [--days N]         what `prune` would remove, per set; sets without a parsable item are listed
   evidence prune [--apply]           remove those raw windows (a dry run without --apply), one PRUNED.md line each
+  evidence prune --item N --before DAY   also the raw windows of open item N's sets unchanged since DAY; --keep SET spares one
   evidence du [--line]               bytes per top-level $RUNTIME_ROOT directory (cached; --fresh rescans)
 
 Homes: raw evidence `$RUNTIME_ROOT/evidence/<set>/` (a name collision becomes `<set>@<tag>`), saved web pages
@@ -33,7 +34,7 @@ import click
 
 RETENTION_DAYS = 30
 ARCHIVE_PREFIX = "evidence-archive-"
-RAW_NAMES = re.compile(r"(\.(log|png|jpe?g|tga|bmp|gif|sqlite|sqlite-wal|sqlite-shm|zst|gz|dmp|pcap)|\.log\.\d+)$", re.I)
+RAW_NAMES = re.compile(r"(\.(log|png|jpe?g|tga|bmp|gif|sqlite|sqlite-wal|sqlite-shm|zst|gz|dmp|pcap|pkl)|\.log\.\d+)$", re.I)
 VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
 ITEM_RX = re.compile(r"^(?:item-?|i)(\d+)(?!\d)", re.I)
 DU_CACHE_SECONDS = 3600
@@ -343,7 +344,12 @@ def set_files(entry: Path):
             yield Path(dp) / n
 
 
-def analyse(days: int, now: datetime):
+def newest(entry: Path) -> datetime:
+    """The newest change of a file of the set."""
+    return datetime.fromtimestamp(max((f.lstat().st_mtime for f in set_files(entry)), default=0), timezone.utc)
+
+
+def analyse(days: int, now: datetime, open_item: int | None = None, before: datetime | None = None, keep: tuple[str, ...] = ()):
     """[(set name, item, lifecycle, since, [(file, bytes, reason)], raw bytes, verdict)] for every evidence set."""
     ev = evidence_root()
     if not ev.is_dir():
@@ -367,32 +373,41 @@ def analyse(days: int, now: datetime):
                 since_cache[item] = closed_since(item)
             since = since_cache[item]
         old_enough = since is not None and now - since >= timedelta(days=days)
+        # an open item's set nothing was added to since `before`
+        stale = open_item is not None and item == open_item and life not in CLOSED and newest(entry) < before
         cands, raw_bytes = [], 0
         for f in set_files(entry):
             is_video = f.suffix.lower() in VIDEO_EXT
             is_core = f.name.startswith("core.")
             if not (is_video or is_core or RAW_NAMES.search(f.name)):
                 continue
-            size = f.stat().st_size
+            # a link is counted and removed as itself: its target belongs to another set, or is gone
+            size = f.lstat().st_size
             raw_bytes += size
-            if item is None:
+            if item is None or entry.name in keep:
                 continue
             reason = None
             if is_core and life == "closed":
                 reason = "core dump of a closed item"
             elif life in CLOSED and old_enough:
                 reason = f"item {item} {life} since {since:%Y-%m-%d}"
-            if reason is None and is_video and f.name in by_name:
+            elif stale and not is_video:
+                reason = f"item {item} is {life}, set unchanged since {before:%Y-%m-%d}"
+            if reason is None and is_video and f.name in by_name and f.is_file():
                 digest = sha256_of(f)
                 hit = next((e for e in by_name[f.name] if e.get("sha256") == digest), None)
                 if hit:
                     reason = f"uploaded as {hit.get('video_id')}"
             if reason:
                 cands.append((f, size, reason))
-        if item is None:
+        if entry.name in keep:
+            verdict = "kept by --keep"
+        elif item is None:
             verdict = "no parsable item: reported, never pruned"
         elif life is None:
             verdict = f"item {item} is not in the roadmap"
+        elif stale:
+            verdict = f"item {item} is {life}, set unchanged since {before:%Y-%m-%d}"
         elif life not in CLOSED:
             verdict = f"item {item} is {life}"
         elif since is None:
@@ -413,6 +428,20 @@ days_option = click.option("--days", type=click.IntRange(min=0), default=RETENTI
                            help="Retention window after the item is verified or closed.")
 
 
+def scope_options(f):
+    """--days, --item with --before, --keep: which sets a report or a prune takes."""
+    f = click.option("--keep", multiple=True, metavar="SET", help="A set nothing is removed from (repeatable).")(f)
+    f = click.option("--before", type=click.DateTime(["%Y-%m-%d"]), help="With --item: only sets with no file newer than this day (UTC).")(f)
+    f = click.option("--item", type=int, help="Also the raw windows of this open item's older sets; its videos stay.")(f)
+    return days_option(f)
+
+
+def scoped(days, item, before, keep):
+    if (item is None) != (before is None):
+        raise ToolError("--item and --before go together")
+    return analyse(days, now_utc(), item, before and before.replace(tzinfo=timezone.utc), keep)
+
+
 def print_report(rows) -> int:
     total = 0
     for entry, item, life, _since, cands, raw, verdict in rows:
@@ -429,18 +458,18 @@ def print_report(rows) -> int:
 
 
 @cli.command()
-@days_option
-def report(days):
+@scope_options
+def report(days, item, before, keep):
     """Per set: raw bytes, bytes `prune` would remove, and why."""
-    print_report(analyse(days, now_utc()))
+    print_report(scoped(days, item, before, keep))
 
 
 @cli.command()
-@days_option
+@scope_options
 @click.option("--apply", "apply_", is_flag=True, help="Remove the files (without it: a dry run).")
-def prune(days, apply_):
+def prune(days, item, before, keep, apply_):
     """Remove the raw windows `report` lists, writing a PRUNED.md line per removal."""
-    rows = analyse(days, now_utc())
+    rows = scoped(days, item, before, keep)
     print_report(rows)
     if not apply_:
         print("dry run: nothing removed (--apply removes)")

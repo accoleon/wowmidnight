@@ -159,6 +159,21 @@ def test_prune_days_flag(env):
     assert not (rt / "evidence/i11/b.log").exists()
 
 
+def test_prune_open_item_before_and_keep(env):
+    _, rt, _ = env
+    ev = rt / "evidence"
+    old = [write(ev / "i13a/z.log"), write(ev / "i13a/c.pkl"), write(ev / "i13b/z.log"), write(ev / "i13a/clip.mp4")]
+    for f in old:
+        os.utime(f, (1764547200, 1764547200))        # 2025-12-01
+    fresh = write(ev / "i13c/z.log")
+    gone = ev / "i13c/gone.sqlite"
+    gone.symlink_to(rt / "nowhere")
+    run(env, "prune", "--apply", "--item", "13", "--before", "2025-12-10", "--keep", "i13b")
+    assert [f.exists() for f in old] == [False, False, True, True]      # a video of an open item stays
+    assert fresh.exists() and gone.is_symlink()
+    assert "go together" in run(env, "prune", "--item", "13", rc=2).stderr
+
+
 def test_du_lines(env):
     _, rt, _ = env
     write(rt / "evidence/a", b"x" * 5000)
