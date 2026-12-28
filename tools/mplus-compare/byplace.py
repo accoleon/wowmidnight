@@ -94,7 +94,7 @@ def ref_side(layout_path, selector, cache_dir):
     layout = places.Layout(Path(layout_path))
     r = MC.resolve_ref(selector, MC.WclCache(cache_dir))
     state = hashlib.sha256()
-    for f in (HERE / "mplus-compare", HERE / "byplace.py", HERE / "phases.py", RUN_DIR / "places.py", HERE.parent / "lib" / "wcl.py",
+    for f in (HERE / "mplus-compare", HERE / "byplace.py", HERE / "phases.py", HERE / "timeline.py", RUN_DIR / "places.py", HERE.parent / "lib" / "wcl.py",
               *(p for p in phases.files(layout) if p)):
         state.update(f.read_bytes())
     state.update(json.dumps([layout.data, r.record, sorted(r.pages)], sort_keys=True, default=str).encode())
@@ -140,10 +140,7 @@ def read_ref(layout, r):
             held = {int(x) for x in (e.get("buffs") or "").split(".") if x}
             active[str(own)][int(t)] |= held
             recorded |= held
-    casts = defaultdict(list)
-    for e in r.events("Casts", "Friendlies"):
-        if e["type"] == "cast" and e.get("sourceID") in players and e.get("abilityGameID") not in MC.NOT_A_CAST:
-            casts[str(e["sourceID"])].append([round(r.fs(e["timestamp"]), 3), e.get("abilityGameID")])
+    casts = {str(a): [[round(t, 3), spell] for t, spell, _, _ in rows] for a, rows in MC.ref_player_casts(r, None, None).items()}
     return dict(label=selector, log=True, places=intervals(bounds, side.n, True), order=[x["name"] for x in read], wipes=[],
                 members=[[str(a), p["spec"]] for a, p in sorted(players.items())], dmg={g: sorted(v) for g, v in dmg.items()},
                 active={g: [[s, sorted(v)] for s, v in sorted(by.items())] for g, by in active.items()},

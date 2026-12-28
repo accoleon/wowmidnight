@@ -116,6 +116,9 @@ CATEGORIES = ("tag/damage", "mobility", "mitigation/control", "other")
 ALL_SOURCES = ("rotation", "heal", "cooldown", "kick", "item", "lust", "chain", "walk")
 # Warcraft Logs logs these as a player's casts; they are pickups (Gift of the Ox orbs), not casts a rotation chooses
 NOT_A_CAST = {124503, 124506, 124507}
+# said by every report that sets a log's hits or damage beside its casts
+PRESSED_NOTE = ("casts of the log = the pressed ones (those another ability, or the dungeon, made are left out, as ours writes no row for them); "
+                "hits and damage are of every cast, so hits and damage a cast divide all of them by the pressed casts")
 
 # Per spec (ChrSpecialization id): the spell ids no generic rule finds. mobility / mitigation / tag feed the tank-gather
 # categories; burst = the big area and cooldown casts timed against the stand; pool = a Stagger-like deferred-damage pool (the
@@ -1484,11 +1487,12 @@ def ref_player_damage(ref, lo, hi):
     return out
 
 
-def ref_player_casts(ref, lo, hi, dedupe_ms=0, pressed=False):
-    """{actor: [(t, spell, target, event)]}; `pressed`: without the casts no player pressed (`timeline.made_casts`)."""
-    pl, made = ref.players(), timeline.made_of(ref) if pressed else ()
+def ref_player_casts(ref, lo, hi, dedupe_ms=0, with_made=False, check=True):
+    """{actor: [(t, spell, target, event)]} of the casts the players pressed: every reader that counts a log's casts takes them from here.
+    `with_made`: also the casts no player pressed (`timeline.made_casts`), for a reader that asks what a hit or a resource reading came with."""
+    pl, made = ref.players(), () if with_made else timeline.made_of(ref)
     out, last = defaultdict(list), {}
-    for e in ref.events("Casts", "Friendlies", lo, hi):
+    for e in ref.events("Casts", "Friendlies", lo, hi, check=check):
         if e["type"] != "cast" or e.get("sourceID") not in pl or e.get("abilityGameID") in NOT_A_CAST or made and timeline.cast_key(e) in made:
             continue
         k = (e["sourceID"], e["abilityGameID"])
@@ -1720,7 +1724,7 @@ def audit(ctx):
                     f"ours {ctx.ours_label()}: Combat.damage.done (target_entry > 0), Combat.rotation.cast_verified / cast_unverified "
                     f"(not-cast reasons out), Combat.heal.cast of unverified spells; {len(wp)} parties, window {ctx.win.describe()}",
                     f"in-combat seconds: a player's damage and cast times merged where <= {GAP_S:g} s apart, +1 s per interval (both sides)",
-                    "damage = amount plus absorbed on both sides"]
+                    "damage = amount plus absorbed on both sides", PRESSED_NOTE]
     rdmg = ref_player_damage(ctx.ref, rw.lo, rw.hi)
     rcast = ref_player_casts(ctx.ref, rw.lo, rw.hi)
     ref_struck = struck_by_second(*rdmg.values())
@@ -2182,15 +2186,13 @@ def healer(ctx):
                 ref_rows["heal"][s] += ev.get("amount", 0)
                 if ev.get("targetID") in pl and 0 <= s < 30:
                     ref_rows["tgt"][pl[ev["targetID"]]["role"]] += ev.get("amount", 0)
-        for ev in cs:
-            if ev.get("sourceID") == H and ev["type"] == "cast":
-                t, tg = ctx.ref.fs(ev["timestamp"]), ev.get("targetID")
-                h = None
-                for row in hp.get(tg, []):
-                    if row[0] > t - 0.001:
-                        break
-                    h = row[1]
-                rcasts.append((t - st, ev["abilityGameID"], pl[tg]["role"] if tg in pl else "-", h))
+        for t, spell, tg, _ in ref_player_casts(ctx.ref, lo, hi).get(H, []):
+            h = None
+            for row in hp.get(tg, []):
+                if row[0] > t - 0.001:
+                    break
+                h = row[1]
+            rcasts.append((t - st, spell, pl[tg]["role"] if tg in pl else "-", h))
     O = {"taken": defaultdict(list), "heal": defaultdict(list)}
     o_tgt, o_casts, proj = Counter(), [], defaultdict(list)
     for P, w in wp:
@@ -2341,21 +2343,20 @@ def mana(ctx):
         sec.notes.append("the reference has no healer")
         return sec
     rmana, cost, rcasts, rheal, rspent, rfree, rmax = [], defaultdict(list), Counter(), Counter(), Counter(), Counter(), 0
-    for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi):
-        if e.get("sourceID") != hs[0] or e["type"] != "cast" or e.get("abilityGameID") in NOT_A_CAST:
-            continue
-        spell, t = e["abilityGameID"], ctx.ref.fs(e["timestamp"])
+    pressed = {timeline.cast_key(e) for *_, e in ref_player_casts(ctx.ref, rw.lo, rw.hi).get(hs[0], [])}
+    for t, spell, _, e in ref_player_casts(ctx.ref, rw.lo, rw.hi, with_made=True).get(hs[0], []):
         times, paid = st.times(t), 0
         for r in e.get("classResources") or []:
             if r.get("type") == 0 and r.get("max"):
-                rmana.append((t - rw.stand, r["amount"] / r["max"]))
+                rmana.append((t - rw.stand, r["amount"] / r["max"]))     # a cast nobody pressed reads the mana all the same
                 rmax = max(rmax, r["max"])
                 if r.get("cost"):
                     paid = r["cost"] / r["max"]
                     cost[spell].append(paid)
-        rcasts[spell] += times
-        rspent[spell] += paid * times
-        rfree[spell] += times * (not paid)
+        if timeline.cast_key(e) in pressed:
+            rcasts[spell] += times
+            rspent[spell] += paid * times
+            rfree[spell] += times * (not paid)
     for e in ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi):
         if e.get("sourceID") == hs[0] and e["type"] in ("heal", "absorbed"):
             rheal[e["abilityGameID"]] += e.get("amount", 0) * st.times(ctx.ref.fs(e["timestamp"]))
@@ -2748,17 +2749,22 @@ def kicks(ctx):
 
 # ---------------------------------------------------------------- census
 
-def named_casts(casts, name, second):
-    """Counter of ability name -> casts of [(t, spell)], `second` the clock's units a second. One id within 0.25 s is one cast; so is another id of
+def merged_casts(casts, name, second):
+    """[(t, spell)] of [(t, spell)] with each cast once, `second` the clock's units a second. One id within 0.25 s is one cast; so is another id of
     the name within 1.5 s: the log writes the spell and what it triggers."""
-    out, last = Counter(), {}
+    out, last = [], {}
     for t, s in sorted(casts):
         n = name(s).lower()
         at, by = last.get(n, (None, None))
         if at is None or t - at >= (.25 if s == by else 1.5) * second:
-            out[n] += 1
+            out.append((t, s))
             last[n] = (t, s)
     return out
+
+
+def named_casts(casts, name, second):
+    """Counter of ability name -> casts of `merged_casts`."""
+    return Counter(name(s).lower() for _, s in merged_casts(casts, name, second))
 
 
 def cast_gap(rcpm, ocpm, rhits, ohits):
@@ -2779,7 +2785,7 @@ def census(ctx):
                     f"ours {ctx.ours_label()}: rotation, heal, cooldown, kick, item, lust, chain and walk casts (the same spell within 0.35 s "
                     f"once); {len(wp)} parties, {ctx.win.describe()}",
                     "cpm = casts per minute of the window; never cast = the reference casts it and ours never does; abilities of "
-                    "the same name merge; hits = its damage events a minute; triggered = the log's casts hold those a talent triggers, the hits compare"]
+                    "the same name merge; hits = its damage events a minute; triggered = the log's casts hold those a talent triggers, the hits compare", PRESSED_NOTE]
     rc = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250)
     rmin = (rw.hi - rw.lo) / 60
     name = ctx.spells.name
@@ -3017,11 +3023,13 @@ def cooldowns(ctx):
     name = ctx.spells.name
     sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast that landed, at its "
                     f"landing, and Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
-                    f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute and {COOLDOWN_CASTS} times or more by the reference; partner = an ability "
-                    f"within {PARTNER_S:g} s of {PARTNER_SHARE:.0%} or more of its casts and no more than four times as often cast; damage = of the 12 s "
+                    f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute and {COOLDOWN_CASTS} times or more by the reference over its whole fight, "
+                    f"listed when it casts it in the window; partner = an ability within {PARTNER_S:g} s of {PARTNER_SHARE:.0%} or more of its casts and no more than four times as often cast; damage = of the 12 s "
                     "after a cast that strike 5 creatures or more"]
     rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    minutes = (rw.hi - rw.lo) / 60
+    # a window as short as a boss holds too few casts to say what a cooldown is
+    whole = ref_player_casts(ctx.ref, None, None, dedupe_ms=250, check=False)
+    minutes = ctx.ref.fs(ctx.ref.end_ms) / 60
 
     def sort_casts(casts, second):
         out, last = defaultdict(list), {}
@@ -3044,6 +3052,7 @@ def cooldowns(ctx):
         ref = sort_casts([(t, s) for t, s, _, _ in rc.get(a, [])], 1)
         label = {name(s).lower(): name(s) for _, s, _, _ in rc.get(a, [])}
         ref_hits = [(d[0], d[2], d[5]) for d in rd.get(a, [])]
+        every = sort_casts([(t, s) for t, s, _, _ in whole.get(a, [])], 1)
         ours = []
         for P, w in wp:
             for g, m in P.members.items():
@@ -3052,7 +3061,7 @@ def cooldowns(ctx):
                                  [(d[0] / 1000, d[2], d[4]) for d in our_damage(P, g, w.lo, w.hi)]))
         rows, burst = [], []
         for cd, at in ref.items():
-            if len(at) < COOLDOWN_CASTS or len(at) / minutes > COOLDOWN_CPM:
+            if len(every.get(cd, [])) < COOLDOWN_CASTS or len(every[cd]) / minutes > COOLDOWN_CPM:
                 continue
             o_at = [x[0].get(cd, []) for x in ours]
             r_dmg, o_dmg = pack_damage(at, ref_hits), [v for x, c in zip(ours, o_at) for v in pack_damage(c, x[1])]
@@ -3150,8 +3159,8 @@ def ref_aims(ref):
         t, key = ref.fs(e["timestamp"]), (target, e.get("targetInstance"))
         names[entry(target)] = actors[target].get("name")
         lives[key] = (entry(target), min(t, lives.get(key, (0, t))[1]), t)
-    casts = [(ref.fs(e["timestamp"]), e["sourceID"], entry(e["targetID"])) for e in ref.events("Casts", "Friendlies", check=False)
-             if e["type"] == "cast" and e.get("sourceID") in dealers and e.get("targetID") in actors and entry(e["targetID"]) in names]
+    casts = [(t, a, entry(target)) for a, rows in ref_player_casts(ref, None, None, check=False).items() if a in dealers
+             for t, _, target, _ in rows if target in actors and entry(target) in names]
     return list(lives.values()), casts, names
 
 
@@ -3243,7 +3252,8 @@ def targets(ctx):
     sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
                     f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
                     f"creatures = those the other four strike within {TARGETS_S:g} s of the cast; share = of the spec's listed casts at that number; "
-                    f"listed = damages, and cast {TARGETS_CPM:g} times a minute or more by either side"]
+                    f"listed = damages, and cast {TARGETS_CPM:g} times a minute or more by either side; another id of an ability's name within "
+                    "1.5 s of its cast is that cast", PRESSED_NOTE]
     rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
     names = [n for _, n in TARGET_GROUPS]
 
@@ -3256,14 +3266,16 @@ def targets(ctx):
     for spec in both:
         a = ctx.ref_spec(spec)[0]
         ref, ours, minutes = {}, {}, [(rw.hi - rw.lo) / 60, 0]
-        add(ref, by_targets([(t, name(s)) for t, s, _, _ in rc.get(a, [])], [(d[0], name(d[1]), d[2]) for d in rd.get(a, [])],
+        add(ref, by_targets([(t, name(s)) for t, s in merged_casts([(t, s) for t, s, _, _ in rc.get(a, [])], name, 1)],
+                            [(d[0], name(d[1]), d[2]) for d in rd.get(a, [])],
                             [(d[0], d[5]) for k, hits in rd.items() if k != a for d in hits]))
         for P, w in wp:
             for g, m in P.members.items():
                 if m["spec"] != spec:
                     continue
                 minutes[1] += (w.hi - w.lo) / 60000
-                add(ours, by_targets([(t / 1000, name(s)) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))],
+                casts = [(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))]
+                add(ours, by_targets([(t / 1000, name(s)) for t, s in merged_casts(casts, name, 1000)],
                                      [(d[0] / 1000, name(d[1]), d[2]) for d in our_damage(P, g, w.lo, w.hi)],
                                      [(d[0] / 1000, d[4]) for k in P.members if k != g for d in our_damage(P, k, w.lo, w.hi)]))
         count = lambda side, n: sum(c for c, _ in side.get(n, []))
@@ -3358,6 +3370,7 @@ def idle(ctx):
                     "counted as actions"]
     rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
     ref_combat = combat_stretches([d[0] for hits in rd.values() for d in hits])
+    every_cast = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250, with_made=True)
 
     def grouped(rows):
         out = defaultdict(list)
@@ -3372,7 +3385,8 @@ def idle(ctx):
         # an ability cast within half a second of the cast before it, as a rule, waits for no global cooldown
         near = Counter(n for (t, _), (u, n) in zip(every, every[1:]) if u - t < 0.5)
         free = {n for n, ts in ref_at.items() if near[n] >= 0.4 * len(ts)}
-        strikes = {n for n, ts in ref_hits.items() if n in ref_at and len(uncast_hits(ts, ref_at[n])) <= (1 - OWN_HITS) * len(ts)}
+        cast_at = grouped((t, name(s)) for t, s, _, _ in every_cast.get(a, []))     # a made cast strikes at its cast like a pressed one
+        strikes = {n for n, ts in ref_hits.items() if n in ref_at and len(uncast_hits(ts, cast_at[n])) <= (1 - OWN_HITS) * len(ts)}
         # the logs write a cast bar's begin and its end (begincast, cast); our row has its begin, and its hit or heal is its end
         begun = grouped((ctx.ref.fs(e["timestamp"]), name(e["abilityGameID"])) for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi)
                         if e["type"] == "begincast" and e.get("sourceID") == a)
@@ -4339,6 +4353,20 @@ def heal_hits_cmd(**kw):
     emit([with_gathers(heals.heal_hits(ctx, set(kw["heal_spells"]), kw["by_struck"], kw["least"], kw["aura"], kw["show"], kw["copy"], kw["elsewhere"]), ctx)], kw, ctx)
 
 
+# a druid's `power_before` is the power of the form it stands in: Cat Form's energy, Bear Form's rage, else mana
+FORM_OF_SPEC = {"Druid-Feral": 768, "Druid-Guardian": 5487}
+# a cast that shifts into the form is written with what it read before the shift, a few milliseconds after the form's row
+FORM_SETTLE_MS = 50
+# a reading this large is mana: no form's power comes to it, and some casts read mana while the form's row says it stands
+MANA_LEAST = 10_000
+
+
+def own_power(casts, form):
+    """A druid's casts [(t ms, spell, source, payload)] that read its spec's power: made while `form`, the rows of `our_auras` of the form of
+    its spec, stood, and no mana reading."""
+    return [c for c in casts if c[3]["power_before"] < MANA_LEAST and (not form or all(aura_up(form, (c[0] - ms) / 1000) for ms in (FORM_SETTLE_MS, 1)))]
+
+
 def cast_power(ctx):
     """The share of its full power each spec holds as it casts: what stands unused at the limit, and the casts that go out there."""
     sec = Section("power", "Power held at each cast, % of the most")
@@ -4346,11 +4374,10 @@ def cast_power(ctx):
     st = stretch.compared(ctx, sec, rw)
     wp = st.parties
     sec.sources += [f"reference {ctx.ref.label}: classResources of Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: `power_before` of the verified casts, "
-                    f"{len(wp)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held"]
+                    f"{len(wp)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held, "
+                    "of a druid only the casts read in its spec's form (member_aura)"]
     pl, held, healers = ctx.ref.players(), defaultdict(lambda: defaultdict(list)), ctx.ref.by_role("healer")
-    for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi):
-        if e["type"] != "cast" or e.get("sourceID") not in pl or e.get("abilityGameID") in NOT_A_CAST:
-            continue
+    for e in (x[3] for rows in ref_player_casts(ctx.ref, rw.lo, rw.hi).values() for x in rows):
         # 0 is mana, which only the healer runs short of; 4 is combo points.
         got = [r for r in e.get("classResources") or [] if r.get("max") and r.get("type") != 4 and (r.get("type") != 0 or e["sourceID"] in healers)]
         if got:
@@ -4359,9 +4386,12 @@ def cast_power(ctx):
     for spec in ctx.specs()[0]:
         mine = defaultdict(list)
         for P, w in wp:
+            auras = our_auras(P, w.hi) if spec in FORM_OF_SPEC and aura_casters(P.db) else {}
             for g, m in P.members.items():
                 if m["spec"] == spec:
                     casts = with_mana(our_casts(P, g, w.lo, w.hi))
+                    if spec in FORM_OF_SPEC:
+                        casts = own_power(casts, auras[g][FORM_OF_SPEC[spec]] if auras else None)
                     top = max((d["power_before"] for _, _, _, d in casts), default=0)
                     for _, s, _, d in casts:
                         mine[s].append(100 * d["power_before"] / top)
@@ -4393,7 +4423,7 @@ def cooldown_uses(ctx, before):
     sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: every cast that landed, {len(wp)} parties",
                     f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute by the reference over its fight; negative = seconds before the window, from "
                     f"{before:g} s on; ours: the median second of the first, second, … use and the uses a party in the window"]
-    whole = ref_player_casts(ctx.ref, 0, ctx.ref.fs(ctx.ref.end_ms), dedupe_ms=250, pressed=True)
+    whole = ref_player_casts(ctx.ref, 0, ctx.ref.fs(ctx.ref.end_ms), dedupe_ms=250)
     name, minutes = ctx.spells.name, ctx.ref.fs(ctx.ref.end_ms) / 60
 
     def uses(casts, begin, unit):
