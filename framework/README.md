@@ -195,9 +195,9 @@ The other verbs in the loop:
 - `./framework/work.sh hygiene` — runs the slice-branch prune (skipped while a landing holds the lock), then prints the
   hygiene line for what is left (`tools/status/status` prints it).
 - `tools/framework/framework squash <slice> --into <slice> --message "…"` — one reviewed slice branch as one commit on another slice's
-  branch, with a `Squashed-Slice` trailer; the source's stack is reaped and its branch moves to `refs/archive/<date>/`. The merge
+  branch, with a `Squashed-Slice` trailer; the source's stack is reaped and its branch is deleted. The merge
   queue reaps the stopped, clean stack of a slice it landed. `framework prune prune` (after each landing, at session start and
-  in `work.sh hygiene`) archives landed, squashed, merged and 24 h idle branches the same way and deletes an archive after 30 days.
+  in `work.sh hygiene`) deletes landed, squashed and merged branches the same way and moves 24 h idle un-landed ones to `hold/*`.
 
 ### Iterating
 

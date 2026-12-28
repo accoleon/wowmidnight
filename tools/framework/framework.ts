@@ -132,7 +132,7 @@ function holdMain(argv: string[]): number {
   return res.code;
 }
 
-/** `squash`: one reviewed slice branch as one commit on another slice's branch; the source is archived. */
+/** `squash`: one reviewed slice branch as one commit on another slice's branch; the source is deleted. */
 function squashMain(argv: string[]): number {
   const opts = parseSquashArgs(argv);
   if (typeof opts === "string") {

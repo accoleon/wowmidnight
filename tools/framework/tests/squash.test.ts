@@ -76,17 +76,16 @@ const stackCalls = (root: string) => readFileSync(join(root, "stack.log"), "utf8
 const opts = { slice: "run", into: "landing", message: "Both changes (item 1)", renames: [] as [string, string][] };
 
 describe("framework squash", () => {
-  test("one commit with the trailer; the source branch becomes an archive ref at the same sha", () => {
+  test("one commit with the trailer; the source branch is deleted and its tip printed", () => {
     const f = fixture();
     const r = squash({ ...opts, renames: [["b", "b2"]] }, f.root);
-    expect(r.line).toContain("refs/archive/");
+    expect(r.line).toContain(`slice/run deleted (was ${f.tip.slice(0, 12)})`);
     expect(r.code).toBe(0);
     expect(git(f.tree, "rev-list", "--count", "bots..HEAD")).toBe("2");
     expect(git(f.tree, "log", "-1", "--format=%(trailers:key=Squashed-Slice,valueonly)")).toBe(`slice/run ${f.tip}`);
     expect([existsSync(join(f.tree, "b")), existsSync(join(f.tree, "b2")), existsSync(join(f.tree, "c"))]).toEqual([false, true, true]);
     expect(git(f.tree, "status", "--porcelain")).toBe("");
     expect(git(f.clone, "branch", "--list", "slice/run")).toBe("");
-    expect(git(f.clone, "for-each-ref", "--format=%(objectname)", "refs/archive/")).toBe(f.tip);
   });
 
   test("a source checked out in a worktree keeps its branch", () => {
@@ -115,7 +114,7 @@ describe("framework squash", () => {
     expect(git(f.clone, "rev-parse", "slice/run")).toBe(f.tip);
   });
 
-  test("the source's held, stopped stack is released and reaped, then the branch is archived", () => {
+  test("the source's held, stopped stack is released and reaped, then the branch is deleted", () => {
     const f = stacked("exited", "held");
     const r = squash(opts, f.root);
     expect(r.code).toBe(0);
@@ -123,7 +122,16 @@ describe("framework squash", () => {
     expect(stackCalls(f.root)).toEqual(["list", "release run", "rm run --keep-branch"]);
     expect(existsSync(f.src)).toBe(false);
     expect(git(f.clone, "branch", "--list", "slice/run")).toBe("");
-    expect(git(f.clone, "for-each-ref", "--format=%(objectname)", "refs/archive/")).toBe(f.tip);
+  });
+
+  test("a source that moved after its tip was read is not deleted", () => {
+    const f = fixture();
+    // The commit hook of the target moves the source between the squash's read of its tip and the delete.
+    writeFileSync(join(f.clone, ".git", "hooks", "post-commit"), "#!/bin/sh\ngit update-ref refs/heads/slice/run bots\n", { mode: 0o755 });
+    const r = squash(opts, f.root);
+    expect(r.code).toBe(0);
+    expect(r.line).toContain("slice/run was not deleted");
+    expect(git(f.clone, "rev-parse", "slice/run")).toBe(git(f.clone, "rev-parse", "bots"));
   });
 
   test("a failed reap keeps the commit and the branch and says so", () => {
