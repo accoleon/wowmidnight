@@ -18,6 +18,8 @@
  *     or a Bash heredoc or redirect) that loads mplus-compare or reads both a bot event archive and the Warcraft
  *     Logs cache is refused.
  *   * the stdin guard (`openStdinRefusal`): a `cat` with nothing to read is refused in every session.
+ *   * the wait guard (`wait-rules.ts`), every session: a `while`/`until` loop waiting on a `pgrep -f` or `ps | grep`
+ *     pattern that matches its own command line is refused.
  *   * a top-level session is never refused by the subagent guard, including one started with an agent definition
  *     (its inputs carry `agent_type` but no `agent_id`): its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
@@ -47,6 +49,7 @@ import { type Approval, approvalsFile } from "./approval-record.ts";
 import { readerBashRefusal, readerWriteRefusal } from "./reader-rules.ts";
 import { resumeRefusal } from "./resume-rules.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
+import { selfMatchingWaitRefusal } from "./wait-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { GUIDANCE_PATH, addedCommentMarkers, addedMarkers, commentRefusal, guidanceRefusal } from "./guidance-rules.ts";
@@ -551,6 +554,8 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     if (wt) return { deny: wt };
     const si = openStdinRefusal(cmd);
     if (si) return { deny: si };
+    const sw = failingOpen(() => selfMatchingWaitRefusal(cmd));
+    if (sw) return { deny: sw };
     const aw = approvalsWriteRefusal(cmd);
     if (aw) return { deny: aw };
     const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader, acceptance);
