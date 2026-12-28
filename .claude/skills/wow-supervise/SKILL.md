@@ -33,7 +33,8 @@ lands what improves the item and starts the next run, without waiting on the use
 - **Keep changes moving, not servers.** For each gap, trace the cause in the C++, the SQL, DB2 and the stored logs
   and archives, and name the change before starting a run. Start a run when there is a change to write or confirm
   and `usage pace` shows room for this session's billing (`slice_room` on the plan, `api_slice_room` in a
-  `claude-api` session); unused room is not a reason to start one. A run's report wakes the session.
+  `claude-api` session); a run that starts a
+  worldserver also needs `host_server_room` above 0, a run that only reads and writes code does not; unused room is not a reason to start one. A run's report wakes the session.
 - A run the hook redirects to the API (`dispatch-redirect`) runs from the given Bash command with
   `run_in_background`; the loop waits for its exit notification and reviews it like an Agent run.
 - **Runs are slices of the item** (`i<N>` plus letters). A new item only for a separate concern (a tool,

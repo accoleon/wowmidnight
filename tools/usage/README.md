@@ -6,7 +6,8 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 | command | does |
 |---|---|
 | `usage now [--json]` | weekly percent (and the 5h one on a plan that has it; else `h5` is null), resets, reading age (warns on stderr >120 s) |
-| `usage pace [--json]` | the pacing governor (below): plan and API paces, `billing_choice`, `billing_reason`, `slice_cap`, `live_slices`, `slice_room`, `api_slice_cap`, `api_slice_room`, `reset_due`, `reset_notice`, `promo_multiplier`, `promo_ends` |
+| `usage pace [--json]` | the pacing governor (below): plan and API paces, `billing_choice`, `billing_reason`, `slice_cap`, `capped_by`, `live_slices`, `slice_room`, `api_slice_cap`, `api_slice_room`, `reset_due`, `reset_notice`, `promo_multiplier`, `promo_ends`, `plan_allowance`, `projected_wk_at_reset`, `projected_wk_at_cap`, `host_servers`, `host_server_cap`, `host_server_room` |
+| `usage servers [--start NAME] [--json]` | the running slice worldservers and the host's room for more; `--start` exits 3 when slice NAME's has none |
 | `usage offers [show] [--json]` | the limit resets and usage promotions found, each reset's use, the last check and any failing source |
 | `usage offers refresh [--force]` | read the sources that are due (the status line's refresh runs it detached) and notify when a held reset is due |
 | `usage offers used\|held\|auto ID` | overrule the detected use of a limit reset; `auto` follows the detection again |
@@ -65,7 +66,7 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
 - **the plan's slice cap follows the measured use:** `slice_cap` is the number of runs that uses up the plan on time:
   the percent left in the week's budget (a held reset included) per hour until `plan_spend_by`, or the current
   allowance per hour until a held reset's deadline when that is more (`plan_need_per_h`, until `plan_need_by`), divided by the percent a slice
-  uses per hour (`burn_per_slice_h`), rounded up, from `min_slices` (1) to `max_slices` (8). The use per slice is
+  uses per hour (`burn_per_slice_h`), rounded up, from `min_slices` (1) to `max_agents` (32), a ceiling against a faulty measurement; `capped_by` names what decided, and `pace` prints where the week ends when allowance will expire. The use per slice is
   measured after every account reading over the last 24 hours: the weekly percent used over the hours of the plan's
   `wow_slice` transcripts, main sessions' use included. It is kept at the normal rate, so a promotion's start or end
   changes it at once. The bands below apply only before the first measurement (2 percent and 6 slice-hours).
@@ -91,9 +92,9 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
 
 Config: `$RUNTIME_ROOT/usage/api-credit.json`, written with the defaults when missing (`monthly_usd` 200,
 `refill_day` 10, `tz` America/Los_Angeles, `base_slices` 3, `bands` `[[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]]`,
-`min_slices` 1, `max_slices` 8, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
+`min_slices` 1, `max_agents` 32 (old name `max_slices`), `max_servers` 8, `api_bands`, `api_pace_ceiling` 1.1, `plan_spend_down_h` 24, `api_spend_down_days` 3, `billing`,
 `api_session_model` opus, `dispatch_cap_usd`, `reset_use_at` 95, `reset_lead_h` 6; a key missing from an existing file takes its default). Every run writes `$STATE/usage-pace.json`, which the status line reads for its
-`api $S/$M · room R/C api R/C` segment (free slice runs of the cap, the plan's then the API credit's; the spend summed from the ledger since `cycle_start`).
+`api $S/$M · agents R/C api R/C · servers R/C` segment (free agents of the plan's cap, then of the API credit's; free slice worldservers of the host's cap; the spend summed from the ledger since `cycle_start`).
 
 ## Offers
 

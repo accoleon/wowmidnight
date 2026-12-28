@@ -21,16 +21,16 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `gather` | first damage on the new pack (on both sides the creatures of the window's fight, none damaged before it) from the stand, burst and area casts with the creatures they hit, the pack's compaction | DamageDone/Friendlies, Casts/Friendlies, positions (optional) |
 | `healer` | the healer's per-second timeline, heal targets by role, proactive casts, ours' projection at the pick against the damage that came | DamageTaken/Friendlies, Healing/Friendlies, Casts/Friendlies |
 | `mana` | the healer's mana every 10 s beside the logged healer's; per spell the casts, mana and healing a minute | Casts/Friendlies (classResources), Healing/Friendlies |
-| `power` | per spec and spell the energy, rage, Maelstrom … held at the cast, % of the most, and the share of casts at the limit, beside the logged player | Casts/Friendlies (classResources) |
+| `power` | per spec and spell the energy, rage, Maelstrom … held at the cast, % of the most, and the share of casts at the limit, beside the logged player; of a druid, the casts read in its specialization's form | Casts/Friendlies (classResources) |
 | `tank-gather` | the tank's casts per category during the gather (tag/damage, mobility, mitigation/control), walk speed, health at the stand ([the stand](#phases-and-gathers)); then every [gather](#phases-and-gathers) on the clock of its first blow: its length, the defensives standing 1 s after the stand begins, the tank's lowest health, per creature the tank's first strike and the damage it has done there when another member first strikes it, and its casts second by second from the stand, ours beside the logs' with p values (the unit of a p is the log and the key of one party, never a creature or a gather) | Casts and DamageDone/Friendlies, DamageTaken/Friendlies, positions (optional) |
 | `tank-position` | per 0.5 s the tank's speed and direction against its facing (forward, strafe, back), the creatures within 30 and 8 yd and behind, the pack's spread and centroid; per phase (walk, stand) the median speed, direction shares, time to 90% of the pack within 8 yd, spread at stand +0/+4/+8 s | positions (resources) on any cached page; the reference side only: ours carries no creature positions and no continuous tank facing, so it prints a line saying what is missing |
 | `kicks` | enemy casts begun, interrupted, stopped, completed per caster | Casts/Enemies, Interrupts/Friendlies |
 | `census` | every ability's casts and damage events per minute per spec; abilities the reference casts and ours never does; `triggered`: the log counts casts a talent triggers, the damage events compare | Casts/Friendlies |
 | `buffs` | every buff each player holds, applications a minute and time up, with the buffs only one side has |
 | `healing` | heals given by player and spell, and the absorbs that stopped damage on each player |
-| `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack |
+| `cooldowns` | the abilities the reference casts within 3 s of each cooldown, how often ours does, and the damage of the 12 s after it on a pack; what is a cooldown is read from the log's whole fight |
 | `align --on ENTRY [--watch ENTRY,…]` | one stretch of the key, each member beside the logged player of its spec on one clock (second 0 = the party's first hit on ENTRY): the life of the watched creatures, the creatures its casts name, its casts in order, its damage on them every `--step` seconds, and per ability casts, hits, damage per hit and what is missing; one log and its party per call (`--ref`, `--party`), `--window` ([`align` windows](#damage-and-windows)). Also: each member's first damage after the pull (the first damage of its side in the window), the creature and whether the tank had struck it; the party's damage, in all and on the first creature of ENTRY, in the first `--first` seconds (35) after its first hit; that creature's death and each cast of `--casts-of SPELL` (repeatable; ticks 5 s apart or closer are one cast); how often each member changes its target ([Target changes](#target-changes)) |
-| `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike; what the damage dealers aim their targeted casts at while creatures of several entries live, per log of `--ref` and `--more-refs` and ours, and the pairs the logs agree on | Casts and DamageDone/Friendlies |
+| `targets` | each ability's share of the casts and its damage a cast, by the number of creatures the other members strike; what the damage dealers aim their targeted casts at while creatures of several entries live, per log of `--ref` and `--more-refs` and ours, and the pairs the logs agree on; a spell and another id of its name within 1.5 s are one cast | Casts and DamageDone/Friendlies |
 | `idle` | the share of combat without an action, over the fight and after each cooldown; our hits that have no cast row, counted as actions |
 | `leaves` | the creatures alive in the fight, and their health, when the tank leaves it for a pull over 40 yd away | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
 | `follow` | each member's distance to the tank while it walks with a living fight, and our walks with the party farthest off | DamageDone/Friendlies, DamageTaken/Friendlies, positions |
@@ -79,6 +79,8 @@ to its span or its party's first wipe.
 
 ## Damage and windows
 
+- **A log's casts are the pressed ones**: a cast another ability or the dungeon made is left out of casts, casts a minute, idle time and
+  the divisor of hits a cast. Its damage and hits count.
 - **Damage dealt** is amount plus absorbed on both sides, in every analysis: a creature's ward takes no part of a hit away.
 - **By the number of creatures struck** (`audit`): each second of a player's combat is in one class, 1, 2-4, 5-8 or 9+, the creatures the whole
   party of its side strikes in it. Per class: seconds, damage a second, hits a second and damage a hit, and the shortfall split into fewer hits
@@ -87,6 +89,9 @@ to its span or its party's first wipe.
 - **Damage taken in the window** (`survival`, with `--window` FROM-TO, `gather:K`, `chain:N` or `boss:ENTRY`): per member and enemy ability
   the hits that land, the damage before absorbs, absorbed and taken, a member of the specialization; the logs' unmitigated damage too, which
   ours does not record.
+- **`taken --ours DB [--level N] [--party P] [--top N]`**: the damage the members take from creatures, each key beside the log its route was
+  read from, by place and as a whole, by creature and ability. Damage is before absorbs and after armor and every other reduction. Only
+  places both sides finished count.
 - **`align` windows**: `--window FROM-TO` is the same key seconds on both sides (default 0-300). A named window is each side's own: a gather's
   from its begin to `--after` seconds past its stand, a boss's from its first blow to its death.
 - **`tank-gather` windows**: a gather's figures are those from its begin to its stand; a window that marks no begin ahead of its stand
