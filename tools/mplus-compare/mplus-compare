@@ -82,6 +82,7 @@ import kills  # noqa: E402  (each creature's life and the kill order)
 import heals  # noqa: E402  (single heals and shields)
 import waves  # noqa: E402  (the waves of a summoned creature)
 import topped  # noqa: E402  (how full the healer keeps its party)
+import taken  # noqa: E402  (the damage the members take, split into its factors)
 import stretch  # noqa: E402  (which keys count, and over what stretch of the route)
 
 
@@ -92,7 +93,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = waves.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = waves.MC = taken.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -1483,11 +1484,12 @@ def ref_player_damage(ref, lo, hi):
     return out
 
 
-def ref_player_casts(ref, lo, hi, dedupe_ms=0):
-    pl = ref.players()
+def ref_player_casts(ref, lo, hi, dedupe_ms=0, pressed=False):
+    """{actor: [(t, spell, target, event)]}; `pressed`: without the casts no player pressed (`timeline.made_casts`)."""
+    pl, made = ref.players(), timeline.made_of(ref) if pressed else ()
     out, last = defaultdict(list), {}
     for e in ref.events("Casts", "Friendlies", lo, hi):
-        if e["type"] != "cast" or e.get("sourceID") not in pl or e.get("abilityGameID") in NOT_A_CAST:
+        if e["type"] != "cast" or e.get("sourceID") not in pl or e.get("abilityGameID") in NOT_A_CAST or made and timeline.cast_key(e) in made:
             continue
         k = (e["sourceID"], e["abilityGameID"])
         if dedupe_ms and k in last and e["timestamp"] - last[k] < dedupe_ms:
@@ -4391,7 +4393,7 @@ def cooldown_uses(ctx, before):
     sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: every cast that landed, {len(wp)} parties",
                     f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute by the reference over its fight; negative = seconds before the window, from "
                     f"{before:g} s on; ours: the median second of the first, second, … use and the uses a party in the window"]
-    whole = ref_player_casts(ctx.ref, 0, ctx.ref.fs(ctx.ref.end_ms), dedupe_ms=250)
+    whole = ref_player_casts(ctx.ref, 0, ctx.ref.fs(ctx.ref.end_ms), dedupe_ms=250, pressed=True)
     name, minutes = ctx.spells.name, ctx.ref.fs(ctx.ref.end_ms) / 60
 
     def uses(casts, begin, unit):
@@ -4614,6 +4616,21 @@ def timeline_(ours_specs, ref, dungeon, party, level, top, cache, as_json, out):
             print(f"report: {Path(out) / 'report.md'}")
 
 
+def emit_pairs(secs, pairs, ours_specs, as_json, out):
+    """Prints or writes the sections of keys that each have their own log."""
+    doc = [s.as_dict() for s in secs]
+    if out:
+        meta = {"ref": "each key's log", "ours": list(ours_specs), "command": " ".join([TOOL] + sys.argv[1:]), "clock": [c for c in dict.fromkeys(b["clock"] for _, b in pairs) if c]}
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / "report.md").write_text(render_markdown(secs, meta))
+        (Path(out) / "report.json").write_text(json.dumps(doc, indent=1))
+        print(f"report: {Path(out) / 'report.md'}")
+    elif as_json:
+        print(json.dumps(doc, indent=1))
+    else:
+        render_text(secs, sys.stdout)
+
+
 @cli.command("topped", help="how full the healer keeps its party, each key beside the log its route was read from: the members' health in combat, the seconds "
                             "from a hit to full health and who heals it, what the healer does while somebody is hurt, the health at each cast's begin, "
                             "overhealing, and deaths replayed from full health")
@@ -4632,17 +4649,22 @@ def topped_(ours_specs, ref, party, level, cache, show, as_json, out):
         return render_text([topped.shown(key, a, b) for key, _ in pairs], sys.stdout)
     secs = topped.analyse(pairs)
     secs[0].notes += notes
-    doc = [s.as_dict() for s in secs]
-    if out:
-        meta = {"ref": "each key's log", "ours": list(ours_specs), "command": " ".join([TOOL] + sys.argv[1:]), "clock": [c for c in dict.fromkeys(b["clock"] for _, b in pairs) if c]}
-        Path(out).mkdir(parents=True, exist_ok=True)
-        (Path(out) / "report.md").write_text(render_markdown(secs, meta))
-        (Path(out) / "report.json").write_text(json.dumps(doc, indent=1))
-        print(f"report: {Path(out) / 'report.md'}")
-    elif as_json:
-        print(json.dumps(doc, indent=1))
-    else:
-        render_text(secs, sys.stdout)
+    emit_pairs(secs, pairs, ours_specs, as_json, out)
+
+
+@cli.command("taken", help="the damage the members take from creatures, each key beside the log its route was read from, by ability and creature: split into the "
+                           "seconds the creature is alive, its hits a second, the share that lands and the size of a hit; the swings at the tank by outcome")
+@click.option("--ours", "ours_specs", multiple=True, required=True, help="bots-events .sqlite or .sqlite.zst, or a set's directory, optionally PATH:RUN (repeatable)")
+@click.option("--ref", help="compare every key with this log: a stored mplus-ref run id, or CODE#FIGHT")
+@click.option("--party", help="only these party suffixes (comma-separated)")
+@click.option("--level", type=int, help="only keys of this level")
+@click.option("--top", type=click.IntRange(min=1), default=20, show_default=True, help="rows of the ranked tables")
+@click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
+@click.option("--json", "as_json", is_flag=True, help="print the tables as JSON")
+@click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here")
+def taken_(ours_specs, ref, party, level, top, cache, as_json, out):
+    pairs, notes = timeline.collect(ours_specs, ref, None, set(party.split(",")) if party else None, level, cache, (taken.read_key, taken.read_log))
+    emit_pairs(taken.analyse(pairs, top, notes), pairs, ours_specs, as_json, out)
 
 
 @cli.command("waves", help="the waves of one summoned creature, each key beside the log its route was read from: how long its creatures live, who strikes them how "
