@@ -19,7 +19,7 @@
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=331 main_hand=341
 # sheet: item-level 335 strength 265 agility 2518 intellect 620 stamina 66603 armor 3935 | crit 819 haste 1324 mastery 651 versatility 329 within 16 | flat 50
 bot Deigo NightElf Male Druid Guardian 90
-  runes 1279599 1279603 1287555 1279610 1279614
+  runes 1279599 1279603 1287555 1279610 1279614 1324888 1324904
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZbgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZZAMBAAAshZGgFjhBsYBgZGAD
   gear
     head=,id=271528,bonus_id=13334/6652/12854/13696/13847/13692/13698/1587/13695,enchant_id=7961,gem_id=240890
@@ -54,7 +54,7 @@ bot Deigo NightElf Male Druid Guardian 90
 # item-levels: head=331 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=328 trinket2=341 back=334 main_hand=341 off_hand=341
 # sheet: item-level 334 strength 269 agility 618 intellect 3579 stamina 50038 armor 3013
 bot Nebreis Dwarf Male Shaman Restoration 90
-  runes 1279599 1279603 1287555 1279613 1279614
+  runes 1279599 1279603 1287555 1279613 1279614 1324888 1324904
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMzMzYMzYMjhFYDmxiGbDgZgNMzMMLzMzoZZZmZzMGsMjZGjxsAAADwMzgZGAGDG
   gear
     head=,id=244579,bonus_id=12214/13667/12497/13751/14001/8790/13836/13696,enchant_id=8017
@@ -87,7 +87,7 @@ bot Nebreis Dwarf Male Shaman Restoration 90
 # item-levels: head=344 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=344 wrist=331 hands=344 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=341 off_hand=341
 # sheet: item-level 338 strength 357 agility 516 intellect 3544 stamina 50080 armor 732 | crit 727 haste 961 mastery 1337 versatility 105 within 3 | flat 75
 bot Thiasarchoth VoidElf Male Priest Shadow 90
-  runes 1279599 1279603 1287555 1279610 1279614
+  runes 1279599 1279603 1287555 1279610 1279614 1324888 1324904
   talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDDAAAAAAAAAAAAmZxMmZbmxMzyMGjx2MzYmZGbIDLbz0AMDwMbmhZzAQGjFAMzAGzMzY2YmtlBYGMA
   gear
     head=,id=271555,bonus_id=6652/13335/13846/13696/13848/13692/13698/1597/13695,enchant_id=8017,gem_id=240908,crafted_stats=49/32 # stats-from-sheet (within 3)
@@ -123,7 +123,7 @@ bot Thiasarchoth VoidElf Male Priest Shadow 90
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=331 main_hand=341
 # sheet: item-level 335 strength 3127 agility 430 intellect 422 stamina 47908 armor 2771 | crit 1057 haste 992 mastery 850 versatility 105 within 2 | flat 50
 bot Martul NightElf Female Warrior Arms 90
-  runes 1279596 1279605 1287555 1279610 1279614
+  runes 1279596 1279605 1287555 1279610 1279614 1324888 1324904
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGmZzMzMzwMmZAAAAAMWmZgJMW2GYBMgZYCMD2AzM2GGMLzsNAzMAYGGA
   gear
     head=,id=271456,bonus_id=13334/12854/42/14049/13696/13695/13692/13698/1587,enchant_id=8017,gem_id=240967
@@ -160,7 +160,7 @@ bot Martul NightElf Female Warrior Arms 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=341
 # sheet: item-level 338 strength 513 agility 2800 intellect 422 stamina 45018 armor 1193 | flat 75
 bot Brilur NightElf Male Rogue Assassination 90
-  runes 1279599 1279603 1287555 1279612 1279614
+  runes 1279599 1279603 1287555 1279612 1279614 1324888 1324904
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDGAAAAAYWGsNDAAAAAotlxMzMzMGLzMzsNzyMz8AmxMjxwMjxMgNzyADYBsMMBGWAzMAjxA
   gear

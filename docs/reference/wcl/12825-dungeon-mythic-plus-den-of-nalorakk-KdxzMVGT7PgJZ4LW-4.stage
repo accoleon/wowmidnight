@@ -21,7 +21,7 @@
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=334 legs=334 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341
 # sheet: item-level 335 strength 265 agility 2715 intellect 620 stamina 66871 armor 3945 | crit 645 haste 1306 mastery 787 versatility 265 within 8 | flat 50
 bot Velfeibian NightElf Male Druid Guardian 90
-  runes 1279599 1279603 1287555 1279609 1279614
+  runes 1279599 1279603 1287555 1279609 1279614 1324888 1324904
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYbbmBjZZAMBAAAshZGgFzgBsYBgZGAD
   gear
     head=,id=271528,bonus_id=13334/6652/13696/13847/13692/13698/12854/13695,enchant_id=7961,gem_id=240890,crafted_stats=32/36 # stats-from-sheet (within 8)
@@ -56,7 +56,7 @@ bot Velfeibian NightElf Male Druid Guardian 90
 # item-levels: head=334 neck=341 shoulder=334 chest=334 waist=331 legs=334 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=341 trinket2=341 back=334 main_hand=341 off_hand=341
 # sheet: item-level 335 strength 270 agility 617 intellect 3683 stamina 50172 armor 3018 | crit 1142 haste 994 mastery 200 versatility 666 within 15 | flat 50
 bot Gelreth MagharOrc Male Shaman Restoration 90
-  runes 1279599 1279604 1287555 1279613 1279614
+  runes 1279599 1279604 1287555 1279613 1279614 1324888 1324904
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsstMmZmZMzYMjhFYDmxiGbDgZgNMzMMbzMzoxyMzmZMYZGzMGWmlZAAYAMzgZGAGwA
   gear
     head=,id=271483,bonus_id=6652/12854/13696/13440/13692/13698/1587/13695,enchant_id=7961,gem_id=240916
@@ -85,13 +85,14 @@ bot Gelreth MagharOrc Male Shaman Restoration 90
 # reference-player: Warrior-Arms 1
 # derived: profession Midnight Alchemy: the player used an object that needs it; its points are not logged
 # assumed: the other gear keeps its own secondary stats: no set of buffs and pairs meets the logged sheet
+# assumed: Residual Energy 1279615: the log shows no capstone rune, and it is the one that leaves no event
 # assumed: food 242749: aura 1233704 Hearty Well Fed names no food
 # not staged: the tabard: it has no stats
 # consumables: 242749 aura 1233704, 243734 enchant 8052, 241326 aura 1235111
 # item-levels: head=334 neck=344 shoulder=334 chest=344 waist=344 legs=344 feet=331 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344
 # sheet: item-level 339 strength 3159 agility 430 intellect 422 stamina 49868 armor 2856
 bot Shukraen NightElf Male Warrior Arms 90
-  runes 1279599 1279604 1287555 1279610 1279614
+  runes 1279599 1279604 1287555 1279610 1279615 1324888 1324904
   skill 2906 100/100           # Midnight Alchemy: the player used an object of the dungeon with it
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2ALgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
@@ -164,7 +165,7 @@ bot Thibril Dwarf Male Rogue Subtlety 90
 # item-levels: head=344 neck=344 shoulder=334 chest=334 waist=334 legs=344 feet=334 wrist=331 hands=334 finger1=334 finger2=334 trinket1=344 trinket2=341 back=344 main_hand=344 off_hand=337
 # sheet: item-level 338 strength 513 agility 2907 intellect 620 stamina 45123 armor 1195 | crit 1011 haste 754 mastery 1107 versatility 163 within 5 | flat 50
 bot Lefaes NightElf Female DemonHunter Havoc 90
-  runes 1279599 1279603 1287555 1279610 1279614
+  runes 1279599 1279603 1287555 1279610 1279614 1324888 1324904
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYgZmZ2mxMzMzYmMmZAAAAAAAzixsNYmZ2mZGLzMmxyMDzsMz2MYYstxEGzMmxCAAAAAAAYmBYAAAAYA
   gear
     head=,id=271537,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=8017,gem_id=240906,crafted_stats=32/36 # stats-from-sheet (within 5)
