@@ -34,6 +34,9 @@ class Layout:
         self.places, self.afar = d.get("place", []), set(d.get("strikes_from_afar", []))
         self.bosses = [dict(b) for b in d.get("boss", [])]
         self.creature = {b["encounter"]: b.get("creature") for b in self.bosses}
+        table = self.path("guide") and self.path("guide").with_suffix(".spawns.tsv")
+        # the creature entries of the table beside the guide, the spawns its pulls name; None without one
+        self.spawned = tuple(sorted({int(x.split("\t")[1]) for x in table.read_text(encoding="utf-8").splitlines() if x and x[0] != "#"})) if table and table.is_file() else None
 
     def path(self, field):
         value = self.data.get(field)
@@ -111,7 +114,8 @@ def log_starts(layout, side, damage, near=None):
     creature of one log. `near(creature, second)`: its (x, y) at that second, or None.
 
     `log_pause`: the places before one boss that take a pause each. A pause is over `log_pause_s` without a first blow on a new creature, and
-    the log has to make as many of them as there are such places. The others count from the boss before them: `log_new` the first blow on a
+    the log has to make as many of them as there are such places: counted over every creature, else over the kinds the guide's pulls name, for a
+    creature summoned in a fight can end a pause. The others count from the boss before them: `log_new` the first blow on a
     creature not struck before, `log_creatures` on one of these entries, `log_area` = [x, y, yards] on one that stands there."""
     first, entry = {}, {}
     for x in damage:
@@ -124,14 +128,16 @@ def log_starts(layout, side, damage, near=None):
 
     def paused(before):
         """Gives the collected `log_pause` places their starts: the first blows after the pauses of (since, before)."""
-        got = [t for t, _ in order if since < t < before]
-        found = [b for a, b in zip(got, got[1:]) if b - a > layout.data["log_pause_s"]]
-        if len(found) == len(pauses):
-            starts.update(zip(pauses, found))
-        else:
-            gaps = sorted((round(b - a, 1) for a, b in zip(got, got[1:])), reverse=True)[:len(pauses) + 1]
-            why.update({n: f"{len(found)} pauses over {layout.data['log_pause_s']:g} s between first blows where {len(pauses)} places take one "
-                           f"each (longest: {', '.join(f'{g:g}' for g in gaps)} s)" for n in pauses})
+        got = [(t, entry[g]) for t, g in order if since < t < before]
+        named = [t for t, e in got if layout.spawned is None or e in layout.spawned]
+        for blows in ([t for t, _ in got], named):
+            found = [b for a, b in zip(blows, blows[1:]) if b - a > layout.data["log_pause_s"]]
+            if len(found) == len(pauses):
+                starts.update(zip(pauses, found))
+                return
+        said = lambda blows: ", ".join(f"{b - a:.1f}" for a, b in sorted(zip(blows, blows[1:]), key=lambda x: x[0] - x[1])[:len(pauses) + 1])  # noqa: E731
+        why.update({n: f"{len(found)} pauses over {layout.data['log_pause_s']:g} s between first blows where {len(pauses)} places take one "
+                       f"each (longest: {said(named)} s; with the summoned creatures {said([t for t, _ in got])} s)" for n in pauses})
 
     for p in layout.places:
         name = p["name"]

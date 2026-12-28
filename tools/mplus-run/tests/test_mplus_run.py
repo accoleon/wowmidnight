@@ -398,9 +398,9 @@ class Struck:
         self.boss = boss and {int(k[1:]): v for k, v in boss.items()}
 
 
-def starts_of(blows, near=None, boss=(100.0, 120.0), pause=30, extra=()):
+def starts_of(blows, near=None, boss=(100.0, 120.0), pause=30, extra=(), spawned=None):
     """`log_starts` of a dungeon of two gathers, a boss, and the places after it; `blows` [(second, creature, entry)]."""
-    layout = SimpleNamespace(data=dict(log_pause_s=pause), creature={1: 900}, places=[
+    layout = SimpleNamespace(data=dict(log_pause_s=pause), creature={1: 900}, spawned=spawned, places=[
         dict(name="start"), dict(name="first", creatures=[1]), dict(name="second", log_pause=True), dict(name="The Boss", boss=1),
         dict(name="walk", after=1), dict(name="valley", log_new=True), dict(name="field", log_creatures=[7]),
         dict(name="ridge", log_area=[500, 500, 20]), *extra])
@@ -426,11 +426,35 @@ def test_a_place_a_log_does_not_tell_has_a_reason():
     starts, why = starts_of([b for b in BLOWS if b[2] != 7])
     assert why["field"] == "no blow on its creatures"
     assert starts_of(BLOWS, pause=15)[1]["second"].startswith("2 pauses")
-    starts, why = mr.places.log_starts(SimpleNamespace(data={}, creature={1: 900}, places=[dict(name="The Boss", boss=1), dict(name="valley", log_new=True)]),
+    starts, why = mr.places.log_starts(SimpleNamespace(data={}, creature={1: 900}, spawned=None, places=[dict(name="The Boss", boss=1), dict(name="valley", log_new=True)]),
                                        Struck(), [])
     assert why == {"valley": "no blow on the boss before it"}
     early = starts_of(BLOWS, lambda g, t: (500, 500) if g == "v" else None)
     assert early[1]["ridge"].startswith("its first blow at 130 s lies before")
+
+
+def test_a_creature_summoned_in_the_fight_ends_no_pause():
+    """The first blows of log 24504698 before The Hoardmonger: Starvation Effigies 245567 its Spirits summon fall into both pauses."""
+    blows = [(t, i, e) for i, (t, e) in enumerate([(15.2, 241813), (42.4, 241816), (68.0, 245567), (114.3, 241813), (121.4, 241816), (146.6, 245567),
+                                                   (173.1, 245567), (199.3, 241808), (204.5, 241813), (233.1, 900)])]
+    layout = lambda spawned: SimpleNamespace(data=dict(log_pause_s=30), creature={1: 900}, spawned=spawned,  # noqa: E731
+                                             places=[dict(name="second", log_pause=True), dict(name="third", log_pause=True), dict(name="The Boss", boss=1)])
+    damage = [SimpleNamespace(t=t, target=g, entry=e) for t, g, e in blows]
+    assert mr.places.log_starts(layout((241808, 241813, 241816)), Struck(b1=(233.1, 445.0)), damage) == (dict(second=114.3, third=199.3), {})
+    assert set(mr.places.log_starts(layout(None), Struck(b1=(233.1, 445.0)), damage)[1]) == {"second", "third"}
+    # a log whose two pauses show with every creature keeps them, although a summoned one hides a third stretch of its first gather
+    blows = [(13, 241813), (30, 241816), (55, 245567), (72, 241813), (113, 241813), (228, 241808)]
+    damage = [SimpleNamespace(t=t, target=i, entry=e) for i, (t, e) in enumerate(blows)]
+    assert mr.places.log_starts(layout((241808, 241813, 241816)), Struck(b1=(259.0, 445.0)), damage)[0] == dict(second=113, third=228)
+
+
+def test_a_key_is_never_compared_with_another_log_than_the_one_of_its_route(world, monkeypatch):
+    stored(monkeypatch, r5=10, r6=10, routes={"one": "5"})
+    dun = mr.dungeon("test-halls")
+    with pytest.raises(mr.mpc.Fail, match="route one was read from log 5, which cannot be read.*: no start for hall"):
+        dun.log_beside("one", 10, [], {"5": "no start for hall"})
+    assert dun.log_beside("one", 10, [], {"6": "no page"})["log"] == "5"
+    assert dun.log_beside("two", 10, [], {"5": "no start for hall"})["log"] == "6"
 
 
 def test_a_log_without_a_start_is_not_read(world, monkeypatch):
@@ -492,6 +516,7 @@ def test_the_log_of_a_route_is_the_first_of_its_corridor(world):
     assert dun.own_log("other") is None     # not stored
     (world / "store/test-halls/7.json").write_text("{}")
     assert dun.own_log("other") == "7" and dun.own_log("default") is None
+    assert dun.own_log("log-7") == "7" and dun.own_log("log-9") is None     # by its name, without a corridor
 
 
 def test_the_log_of_a_key_is_of_its_level(monkeypatch, world):

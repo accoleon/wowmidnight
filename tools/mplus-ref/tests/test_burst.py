@@ -98,6 +98,8 @@ def test_which_casts_count():
     assert bs.counted(32182, None) == ("haste", bs.WINDOW)
     assert bs.counted(43265, spell()) is None                            # Death and Decay
     assert bs.counted(280719, spell(cooldown=25)) == (280719, bs.FOLLOW)
+    assert bs.counted(360194, spell(cooldown=120, effects=(6, 35), auras=(3, 4, 271))) == (360194, bs.WINDOW)      # Deathmark, as DB2 has it
+    assert bs.counted(228260, spell(cooldown=120, effects=(3, 6), auras=(0, 4))) == (228260, bs.WINDOW)            # Voidform
 
 
 def test_which_casts_are_defensives_or_healing_cooldowns():
