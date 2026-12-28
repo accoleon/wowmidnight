@@ -131,8 +131,8 @@ def read_log(selector, layout_path, cache_dir):
     for e in r.events("Deaths", "Enemies", check=False):
         if e["type"] == "death":
             killed.setdefault(key(e, "target"), r.fs(e["timestamp"]))
-    aims = Counter(entry(e["targetID"]) for e in r.events("Casts", "Friendlies") if e["type"] == "cast" and e.get("sourceID") in players
-                   and npc(e.get("targetID")) and e.get("abilityGameID") not in MELEE and e.get("abilityGameID") not in MC.NOT_A_CAST)
+    aims = Counter(entry(target) for rows in MC.ref_player_casts(r, None, None).values() for _, spell, target, _ in rows
+                   if npc(target) and spell not in MELEE)
     deaths = [r.fs(e["timestamp"]) for e in r.events("Deaths", "Friendlies", check=False) if e["type"] == "death" and e.get("targetID") in players]
     dealt = defaultdict(Counter)
     for x in taken:

@@ -834,12 +834,57 @@ def test_cooldowns_pair_our_casts_by_their_landing(mc, env, monkeypatch):
     monkeypatch.setattr(mc, "window_parties", lambda ctx: [(party, window)])
     spells = type("S", (), {"name": staticmethod(lambda i: {9001: "Bladestorm", 9002: "Avatar"}.get(i, "Slam"))})
     win = type("Win", (), {"ref": lambda *a: type("R", (), {"lo": 0, "hi": 400, "label": "x"}), "describe": lambda self: "x"})()
-    ref = type("Ref", (), {"label": "r"})()
+    ref = type("Ref", (), {"label": "r", "end_ms": 400, "fs": staticmethod(float)})()
     ctx = type("C", (), dict(ref=ref, ours=[ours], parties=[party], win=win, spells=spells, specs=lambda self: (["Warrior-Arms"], [], []),
                              ref_spec=lambda self, spec: [7], ours_label=lambda self: "ours"))()
     table = next(t for t in mc.cooldowns(ctx).as_dict()["tables"] if t["title"].endswith("cast together"))
     got = {tuple(r[:2]): r[5:7] for r in table["rows"]}
     assert got == {("Bladestorm", "Avatar"): [6, 1.0], ("Avatar", "Bladestorm"): [6, 1.0]}
+
+
+def test_a_window_too_short_for_six_casts_still_lists_the_fights_cooldowns(mc, env, monkeypatch):
+    p = make_db(env)
+    add_cooldowns(p)
+    at = [(60 * i + 10.0, 9001, None, {}) for i in range(6)] + [(60 * i + 10.1, 9002, None, {}) for i in range(6)]
+    ours = mc.Ours(str(p))
+    party, = ours.parties()
+    window = type("W", (), {"lo": T0, "hi": T0 + 100_000})
+    monkeypatch.setattr(mc, "ref_player_casts", lambda ref, lo, hi, **k: {7: [c for c in at if lo is None or lo <= c[0] <= hi]})
+    monkeypatch.setattr(mc, "ref_player_damage", lambda *a: {})
+    monkeypatch.setattr(mc, "window_parties", lambda ctx: [(party, window)])
+    spells = type("S", (), {"name": staticmethod(lambda i: {9001: "Bladestorm", 9002: "Avatar"}.get(i, "Slam"))})
+    win = type("Win", (), {"ref": lambda *a: type("R", (), {"lo": 0, "hi": 100, "label": "boss"}), "describe": lambda self: "boss"})()
+    ref = type("Ref", (), {"label": "r", "end_ms": 400, "fs": staticmethod(float)})()
+    ctx = type("C", (), dict(ref=ref, ours=[ours], parties=[party], win=win, spells=spells, specs=lambda self: (["Warrior-Arms"], [], []),
+                             ref_spec=lambda self, spec: [7], ours_label=lambda self: "ours"))()
+    table = next(t for t in mc.cooldowns(ctx).as_dict()["tables"] if t["title"].endswith("cast together"))
+    assert {tuple(r[:3]) for r in table["rows"]} == {("Bladestorm", "Avatar", 2), ("Avatar", "Bladestorm", 2)}
+
+
+def test_a_logs_casts_are_the_pressed_ones(mc):
+    free = [{"amount": 0, "max": 100, "cost": 0}]
+    paid = [{"amount": 50, "max": 100, "cost": 30}]
+    log = [{"timestamp": 1000, "type": "cast", "sourceID": 3, "abilityGameID": 12294, "classResources": paid},
+           {"timestamp": 2000, "type": "cast", "sourceID": 3, "abilityGameID": 12294, "classResources": free},   # Bladestorm's own
+           {"timestamp": 3000, "type": "cast", "sourceID": 3, "abilityGameID": 100, "fake": True}]
+    ref = type("Ref", (), dict(players=lambda self: {3: {"spec": "Warrior-Arms"}}, fs=lambda self, ts: ts / 1000,
+                               events=lambda self, *a, **k: log))()
+    assert [t for t, *_ in mc.ref_player_casts(ref, None, None)[3]] == [1.0]
+    assert [t for t, *_ in mc.ref_player_casts(ref, None, None, with_made=True)[3]] == [1.0, 2.0, 3.0]
+
+
+def test_a_spell_and_what_it_triggers_are_one_cast(mc):
+    name = {1: "Storm", 2: "Storm", 3: "Strike"}.get
+    casts = [(10.0, 1), (10.1, 2), (11.0, 3), (12.0, 1), (12.1, 1), (13.0, 1)]
+    assert mc.merged_casts(casts, name, 1) == [(10.0, 1), (11.0, 3), (12.0, 1), (13.0, 1)]
+    assert mc.named_casts(casts, name, 1) == {"storm": 3, "strike": 1}
+
+
+def test_a_druids_power_is_read_in_its_form_alone(mc):
+    casts = [(t, 1, "rotation", {"power_before": x}) for t, x in ((500, 90), (1010, 90), (2000, 400), (2500, 250_000), (3000, 800), (6000, 100))]
+    form = [(1.0, "on"), (5.0, "off")]     # out of the form at 500 ms, just shifted at 1010, a mana reading at 2500
+    assert [c[3]["power_before"] for c in mc.own_power(casts, form)] == [400, 800]
+    assert [c[0] for c in mc.own_power(casts, None)] == [500, 1010, 2000, 3000, 6000]
 
 
 def test_idle(mc):
