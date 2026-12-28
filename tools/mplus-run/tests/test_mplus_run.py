@@ -314,7 +314,7 @@ def test_report_tables(world):
     d = fast["deaths_list"][0]
     assert (d["t"], d["member"], d["place"], d["alive"], d["killer"], d["killer_pull"]) == \
         (25.0, "Paladin-Holy", "hall", 2, "Guard", "pull 1, in the gather")
-    assert d["first"] and not d["wipe"] and d["lost"][0]["pct"] == 50.0 and "Divine Shield" in d["ready"]
+    assert d["first"] and not d["wipe"] and d["lost"][0]["pct"] == 50.0 and "Divine Shield (never cast)" in d["ready"]
     assert fast["classes"]["fight"] == 42 and sum(fast["classes"].values()) == 71
 
 

@@ -713,17 +713,20 @@ def deaths_table(rows, side, dead, place_at, way, kit, bosses):
         ready, pressed = [], []
         spells = kit["own"].get(str(m["spec_id"]), {}) | kit["race"].get(str(m["race"]), {})
         for spell, (name, cooldown) in spells.items():
-            used = max((a for a in rows.casts.get((guid, int(spell)), ()) if a <= t), default=None)
+            casts = rows.casts.get((guid, int(spell)), ())
+            used = max((a for a in casts if a <= t), default=None)
             if used is None or t - used >= cooldown:
-                ready.append(name)
+                # A spell without a cast in the whole key may be a talent the member lacks.
+                ready.append(name if casts else f"{name} (never cast)")
             elif t - used <= 10:
                 pressed.append(name)
         external = []
         if guid != healer and healer and dead_for(dead, healer, t) is None:
             for spell, (name, cooldown) in kit["party"].get(str(key.members[healer]["spec_id"]), {}).items():
-                used = max((a for a in rows.casts.get((healer, int(spell)), ()) if a <= t), default=None)
+                casts = rows.casts.get((healer, int(spell)), ())
+                used = max((a for a in casts if a <= t), default=None)
                 if used is None or t - used >= cooldown:
-                    external.append(name)
+                    external.append(name if casts else f"{name} (never cast)")
         pull = None
         if kill and kill.source in engaged and engaged[kill.source].spawn in way:
             pull = way[engaged[kill.source].spawn]
