@@ -81,21 +81,24 @@ absent "NO_COLOR emits no escapes" "${ESC}[" "$OUT"
 LEDGER="$TMP/api-ledger.jsonl"
 printf '%s\n' '{"ts":"2026-11-20T10:00:00Z","tool":"research","cost_usd":1.5}' '{"ts":"2026-11-01T00:00:00Z","cost_usd":9}' \
   'not json' '{"ts":"2026-12-01T00:00:00Z","tool":"bot-watch","cost_usd":0.255}' >"$LEDGER"
-pace_cache() { # room cap api_room api_cap -> the usage pace cache
-    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"slice_cap":%s,"api_slice_room":%s,"api_slice_cap":%s,"ledger":"%s"}' \
-      "$1" "$2" "$3" "$4" "$LEDGER" \
+pace_cache() { # room cap api_room api_cap [server_room server_cap] -> the usage pace cache
+    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"slice_cap":%s,"api_slice_room":%s,"api_slice_cap":%s,"host_server_room":%s,"host_server_cap":%s,"ledger":"%s"}' \
+      "$1" "$2" "$3" "$4" "${5:-null}" "${6:-null}" "$LEDGER" \
       >"$WOW_STATE_DIR/usage-pace.json"
 }
 pace_cache 2 4 1 3
 export NO_COLOR=1
 sl "$(json 20 "$((NOW + 300000))")"
-contains "api spend this cycle and the credit, with the free slices of each cap" "| api \$1.76/\$200 · room 2/4 api 1/3 |" "$OUT"
+contains "api spend this cycle and the credit, with the free slices of each cap" "| api \$1.76/\$200 · agents 2/4 api 1/3 |" "$OUT"
+pace_cache 8 16 null null 3 8
+sl "$(json 20 "$((NOW + 300000))")"
+contains "the free agents and the free servers" "· agents 8/16 · servers 3/8 |" "$OUT"
 pace_cache null null null null
 sl "$(json 20 "$((NOW + 300000))")"
 contains "no cap: no room shown" "| api \$1.76/\$200 |" "$OUT"
 rm -f "$LEDGER"; pace_cache 0 4 null null
 sl "$(json 20 "$((NOW + 300000))")"
-contains "no ledger yet: \$0.00" "api \$0.00/\$200 · room 0/4 |" "$OUT"
+contains "no ledger yet: \$0.00" "api \$0.00/\$200 · agents 0/4 |" "$OUT"
 unset NO_COLOR
 sl "$(json 20 "$((NOW + 300000))")"
 contains "no room is red" "${ESC}[31m0${ESC}[0m" "$OUT"
@@ -110,6 +113,11 @@ offer_cache true 3660; sl "$(json 20 "$((NOW + 300000))")"
 contains "a due reset" "| USE FREE RESET 1h1m · 2x" "$OUT"
 offer_cache true -5; sl "$(json 20 "$((NOW + 300000))")"
 absent "an expired reset is gone" "RESET" "$OUT"
+contains "the promotion stays beside an expired reset" "| 2x 1d1h |" "$OUT"
+printf '{"reset_due":false,"reset_expires":null,"promo_multiplier":2,"promo_ends":"%s"}' \
+  "$(date -u -d "@$((NOW + 90000))" +%FT%TZ)" >"$WOW_STATE_DIR/usage-pace.json"
+sl "$(json 20 "$((NOW + 300000))")"
+contains "a promotion without a held reset" "| 2x 1d1h |" "$OUT"
 unset NO_COLOR
 rm -f "$WOW_STATE_DIR/usage-pace.json"
 sl "$(json 20 "$((NOW + 300000))")"

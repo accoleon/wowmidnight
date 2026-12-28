@@ -209,6 +209,16 @@ def burn_per_slice_h(doc, now):
     return cost / (promo["multiplier"] if promo else 1) if cost else None
 
 
+def slice_use(doc, now, end):
+    """The weekly percent one slice uses from `now` to `end`, each promotion's start and end inside it changing the rate;
+    None when never measured."""
+    if burn_per_slice_h(doc, now) is None:
+        return None
+    turns = {t for o in doc["offers"] if o.get("kind") == "multiplier" for t in (o.get("start_ts") or 0, o["end_ts"])}
+    points = [now, *sorted(t for t in turns if now < t < end), max(now, end)]
+    return sum(burn_per_slice_h(doc, a) * (b - a) / 3600 for a, b in zip(points, points[1:]))
+
+
 # --- sources ------------------------------------------------------------------------------------------------------
 
 def http_get(url, headers=None, timeout=30):

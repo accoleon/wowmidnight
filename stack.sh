@@ -11,7 +11,7 @@
 #                                          (reflink; skipped when the build already matches; no DB, no stop)
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
-#                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch
+#                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch --force
 #                   --stage FILE [--suffix X]   |   --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN ... [--suffix X]
 #                   --bots N          the pool size (default 2): sets Bot.AutoLogin.Min, and
 #                                     Bot.AutoLogin.Max too unless --max overrides it. It sets a
@@ -50,6 +50,7 @@
 #                                     worktree to that branch instead of dying: the collision that
 #                                     cost 22% of `new` calls a second spawn (2026-10-03).
 #                   --fresh           the opposite: die instead of reusing an un-integrated branch.
+#                   --force           start the worldserver even when the host has no room for one (see `up`)
 #                   --no-sweep        skip the pre-create sweep of stacks older than
 #                                     STACK_STALE_HOURS (default 3) - what a session-start reaper
 #                                     cannot catch because the leak happened inside the session.
@@ -107,10 +108,14 @@
 #                                          those, prints each bot's predicted Dungeon Finder seat (guid
 #                                          order + class roles), then waits until `.bots list` shows
 #                                          exactly that set in world twice 40 s apart (default 300 s)
-#   ./stack.sh up|down <name>              start / stop without destroying: `down` removes the stack's
+#   ./stack.sh up <name> [--force] | down <name>
+#                                          start / stop without destroying: `down` removes the stack's
 #                                          containers and its project network (the datadir, configs, logs
 #                                          and deploy dir stay), `up` recreates them and restores the
-#                                          deployed binaries (`up` refuses a stack whose running
+#                                          deployed binaries (`up` and `new` exit 3 at once when the host
+#                                          has no room for one more slice worldserver - `usage servers`:
+#                                          max_servers and the available memory; --force, for a person,
+#                                          starts it anyway) (`up` refuses a stack whose running
 #                                          worldserver is not its tree's HEAD - the seeded host build;
 #                                          trap slice-stale-seeded-build). Each stack's network is its own
 #                                          /24 from STACK_SUBNET_POOL (default 10.200.0.0/14), recorded as
@@ -699,7 +704,7 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--stage FILE | --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN... [--suffix X]]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--force] [--stage FILE | --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN... [--suffix X]]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
@@ -707,7 +712,7 @@ cmd_new() {
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
     local bots=2 max="" branch="slice/$name" from="" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
-    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0 stage_file="" stage_suffix="" new_t0 stage_refs=()
+    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0 force=0 stage_file="" stage_suffix="" new_t0 stage_refs=()
     new_t0="$(date +%s)"
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -725,6 +730,7 @@ cmd_new() {
             --reuse)           fresh=0 ;;   # the default; accepted for symmetry with --fresh
             --fresh)           fresh=1 ;;
             --no-sweep)        do_sweep=0 ;;
+            --force)           force=1 ;;
             --stage)           stage_file="${2:?--stage needs a file}"; shift ;;
             --ref)             stage_refs+=("${2:?--ref needs ENCOUNTER[@D][:CODE#FIGHT]|run:RUN}"); shift ;;
             --suffix)          stage_suffix="${2:?--suffix needs letters}"; shift ;;
@@ -777,6 +783,7 @@ cmd_new() {
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
+    [ "$no_start$force" != 00 ] || require_server_room "$name"
     report_template_age "$from"
     # The build gate (item 534 gap 8): a core that expects client build X against a data/ extracted for
     # build Y crash-loops at "Initialize data stores" (rebase533, 2026-10-14) - after the worktree, the
@@ -1693,7 +1700,9 @@ compose_up_tolerant() {
 }
 
 cmd_up() {
-    local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; ensure_stack_subnet "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
+    local n="$1"; require_stack "$n"
+    case "${2:-}" in --force) ;; "") require_server_room "$n" ;; *) die "unknown option for up: $2" ;; esac
+    seed_client_machine_id "$n"; ensure_stack_subnet "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
     if slice_client_pending "$n"; then slice_client_setup "$n"; fi
     # A datadir `reset-db` replaced gets the compiled guides `new` imports, before the worldserver reads them;
     # the marker stays when the import fails, so the next `up` tries again.
@@ -2462,7 +2471,7 @@ case "${1:-}" in
     db)       shift; batch=0
               while :; do case "${1:-}" in --) shift ;; --batch) batch=1; shift ;; *) break ;; esac; done
               cmd_db "$batch" "${1:?usage: stack.sh db [--batch] <name> \"<sql>\"}" "${@:2}" ;;
-    up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
+    up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name> [--force]}" "${@:2}" ;;
     down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
     reset-db) shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_reset_db "${1:?usage: stack.sh reset-db <name>}" ;;
     rev)      shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_rev "${1:?usage: stack.sh rev <name>}" ;;

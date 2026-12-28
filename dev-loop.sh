@@ -1023,6 +1023,11 @@ fi
 require_docker
 [ -d "$SRC/src" ] || die "no source tree at $SRC"
 
+# The restart that ends a cycle starts a slice's stopped worldserver: without room for it, stop before the compile.
+if [ -n "${STACK:-}" ] && [ "$DEPLOY$RESTART" = 11 ] && container_exists "$WORLD_CONTAINER"; then
+    require_server_room "$STACK"
+fi
+
 if [ "$SQL_ONLY" = 1 ]; then
     deploy_sql
     exit 0
