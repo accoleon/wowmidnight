@@ -951,3 +951,70 @@ def test_damage_taken_is_a_mean_of_the_players_of_a_spec(mc):
     got = mc.ref_taken(ref, None, [hit(1, amount=60, absorbed=30, blocked=10, unmitigatedAmount=400), hit(2, amount=100, unmitigatedAmount=200),
                                    hit(1, amount=0, hitType=7), hit(1, amount=5, sourceID=2), hit(2, amount=5, abilityGameID=6940)])
     assert dict(got) == {("Rogue-Outlaw", "Dive"): [1, 300, 100, 15, 80]}
+
+
+def test_a_run_window_counts_the_keys_of_the_log_and_cuts_both_sides_at_the_last_kill(env):
+    """Key "qa" was staged from the log, "zz" from another. Both sides of "qa" end at 29 s, where "hall" dies: what either does later counts
+    nowhere, though the key runs to its wipe."""
+    cache, db = make_cache(env), make_db(env, wipe_at=100)
+    page(cache, 8, ev_query("Deaths", "Enemies", LOG0, START + 100_000),
+         events([{"timestamp": ms(29), "type": "death", "targetID": 10, "targetInstance": i} for i in range(10)]))
+    record = json.loads((env / "store" / "test-dungeon" / "123.json").read_text())
+    (env / "store" / "test-dungeon" / "999.json").write_text(json.dumps({**record, "run_id": 999}))
+    con = sqlite3.connect(db)
+    con.execute("update event set payload=json_set(payload, '$.killed', 1) where type='done' and t=?", (T0 + 29_000,))
+    extra = {"spell": 100, "amount": 90_000, "target_entry": 500, "target_guid": "E0"}
+    con.execute("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,3,'Combat','damage','done',?)",
+                (T0 + 50_000, json.dumps(extra)))
+    con.executemany("insert into bot values (?,?,?,?)", [(11, "Tankzz", 1, 10), (13, "Dpszz", 1, 1)])
+    con.executemany("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,?,?,?,?,?)",
+                    [(T0 - 100_000, 11, "Combat", "spec", "spec_set", '{"to": 268}'), (T0 - 100_000, 13, "Combat", "spec", "spec_set", '{"to": 71}'),
+                     *[(T0, g, "Group", "run", "enter", '{"group": "Party-2", "instance_id": 8}') for g in (11, 13)],
+                     (T0 + 5000, None, "Group", "run", "keystone", json.dumps({"group": "Party-2", "instance_id": 8, "result": "running", "level": 10,
+                                                                               "challenge_mode": 9, "elapsed_ms": 5000})),
+                     (T0, 1, "Group", "pull", "route", '{"instance_id": 7, "difficulty": 8, "route_name": "log-123"}'),
+                     (T0, 11, "Group", "pull", "route", '{"instance_id": 8, "difficulty": 8, "route_name": "log-999"}'),
+                     (T0 + 20_000, 13, "Combat", "damage", "done", json.dumps(extra))])
+    con.commit()
+    con.close()
+    r = run(env, "audit", "--ref", "123", "--ours", str(db), "--cache", str(cache), "--json")
+    assert r.returncode == 0, r.stderr
+    sec = json.loads(r.stdout)["sections"][0]
+    arms = {row[0]: row for row in sec["tables"][0]["rows"]}["Warrior-Arms"]
+    assert (arms[3], arms[6]) == (pytest.approx(10000), pytest.approx(2500))
+    party = sec["tables"][1]
+    (row,) = party["rows"]
+    got = dict(zip(party["cols"], row))
+    assert (got["party"], got["window s"], got["log s"]) == ("ours run 1 qa", 29, 29)
+    assert "keys counted (1), those of log 123: qa; left out: zz (log 999)" in sec["sources"], sec["sources"]
+    # a named window is the window as it is, and --party counts the parties it names
+    whole = run(env, "audit", "--ref", "123", "--ours", str(db), "--cache", str(cache), "--window", "0-100", "--party", "qa,zz", "--json")
+    rows = {row[0]: row for row in json.loads(whole.stdout)["sections"][0]["tables"][0]["rows"]}
+    assert rows["Warrior-Arms"][3] == pytest.approx(101_000 / 11) and rows["Warrior-Arms"][6] > 2500
+
+
+def test_mana_prices_each_side_by_what_its_casts_spent_and_splits_the_gains(env):
+    """The log's two Chain Heals: one paid 4 % of the mana, one free. Ours: six, the readings showing the second of five as free."""
+    cache, db = make_cache(env), make_db(env)
+    mana_of = lambda amount, cost=0: [{"type": 0, "amount": amount, "max": 100_000, **({"cost": cost} if cost else {})}]
+    page(cache, 8, ev_query("Casts", "Friendlies", LOG0, START + 100_000),
+         events([{"timestamp": ms(10), "type": "cast", "sourceID": 2, "abilityGameID": 1064, "classResources": mana_of(100_000, 4000)},
+                 {"timestamp": ms(12), "type": "cast", "sourceID": 2, "abilityGameID": 1064, "classResources": mana_of(96_000)}]))
+    page(cache, 9, ev_query("Resources", "Friendlies", LOG0, START + 100_000, ", sourceID: 2"),
+         events([{"timestamp": ms(15), "type": "resourcechange", "sourceID": 2, "targetID": 2, "abilityGameID": 101033, "resourceChange": 3500,
+                  "waste": 500, "resourceChangeType": 0}]))
+    con = sqlite3.connect(db)
+    held = [90_000, 87_000, 88_000, 85_000, 82_000, 79_000]
+    con.executemany("insert into event (run_id, t, guid, subsystem, feature, type, payload) values (1,?,2,'Combat',?,?,?)",
+                    [(T0 + 20_000 + 1000 * i, "rotation", "cast_verified", json.dumps({"spell": 1064, "power_before": v})) for i, v in enumerate(held)]
+                    + [(T0 + 22_500, "metrics", "energize", json.dumps({"spell": 101033, "power": 0, "change": 1800}))])
+    con.commit()
+    con.close()
+    r = run(env, "mana", "--ref", "123", "--ours", str(db), "--cache", str(cache), "--window", "0-60", "--json")
+    assert r.returncode == 0, r.stderr
+    sec = json.loads(r.stdout)["sections"][0]
+    spells, gains = sec["tables"][1], sec["tables"][2]
+    got = dict(zip(spells["cols"], spells["rows"][0]))
+    assert (got["ref free %"], got["our casts read"], got["our free %"]) == (50, 5, pytest.approx(20))
+    assert (got["ref mana %"], got["our mana %"]) == (pytest.approx(4), pytest.approx(4 * 6 * 0.8))
+    assert gains["rows"][0][2:] == [pytest.approx(3), pytest.approx(2)]

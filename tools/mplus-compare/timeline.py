@@ -720,6 +720,9 @@ def click_counts(pairs):
 
 # ---------------------------------------------------------------- which log, and the whole
 
+SHARED = ("byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch")   # the modules that hold `MC`
+
+
 def load_run():
     """mplus-run as a module: its choice of the log a key is compared with."""
     if "mplus_run_for_timeline" in sys.modules:
@@ -728,9 +731,15 @@ def load_run():
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_run_for_timeline", loader))
     kept = sys.modules.get("mplus_compare")
     sys.modules["mplus_run_for_timeline"] = mod
+    # mplus-run loads its own copy of mplus-compare, which points the shared modules at itself: they stay with this one
+    shared = {m: m.MC for name in SHARED if (m := sys.modules.get(name))}
     loader.exec_module(mod)
+    for m, mc in shared.items():
+        m.MC = mc
     if kept:
         sys.modules["mplus_compare"] = kept
+    else:
+        sys.modules.pop("mplus_compare", None)
     return mod
 
 
