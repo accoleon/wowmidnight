@@ -48,6 +48,7 @@ if [ -z "${RELEASE_BUILD_DIR:-}" ]; then
 fi
 D="$RELEASE_BUILD_DIR"
 gitdir="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)"
+REV="$(git -C "$REPO" rev-parse --verify "$REV^{commit}")"
 mkdir -p "$D/build"
 
 exec 9>"$D/.lock"
@@ -57,8 +58,8 @@ borrow() { rm -rf "$D/src"; git clone -q --shared --no-checkout "$gitdir" "$D/sr
 [ "$(cat "$D/src/.git/objects/info/alternates" 2>/dev/null || true)" = "$gitdir/objects" ] || borrow
 # The borrowed objects of the last revision can be gone (a rebase, then a gc): the clone is made anew.
 git -C "$D/src" checkout -q -f -B "$branch" "$REV" >&2 || { borrow; git -C "$D/src" checkout -q -f -B "$branch" "$REV" >&2; }
-[ "$(git -C "$D/src" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse "$REV^{commit}")" ] || die "the clone is not at $REV"
-printf 'mode=%s\nbranch=%s\nrevision=%s\n' "$MODE" "$branch" "$(git -C "$D/src" rev-parse HEAD)" > "$D/build/.source-identity"
+[ "$(git -C "$D/src" rev-parse HEAD)" = "$REV" ] || die "the clone is not at $REV"
+printf 'mode=%s\nbranch=%s\nrevision=%s\n' "$MODE" "$branch" "$REV" > "$D/build/.source-identity"
 
 # The configure's default prefix is relative, so the *.conf.dist files install under /bin/check_install, outside the
 # prefix of the image: a tmpfs takes them.
