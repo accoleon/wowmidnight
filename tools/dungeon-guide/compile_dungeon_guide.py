@@ -1210,7 +1210,7 @@ def _keystone_route(g, token):
 
 
 PASSAGE_USAGE = ("passage DIFFICULTY[/NAME] ID before PULL spawn SPAWN[,SPAWN...] way X Y Z way|jump X Y Z "
-                 "[way|jump X Y Z ...] [calm SECONDS] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN | by lure SPAWN drop SPELL [guard SPELL] ...] | comment")
+                 "[way|jump X Y Z ...] [calm SECONDS] [by walk | by conceal SPELL [turn SPELL at X Y Z] | by hold SPAWN | by lure SPAWN drop SPELL [guard SPELL] [at X Y Z] ...] | comment")
 
 
 def _parse_passage(g, rest, lineno):
@@ -1286,7 +1286,7 @@ def _parse_passage(g, rest, lineno):
             if hold not in spawns:
                 raise _Bad(f"`by lure` needs a spawn of the passage, not {hold}")
             if len(t) - i < 3 or t[i + 1] != "drop":
-                raise _Bad("expected `by lure SPAWN drop SPELL [guard SPELL]`")
+                raise _Bad("expected `by lure SPAWN drop SPELL [guard SPELL] [at X Y Z]`")
             spell = _uint(t[i + 2], "drop spell")
             if not spell:
                 raise _Bad("`drop` needs the spell that takes the member out of the creature's sight")
@@ -1296,6 +1296,11 @@ def _parse_passage(g, rest, lineno):
                 if not turn_spell:
                     raise _Bad("`guard` needs a spell")
                 i += 2
+            if i < len(t) and t[i] == "at":
+                if len(t) - i < 4:
+                    raise _Bad("`at` needs X Y Z")
+                turn = tuple(_num(v, a) for v, a in zip(t[i + 1:i + 4], ("lure x", "lure y", "lure z")))
+                i += 4
         means.append((kind, spell, hold, turn_spell, turn))
     for other in g.passages:
         if (other.difficulty, other.route, other.id) == (difficulty, route, number):
