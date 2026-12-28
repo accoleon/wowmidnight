@@ -29,7 +29,7 @@
 A report FAILS the gate when one of its access stacks (the racing read/write, the previous one, the
 mutex or lock acquisitions) has its innermost project frame - past the TSan runtime and the system
 headers - in src/server/game/Bots/. Reports with no such frame are
-upstream TrinityCore's and are only counted. `suppressions.txt` (next to this file) lists accepted
+upstream TrinityCore's or in core files the fork changes: each is named on one line and fails nothing. `suppressions.txt` (next to this file) lists accepted
 Bots reports, one `<function or file substring>  <reason>` per line; a report whose access frames
 match an entry is reported as suppressed.
 
@@ -188,21 +188,29 @@ def render(rep, depth=6):
     return "\n".join(lines)
 
 
+def innermost(frames):
+    fn, loc = next((f for f in frames if project(f)), frames[0] if frames else ("??", "??:0"))
+    return f"{fn[:90]}  {short(loc)}"
+
+
 def judge(raw, builder, obj):
     reports = classify(split_reports(raw), builder, obj, load_suppressions())
-    seen, fails, supp, upstream = set(), [], [], 0
+    seen, fails, supp, upstream = set(), [], [], []
     for rep in reports:
         if rep["key"] in seen:
             continue
         seen.add(rep["key"])
         if not rep["bots"]:
-            upstream += 1
+            upstream.append(rep)
         elif rep["suppressed"]:
             supp.append(rep)
         else:
             fails.append(rep)
     say(f"tsan: {len(reports)} report(s), {len(seen)} distinct: {len(fails)} in the bot framework, "
-        f"{len(supp)} suppressed, {upstream} upstream only")
+        f"{len(supp)} suppressed, {len(upstream)} upstream only")
+    # A core file this fork changes counts as upstream too: each race is named by its innermost frames.
+    for rep in upstream:
+        say(f"tsan: upstream: {rep['kind']}: {' | '.join(innermost(frames) for _, frames in rep['sections'])}")
     for rep in supp:
         say(f"tsan: suppressed ({rep['suppressed']}):\n{render(rep, 3)}")
     for rep in fails:
