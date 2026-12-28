@@ -144,7 +144,7 @@ case the session-start reaper cannot see - is gone before the next slice needs t
 the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
 leftover is visible instead of silently holding a datadir, three containers and a builder. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
 `held (awaiting review)` with its reason: the sweeps skip it until its work has landed (the branch is in `refs/promoted/bots`; or the queue's latest row for the branch is `landed` and its commits are in `bots`; or its hold reason names `item N`, that item is `verified`, and the branch has at least one commit and all of its commits are in the promoted revision); while a landing holds the landing lock the sweeps skip every stack, and `rm` keeps a branch that is in `bots` unless given `--drop-branch` (once landed, the next
-sweep reaps it, whatever its age); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
+sweep reaps it, whatever its age); the merge queue, `framework squash` and `framework hold` reap the stack they are done with; otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
 drops the hold without reaping.
 
 **Auto-hold.** An agent that is killed at the cap or ends without a report still leaves its
@@ -201,7 +201,7 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    and `./stack.sh down slice-<task>`. The hold marks it `awaiting review` and stops the session sweeps
    reaping it; the orchestrator reviews and puts it to the user; on their approval the merge queue replays the
    branch with the stack still held (the guard accepts a named branch whose stack is held, stopped and
-   clean), and the stack is reaped as the held-stack rules above say. Run `rm` yourself
+   clean), and the queue reaps the landed slice's stack when it is stopped and its tree is clean at the landed commit. Run `rm` yourself
    **only when the task says "reap when done"**. The branch survives (it is not yet an ancestor of
    `bots`) and the datadir/worktree/containers are gone on the reap.
 6. **Landing is the merge queue's** (`tools/roadmap/roadmap queue add N`, [`operations.md`](operations.md)):
@@ -219,8 +219,8 @@ item deliberately left OUT of `bots` is **renamed out of `slice/*` into `hold/<n
 `tools/framework/framework hold <slice> --item N`.  The
 classifier still lists it (it is work someone chose not to ship), but it is never in the ready set, `prune`
 deletes it only once the item its name carries is `verified` or `closed` (a stale or un-landed `slice/*` branch of
-such an item is released the same way; a branch checked out in a worktree, owned by a running stack, or whose item
-cannot be read is kept), and only an explicit `--branches hold/<name>` replays it - which warns, because the
+such an item is released the same way; a branch checked out in a worktree, owned by a running stack, waiting in the
+merge queue, written within the last hour, or whose item cannot be read is kept), and only an explicit `--branches hold/<name>` replays it - which warns, because the
 item's own record says the patch was declined.
 
 **A slice whose commit was already replayed cannot be re-integrated**: a replay produces a new sha, so
@@ -229,19 +229,19 @@ content (`AA`, then *nothing to commit*). The oracle is content equality — `gi
 --stat bots slice/x -- <the files the slice touches>` shows only later work — and the slice is then
 integrated.
 
-`framework/work.sh hygiene` (the `slice-hygiene` block of `tools/status/status`) prints the one line
-that keeps this honest:
+`framework/work.sh hygiene` (the `slice-hygiene` block of `tools/status/status`) prunes first, except
+during a landing, and prints what is left:
 
     slices   : 5 (1 ready, 1 stale, 1 in flight, 1 integrated, 1 held (1 for open items, 0 for finished items))
     attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is
-               the only copy (slice/stale-unlanded) - land or prune them before the session ends
+               the only copy (slice/stale-unlanded) - decide each: land it or `framework hold` it
 
 A **stale** branch is one cut before a rebase of `bots` onto upstream: `git cherry -v bots <branch>` marks
 some of its commits `+` and some `-`, so a replay of `git rev-list bots..<branch>` would re-apply the whole
 old lineage.
 `prune` reclaims the ones whose own commits are already in `bots` by subject; the ones it *keeps* are work
-whose only copy is that branch, which is why the `attention:` line names them. `prune` moves a branch that was squashed or merged into another
-branch, or is idle for 24 h, to `refs/archive/<date>/`, and deletes the archive after 30 days.  Fix one **from a
+whose only copy is that branch, which is why the `attention:` line names them. `prune` moves a branch the merge queue landed, one that was squashed or merged into another
+branch, or one idle for 24 h, to `refs/archive/<date>/`, and deletes the archive after 30 days.  Fix one **from a
 throwaway worktree** (never in `trinitycore/`, which is the live surface): `git rebase --onto bots <parent of the
 branch's own first commit> <branch>`, or cherry-pick the `+` commits onto a branch off `bots`.
 

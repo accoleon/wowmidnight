@@ -56,8 +56,8 @@ required.
 - **A branch an item deliberately leaves un-integrated is renamed `hold/<name>`** (`framework hold <slice>
   --item N`) - never left in `slice/*`. The classifier lists it but keeps it out of the ready set, `prune`
   deletes it once its item is `verified` or `closed`, and
-  only `--branches hold/<name>` replays it. A `slice/*` branch that can neither be replayed nor pruned is
-  the leak `work.sh hygiene` surfaces.
+  only `--branches hold/<name>` replays it. `work.sh hygiene` prunes first;
+  a `slice/*` branch it still lists needs a decision: land it or `framework hold` it.
 - `docker/Dockerfile.trinitycore` builds the clone's **committed `bots` branch** — the working tree is
   never the source. The build gate: the selected revision must be a commit on `refs/heads/bots` (so a
   slice branch can never be packaged), the tree must be clean in framework mode (modified tracked files
