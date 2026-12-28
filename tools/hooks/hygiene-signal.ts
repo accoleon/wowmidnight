@@ -19,11 +19,8 @@ export function hygieneSignal(text: string): string | null {
   const ready = Number(slices[1]);
   const stale = Number(slices[2]);
   if (ready === 0 && stale === 0) return null;
-  // A stale branch with nothing un-landed is a ref leftover `prune` CLEARS (its verdict is
-  // `missing.length ? keep : prune`, and `missing` filters `git cherry`'s `+` subjects - for a stale
-  // branch those are its own commits only, since the lineage rows are `-`). The only-copy class is the
-  // one `prune` refuses and the one the report's `attention:` line names, so the two need different
-  // remedies - "prune keeps them" was true of one and false of the other.
+  // The `attention:` line names what a person has to decide; every other stale branch (nothing un-landed, a
+  // finished item's, or one the merge queue holds) is left to the tools.
   const onlyCopy = Number(/;\s*(\d+) stale branch\(es\) hold un-landed commits/.exec(text)?.[1] ?? 0);
   const lines: string[] = [];
   const attention = /^attention: .*$/m.exec(text)?.[0];
@@ -31,7 +28,7 @@ export function hygieneSignal(text: string): string | null {
   const prunable = stale - onlyCopy;
   if (prunable > 0)
     lines.push(
-      `${prunable} stale branch(es) carry nothing un-landed - \`prune\` clears those (nothing is lost; they are ref leftovers, not a deadlock)`,
+      `${prunable} stale branch(es) need no decision - the tools clear them (\`prune\`, or the merge queue for a queued one)`,
     );
   return lines.length ? lines.join("\n") : null;
 }

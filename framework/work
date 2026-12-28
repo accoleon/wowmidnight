@@ -350,8 +350,37 @@ def _hygiene_unknown(reason):
     sys.exit(1)
 
 
+# Seconds hygiene gives its prune: tools/status/status cuts the whole probe at 30 s.
+HYGIENE_PRUNE_TIMEOUT = 20
+
+
+def _hygiene_prune():
+    """Clear what the tools can clean, so the report lists only the rest. Best effort: it is skipped inside or
+    beside a landing, and a failure or a timeout leaves the report to run. Its output stays off stdout."""
+    prune = ROOT / "tools/framework/framework"
+    if not prune.is_file():
+        return
+    landing_lock = _import_landing_lock()
+    lock = contextlib.nullcontext()
+    if landing_lock:
+        if os.environ.get(landing_lock.HELD_ENV):
+            print("hygiene: prune skipped (inside a landing)", file=sys.stderr)
+            return
+        lock = landing_lock.hold("work hygiene prune", wait=False)
+    try:
+        with lock:
+            p = subprocess.run(["timeout", "-k", "2", str(HYGIENE_PRUNE_TIMEOUT), str(prune), "prune", "prune"],
+                               capture_output=True, check=False)
+    except Exception as exc:   # noqa: BLE001 - a busy lock or any spawn failure must not stop the report
+        print(f"hygiene: prune skipped ({exc})", file=sys.stderr)
+        return
+    if p.returncode != 0:
+        print(f"hygiene: prune failed rc={p.returncode} (run tools/framework/framework prune report)", file=sys.stderr)
+
+
 def cmd_hygiene(_args):
     require_repo()
+    _hygiene_prune()
     # Fail closed (item 398): a gate that did not run is NOT "no slices". The old fail-open printed
     # nothing and exited 0, which every consumer (hygiene-signal.ts, status, session-sweep.sh and the
     # omp hook) read as a clean set.
@@ -471,20 +500,28 @@ def cmd_publish(args):
     info("next: ./build-trinitycore.sh")
 
 
+def _import_landing_lock():
+    """The shared landing-lock module, or None when it is absent (a scratch ROOT in framework/tests)."""
+    helper = ROOT / "tools" / "lib" / "landing_lock.py"
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
+    try:
+        import landing_lock
+    finally:
+        sys.path.pop(0)
+    return landing_lock
+
+
 def _landing_lock(what, args):
     """Item 720: integrate/promote/isolate remove/the queue drainer share ONE repo lock. A manual landing blocks
     waiting (prints who holds it); `--no-wait` exits 3. Skipped when the shared helper is absent (a scratch
     ROOT in framework/tests) - `args` loses the flag either way."""
     nowait = "--no-wait" in args
     args[:] = [a for a in args if a != "--no-wait"]
-    helper = ROOT / "tools" / "lib" / "landing_lock.py"
-    if not helper.is_file():
+    landing_lock = _import_landing_lock()
+    if not landing_lock:
         return contextlib.nullcontext()
-    sys.path.insert(0, str(helper.parent))
-    try:
-        import landing_lock
-    finally:
-        sys.path.pop(0)
 
     @contextlib.contextmanager
     def held():
@@ -752,7 +789,7 @@ def _status(args):
     cmd_status(list(args))
 
 
-@cli.command(name="hygiene", help="Print the slice-branch hygiene line (read-only).",
+@cli.command(name="hygiene", help="Prune slice branches, then print the hygiene line for the rest.",
              context_settings=_PASSTHROUGH)
 @_ARG
 def _hygiene(args):

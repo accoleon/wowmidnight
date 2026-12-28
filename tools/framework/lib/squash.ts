@@ -2,11 +2,16 @@
  * squash - put one reviewed `slice/<name>` branch on another slice's branch as ONE commit, and retire the source:
  *
  *   git merge-tree (base..slice/<name> onto the target)  ->  commit with `Squashed-Slice: slice/<name> <sha>`
+ *   ->  reap the source's stack (`./stack.sh release` when held, `./stack.sh rm <name> --keep-branch`)
  *   ->  slice/<name> moves to refs/archive/<date>/slice/<name>-<sha>
  *
  * A squash gives the work a new subject and patch-id, so the trailer is what tells `prune`
- * (`framework/lib/guards.mjs`) and the stack sweep (`stack.sh held_landed`) that the branch was taken. A source still
- * checked out in a worktree keeps its branch; the next `prune` archives it once the stack is reaped.
+ * (`framework/lib/guards.mjs`) and the stack sweep (`stack.sh held_landed`) that the branch was taken. A failed reap
+ * keeps the commit and the branch. A source still checked out in a worktree keeps its branch; the next `prune`
+ * archives it once the worktree is gone.
+ *
+ * Nothing changes when the source's worktree has uncommitted or untracked files, its stack is running, or
+ * `./stack.sh list` cannot be read.
  *
  * The target is the worktree the target branch is checked out in, and it must be clean. The generated rotation
  * migration is never merged: it is compiled again from the merged .dsl files. Any other conflict stops the
@@ -17,7 +22,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 // @ts-ignore - plain ESM; the one spelling of the trailer and the archive ref
-import { SQUASH_TRAILER, archiveRef } from "../../../framework/lib/guards.mjs";
+import { SQUASH_TRAILER, archiveRef, stackRowsFrom, stackTableSuspect } from "../../../framework/lib/guards.mjs";
 
 export type SquashOpts = { slice: string; into: string; message: string; base?: string; renames: [string, string][] };
 export type SquashResult = { code: number; line: string };
@@ -61,15 +66,34 @@ export function squash(o: SquashOpts, root: string): SquashResult {
     return { code: r.status ?? 1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() || (r.error?.message ?? "") };
   };
   const git = (...a: string[]) => exec(clone, "git", a);
+  const why = (r: { out: string; err: string }) => (r.err || r.out).split("\n").filter(Boolean).at(-1) ?? "no output";
+  const worktrees = () => {
+    const trees = new Map<string, string>();
+    let path = "";
+    for (const l of git("worktree", "list", "--porcelain").out.split("\n")) {
+      if (l.startsWith("worktree ")) path = l.slice(9);
+      else if (l.startsWith("branch refs/heads/")) trees.set(l.slice(18), path);
+    }
+    return trees;
+  };
 
   const tip = git("rev-parse", "--verify", "-q", `refs/heads/${src}`);
   if (tip.code !== 0) return fail(`no branch ${src}`);
-  const trees = new Map<string, string>();
-  let path = "";
-  for (const l of git("worktree", "list", "--porcelain").out.split("\n")) {
-    if (l.startsWith("worktree ")) path = l.slice(9);
-    else if (l.startsWith("branch refs/heads/")) trees.set(l.slice(18), path);
+  const trees = worktrees();
+  const srcTree = trees.get(src);
+  if (srcTree) {
+    const dirty = exec(srcTree, "git", ["status", "--porcelain", "--untracked-files=all"]);
+    if (dirty.code !== 0) return fail(`cannot read the status of ${srcTree} (${why(dirty)}), nothing changed`);
+    const names = dirty.out.split("\n").filter(Boolean).map((l) => l.replace(/^\s*\S+\s+/, ""));
+    if (names.length) return fail(`${srcTree} has uncommitted or untracked files, nothing changed: ${names.join(", ")}`);
   }
+  const list = exec(root, "./stack.sh", ["list"]);
+  if (list.code !== 0 || stackTableSuspect(list.out)) return fail(`cannot read ./stack.sh list (${why(list)}), nothing changed`);
+  const stack = (stackRowsFrom(list.out) as { slice: string; branch: string; state: string; held: boolean }[]).find(
+    (r) => r.branch === src || (r.slice === o.slice && !r.branch.startsWith("slice/")),
+  );
+  if (stack && !["exited", "stopped", "created", "dead"].includes(stack.state))
+    return fail(`stack ${stack.slice} is ${stack.state}, nothing changed`);
   const tree = trees.get(`slice/${o.into}`);
   if (!tree) return fail(`slice/${o.into} is not checked out in a worktree`);
   const t = (...a: string[]) => exec(tree, "git", a);
@@ -109,9 +133,20 @@ export function squash(o: SquashOpts, root: string): SquashResult {
   const head = t("rev-parse", "--short=12", "HEAD").out;
 
   const done = `framework squash ${o.slice}: ${head} on slice/${o.into}`;
-  if (trees.has(src)) return { code: 0, line: `${done}; ${src} is still checked out, prune archives it after \`./stack.sh rm ${o.slice}\`` };
+  let reaped = "";
+  if (stack) {
+    if (stack.held) exec(root, "./stack.sh", ["release", stack.slice]);
+    const rm = exec(root, "./stack.sh", ["rm", stack.slice, "--keep-branch"]);
+    if (rm.code !== 0)
+      return {
+        code: 0,
+        line: `${done}; stack ${stack.slice} could not be reaped (${why(rm)}), so ${src} stays: after \`./stack.sh rm ${stack.slice} --keep-branch\` the next prune archives it`,
+      };
+    reaped = `; stack ${stack.slice} reaped`;
+  }
+  if (worktrees().has(src)) return { code: 0, line: `${done}${reaped}; ${src} is still checked out, prune archives it once that worktree is removed` };
   const ref = archiveRef(src, tip.out);
   if (git("update-ref", ref, tip.out).code !== 0 || git("update-ref", "-d", `refs/heads/${src}`, tip.out).code !== 0)
-    return { code: 0, line: `${done}; ${src} could not be archived, the next prune does it` };
-  return { code: 0, line: `${done}; ${src} -> ${ref}` };
+    return { code: 0, line: `${done}${reaped}; ${src} could not be archived, the next prune does it` };
+  return { code: 0, line: `${done}${reaped}; ${src} -> ${ref}` };
 }

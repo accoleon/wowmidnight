@@ -7,7 +7,8 @@
 
 The status command set (compose ps, work.sh status/check, the live binary's
 `--version`, stack.sh list/live, dev-loop --status) run together and print one labelled block, so a
-session does not re-type them and cannot disagree about which it ran. Every command is read-only, and
+session does not re-type them and cannot disagree about which it ran. Every command is read-only except
+`work.sh hygiene`, which first runs the slice-branch prune, and
 a command that fails (docker down, a container gone) is reported, never fatal - a snapshot is an
 answer, not a verdict.
 

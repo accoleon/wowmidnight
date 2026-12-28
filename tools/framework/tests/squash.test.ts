@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -45,8 +45,34 @@ function fixture() {
   const tree = join(root, "tree");
   git(clone, "worktree", "add", "-q", "-b", "slice/landing", tree);
   put(tree, "d", "d\n", "landing work");
+  stacks(root, []);
   return { root, clone, tree, tip: git(clone, "rev-parse", "slice/run") };
 }
+/** A `./stack.sh` that lists `rows` ([slice, branch, state, hold]), logs every call, and on `rm` removes the
+ *  `<root>/<slice>` worktree; `rm` fails while `<root>/rm-fails` exists. */
+function stacks(root: string, rows: [string, string, string, string][]) {
+  const table = ["SLICE BRANCH STATE BOTS AGE CLIENT HOLD", ...rows.map(([n, b, s, h]) => `${n} ${b} ${s} - 1h - ${h}`)].join("\n");
+  writeFileSync(join(root, "stack.sh"), `#!/usr/bin/env bash
+echo "$*" >> "${root}/stack.log"
+case "$1" in
+  list) cat <<'LIST'
+${table}
+LIST
+  ;;
+  rm) [ ! -e "${root}/rm-fails" ] || { echo "error: teardown survived" >&2; exit 1; }
+      git -C "${root}/trinitycore" worktree remove "${root}/$2" ;;
+esac
+`, { mode: 0o755 });
+}
+/** `slice/run` checked out in a stack's worktree, the stack `state`. */
+function stacked(state: string, hold = "-") {
+  const f = fixture();
+  const src = join(f.root, "run");
+  git(f.clone, "worktree", "add", "-q", src, "slice/run");
+  stacks(f.root, [["run", "slice/run", state, hold]]);
+  return { ...f, src };
+}
+const stackCalls = (root: string) => readFileSync(join(root, "stack.log"), "utf8").trim().split("\n");
 const opts = { slice: "run", into: "landing", message: "Both changes (item 1)", renames: [] as [string, string][] };
 
 describe("framework squash", () => {
@@ -87,6 +113,46 @@ describe("framework squash", () => {
     expect(git(f.tree, "rev-parse", "HEAD")).toBe(at);
     expect(at).not.toBe(before);
     expect(git(f.clone, "rev-parse", "slice/run")).toBe(f.tip);
+  });
+
+  test("the source's held, stopped stack is released and reaped, then the branch is archived", () => {
+    const f = stacked("exited", "held");
+    const r = squash(opts, f.root);
+    expect(r.code).toBe(0);
+    expect(r.line).toContain("stack run reaped");
+    expect(stackCalls(f.root)).toEqual(["list", "release run", "rm run --keep-branch"]);
+    expect(existsSync(f.src)).toBe(false);
+    expect(git(f.clone, "branch", "--list", "slice/run")).toBe("");
+    expect(git(f.clone, "for-each-ref", "--format=%(objectname)", "refs/archive/")).toBe(f.tip);
+  });
+
+  test("a failed reap keeps the commit and the branch and says so", () => {
+    const f = stacked("exited");
+    writeFileSync(join(f.root, "rm-fails"), "");
+    const before = git(f.tree, "rev-parse", "HEAD");
+    const r = squash(opts, f.root);
+    expect(r.code).toBe(0);
+    expect(r.line).toContain("could not be reaped (error: teardown survived)");
+    expect(git(f.tree, "rev-parse", "HEAD")).not.toBe(before);
+    expect(git(f.clone, "rev-parse", "slice/run")).toBe(f.tip);
+  });
+
+  test("a source with uncommitted or untracked files, or a running stack, changes nothing", () => {
+    const f = stacked("exited");
+    const before = git(f.tree, "rev-parse", "HEAD");
+    writeFileSync(join(f.src, "b"), "edited\n");
+    writeFileSync(join(f.src, "new-file"), "x");
+    const dirty = squash(opts, f.root);
+    expect(dirty.code).toBe(1);
+    expect(dirty.line).toContain("nothing changed: b, new-file");
+    git(f.src, "checkout", "-q", "--", "b");
+    rmSync(join(f.src, "new-file"));
+    stacks(f.root, [["run", "slice/run", "running", "-"]]);
+    const running = squash(opts, f.root);
+    expect(running.code).toBe(1);
+    expect(running.line).toContain("stack run is running");
+    expect(git(f.tree, "rev-parse", "HEAD")).toBe(before);
+    expect(stackCalls(f.root)).not.toContain("rm run --keep-branch");
   });
 
   test("usage", () => {
