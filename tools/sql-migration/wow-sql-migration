@@ -520,6 +520,16 @@ def base_text(args, path):
     return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else None
 
 
+def remade_tables(text):
+    """The tables the file drops: no row an older version wrote stays in them."""
+    remade = set()
+    for toks in sqlrows.statements(text):
+        up = [t.upper() for t in toks[:4]]
+        if up[:2] == ["DROP", "TABLE"]:
+            remade.update(t.strip("`").lower() for t in toks[4 if up[2:4] == ["IF", "EXISTS"] else 2:])
+    return remade
+
+
 def dropped_rows(old, new, others=()):
     """The tables with a row the old writes set and neither a new write nor one of the other files' writes touches."""
     index = sqlrows.RowIndex()
@@ -738,7 +748,8 @@ def cmd_check(args):
             old = base_text(args, sorted(files.by_name[name])[0][1])
             if old is not None and old != files.text(name):
                 # A row that moved to another subject file of the same boot has an owner.
-                before = sqlrows.file_writes(old, files.schema)
+                remade = remade_tables(files.text(name))
+                before = [w for w in sqlrows.file_writes(old, files.schema) if w.table.lower() not in remade]
                 dropped = dropped_rows(before, files.writes(name))
                 if dropped:
                     dropped = dropped_rows(before, files.writes(name), [files.writes(n) for n in moving if n != name])
