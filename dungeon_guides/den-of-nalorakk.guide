@@ -1189,7 +1189,7 @@ route keystone/log-24504698 30 spawn 12195086,12195085,12195084 | reference firs
 route keystone/log-24504698 31 spawn 12195087 | reference first hit 786 s, 50 forces: The Winter Squall x1
 route keystone/log-24504698 32 spawn 12195082,12195079,12195080,12195081,12195083 into 244100 keys 20 | reference first hit 869-894 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 972 s, the boss is pulled at 900 s
 lust route log-24504698/27 | the log's Heroism at 640 s, 20 s after the first hit
-passage keystone/log-24504698 1 before 19 spawn 12195031,12195032,12195033,12195034,12195035 way 4237 -5604 71.8 way 4257 -5617 72.9 way 4261.5 -5624.5 72.9 way 4270 -5631 72.8 way 4282 -5634 72.9 way 4297 -5625 73.2 way 4309 -5619 73.2 by walk by conceal 114018 | south of the Territorial Matriarch, two Frostfangs and two yearlings above the stairs, out of the reach of every pack; the log's party rides round them at 559-580 s without Shroud of Concealment and never fights them
+passage keystone/log-24504698 1 before 19 spawn 12195031,12195032,12195033,12195034,12195035 way 4249 -5611.8 72.5 way 4257 -5617 72.9 way 4261.5 -5624.5 72.9 way 4270 -5631 72.8 way 4282 -5634 72.9 way 4296 -5623.4 73.2 way 4302.5 -5619.4 73.2 way 4310.5 -5618.7 73.2 way 4322 -5620 73.3 way 4326 -5619.3 73.3 by walk by conceal 114018 | south of the Territorial Matriarch, two Frostfangs and two yearlings above the stairs, out of the reach of every pack; it ends out of the reach of the Terra Rumbler and the Keen-Eyed Striker at (4308, -5636), where the first draw uncovers the tank; the log's party rides round them at 559-580 s without Shroud of Concealment and never fights them
 pull 20150 of log-26218741 spawn 12195090,12195089,12195014,12195019,12195020,12195021,12195015,12195016,12195017,12195011,12195012,12195013,12195008,12195009,12195010 | route log-26218741 pulls 15-19: 15 creatures, 67 forces
 stand chain 20150 tank 4241.6 -5438.6 77.3 | the log's tank stands at (4242, -5439) from 491 to 521 s; first hit 478 s
 pull 20210 of log-26218741 spawn 12195047,12195048,12195049,12195041,12195050,12195051,12195052,12195057,12195056,12195058,12195059,12195060,12195061,12195065,12195091,12195092 | route log-26218741 pulls 21-28: 16 creatures, 126 forces
@@ -1218,7 +1218,7 @@ route keystone/log-26218741 32 spawn 12195084,12195085,12195086 | reference firs
 route keystone/log-26218741 33 spawn 12195087 | reference first hit 751 s, 50 forces: The Winter Squall x1
 route keystone/log-26218741 34 spawn 12195082,12195081,12195079,12195080,12195083 into 244100 keys 20 | reference first hit 860-864 s, 33 forces: Frigid Mauler x2, Frostfang x3; fought until 957 s, the boss is pulled at 887 s
 lust route log-26218741/28 | the log's Bloodlust at 637 s, 9 s after the first hit
-passage keystone/log-26218741 1 before 21 spawn 12195031,12195032,12195033,12195034,12195035 way 4237 -5604 71.8 way 4257 -5617 72.9 way 4261.5 -5624.5 72.9 way 4270 -5631 72.8 way 4282 -5634 72.9 way 4297 -5625 73.2 way 4309 -5619 73.2 by walk by conceal 114018 | south of the Territorial Matriarch, two Frostfangs and two yearlings above the stairs, out of the reach of every pack; the log's party runs there under Shroud of Concealment at 587-597 s and never fights them
+passage keystone/log-26218741 1 before 21 spawn 12195031,12195032,12195033,12195034,12195035 way 4249 -5611.8 72.5 way 4257 -5617 72.9 way 4261.5 -5624.5 72.9 way 4270 -5631 72.8 way 4282 -5634 72.9 way 4296 -5623.4 73.2 way 4302.5 -5619.4 73.2 way 4310.5 -5618.7 73.2 way 4322 -5620 73.3 way 4326 -5619.3 73.3 by walk by conceal 114018 | south of the Territorial Matriarch, two Frostfangs and two yearlings above the stairs, out of the reach of every pack; it ends out of the reach of the Terra Rumbler and the Keen-Eyed Striker at (4308, -5636), where the first draw uncovers the tank; the log's party runs there under Shroud of Concealment at 587-597 s and never fights them
 kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
 tip EVERYONE Raging Squall lands where each player stands when the 3 second cast begins, and leaves a wandering tornado there. Stack up before the cast, then walk out of the spot together.
 tip EVERYONE Shattering Frostspike lands 15 yards to the left and the right of the boss and leaves a Fractured Shivercore at each point. A dead Shivercore leaves a Snowdrift, and a Rimeshatter circle within 10 yards of it.
@@ -12663,10 +12663,11 @@ corridor keystone/log-24504698 19 to 12 4257.0 -5617.0 72.9 3.0
 corridor keystone/log-24504698 19 to 13 4261.5 -5624.5 72.9 3.0
 corridor keystone/log-24504698 19 to 14 4270.0 -5631.0 72.8 3.0
 corridor keystone/log-24504698 19 to 15 4282.0 -5634.0 72.9 3.0
-corridor keystone/log-24504698 19 to 16 4297.0 -5625.0 73.2 3.0
-corridor keystone/log-24504698 19 to 17 4309.0 -5619.0 73.2 3.0
-corridor keystone/log-24504698 19 to 18 4322.0 -5621.0 73.3 3.0
-corridor keystone/log-24504698 19 to 19 4333.4 -5630.0 73.4 3.0
+corridor keystone/log-24504698 19 to 16 4296.0 -5623.4 73.2 1.0
+corridor keystone/log-24504698 19 to 17 4302.5 -5619.4 73.2 1.0
+corridor keystone/log-24504698 19 to 18 4310.5 -5618.7 73.2 1.0
+corridor keystone/log-24504698 19 to 19 4322.0 -5620.0 73.3 3.0
+corridor keystone/log-24504698 19 to 20 4333.4 -5630.0 73.4 3.0
 corridor keystone/log-24504698 19 stand 0 4497.4 -5535.7 99.9 5.9
 corridor keystone/log-24504698 20 to 0 4333.4 -5646.2 73.2 5.0
 corridor keystone/log-24504698 20 to 1 4337.4 -5639.6 73.6 9.1
@@ -13099,10 +13100,11 @@ corridor keystone/log-26218741 21 to 12 4257.0 -5617.0 72.9 3.0
 corridor keystone/log-26218741 21 to 13 4261.5 -5624.5 72.9 3.0
 corridor keystone/log-26218741 21 to 14 4270.0 -5631.0 72.8 3.0
 corridor keystone/log-26218741 21 to 15 4282.0 -5634.0 72.9 3.0
-corridor keystone/log-26218741 21 to 16 4297.0 -5625.0 73.2 3.0
-corridor keystone/log-26218741 21 to 17 4309.0 -5619.0 73.2 3.0
-corridor keystone/log-26218741 21 to 18 4322.0 -5621.0 73.3 3.0
-corridor keystone/log-26218741 21 to 19 4333.8 -5621.0 73.4 3.0
+corridor keystone/log-26218741 21 to 16 4296.0 -5623.4 73.2 1.0
+corridor keystone/log-26218741 21 to 17 4302.5 -5619.4 73.2 1.0
+corridor keystone/log-26218741 21 to 18 4310.5 -5618.7 73.2 1.0
+corridor keystone/log-26218741 21 to 19 4322.0 -5620.0 73.3 3.0
+corridor keystone/log-26218741 21 to 20 4333.8 -5621.0 73.4 3.0
 corridor keystone/log-26218741 21 stand 0 4493.1 -5534.1 99.9 7.9
 corridor keystone/log-26218741 22 to 0 4333.8 -5621.0 73.4 10.1
 corridor keystone/log-26218741 22 to 1 4343.4 -5620.0 74.7 12.0
