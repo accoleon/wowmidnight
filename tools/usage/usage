@@ -30,9 +30,12 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       left; config $RUNTIME_ROOT/usage/api-credit.json (written with defaults when
                                       missing); writes $STATE/usage-pace.json for the status line; --prompt-line
                                       prints at most one line for a prompt hook while the plan is off pace
-  usage servers [--start NAME] [--json]
-                                      the running slice worldservers and the host's room for more (max_servers, memory);
-                                      --start: exit 3 when there is no room to start slice NAME's
+  usage servers [--start NAME [--force]] [--json]
+                                      the running slice worldservers, whose they are, and the room for more
+                                      (max_servers, memory, max_servers_per_session of one Claude Code session);
+                                      --start: exit 3 when there is no room to start slice NAME's, else record the
+                                      calling session as its owner ($RUNTIME_ROOT/usage/servers/NAME);
+                                      --force: record, never refuse
   usage session [--billing auto|api|plan] [ARGS...]
                                       exec Claude Code on the plan (`claude` under ~/.claude-personal) or the API key
                                       (`claude-api`) per the `sessions` billing; ARGS pass through; one stderr line
@@ -866,10 +869,10 @@ CREDIT_DEFAULTS = {
                  "when empty). dispatch_cap_usd is the --max-budget-usd of a tools/dispatch/dispatch run, per model. "
                  "With a measured use per slice the plan's slice_cap is what uses up the allowance on time, between "
                  "min_slices and max_agents (a ceiling against a faulty measurement); base_slices and bands apply without "
-                 "one. max_servers is the most slice worldservers the host runs, fewer when memory is short. A held limit reset is due at reset_use_at percent of the week, or reset_lead_h hours before it expires."),
+                 "one. max_servers is the most slice worldservers the host runs, fewer when memory is short; max_servers_per_session is the most of them one Claude Code session runs. A held limit reset is due at reset_use_at percent of the week, or reset_lead_h hours before it expires."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
     "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "max_agents": 32,
-    "max_servers": 8, "first_cycle": None,
+    "max_servers": 8, "max_servers_per_session": 4, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
     "api_bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]],
     "api_pace_ceiling": 1.1, "plan_spend_down_h": 24, "api_spend_down_days": 3,
@@ -1217,7 +1220,8 @@ def pace_data(q, cfg, rows, live, now, offers=None, host=None):
             "live_slices_plan": live["plan"], "live_slices_api": live["api"],
             "slice_room": None if cap is None else cap - live["plan"], "api_slice_cap": api_cap,
             "api_slice_room": api_cap - live["api"], "dispatch_cap_usd": cfg.get("dispatch_cap_usd"),
-            **dict.fromkeys(("host_servers", "host_server_cap", "host_server_room")), **(host or {}),
+            **dict.fromkeys(("host_servers", "host_server_cap", "host_server_room", "host_server_total_room",
+                             "host_servers_session", "host_server_session_cap")), **(host or {}),
             "reset_due": due, "reset_notice": notice, "reset_expires": iso(held[0]["end_ts"]) if held else None,
             "promo_multiplier": promo["multiplier"] if promo else None, "promo_ends": iso(promo["end_ts"]) if promo else None,
             "offers_checked": offers.get("pages_at"), "offers_errors": offers["errors"],
@@ -1236,7 +1240,21 @@ def pace_quota(q, offers, now):
 def read_pace(now, cfg):
     offers = claude_offers.load(offers_path())
     return pace_data(pace_quota(read_quota(now), offers, now), cfg, ledger_rows(), live_slices_split(now), now, offers,
-                     host_servers.status(cfg["max_servers"])[0])
+                     server_status(cfg)[0])
+
+
+def server_records():
+    return os.path.join(runtime_root(), "usage", "servers")
+
+
+def server_status(cfg, who=None):
+    """(the host's server room with the caller's share or None, the running slices, the caller's session, its slices)."""
+    doc, names = host_servers.status(cfg["max_servers"])
+    who = who or host_servers.caller()
+    mine = None
+    if doc:
+        doc, mine = host_servers.share(doc, names, server_records(), who, cfg["max_servers_per_session"])
+    return doc, names, who, mine
 
 
 def write_pace_cache(doc):
@@ -1323,22 +1341,53 @@ def allowance_line(doc):
 
 
 def servers_line(doc):
-    line = f"servers: {doc['host_servers']} slice worldservers, cap {doc['host_server_cap']}, room {doc['host_server_room']}"
-    return line + (f" ({doc['host_mem_available_gb']:g} GB of memory available, one more needs about "
-                   f"{doc['host_server_need_gb']:g} GB)")
+    line = (f"servers: {doc['host_servers']} slice worldservers, cap {doc['host_server_cap']}, "
+            f"room {doc['host_server_total_room']}")
+    line += (f" ({doc['host_mem_available_gb']:g} GB of memory available, one more needs about "
+             f"{doc['host_server_need_gb']:g} GB)")
+    if doc["host_servers_session"] is not None:
+        line += (f"; this session {doc['host_servers_session']} of {doc['host_server_session_cap']}, "
+                 f"room {doc['host_server_room']}")
+    return line
+
+
+def session_lines(names, who):
+    """One line per owner of running servers."""
+    out = []
+    for owner, slices in host_servers.by_session(server_records(), names):
+        if owner is None:
+            label = "no session record"
+        else:
+            label = f"session pid {owner['pid']}" + (f" {owner['id'][:8]}" if owner["id"] else "")
+            if host_servers.same_session(owner, who):
+                label += " (this session)"
+        out.append(f"  {label}: {len(slices)} ({', '.join(slices)})")
+    return out
 
 
 def cmd_servers(args):
-    doc, names = host_servers.status(load_credit()["max_servers"])
+    cfg = load_credit()
+    doc, names, who, mine = server_status(cfg)
     if args.json:
         print(json.dumps(doc))
     elif not args.start:
-        print(servers_line(doc) if doc else "servers: unknown (docker or /proc/meminfo did not answer)")
-    if args.start and doc and args.start not in names and doc["host_server_room"] <= 0:
-        print(f"no room to start the worldserver of '{args.start}' - {servers_line(doc)}. Stop one first "
-              f"(./stack.sh list, ./stack.sh down <name>), or a person starts it over the limit: "
+        print("\n".join([servers_line(doc), *session_lines(names, who)]) if doc
+              else "servers: unknown (docker or /proc/meminfo did not answer)")
+    if not args.start or not doc or args.start in names:
+        return EXIT_OK
+    met = []
+    if not args.force:
+        if doc["host_server_total_room"] <= 0:
+            met.append("the host's limit (max_servers and memory) is met")
+        if mine is not None and len(mine) >= doc["host_server_session_cap"]:
+            met.append(f"this session's limit is met: it runs {len(mine)} of at most {doc['host_server_session_cap']} "
+                       f"(max_servers_per_session): {', '.join(mine)}")
+    if met:
+        print(f"no room to start the worldserver of '{args.start}' - {servers_line(doc)}; {'; '.join(met)}. "
+              f"Stop one first (./stack.sh list, ./stack.sh down <name>), or a person starts it over the limit: "
               f"./stack.sh up {args.start} --force", file=sys.stderr)
         return EXIT_UNAVAILABLE
+    host_servers.record(server_records(), args.start, who)
     return EXIT_OK
 
 
@@ -1608,6 +1657,7 @@ def build_parser():
                         "[prompt_line_under, prompt_line_over]; reuses a fresh pace cache; always exits 0")
     s.set_defaults(fn=cmd_pace)
     s = sub.add_parser("servers", help="the running slice worldservers and the host's room for more")
+    s.add_argument("--force", action="store_true", help="with --start: record the owner, never refuse")
     s.add_argument("--start", metavar="NAME", help="exit 3 with the reason on stderr when slice NAME's server has no room")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_servers)

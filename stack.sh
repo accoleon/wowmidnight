@@ -114,8 +114,9 @@
 #                                          and deploy dir stay), `up` recreates them and restores the
 #                                          deployed binaries (`up` and `new` exit 3 at once when the host
 #                                          has no room for one more slice worldserver - `usage servers`:
-#                                          max_servers and the available memory; --force, for a person,
-#                                          starts it anyway) (`up` refuses a stack whose running
+#                                          max_servers, the available memory and one Claude Code
+#                                          session's share, max_servers_per_session; --force, for a
+#                                          person, starts it anyway) (`up` refuses a stack whose running
 #                                          worldserver is not its tree's HEAD - the seeded host build;
 #                                          trap slice-stale-seeded-build). Each stack's network is its own
 #                                          /24 from STACK_SUBNET_POOL (default 10.200.0.0/14), recorded as
@@ -783,7 +784,9 @@ cmd_new() {
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
-    [ "$no_start$force" != 00 ] || require_server_room "$name"
+    local room_args=("$name")
+    [ "$force" = 0 ] || room_args+=(--force)
+    [ "$no_start" = 1 ] || require_server_room "${room_args[@]}"
     report_template_age "$from"
     # The build gate (item 534 gap 8): a core that expects client build X against a data/ extracted for
     # build Y crash-loops at "Initialize data stores" (rebase533, 2026-10-14) - after the worktree, the
@@ -1701,7 +1704,7 @@ compose_up_tolerant() {
 
 cmd_up() {
     local n="$1"; require_stack "$n"
-    case "${2:-}" in --force) ;; "") require_server_room "$n" ;; *) die "unknown option for up: $2" ;; esac
+    case "${2:-}" in ""|--force) require_server_room "$n" ${2:+"$2"} ;; *) die "unknown option for up: $2" ;; esac
     seed_client_machine_id "$n"; ensure_stack_subnet "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
     if slice_client_pending "$n"; then slice_client_setup "$n"; fi
     # A datadir `reset-db` replaced gets the compiled guides `new` imports, before the worldserver reads them;

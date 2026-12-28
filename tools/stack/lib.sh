@@ -36,11 +36,12 @@ usage_from() { sed -n "$1,/^set -euo/p" "$2" | sed 's/^# \{0,1\}//' | sed '$d'; 
 image_exists()     { docker image inspect "$1" >/dev/null 2>&1; }
 container_exists() { docker container inspect "$1" >/dev/null 2>&1; }
 
-# require_server_room <slice> - exit 3 with the reason when the host has no room to start the slice's worldserver
-# (`usage servers`); a slice whose worldserver runs passes. A count that cannot be read does not stop the start.
+# require_server_room <slice> [--force] - exit 3 with the reason when the host or the calling session has no room to
+# start the slice's worldserver (`usage servers`), else record the session as the server's owner; a slice whose
+# worldserver runs passes. --force records and never refuses. A count that cannot be read does not stop the start.
 require_server_room() {
     local rc=0
-    "$ROOT/tools/usage/usage" servers --start "$1" || rc=$?
+    "$ROOT/tools/usage/usage" servers --start "$@" || rc=$?
     [ "$rc" != 3 ] || exit 3
 }
 

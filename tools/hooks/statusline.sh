@@ -75,7 +75,7 @@ pace="$STATE/usage-pace.json"
 api=""
 if [ -f "$pace" ]; then
   IFS=$'\t' read -r p_start p_monthly p_room p_ledger p_aroom p_cap p_acap p_sroom p_scap < <(jq -r \
-    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // "", (.api_slice_room // "-"), (.slice_cap // "-"), (.api_slice_cap // "-"), (.host_server_room // "-"), (.host_server_cap // "-")] | @tsv' "$pace" 2>/dev/null)
+    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // "", (.api_slice_room // "-"), (.slice_cap // "-"), (.api_slice_cap // "-"), (.host_server_total_room // "-"), (.host_server_cap // "-")] | @tsv' "$pace" 2>/dev/null)
   spent=0
   if [ -n "${p_ledger:-}" ] && [ -f "$p_ledger" ]; then
     spent=$(jq -nR --arg start "${p_start:-}" \

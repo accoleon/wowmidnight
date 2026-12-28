@@ -218,7 +218,8 @@ class Cli(unittest.TestCase):
         self.t = t
         (t / "state").mkdir()
         self.env = dict(os.environ, RUNTIME_ROOT=str(t / "rt"), WOW_STATE_DIR=str(t / "state"),
-                        WOW_TRANSCRIPT_ROOTS=str(t / "cfg" / "projects" / "proj"), PATH=f"{t}/bin:{os.environ['PATH']}")
+                        WOW_TRANSCRIPT_ROOTS=str(t / "cfg" / "projects" / "proj"), PATH=f"{t}/bin:{os.environ['PATH']}",
+                        STACK_PROC_ROOT=str(t / "proc"), CLAUDE_CODE_SESSION_ID="")
         (t / "bin").mkdir()
         self.docker(3)
 
@@ -415,6 +416,43 @@ class Cli(unittest.TestCase):
         self.docker(3, rc=1)                                                    # unknown: no refusal, no number
         self.assertEqual(self.run_usage("servers", "--start", "new")[0], 0)
         self.assertIsNone(json.loads(self.run_usage("pace", "--json")[1])["host_server_room"])
+
+    def proc(self, pid, ppid, comm, start=1):
+        d = self.t / "proc" / str(pid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "comm").write_text(comm + "\n")
+        (d / "stat").write_text(f"{pid} ({comm}) S {ppid} " + "0 " * 17 + f"{start} 0\n")
+        (d / "cmdline").write_text(comm + "\0")
+
+    def test_one_session_has_a_share_of_the_servers(self):
+        self.put_reading(30, us.WEEK_S / 2)
+        (self.t / "rt" / "usage").mkdir(parents=True)
+        (self.t / "rt" / "usage" / "api-credit.json").write_text(json.dumps({"max_servers_per_session": 2}))
+        records = self.t / "rt" / "usage" / "servers"
+        records.mkdir()
+        (records / "s0").write_text("700\n5\nmine\n")
+        (records / "s1").write_text("701\n6\nother\n")
+        self.docker(3)                                  # s2 has no record
+        me = os.getpid()                                # the parent of the tool
+        self.proc(me, 700, "bash")
+        self.proc(700, 1, "claude", 5)
+        d = json.loads(self.run_usage("pace", "--json")[1])
+        self.assertEqual((d["host_servers_session"], d["host_server_session_cap"], d["host_server_room"],
+                          d["host_server_total_room"]), (1, 2, 1, d["host_server_cap"] - 3))
+        self.assertEqual(json.loads(self.run_usage("servers", "--json")[1])["host_server_room"], 1)
+        out = self.run_usage("servers")[1]
+        self.assertRegex(out, r"session pid 700 mine \(this session\): 1 \(s0\)\n  session pid 701 other: 1 \(s1\)\n"
+                              r"  no session record: 1 \(s2\)")
+        # a run this session launched as a child counts for it
+        self.proc(me, 800, "bash")
+        self.proc(800, 700, "claude", 9)
+        self.env["CLAUDE_CODE_SESSION_ID"] = "child"
+        self.assertEqual(self.run_usage("servers", "--start", "new")[0], 0)
+        self.assertEqual((records / "new").read_text(), "700\n5\n\n")
+        # no session above the caller: no share
+        self.proc(me, 1, "bash")
+        d = json.loads(self.run_usage("pace", "--json")[1])
+        self.assertEqual((d["host_servers_session"], d["host_server_room"]), (None, d["host_server_total_room"]))
 
     def test_the_old_ceiling_key_still_loads(self):
         p = self.t / "c.json"
