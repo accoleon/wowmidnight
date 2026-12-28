@@ -36,6 +36,14 @@ usage_from() { sed -n "$1,/^set -euo/p" "$2" | sed 's/^# \{0,1\}//' | sed '$d'; 
 image_exists()     { docker image inspect "$1" >/dev/null 2>&1; }
 container_exists() { docker container inspect "$1" >/dev/null 2>&1; }
 
+# require_server_room <slice> - exit 3 with the reason when the host has no room to start the slice's worldserver
+# (`usage servers`); a slice whose worldserver runs passes. A count that cannot be read does not stop the start.
+require_server_room() {
+    local rc=0
+    "$ROOT/tools/usage/usage" servers --start "$1" || rc=$?
+    [ "$rc" != 3 ] || exit 3
+}
+
 # online_bots <db-container> [account-id] - how many characters are online: all of them, or one
 # account's. online_names <db-container> [account-id] [sql-expr] - their names, comma-separated
 # (the expression defaults to `name`; a caller that wants a different projection passes it).

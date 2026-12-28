@@ -124,7 +124,7 @@ class SliceCap(unittest.TestCase):
         self.assertEqual(self.cap(50, half, promo()), 3)                # / 0.25
         self.assertEqual(self.cap(0, half, promo()), 5)
         self.assertEqual(self.cap(100, half), CFG["min_slices"])
-        self.assertEqual(self.cap(10, END - 7200, promo()), CFG["max_slices"])
+        self.assertEqual(self.cap(10, END - 7200, promo()), CFG["max_agents"])
 
     def test_a_held_and_then_used_reset(self):
         now = la(2026, 12, 23, 11)                                      # 120 h left
@@ -137,7 +137,51 @@ class SliceCap(unittest.TestCase):
         d = pace(75, now, offers(promo(), reset(), burn=self.BURN))
         self.assertEqual((d["plan_need_by"], d["plan_spend_by"]), (us.iso(END), us.iso(DEADLINE)))
         late = la(2026, 12, 24, 17, 59)                                 # 6 h to the deadline, 40 left
-        self.assertEqual(self.cap(60, late, promo(), reset()), 8)
+        self.assertEqual(self.cap(60, late, promo(), reset()), 27)      # 6.67 per hour / 0.25
+
+    def late_week(self, live, wk=72, hours=1.4, *rows, **cfg):
+        """The end of a week at 0.32 percent per slice-hour."""
+        q = {"h5": None, "h5_resets_at": None, "wk": wk, "wk_resets_at": int(END), "age_s": 10}
+        return us.pace_data(q, {**CFG, **cfg}, [], {"plan": live, "api": 9}, END - hours * 3600,
+                            offers(*rows, burn={"cost": 0.32}))
+
+    def test_the_ceiling_says_that_it_decides_and_what_expires(self):
+        d = self.late_week(16)                                          # needs 20 per hour: 63 runs
+        self.assertEqual((d["slice_cap"], d["slice_room"], d["capped_by"]), (32, 16, "max_agents"))
+        self.assertEqual((d["projected_wk_at_reset"], d["projected_wk_at_cap"]), (79.2, 86.3))
+        self.assertIn("ends near 79% at the reset with the 16 live runs, 86% with 32", us.allowance_line(d))
+        d = self.late_week(16, max_agents=100)
+        self.assertEqual((d["slice_cap"], d["capped_by"], d["projected_wk_at_cap"]), (63, "allowance", 100))
+
+    def test_the_line_comes_early_only_for_more_than_ten_percent_unused(self):
+        # 100 h left at 40 percent: 0.32 * 100 = 32 per run
+        d = self.late_week(1, 40, 100)
+        self.assertEqual((d["slice_cap"], d["projected_wk_at_reset"]), (2, 72.0))
+        self.assertIn("ends near 72%", us.allowance_line(d))
+        self.assertEqual(us.allowance_line(self.late_week(1, 60, 100)), "")         # 92: 8 unused
+        self.assertEqual(us.allowance_line(self.late_week(2, 40, 100)), "")
+        self.assertEqual(us.allowance_line(pace(40, START + us.WEEK_S / 2)), "")    # nothing measured
+
+    def test_the_projection_counts_a_held_reset(self):
+        d = self.late_week(1, 60, 100, reset(END - 60))
+        self.assertEqual((d["plan_allowance"], d["projected_wk_at_reset"]), (200, 92.0))
+        self.assertIn("ends near 92% of 200% (a held reset included)", us.allowance_line(d))
+
+    def test_the_projection_follows_a_promotions_start_and_end(self):
+        now = END - 10 * 3600
+        for row, use in ((promo(now + 4 * 3600), 4 * 0.25 + 6 * 0.5),
+                         (promo(start_ts=now + 4 * 3600), 4 * 0.5 + 6 * 0.25)):
+            self.assertAlmostEqual(co.slice_use(offers(row, burn=self.BURN), now, END), use)
+        self.assertIsNone(co.slice_use(offers(), now, END))
+
+    def test_a_promotions_start_changes_the_use_per_run_at_once(self):
+        # 4 runs at 0.5 per hour: 2 percent an hour before the start, 1 after it
+        s = START + 86400
+        rows = [{"ts": s + i * 3600, "wk": w, "resets_at": int(END)} for i, w in ((-2, 10), (-1, 12), (0, 14), (1, 15), (2, 16))]
+        doc = offers(promo(start_ts=s), readings=rows)
+        doc["burn"] = co.measure_burn(doc, [(s - 9999, s + 9999)] * 4, s + 7200)
+        self.assertEqual(doc["burn"]["cost"], 0.5)
+        self.assertEqual([co.burn_per_slice_h(doc, t) for t in (s - 1, s, PROMO_END - 1, PROMO_END)], [0.5, 0.25, 0.25, 0.5])
 
     def test_a_promotion_ending_in_the_week_doubles_the_cost_after_it(self):
         end = la(2027, 1, 4, 11)

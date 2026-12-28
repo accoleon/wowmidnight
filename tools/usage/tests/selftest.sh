@@ -9,6 +9,8 @@ source "$HERE/../../tests/harness.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export WOW_STATE_DIR="$TMP/state"
+mkdir -p "$TMP/bin"; printf '#!/bin/sh\n' >"$TMP/bin/docker"; chmod +x "$TMP/bin/docker"
+export PATH="$TMP/bin:$PATH"                  # no slice runs, whatever the host does
 export WOW_TRANSCRIPT_ROOTS="$TMP/projects"   # item 572: never scan the real transcripts
 mkdir -p "$WOW_STATE_DIR"
 IN="$WOW_STATE_DIR/statusline-input.json"

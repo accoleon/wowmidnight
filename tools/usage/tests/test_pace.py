@@ -14,6 +14,7 @@ import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "lib"))
@@ -182,6 +183,34 @@ class PromptLine(unittest.TestCase):
         self.assertEqual(us.prompt_line(self.doc(90, reading_age_s=4000), CFG), "")
 
 
+class HostServers(unittest.TestCase):
+    GB = 2 ** 30
+
+    def test_the_room_ends_at_the_limit_or_the_memory(self):
+        hs = us.host_servers
+        for servers, available, cap, room in ((3, 100, 8, 5), (3, 25, 5, 2), (3, 9, 3, 0), (9, 100, 8, -1)):
+            d = hs.capacity(servers, available * self.GB, 10 * self.GB, 8)
+            self.assertEqual((d["host_server_cap"], d["host_server_room"]), (cap, room), (servers, available))
+
+    def test_one_more_needs_what_the_largest_running_slice_uses(self):
+        hs = us.host_servers
+        found = {"a": {"worldserver": "1", "db": "2"}, "b": {"worldserver": "3"}, "off": {"db": "4"}}
+        used = {"1": 5, "2": 1, "3": 4, "4": 50}
+        with mock.patch.object(hs, "containers", lambda: found), mock.patch.object(hs, "available_bytes", lambda: 13 * self.GB), \
+                mock.patch.object(hs, "anon_bytes", lambda cid: used[cid] * self.GB):
+            doc, names = hs.status(8)
+        self.assertEqual((names, doc["host_server_need_gb"], doc["host_server_cap"]), ({"a", "b"}, 6.0, 4))
+
+    def test_memory_files(self):
+        hs = us.host_servers
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "x").write_text("file 900\nanon 123\nanon_thp 7\n")
+            Path(t, "m").write_text("MemTotal: 9 kB\nMemAvailable:   5 kB\n")
+            self.assertEqual(hs.anon_bytes("x", (t + "/none/{}", t + "/{}")), 123)
+            self.assertEqual(hs.anon_bytes("gone", (t + "/{}",)), 0)
+            self.assertEqual(hs.available_bytes(t + "/m"), 5120)
+
+
 class Cli(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -189,7 +218,16 @@ class Cli(unittest.TestCase):
         self.t = t
         (t / "state").mkdir()
         self.env = dict(os.environ, RUNTIME_ROOT=str(t / "rt"), WOW_STATE_DIR=str(t / "state"),
-                        WOW_TRANSCRIPT_ROOTS=str(t / "cfg" / "projects" / "proj"))
+                        WOW_TRANSCRIPT_ROOTS=str(t / "cfg" / "projects" / "proj"), PATH=f"{t}/bin:{os.environ['PATH']}")
+        (t / "bin").mkdir()
+        self.docker(3)
+
+    def docker(self, servers, rc=0):
+        """A fake docker: the live stack and `servers` slices, the last without a running worldserver container."""
+        names = ["wowmidnight-worldserver", "wow-down-db"] + [f"wow-s{i}-{c}" for i in range(servers) for c in ("worldserver", "db")]
+        p = self.t / "bin" / "docker"
+        p.write_text("#!/bin/sh\n" + "".join(f"echo id{i} {n}\n" for i, n in enumerate(names)) + f"exit {rc}\n")
+        p.chmod(0o755)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -358,6 +396,32 @@ class Cli(unittest.TestCase):
         rc, out, _ = self.run_usage("pace")
         self.assertIn("pace 0.60 of even", out)
         self.assertIn("1 live wow_slice runs, cap 5, room 4", out)
+
+    def test_the_server_room_is_apart_from_the_agents(self):
+        self.put_reading(30, us.WEEK_S / 2)
+        (self.t / "rt" / "usage").mkdir(parents=True)
+        cfg = self.t / "rt" / "usage" / "api-credit.json"
+        cfg.write_text(json.dumps({"max_servers": 3}))
+        d = json.loads(self.run_usage("pace", "--json")[1])
+        self.assertEqual((d["host_servers"], d["host_server_cap"], d["host_server_room"], d["slice_room"]), (3, 3, 0, 5))
+        self.assertIn("servers: 3 slice worldservers, cap 3, room 0", self.run_usage("pace")[1])
+        rc, _, err = self.run_usage("servers", "--start", "new")
+        self.assertEqual(rc, 3)
+        self.assertIn("no room to start the worldserver of 'new' - servers: 3 slice worldservers, cap 3", err)
+        self.assertEqual(self.run_usage("servers", "--start", "s1")[0], 0)      # it runs already
+        self.assertEqual(self.run_usage("servers", "--start", "down")[0], 3)    # only its db runs
+        self.docker(2)
+        self.assertEqual(self.run_usage("servers", "--start", "new")[0], 0)
+        self.docker(3, rc=1)                                                    # unknown: no refusal, no number
+        self.assertEqual(self.run_usage("servers", "--start", "new")[0], 0)
+        self.assertIsNone(json.loads(self.run_usage("pace", "--json")[1])["host_server_room"])
+
+    def test_the_old_ceiling_key_still_loads(self):
+        p = self.t / "c.json"
+        for doc, want in (({"max_slices": 16}, 16), ({"max_slices": 16, "max_agents": 40}, 40), ({}, 32)):
+            p.write_text(json.dumps(doc))
+            cfg = us.load_credit(str(p))
+            self.assertEqual((cfg["max_agents"], "max_slices" in cfg), (want, False))
 
     def test_pace_with_a_custom_config_and_no_reading(self):
         (self.t / "rt" / "usage").mkdir(parents=True)
