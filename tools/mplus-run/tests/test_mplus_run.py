@@ -366,7 +366,7 @@ def fake_log(monkeypatch):
         owner = staticmethod(dict)
         master = staticmethod(lambda: ({7: dict(gameID=TRASH), 8: dict(gameID=BOSS)}, {}))
         positions = staticmethod(dict)
-        events = staticmethod(lambda kind, *_: [ev(18, 1, source=7)] if kind == "DamageTaken" else [])
+        events = staticmethod(lambda kind, *_, **__: [ev(18, 1, source=7)] if kind == "DamageTaken" else [])
 
     monkeypatch.setattr(mr.mpc, "resolve_ref", lambda *_: Log())
     monkeypatch.setattr(mr.mpc, "ref_damage_events", lambda *_: [ev(t, 7) for t in range(17, 38, 4)] + [ev(t, 8) for t in range(47, 71, 3)])
