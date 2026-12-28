@@ -236,6 +236,7 @@ BUN_ALL=(
     tools/hooks/tests/claude-pretooluse.test.ts
     tools/hooks/tests/reader-rules.test.ts
     tools/hooks/tests/resume-rules.test.ts
+    tools/hooks/tests/wait-rules.test.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
@@ -360,6 +361,7 @@ BUN_FAST=(
     tools/hooks/tests/claude-pretooluse.test.ts
     tools/hooks/tests/reader-rules.test.ts
     tools/hooks/tests/resume-rules.test.ts
+    tools/hooks/tests/wait-rules.test.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
