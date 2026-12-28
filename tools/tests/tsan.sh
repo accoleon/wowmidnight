@@ -82,6 +82,7 @@ run() { PATH="$TMP/bin:$PATH" FAKE_LOG="$TMP/log" "$TMP/tool/tsan" report --cont
 out=$(run); rc=$?
 if [ "$rc" = 1 ]; then ok "a race whose access is in a Bots function exits 1"; else bad "exit $rc, want 1: $out"; fi
 if grep -q "3 report(s), 2 distinct: 1 in the bot framework, 0 suppressed, 1 upstream only" <<<"$out"; then ok "the duplicate counts once; the reached upstream race is upstream only"; else bad "summary: $out"; fi
+if grep -q "tsan: upstream: .*RealmList.cpp:" <<<"$out"; then ok "an upstream race is named by its innermost frames"; else bad "upstream: $out"; fi
 if grep -q "BotProbe::Tick()  server/game/Bots/BotProbe.cpp:12" <<<"$out"; then ok "the failing report names the Bots frame with its file:line"; else bad "frame: $out"; fi
 
 printf 'BotProbe::Tick  the probe map is per-thread in this fixture\n' >"$TMP/tool/suppressions.txt"
