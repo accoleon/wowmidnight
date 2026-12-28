@@ -80,6 +80,7 @@ import pergather  # noqa: E402  (the tank's draw, gather by gather)
 import timeline  # noqa: E402  (each member beside the logged one by phase)
 import kills  # noqa: E402  (each creature's life and the kill order)
 import heals  # noqa: E402  (single heals and shields)
+import waves  # noqa: E402  (the waves of a summoned creature)
 import topped  # noqa: E402  (how full the healer keeps its party)
 import stretch  # noqa: E402  (which keys count, and over what stretch of the route)
 
@@ -91,7 +92,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = waves.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -4642,6 +4643,20 @@ def topped_(ours_specs, ref, party, level, cache, show, as_json, out):
         print(json.dumps(doc, indent=1))
     else:
         render_text(secs, sys.stdout)
+
+
+@cli.command("waves", help="the waves of one summoned creature, each key beside the log its route was read from: how long its creatures live, who strikes them how "
+                           "soon and with what, what each member presses meanwhile, and the health a wave costs")
+@click.option("--ours", "ours_specs", multiple=True, required=True, help="bots-events .sqlite or .sqlite.zst, or a set's directory, optionally PATH:RUN (repeatable)")
+@click.option("--entry", type=int, required=True, help="the creature")
+@click.option("--summons", type=int, required=True, help="the spell whose finished cast begins a wave")
+@click.option("--burns", type=int, default=0, help="the creature's own damage spell")
+@click.option("--party", help="only these party suffixes (comma-separated)")
+@click.option("--level", type=int, help="only keys of this level")
+@click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
+def waves_(ours_specs, entry, summons, burns, party, level, cache):
+    pairs, _ = timeline.collect(ours_specs, None, None, set(party.split(",")) if party else None, level, cache, (waves.read_key, waves.read_log))
+    waves.text(pairs, entry, summons, burns, sys.stdout)
 
 
 @cli.command("kills", help="over whole keys, every stored log of about the keys' level beside every key: how long each creature lives from its appearance, "
