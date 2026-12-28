@@ -122,7 +122,7 @@ A `passage` line is a stretch of a pull route on which the party passes creature
 
 ```
 passage DIFFICULTY[/NAME] ID before PULL spawn S[,S...] way X Y Z way|jump X Y Z [way|jump X Y Z ...] [calm SECONDS] [by MEANS ...] | comment
-MEANS = walk | conceal SPELL [turn SPELL at X Y Z] | hold SPAWN | lure SPAWN drop SPELL [guard SPELL]
+MEANS = walk | conceal SPELL [turn SPELL at X Y Z] | hold SPAWN | lure SPAWN drop SPELL [guard SPELL] [at X Y Z]
 
 passage keystone/blood 2 before 32 spawn 11000460,12197000 way 4780 -4868 -42 way 4798 -4868.5 -55.9 jump 4818.8 -4860.9 -55.4 by conceal 114018 turn 1725 at 4811 -4871 -55.7 | one Shroud of Concealment
 ```
@@ -134,7 +134,7 @@ it. `calm` is for a dungeon whose hazard comes and goes: the party starts only w
 the way's end, where the next pull is drawn with no shelter on the way (without the word: the walk to the nearest shelter, 10 at
 most). Each `by` is a means, tried in line order: `walk` (the way is clear of every creature), `conceal SPELL` (a member casts
 it over the party; with `turn`, that member casts the turn spell at X Y Z on the walk, turning the creatures there),
-`hold SPAWN` (a member holds one of the passed creatures under a crowd control) and `lure SPAWN drop SPELL [guard SPELL]` (a member
+`hold SPAWN` (a member holds one of the passed creatures under a crowd control) and `lure SPAWN drop SPELL [guard SPELL] [at X Y Z]` (a member
 lets the creature notice it and casts the drop spell once the others are out of its reach; the guard spell, its own or another
 member's, is cast on it first). With no means left, or no `by` at all,
 the creatures are pulled. Tables `bot_dungeon_passage`, `bot_dungeon_passage_point`, `bot_dungeon_passage_spawn` and
