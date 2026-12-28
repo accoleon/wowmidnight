@@ -759,7 +759,7 @@ def click_counts(pairs):
 
 # ---------------------------------------------------------------- which log, and the whole
 
-SHARED = ("byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch", "topped")   # the modules that hold `MC`
+SHARED = ("byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch", "topped", "taken", "castclock")   # the modules that hold `MC`
 
 
 def load_run():

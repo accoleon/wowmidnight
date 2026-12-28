@@ -19,8 +19,8 @@ def creatures(k):
     return {key + 1: (CRITTER, POINTS[k] + 10, 0) for key in GATHERS[k]["struck"]}
 
 
-def guide(root, points=POINTS):
-    return write_guide(root / "dungeons", "test-halls", [(k + 1, f"gather {k + 1}", creatures(k), (points[k], 0)) for k in range(2)], logs=(7,))
+def guide(root, points=POINTS, radius=None):
+    return write_guide(root / "dungeons", "test-halls", [(k + 1, f"gather {k + 1}", creatures(k), (points[k], 0)) for k in range(2)], logs=(7,), radius=radius)
 
 
 def x_of(t):
@@ -32,7 +32,7 @@ def blows():
     return [(t, key, t == g["died"]) for g in GATHERS for key, first in g["struck"].items() for t in range(first, g["died"] + 1)]
 
 
-def make_log(root, placed=True, points=POINTS):
+def make_log(root, placed=True, points=POINTS, radius=None):
     cache, ms = root / "wcl", lambda t: START + int(t * 1000)
     actors = [{"id": 1, "gameID": 1, "name": "T", "type": "Player", "subType": "Monk"}, {"id": 3, "gameID": 3, "name": "D", "type": "Player", "subType": "Warrior"},
               {"id": 10, "gameID": CRITTER, "name": "Critter", "type": "NPC"}]
@@ -55,7 +55,7 @@ def make_log(root, placed=True, points=POINTS):
     store.mkdir(parents=True)
     (store / "7.json").write_text(json.dumps({"run_id": 7, "mythic_level": 10, "clear_time_ms": 80_000, "roster": [{"class": "Monk", "spec": "Brewmaster"}, {"class": "Warrior", "spec": "Arms"}],
                                               "wcl": {"report": CODE, "fight": 1, "report_start_ms": 0, "fight_start_ms": START - 8000, "fight_end_ms": START + 80_000}}))
-    path = guide(root, points)
+    path = guide(root, points, radius)
     (root / "dungeons" / "test-halls.toml").write_text(f'name = "Test Halls"\nmap = 77\nchallenge_mode = 9\nlimit_s = 1000\nreference = "test-halls"\n'
                                                        f'guide = "{path}"\n')
     return cache
@@ -150,6 +150,29 @@ def test_a_tank_that_never_reaches_the_marked_point_is_reported(mc, tmp_path):
     logs, keys, _, notes = mc.kills.collect([str(db)], cache=cache)
     assert [s["places"][1]["to_stand"] for s in (logs[0], keys[0])] == [None, None]
     assert any(why in n for n in logs[0]["notes"]) and any(why in n for n in keys[0]["notes"])
+
+
+@pytest.mark.parametrize("radius, stands", [(None, (17, 45)), (3, (18, 46)), (25, (16, 44))])
+def test_the_phase_line_says_how_near_its_point_the_tank_stands(mc, tmp_path, radius, stands):
+    ref = mc.resolve_ref("7", mc.WclCache(make_log(tmp_path, radius=radius)))
+    (P,) = mc.Ours(str(make_db(tmp_path))).parties(level=10)
+    mc.gathers._KEYS.clear()
+    mc.gathers._LOGS.clear()
+    book = mc.gathers.Book(ref, [P])
+    assert tuple(g["stand"] for g in book.log()) == tuple((book.ours(P)[k]["stand"] - P.start) / 1000 for k in (1, 2)) == stands
+
+
+@pytest.mark.parametrize("walk, near, died, at", [
+    (lambda t: 10 * min(t, 8), lambda k, t: True, None, 8),                              # stops, the pack is there
+    (lambda t: 10 * min(t, 8), lambda k, t: t >= 12, None, 12),                          # stops, the pack comes later
+    (lambda t: 10 * min(t, 8), lambda k, t: k == 0 or k == 1 and t >= 15, None, 15),     # one of three is too few
+    (lambda t: 10 * min(t, 8), lambda k, t: k == 0, 10, 10),                             # until the others are dead
+    (lambda t: 10 * t, lambda k, t: True, None, None),                                   # walks on with it
+    (lambda t: 10 * min(t, 8), lambda k, t: None, None, None),                           # no creature is seen
+])
+def test_the_pack_at_the_tank(mc, walk, near, died, at):
+    place = lambda k, t: None if (n := near(k, t)) is None else (walk(t) + (0 if n else 30), 0)  # noqa: E731
+    assert mc.phases.standing([(t, walk(t), 0) for t in range(60)], [(0, None), (1, died), (2, died)], place, 0, 40) == at
 
 
 def test_a_log_without_the_tanks_places_has_no_stand(mc, tmp_path):

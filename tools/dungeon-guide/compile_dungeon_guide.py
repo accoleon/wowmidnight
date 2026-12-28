@@ -180,7 +180,7 @@ class ChainStand:
 @dataclass
 class Phase:
     """A `phase keystone[/NAME] ...` line: one phase of a route by name, in the order of the route. `gather CHAIN` (or `gather pulls
-    N[,N...]` for route pulls no `pull` line holds) with the tank's stand point where the chain's `stand` line gives none; `boss
+    N[,N...]` for route pulls no `pull` line holds) with the tank's stand point where the chain's `stand` line gives none, and how near it the tank is at it; `boss
     ENTRY`; `way`, what lies between the phase before and the next; `boss ENTRY "name" on cast|aura SPELL | on health PCT`, a phase
     of the boss's fight and the server event that begins it. `--phase` compiles them; offline tools (`mplus-compare`) read the lines."""
     line: int
@@ -191,6 +191,7 @@ class Phase:
     pulls: tuple = ()
     entry: int = 0
     point: tuple | None = None
+    radius: float = 0.0        # gather: a tank this near its stand point is at it; 0: the line holds none
     on: str | None = None      # boss_phase: cast | aura | health
     value: int = 0
 
@@ -1131,26 +1132,29 @@ def _parse_window(g, word, rest, lineno):
     return Burst(lineno, route, anchor, anchor_id, anchor_s, spec, actions, float(log.group(1)) if log else None)
 
 
-PHASE_USAGE = ('phase keystone[/NAME] gather CHAIN|pulls N[,N...] "name" [tank X Y Z] | boss ENTRY "name" [on cast|aura SPELL | on health PCT] '
+PHASE_USAGE = ('phase keystone[/NAME] gather CHAIN|pulls N[,N...] "name" [tank X Y Z] [radius YD] | boss ENTRY "name" [on cast|aura SPELL | on health PCT] '
                '| way "name"')
 
 
 def _parse_phase(g, rest, lineno):
     head = _split_label(rest)[0]
-    m = re.fullmatch(r'(\S+)\s+(?:gather\s+(?:(\d+)|pulls\s+([\d,]+))\s+"([^"]+)"(?:\s+tank\s+(\S+)\s+(\S+)\s+(\S+))?'
+    m = re.fullmatch(r'(\S+)\s+(?:gather\s+(?:(\d+)|pulls\s+([\d,]+))\s+"([^"]+)"(?:\s+tank\s+(\S+)\s+(\S+)\s+(\S+))?(?:\s+radius\s+(\S+))?'
                      r'|boss\s+(\d+)\s+"([^"]+)"(?:\s+on\s+(cast|aura|health)\s+(\d+))?|way\s+"([^"]+)")', head)
     if not m:
         raise _Bad(f"expected `{PHASE_USAGE}`")
     route = _keystone_route(g, m[1])
     if m[4] is not None:
+        radius = _num(m[8], "radius") if m[8] else 0.0
+        if m[8] and not 0 < radius < math.inf:
+            raise _Bad("the radius is above 0 yards")
         pulls = tuple(int(x) for x in m[3].split(",") if x) if m[3] else ()
         point = tuple(_num(v, a) for v, a in zip(m.group(5, 6, 7), "xyz")) if m[5] else None
-        return Phase(lineno, route, "gather", m[4], chain=int(m[2] or 0), pulls=pulls, point=point)
-    if m[9] is not None:
-        if m[10] == "health" and not 0 < int(m[11]) < 100:
+        return Phase(lineno, route, "gather", m[4], chain=int(m[2] or 0), pulls=pulls, point=point, radius=radius)
+    if m[10] is not None:
+        if m[11] == "health" and not 0 < int(m[12]) < 100:
             raise _Bad("the health share is 1 to 99 percent")
-        return Phase(lineno, route, "boss_phase" if m[10] else "boss", m[9], entry=int(m[8]), on=m[10], value=int(m[11] or 0))
-    return Phase(lineno, route, "way", m[12])
+        return Phase(lineno, route, "boss_phase" if m[11] else "boss", m[10], entry=int(m[9]), on=m[11], value=int(m[12] or 0))
+    return Phase(lineno, route, "way", m[13])
 
 
 def gather_point(guide, phase):
