@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { createServer, connect } from "node:net";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -26,4 +26,17 @@ test("a command whose standard input is a socket reads an empty input", async ()
 test("a piped script keeps its input", () => {
   const r = Bun.spawnSync(["bash", "-c", "echo kept | bash -c cat"], { env: { ...process.env, BASH_ENV: ENV } });
   expect(r.stdout.toString().trim()).toBe("kept");
+});
+
+test("a hook script reads the input it gets through a socket", () => {
+  const hook = join(mkdtempSync(join(tmpdir(), "bash-env-")), "hook.sh");
+  writeFileSync(hook, "cat\n");
+  // python hands the child a socket this process does not read itself
+  const py = `import socket, subprocess, sys
+a, b = socket.socketpair()
+a.sendall(b"input")
+a.shutdown(socket.SHUT_WR)
+subprocess.run(["bash", sys.argv[1]], stdin=b, timeout=5)`;
+  const r = Bun.spawnSync(["python3", "-c", py, hook], { env: { ...process.env, BASH_ENV: ENV } });
+  expect(r.stdout.toString()).toBe("input");
 });
