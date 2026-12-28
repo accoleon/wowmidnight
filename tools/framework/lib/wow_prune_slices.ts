@@ -11,22 +11,19 @@
  * out in a worktree, when a stack `./stack.sh list` calls **running** owns it, or when a commit
  * `git cherry -v bots <branch>` marks `+` has no **subject** in `bots`' own log - the integration rewrites
  * shas, so subject containment, not patch-id equality, is the signal. `guards prune` keeps every branch
- * when that list's table is not the shape it reads (failing closed) and never mutates; the `git branch -D`
- * below is this tool's, run immediately after the snapshot it deletes by.
+ * when that list's table is not the shape it reads (failing closed) and never mutates; this tool acts on the
+ * snapshot, deleting with `git update-ref -d <ref> <sha>`, so a branch that moved since is refused.
  *
  *   op=report (default)  classify every `slice/*` and `hold/*` branch + list the stale stacks
- *   op=prune             `git branch -D` the branches that passed the test, move the landed (by the merge queue),
- *                        squashed, merged or idle ones to `refs/archive/<date>/slice/<name>-<sha>`, delete the
- *                        archived refs past their keep time
- *   idle_hours=N         how old an un-landed branch's tip is before it is archived (default 24)
+ *   op=prune             delete the branches that passed the test (landed by the merge queue, squashed, merged
+ *                        or all in `bots`) and print each deleted tip; move the idle un-landed ones to `hold/*`
+ *                        and note them on their item (`./hold.ts`)
+ *   idle_hours=N         how old an un-landed branch's tip is before it is held (default 24)
  *   branches=[a,b]       scope either op to the named branches only (item 451): a named branch that
  *                        did not pass is reported and never deleted, and no other branch is touched
  *
  * A `hold/*` branch, or an un-landed `slice/*` one, is also deleted ("released") when the item its name
- * carries is `verified` or `closed` in the roadmap; an unreadable or unresolvable item keeps it. No archive
- * is written for those: the released branch is deleted outright.
- *
- * An archived branch comes back with `git -C trinitycore branch slice/<name> refs/archive/<date>/slice/<name>-<sha>`.
+ * carries is `verified` or `closed` in the roadmap; an unreadable or unresolvable item keeps it.
  *
  * It never touches `bots` or `master` and never removes a stack (an exited stack's containers and datadir
  * are `./stack.sh rm <name>`'s job - this only *reports* them), and defaults to a report: nothing is
@@ -40,8 +37,7 @@
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 import { runGuards as guardsRun } from "./guards.ts";
-// @ts-ignore - plain ESM; the one spelling of the archive ref
-import { archiveRef } from "../../../framework/lib/guards.mjs";
+import { hold } from "./hold.ts";
 
 /// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
 export const OPS = ["report", "prune"] as const;
@@ -49,12 +45,14 @@ export const OPS = ["report", "prune"] as const;
 type PruneBranch = {
   name: string;
   short: string;
+  sha?: string;
+  item: number | null;
   worktree: string | null;
   stack: string | null;
   pending: number;
   subjects: string[];
   missing: number;
-  verdict: "prune" | "archive" | "keep";
+  verdict: "prune" | "hold" | "keep";
   why: string;
 };
 
@@ -65,8 +63,7 @@ type GuardPayload = {
   warnings?: string[];
   branches?: PruneBranch[];
   prunable?: string[];
-  archivable?: string[];
-  expired?: string[];
+  holdable?: string[];
   kept?: string[];
   stale?: string[];
   stackError?: string | null;
@@ -90,7 +87,7 @@ const factory: CustomToolFactory = (pi) => {
       "`bots`' own log; branches checked out in a worktree or owned by a running stack are never " +
       "touched, `bots`/`master` are out of scope, and a `./stack.sh list` whose table cannot be read " +
       "keeps every branch (failing closed). `op=report` (the default) only classifies; `op=prune` " +
-      "deletes. Stacks themselves are `./stack.sh rm`'s job - this reports the exited ones.",
+      "deletes, and moves idle un-landed branches to `hold/*`. Stacks themselves are `./stack.sh rm`'s job - this reports the exited ones.",
     parameters: pi.zod.object({
       op: pi.zod
         .enum([...OPS])
@@ -100,7 +97,7 @@ const factory: CustomToolFactory = (pi) => {
         .array(pi.zod.string())
         .optional()
         .describe("only these branches (`slice/x` or `x`); a named branch that did not pass is reported, not deleted"),
-      idle_hours: pi.zod.number().min(0).optional().describe("archive un-landed branches whose tip is this old (default 24)"),
+      idle_hours: pi.zod.number().min(0).optional().describe("hold un-landed branches whose tip is this old (default 24)"),
     }),
 
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
@@ -124,50 +121,52 @@ const factory: CustomToolFactory = (pi) => {
         ? new Set(params.branches.map((b: string) => (b.startsWith("slice/") || b.startsWith("hold/") ? b : `slice/${b}`)))
         : null;
       const prunable = (p.prunable ?? []).filter((b) => !want || want.has(b));
-      const archivable = (p.archivable ?? []).filter((b) => !want || want.has(b));
-      const expired = want ? [] : (p.expired ?? []);
+      const holdable = (p.holdable ?? []).filter((b) => !want || want.has(b));
       const kept = p.kept ?? [];
       if (want) {
-        const all = new Set([...(p.prunable ?? []), ...(p.archivable ?? []), ...kept.map((k) => k.split(": ")[0])]);
+        const all = new Set([...(p.prunable ?? []), ...(p.holdable ?? []), ...kept.map((k) => k.split(": ")[0])]);
         lines.push("", `scoped to: ${[...want].join(", ")}`);
         for (const b of want) {
           if (!all.has(b)) lines.push(`  not found: ${b}`);
-          else if (!prunable.includes(b) && !archivable.includes(b)) lines.push(`  not prunable (kept): ${b}`);
+          else if (!prunable.includes(b) && !holdable.includes(b)) lines.push(`  not prunable (kept): ${b}`);
         }
       }
+      const byName = new Map((p.branches ?? []).map((b) => [b.name, b]));
       const deleted: string[] = [];
+      const held: string[] = [];
 
       if (op === "prune" && prunable.length) {
         onUpdate?.({ content: [{ type: "text", text: `deleting ${prunable.length} branch(es)` }], details: { phase: "delete" } });
+        const tips: string[] = [];
         for (const name of prunable) {
-          const r = await git(["branch", "-D", name], signal);
-          if (r.code === 0) deleted.push(name);
-          else lines.push(`  FAILED ${name}: ${r.err || r.code}`);
+          const sha = byName.get(name)?.sha;
+          // An empty expected sha would delete unconditionally.
+          const r = sha ? await git(["update-ref", "-d", `refs/heads/${name}`, sha], signal) : null;
+          if (r?.code === 0) {
+            deleted.push(name);
+            tips.push(`${name} (was ${sha!.slice(0, 12)})`);
+          } else lines.push(`  FAILED ${name}: ${r ? r.err || r.code : "no sha in the snapshot"}`);
         }
-        lines.push("", `deleted ${deleted.length} branch(es)${deleted.length ? `: ${deleted.join(", ")}` : ""}`);
+        lines.push("", `deleted ${deleted.length} branch(es)${deleted.length ? `: ${tips.join(", ")}` : ""}`);
       } else if (prunable.length) {
         lines.push("", `run \`op=prune\` to delete ${prunable.length} branch(es)`);
       }
 
-      const archived: string[] = [];
       if (op === "prune") {
-        for (const name of archivable) {
-          const sha = await git(["rev-parse", "--verify", `refs/heads/${name}`], signal);
-          const ref = archiveRef(name, sha.out);
-          const saved = sha.code === 0 ? await git(["update-ref", ref, sha.out], signal) : sha;
-          // `update-ref -d` with the archived sha: a branch that moved since is refused, not lost.
-          const r = saved.code === 0 ? await git(["update-ref", "-d", `refs/heads/${name}`, sha.out], signal) : saved;
-          if (r.code === 0) archived.push(ref);
-          else lines.push(`  FAILED to archive ${name}: ${r.err || r.code}`);
+        for (const name of holdable) {
+          const b = byName.get(name);
+          const now = await git(["rev-parse", "--verify", `refs/heads/${name}`], signal);
+          if (!b || now.out !== b.sha) {
+            lines.push(`  FAILED to hold ${name}: it moved since it was classified`);
+            continue;
+          }
+          const r = hold({ slice: b.short, item: String(b.item), reason: "idle, never landed" }, pi.cwd);
+          if (r.code === 0) held.push(name);
+          else lines.push(`  FAILED to hold ${name}: ${r.line}`);
         }
-        for (const ref of expired) {
-          const r = await git(["update-ref", "-d", ref], signal);
-          if (r.code !== 0) lines.push(`  FAILED to delete ${ref}: ${r.err || r.code}`);
-        }
-        if (archived.length) lines.push("", `archived ${archived.length} branch(es); restore: git -C trinitycore branch <name> <ref>`);
-        if (expired.length) lines.push(`deleted ${expired.length} archived ref(s) past their keep time`);
-      } else if (archivable.length) {
-        lines.push("", `run \`op=prune\` to archive ${archivable.length} branch(es)`);
+        if (held.length) lines.push("", `held ${held.length} branch(es) under hold/: ${held.join(", ")}`);
+      } else if (holdable.length) {
+        lines.push("", `run \`op=prune\` to hold ${holdable.length} branch(es)`);
       }
 
       return {
@@ -179,9 +178,8 @@ const factory: CustomToolFactory = (pi) => {
           kept,
           stale: p.stale ?? [],
           deleted,
-          archivable,
-          archived,
-          expired,
+          holdable,
+          held,
           warnings: p.warnings ?? [],
           branches: p.branches ?? [],
           stackSuspect: p.stackSuspect ?? false,

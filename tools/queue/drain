@@ -45,7 +45,7 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      the passed watch (or the hold) moves `refs/promoted/bots`, the last promoted revision, to the batch's tip; a
      rollback leaves it alone, and after the heads land the drain reaps the stack of each landed slice head that is not
      running and whose tree is clean at the landed sha (`stack.sh rm <name> --keep-branch`), then runs the slice-branch
-     prune once, which archives the landed branches (both best effort; it passes WOW_PRUNE=0 so `work integrate` never
+     prune once, which deletes the landed branches (both best effort; it passes WOW_PRUNE=0 so `work integrate` never
      prunes);
   4b. a landed batch that changed shared state (`tools/tsan/tsan needs`) starts `tsan after` detached: the ThreadSanitizer
      gate on the newest landed tip, one run at a time, outside the landing lock; a race opens a roadmap item. Its output

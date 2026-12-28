@@ -3,12 +3,12 @@
  *
  *   git merge-tree (base..slice/<name> onto the target)  ->  commit with `Squashed-Slice: slice/<name> <sha>`
  *   ->  reap the source's stack (`./stack.sh release` when held, `./stack.sh rm <name> --keep-branch`)
- *   ->  slice/<name> moves to refs/archive/<date>/slice/<name>-<sha>
+ *   ->  slice/<name> is deleted at the squashed sha
  *
  * A squash gives the work a new subject and patch-id, so the trailer is what tells `prune`
  * (`framework/lib/guards.mjs`) and the stack sweep (`stack.sh held_landed`) that the branch was taken. A failed reap
  * keeps the commit and the branch. A source still checked out in a worktree keeps its branch; the next `prune`
- * archives it once the worktree is gone.
+ * deletes it once the worktree is gone.
  *
  * Nothing changes when the source's worktree has uncommitted or untracked files, its stack is running, or
  * `./stack.sh list` cannot be read.
@@ -21,8 +21,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-// @ts-ignore - plain ESM; the one spelling of the trailer and the archive ref
-import { SQUASH_TRAILER, archiveRef, stackRowsFrom, stackTableSuspect } from "../../../framework/lib/guards.mjs";
+// @ts-ignore - plain ESM; the one spelling of the trailer
+import { SQUASH_TRAILER, stackRowsFrom, stackTableSuspect } from "../../../framework/lib/guards.mjs";
 
 export type SquashOpts = { slice: string; into: string; message: string; base?: string; renames: [string, string][] };
 export type SquashResult = { code: number; line: string };
@@ -140,13 +140,13 @@ export function squash(o: SquashOpts, root: string): SquashResult {
     if (rm.code !== 0)
       return {
         code: 0,
-        line: `${done}; stack ${stack.slice} could not be reaped (${why(rm)}), so ${src} stays: after \`./stack.sh rm ${stack.slice} --keep-branch\` the next prune archives it`,
+        line: `${done}; stack ${stack.slice} could not be reaped (${why(rm)}), so ${src} stays: after \`./stack.sh rm ${stack.slice} --keep-branch\` the next prune deletes it`,
       };
     reaped = `; stack ${stack.slice} reaped`;
   }
-  if (worktrees().has(src)) return { code: 0, line: `${done}${reaped}; ${src} is still checked out, prune archives it once that worktree is removed` };
-  const ref = archiveRef(src, tip.out);
-  if (git("update-ref", ref, tip.out).code !== 0 || git("update-ref", "-d", `refs/heads/${src}`, tip.out).code !== 0)
-    return { code: 0, line: `${done}${reaped}; ${src} could not be archived, the next prune does it` };
-  return { code: 0, line: `${done}${reaped}; ${src} -> ${ref}` };
+  if (worktrees().has(src)) return { code: 0, line: `${done}${reaped}; ${src} is still checked out, prune deletes it once that worktree is removed` };
+  // The expected sha refuses a branch that moved since its tip was squashed.
+  const del = git("update-ref", "-d", `refs/heads/${src}`, tip.out);
+  if (del.code !== 0) return { code: 0, line: `${done}${reaped}; ${src} was not deleted (${why(del)})` };
+  return { code: 0, line: `${done}${reaped}; ${src} deleted (was ${tip.out.slice(0, 12)})` };
 }
