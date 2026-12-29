@@ -25,12 +25,11 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      before the promote, so the promote's restart reads it; a failed promote or watch reverts those merges on main
      with the rollback (a held schema batch keeps them, as it keeps the binary), and a landed batch removes the
      companion's worktree; a main checkout that cannot take the merge fails the head before anything is replayed;
-  2c. right after the heads integrate, `work promote --check` (the promotion guards; it reads each companion conf
-     branch's configs/ files through WOW_GUARDS_EXTRA_CONF and its boss-event compiler through WOW_GUARDS_EXTRA_COMPILER, as main has not merged them yet) runs on the batch tip, before the
-     build: a blocker that names a migration file a head added fails that head only (the
-     rest is replayed and checked again), any other blocker fails the whole batch; either way bots goes back, nothing is
-     built, restarted or held; a stale generated bot_boss_event_cast SQL is no refusal: it is regenerated and committed on `bots`;
-  3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
+  2c. beside the build of the integrated heads, `work promote --check` (the promotion guards; it reads each companion conf
+     branch's configs/ files through WOW_GUARDS_EXTRA_CONF and its boss-event compiler through WOW_GUARDS_EXTRA_COMPILER, as main has not merged them yet) runs on the batch tip: a blocker that names a migration file a head added fails that head only (the
+     rest is replayed, checked and built again), any other blocker fails the whole batch; either way bots and `:local` go
+     back, nothing is restarted or held; a stale generated bot_boss_event_cast SQL is no refusal: it is regenerated and committed on `bots`;
+  3. ONE promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
      re-stands the worldserver, resets `bots` to the recorded pre-batch SHA and fails the whole batch (data migrations
@@ -54,6 +53,7 @@ Every external command is an env-overridable argv (WOW_QUEUE_*_CMD, WOW_ROADMAP_
 so `drain selftest` runs the whole flow against a temp repo and a temp master with fakes: no docker, no model.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -61,6 +61,7 @@ import re
 import itertools
 import shlex
 import socketserver
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,10 @@ def hold_path():
     return runtime() / "queue" / "HOLD"
 
 
+def phases_path():
+    return runtime() / "queue" / "phases.jsonl"
+
+
 _SEQ = itertools.count(1)   # a daemon lands several batches in one second under one pid
 
 
@@ -159,7 +164,6 @@ class Drain:
         self.repo = Path(os.environ.get("WOW_QUEUE_REPO") or ROOT)
         self.work = argv_of("WOW_QUEUE_WORK_CMD", [str(ROOT / "framework/work")])
         self.integrate_cmd = argv_of("WOW_QUEUE_INTEGRATE_CMD", self.work + ["integrate"])
-        self.publish_cmd = argv_of("WOW_QUEUE_PUBLISH_CMD", self.work + ["publish"])
         self.promote_cmd = argv_of("WOW_QUEUE_PROMOTE_CMD", self.work + ["promote", "--no-build"])
         # The promotion guards alone (read-only, no lock): run on the integrated batch before the build.
         self.check_cmd = argv_of("WOW_QUEUE_CHECK_CMD", self.work + ["promote", "--check"])
@@ -189,9 +193,49 @@ class Drain:
         self.out = self.logdir / self.batch
         self.logs: dict[int, list[str]] = {}
         self.conf_merges: list[tuple[str, str]] = []   # (conf branch, merge commit on main) not yet landed for good
-        self.dirty_bots = False   # bots was reset: the bundle export is stale
         self.added: dict[int, list[str]] = {}   # head num -> the files its replay added to bots
         self.modified: dict[int, list[str]] = {}   # head num -> the rotation sources its replay modified
+        self.touched = False   # the guards' step wrote to the bots checkout, so a build beside it proves nothing
+        self.asked: dict[int, float] = {}   # head num -> when its `queue add` arrived (the daemon fills it)
+        self.phases: list[list] = []   # [name, start, seconds] of this batch, start counted from t0
+        self.t0 = time.time()
+
+    # ---- the phase times of a landing
+    @contextlib.contextmanager
+    def phase(self, name):
+        t = time.time()
+        try:
+            yield
+        finally:
+            self.phases.append([name, round(t - self.t0, 1), round(time.time() - t, 1)])
+
+    def promote_phases(self, plog):
+        """The `phase <name> <start> <seconds>` lines of `work promote` (start as an epoch second)."""
+        for m in re.finditer(r"^  phase (\S+) ([\d.]+) ([\d.]+)$", plog, re.M):
+            self.phases.append([m[1], round(float(m[2]) - self.t0, 1), round(float(m[3]), 1)])
+
+    def record_phases(self, heads, pre, post, landed):
+        """One line per landed slice batch in $RUNTIME_ROOT/queue/phases.jsonl (`drain phases` reads it). `total` runs
+        from the oldest `queue add` of the batch to the passed watch. Best effort."""
+        rc, out = self.git("diff", "--name-only", pre, post, "--", "src")
+        code = [f for f in out.splitlines() if f.endswith((".cpp", ".h"))] if rc == 0 else []
+        asked = min([self.asked[h["num"]] for h in heads if h["num"] in self.asked], default=self.t0)
+        row = {"batch": self.batch, "at": int(self.t0), "items": [h["num"] for h in heads], "bots": post[:12],
+               "cpp": sum(f.endswith(".cpp") for f in code), "headers": sum(f.endswith(".h") for f in code),
+               "total": round(landed - asked, 1), "add": round(self.t0 - asked, 1), "phases": self.phases}
+        builds = runtime() / "compile" / "builds.jsonl"
+        try:
+            done = [json.loads(x) for x in builds.read_text().splitlines()[-50:]] if builds.exists() else []
+            mine = [b for b in done if b["tree"] == "release" and b["at"] >= int(self.t0)]
+            row["compiled"], row["cached"] = (sum(b[k] for b in mine) for k in ("compiled", "cached")) if mine else (None, None)
+            path = phases_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a") as f:
+                f.write(json.dumps(row) + "\n")
+        except (OSError, ValueError, KeyError) as exc:
+            self.say(f"phase times not recorded: {exc!r}")
+        self.say(f"phases: total {row['total']} s from queue add; "
+                 + ", ".join(f"{n} {sec}" for n, _, sec in sorted(self.phases, key=lambda x: x[1])))
 
     # ---- plumbing
     def say(self, msg, num=None):
@@ -294,12 +338,6 @@ class Drain:
         self.git("cherry-pick", "--abort")
         self.git("checkout", "-q", self.branch)
         self.git("reset", "--hard", "-q", sha)
-        self.dirty_bots = True
-
-    def publish(self):
-        rc, out = sh(self.publish_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
-        self.say(f"bundle re-export rc={rc}")
-        return rc == 0
 
     # ---- merges into main (a repo head; a slice head's companion conf branch)
     def main_unclean(self):
@@ -364,8 +402,34 @@ class Drain:
         return None
 
     def build(self):
-        rc, out = sh(self.build_cmd, cwd=str(ROOT))
+        rc, out = sh(self.build_cmd + ["--rev", self.tip(self.branch)], cwd=str(ROOT))
         return rc == 0, out
+
+    def check_beside_build(self, heads, pre):
+        """The image build of the replayed batch, and beside it the promotion guards. The build counts only for the revision the guards passed: a head they refuse, or SQL they regenerate, moves bots and
+        the batch is built again. -> (the heads that pass, build ok, its output). Live is untouched either way."""
+        rev, box = self.tip(self.branch), {}
+        self.touched = False
+
+        def work():
+            with self.phase("build"):
+                box["result"] = self.build()
+
+        builder = threading.Thread(target=work)
+        builder.start()
+        try:
+            heads = self.check_batch(heads, pre)
+        finally:
+            builder.join()
+        if not heads:
+            self.tag("prev", "local")
+            return [], False, ""
+        ok, out = box.get("result", (False, "the build did not run"))
+        if self.touched or self.tip(self.branch) != rev:
+            self.say(f"bots moved during the build ({rev[:12]} -> {self.tip(self.branch)[:12]}): building again")
+            with self.phase("rebuild"):
+                ok, out = self.build()
+        return heads, ok, out
 
     def tag(self, src, dst):
         return sh(self.docker + ["tag", f"{IMAGE}:{src}", f"{IMAGE}:{dst}"])[0] == 0
@@ -419,7 +483,7 @@ class Drain:
 
     def refuse_before_restart(self, heads, pre, plog):
         """`work promote` refused in its guards: no image was re-stood and no live container touched, so live still
-        runs the previous binary. Undo the batch (conf merges, :local, bots, bundle) without a restart or a hold;
+        runs the previous binary. Undo the batch (conf merges, :local, bots) without a restart or a hold;
         `refs/promoted/bots` stays where it is."""
         blockers = self.blockers_of(plog)
         reason = f"promotion guards refused: {'; '.join(blockers) if blockers else 'see the log'}"
@@ -427,7 +491,6 @@ class Drain:
         self.revert_conf()   # no restart: the live servers never read the merged configs/
         self.tag("prev", "local")
         self.restore_bots(pre)
-        self.publish()
         for h in heads:
             self.fail_head(h, f"{reason}; live untouched, batch rolled back to {pre[:12]}", plog)
 
@@ -494,13 +557,12 @@ class Drain:
         return found
 
     def check_batch(self, heads, pre):
-        """The promotion guards on the integrated batch, before the build (a refusal
-        found at the promote costs it, then a rollback). A blocker that names files a head added fails that head
+        """The promotion guards on the integrated batch, beside its build. A blocker that names files a head added fails that head
         only, and the rest is replayed and checked again; any other blocker (the tree, the roadmap, the wowdb2
         tables, the live stack) belongs to the batch, so every head fails with the report. -> the heads that pass."""
         regenerated = False
         while heads:
-            with tempfile.TemporaryDirectory(prefix="queue-conf-") as tmp:
+            with self.phase("guards"), tempfile.TemporaryDirectory(prefix="queue-conf-") as tmp:
                 env = dict(os.environ, SRC=str(self.src), BRANCH=self.branch)
                 extra = self.conf_copies(heads, Path(tmp))
                 if extra:
@@ -513,20 +575,20 @@ class Drain:
                     return heads
                 blockers = self.blockers_of(out)
                 if not regenerated and any(BOSS_EVENT_STALE in b for b in blockers):
-                    regenerated = True
+                    regenerated = self.touched = True
                     if self.regenerate_boss_events(compiler):
                         continue
             blame = {b: self.blamed(heads, b) for b in blockers}
             if not blockers or not all(blame.values()):
                 text = "; ".join(blockers) or f"rc {rc}"
-                self.say(f"promotion guards refuse the batch before the build: {text}")
+                self.say(f"promotion guards refuse the batch: {text}")
                 self.restore_bots(pre)
-                self.publish()
                 for h in heads:
-                    self.fail_head(h, f"promotion guards refused: {text}; nothing built or promoted, bots back to {pre[:12]}", out)
+                    self.fail_head(h, f"promotion guards refused: {text}; nothing promoted, bots back to {pre[:12]}", out)
                 return []
             bad = {h["num"]: [b for b in blockers if h in blame[b]] for h in heads if any(h in v for v in blame.values())}
-            self.say(f"promotion guards refuse head(s) {sorted(bad)} before the build; the rest is replayed")
+            self.say(f"promotion guards refuse head(s) {sorted(bad)}; the rest is replayed")
+            self.touched = True
             self.restore_bots(pre)
             rest = []
             for h in heads:
@@ -541,7 +603,6 @@ class Drain:
                 self.note_added(h, before)
                 rest.append(h)
             heads, regenerated = rest, False
-        self.publish()
         return []
 
     def regenerate_boss_events(self, compiler):
@@ -556,7 +617,6 @@ class Drain:
             self.git("checkout", "-q", "HEAD", "--", BOSS_EVENT_SQL)
             self.say(f"bot_boss_event_cast SQL is stale and could not be regenerated (rc {rc}): {out.strip()[-300:]}")
             return False
-        self.publish()   # the bundle was exported before this commit
         self.say(f"bot_boss_event_cast SQL was stale: regenerated on bots ({self.tip(self.branch)[:12]})")
         return True
 
@@ -570,7 +630,6 @@ class Drain:
         stuck = self.revert_conf()   # before the re-stand: the restarted servers read the reverted configs/
         sh(self.restart_cmd)
         self.restore_bots(pre)
-        self.publish()
         line = f"migrations applied by this batch stay applied: {', '.join(migs) if migs else '(none)'}"
         if stuck:
             line += f"\nCONF REVERT FAILED, merged conf stays on main: {', '.join(stuck)}"
@@ -597,7 +656,8 @@ class Drain:
                 continue
             self.rm("transit", "begin", str(h["num"]), "--to", "integrating", "--pid", str(os.getpid()))
             before = self.tip(self.branch)
-            why = self.integrate_one(h)
+            with self.phase("replay"):
+                why = self.integrate_one(h)
             if why:
                 # The guards refuse before any cherry-pick; only a failed pick is a conflict (item 664).
                 refused = [l.split("guards: blocked - ", 1)[1] for l in why.splitlines() if l.startswith("guards: blocked - ")]
@@ -606,20 +666,18 @@ class Drain:
             self.say(f"item {h['num']}: replayed onto {self.branch}", h["num"])
             self.note_added(h, before)
             integrated.append(h)
-        integrated = self.check_batch(integrated, pre)
         if not integrated:
-            if self.dirty_bots:
-                self.publish()
             return []
         if not self.tag("local", "prev"):
             for h in integrated:
                 self.fail_head(h, f"cannot tag {IMAGE}:local as :prev (no rollback possible); not promoted")
             self.restore_bots(pre)
-            self.publish()
             return []
-        t0 = time.time()
-        ok, out = self.build()
-        self.say(f"build {'ok' if ok else 'failed'} in {time.time() - t0:.0f} s")
+        integrated, ok, out = self.check_beside_build(integrated, pre)
+        if not integrated:
+            return []
+        secs = sum(sec for name, _, sec in self.phases if name in ("build", "rebuild"))
+        self.say(f"build {'ok' if ok else 'failed'} in {secs:.0f} s")
         good, last_ok = integrated, True
         if not ok:
             self.say("batch build failed - bisecting")
@@ -633,12 +691,9 @@ class Drain:
                         self.fail_head(h, "rebuild of the surviving heads failed", out2)
                     self.restore_bots(pre)
                     self.tag("prev", "local")
-                    self.publish()
                     return []
             if not good:
                 self.tag("prev", "local")
-        if self.dirty_bots:
-            self.publish()
         if not good:
             return []
         post = self.tip(self.branch)
@@ -650,14 +705,15 @@ class Drain:
             self.revert_conf()
             self.restore_bots(pre)
             self.tag("prev", "local")
-            self.publish()
             for h in good:
                 self.fail_head(h, f"companion conf merge failed: {failed_conf}; batch not promoted, bots back to {pre[:12]}")
             return []
         self.say(f"promote: {len(good)} head(s) {[h['num'] for h in good]}, bots {pre[:12]} -> {post[:12]}")
         rc, plog = sh(self.promote_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        self.promote_phases(plog)
         if rc == 0:
-            rc, plog2 = sh(self.watch_cmd, cwd=str(ROOT))
+            with self.phase("watch"):
+                rc, plog2 = sh(self.watch_cmd, cwd=str(ROOT))
             plog += plog2
             why = "live watch failed"
         else:
@@ -668,6 +724,7 @@ class Drain:
         if rc != 0:
             self.rollback(good, pre, post, why, plog)
             return []
+        landed = time.time()
         self.record_promoted(post)
         for branch, merge in self.conf_merges:
             self.remove_worktree(branch)
@@ -676,6 +733,7 @@ class Drain:
             self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"queue batch {self.batch}, bots {post[:12]}")
             conf = f" + conf {h['conf_branch']}" if h.get("conf_branch") else ""
             self.land_head(h, f"promoted, bots {post[:12]}{conf}")
+        self.record_phases(good, pre, post, landed)
         self.note_log_lines(good, plog)
         self.tidy_after(good, pre, post)
         return good
@@ -1025,6 +1083,7 @@ class Daemon:
         self.inflight = 0
         self.mutex = threading.Lock()
         self.phase, self.batch = "idle", None
+        self.asked: dict[int, float] = {}   # item -> when its last `queue add` arrived
         self.code = code_digest()
         self.roadmap = argv_of("WOW_ROADMAP_CMD", [str(ROOT / "tools/roadmap/roadmap")])
 
@@ -1043,7 +1102,7 @@ class Daemon:
             return {"ok": True, "pid": os.getpid(), "phase": self.phase, "batch": self.batch}
         if op != "enqueue":
             return {"ok": False, "error": f"unknown op {op!r}"}
-        num = int(req["num"])
+        num, asked = int(req["num"]), time.time()
         argv = ["queue", "add", str(num), "--direct", "--by", str(req.get("by") or "main")]
         for k in ("sha", "kind", "branch", "conf_branch", "conf_sha"):
             if req.get(k):
@@ -1055,6 +1114,7 @@ class Daemon:
             if rc != 0:
                 return {"ok": False, "error": re.sub(r"^roadmap: ", "", out.strip())}
             row = [r for r in self.rows() if r["num"] == num][-1]
+            self.asked[num] = asked
         self.say(f"enqueued item {num} ({row['kind']} {row['branch']} @ {row['sha'][:12]})")
         self.wake.set()
         return {"ok": True, "row": row}
@@ -1073,8 +1133,10 @@ class Daemon:
 
     def land(self):
         d = Drain()
+        d.asked = self.asked
         with landing_lock.hold(f"queue daemon {os.getpid()}"):
             self.check_code()
+            d.t0 = time.time()
             self.phase, self.batch = "landing", d.batch
             try:
                 d.run()
@@ -1172,6 +1234,35 @@ def status():
 
     if hold_path().exists():
         click.echo(f"HELD: {hold_path()}: {hold_path().read_text().strip()}")
+
+
+@cli.command()
+@click.option("-n", "count", default=10, show_default=True, help="the newest landings to show")
+@click.option("--json", "as_json", is_flag=True, help="the stored rows, one JSON object per line")
+def phases(count, as_json):
+    """Seconds per phase of the newest slice landings, and their medians."""
+    path = phases_path()
+    rows = [json.loads(x) for x in path.read_text().splitlines()[-count:]] if path.exists() else []
+    if as_json:
+        for r in rows:
+            click.echo(json.dumps(r))
+        return
+    if not rows:
+        click.echo("no landing recorded yet")
+        return
+    names = list(dict.fromkeys(n for r in rows for n, _, _ in sorted(r["phases"], key=lambda x: x[1])))
+    table = []
+    for r in rows:
+        secs = {n: 0.0 for n in names}
+        for n, _, sec in r["phases"]:
+            secs[n] += sec
+        table.append([r["total"], r["add"], *secs.values()])
+    click.echo("landing          cpp   h compiled " + " ".join(f"{n:>9}" for n in ("total", "add", *names)))
+    for r, cells in zip(rows, table):
+        built = "-" if r.get("compiled") is None else r["compiled"]
+        click.echo(f"{r['batch'][:15]:<15} {r['cpp']:>4} {r['headers']:>3} {built:>8} " + " ".join(f"{c:>9.1f}" for c in cells))
+    click.echo(f"{'median':<33}" + " ".join(f"{statistics.median(c):>9.1f}" for c in zip(*table)))
+    click.echo("guards run beside build; the phases do not add up to the total")
 
 
 @cli.command()

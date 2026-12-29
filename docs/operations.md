@@ -205,6 +205,8 @@ The live watch fails on a crash, a restart or a server that does not get ready, 
 line that matches no allowlist pattern is a note on the landed items. A slice head refused because the
 `bot_boss_event_cast` SQL is stale has it regenerated and committed on `bots`. A head with a companion conf branch fails
 before the build while main has uncommitted changes.
+The promotion guards run beside the image build; a refusal puts `bots` and `:local` back and never touches live.
+`tools/queue/drain phases` prints the seconds per phase of the newest landings (`$RUNTIME_ROOT/queue/phases.jsonl`).
 After a landing the queue starts `tools/tidy/tidy after` detached on the landed diff: one run at a time, output in
 `$RUNTIME_ROOT/queue/tidy.log`. A new clang-tidy finding opens a priority 2 roadmap item and the landing stays.
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain

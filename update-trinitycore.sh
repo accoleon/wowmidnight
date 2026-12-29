@@ -79,8 +79,7 @@ printf 'source local  : %s\nsource origin : %s\n' "$local_rev" "$remote_rev"
 
 # The exported bundle is distribution state, not a build input: the drift between
 # it and the branch is reported further down and the rebuild is never gated on it.
-# `framework/work.sh check` stays the bundle preflight for publishing and promotion,
-# which is where that invariant belongs (and it is the only step that needs node).
+# `framework/work.sh check` says whether bots contains upstream, for publishing and promotion.
 
 if [ "$local_rev" != "$remote_rev" ]; then
     log "Fast-forwarding $SRC"

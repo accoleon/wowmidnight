@@ -24,10 +24,11 @@ required.
   `tools/framework/framework integration` (`tools/framework/lib/wow_integration.ts`): `report`
   classifies every `slice/*` branch (ready / stale / in flight / already in `bots` - `stale` was cut
   before a rebase of `bots`, so a replay would re-apply the old lineage; rebase it onto `bots` first),
-  prints the commits an `integrate` would replay, the outer repo's stray writes (classified), the branch
-  tip, the bundle sha and whether the bundle is in sync; `check` adds a verdict; `integrate` replays the
+  prints the commits an `integrate` would replay, the outer repo's stray writes (classified) and the branch
+  tip; `check` adds a verdict; `integrate` replays the
   *ready* branches (never every `slice/*`) and verifies the new
-  branch commit count, that the bundle is in sync again and that it replays onto upstream.
+  branch commit count and that `bots` still contains upstream. No landing writes the bundle; `publish` is run on
+  demand.
   `tools/framework/framework promotion` (`tools/framework/lib/wow_promotion.ts`): `report`/`check`
   print the drift triple (branch tip vs the image's and the live stack's `worldserver --version`), the live
   ports/bots/`RestartCount`, the `sql/` mount, the `Missing name …` scan (a `Bot.*` key the tree reads that

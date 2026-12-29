@@ -172,6 +172,7 @@ SH_ALL=(
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
     framework/tests/patch-id-cache.sh
+    framework/tests/guard-memo.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
     # The framework/work.sh parity suite (roadmap 391): every verb exercised against a disposable
@@ -321,6 +322,7 @@ SH_FAST=(
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
     framework/tests/patch-id-cache.sh
+    framework/tests/guard-memo.sh
     framework/tests/guards-drift.sh
     "python3 tools/tests/rotation-dsl-tree.py"
     "python3 tools/tests/dslcheck-siblings.py"

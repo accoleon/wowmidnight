@@ -57,7 +57,6 @@
  *       * a dirty `trinitycore/` tree (what the merge and the build read);
  *       * a cherry-pick stopped on the tree (a conflict, or an empty pick) - `git status` can be clean
  *         while `CHERRY_PICK_HEAD` is set, so the replay would stack on the stopped one;
- *       * a framework bundle that does not replay onto upstream.
  *     Everything else (a new tool file, a doc edit, a scratch file, the bundle `publish` just rewrote) is
  *     WARNED, never refused: a working session always has those, and a refusal on a routinely-true
  *     condition is a refusal that gets worked around.
@@ -68,13 +67,9 @@
  *   promotion    [--check] [--json] [--diagnostics]
   health --target live|<slice> [--since ISO] [--json]   one-shot verdict line: restarts, crashes (this container's cores), ready, un-allowlisted WARN/ERROR, rev vs tip (exit 1 = unhealthy)
   promotion-watch [--watch-sec 10] [--ready-timeout 240] [--json]   readiness, then restart/crash watch of the live worldserver; un-allowlisted log lines are listed (read-only)
- *     Is it safe to rebuild the image from the branch tree and re-stand the LIVE stack?
+ *     Is it safe to rebuild the image from the branch tree and re-stand the LIVE stack? How far `bots` is behind
+ *     upstream is reported and never refused, here and in `integration`: taking upstream in is `selfupdate`'s work.
  *     Refuses (each is a failure that already happened):
- *       * the framework bundle does not replay onto upstream;
- *       * the framework bundle does not name the SAME commit as `bots` (or is missing) - the
- *         distribution/backup invariant: what goes in front of a game client has to be recoverable
- *         from the repository alone. A bare BUILD may compile a committed `bots` revision without
- *         publishing; promotion is where the export must be in sync, because it is the hand-off;
  *       * a dirty `trinitycore/` tree (the image would be built from something that is not a commit);
  *       * a cherry-pick stopped on the tree - the same state, and `git status` can be clean while it is;
  *       * the migration classes, delegated to `tools/sql-migration/wow-sql-migration check --json` (the
@@ -132,7 +127,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -281,6 +276,42 @@ export function makeRunner(root, cfg = DEFAULTS) {
   return { root, cfg, run, runAsync, git, gitAsync, gitc, gitcAsync, commands };
 }
 
+/** The content of each file, or its absence, for a memo key. */
+const fileKeys = (paths) =>
+  paths.map((p) => {
+    try { return createHash("sha256").update(readFileSync(p)).digest("hex"); } catch { return "absent"; }
+  });
+
+/**
+ * A check whose verdict is a function of committed content runs once per content: `compute()` is skipped when a run
+ * with the same `key` passed before. `key` lists the git object ids and file hashes the check reads; this file's own
+ * hash is part of it. Only a result `keep` accepts is stored (a refusal is always computed again), in
+ * `<git-common-dir>/wow-guard-memo/<name>.json`, the last MEMO_KEEP keys. An empty part (an id git could not name)
+ * means no memo. `WOW_GUARDS_MEMO=0` computes always.
+ */
+const MEMO_KEEP = 8;
+export function memoized(runner, name, key, keep, compute) {
+  const dir = runner.gitc(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (process.env.WOW_GUARDS_MEMO === "0" || dir.code !== 0 || !dir.out || key.some((k) => !k)) return compute();
+  const id = createHash("sha256").update([...fileKeys([fileURLToPath(import.meta.url)]), ...key].join("\n")).digest("hex");
+  const file = `${dir.out.trim()}/wow-guard-memo/${name}.json`;
+  let rows = [];
+  try { rows = JSON.parse(readFileSync(file, "utf8")); } catch { /* none yet, or unreadable: computed again */ }
+  if (!Array.isArray(rows)) rows = [];
+  const hit = rows.find((row) => row?.id === id);
+  if (hit) return hit.value;
+  const value = compute();
+  if (keep(value)) {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}`;
+      writeFileSync(tmp, JSON.stringify([{ id, value }, ...rows].slice(0, MEMO_KEEP)));
+      renameSync(tmp, file);
+    } catch { /* the memo is optional */ }
+  }
+  return value;
+}
+
 /**
  * The wowdb2 `tables.py` drift check (item 507): `dev-tools/wowdb2/gen_tables.py --check` against the
  * DataStores headers of the framework BRANCH (not the working tree), so a bots commit that adds a DB2
@@ -350,13 +381,19 @@ export function bossEventDriftCheck(runner) {
   if (runner.run("uv", ["--version"]).code !== 0) return { status: "skipped", detail: "uv is not installed" };
   // The queue passes the compiler a companion root branch carries (main has not merged it yet).
   const compiler = process.env.WOW_GUARDS_EXTRA_COMPILER;
-  const r = runner.run(`${runner.root}/${cfg.bossEventCheck}`, [
-    "--repo", cfg.tree, "--ref", cfg.branch, ...(compiler ? ["--compiler", compiler] : []),
-  ]);
-  const last = (t) => t.split("\n").filter(Boolean).pop() || `exit ${r.code}`;
-  if (r.code === 0) return { status: "ok", detail: last(r.out) };
-  if (r.code === 2) return { status: "skipped", detail: last(r.err) };
-  return { status: "drift", detail: r.err.split("\n").find((l) => /is stale|file\(s\)/.test(l)) || last(r.err) };
+  const check = `${runner.root}/${cfg.bossEventCheck}`;
+  const used = compiler || `${dirname(check)}/compile_boss_events.py`;
+  const key = [
+    ...["src/server/scripts", "sql/updates/characters"].map((p) => runner.gitc(["rev-parse", "--verify", "-q", `${cfg.branch}:${p}`]).out),
+    ...fileKeys([check, used, `${dirname(used)}/event_hits.tsv`]),
+  ];
+  return memoized(runner, "boss-event", key, (v) => v.status === "ok", () => {
+    const r = runner.run(check, ["--repo", cfg.tree, "--ref", cfg.branch, ...(compiler ? ["--compiler", compiler] : [])]);
+    const last = (t) => t.split("\n").filter(Boolean).pop() || `exit ${r.code}`;
+    if (r.code === 0) return { status: "ok", detail: last(r.out) };
+    if (r.code === 2) return { status: "skipped", detail: last(r.err) };
+    return { status: "drift", detail: r.err.split("\n").find((l) => /is stale|file\(s\)/.test(l)) || last(r.err) };
+  });
 }
 
 /** The shared remedy text for a stale bot_boss_event_cast SQL. */
@@ -794,7 +831,8 @@ export function cherryRows(runner, upstream, names) {
   });
 }
 
-export async function integrationSnapshot(runner) {
+/** `only`: the branches a run names; the `hold/` branches it does not name are then left out of the snapshot. */
+export async function integrationSnapshot(runner, { only = [] } = {}) {
   const cfg = runner.cfg;
   const head = runner.gitc(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (head.code !== 0)
@@ -834,7 +872,8 @@ export async function integrationSnapshot(runner) {
   // target (2026-10-08: `slice/lfgpending236` was indistinguishable from real ready work).
   const names = lines(
     runner.gitc(["branch", "--list", "--sort=creatordate", `${cfg.slicePrefix}*`, `${cfg.holdPrefix}*`]).out,
-  ).map((raw) => raw.replace(/^[*+]\s*/, "").trim());
+  ).map((raw) => raw.replace(/^[*+]\s*/, "").trim())
+    .filter((name) => !only.length || !name.startsWith(cfg.holdPrefix) || only.includes(name));
   // `bots`' own subjects, once. `prune`'s test (is every `+` commit's subject already in `bots`?) is also
   // the test for "does this branch still hold work that is nowhere else" - the number a session about to
   // end has to see, because for such a branch the branch IS the only copy.
@@ -918,11 +957,11 @@ export async function integrationSnapshot(runner) {
   framework.bundlePresent = existsSync(`${runner.root}/${cfg.bundle}`);
   framework.bundle = bundleSha ? bundleSha.slice(0, 12) : "-";
   framework.bundleInSync = bundleSha !== "" && bundleSha === branchSha;
-  const check = frameworkCheck(runner, { ref: cfg.upstream });
+  const check = frameworkCheck(runner, { ref: cfg.upstream, of: "branch" });
   framework.applies = check.integrity && check.tipPresent && check.refKnown && check.current;
   framework.appliesLine = framework.applies
-    ? `the bundle's branch contains ${cfg.upstream} (${check.ahead} ahead, ${check.behind} behind)`
-    : `FAILED - ${check.reason}`;
+    ? `${cfg.branch} contains ${cfg.upstream} (${check.ahead} ahead, ${check.behind} behind)`
+    : check.reason;
   framework.check = check;
 
   const strays = classifyStrays(runner.git(["status", "--porcelain"]).out, cfg);
@@ -983,11 +1022,6 @@ export function annotateTreeAdds(runner, targets, cfg = runner.cfg) {
 export function integrationGuards(d, targets, cfg = DEFAULTS) {
   const blockers = [];
   const warnings = [];
-
-  if (!d.framework.applies)
-    blockers.push(
-      `the framework bundle does not replay onto ${cfg.upstream} (${d.framework.appliesLine}); run \`${cfg.workSh} check\` and fix it`,
-    );
 
   const liveStrays = d.strays.filter((s) => s.live);
   if (liveStrays.length)
@@ -1166,7 +1200,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
       `targets  : ${targets.length ? targets.map((t) => `${t.name} (${t.pending} commit(s))`).join(", ") : "(none)"}`,
     );
   out.push(
-    `framework: ${cfg.branch} @ ${d.framework.tip} (${d.framework.ahead} ahead, ${d.framework.behind} behind ${cfg.upstream}); bundle ${d.framework.bundle}${d.framework.bundleInSync ? " in sync" : " DRIFT"}; ${d.framework.applies ? "base current" : "PREFLIGHT FAILED"}`,
+    `framework: ${cfg.branch} @ ${d.framework.tip} (${d.framework.ahead} ahead, ${d.framework.behind} behind ${cfg.upstream}); bundle ${d.framework.bundle}${d.framework.bundleInSync ? " in sync" : " (an older export)"}; ${d.framework.applies ? "base current" : "upstream has moved on"}`,
     `tree     : ${cfg.tree} @ ${d.tree.branch} ${d.tree.sha}${d.tree.cherryPick ? " - CHERRY-PICK IN PROGRESS" : d.tree.dirty.length ? ` - DIRTY (${d.tree.dirty.length} file(s))` : " (clean)"}`,
     `outer    : ${d.strays.length ? `${d.strays.length} stray write(s), ${liveStrays.length} live-surface${d.strays.some((s) => s.series) ? ", including the bundle publish rewrote" : ""}` : "clean"}`,
     `stacks   : ${d.stackError ? `${cfg.stackSh} list failed: ${d.stackError}` : d.stackRows.filter((r) => r.state === "running").length ? `${d.stackRows.filter((r) => r.state === "running").map((r) => r.slice).join(", ")} running` : "none running"}`,
@@ -1226,7 +1260,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
       "",
       `=== framework (${cfg.bundle.replace("/bots.bundle", "")}) ===`,
       `  branch      : ${cfg.branch} @ ${d.framework.tip} (${cfg.upstream} ${d.framework.upstream}; ${d.framework.ahead} ahead, ${d.framework.behind} behind)`,
-      `  bundle      : bots.bundle @ ${d.framework.bundle}${d.framework.bundle === "-" ? ` (missing - run ${cfg.workSh} publish)` : d.framework.bundleInSync ? " (in sync with the branch)" : ` (DRIFT - run ${cfg.workSh} publish)`}`,
+      `  bundle      : bots.bundle @ ${d.framework.bundle}${d.framework.bundle === "-" ? " (none exported)" : d.framework.bundleInSync ? " (in sync with the branch)" : ` (an older export; ${cfg.workSh} publish writes a new one)`}`,
       `  preflight   : ${d.framework.appliesLine} (integrity + ancestry: no worktree unless the base moved)`,
       `  stacks      : ${d.stackError ? `${cfg.stackSh} list failed: ${d.stackError}` : d.stackRows.filter((r) => r.state === "running").length ? d.stackRows.filter((r) => r.state === "running").map((r) => `${r.slice} (${r.branch})`).join(", ") : "none running"}`,
     );
@@ -1240,7 +1274,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
     "",
     guards.blockers.length
       ? `verdict  : BLOCKED - ${guards.blockers.length} check(s) failed\n${guards.blockers.map((b) => `  - ${b}`).join("\n")}`
-      : `verdict  : ok - ${ready.length} ready branch(es); the bundle contains ${cfg.upstream}; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
+      : `verdict  : ok - ${ready.length} ready branch(es); ${cfg.branch} ${d.framework.behind} commit(s) behind ${cfg.upstream}; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
   );
   for (const w of guards.warnings) out.push(`warning  : ${w}`);
   return out;
@@ -1604,7 +1638,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
   const upstream = gitc(["rev-parse", "--short=12", cfg.upstream]).out;
   const bundleSha = bundleTip(runner);
   const branchSha = gitc(["rev-parse", cfg.branch]).out.trim();
-  const check = frameworkCheck(runner, { ref: cfg.upstream });
+  const check = frameworkCheck(runner, { ref: cfg.upstream, of: "branch" });
   const framework = {
     tip,
     upstream,
@@ -1614,8 +1648,8 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
     bundleInSync: bundleSha !== "" && bundleSha === branchSha,
     applies: check.integrity && check.tipPresent && check.refKnown && check.current,
     appliesLine: check.integrity && check.tipPresent && check.refKnown && check.current
-      ? `the bundle's branch contains ${cfg.upstream} (${check.ahead} ahead, ${check.behind} behind)`
-      : `FAILED - ${check.reason}`,
+      ? `${cfg.branch} contains ${cfg.upstream} (${check.ahead} ahead, ${check.behind} behind)`
+      : check.reason,
     check,
   };
 
@@ -1831,6 +1865,24 @@ function extraConfFiles() {
  */
 export function confKeys(runner) {
   const cfg = runner.cfg;
+  const { gitc } = runner;
+  // The scan reads the checkout's src/: it is HEAD's tree only while nothing there is modified or untracked.
+  const clean = gitc(["status", "--porcelain", "--", "src"]);
+  const id = (rev) => gitc(["rev-parse", "--verify", "-q", rev]).out;
+  const key = [
+    clean.code === 0 && !clean.out ? "clean" : "",
+    id("HEAD:src"), id(`${cfg.branch}:src`), gitc(["merge-base", cfg.upstream, cfg.branch]).out,
+    ...fileKeys([cfg.distConf, cfg.botsConf].map((f) => resolve(runner.root, f))), ...fileKeys(extraConfFiles()),
+  ];
+  const stored = memoized(runner, "conf-keys", key, (v) => v.error === null, () => {
+    const found = scanConfKeys(runner);
+    return { ...found, read: [...found.read] };
+  });
+  return { ...stored, read: new Map(stored.read) };
+}
+
+function scanConfKeys(runner) {
+  const cfg = runner.cfg;
   const { run, gitc } = runner;
   const dist = new Map();
   for (const file of [cfg.distConf, cfg.botsConf, ...extraConfFiles()]) {
@@ -1886,7 +1938,7 @@ export function confKeys(runner) {
   // SILENTLY, so `seriesKeys` read 0 and no undocumented key could ever be reported (measured
   // 2026-10-02). And a failure here is now an error, not a silent skip, exactly as in pass one.
   const undocumented = new Set();
-  const diff = gitc(["diff", "--unified=0", `${cfg.upstream}..${cfg.branch}`, "--", "src"]);
+  const diff = gitc(["diff", "--unified=0", `${cfg.upstream}...${cfg.branch}`, "--", "src"]);
   if (diff.code === 0) {
     let file = "";
     let lineNo = 0;
@@ -1923,7 +1975,7 @@ export function confKeys(runner) {
     error:
       diff.code === 0
         ? null
-        : diff.err || `git diff ${cfg.upstream}..${cfg.branch} -- src exited ${diff.code}`,
+        : diff.err || `git diff ${cfg.upstream}...${cfg.branch} -- src exited ${diff.code}`,
   };
 }
 
@@ -1932,21 +1984,6 @@ export function promotionGuards(d, cfg = DEFAULTS) {
   const blockers = [];
   const warnings = [];
 
-  if (!d.framework.applies)
-    blockers.push(`the framework bundle does not replay onto ${cfg.upstream} (${d.framework.appliesLine})`);
-  // The distribution/backup invariant: promotion hands the framework to the live stack, so the export
-  // must name the SAME commit the branch does - the shipped state has to be recoverable from the
-  // repository alone. (A bare build may compile a committed `bots` revision without publishing; this
-  // refusal is promotion's, not the build's.) Drift is `bundle !== branch tip`; a missing bundle is
-  // the same invariant failing harder.
-  if (d.framework.bundle === "-")
-    blockers.push(
-      `the framework bundle is missing (${cfg.bundle}) - promotion cannot ship a revision nobody else can recover; run ${cfg.workSh} publish`,
-    );
-  else if (!d.framework.bundleInSync)
-    blockers.push(
-      `the framework bundle does not name the same commit as ${cfg.branch} (bundle ${d.framework.bundle} vs branch ${d.framework.tip}) - the promoted state must be recoverable from the repository; run ${cfg.workSh} publish`,
-    );
   if (d.tree.dirty.length)
     blockers.push(
       `${cfg.tree}/ has ${d.tree.dirty.length} uncommitted change(s) on ${d.tree.branch} (live-surface: the image would be built from a tree that is not a commit) - ${d.tree.dirty
@@ -2050,7 +2087,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
         : "DRIFT: image != live, and neither is the branch tip - promote rebuilds both from the tree";
 
   out.push(
-    `framework: ${cfg.branch} @ ${d.framework.tip} (${d.framework.ahead} ahead, ${d.framework.behind} behind ${cfg.upstream}); bundle ${d.framework.bundle}${d.framework.bundleInSync ? " in sync" : " DRIFT"}; ${d.framework.applies ? "base current" : "PREFLIGHT FAILED"}`,
+    `framework: ${cfg.branch} @ ${d.framework.tip} (${d.framework.ahead} ahead, ${d.framework.behind} behind ${cfg.upstream}); bundle ${d.framework.bundle}${d.framework.bundleInSync ? " in sync" : " (an older export)"}; ${d.framework.applies ? "base current" : "upstream has moved on"}`,
     `tree     : ${cfg.tree} @ ${d.tree.branch} ${d.tree.sha}${d.tree.cherryPick ? " - CHERRY-PICK IN PROGRESS" : d.tree.dirty.length ? ` - DIRTY (${d.tree.dirty.length} file(s))` : " (clean)"}`,
     `drift    : image ${imgRev ?? "?"} / live ${liveRev ?? "?"} - ${drift}`,
     `hazards  : conf ${d.conf.missing.length} missing key(s)${d.conf.error ? " (scan failed)" : ""}, migrations ${d.sql.error ? `scan FAILED (${d.sql.error})` : `${sqlOrder} order conflict(s), ${sqlDup} duplicate name(s), ${sqlDrift} changed applied file(s)`}, sql mount ${d.sqlMounts.some((l) => l.includes(`./${cfg.tree}/sql:/home/circleci/project/sql`)) ? "ok" : "MISSING"}, ${liveStrays.length} live-surface stray(s)`,
@@ -2200,7 +2237,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     "",
     guards.blockers.length
       ? `verdict  : BLOCKED - ${guards.blockers.length} check(s) failed\n${guards.blockers.map((b) => `  - ${b}`).join("\n")}`
-      : `verdict  : ok - the bundle (${d.framework.bundle}) contains ${cfg.upstream}; ${d.framework.ahead} commit(s); image ${imgRev ?? "?"} vs live ${liveRev ?? "?"}; no missing conf keys; no migration id/name findings; roadmap ${d.roadmap.applicable ? (d.roadmap.findings.length ? `${d.roadmap.findings.length} finding(s)` : "in sync") : "not present"}; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
+      : `verdict  : ok - ${cfg.branch} ${d.framework.tip}, ${d.framework.ahead} commit(s) ahead of and ${d.framework.behind} behind ${cfg.upstream}; image ${imgRev ?? "?"} vs live ${liveRev ?? "?"}; no missing conf keys; no migration id/name findings; roadmap ${d.roadmap.applicable ? (d.roadmap.findings.length ? `${d.roadmap.findings.length} finding(s)` : "in sync") : "not present"}; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
   );
   for (const w of guards.warnings) out.push(`warning  : ${w}`);
   return out;
@@ -2341,7 +2378,7 @@ async function main(argv) {
   }
 
   if (opts.op === "integration") {
-    const gathered = await integrationSnapshot(runner);
+    const gathered = await integrationSnapshot(runner, { only: opts.targets ? opts.branches : [] });
     if (gathered.error) {
       process.stderr.write(`guards: ${gathered.error}\n`);
       return 3;
