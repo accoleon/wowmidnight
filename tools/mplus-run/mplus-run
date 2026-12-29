@@ -46,10 +46,10 @@ import click
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
-os.environ.setdefault("POLARS_MAX_THREADS", "8")       # more threads wait for each other; both are read as Polars is first imported
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
+import background  # noqa: E402  (tools/lib, whose path `archive` adds)
 import behind  # noqa: E402
 import front  # noqa: E402
 import offroute  # noqa: E402
@@ -67,7 +67,6 @@ IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
 GATHER_MIN = 4       # the creatures a gather of a log begins with
-NICE = 10            # the niceness a report runs at
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
 REPEAT_S = 5         # a chain that begins again this soon after its last row is the same gather
 WAIT_S = 20          # a wait this long is listed
@@ -2400,7 +2399,7 @@ def span_of(dun, span):
 @click.option("--cache/--no-cache", default=True, help="keep each result by what it was computed from, and reuse it (default)")
 def report(archive, dungeon_key, against, out, span, compare, give_up, jobs, cache):
     """Every table for one set beside older sets and the reference logs, all counted over the same span."""
-    os.nice(max(0, NICE - os.nice(0)))
+    background.yield_cpu()
     dun = dungeon(dungeon_key)
     doc = build_report(dun, archive, against, out, span_of(dun, span), compare, give_up, cache)
     (out / "report.json").write_text(json.dumps(written(doc), indent=1) + "\n")
@@ -2428,6 +2427,7 @@ def report(archive, dungeon_key, against, out, span, compare, give_up, jobs, cac
 @click.option("--dungeon", "dungeon_key", help="only the keys of this dungeon")
 def changes(archive, against, feature, kind, where, by, value, within, then, merge, examples, level, span, dungeon_key):
     """Did a change show: the rows of one feature and type per level and key, a field's values, and what followed them."""
+    background.yield_cpu()
     dun = dungeon(dungeon_key) if dungeon_key else None
     sets = [named(s) for s in (archive, *against)]
     args = (mpc.runtime_root(), feature, kind, where, by, value, within, merge, then, level, span)

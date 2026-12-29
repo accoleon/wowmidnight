@@ -244,10 +244,10 @@ def named(spells):
 
 # ---------------------------------------------------------------- reading a log
 
-def table(events, fields):
-    """The events as a frame with the columns {name: (field, type)} and `seq`, their order."""
-    return (pl.LazyFrame({n: [e.get(f) for e in events] for n, (f, _) in fields.items()}, schema={n: k for n, (_, k) in fields.items()}, strict=False)
-            .with_row_index("seq").with_columns(col("seq").cast(pl.Int64)))
+def table(r, data_type, hostility, fields, check=True):
+    """The events of a kind in the fight as a frame with the columns {name: (field, type)}, `ts` among them, and `seq`, their order. Raises where no page covers the fight."""
+    r.events(data_type, hostility, check=check)
+    return frames.log_fields(r, data_type, hostility, fields).filter(col("ts").is_between(r.start_ms, r.end_ms or 10 ** 15)).rename({"id": "seq"})
 
 
 def log_side(selector, layout_path, cache_dir):
@@ -264,23 +264,23 @@ def log_side(selector, layout_path, cache_dir):
         made = pl.LazyFrame(sorted(made_of(r)), schema=dict(ts=int_, member=int_, spell=int_), orient="row").unique().with_columns(made=lit(True))
         place = dict(kind=kind, member=("sourceID", int_), ts=ts, spell=spell, target=("targetID", int_), x=("x", pl.Float64), y=("y", pl.Float64),
                      actor=("resourceActor", int_), hp=("hitPoints", int_), top=("maxHitPoints", int_))
-        casts = (table(r.events("Casts", "Friendlies"), place).filter(col("kind") == "cast", seen("member")).with_columns(t=second)
+        casts = (table(r, "Casts", "Friendlies", place).filter(col("kind") == "cast", seen("member")).with_columns(t=second)
                  .join(made, on=["ts", "member", "spell"], how="left", nulls_equal=True, maintain_order="left").with_columns(col("made").fill_null(False)))
         track = (casts.filter(col("x").is_not_null(), col("actor").fill_null(1) == 1)
                  .select("seq", "member", "t", x=divided(col("x"), 100), y=divided(col("y"), 100), h=when(col("top") != 0).then(100 * col("hp") / col("top"))))
         freed = casts.filter("made").select("member", "t", "spell")
         raw = (casts.filter(~col("made"), ~col("spell").is_in([*MC.NOT_A_CAST, *MELEE]).fill_null(False))
                .select("member", "t", "spell", target=when(seen("target")).then("target"), source=lit("log"), grp=lit(0, int_), rank=lit(0, int_), nth=lit(0, int_), id="seq"))
-        enemy = (table(r.events("Casts", "Enemies"), dict(kind=kind, ts=ts, spell=spell, source=("sourceID", int_), instance=("sourceInstance", int_), target=("targetID", int_)))
+        enemy = (table(r, "Casts", "Enemies", dict(kind=kind, ts=ts, spell=spell, source=("sourceID", int_), instance=("sourceInstance", int_), target=("targetID", int_)))
                  .filter(col("kind").is_in(["begincast", "cast"]), ~col("spell").is_in(list(MELEE)).fill_null(False))
                  .select(t=second, begin=col("kind") == "begincast", spell="spell", caster=pl.format("{}.{}", col("source"), col("instance").fill_null(0)),
                          target=when(seen("target")).then("target"), seq="seq"))
         owners = pl.LazyFrame({"source": list(owner), "owner": list(owner.values())}, schema=dict(source=int_, owner=int_))
-        stops = (table(r.events("Interrupts", "Friendlies"), dict(kind=kind, ts=ts, source=("sourceID", int_), target=("targetID", int_), instance=("targetInstance", int_),
+        stops = (table(r, "Interrupts", "Friendlies", dict(kind=kind, ts=ts, source=("sourceID", int_), target=("targetID", int_), instance=("targetInstance", int_),
                                                                  extra=("extraAbilityGameID", int_), kick=spell))
                  .filter(col("kind") == "interrupt").join(owners, on="source", how="left", maintain_order="left")
                  .select(t=second, caster=pl.format("{}.{}", col("target"), col("instance").fill_null(0)), spell="extra", who=pl.coalesce("owner", "source"), kick="kick"))
-        deaths = (table(r.events("Deaths", "Friendlies", check=False), dict(kind=kind, member=("targetID", int_), ts=ts))
+        deaths = (table(r, "Deaths", "Friendlies", dict(kind=kind, member=("targetID", int_), ts=ts), check=False)
                   .filter(col("kind") == "death", seen("member")).select("member", t=second))
     except places.Fail as e:
         raise MC.Fail(str(e))
@@ -1046,7 +1046,7 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, r
     key_reader, log_reader = readers or (key_side, log_side)
     read_logs(log_reader)
     route_layout, ours = places.Layout(Path(layout)), {str(db.path): MC.Ours(str(db.path)) for db, _ in found}
-    read = arc.read_keys([(db, k, None) for db, k in found], route_layout)
+    read = arc.read_keys([(db, k, None) for db, k in found], route_layout, ("blows",))
     sides_ = frames.finished(*(partial(key_reader, db, ours[str(db.path)], k, rows, route_layout, label(db, k)) for (db, k), rows in zip(found, read)))
     pairs = [(s, logs[c]) for s, (_, k) in zip(sides_, found) if (c := chosen(k))]
     if not pairs:

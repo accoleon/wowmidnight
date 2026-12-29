@@ -47,6 +47,7 @@ and a run window that no --window, --pulls or --ref-end sets ends on both sides 
 """
 import bisect
 import functools
+import gc
 import gzip
 import hashlib
 import inspect
@@ -67,8 +68,10 @@ import click
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
-os.environ.setdefault("POLARS_MAX_THREADS", "8")       # more threads wait for each other; both are read as Polars is first imported
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import background  # noqa: E402
+if __name__ == "__main__":
+    background.yield_cpu()
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles)
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
@@ -2141,7 +2144,9 @@ def main():
 
 
 def leave(main):
-    """Ends the program with what `main()` ends it with, without freeing the gigabytes a report has read object by object, which takes seconds."""
+    """Runs a program to the end `main()` gives it. What it has read stays in use until then, in millions of objects: neither the collector looks through them again and again, nor does the exit
+    free them one by one."""
+    gc.disable()
     code = 0
     try:
         main()

@@ -57,8 +57,9 @@ def our_plan(ctx, wp):
     casts = (S.spaced(casts, [*WHO, "spell"], ["t", "rank", "nth", "id"], CAST_GAP_MS, CAST_GAP_MS).sort("place_", "t", "rank", "nth", "id")
              .with_row_index("row"))
     around = t.is_between("lo", "hi")
-    sampled = frames.samples(S.parties, spans).join(at, on=WHO).filter(around).pipe(frames.shared)
-    written = frames.event_places(S.parties, spans).join(at, on=WHO).filter(around).join(sampled.select("party").unique(), on="party", how="anti")
+    sampled = frames.samples(S.parties, spans).join(at, on=WHO).filter(around)
+    has = lambda P, w: P.db.sampled and P.db.q("select 1 from member_sample where guid=? and run_id=? and t between ? and ? limit 1", P.tank(), P.run, w.lo, w.hi)  # noqa: E731
+    written = frames.event_places(S.parties, {S.number[P]: spans[S.number[P]] for P, w in wins if not has(P, w)}).join(at, on=WHO).filter(around)
     places = pl.concat([sampled, written]).with_columns(spell=lit(0))
     places = S.spaced(places, ["party"], ["t", "id"], SPOT_MS, SPOT_MS)
     moved = lambda c: col(c).sort_by("t", "id").last() - col(c).sort_by("t", "id").first()  # noqa: E731

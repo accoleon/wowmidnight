@@ -78,12 +78,11 @@ def our_tracks(wp):
     """The places of our members in their windows: their samples, or for a member without any the places its events were written at."""
     def make(i, P):
         w = wp[i][1]
-        mine = f"guid in ({', '.join(str(int(g)) for g in P.members)}) and run_id = {int(P.run)} and t between {w.lo!r} and {w.hi!r}"
-        events = f"select guid, t, x * 1.0 as x, y * 1.0 as y, id as n from event where {mine} and x is not null"
-        if not P.db.sampled:
-            return events
-        return (f"select guid, t, x / 100.0 as x, y / 100.0 as y, rowid as n from member_sample where {mine} union all "
-                f"{events} and guid not in (select guid from member_sample where {mine})")
+        rows = lambda guids: f"guid in ({', '.join(str(int(g)) for g in guids)}) and run_id = {int(P.run)} and t between {w.lo!r} and {w.hi!r}"  # noqa: E731
+        seen = [g for g in P.members if P.db.sampled and P.db.q(f"select 1 from member_sample where {rows([g])} limit 1")]
+        unseen = [g for g in P.members if g not in seen]       # `event` is a view of every table: it is asked for these alone
+        return " union all ".join(([f"select guid, t, x / 100.0 as x, y / 100.0 as y, rowid as n from member_sample where {rows(seen)}"] if seen else [])
+                                  + ([f"select guid, t, x * 1.0 as x, y * 1.0 as y, id as n from event where {rows(unseen)} and x is not null"] if unseen else []))
     rows = read([P for P, _ in wp], make, dict(guid=pl.Int64, t=pl.Int64, x=pl.Float64, y=pl.Float64, n=pl.Int64))
     return rows.select("g", m="guid", t=seconds(col("t")), x="x", y="y", n="n").pipe(shared)
 

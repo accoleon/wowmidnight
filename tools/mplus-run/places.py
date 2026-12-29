@@ -78,8 +78,9 @@ def side_plan(layout, hits, taken):
     dealt = taken.select("party", "t", target="source").join(creatures, on=who).filter(alive, col("t") >= col("first") - early).select(*who, "t")
     every = pl.concat([hits.select(*who, "t"), dealt]).pipe(shared)
 
-    def stretches(rows, by, gap):
-        return (rows.sort(*by, "t").with_columns(n=((col("t") - col("t").shift(1)).over(by) > gap).fill_null(True).cum_sum()).group_by(*by, "n").agg(a=col("t").min(), b=col("t").max())
+    def stretches(rows, by, gap):       # no gap ends a stretch inside a second, so only the first and the last blow of each are put in order
+        return (rows.group_by(*by, second=col("t").floor()).agg(a=col("t").min(), b=col("t").max()).sort(*by, "second")
+                .with_columns(n=(col("a") - col("b").shift(1).over(by) > gap).fill_null(True).cum_sum()).group_by(*by, "n").agg(col("a").min(), col("b").max())
                 .sort(*by, "a").drop("n"))
     return dict(creatures=creatures.sort("party", "begun").select(*who, "first", "last", "entry", "killed", dead=col("died").rank("ordinal").over("party")),
                 life=stretches(every.join(creatures.select(*who, "killed"), on=who).filter(alive).select(*who, "t"), who, LIFE_GAP_S), fights=stretches(every.select("party", "t"), ["party"], GAP_S),
