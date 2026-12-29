@@ -5,9 +5,8 @@
 # ///
 """work - the local TrinityCore player-bot framework workflow.
 
-Work on a local `bots` branch in the TrinityCore checkout (`$SRC`), rebase it onto `$UPSTREAM`, and
-publish it as the thin git bundle `framework/bots.bundle`, the distribution/recovery export (a build
-never reads it; it compiles the committed `bots` revision). Every safeguard
+Work on a local `bots` branch in the TrinityCore checkout (`$SRC`) and rebase it onto `$UPSTREAM`. `publish`
+exports it on demand as the thin git bundle `framework/bots.bundle` (no landing or build writes or reads it). Every safeguard
 lives in the shared `framework/lib/guards.mjs` module (run through `bun`); this CLI invokes its gates
 and fails closed when the module's liveness line is missing.
 
@@ -285,7 +284,7 @@ def cmd_start(args):
         log(f"Creating '{BRANCH}' from {BUNDLE.name}")
         seed_branch()
     info(f"framework commits: {framework_commits()}")
-    info("work here, then: ./work.sh publish")
+    info("work here, then commit")
 
 
 def cmd_status(_args):
@@ -327,11 +326,10 @@ def cmd_status(_args):
             if bundle_in_sync():
                 info(f"bundle          : {BUNDLE.name} up to date @ {short12(bundle_head())}")
             else:
-                info(f"bundle          : DRIFT ({BUNDLE.name} @ {short12(bundle_head())} vs branch "
+                info(f"bundle          : older export ({BUNDLE.name} @ {short12(bundle_head())} vs branch "
                      f"@ {short12(BRANCH)})")
-                info("  -> ./work.sh publish")
         else:
-            info("bundle          : missing -> ./work.sh publish")
+            info("bundle          : none exported (./work.sh publish writes one)")
     else:
         info(f"branch '{BRANCH}' : does not exist -> ./work.sh start")
 
@@ -414,9 +412,8 @@ def cmd_check(args):
             die(f"check: unknown option '{arg}' (known: --ref <rev>, --rebase)")
         else:
             i += 1
-    if not preflight_bundle(ref, *(["--rebase"] if rebase else [])):
-        die(f"the bundle does not replay onto {ref} - rebase the branch onto it and "
-            "./framework/work.sh publish")
+    if not preflight_bundle(ref, "--of", "branch", *(["--rebase"] if rebase else [])):
+        die(f"{BRANCH} does not contain {ref} - run ./framework/work.sh rebase")
 
 
 def cmd_rebase(args):
@@ -442,7 +439,7 @@ def cmd_rebase(args):
         sys.exit(1)
     log("Rebase clean")
     info(f"commits: {gitc('rev-list', '--count', f'{UPSTREAM}..{BRANCH}').strip()}")
-    info("next: ./work.sh publish   (then ./build-trinitycore.sh)")
+    info("next: ./build-trinitycore.sh")
 
 
 def cmd_publish(args):
@@ -589,8 +586,6 @@ def _integrate_locked(args):
             sys.exit(1)
     info(f"{BRANCH}: {before} -> {gitc('rev-parse', '--short', 'HEAD').strip()}")
 
-    log("Publishing the bundle")
-    cmd_publish([])
     if os.environ.get("WOW_PRUNE") == "0":   # the queue drainer prunes once, after its live watch passes
         info("slice-branch prune left to the queue drainer (WOW_PRUNE=0)")
     else:
@@ -610,6 +605,16 @@ def _prune_slices():
         info("slice-branch prune failed (not fatal; run tools/framework/framework prune report to see why)")
 
 
+@contextlib.contextmanager
+def _phase(name):
+    """Prints `phase <name> <epoch start> <seconds>`, which the queue drainer records per landing."""
+    t = time.time()
+    try:
+        yield
+    finally:
+        info(f"phase {name} {t:.1f} {time.time() - t:.1f}")
+
+
 def cmd_promote(args):
     args = list(args)
     if "--check" in args:   # a read-only report: no lock
@@ -624,7 +629,9 @@ def _promote_locked(args):
     require_repo()
 
     log("Promotion guards (the live stack is the only one that publishes ports)")
-    if not promote_gate():
+    with _phase("recheck"):
+        passed = promote_gate()
+    if not passed:
         raise PromoteRefused("the promotion checks failed - fix what the report above names, then retry")
     if check:
         info("--check: nothing rebuilt")
@@ -642,7 +649,8 @@ def _promote_locked(args):
     # so bnetserver is recreated after the worldserver's ready marker.
     log("Re-standing the live worldserver")
     compose = ["compose", "-f", str(ROOT / "docker-compose.yml")]
-    rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "worldserver")])
+    with _phase("recreate"):
+        rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "worldserver")])
     if rc != 0:
         sys.exit(rc)
 
@@ -651,8 +659,9 @@ def _promote_locked(args):
     started = int(time.time())
     gate = ('source tools/stack/readiness.sh && wait_for_marker "$1" "$2" "$3" '
             '&& printf "%s\\n" "$WAIT_MARKER_REASON"')
-    rc, out, _ = local["bash"]["-c", gate, "_", "wowmidnight-worldserver", "World initialized", "240"].run(
-        retcode=None, cwd=str(ROOT), stderr=subprocess.STDOUT)
+    with _phase("boot"):
+        rc, out, _ = local["bash"]["-c", gate, "_", "wowmidnight-worldserver", "World initialized", "240"].run(
+            retcode=None, cwd=str(ROOT), stderr=subprocess.STDOUT)
     if rc == 0:
         reason = out.rstrip("\n")
         elapsed = int(time.time()) - started
@@ -666,7 +675,8 @@ def _promote_locked(args):
         info(f"{PROMOTED_REF} -> {gitc('rev-parse', '--short', PROMOTED_REF).strip()}")
 
     log("Re-standing the live bnetserver (it loads auth.build_info at startup, after the worldserver's updater)")
-    rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "--no-deps", "bnetserver")])
+    with _phase("bnetserver"):
+        rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "--no-deps", "bnetserver")])
     if rc != 0:
         sys.exit(rc)
 
@@ -772,7 +782,7 @@ def _hygiene(args):
     cmd_hygiene(list(args))
 
 
-@cli.command(name="check", help="Preflight: is the bundle usable AND based on REF (default upstream)?",
+@cli.command(name="check", help="Preflight: does the branch contain REF (default upstream)?",
              context_settings=_PASSTHROUGH)
 @_ARG
 def _check(args):
@@ -793,7 +803,7 @@ def _publish(args):
     cmd_publish(list(args))
 
 
-@cli.command(name="integrate", help="Replay ready slice branches onto the branch, publish, then prune the integrated slice branches.",
+@cli.command(name="integrate", help="Replay ready slice branches onto the branch, then prune the integrated slice branches.",
              context_settings=_PASSTHROUGH)
 @_ARG
 def _integrate(args):

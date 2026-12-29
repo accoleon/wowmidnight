@@ -15,8 +15,7 @@ files happen to be in a checkout.
 `framework/bots.bundle` is **distribution, not a build input**: publishing
 (`./framework/work.sh publish`) exports the branch for other machines and for recovery, and a
 bundle that lags behind the branch is *reported* (`bundle ... behind` in `--print-plan`), never
-required. `framework/work.sh check` remains the bundle/export preflight for publishing and
-promotion; a bare build does not call it.
+required. `framework/work.sh check` says whether `bots` contains upstream.
 
 There is one resolver, `tools/build/release-source.sh`, read-only (`git --no-optional-locks`: no
 ref moved, no branch switched, no index refreshed), so simultaneous slices resolve the same

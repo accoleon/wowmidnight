@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
-# Negative fixture for the promotion distribution invariant: an unpublished commit on `bots` must make
-# promotion refuse (drift), a missing bundle must refuse, and publishing the export must clear it.
+# Fixture for what promotion asks of `bots`: neither an older or missing bundle nor an upstream
+# that moved on holds it up.
 # Fully isolated: a stub `docker` earlier in PATH means no live container or image is ever touched, so
 # this can never promote anything. The promotion gate's other half - the delegated migration check
 # (tools/sql-migration/wow-sql-migration) - is stubbed to a clean document here and pinned for real by
-# guards-fixes.sh section F; this fixture is about the export invariant alone.
+# guards-fixes.sh section F; this fixture is about the branch alone.
 set -uo pipefail
 REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
 GUARDS="$REPO/framework/lib/guards.mjs"
@@ -73,36 +73,33 @@ printf 'unpublished\n' >> fw.txt && git add -A && git commit -qm "bots: unpublis
 
 g() { PATH="$FIX/bin:$PATH" "$BUN" "$GUARDS" promotion --root "$ROOT" --json "$@"; }
 
-echo "--- 1. drift: promotion refuses ---"
+echo "--- 1. an older or missing bundle does not hold a promotion up ---"
 g --check > "$FIX/out.json" 2>/dev/null; rc=$?
-[ "$rc" = 1 ] && ok "promotion --check exits 1" || bad "promotion --check exits 1 (got $rc)"
-b="$(blockers "$FIX/out.json")"
-case "$b" in *"does not name the same commit"*) ok "the drift blocker names the mismatch";; *) bad "drift blocker missing: $b";; esac
-"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.verdict==="blocked"&&p.framework.bundleInSync===false&&p.blockers.length===1?0:1)' "$FIX/out.json" \
-  && ok "blocked, bundleInSync false, and drift is the only blocker" || bad "blocked/bundleInSync: $b"
-g > "$FIX/plain.json" 2>/dev/null; rc=$?
-[ "$rc" = 0 ] && ok "a plain report still exits 0" || bad "plain report exit (got $rc)"
-
-echo "--- 2. missing bundle refuses with its own blocker ---"
+[ "$rc" = 0 ] && ok "promotion --check passes with an older bundle" || bad "older bundle (got $rc): $(blockers "$FIX/out.json")"
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.verdict==="ok"&&p.framework.bundleInSync===false&&p.framework.applies===true?0:1)' "$FIX/out.json" \
+  && ok "the report still says the bundle is not in sync" || bad "bundleInSync/applies"
 mv "$ROOT/framework/bots.bundle" "$FIX/bundle.keep"
 g --check > "$FIX/out2.json" 2>/dev/null; rc=$?
-[ "$rc" = 1 ] && ok "missing bundle refuses" || bad "missing bundle refuses (got $rc)"
-b="$(blockers "$FIX/out2.json")"
-case "$b" in *"bundle is missing"*) ok "the missing-bundle blocker is explicit";; *) bad "missing-bundle blocker: $b";; esac
+[ "$rc" = 0 ] && ok "promotion --check passes without a bundle" || bad "missing bundle (got $rc): $(blockers "$FIX/out2.json")"
 mv "$FIX/bundle.keep" "$ROOT/framework/bots.bundle"
 
-echo "--- 3. publish the unpublished commit: the refusal clears ---"
-(cd "$ROOT/trinitycore" && git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2>&1)
+echo "--- 2. an upstream that moved on does not hold a landing up ---"
+git -C "$ROOT/trinitycore" branch keep-upstream origin/master
+moved="$(git -C "$ROOT/trinitycore" commit-tree -p origin/master -m "upstream moved" "origin/master^{tree}")"
+git -C "$ROOT/trinitycore" update-ref refs/heads/origin/master "$moved"
 g --check > "$FIX/out3.json" 2>/dev/null; rc=$?
-[ "$rc" = 0 ] && ok "promotion --check passes once the export is in sync" || bad "in-sync refusal (got $rc): $(blockers "$FIX/out3.json")"
-
-echo "--- 4. the refusal points at the fix and nothing was mutated ---"
-case "$b" in *publish*) : ;; esac
-grep -q 'publish' "$FIX/out.json" && ok "the drift refusal names publish" || bad "the drift refusal names publish"
-[ -f "$ROOT/framework/bots.bundle" ] && ok "the fixture bundle is still in place" || bad "fixture bundle"
+[ "$rc" = 0 ] && ok "promotion --check passes behind upstream" || bad "moved upstream (got $rc): $(blockers "$FIX/out3.json")"
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.framework.behind===1&&p.framework.applies===false?0:1)' "$FIX/out3.json" \
+  && ok "the report says bots is one commit behind" || bad "behind/applies"
+PATH="$FIX/bin:$PATH" "$BUN" "$GUARDS" integration --root "$ROOT" --json --check > "$FIX/out4.json" 2>/dev/null
+case "$(blockers "$FIX/out4.json")" in *origin/master*) bad "integration refuses behind upstream";; *) ok "integration has no upstream blocker";; esac
+g > "$FIX/plain.json" 2>/dev/null; rc=$?
+[ "$rc" = 0 ] && ok "a plain report still exits 0" || bad "plain report exit (got $rc)"
+git -C "$ROOT/trinitycore" update-ref refs/heads/origin/master keep-upstream
+git -C "$ROOT/trinitycore" branch -q -D keep-upstream
 
 echo "--- 5. the roadmap class (tools/roadmap/roadmap check --json) ---"
-# Section 1 ran without a master and asserted drift was the ONLY blocker: that is the class's
+# Section 1 ran without a master and passed: that is the class's
 # not-applicable arm (a tree with no roadmap is not gated). Now give it one.
 mkdir -p "$ROOT/tools/roadmap" "$ROOT/roadmap"
 : > "$ROOT/roadmap/items.sqlite"

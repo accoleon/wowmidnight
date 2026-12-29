@@ -1,5 +1,5 @@
 /**
- * wow_integration - replay the finished `slice/*` branches onto `bots` and re-export the framework bundle.
+ * wow_integration - replay the finished `slice/*` branches onto `bots`.
  *
  * This is a THIN ADAPTER. Every check it used to own lives in ONE implementation, `framework/lib/guards.mjs`,
  * which `framework/work.sh` runs too - so the direct CLI refuses exactly what this tool refuses, and the
@@ -76,7 +76,7 @@ const factory: CustomToolFactory = (pi) => {
     name: "wow_integration",
     label: "Integrate slices",
     description:
-      "Replay finished `slice/*` branches onto `bots` and re-export the framework bundle " +
+      "Replay finished `slice/*` branches onto `bots` " +
       "(`framework/work.sh integrate`), with the checks that stop this repo's recurring failures. " +
       "Those checks live in ONE implementation, `framework/lib/guards.mjs`, which the direct CLI runs as " +
       "well. `report` (the default) classifies every slice branch (ready, stale, in flight or already in " +
@@ -84,10 +84,9 @@ const factory: CustomToolFactory = (pi) => {
       "replay would re-apply the old lineage), prints the commits an integrate would replay, the outer " +
       "repo's `git status --porcelain` (live-surface strays - `configs/*.conf`, `docker-compose.yml`, " +
       "`trinitycore/`, `local_sql_fixes/{world,characters}/` - block; other strays are warned) and the " +
-      "framework state (`bots` vs origin/master, the published bundle, and whether the bundle is based on " +
-      "upstream - integrity + ancestry, no worktree unless the base moved). `check` is the same with a " +
+      "framework state (`bots` vs origin/master, and whether it contains it). `check` is the same with a " +
       "verdict. `integrate` replays the ready branches - or the named ones - prints exactly which, then " +
-      "verifies the new commits, the re-exported bundle and that the bundle still contains upstream; a " +
+      "verifies the new commits and that `bots` still contains upstream; a " +
       "branch in flight, a dirty worktree, a live-surface stray and a conflict mid-replay all stop it, " +
       "with `work.sh`'s own `cherry-pick --continue` instructions reported verbatim. Reports are concise " +
       "by default; set `diagnostics` for the full scan.",
@@ -221,7 +220,6 @@ const factory: CustomToolFactory = (pi) => {
         "",
         "=== after ===",
         `  bots        : ${p.framework?.tip} -> ${a.framework?.tip} (${a.framework?.ahead} commit(s) ahead of ${a.framework?.upstream})`,
-        `  bundle      : ${a.framework?.bundle}${a.framework?.bundleInSync ? " (in sync)" : " (DRIFT - the export did not move; check work.sh's output above)"}`,
         `  preflight   : ${a.framework?.appliesLine}`,
       );
       for (const s of replayed)
@@ -243,7 +241,7 @@ const factory: CustomToolFactory = (pi) => {
 
       lines.push(
         "",
-        "next: commit the exported bundle (framework/bots.bundle) and the records in the outer repo,",
+        "next: commit the records in the outer repo,",
         "      then `wow_framework op=promotion.check`, then `wow_framework op=promotion.promote`.",
         "",
         ...(a.commands ?? []).map((c) => `$ ${c}`),

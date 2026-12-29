@@ -3,7 +3,7 @@
 # selftest.sh - the status snapshot's command contract, offline (`--dry-run` runs nothing).
 #
 #   --dry-run          -> every labelled probe, including the slow `work.sh check`
-#   --dry-run --quick  -> the same minus `bundle`
+#   --dry-run --quick  -> the same minus `upstream`
 #   --probe NAME[,NAME]-> only the named probes; an unknown name is exit 2 and lists the valid ones
 #                         (item 386)
 #   --help             -> usage, exit 0
@@ -30,7 +30,7 @@ contains "dry run names the compiler" "tools/build/compiler status" "$OUT"
 
 run "$TOOL" --dry-run --quick
 exit_is "quick dry run exits 0" 0 "$RC"
-absent "quick drops the slow bundle check" "framework/work.sh check" "$OUT"
+absent "quick drops the slow upstream check" "framework/work.sh check" "$OUT"
 contains "quick keeps the live version probe" "worldserver --version" "$OUT"
 
 # --probe NAME[,NAME] runs only the named probes (roadmap 386).
@@ -47,9 +47,9 @@ contains "--probe list keeps live-version" "worldserver --version" "$OUT"
 absent "--probe list drops the rest" "framework/work.sh status" "$OUT"
 
 # A probe named explicitly is selectable even though --quick would drop it.
-run "$TOOL" --dry-run --probe bundle
-exit_is "--probe can name the slow bundle" 0 "$RC"
-contains "--probe bundle keeps the bundle check" "framework/work.sh check" "$OUT"
+run "$TOOL" --dry-run --probe upstream
+exit_is "--probe can name the slow upstream check" 0 "$RC"
+contains "--probe upstream keeps the upstream check" "framework/work.sh check" "$OUT"
 
 run "$TOOL" --probe nope
 exit_is "an unknown probe exits 2" 2 "$RC"

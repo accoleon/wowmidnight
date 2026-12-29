@@ -53,7 +53,7 @@ import bounded_out  # noqa: E402
 PROBES: list[tuple[str, str]] = [
     ("compose", "docker compose ps"),
     ("branch", "framework/work.sh status"),
-    ("bundle", "framework/work.sh check"),
+    ("upstream", "framework/work.sh check"),
     ("slice-hygiene", "framework/work.sh hygiene"),
     ("live-version", "docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version"),
     ("slices", "./stack.sh list"),
@@ -123,7 +123,7 @@ def main(argv: list[str]) -> int:
         elif probe:
             if name not in want:
                 continue
-        elif quick and name in ("bundle", "slice-hygiene"):
+        elif quick and name in ("upstream", "slice-hygiene"):
             continue
         selected.append((name, cmd))
 

@@ -211,7 +211,7 @@ run "$BUN" "$GUARDS" promotion --check --root "$M2"
 check "the promotion gate refuses the same stopped pick (exit 1)" "$RC" "1"
 has   "the promotion gate names the pending cherry-pick" "$ERR" "cherry-pick in progress"
 
-echo "--- the positive case: the ready branch lands and the export follows ---"
+echo "--- the positive case: the ready branch lands ---"
 pre_bots="$(git -C "$BR/trinitycore" rev-parse bots)"
 pre_ready="$(git -C "$BR/trinitycore" rev-parse slice/ready)"
 run wsh "$BR" integrate
@@ -220,7 +220,7 @@ bots_tip="$(git -C "$BR/trinitycore" rev-parse bots)"
 check "bots advanced (the refusal path above left it where it was)" "$([ "$bots_tip" != "$pre_bots" ] && echo moved)" "moved"
 check "the slice's commits are in bots (0 pending by patch-id)" "$(git -C "$BR/trinitycore" cherry -v bots slice/ready | grep -c '^+')" "0"
 check "both slice commits are now in bots' history" "$(git -C "$BR/trinitycore" log --format=%s "$pre_bots..bots" | grep -c '^slice: ')" "$(git -C "$BR/trinitycore" rev-list --count "$pre_bots..$pre_ready")"
-check "the bundle was re-exported to the new tip" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$bots_tip"
+check "integrate leaves the bundle alone" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$pre_bots"
 run wsh "$BR" integrate
 check "a second integrate -> exit 0" "$RC" "0"
 has   "a second integrate reports nothing to do" "$OUT" "Nothing to integrate"

@@ -33,7 +33,6 @@ commits=$(git -C "$SRC" rev-list --reverse "$BRANCH..$1")
 [ -n "$commits" ] || exit 0
 git -C "$SRC" cherry-pick $commits
 ''',
-    "publish": '#!/bin/bash\necho "publish $(git -C "$SRC" rev-parse bots)" >> "$CALLS"\n',
     "build": '''#!/bin/bash
 echo "build $(date +%s.%N) $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
 [ -n "$FAKE_BUILD_SLEEP" ] && sleep "$FAKE_BUILD_SLEEP"
@@ -124,7 +123,7 @@ class Scenario:
             WOW_TRANSCRIPT_ROOTS="", WOW_LANDING_LOCK=str(t / "runtime/locks/landing.lock"),
             WOW_QUEUE_DIRECT="1", WOW_QUEUE_SOCKET=f"wow-queue-selftest-{t.name}", WOW_QUEUE_GRACE="2",
             WOW_QUEUE_DAEMON_CMD=f"{DRAIN} serve", WOW_QUEUE_GUARD_CMD=str(t / "bin/guard"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
-            WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"), WOW_QUEUE_PUBLISH_CMD=str(t / "bin/publish"),
+            WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"),
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"), WOW_QUEUE_CHECK_CMD=str(t / "bin/check"),
             WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_PRUNE_CMD=str(t / "bin/prune"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
             WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
@@ -536,9 +535,10 @@ fi
     s.done()
 
 
-def guards_before_build():
-    """The promotion guards run on the integrated batch before the gate and the build: a blocker naming one head's
-    migration fails that head only; an unattributed blocker fails the batch; neither builds."""
+def guards_beside_build():
+    """The promotion guards run on the integrated batch beside its build: a blocker naming one head's migration fails
+    that head only and the rest is built again; an unattributed blocker fails the batch. A refused batch never reaches
+    the promote, and :local is the previous image again."""
     s = Scenario("check")
     m1 = "sql/updates/world/master/2026_10_18_00_world.sql"
     s.item(1, {m1: "DELETE FROM t WHERE id=1;\n"})
@@ -549,7 +549,8 @@ def guards_before_build():
     Path(s.t / "checkfail").write_text("migrations: world: 2026_10_18_00_world.sql would run after b.sql and overwrite its rows\n")
     s.drain()
     expect(s.qstate(1) == "failed" and s.qstate(2) == "failed", [s.qstate(n) for n in (1, 2)])
-    expect(not s.lines("build ") and not s.lines("tidy after") and not s.lines("promote"), "built before the guards passed")
+    expect(not s.lines("tidy after") and not s.lines("promote") and not s.lines("docker compose"), "a refused batch went on")
+    expect(s.lines("docker tag")[-1] == f"docker tag {IMG}:prev {IMG}:local", s.lines("docker tag"))
     expect(len(s.lines("check ")) == 2 or s.qstate(2) == "failed", s.lines("check "))
     log = s.rm("queue", "log", "2").stdout
     expect("promotion guards refused" in log, log[-300:])
@@ -571,10 +572,43 @@ fi
 ''')
     s.drain()
     expect(s.qstate(3) == "failed" and s.qstate(4) == "landed", [s.qstate(n) for n in (3, 4)])
-    expect(len(s.lines("check ")) == 2 and len(s.lines("build ")) == 1 and len(s.lines("promote")) == 1,
+    expect(len(s.lines("check ")) == 2 and len(s.lines("build ")) == 2 and len(s.lines("promote")) == 1
+           and s.lines("build ")[-1].split()[2] == s.lines("promote ")[0].split()[1],
            (s.lines("check "), s.lines("build "), s.lines("promote")))
     files = s.bots_files()
     expect("T_d" in files and "sql/updates/world/master/2026_10_18_01_world.sql" not in files, files)
+    s.done()
+
+
+def phase_times():
+    """The guards run while the image builds, a build beside a refusal is waited
+    for, and the landing's phases are recorded for `drain phases`."""
+    s = Scenario("phases")
+    s.item(1, {"a.txt": "a\n"})
+    s.item(2, {"src/b.cpp": "b\n", "src/b.h": "b\n"})
+    for n in (1, 2):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.env["FAKE_BUILD_SLEEP"] = "2"
+    promote = s.t / "bin/promote"
+    promote.write_text(promote.read_text().replace("exit 0\n", 'echo "  phase boot $(date +%s.%N | cut -c1-12) 18.2"\nexit 0\n'))
+    s.drain()
+    expect([s.qstate(n) for n in (1, 2)] == ["landed"] * 2, [s.qstate(n) for n in (1, 2)])
+    order = [ln.split()[0] for ln in s.calls.read_text().splitlines() if ln.split()[0] in ("check", "build", "build-end", "promote")]
+    expect(order.index("check") < order.index("build-end") < order.index("promote"), f"the guards waited for the build: {order}")
+    expect(len(s.lines("build ")) == 1, s.lines("build "))
+    row = json.loads((s.t / "runtime/queue/phases.jsonl").read_text())
+    secs = {n: sec for n, _, sec in row["phases"]}
+    expect({"replay", "guards", "build", "boot", "watch"} <= set(secs), secs)
+    expect(secs["build"] >= 2 and secs["boot"] == 18.2 and row["total"] >= secs["build"], row)
+    expect((row["items"], row["cpp"], row["headers"]) == ([1, 2], 1, 1), row)
+    shown = subprocess.run([str(DRAIN), "phases"], env=s.env, capture_output=True, text=True)
+    expect(shown.returncode == 0 and "median" in shown.stdout and "boot" in shown.stdout, shown.stdout + shown.stderr)
+    # a batch that fails its watch is no landing: no row
+    s.item(3, {"c.txt": "c\n"})
+    expect(s.add(3).returncode == 0, "add 3")
+    (s.t / "watchfail").touch()
+    s.drain()
+    expect(len((s.t / "runtime/queue/phases.jsonl").read_text().splitlines()) == 1, "a rolled-back batch was recorded")
     s.done()
 
 
@@ -636,14 +670,14 @@ fi
     (s.t / "regenfail").touch()
     s.drain()
     expect(s.qstate(1) == "failed" and s.git("rev-parse", "bots") == pre, "a failed regeneration must fail the batch")
-    expect(len(s.lines("bossevents")) == 1 and not s.lines("build "), s.lines("bossevents"))
+    expect(len(s.lines("bossevents")) == 1 and not s.lines("promote"), s.lines("bossevents"))
     (s.t / "regenfail").unlink()
     expect(s.add(1).returncode == 0, "add 1 again")
     s.drain()
     expect(s.qstate(1) == "landed", s.rm("queue", "log", "1").stdout[-400:])
     expect(s.git("show", f"bots:{sql}") == "-- regenerated", "the regenerated file is not on bots")
     tip = s.git("rev-parse", "bots")
-    expect(s.lines("build ")[-1].split()[2] == tip and s.lines("publish")[-1] == f"publish {tip}", "built or published another tip")
+    expect(s.lines("build ")[-1].split()[2] == tip, "built another tip")
     s.done()
 
 
@@ -1005,7 +1039,7 @@ def umbrella():
 
 
 SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tidy-after", tidy_after), ("boss-event-regenerated", boss_event_regenerated), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tidy-after", tidy_after), ("boss-event-regenerated", boss_event_regenerated), ("promote-refused", promote_refused), ("guards-beside-build", guards_beside_build), ("phase-times", phase_times), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 

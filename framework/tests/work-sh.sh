@@ -187,12 +187,12 @@ git -C "$SS/trinitycore" add -A
 git -C "$SS/trinitycore" commit -qm "bots: status move"
 run wsh "$SS" status
 check "status <bundle behind> -> exit 0" "$RC" "0"
-has   "status reports bundle drift" "$OUT" "bundle          : DRIFT"
-has   "status points at publish" "$OUT" "-> ./work.sh publish"
+has   "status reports an older bundle" "$OUT" "bundle          : older export"
+hasnt "status asks for no publish" "$OUT" "-> ./work.sh publish"
 rm -f "$SS/framework/bots.bundle"
 run wsh "$SS" status
 check "status <missing bundle> -> exit 0" "$RC" "0"
-has   "status reports a missing bundle" "$OUT" "bundle          : missing -> ./work.sh publish"
+has   "status reports a missing bundle" "$OUT" "bundle          : none exported (./work.sh publish writes one)"
 git -C "$SS/trinitycore" checkout -q master
 git -C "$SS/trinitycore" branch -D bots >/dev/null
 run wsh "$SS" status
@@ -223,12 +223,12 @@ hasnt "397: no warning when local master matches the non-origin UPSTREAM" "$OUT"
 echo "================ check ================"
 CK="$FIX/check/root"; make_root "$REPO" "$CK" "$BIN"
 run wsh "$CK" check
-check "check <ok bundle> -> exit 0" "$RC" "0"
-has   "check reports the bundle current" "$OUT" "verdict  : current - the bundle's branch contains origin/master"
-has   "check prints the ancestry line" "$OUT" "ancestry : origin/master <SHA> is contained in the bundle's branch"
+check "check <current branch> -> exit 0" "$RC" "0"
+has   "check reports the branch current" "$OUT" "verdict  : current - the bots branch contains origin/master"
+has   "check prints the ancestry line" "$OUT" "ancestry : origin/master <SHA> is contained in the branch"
 run wsh "$CK" check --ref bots
 check "check --ref <branch> -> exit 0" "$RC" "0"
-has   "check --ref bots names bots" "$OUT" "verdict  : current - the bundle's branch contains bots"
+has   "check --ref bots names bots" "$OUT" "verdict  : current - the bots branch contains bots"
 run wsh "$CK" check --rebase
 check "check --rebase <clean> -> exit 0" "$RC" "0"
 has   "check --rebase proves the replay" "$OUT" "rebase   : clean (checked in a throwaway worktree against origin/master)"
@@ -241,7 +241,7 @@ run wsh "$CK" check
 check "check <moved upstream> -> exit 1" "$RC" "1"
 has   "check reports the failed verdict" "$OUT" "verdict  : FAILED"
 has   "check reports the branch not contained" "$OUT" "ancestry : origin/master <SHA> NOT contained"
-has   "check names the remedy" "$ERR" "the bundle does not replay onto origin/master - rebase the branch onto it and ./framework/work.sh publish"
+has   "check names the remedy" "$ERR" "bots does not contain origin/master - run ./framework/work.sh rebase"
 
 echo "================ rebase ================"
 RB="$FIX/rebase/root"; make_root "$REPO" "$RB" "$BIN"
@@ -252,7 +252,7 @@ has   "rebase fetches origin" "$OUT" "Fetching origin"
 has   "rebase names the target" "$OUT" "Rebasing 'bots' onto origin/master"
 has   "rebase reports clean" "$OUT" "Rebase clean"
 has   "rebase reports the commit count" "$OUT" "commits: 1"
-has   "rebase points at publish" "$OUT" "next: ./work.sh publish"
+has   "rebase points at the build" "$OUT" "next: ./build-trinitycore.sh"
 check "rebase stayed on bots" "$(git -C "$RB/trinitycore" symbolic-ref --short HEAD)" "bots"
 check "rebase put origin/master under bots" "$(git -C "$RB/trinitycore" merge-base --is-ancestor origin/master bots && echo yes || echo no)" "yes"
 
@@ -338,7 +338,7 @@ run wsh "$IN" integrate
 check "integrate <default> -> exit 0" "$RC" "0"
 has   "integrate replays the ready branch" "$OUT" "slice/ready: replaying 1 commit(s) onto bots"
 has   "integrate reports the tip move" "$OUT" "bots: <SHA> -> <SHA>"
-has   "integrate publishes the bundle" "$OUT" "Publishing the bundle"
+hasnt "integrate writes no bundle" "$OUT" "bots.bundle"
 has   "integrate prunes the integrated slice branches" "$OUT" "Pruning the integrated slice branches"
 check "integrate landed the ready commit" "$(git -C "$IN/trinitycore" log --format=%s bots | grep -c '^slice: ready1$')" "1"
 check "integrate skipped the stale branch" "$(git -C "$IN/trinitycore" log --format=%s bots | grep -c '^slice: stale1$' || true)" "0"

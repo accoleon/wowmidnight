@@ -268,7 +268,7 @@ const factory: CustomToolFactory = (pi) => {
         `  bots online  : ${p.bots} -> ${a.bots}`,
         `  RestartCount : ${restartsText(p)} -> ${restartsText(a)}`,
         `  ports        : ${portsChanged ? `CHANGED - ${(p.ports ?? []).join(" | ") || "(none)"} -> ${(a.ports ?? []).join(" | ") || "(none)"}` : `${(a.ports ?? []).join(" | ") || "(none)"}`}`,
-        `  bundle       : ${a.framework?.bundle}${a.framework?.bundleInSync ? " (in sync)" : " (DRIFT - publish)"}; ${a.framework?.appliesLine}`,
+        `  base         : ${a.framework?.appliesLine}`,
       );
       if (crashed) lines.push(`  WARNING      : the post-promotion watch failed (docker logs --tail 100 ${LIVE_WORLDSERVER})`);
       if (!landed) lines.push("  WARNING      : the live binary still differs from the image's after the re-stand");

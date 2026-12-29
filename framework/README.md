@@ -6,7 +6,7 @@ framework**), kept as **two artifacts that must never drift apart**:
 |Artifact|Role|
 |---|---|
 |a committed, clean **`bots` revision** in `trinitycore/`|**The release authority.** A build always names one; nothing uncommitted is built or promoted.|
-|`framework/bots.bundle`|**The export of that revision** — a *thin* git bundle of `origin/master..bots`, for distribution and recovery. It is a runtime artifact, not in git: the file is `$RUNTIME_ROOT/framework/bots.bundle` and `framework/bots.bundle` is an ignored absolute symlink to it. `./framework/work.sh publish` refreshes it *through the link* (the new file is written beside the real path and renamed onto it); nothing is committed. It is not what a build reads.|
+|`framework/bots.bundle`|**The export of that revision** — a *thin* git bundle of `origin/master..bots`, written on demand to move or save the fork; no landing or build writes or reads it. It is a runtime artifact, not in git: the file is `$RUNTIME_ROOT/framework/bots.bundle` and `framework/bots.bundle` is an ignored absolute symlink to it. `./framework/work.sh publish` refreshes it *through the link* (the new file is written beside the real path and renamed onto it); nothing is committed. It is not what a build reads.|
 
 A bare build therefore does **not** require a publish first: it selects an explicit committed `bots`
 revision. The bundle is the export/recovery artifact.
@@ -29,13 +29,12 @@ revision. The bundle is the export/recovery artifact.
   vanilla upstream for comparison. The bundle is the export and the recovery
   path — the authority is the committed revision.
 - **Upstream conflicts are caught before anything moves.** `./framework/work.sh
-  check [--ref REF]` (default `origin/master`) proves two things cheaply: the
-  bundle is *integral* (`git bundle verify` + `list-heads`) and its branch is
-  *based on* REF (`git merge-base --is-ancestor REF <bundle tip>` — when that
+  check [--ref REF]` (default `origin/master`) proves cheaply that `bots` is
+  *based on* REF (`git merge-base --is-ancestor REF bots` — when that
   holds, a rebase onto REF is a no-op by construction, so no throwaway worktree
   is built). When REF has genuinely moved, `check --rebase` runs the distinct,
-  expensive question in a throwaway worktree. Who runs it: `publish`, `integrate`
-  and `promote` (through their gates) and `tools/framework/framework promotion`'s pre-pass.
+  expensive question in a throwaway worktree. Who runs it: `publish`. A landing
+  never takes upstream in and is never refused for being behind it: that is `selfupdate`'s work.
 
 ## Why the branch is where the work happens
 
@@ -47,7 +46,7 @@ re-seeding a lost branch reproduces it exactly, and the only thing a branch hold
 that the bundle does not is the commits you have not published yet.
 `./framework/work.sh status` prints the one comparison that decides whether they
 have drifted: the sha of the ref the bundle carries against the branch tip (and
-`DRIFT` when they disagree).
+`older export` when they disagree).
 
 Working on a branch is therefore not an alternative to the shipped form, it is
 the only way to produce it, and it is where normal git lives (`log -p`, `blame`,
@@ -93,8 +92,6 @@ it writes. What it refuses, on both entry points:
 
 |Gate|Refuses when|
 |---|---|
-|framework (all verbs)|the bundle is unusable, or its branch is not based on `origin/master` (behind or diverged)|
-|export in sync (`promotion` only)|the bundle is missing, or names a different commit than `bots` — promotion hands the framework to the live stack, so the shipped state must be recoverable from the export alone; `publish` is the fix|
 |tree|`trinitycore/` has uncommitted changes (the build and the merge read it)|
 |live surface|`configs/*.conf`, `docker-compose.yml`, `trinitycore/` or `local_sql_fixes/{world,characters}/` are dirty — every other stray is warned, not refused|
 |slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
@@ -129,8 +126,8 @@ assertion and exits non-zero on any failure:
 - `bash framework/tests/guards-fixes.sh` — the end-to-end regressions: fail-closed liveness, no
   mutation before a refusal, `client.sh`'s `stacks/active/<slice>` routing, invocation robustness,
   the migration delegation.
-- `bash framework/tests/guards-drift.sh` — the distribution invariant: an unpublished `bots` commit
-  or a missing bundle refuses promotion, and `publish` clears it.
+- `bash framework/tests/guards-drift.sh` — an older or missing bundle does not hold a
+  promotion up; nor does an `origin/master` that moved on.
 
 ### Reading the retired numbering
 
@@ -167,8 +164,8 @@ out, and moving `master` is the one state that makes later builds unexplainable
 
 The other verbs in the loop:
 
-- `./framework/work.sh check [--ref REF] [--rebase]` — preflight only: is the
-  bundle integral *and* based on REF (default `origin/master`)? No ref is moved
+- `./framework/work.sh check [--ref REF] [--rebase]` — preflight only: is
+  `bots` based on REF (default `origin/master`)? No ref is moved
   and no checkout is touched; the exit status is the answer. `--rebase` adds the
   throwaway-worktree replay for when REF has genuinely moved.
 - `./framework/work.sh rebase [--continue|--abort|--skip]` — fetch and rebase the
@@ -178,8 +175,8 @@ The other verbs in the loop:
   the link stays a link); it prints a no-op line when the bundle already matches the branch, and commits
   nothing. `--dry-run` reports what would be written and stops. Before it replaces the file it re-checks that the branch still contains
   `origin/master`, so a bundle built on a stale base cannot be written at all.
-- `./framework/work.sh integrate [branch...]` — replay slice branches onto `bots`
-  and publish (the runtime-dir bundle; no commit); an approved head lands through the merge queue
+- `./framework/work.sh integrate [branch...]` — replay slice branches onto `bots`;
+  an approved head lands through the merge queue
   (`tools/roadmap/roadmap queue add N`), which runs this. With no names it replays the **ready** branches only (never every
   `slice/*`); a named branch that is in flight, already integrated or stale is
   refused, because re-applying an integrated branch stops on the first empty pick
@@ -188,7 +185,7 @@ The other verbs in the loop:
   refusal prints the exact `git rebase --onto`).
 - `./framework/work.sh promote [--check]` — rebuild the image and re-stand the
   live stack, after the promotion gates above pass (re-checked immediately before
-  the rebuild; the gate refuses a bundle that is out of sync with `bots`). The merge
+  the rebuild). The merge
   queue runs it once per batch.
 - `./framework/work.sh log [args...]` — `git log --oneline` of the framework commits.
 - `./framework/work.sh finish` — back to `master`, branch kept.
@@ -206,7 +203,7 @@ git -C trinitycore checkout bots   # the framework, in the tree
 # ... edit, then ...
 git -C trinitycore add -A && git -C trinitycore commit
 ./build-trinitycore.sh             # builds that committed revision
-./framework/work.sh publish        # refresh the export when it should be handed on / promoted
+./framework/work.sh publish        # only to move or save the fork
 
 # for "change one line and look at it": dev-loop.sh builds the working tree into a persistent
 # build directory and deploys artifacts - no image, no publish
@@ -246,14 +243,13 @@ The rebase itself is:
 # resolve them, then:
 git -C trinitycore add <files>
 ./framework/work.sh rebase --continue  # or --skip, or --abort
-./framework/work.sh publish            # re-export against the new base
 ./build-trinitycore.sh
 ```
 
 `--abort` puts the branch back on the last good state; `--skip` drops the commit
 it stopped on. A conflict is always inside `bots` and stops nothing else — the
-checkout can stay on `master`, and a failing `check` means only that the *export*
-has to be rebased and re-published before the framework can be handed on.
+checkout can stay on `master`, and a failing `check` means that upstream
+has moved on; landings go on without it.
 
 ## What a build actually consumes
 
@@ -279,8 +275,7 @@ promotion report) — live in [`docs/build-tooling.md`](../docs/build-tooling.md
 - **The branch stays based on `origin/master` — rebase, never merge.**
   `trinitycore/` is the clone that gets fast-forwarded, and a merge commit in
   `bots` would make the bundle's `origin/master..bots` no longer a linear replay
-  of upstream churn, which is what the export gates assume (`check`, `publish`,
-  promotion, and the drift refusal).
+  of upstream churn, which is what `check` and `publish` assume.
 - **The bundle's identity is the ref it carries, not its bytes.** Two
   `git bundle create` runs over the same commits are not byte-identical (object
   packing order differs), so `publish` reads the bundle's ref sha
