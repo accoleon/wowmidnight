@@ -548,7 +548,7 @@ def compute_log(dun, ref):
     damage, taken, side = places.log_side(mpc, dun, r)
     value, need = mpc.ref_forces(r)
     killed = {b["encounter"] for b in dun.bosses}
-    bounds, why = places.log_bounds(dun, r, side, damage)
+    bounds, why = places.log_bounds(dun, r, side)
     if why:
         raise mpc.Fail(f"no start for {places.why_said(why)}")
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
@@ -808,9 +808,9 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
         lost = reach(**done)
         lost = lost if lost is not None and lost < min(end, span_s or math.inf) else None
         span_s = lost or span_s
-    rows = db.read(key, span_s)
+    rows = db.read(key, span_s, dun)
     t1 = time.monotonic()
-    side = Side(dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    side = rows.side
     way = dun.route(key.route)
     bounds = places.key_bounds(dun, rows, side)
     place_at = places.place_namer(bounds)

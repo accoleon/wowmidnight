@@ -56,19 +56,6 @@ def keys_of(archive, mode):
     return {(k.run, k.instance): k for k in byplace.arc.Archive(archive, MC.runtime_root()).keys(MC.SPEC_NAMES, mode)}
 
 
-def preload(ctxs):
-    """Reads what `paired` asks of these contexts, for the processes forked afterwards; what fails is left to the analysis to report."""
-    for ctx in ctxs:
-        if ctx.pair and (ctx.ref.record or {}).get("run_id"):
-            try:
-                dun = dungeon(byplace.dungeon_file(ctx.ref))
-                for path in {str(P.db.path) for P in ctx.parties}:
-                    keys_of(path, dun.mode)
-                _ = dun.logged
-            except (MC.Fail, byplace.arc.ArchiveError, OSError, ValueError, KeyError):
-                return
-
-
 def paired(ctx, sec, parties):
     """The parties of [(party, window)] whose key is compared with the reference's run, and a source line naming both groups."""
     run = str((ctx.ref.record or {}).get("run_id") or "")
@@ -125,8 +112,8 @@ def phase_ends(layout, ref):
 
 def read_ends(ref, layout):
     """(`phase_ends`, None), or (None, why the log has none)."""
-    side = byplace.places.log_side(MC, layout, ref)
-    read, creatures, why = phases.of_log(layout, ref, (side[0], side[2]))
+    side = byplace.places.log_rows(MC, layout, ref)[1]
+    read, creatures, why = phases.of_log(layout, ref, side)
     if why:
         return None, why
     out = {}
@@ -135,7 +122,7 @@ def read_ends(ref, layout):
             continue
         end = x["end"]
         if x["kind"] == "boss" and not x["died"]:   # a boss that yields has no death: its fight ends with the last blow on it
-            end = max(h.t for h in side[0] if h.target in x["keys"])
+            end = max(side.last[k] for k in x["keys"])
         if end is not None:
             out[x["name"]] = end
     return out, None
@@ -148,13 +135,13 @@ def cut(ctx, sec, rw, parties):
         if book.layout is None:
             raise MC.Fail(book.why)
         ends = phase_ends(book.layout, ctx.ref)
-        want = book._read_keys()
+        found = {P: book.key(P) for P, _ in parties}
     except (MC.Fail, byplace.places.Fail) as e:
         sec.notes.append(f"the windows are not cut to one stretch of the route, the log is read whole: {e}")
         return Stretch(parties)
     out, lengths, rows, uncut = [], [], {}, []
     for P, w in parties:
-        got = gathers._KEYS[want[P]]
+        got = found[P]
         if got is None or got[2]:
             uncut.append(f"{MC.party_name(P, parties)} ({'no such key' if got is None else got[2]})")
             continue

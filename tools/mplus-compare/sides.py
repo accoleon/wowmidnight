@@ -206,16 +206,19 @@ class Sides(Ours):
             return col("ts").is_between(r.start_ms, r.end_ms or 10 ** 15)
         return col("ts").is_between(r.zero_ms + int(round(rw.lo * 1000)), r.zero_ms + int(round(rw.hi * 1000)))
 
+    def log_kind(self, rw):
+        """The pages the party's damage in the window is read from."""
+        had, self.ref.fallbacks = self.ref.fallbacks, set()
+        try:
+            MC.ref_damage_events(self.ref, *((None, None) if rw is None else (rw.lo, rw.hi)))
+            return ("DamageTaken", "Enemies") if self.ref.fallbacks else FULL
+        finally:
+            self.ref.fallbacks |= had
+
     def log_blows(self, rw):
         """The hits of the log's players and their pets on creatures in the window. Raises as `ref_damage_events` does where no page covers it."""
         lo, hi = (None, None) if rw is None else (rw.lo, rw.hi)
-        had, self.ref.fallbacks = self.ref.fallbacks, set()
-        try:
-            MC.ref_damage_events(self.ref, lo, hi)
-            kind = ("DamageTaken", "Enemies") if self.ref.fallbacks else FULL
-        finally:
-            self.ref.fallbacks |= had
-        a = self.actors
+        kind, a = self.log_kind(rw), self.actors
         return self.once(("log_blows", kind, lo, hi), lambda: frames.log_events(self.ref, *kind).filter(col("type") == "damage", self.in_window(rw))
                          .join(a.filter(col("owner").is_not_null()).select(source="actor", actor="owner", source_entry="entry"), on="source")
                          .join(a.select("actor", "spec"), on="actor").join(a.filter(~col("friend"), ~col("player")).select("entry", "name", target="actor"), on="target")

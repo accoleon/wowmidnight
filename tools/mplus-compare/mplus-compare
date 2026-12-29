@@ -3418,8 +3418,7 @@ ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "hea
 
 def analysed(name, ctx):
     """The Section of one analysis. One that calculates in Polars is a generator: it yields its plan, a lazy frame a table, and is sent the results."""
-    got = ANALYSES[name](ctx)
-    return frames.finished([got])[0] if inspect.isgenerator(got) else got
+    return frames.finished(functools.partial(ANALYSES[name], ctx))
 
 
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
@@ -4283,7 +4282,7 @@ def place_options(f):
 def run_places(names, kw, ctx):
     """The sections of byplace.NAMES asked for, from one read of the logs and keys."""
     logs, keys = byplace.collect(ctx, kw["dungeon"])
-    return [sec for sec, _ in frames.finished([byplace.section(n, logs, keys, kw["length"]) for n in names])]
+    return [frames.finished(functools.partial(byplace.section, n, logs, keys, kw["length"]))[0] for n in names]
 
 
 def make_place_command(name):
@@ -4300,137 +4299,67 @@ for _n in byplace.NAMES:
     make_place_command(_n)
 
 
-# `all` runs its reads and analyses in forked processes: the longest analyses start first
-ALL_WORKERS, ALL_NICE = 8, 10
-SLOWEST = ("targets", "idle", "tank-gather", "census", "audit", "cooldowns", "survival", "gather")
-_REPORT = None   # (options, `load` of them) of the report being made, inherited by the processes that make it
-
-
-# the events of a log that more than one analysis reads
-SHARED_EVENTS = (("DamageDone", "Friendlies"), ("DamageTaken", "Friendlies"), ("Healing", "Friendlies"), ("Buffs", "Friendlies"), ("Casts", "Friendlies"),
-                 ("Casts", "Enemies"), ("Interrupts", "Friendlies"), ("Deaths", "Friendlies"), ("Deaths", "Enemies"))
-
-
-class SideJob:
-    """The side of a key (`byplace.read_key`) of a `gathers.read_party` job."""
-
-    def __init__(self, job):
-        self.job = job
-
-    def result(self):
-        side = self.job.result()["side"]
-        if isinstance(side, Exception):
-            raise side
-        return side
-
-
-def start_worker():
-    """A process of `all`: low priority."""
-    os.nice(max(0, ALL_NICE - os.nice(0)))
-
-
-def keep_events(ref, *kind):
-    """Has the merged events of one kind kept, for the parent to load."""
-    ref.events(*kind, check=False)
-
-
-def share(pool, ctxs, places=None):
-    """Reads what the analyses of these contexts have in common, once, for the processes that `pool` (forks.Forks) starts afterwards: the
-    logs' events, the gathers of the logs and keys, and our rows of the kinds in AHEAD. A log that lacks something is left to the analysis that
-    needs it to report. `places`: the data file to read the sides of the first context by, whose jobs are returned as (logs, keys)."""
-    refs = list({(r.code, r.fight): r for c in ctxs for r in (c.ref, *c.more_refs)}.values())
-    kinds = [(r, kind) for r in refs for kind in SHARED_EVENTS]
-    jobs = [pool.submit(keep_events, r, *kind, weight=100) for r, kind in kinds if not r.kept(*kind)]
-    for j in jobs:
-        j.result()
-    logs = byplace.submit_logs(pool, ctxs[0], places, weight=90) if places else []
-    jobs, keys = [], []
-    for c in ctxs:
-        mine = places if c is ctxs[0] else None
-        both = mine and c.win.book.layout and Path(mine) == c.win.book.layout.file      # one read of a key serves its gathers and its side
-        read, parties = c.win.book.preload(pool, [c.ref, *c.more_refs], byplace.labels(c) if both else {}, weight=95)
-        jobs += read + list(parties.values())
-        if mine:
-            keys = [SideJob(parties[P]) for P in c.parties] if both else byplace.submit_keys(pool, c, mine)
-    for r, kind in kinds:
-        r.events(*kind, check=False)
-        pool.step(0)
-    stretch.preload(ctxs)
-    pool.step(0)
-    ctxs[0].spells._db2()
-    for j in jobs:
-        j.wait()
-    return logs, keys
-
-
-def weight_of(name):
-    return len(SLOWEST) - SLOWEST.index(name) if name in SLOWEST else 0
-
-
-def run_analysis(name):
-    """(section, its failure, the reference fallbacks it met) of one analysis of the report; the section is None where there is nothing to
-    print."""
-    kw, loaded = _REPORT
+def report_part(name, kw, loaded, met):
+    """The Section of one analysis of the report, None where there is nothing to print; `met` takes the reference fallbacks it meets."""
     ref = loaded[0]
-    ref.fallbacks = set()
-    try:
-        c = build_ctx(kw, name, loaded)
-        if name == "tank-position" and not ref.positions():
-            return None, None, ref.fallbacks   # no cached page carries positions
-        return with_gathers(analysed(name, c), c), None, ref.fallbacks
-    except Fail as e:
-        sec = Section(name, f"{name}: not run")
-        sec.notes.append(str(e))
-        return sec, str(e), ref.fallbacks
+    ref.fallbacks = met
+    c = build_ctx(kw, name, loaded)
+    if name == "tank-position" and not ref.positions():
+        return None   # no cached page carries positions
+    got = ANALYSES[name](c)
+    if inspect.isgenerator(got):
+        plan = next(got)
+        tables = yield plan
+        ref.fallbacks = met
+        try:
+            got.send(tables)
+        except StopIteration as end:
+            got = end.value
+    return with_gathers(got, c)
 
 
 @cli.command("all", help="every analysis with its default window (or --window for all); --out writes the bundle")
 @common
 @place_options
 def all_(**kw):
-    global _REPORT
     loaded = load(kw)
     ctx = build_ctx(kw, next(iter(ANALYSES)), loaded)
-    _REPORT = kw, loaded
-    places = None
+    secs, failed, met = [], 0, {name: set() for name in ANALYSES}
+    parts, left_out, broken = {n: functools.partial(report_part, n, kw, loaded, met[n]) for n in ANALYSES}, None, None
+    sides.Ours.whole = True
     try:
-        places = byplace.dungeon_file(ctx.ref, kw["dungeon"])
+        byplace.dungeon_file(ctx.ref, kw["dungeon"])
     except Fail as e:
         if kw["dungeon"]:
             raise
         left_out = str(e)
-    secs, failed, met = [], 0, set()
-    with forks.Forks(forks.limit(ALL_WORKERS), start_worker) as pool:
-        reads, sections, broken = share(pool, [ctx], places), [], None
-        if places:
-            try:
-                logs, keys = [[j.result() for j in side] for side in reads]
-                sections = [pool.submit(byplace.sections, n, logs, keys, kw["length"], weight=len(SLOWEST)) for n in byplace.NAMES]
-            except Fail as e:
-                broken = e
-        jobs = {n: pool.submit(run_analysis, n, weight=weight_of(n)) for n in ANALYSES}
-        for name in ANALYSES:
-            sec, why, fallbacks = jobs[name].result()
-            if name == next(iter(ANALYSES)):
-                met = fallbacks
-            if why:
-                failed += 1
-                print(f"{TOOL}: {name}: {why}", file=sys.stderr)
-            if sec:
-                secs.append(sec)
-        ctx.ref.fallbacks = set(met)
-        if not places:
-            print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {left_out}", file=sys.stderr)
-        else:
-            try:
-                if broken:
-                    raise broken
-                secs += [j.result() for j in sections]
-            except Fail as e:
-                failed += 1
-                secs.append(Section("abilities", "abilities, uptime, presses: not run"))
-                secs[-1].notes.append(str(e))
-                print(f"{TOOL}: {', '.join(byplace.NAMES)}: {e}", file=sys.stderr)
+    if not left_out:
+        try:
+            logs, keys = byplace.collect(ctx, kw["dungeon"])
+            parts |= {n: functools.partial(byplace.section, n, logs, keys, kw["length"]) for n in byplace.NAMES}
+        except Fail as e:
+            broken = e
+    got = dict(zip(parts, frames.attempted(parts.values())))
+    for name in ANALYSES:
+        sec = got[name]
+        if isinstance(sec, Fail):
+            failed += 1
+            print(f"{TOOL}: {name}: {sec}", file=sys.stderr)
+            why, sec = str(sec), Section(name, f"{name}: not run")
+            sec.notes.append(why)
+        if sec:
+            secs.append(sec)
+    ctx.ref.fallbacks = met[next(iter(ANALYSES))]
+    broken = broken or next((got[n] for n in byplace.NAMES if isinstance(got.get(n), Fail)), None)
+    if left_out:
+        print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {left_out}", file=sys.stderr)
+    elif broken:
+        failed += 1
+        secs.append(Section("abilities", "abilities, uptime, presses: not run"))
+        secs[-1].notes.append(str(broken))
+        print(f"{TOOL}: {', '.join(byplace.NAMES)}: {broken}", file=sys.stderr)
+    else:
+        secs += [got[n][0] for n in byplace.NAMES]
     emit(secs, kw, ctx)
     if failed:
         sys.exit(1)
