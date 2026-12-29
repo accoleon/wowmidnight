@@ -4529,10 +4529,10 @@ def emit_pairs(secs, pairs, ours_specs, as_json, out):
 @click.option("--json", "as_json", is_flag=True, help="print the tables as JSON")
 @click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here")
 def topped_(ours_specs, ref, party, level, cache, show, as_json, out):
-    pairs, notes = timeline.collect(ours_specs, ref, None, set(party.split(",")) if party else None, level, cache, (topped.read_key, topped.read_log))
+    pairs, notes = timeline.collect(ours_specs, ref, None, set(party.split(",")) if party else None, level, cache)
     if show:
         a, b = map(float, show.split("-"))
-        return render_text([topped.shown(key, a, b) for key, _ in pairs], sys.stdout)
+        return render_text(topped.shown([key for key, _ in pairs], a, b), sys.stdout)
     secs = topped.analyse(pairs)
     secs[0].notes += notes
     emit_pairs(secs, pairs, ours_specs, as_json, out)

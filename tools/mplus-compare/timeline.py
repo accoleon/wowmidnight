@@ -457,11 +457,16 @@ def read_log(selector, layout_path, cache_dir):
     return plain(side, {**side["rows"], "freed": side["freed"]})
 
 
-def read_key(path, run, instance, layout_path, label):
+def one_key(path, run, instance, layout_path, label):
+    """(one key as `key_side` has it, its rows as the frames `plain` takes)."""
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     k = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
     side = key_side(db, MC.Ours(str(path)), k, db.read(k), layout, label)
-    return plain(side, {name: x.drop("k") for name, x in key_frames([side]).items()})
+    return side, {name: x.drop("k") for name, x in key_frames([side]).items()}
+
+
+def read_key(path, run, instance, layout_path, label):
+    return plain(*one_key(path, run, instance, layout_path, label))
 
 
 # ---------------------------------------------------------------- names and what a creature's ability is
