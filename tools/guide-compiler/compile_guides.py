@@ -19,7 +19,7 @@ Usage:
 
     # with the world-DB passes (tc-probe's snapshot: tools/tc-probe/README.md) and the coverage report
     tools/guide-compiler/compile_guides.py --coverage \
-        --db "docker exec tc-probe-db mysql -uroot -ptcprobe world -N -e"
+        --db "docker exec tc-probe-db mysql --default-character-set=utf8mb4 -uroot -ptcprobe world -N -e"
 
 Output:
     <out>/routes.jsonl     one JSON record per normalised guide step

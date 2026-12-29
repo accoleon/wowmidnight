@@ -26,7 +26,7 @@ NETWORK = "tc-probe"
 MYSQL_IMAGE = "mysql:8.4"
 TC_IMAGE = "trinitycore/trinitycore:local"
 ROOT_PASSWORD = "tcprobe"
-MYSQL_CMD = f"docker exec {DB_CONTAINER} mysql -uroot -p{ROOT_PASSWORD} world -N -e"
+MYSQL_CMD = f"docker exec {DB_CONTAINER} mysql --default-character-set=utf8mb4 -uroot -p{ROOT_PASSWORD} world -N -e"
 INPUT_NAMES = ("tdb_world_dump", "sql_updates_world", "trinitycore_image")
 READY_TIMEOUT_S = 180
 
