@@ -32,6 +32,8 @@ PROGRESS = {"objective", "accepted", "turned_in", "objectives_done", "done"}
 EXACT_MS = 60_000
 # A wait for a respawn this long is the server's spawn data or a queue of bots, not the guide's route.
 RESPAWN_WAIT_MS = 180_000
+# Online time this long without any progress is a stall, whether or not the bot recorded a failure.
+SILENT_MS = 300_000
 
 
 class Fail(Exception):
@@ -127,7 +129,7 @@ class Bot:
 
     def read_events(self, events):
         start = last = run = None
-        progress, reasons, waiting, waits = None, [], None, []
+        progress, reasons, waiting, quiet = None, [], None, []
         for file, run_id, t, subsystem, kind, payload in events:
             if (file, run_id) != run:
                 if start is not None:
@@ -153,9 +155,9 @@ class Bot:
                 if reasons:
                     self.stalls.append((progress or t, t, reasons))
                     reasons = []
-                elif waiting is not None:
-                    quest = json.loads(payload).get("quest") if payload else 0
-                    waits.append((waiting, t, [(quest or 0, "respawn_wait")]))
+                else:
+                    data = json.loads(payload) if payload else {}
+                    quiet.append((progress or t, waiting, t, data.get("quest") or data.get("quest_id") or 0))
                 progress, waiting = t, None
                 if kind == "turned_in":
                     self.quests.append((t, json.loads(payload).get("xp") or 0))
@@ -163,7 +165,13 @@ class Bot:
             self.spans.append((start, last))
         if reasons:
             self.stalls.append((progress or last, last, reasons))
-        self.stalls += [w for w in waits if self.online(w[0], w[1]) >= RESPAWN_WAIT_MS]
+        elif progress:
+            quiet.append((progress, waiting, last, 0))
+        for since, waiting, t, quest in quiet:
+            if self.online(since, t) >= SILENT_MS:
+                self.stalls.append((since, t, [(quest, "respawn_wait" if waiting else "no_progress")]))
+            elif waiting and self.online(waiting, t) >= RESPAWN_WAIT_MS:
+                self.stalls.append((waiting, t, [(quest, "respawn_wait")]))
 
     def online(self, a, b):
         return sum(max(0, min(b, e) - max(a, s)) for s, e in self.spans)
@@ -304,8 +312,8 @@ def main(target, bots, since, until, from_level, as_json):
     """Compare the leveling speed of BOTS on TARGET (`live` or a running slice), by guide source and class.
 
     BOTS are names. The rate is the character's whole XP gain (quests, kills, objectives, exploration) divided by its
-    active time: online time less every stretch from the last progress before a step failure to the next progress, and
-    less respawn waits of three minutes or more. Parked time is offline and never counted. A bot's guide source is the one it spent the window on.
+    active time: online time less every stretch from the last progress before a step failure to the next progress, less
+    every stretch of five minutes or more without progress, and less respawn waits of three minutes or more. Parked time is offline and never counted. A bot's guide source is the one it spent the window on.
 
     Two sections: the whole window, and the levels every bot of the comparison has played (from --from-level up), where
     each bot earned the same XP. A `~` marks an XP total estimated between two recorded ones.

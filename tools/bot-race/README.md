@@ -17,7 +17,8 @@ tools/bot-race/bot-race <slice> <bot>...                               # the sli
 - **Online time** runs from a login to its logout, or to the last event before a server stop.
 - **Stalled time** runs from the last progress before a step failure to the next progress (an objective, an accept, a
   turn-in, a finished step), its online part only. A wait for a respawn of three minutes or more is stalled time too, from
-  the wait to the next progress (`respawn_wait`): it measures the spawn data and the queue of bots, not the route. Parked time is offline and is never counted.
+  the wait to the next progress (`respawn_wait`): it measures the spawn data and the queue of bots, not the route. Five
+  minutes or more without any progress are stalled time as well, although the bot recorded no failure (`no_progress`). Parked time is offline and is never counted.
 - **Active time** is online less stalled time. The rate is XP divided by active time; a group's rate is its bots' XP
   divided by their active time, not a mean of rates.
 - **Guide source** is the one the bot spent most of the window on.
