@@ -924,7 +924,7 @@ class Run:
                                       f"{t.resolution} {t.fps} fps (a new slice: take run --slice <new name>)")
                 # A client logged in on the camera's game account fails the stage's camera line.
                 self.client("close", "--wait", "60", what="client.sh close")
-                # The server keeps the closed client's session for a minute, and the stage's camera line refuses until it is gone.
+                # The stage's camera line refuses while the server still holds the closed client's session.
                 for left in reversed(range(CLIENT_GONE_TRIES)):
                     rc, out = self.stack("stage", self.slice, stage, "--timeout", "1200", what="stack.sh stage", ok=(0, 1) if left else (0,))
                     if rc == 0:
@@ -961,12 +961,11 @@ class Run:
         # `addon install` also puts the harness back in Interface/AddOns, which every --no-harness launch parks again:
         # the carrier is installed once per client tree.
         carrier = self.client_files() / "Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
-        if not (carrier.is_file() and "local WTH_PICK_NAME = " in carrier.read_text(errors="replace")):
+        if not (carrier.is_file() and "local WTH_ENTER = " in carrier.read_text(errors="replace")):
             self.client("addon", "install", "--secure", what="client.sh addon install --secure")
         self.observe("mark", "--log", "Bots.log", self.take_dir / "bots.cursor", what="observe mark")
-        self.client("launch", "--no-harness", "--character", t.camera, what="client.sh launch")
-        self.client("screen", "--wait-for", "character-list", "--timeout", "180", what="client.sh screen")
-        return "pass", f"client at the character list, {t.camera} selected (secure carrier, no harness)"
+        self.client("launch", "--no-harness", "--character", t.camera, "--enter", what="client.sh launch")
+        return "pass", f"client launched, {t.camera} entered the world (secure carrier, no harness)"
 
     def phase_enter_world(self):
         _, out = self.client("enter-world", "--wait", "180", what="client.sh enter-world")

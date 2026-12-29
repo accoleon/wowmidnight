@@ -11,8 +11,24 @@
 -- copy. In the glue screens this block selects that character in the list (the list's own selectGuid
 -- route, lastCharacterIndex and a deferred CharacterSelect_SelectCharacter) and returns; nothing below
 -- runs at the glue screens.
+-- World entry: `client.sh launch --enter` sets WTH_ENTER in the installed copy. The block then enters the
+-- world as soon as the character list allows it, with the picked character when WTH_PICK_NAME names one.
 local WTH_PICK_NAME = ""
+local WTH_ENTER = false
 if C_Glue and C_Glue.IsOnGlueScreen and C_Glue.IsOnGlueScreen() then
+	if WTH_ENTER then
+		local entered = false
+		CreateFrame("Frame"):SetScript("OnUpdate", function()
+			if entered or not (CharacterSelect and CharacterSelect:IsVisible()) then return end
+			if not IsCharacterListReceived() or not CharacterSelect_AllowedToEnterWorld() then return end
+			if WTH_PICK_NAME ~= "" then
+				local info = GetBasicCharacterInfo(GetCharacterGUID(GetCharacterSelection()))
+				if not info or info.characterName ~= WTH_PICK_NAME then return end
+			end
+			entered = true
+			CharacterSelect_EnterWorld()
+		end)
+	end
 	if WTH_PICK_NAME ~= "" then
 		local pick = CreateFrame("Frame")
 		pick:RegisterEvent("CHARACTER_LIST_UPDATE")

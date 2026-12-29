@@ -353,14 +353,14 @@ def point(ctx: Ctx, tok: str) -> dict:
 # ------------------------------------------------------------------------------------------------
 # the verbs
 # ------------------------------------------------------------------------------------------------
-@verb("launch", "[--wait N|--no-wait]", "start the launcher and wait for the world socket")
+@verb("launch", "[--wait N|--no-wait] [--enter] [--character NAME]", "start the launcher and wait for the world socket; --enter: for the world, entered by the secure carrier")
 def _launch(ctx, a):
     # a bare number is the wait; anything `--`-prefixed is client.sh's own option and passes through
     # (`launch --no-wait` is the launch a glue client needs - see tests/first-login.test)
     ctx.client(["launch"] + (a if not a or a[0].startswith("--") else ["--wait", a[0]]))
 
 
-@verb("enter-world", "[--wait N]", "press Return and wait for characters.online")
+@verb("enter-world", "[--wait N]", "press Return until the client starts to load, then wait until its loading screen is gone")
 def _enter_world(ctx, a):
     ctx.client(["enter-world"] + a)
 
