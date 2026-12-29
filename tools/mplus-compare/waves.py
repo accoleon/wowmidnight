@@ -7,7 +7,7 @@ import polars as pl
 import timeline
 import topped
 from frames import seconds
-from polars import col, lit, when
+from polars import col, lit
 
 MC = None
 APART_S = 3          # creatures struck first within this long after the cast belong to its wave

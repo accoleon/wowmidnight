@@ -1,8 +1,9 @@
 """`mplus-compare kills`: how long each creature of a dungeon lives, who damages it and the order a gather dies in, over whole keys, every
 stored log of about the keys' level beside every key of ours.
 
-Each side, a log or a key, is read into one plain dictionary (`read_log`, `read_key`); `settle` gives every struck creature the second it
-appeared, and every number is counted from those by one rule. What a member does to a creature is the damage it deals to it, whatever deals
+Each side, a log or a key, is read into one plain dictionary (`read_log`, `read_key`), side by side in processes; `counted` puts what was done
+to each creature into it, from one plan over every side; `settle` gives every struck creature the second it appeared, and every number is
+counted from those by one rule. What a member does to a creature is the damage it deals to it, whatever deals
 it: area damage, cleave, pets (on their owner) and damage over time. The casts that name a creature are a column beside that and judge nothing.
 
 A creature is in the fight from its first blow, dealt or taken (places.Side: a stretch of 20 s without one begins its life anew). A summoned
@@ -12,19 +13,21 @@ side counts from the first blow on both, so that both read one clock.
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import bisect
-import json
 import multiprocessing
 import os
 import statistics
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from itertools import accumulate
 from pathlib import Path
 
 import byplace
+import frames
 import phases
+import polars as pl
+import sides as readers
 import timeline
+from frames import shared
+from polars import col, lit
 
 arc, places = byplace.arc, byplace.places
 MC = None
@@ -40,57 +43,47 @@ SPECS_SHOWN = 3
 MELEE = (0, 1)
 OVER = ("killed", "yielded")   # how a creature's fight ends for good in creature_combat
 ROLES = ("tank", "dps", "healer")
+AIMED = ("rotation", "heal", "cooldown", "kick", "item")      # the sources of the casts of ours that name a creature
+# the frames a side brings to the plan
+HIT = dict(t=pl.Float64, member=pl.Int64, creature=pl.String, amount=pl.Int64)
+UNIT = dict(side=pl.Int64, creature=pl.String, first=pl.Float64, died=pl.Float64)
+CAST = dict(entry=pl.Int64, spell=pl.Int64)
+TAKEN = dict(entry=pl.Int64, spell=pl.Int64, original=pl.Int64)
+PLACE = dict(side=pl.Int64, n=pl.Int64, a=pl.Float64, b=pl.Float64)
 
 
 # ---------------------------------------------------------------- reading a side
 
-def struck(layout, fight, damage, hits, killed, ended):
-    """{creature: its life and the damage on it}. `hits`: [(s, member, creature, amount)] in the order of s; `killed`: {creature: s};
-    `ended`: the encounters won, whose boss is dead at its last blow when nothing says so."""
-    totals = defaultdict(lambda: ([], [0]))
-    for t, m, _, amount in hits:
-        totals[m][0].append(t)
-        totals[m][1].append(amount)
-    sums = {m: (times, list(accumulate(v))) for m, (times, v) in totals.items()}
-    own = lambda m, a, b: sums[m][1][bisect.bisect_right(sums[m][0], b)] - sums[m][1][bisect.bisect_left(sums[m][0], a)]  # noqa: E731
+def lived(layout, fight, killed, ended):
+    """[(creature, entry, the second it was first seen, the second it died)] of the creatures of a fight, in the order of the fight's.
+    `killed`: {creature: s}; `ended`: the encounters won, whose boss is dead at its last blow when nothing says so."""
     boss = {c: e for e, c in layout.creature.items() if c}
-    ever = {}
-    for x in damage:
-        ever.setdefault(x.target, x.t)
-        ever[x.target] = min(ever[x.target], x.t)
-    out = {}
+    out = []
     for key, life in fight.life.items():
         entry = fight.entry[key]
         a, b = life[0][0] if entry in boss else life[-1][0], life[-1][1]
-        died = killed.get(key, b if boss.get(entry) in ended else None)
-        out[key] = dict(entry=entry, ever=ever[key], first=a, died=died, by={}, at={}, own={})
-    for t, m, key, amount in hits:
-        u = out.get(key)
-        if u and t >= u["first"]:
-            u["by"][m] = u["by"].get(m, 0) + amount
-            u["at"].setdefault(m, t)
-    for u in out.values():
-        if u["died"] is not None:
-            u["own"] = {m: own(m, u["first"], u["died"]) for m in sums}
-    return {k: u for k, u in out.items() if u["died"] is None or sum(u["by"].values()) >= CRITTER}
+        out.append((key, entry, a, killed.get(key, b if boss.get(entry) in ended else None)))
+    return out
 
 
-def by_place(read, units, hits, deaths, fight, end):
+def windows(side):
+    """[(phase, from, to)] of the gather and boss phases a side began."""
+    by_name = {x["name"]: x for x in side["read"]}
+    return [(by_name[name], a, side["end"] if b is None else b) for name, a, b in phases.bounds(side["read"]) if by_name[name]["kind"] != "way"]
+
+
+def by_place(side, dealt):
     """[{place, boss, dps, to_blow, to_stand, to_last, order, deaths, killed [(entry, s after the stand, creature)]}] of the gather and boss
-    phases a side began, from `phases.read`."""
-    out, by_name = [], {x["name"]: x for x in read}
+    phases a side began. `dealt`: {phase's number: the damage on creatures in it}."""
+    units, fight, deaths, out = side["units"], side["fight"], side["deaths"], []
     died = sorted(u["died"] for u in units.values() if u["died"] is not None)
-    for name, a, b in phases.bounds(read):
-        x = by_name[name]
-        if x["kind"] == "way":
-            continue
-        b = end if b is None else b
+    for n, (x, a, b) in enumerate(windows(side)):
         stand, keys = x["stand"], [k for k in x["keys"] if k in units]
         killed = [(units[k]["entry"], units[k]["died"] - stand, k) for k in keys if units[k]["died"] is not None] if stand is not None and len(keys) >= LEAST else []
-        fought = sum(fight.fight[int(a):int(b)])
-        left = died[bisect.bisect_left(died, a) - 1] if died and died[0] < a else 0.0
+        fought = sum(fight[int(a):int(b)])
+        left = max((t for t in died if t < a), default=0.0)
         order = x.get("order")
-        out.append(dict(place=name, boss=x["kind"] == "boss", dps=sum(h[3] for h in hits if a <= h[0] < b) / fought if fought else None,
+        out.append(dict(place=x["name"], boss=x["kind"] == "boss", dps=dealt.get(n, 0) / fought if fought else None,
                         deaths=sum(a <= t < b for t in deaths), to_blow=a - left, to_stand=None if stand is None else stand - left,
                         to_last=None if x["end"] is None else x["end"] - a, order=None if order is None or stand is None else order - stand, killed=killed))
     return out
@@ -131,26 +124,24 @@ def read_log(selector, layout_path, cache_dir):
     for e in r.events("Deaths", "Enemies", check=False):
         if e["type"] == "death":
             killed.setdefault(key(e, "target"), r.fs(e["timestamp"]))
-    aims = Counter(entry(target) for rows in MC.ref_player_casts(r, None, None).values() for _, spell, target, _ in rows
-                   if npc(target) and spell not in MELEE)
+    aimed = [entry(target) for rows in MC.ref_player_casts(r, None, None).values() for _, spell, target, _ in rows
+             if npc(target) and spell not in MELEE]
     deaths = [r.fs(e["timestamp"]) for e in r.events("Deaths", "Friendlies", check=False) if e["type"] == "death" and e.get("targetID") in players]
-    dealt = defaultdict(Counter)
-    for x in taken:
-        dealt[x.entry][x.spell] += x.original
-    hits = sorted(((x.t, x.guid, x.target, x.amount) for x in damage), key=lambda h: h[0])
     ended = {b["encounter"] for b in layout.bosses}
-    units = struck(layout, fight, damage, hits, killed, ended)
     name = str(r.record.get("run_id") or r.selector)
-    notes, rows = [], []
+    notes = []
     read, _, why = phases.of_log(layout, r, (damage, fight))
     if why:
         notes.append(f"log {name} is in no table by phase: {why}")
+        read = []
     else:
         notes += phases.said(read, f"log {name}")
-        rows = by_place(read, units, hits, deaths, fight, fight.n)
+    hits = pl.DataFrame([[x.t for x in damage], [x.guid for x in damage], [x.target for x in damage], [x.amount for x in damage]], schema=HIT)
     return dict(label=name, log=True, level=r.record.get("mythic_level"), members={m: dict(spec=p["spec"], role=p["role"]) for m, p in players.items()},
-                twin=(sorted(str(p["name"]) for p in players.values()), (r.end_ms or 0) - r.start_ms), units=units, begun=begun, casts=casts, summons={k: v[:2] for k, v in summons_of(r).items()}, combat={},
-                aims=dict(aims), dealt={e: dict(v) for e, v in dealt.items()}, places=rows, notes=notes, spells={i: n for i, n in abilities.items() if n},
+                twin=(sorted(str(p["name"]) for p in players.values()), (r.end_ms or 0) - r.start_ms), life=lived(layout, fight, killed, ended),
+                damage=hits.select("t", "creature"), hits=hits, begun=begun, casts=casts, summons={k: v[:2] for k, v in summons_of(r).items()}, combat={}, aimed=aimed,
+                taken=pl.DataFrame([[x.entry for x in taken], [x.spell for x in taken], [x.original for x in taken]], schema=TAKEN), read=read, fight=list(fight.fight),
+                end=fight.n, deaths=deaths, notes=notes, spells={i: n for i, n in abilities.items() if n},
                 names={a["gameID"]: a.get("name") for a in actors.values() if a.get("gameID") and a.get("type") != "Player"})
 
 
@@ -169,11 +160,7 @@ def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
     rows, ours = db.read(key), MC.Ours(str(path))
-    P = MC.Party(ours, key.run, key.group, key.start_ms, key.level, key.instance)
-    P.members = key.members
     lo, hi, second = key.start_ms, key.start_ms + int(rows.end * 1000), lambda t: (t - key.start_ms) / 1000
-    P.chain = [(t, g, json.loads(p)) for g in key.members for t, p in ours.q(
-        "select t, payload from event where guid=? and run_id=? and feature='pull' and type='chain' and t between ? and ? order by t", g, run, lo, hi)]
     fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
     killed, combat = dict(fight.killed), {}
     if ours.q("select 1 from sqlite_master where name='creature_combat'"):
@@ -186,18 +173,89 @@ def read_key(path, run, instance, layout_path, label):
     for t, _, kind, d in ours.kind_rows("Combat", "timeline", ("enemy_cast_begin", "enemy_cast"), lo, hi, run):
         if d.get("instance_id") == instance:
             (begun if kind == "enemy_cast_begin" else casts).append((second(t), d.get("caster_entry"), d.get("spell")))
-    aims = Counter(d.get("target_entry") for g in key.members for _, _, _, d in MC.dedupe_casts(MC.our_casts(P, g, lo, hi, ("rotation", "heal", "cooldown", "kick", "item")))
-                   if d.get("target_entry"))
-    hits = our_hits(db, key, rows)
     ended = {e.encounter for e in rows.encounters if e.result == "kill"}
-    units = struck(layout, fight, rows.damage, hits, killed, ended)
     read, _, why = phases.of_key(layout, path, key, rows, fight)
-    return dict(label=label, log=False, level=key.level, members={m: dict(spec=p["spec"], role=p["role"]) for m, p in key.members.items()}, units=units, begun=begun,
-                casts=casts, summons={}, combat=combat, aims=dict(aims), dealt={}, spells={}, names={}, notes=phases.said(read, f"key {label}") + ([f"key {label} is in no table by phase: {why}"] if why else []),
-                places=by_place(read, units, hits, [t for t, _ in rows.died], fight, rows.end))
+    damage = rows.hits.select("t", creature="target")
+    return dict(label=label, log=False, level=key.level, members={m: dict(spec=p["spec"], role=p["role"]) for m, p in key.members.items()},
+                life=lived(layout, fight, killed, ended), damage=damage, hits=pl.DataFrame(our_hits(db, key, rows), schema=HIT, orient="row"),
+                party=(str(path), key.run, key.group, key.start_ms, key.level, key.instance, key.members), span=(lo, hi), begun=begun, casts=casts, summons={},
+                combat=combat, spells={}, names={}, notes=phases.said(read, f"key {label}") + ([f"key {label} is in no table by phase: {why}"] if why else []),
+                read=[] if why else read, fight=list(fight.fight), end=rows.end, deaths=[t for t, _ in rows.died])
 
 
 # ---------------------------------------------------------------- counting
+
+def aimed_at(sides):
+    """(side, entry) of each cast that names a creature, of every side: a log's from what was read, ours from the members' casts, each press once."""
+    out, parties, wins, opened = [], [], [], {}
+    for i, side in enumerate(sides):
+        if side["log"]:
+            out.append(pl.LazyFrame({"entry": side["aimed"]}, schema=dict(entry=pl.Int64)).select(side=lit(i, pl.Int64), entry="entry"))
+            continue
+        path, *key, members = side["party"]
+        P = MC.Party(opened.get(path) or opened.setdefault(path, MC.Ours(path)), *key)
+        P.members = members
+        parties.append(P)
+        wins.append((P, MC.Win(*side["span"]), i))
+    if parties:
+        ours = readers.Ours(parties)
+        cast = ours.spaced(ours.casts([(P, w) for P, w, _ in wins], AIMED), ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350)
+        at = pl.LazyFrame([(n, i) for n, (_, _, i) in enumerate(wins)], schema=dict(party=pl.Int64, side=pl.Int64), orient="row")
+        out.append(cast.filter(col("target_entry") != 0).join(at, on="party").select("side", entry="target_entry"))
+    return pl.concat(out)
+
+
+def plan(sides):
+    """What is counted over the hits, casts and blows taken of every side."""
+    def every(name, shape):
+        return pl.concat([s[name].lazy().select(lit(i, pl.Int64).alias("side"), *shape) for i, s in enumerate(sides)])
+    units = pl.LazyFrame([(i, c, a, died) for i, s in enumerate(sides) for c, _, a, died in s["life"]], schema=UNIT, orient="row").pipe(shared)
+    hits = every("hits", HIT).pipe(shared)
+    ever = every("damage", ("t", "creature")).group_by("side", "creature").agg(ever=col("t").min())
+    by = (units.join(hits, on=["side", "creature"]).filter(col("t") >= col("first")).group_by("side", "creature", "member")
+          .agg(amount=col("amount").sum(), at=col("t").min()))
+    # a member's damage from a creature's first blow to its death: the running sum of its damage at the death less the one before the first blow
+    running = (hits.group_by("side", "member", "t").agg(col("amount").sum()).sort("side", "member", "t")
+               .with_columns(sum=col("amount").cum_sum().over("side", "member")).drop("amount").pipe(shared))
+    pairs = units.drop_nulls("died").join(hits.select("side", "member").unique(), on="side")
+    own = (pairs.sort("died").join_asof(running, left_on="died", right_on="t", by=["side", "member"], check_sortedness=False).rename({"sum": "to"}).drop("t")
+           .sort("first").join_asof(running, left_on="first", right_on="t", by=["side", "member"], allow_exact_matches=False, check_sortedness=False)
+           .select("side", "creature", "member", own=col("to").fill_null(0) - col("sum").fill_null(0)))
+    places = pl.LazyFrame([(i, n, a, b) for i, s in enumerate(sides) for n, (_, a, b) in enumerate(windows(s))], schema=PLACE, orient="row")
+    dealt = places.join(hits, on="side").filter(col("t") >= col("a"), col("t") < col("b")).group_by("side", "n").agg(col("amount").sum())
+    cast = pl.concat([pl.LazyFrame([(i, kind, e, sp) for i, s in enumerate(sides) for _, e, sp in s[kind]], schema={"side": pl.Int64, "kind": pl.String, **CAST}, orient="row")
+                      for kind in ("begun", "casts")]).group_by("side", "kind", "entry", "spell").len()
+    taken = pl.concat([s["taken"].lazy().select(side=lit(i, pl.Int64), entry="entry", spell="spell", original="original") for i, s in enumerate(sides) if s["log"]])
+    return dict(ever=ever, by=by, own=own, dealt=dealt, cast=cast, taken=taken.group_by("side", "entry", "spell").agg(col("original").sum()),
+                aims=aimed_at(sides).group_by("side", "entry").len())
+
+
+def counted(sides):
+    """Gives every side `units` ({creature: its life and the damage on it}), `places`, and by creature entry `aims`, `dealt` and `counts`. A creature
+    that dies of less damage than CRITTER is left out."""
+    got = frames.results(plan(sides))
+    ever = {(i, c): t for i, c, t in got["ever"].iter_rows()}
+    for i, s in enumerate(sides):
+        s["units"] = {c: dict(entry=e, ever=ever[i, c], first=a, died=died, by={}, at={}, own={}) for c, e, a, died in s.pop("life")}
+        s.update(aims={}, dealt=defaultdict(dict), counts=dict(begun={}, casts={}))
+    for i, c, m, amount, at in got["by"].iter_rows():
+        u = sides[i]["units"][c]
+        u["by"][m], u["at"][m] = amount, at
+    for i, c, m, amount in got["own"].iter_rows():
+        sides[i]["units"][c]["own"][m] = amount
+    for i, entry, n in got["aims"].iter_rows():
+        sides[i]["aims"][entry] = n
+    for i, entry, spell, amount in got["taken"].iter_rows():
+        sides[i]["dealt"][entry][spell] = amount
+    for i, kind, entry, spell, n in got["cast"].iter_rows():
+        sides[i]["counts"][kind][entry, spell] = n
+    dealt = defaultdict(dict)
+    for i, n, amount in got["dealt"].iter_rows():
+        dealt[i][n] = amount
+    for i, s in enumerate(sides):
+        s["units"] = {c: u for c, u in s["units"].items() if u["died"] is None or sum(u["by"].values()) >= CRITTER}
+        s["places"] = by_place(s, dealt[i])
+
 
 def one_log_a_fight(logs):
     """(the logs without a second upload of a key already read, notes)."""
@@ -279,7 +337,7 @@ def measure(sides, entry, bars):
     lives, runs = lives_of(sides, entry), len(sides)
     units = [u for s in sides for u in s["units"].values() if u["entry"] == entry]
     n = len(units)
-    per = lambda rows: {b: sum(e == entry and sp in ids for s in sides for _, e, sp in s[rows]) / n if n else None for b, ids in bars.items()}  # noqa: E731
+    per = lambda rows: {b: sum(s["counts"][rows].get((entry, sp), 0) for s in sides for sp in ids) / n if n else None for b, ids in bars.items()}  # noqa: E731
     damage = [sum(u["by"].values()) for _, u in lives]
     long = [(d, u["died"] - u["appear"]) for d, (_, u) in zip(damage, lives) if u["died"] - u["appear"] >= SHORT_S]
     firsts, dealers = first_blows(lives)
@@ -294,7 +352,7 @@ def creatures(logs, keys, name):
     finished cast of each cast-bar spell there."""
     bars = defaultdict(lambda: defaultdict(set))
     for s in (*logs, *keys):
-        for _, entry, spell in s["begun"]:
+        for entry, spell in s["counts"]["begun"]:
             bars[entry][name(spell)].add(spell)
     out = {}
     for entry in {u["entry"] for s in (*logs, *keys) for u in s["units"].values()}:
@@ -519,4 +577,5 @@ def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUN
     if not logs:
         raise MC.Fail("no stored log to compare these keys with: " + "; ".join(notes or [f"none within {around} levels"]))
     logs, twins = one_log_a_fight(logs)
+    counted([*logs, *keys])
     return logs, keys, dict(known), notes + twins
