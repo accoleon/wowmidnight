@@ -35,7 +35,7 @@ git -C "$SRC" cherry-pick $commits
 ''',
     "build": '''#!/bin/bash
 echo "build $(date +%s.%N) $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
-[ -n "$FAKE_BUILD_SLEEP" ] && sleep "$FAKE_BUILD_SLEEP"
+while [ -e "$T/hold-build" ]; do sleep 0.05; done
 echo "build-end $(date +%s.%N)" >> "$CALLS"
 if [ -e "$SRC/BREAK" ]; then echo "fake compile error: BREAK present"; exit 1; fi
 exit 0
@@ -121,7 +121,7 @@ class Scenario:
             os.environ, T=str(t), SRC=str(self.src), BRANCH="bots", CALLS=str(self.calls), NOTIFY=str(t / "notify.log"),
             ROADMAP_ROOT=str(t / "rm"), RUNTIME_ROOT=str(t / "runtime"), WOW_STATE_DIR=str(t / "state"),
             WOW_TRANSCRIPT_ROOTS="", WOW_LANDING_LOCK=str(t / "runtime/locks/landing.lock"),
-            WOW_QUEUE_DIRECT="1", WOW_QUEUE_SOCKET=f"wow-queue-selftest-{t.name}", WOW_QUEUE_GRACE="2",
+            WOW_QUEUE_DIRECT="1", WOW_QUEUE_SOCKET=f"wow-queue-selftest-{t.name}", WOW_QUEUE_GRACE="1",
             WOW_QUEUE_DAEMON_CMD=f"{DRAIN} serve", WOW_QUEUE_GUARD_CMD=str(t / "bin/guard"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
             WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"),
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"), WOW_QUEUE_CHECK_CMD=str(t / "bin/check"),
@@ -347,7 +347,9 @@ def lock():
     s = Scenario("lock")
     s.item(1, {"a.txt": "a\n"})
     expect(s.add(1).returncode == 0, "add")
-    env = dict(s.env, FAKE_BUILD_SLEEP="4")
+    env = s.env
+    hold = s.t / "hold-build"
+    hold.touch()
     d = subprocess.Popen([str(DRAIN), "run"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     deadline = time.time() + 60
     while not s.lines("build ") and time.time() < deadline:
@@ -358,9 +360,13 @@ def lock():
     expect(nw.returncode == 3, f"--no-wait rc {nw.returncode}: {nw.stdout}{nw.stderr}")
     w = subprocess.Popen([str(WORK), "integrate", "slice/none"], env=wenv, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
+    waiting = w.stdout.readline()
+    while waiting and "waiting for the landing lock" not in waiting:
+        waiting += w.stdout.readline()
+    hold.unlink()
     d_out, _ = d.communicate(timeout=120)
     drain_end = time.time()
-    w_out, _ = w.communicate(timeout=120)
+    w_out = waiting + w.communicate(timeout=120)[0]
     work_end = time.time()
     expect(d.returncode == 0, f"drain rc {d.returncode}: {d_out}")
     expect("waiting for the landing lock (held by pid" in w_out and "queue drain" in w_out, f"no waiting line: {w_out[:400]}")
@@ -551,7 +557,7 @@ def daemon():
     lands in the next batch, an orphaned `landing` row is failed, and the daemon exits after its grace."""
     s = Scenario("daemon")
     s.env.pop("WOW_QUEUE_DIRECT")
-    env = dict(s.env, FAKE_BUILD_SLEEP="3")   # the daemon inherits the first client's env
+    env = s.env
     for n, f in ((1, "a"), (2, "b"), (3, "c"), (4, "d")):
         s.item(n, {f"{f}.txt": f"{f}\n"})
 
@@ -564,27 +570,29 @@ def daemon():
         while time.time() < end:
             if cond():
                 return
-            time.sleep(0.2)
+            time.sleep(0.05)
         raise AssertionError(f"timed out waiting for {what}; daemon log:\n" + log())
 
     def log():
-        p = s.t / "runtime/queue/daemon.log"
-        return p.read_text() if p.exists() else "(no daemon log)"
+        return "".join(p.read_text() for p in s.t.rglob("daemon.log"))
 
     def up():
         return "not running" not in subprocess.run([str(DRAIN), "status"], env=env, capture_output=True, text=True).stdout
 
+    hold = s.t / "hold-build"
+    hold.touch()
     (s.t / "guardfail").touch()
     r = add(1)
     expect(r.returncode == 2 and "in flight" in r.stderr, f"guard refusal not synchronous: {r.returncode} {r.stderr}")
     expect(s.qstate(1) is None, "a refused head was inserted")
-    expect(up(), "queue add did not start the daemon")
+    expect("listening" in log(), "queue add did not start the daemon")   # not up(): on a busy host its grace may be over
     (s.t / "guardfail").unlink()
     r = add(1)
     expect(r.returncode == 0 and "enqueued" in r.stdout, f"add 1: {r.stdout}{r.stderr}")
     wait(lambda: s.lines("build"), "batch 1 to start building")
     r = add(2)   # batch 1 is mid-build: this one must not be dropped
     expect(r.returncode == 0, f"add 2 during a landing: {r.stdout}{r.stderr}")
+    hold.unlink()
     wait(lambda: s.qstate(1) == "landed" and s.qstate(2) == "landed", "items 1 and 2 to land")
     expect(len(s.lines("promote")) == 2, f"expected two batches, got promotes {s.lines('promote')}")
     wait(lambda: not up(), "the daemon to exit after its grace", secs=15)
@@ -604,7 +612,9 @@ def daemon_reload():
     s.env.pop("WOW_QUEUE_DIRECT")
     code = s.t / "code"
     code.write_text("v1")
-    s.env.update(FAKE_BUILD_SLEEP="2", WOW_QUEUE_CODE=str(code))
+    s.env.update(WOW_QUEUE_CODE=str(code))
+    hold = s.t / "hold-build"
+    hold.touch()
 
     def log():
         return "".join(p.read_text() for p in s.t.rglob("daemon.log"))
@@ -613,7 +623,7 @@ def daemon_reload():
         end = time.time() + secs
         while not cond():
             expect(time.time() < end, f"timed out waiting for {what}; daemon log:\n{log()}")
-            time.sleep(0.2)
+            time.sleep(0.05)
 
     for n, f in ((1, "a"), (2, "b")):
         s.item(n, {f"{f}.txt": f"{f}\n"})
@@ -621,6 +631,7 @@ def daemon_reload():
     wait(lambda: s.lines("build"), "batch 1 to start building")
     code.write_text("v2")
     expect(s.add(2).returncode == 0, "add 2")
+    hold.unlink()
     wait(lambda: s.qstate(1) == "landed" and s.qstate(2) == "landed", "items 1 and 2 to land")
     text = log()
     expect(text.count("restarting on it") == 1 and text.count("listening") == 2, text)
@@ -888,7 +899,7 @@ SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-session
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
-JOBS = 8   # scenarios at once; each has its own temp repositories, roadmap and socket
+JOBS = 16   # scenarios at once; each has its own temp repositories, roadmap and socket
 
 
 def run_one(name):

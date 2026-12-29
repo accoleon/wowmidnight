@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
+# shellcheck disable=SC2015,SC2329  # the pass/fail reporters always return 0; run_sections invokes the functions
 #
 # End-to-end regression smokes for the framework workflow guards and the CLI entry hardening. Disposable: every repo root it builds lives under
 # $BASE, and nothing outside $BASE is ever written.
@@ -27,6 +27,10 @@ GUARDS="$REPO/framework/lib/guards.mjs"
 # first, then bun's own install dir, because a non-interactive shell sources no rc file.
 BUN="$(command -v bun 2>/dev/null || true)"
 [ -n "$BUN" ] || BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+# shellcheck source=framework/tests/lib-fixture.sh
+source "$REPO/framework/tests/lib-fixture.sh"
+# shellcheck source=tools/tests/sections.sh
+source "$REPO/tools/tests/sections.sh"
 BASE="${TMPDIR:-/tmp}/guards-fixture"
 mkdir -p "$BASE" || exit 1
 # An empty $FIX is not a cosmetic failure: the fixture's `cd`s would fail, and `set -uo pipefail` (no
@@ -34,8 +38,10 @@ mkdir -p "$BASE" || exit 1
 # `r1.txt` there. So the parent is created and the mktemp is fail-closed.
 FIX="$(mktemp -d "$BASE/fixes.XXXXXX")" || exit 1
 [ -n "$FIX" ] || exit 1
-BIN="$FIX/bin"
-mkdir -p "$BIN"
+TOP="$FIX"
+# A stub docker comes first on PATH: the guards ask it about the live stack.
+section_begin() { FIX="$TOP/$1"; BIN="$FIX/bin"; write_fixture_stubs "$FIX/stubs" "$BIN"; export PATH="$BIN:$PATH"; }
+section_end() { printf '%d passed, %d failed\n' "$pass" "$fail"; [ "$fail" = 0 ]; }
 pass=0; fail=0
 ok()   { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
 bad()  { fail=$((fail+1)); printf 'FAIL  %s\n' "$1"; }
@@ -114,6 +120,7 @@ unchanged() { # unchanged <label> <root> <before>
     fi
 }
 
+t_targets() {
 echo "================ A. the module's --targets gate (what work.sh integrate runs) ================"
 AR="$FIX/A/root"; make_root "$AR"
 gA() { timeout 60 "$BUN" "$GUARDS" "$@" --root "$AR"; }
@@ -142,7 +149,9 @@ run gA integration --check --branches slice/nowork
 check "--check <already integrated> -> exit 1" "$RC" "1"
 has   "--check still reports the refusal on stdout" "$OUT" "BLOCKED"
 unchanged "the module mutated nothing across every --targets case" "$AR" "$a_before"
+}
 
+t_integrate() {
 echo "================ B. work.sh refuses before mutating ================"
 BR="$FIX/B/root"; make_root "$BR" 1
 
@@ -227,7 +236,9 @@ run wsh "$BR" publish
 check "publish -> exit 0" "$RC" "0"
 has   "publish reports the export" "$OUT" "published bots.bundle"
 check "the bundle carries the new bots tip" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$BR/trinitycore" rev-parse bots)"
+}
 
+t_invocation() {
 echo "================ D. invocation robustness (space, '#', '%', symlink, import) ================"
 DR="$FIX/D/root"; make_root "$DR"
 ODD="$FIX/D/odd #1 100%"; mkdir -p "$ODD"
@@ -284,7 +295,9 @@ run "$BUN" "$GUARDS" check --quiet --ref nope --root "$DR"
 check "--quiet on a blocked check exits 1" "$RC" "1"
 has   "--quiet suppresses only the SUCCESS report: a failure is still printed" "$OUT" "FAILED"
 has   "--quiet on a blocked check still prints the liveness line" "$ERR" "guards: check verdict=blocked"
+}
 
+t_migrations() {
 echo "================ F. the migration delegation (tools/sql-migration is the ONE implementation) ================"
 # guards.mjs decides no migration class itself: it spawns
 # `python3 tools/sql-migration/wow-sql-migration check --json --tree trinitycore --local local_sql_fixes
@@ -399,8 +412,9 @@ run fp --check --json
 check "exit 2 with no document exits 1" "$RC" "1"
 jok "the refusal names the check that could not run" "p.blockers.some(b=>b.includes('the migration check could not run'))"
 jok "nothing is forwarded as if a document had arrived" "!p.blockers.some(b=>b.startsWith('migrations: '))"
+}
 
-echo
+t_db2_tables() {
 echo "================ G. the wowdb2 tables.py drift gate (item 507) ================"
 # guards extracts DB2Metadata.h / DB2LoadInfo.h / DB2Stores.cpp of the BRANCH with `git show`, runs
 # `dev-tools/wowdb2/gen_tables.py --check` against them (WOWDB2_DATASTORES_DIR), and turns drift into a
@@ -458,8 +472,9 @@ gen
 run gp --check
 hasnt "regenerated -> the blocker is gone" "$OUT" "wowdb2 tables.py is stale"
 unset WOWDB2_DATA_DIR
+}
 
-echo
+t_boss_events() {
 echo "================ H. the bot_boss_event_cast drift gate (item 1047) ================"
 # guards runs `tools/boss-event-compiler/check_ref.py --repo trinitycore --ref bots` (an archive of the BRANCH's
 # boss scripts + generated characters SQL, then `compile_boss_events.py --check`); drift is a promotion
@@ -511,8 +526,9 @@ rm "$HR/tools/boss-event-compiler/check_ref.py"
 run hp --check --json
 hjok "skipped is a warning" "p.warnings.some(w=>w.includes('bot_boss_event_cast: check skipped'))"
 hjok "skipped is not a blocker" "!p.blockers.some(b=>b.includes('bot_boss_event_cast'))"
+}
 
-echo
+t_rotations() {
 echo "================ I. the rotation-migration gate ================"
 # guards archives contrib/bots/rotations, contrib/bots/rotation-dsl and the characters migrations of the BRANCH and
 # runs its `compile_dsl.py --verify-migrations`; a `stale:` line is a promotion blocker / integration warning, a
@@ -558,7 +574,9 @@ git -C "$IT" rm -rq contrib/bots/rotation-dsl; icommit "no compiler"
 run ip --check --json
 ijok "skipped is a warning" "p.warnings.some(w=>w.includes('rotation migrations: check skipped'))"
 ijok "skipped is not a blocker" "!p.blockers.some(b=>b.includes('rotation migrations'))"
+}
 
-echo
-echo "=== $pass passed, $fail failed (fixture $FIX) ==="
-[ "$fail" = 0 ] || exit 1
+run_sections t_targets t_integrate t_invocation t_migrations t_db2_tables t_boss_events t_rotations
+rc=$?
+echo "fixture $TOP"
+exit "$rc"
