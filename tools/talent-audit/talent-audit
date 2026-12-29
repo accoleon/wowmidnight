@@ -22,7 +22,7 @@ verdict on whether our core does something with it:
 
 The heuristics are the functions `Auditor.judge_*` below; the client data is DB2 through dev-tools/wowdb2, the
 handler tables are parsed from the trinitycore sources, the script rows from the world SQL (the pinned TDB dump,
-trinitycore/sql/updates/world, local_sql_fixes/world) or, with --db, from a mysql command line (the tc-probe
+trinitycore/sql/updates/world) or, with --db, from a mysql command line (the tc-probe
 snapshot: `docker exec tc-probe-db mysql -uroot -ptcprobe world -N -e`).
 """
 
@@ -371,10 +371,9 @@ def load_code(tc, world_sql, db_cmd=None, server_log=None, log=lambda s: None):
 
 
 def world_sql_files(checkout):
-    """The world SQL in application order: the TDB dump, then trinitycore/sql/updates/world, then local_sql_fixes/world."""
+    """The world SQL in application order: the TDB dump, then trinitycore/sql/updates/world."""
     files = sorted((checkout / "tdb").glob("TDB_full_world_*.sql"))[-1:]
-    for d in (tc_root() / "sql" / "updates" / "world", checkout / "local_sql_fixes" / "world"):
-        files += sorted(Path(d).rglob("*.sql"), key=lambda p: p.name)
+    files += sorted((tc_root() / "sql" / "updates" / "world").rglob("*.sql"), key=lambda p: p.name)
     return files
 
 

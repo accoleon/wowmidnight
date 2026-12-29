@@ -108,7 +108,6 @@ wowmidnight/
 ├── configs/         # bnetserver.conf, worldserver.conf, bots.d/bots.conf
 ├── data/, client/, tdb/, mysql/, initdb/, logs/  # extracted client data, client copy, TDB dumps, DB data + first-boot init, logs
 ├── framework/       # work.sh + work, lib/, patch-map.tsv, README.md, bots.bundle (ignored link into $RUNTIME_ROOT/framework/)
-├── local_sql_fixes/ # DB fixes (wow-sql-fixes)
 ├── tools/, dev-tools/wowdb2/, .claude/          # CLIs and compilers, DB2 reader, skills/agents/hooks
 ├── docs/            # designs and guides (reference/ holds audit notes)
 ├── third-party-cores/  # read-only reference checkouts (ignored; `tools/framework/framework cores pull|mine`)

@@ -93,7 +93,7 @@ it writes. What it refuses, on both entry points:
 |Gate|Refuses when|
 |---|---|
 |tree|`trinitycore/` has uncommitted changes (the build and the merge read it)|
-|live surface|`configs/*.conf`, `docker-compose.yml`, `trinitycore/` or `local_sql_fixes/{world,characters}/` are dirty — every other stray is warned, not refused|
+|live surface|`configs/*.conf`, `docker-compose.yml` or `trinitycore/` are dirty — every other stray is warned, not refused|
 |slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
 |conf|a config key the code reads is unset in the live conf the worldserver mounts (`configs/worldserver.conf` or `configs/bots.d/bots.conf`; the `Missing name …` per-read WARN) — the scan prints the lines, never edits the file|
 |migrations|a file would run after a later-named applied file (or a fork file it must not override) and overwrite its rows, a file that runs again is not safe to run twice, or a subject file breaks its rules — `tools/sql-migration/README.md`|

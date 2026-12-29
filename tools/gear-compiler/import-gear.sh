@@ -5,7 +5,7 @@
 #
 # The compiled data is derived from licensed addon content and must never be
 # committed. Only the schema and the two key->core-data map tables live in
-# local_sql_fixes/characters/. See tools/gear-compiler/compile_gear.py and
+# trinitycore/sql/updates/characters/bots/. See tools/gear-compiler/compile_gear.py and
 # docs/bot-autogearing.md.
 #
 # Usage:
@@ -46,8 +46,8 @@ fi
 
 # 1. Apply the gear schema + key mapping tables (idempotent; also applied by the
 #    worldserver auto-updater).
-for gearSchema in "$repo"/local_sql_fixes/characters/bots_1_schema_bot_gear*.sql \
-        "$repo/local_sql_fixes/characters/bots_2_data_bot_gear_maps.sql"; do
+for gearSchema in "$repo"/trinitycore/sql/updates/characters/bots/bots_1_schema_bot_gear*.sql \
+        "$repo/trinitycore/sql/updates/characters/bots/bots_2_data_bot_gear_maps.sql"; do
     echo "applying schema $(basename "$gearSchema")..."
     dbq -i "$container" "$db" < "$gearSchema"
 done

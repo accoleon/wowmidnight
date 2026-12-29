@@ -14,7 +14,7 @@ both import: the one source of world facts for both.
 ## The snapshot
 
 What live loads, with no live stack: the pinned TDB world dump (`tdb/TDB_full_world_*.sql`) plus
-`trinitycore/sql/updates/world` and `local_sql_fixes/world`, applied by TrinityCore's own updater
+`trinitycore/sql/updates/world`, applied by TrinityCore's own updater
 (`worldserver -u`) into a throwaway MySQL container `tc-probe-db` (network `tc-probe`). The trees are the main
 checkout's, the ones docker-compose.yml mounts; the updater container gets the same bind mounts.
 
@@ -22,8 +22,8 @@ checkout's, the ones docker-compose.yml mounts; the updater container gets the s
     tools/tc-probe/tc-probe snapshot build --no-rebuild    # exit 1 naming the stale inputs instead
     tools/tc-probe/tc-probe snapshot status                # key, stale or not and why, the `updates` row count
 
-The key is the sha256 of four inputs: the TDB world dump, the `sql/updates/world` tree, the
-`local_sql_fixes/world` tree, and the `trinitycore/trinitycore:local` image id. Any one changing makes the
+The key is the sha256 of three inputs: the TDB world dump, the `sql/updates/world` tree and
+the `trinitycore/trinitycore:local` image id. Any one changing makes the
 snapshot stale. State lives in `$RUNTIME_ROOT/tc-probe/`: `mysql/` (the datadir), `worldserver.conf`
 (generated), `updater.log`, `key.json` (written only after a successful build).
 
@@ -91,7 +91,7 @@ exemption and the starters in `detail`) and `unspawned_runtime` (the giver and t
 
 Both compilers write `defects.tsv` (`kind`, `id`, `quest`, `entry`, `src_line`, `detail`), a "Defects" section
 in `report.md` (counts by kind, the event-gated count) and `characters_bot_guide_step_defect.sql` to their build
-directory, never to `local_sql_fixes/`. The SQL holds the DDL plus the dead-target rows only (`owner` `guide`
+directory, never to `trinitycore/sql/`. The SQL holds the DDL plus the dead-target rows only (`owner` `guide`
 or `travel`, `ref_id` = `bot_guide_step.id` / `bot_travel_edge.id`). A `phase_unreached` finding and the giver
 rule's report-only kinds stay out of the SQL.
 An event-only target is not a defect: it gets the `game_event` gate in its condition.

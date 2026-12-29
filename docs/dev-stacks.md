@@ -76,7 +76,7 @@ An old `stacks/evidence-archive-…` citation resolves with `tools/evidence/evid
 | DB | `./mysql/` | `stacks/active/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
 | bots | the full pool (`tools/bot-config/wow-bot-config show Bot.AutoLogin.Min`) | a count, not a choice — `--bots N` (default 2) sets Min *and* Max; the pool keeps the first `min(Max, enabled roster entries)` enabled bots online **in guid order**, and the clone's roster is the live one, so *which* bots come up is the roster's lowest guids. Named bots: `./stack.sh party` |
 | logs | `logs/worldserver/Server.log` | `stacks/active/<name>/logs/worldserver/Server.log` |
-| shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
+| shared read-only | — | `data/` (30 GB of mmaps/maps), `tdb/` |
 
 Integration stays **serial** (the framework is a linear sequence of commits); only *implementation* is
 parallel. Landing belongs to the merge queue (`tools/roadmap/roadmap queue add N`, run by the reviewing

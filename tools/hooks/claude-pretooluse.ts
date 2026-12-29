@@ -399,7 +399,7 @@ function withoutHelpSegments(cmd: string): string {
 }
 
 // Repo-relative prefixes that are live surfaces for every subagent.
-const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|local_sql_fixes\/)/;   // the roadmap master is outside git (the CLI gates worktree writes)
+const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/)/;   // the roadmap master is outside git (the CLI gates worktree writes)
 
 /**
  * The parts of a Bash command a shell would execute: heredoc bodies are dropped (unless the heredoc feeds

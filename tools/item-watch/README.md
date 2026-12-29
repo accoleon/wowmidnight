@@ -64,7 +64,7 @@ reading and checks again every `--pace-interval` seconds; with `--no-wait` it st
 `pending` for a resume. An unreadable pace stops the loop.
 
 `.claude/settings.json` is not changed. Its `ask` entries are live-surface edits (`configs/`, `docker-compose.yml`,
-`trinitycore/`, `local_sql_fixes/`), `docker compose`, `./build-trinitycore.sh`, `work.sh integrate|promote`,
+`trinitycore/`), `docker compose`, `./build-trinitycore.sh`, `work.sh integrate|promote`,
 `framework integration integrate`, `framework promotion promote`, `framework prune prune`, `work.sh publish`,
 `./dev-loop.sh` and `./stack.sh template`. A headless session cannot be asked about them: in `auto` mode the
 classifier decides and a refused call fails instead of prompting. The prompt forbids those commands, so a session

@@ -93,13 +93,13 @@ const topEdit = (file_path: string, agent_type: string): HookInput => ({ tool_na
 check("top-level claude: docker compose ps", top("docker compose ps", "claude"), "allow");
 check("top-level claude: live console", top("tools/observe/observe live console x", "claude"), "allow");
 check("top-level claude: integrate", top("framework/work.sh integrate", "claude"), "allow");
-check("top-level claude: edit local_sql_fixes", topEdit(`${ROOT}/local_sql_fixes/characters/x.sql`, "claude"), "allow");
+check("top-level claude: edit live sql", topEdit(`${ROOT}/trinitycore/sql/updates/characters/bots/x.sql`, "claude"), "allow");
 check("general-purpose subagent: docker compose", bash("docker compose ps", "general-purpose"), "deny");
 check("Explore subagent: live console", bash("tools/observe/observe live console x", "Explore"), "deny");
 check("general-purpose subagent: edit live conf", edit(`${ROOT}/configs/worldserver.conf`, "general-purpose"), "deny");
 check("wow_slice without agent_id: docker compose", top("docker compose ps", "wow_slice"), "deny");
 check("wow_tooling without agent_id: live console", top("tools/observe/observe live console x", "wow_tooling"), "deny");
-check("wow_tooling without agent_id: edit live sql", topEdit(`${ROOT}/local_sql_fixes/characters/x.sql`, "wow_tooling"), "deny");
+check("wow_tooling without agent_id: edit live sql", topEdit(`${ROOT}/trinitycore/sql/updates/characters/bots/x.sql`, "wow_tooling"), "deny");
 check("subagent: quoted mention is not a route", bash('tools/roadmap/roadmap record 1 --what "observe live console and docker compose"', "general-purpose"), "allow");
 check("subagent: heredoc mention is not a route", bash("cat > /tmp/x <<'EOF'\ndocker compose up\nEOF", "general-purpose"), "allow");
 check("subagent: bash -c docker compose", bash('bash -c "docker compose up"', "general-purpose"), "deny");

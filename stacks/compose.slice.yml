@@ -16,7 +16,7 @@
 #     drive it through `docker exec` and the pty console (see docs/dev-stacks.md)
 #   * per-stack bind mounts: mysql datadir (a btrfs reflink clone), logs,
 #     configs, and the server's executables (server/, written by dev-loop.sh)
-#   * `data/`, `local_sql_fixes/` and `tdb/` are shared READ-ONLY (30 GB of
+#   * `data/` and `tdb/` are shared READ-ONLY (30 GB of
 #     mmaps/maps; nothing in them is written at runtime, so every stack reads
 #     the same copy instead of duplicating it)
 #   * a small bot pool and a small InnoDB buffer pool, because the point of a
@@ -119,9 +119,6 @@ services:
       # change keeps the live tree until it is recreated, which `dev-loop.sh`'s migration preflight
       # now refuses to deploy into.
       - ${STACK_DIR}/tree/sql:/home/circleci/project/sql:ro
-      - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
-      - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
-      - ./local_sql_fixes/hotfixes:/home/circleci/project/sql/custom/hotfixes:ro
       - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro
       - ./tdb/TDB_full_hotfixes_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_hotfixes_1210.26091_2026_09_09.sql:ro
       - ${LOGS_DIR}/worldserver:/logs

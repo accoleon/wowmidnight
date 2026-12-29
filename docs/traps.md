@@ -83,7 +83,7 @@ Each trap is a rule, the symptom that betrays it, and the oracle that tells. Que
   Rows applied by hand do not verify the migration path — say which path produced the numbers.
 - `updater-without-a-boot` **The updater alone, without a boot:** with the slice's worldserver stopped (two updaters must not
   race), `docker run --rm --network container:wow-<slice>-db --entrypoint worldserver -v <slice configs>:/configs:ro
-  -v <slice tree/sql>:/home/circleci/project/sql:ro -v <local_sql_fixes/{world,characters}>:/home/circleci/project/sql/custom/<db>:ro
+  -v <slice tree/sql>:/home/circleci/project/sql:ro
   trinitycore/trinitycore:local --update-databases-only -c /configs/worldserver.conf --config-dir /configs/bots.d`;
   bind an empty directory over one subdirectory to hide it from the scan, and capture stdout and
   stderr separately (`Cleanup is disabled!` goes to stderr).

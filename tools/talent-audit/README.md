@@ -45,7 +45,7 @@ Heuristics that cannot see: scripts attached by hooks to other spells, `SpellMgr
 
 ## World rows
 
-Default: the world SQL replayed in order (the pinned TDB dump, `trinitycore/sql/updates/world`, `local_sql_fixes/world`):
+Default: the world SQL replayed in order (the pinned TDB dump, `trinitycore/sql/updates/world`):
 `INSERT`/`REPLACE`/`DELETE` of `spell_script_names` and `spell_proc`; other statement forms are counted as not understood.
 `--db "docker exec tc-probe-db mysql -uroot -ptcprobe world -N -e"` reads the exact rows from the tc-probe snapshot instead.
 

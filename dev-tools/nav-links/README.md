@@ -66,7 +66,7 @@ For a **route** pair: `FOLLOWABLE`, `OVER_CAP`, `BLOCKED`, `UNANCHORED`.
 
 `--write FILE` is the DB half: it renders the candidate
 set as a **data migration** for `characters.bot_nav_link` (the table is the schema
-file `local_sql_fixes/characters/bots_1_schema_bot_nav_link.sql`,
+file `trinitycore/sql/updates/characters/bots/bots_1_schema_bot_nav_link.sql`,
 so a re-emit can never redefine it). Two rules hold:
 
 * **The gate — a set is written whole or not at all.** Any pair whose rollup is

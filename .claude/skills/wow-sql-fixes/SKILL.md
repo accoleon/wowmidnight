@@ -1,27 +1,20 @@
 ---
 name: wow-sql-fixes
-description: Local SQL fixes (`local_sql_fixes/`) — mechanism, how to add one, the passenger-mount recipe and the guide-key faction-copy trap. Read before adding or debugging one.
+description: The fork's SQL fixes (`sql/updates/<db>/bots/` on the `bots` branch) — mechanism, how to add one, the passenger-mount recipe and the guide-key faction-copy trap. Read before adding or debugging one.
 ---
 
-## Local SQL fixes (`local_sql_fixes/`)
+## SQL fixes
 
-TDB gaps `sql/updates` lacks (e.g. quest-giver relations) are patched by local SQL, applied by the
-worldserver updater (no manual import). Each file's header states its purpose.
+TDB gaps upstream's updates lack (e.g. quest-giver relations) are patched by subject files in
+`sql/updates/<db>/bots/` on the `bots` branch, applied by the worldserver updater (no manual import). Each file's header states its purpose.
 
 ### Mechanism
 
-`updates_include` (per database) holds:
+`updates_include` (per database) holds `$/sql/updates/<db> RELEASED`; `$` = `SourceDirectory`
+(`/home/circleci/project`). The live compose file bind-mounts `./trinitycore/sql` read-only onto
+`/home/circleci/project/sql`.
 
-```
-$/sql/custom/world        RELEASED
-$/sql/custom/characters   RELEASED
-$/sql/custom/hotfixes     RELEASED
-```
-
-`$` = `SourceDirectory` (`/home/circleci/project`). The live compose file bind-mounts
-`./local_sql_fixes/{world,characters,hotfixes}` read-only onto `/home/circleci/project/sql/custom/<db>`.
-
-Each start rescans them recursively, comparing file name + content hash against `updates` — an edited
+Each start rescans the folder recursively, comparing file name + content hash against `updates` — an edited
 file re-applies at the next restart, so a change to a fix is an edit in place and every fix stays
 idempotent.
 
@@ -34,9 +27,8 @@ copied). The slice never applies the live tree's SQL, and the live stack never a
 
 1. Find the file that owns the row: `tools/sql-migration/wow-sql-migration owner <table> <column>=<value>
    --db <db>`. Edit it in place. When no file owns it, write a subject file, `bots_2_data_<subject>.sql`
-   (`bots_1_schema_<table>.sql` for a table definition): in the tree, at the path `wow-sql-migration subject
-   <subject> --db <db>` prints, for SQL the `bots` branch carries, or in `local_sql_fixes/<db>/` for SQL no branch
-   carries. Never in both: a duplicated file name crash-loops the updater. Write it to run any number of times
+   (`bots_1_schema_<table>.sql` for a table definition), at the path `wow-sql-migration subject
+   <subject> --db <db>` prints. A file name that occurs twice under `sql/updates/<db>/` crash-loops the updater. Write it to run any number of times
    (`DELETE`+`INSERT`, `ON DUPLICATE KEY UPDATE`).
 2. Prove it in a slice (`./dev-loop.sh --stack <slice> --sql`); the live stack picks it up at the next
    landing or restart (procedure: `docs/operations.md`). Tooling work never recreates the live stack.

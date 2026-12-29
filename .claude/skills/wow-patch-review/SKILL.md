@@ -39,8 +39,8 @@ Read the whole diff and the code around each hunk, then answer for each change:
 
 1. **SQL files.** The updater applies a file whose name is not recorded, whatever its date, and runs an edited
    file again **alone**. So a row two files write ends with the value of whichever ran last, a row an edit stops
-   writing stays in the database unless the file deletes it, and a basename in **two mounted streams**
-   (`sql/updates/<db>/**` and `local_sql_fixes/<db>/`) aborts the whole update. A new dated file, or a second file
+   writing stays in the database unless the file deletes it, and a basename that occurs **twice under
+   `sql/updates/<db>/`** aborts the whole update. A new dated file, or a second file
    for a row another file owns, is a finding: the change belongs in the owning subject file
    (`wow-sql-migration owner <table> <column>=<value>`). Run the one implementation, do not re-derive, against the
    slice's own worktree:

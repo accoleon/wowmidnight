@@ -300,7 +300,7 @@ has   "--quiet on a blocked check still prints the liveness line" "$ERR" "guards
 t_migrations() {
 echo "================ F. the migration delegation (tools/sql-migration is the ONE implementation) ================"
 # guards.mjs decides no migration class itself: it spawns
-# `python3 tools/sql-migration/wow-sql-migration check --json --tree trinitycore --local local_sql_fixes
+# `python3 tools/sql-migration/wow-sql-migration check --json --tree trinitycore
 # --db-container wowmidnight-db` with cwd = the root, and forwards the tool's blockers/warnings (prefixed
 # `migrations: `) into its own report. The fixture stubs that tool: it reads sibling control files, so the
 # payload stays in the fixture and never touches the real repo.
@@ -314,7 +314,7 @@ write_stub() { cat > "$STUB" <<'STUBPY'
 #   stub.json    - printed verbatim, exit 0; `{"exit": 2, "stdout": <doc>}` prints the doc and exits 2;
 #                  `{"exit": 2, "stderr": "..."}` writes stderr and exits 2 (empty stdout);
 #   stub-garbage - print "not json" and exit 0
-# argv is ignored (the fixture root has no local_sql_fixes/ and no ledger).
+# argv is ignored (the fixture root has no ledger).
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 if os.path.exists(os.path.join(here, "stub-garbage")):

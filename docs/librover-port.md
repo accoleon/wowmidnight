@@ -159,7 +159,7 @@ Edge kinds:
 `1` portal (gameobject/creature, walk-in or click), `2` spellclick, `3` areatrigger, `4` gossip,
 `5` ship, `6` zeppelin, `7` tram, `8` teleport spell, `9` item (portkey/hearth), `10` dungeon/raid entrance,
 `11` taxi, `12` border, `13` floor crossing. The walk graph's side tables (`bot_travel_region`, `bot_travel_greenborder`,
-`bot_travel_wall`, `bot_travel_zone_meta`, `bot_travel_floor`, `bot_travel_inn`) and every column are in
+`bot_travel_wall`, `bot_travel_zone_meta`) and every column are in
 `tools/travel-compiler/README.md`.
 
 ## 3. LibRover engine map
@@ -210,8 +210,8 @@ row is cross-checked against the world DB except the walk graph, which has no DB
 | `T:` LibTaxi `data.lua` | `data.flightcost` neighbours, `data.taxipoints` flight masters | kind 11 |
 | `data_borders.lua` (376), `data_advanced.lua` (208) | ground-only zone seams and doorways (`-x-`, ignored by flight); `REGION` rows (`center`+`radius` or `minimapzone`, `nofly`, `dark`, `greenborders`, `in_flight`) | kind 12; `bot_travel_region` |
 | `data_floorcrossings.lua` (642), `data_indoors.lua` (9, empty) | stairs, lifts, caves and crypt entrances inside a map (`{title_atob}`/`{title_btoa}`, `<radius:>`) | kind 13 |
-| `data.lua` (1869) | `MapIDsByName` (zone name + floor -> UiMap), green borders (zone pairs that see each other, optional `cond`, one-way flag), walls (per-zone polylines, optional `cond`), `ZoneMeta` (`flyable`, `hostile`, speeds), `WhistleMaps`, `RemapData` | `bot_travel_greenborder`, `bot_travel_wall`, `bot_travel_zone_meta`, `bot_travel_floor` |
-| `data_inns.lua` (1095) | inns (`name, faction, npc, npcid, x, y`), the hearth bind candidates | `bot_travel_inn` |
+| `data.lua` (1869) | `MapIDsByName` (zone name + floor -> UiMap), green borders (zone pairs that see each other, optional `cond`, one-way flag), walls (per-zone polylines, optional `cond`), `ZoneMeta` (`flyable`, `hostile`, speeds), `WhistleMaps`, `RemapData` | `bot_travel_greenborder`, `bot_travel_wall`, `bot_travel_zone_meta` |
+| `data_inns.lua` (1095) | inns (`name, faction, npc, npcid, x, y`), the hearth bind candidates | not compiled |
 | `baked_neutral.lua` (6), `Data-Retail/LibRoverCache_*.lua` | baked walk/fly neighbour cache | not compiled (see `ProcessBakedNeighbourCache`) |
 
 Example rows: `D:data_transit.lua:687` (Jade Forest -> Elwynn, `{fac:A}` and an
@@ -273,7 +273,7 @@ text does not match the pinned data fails the compile (the data refresh is delib
 Zygor version pinned in the compiler).
 
 **World-DB gap**: the compiler drops the edge, counts it in the drop report, and a
-`local_sql_fixes` item is filed.
+SQL fix item is filed.
 
 ## 6. Hop failure
 

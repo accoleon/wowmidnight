@@ -52,8 +52,7 @@
  *         slice branch goes stale on an upstream rebase, and a routinely-true refusal gets worked around);
  *       * a leaked live-surface write in the *outer* repo - `configs/*.conf` is bind-mounted into the
  *         live worldserver (2026-09-29: a slice agent wrote `Bot.Dungeon.Wipe*` into the live conf and a
- *         `git add -A` records commit swept it in), `docker-compose.yml` defines that stack, and
- *         `local_sql_fixes/{world,characters}/` is mounted as `sql/custom/<db>` which the DBUpdater reads;
+ *         `git add -A` records commit swept it in), `docker-compose.yml` defines that stack;
  *       * a dirty `trinitycore/` tree (what the merge and the build read);
  *       * a cherry-pick stopped on the tree (a conflict, or an empty pick) - `git status` can be clean
  *         while `CHERRY_PICK_HEAD` is set, so the replay would stack on the stopped one;
@@ -78,8 +77,7 @@
  *         it has not seen, whatever its date, and re-applies a changed file alone); a filename
  *         that exists in two scanned streams aborts the whole update (`Duplicate filename`, 2026-09-29's
  *         patch 0219); an edited applied file is re-applied at boot; orphaned rows and rename collisions
- *         are reported. The tool scans `sql/updates/<db>/**`, `local_sql_fixes/<db>/**` (mounted as
- *         `sql/custom/<db>`) and the archived dirs under `sql/old/`;
+ *         are reported. The tool scans `sql/updates/<db>/**` and the archived dirs under `sql/old/`;
  *       * a missing-live-conf-key - `configs/worldserver.conf` is bind-mounted into the live worldserver
  *         and `ConfigMgr::GetValueDefault` WARNs on *every* read of an unset key (`Death.DungeonReviveAtEntrance`
  *         came from the framework but is a `Death.*` key, so a `Bot.*` sweep could not see it). The
@@ -139,7 +137,6 @@ const DEFAULTS = {
   upstream: "origin/master",
   branch: "bots",
   tree: "trinitycore",
-  localSqlFixes: "local_sql_fixes",
   bundle: "framework/bots.bundle",
   workSh: "framework/work.sh",
   stackSh: "./stack.sh",
@@ -186,11 +183,7 @@ const DEFAULTS = {
 const LIVE_SURFACE = (path) =>
   /^configs\/.*\.conf$/.test(path) ||
   path === DEFAULTS.composeFile ||
-  path.startsWith("trinitycore/") ||
-  // Only the two DB directories docker-compose bind-mounts as `sql/custom/<db>` are live surface - NOT
-  // the whole prefix: `framework/` holds the bundle every `publish` rewrites, and both tools deliberately
-  // keep that a warned-but-not-blocking class.
-  /^local_sql_fixes\/(world|characters)\//.test(path);
+  path.startsWith("trinitycore/");
 
 /// `./stack.sh list`'s STATE column (its header row and its trailing `template:` line are not rows).
 export const STACK_STATES = new Set([
@@ -1038,7 +1031,7 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
         .slice(0, 5)
         .map((s) => s.path)
-        .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 \`Bot.Dungeon.Wipe*\` leak), docker-compose.yml defines it, and local_sql_fixes/{world,characters}/ is mounted as sql/custom/<db>, which the DBUpdater reads - commit or revert, then retry`,
+        .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 \`Bot.Dungeon.Wipe*\` leak), and docker-compose.yml defines it - commit or revert, then retry`,
     );
 
   if (d.tree.dirty.length)
@@ -1256,7 +1249,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
     if (!d.strays.length) out.push("  clean - `git status --porcelain` is empty");
     else {
       out.push(
-        `  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/{world,characters}/):`,
+        `  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/):`,
       );
       if (!liveStrays.length) out.push("    (none)");
       for (const s of liveStrays) out.push(`    ${s.line}`);
@@ -1751,7 +1744,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
   const sql = { error: null, verdict: "blocked", blockers: [], warnings: [], dbs: [] };
   const sqlRun = run(cfg.python, [
     cfg.sqlMigration, "check", "--json",
-    "--tree", cfg.tree, "--local", cfg.localSqlFixes, "--db-container", cfg.live.db,
+    "--tree", cfg.tree, "--db-container", cfg.live.db,
   ]);
   // Parse FIRST, gate on the document, not on the exit code: on exit 2 (a per-db ledger read failed)
   // the tool still prints its full document, and that document's blockers already carry the per-db
@@ -2027,7 +2020,7 @@ export function promotionGuards(d, cfg = DEFAULTS) {
       `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
         .slice(0, 5)
         .map((s) => s.path)
-        .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf, docker-compose.yml and local_sql_fixes/{world,characters}/ (mounted as sql/custom/<db>, which the DBUpdater reads) are the live stack's inputs - commit or revert, then retry`,
+        .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf and docker-compose.yml are the live stack's inputs - commit or revert, then retry`,
     );
   if (d.conf.missing.length)
     blockers.push(
@@ -2124,7 +2117,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     if (!d.strays.length) out.push("  clean - `git status --porcelain` is empty");
     else {
       out.push(
-        `  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/{world,characters}/):`,
+        `  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/):`,
       );
       if (!liveStrays.length) out.push("    (none)");
       for (const s of liveStrays) out.push(`    ${s.line}`);

@@ -2,8 +2,8 @@
 """wow-sql-migration - the one implementation of this repo's SQL file rules.
 
 The worldserver's DB updater (src/server/database/Updater/UpdateFetcher.cpp) scans, per database,
-every ``.sql`` under the mounted include dirs (the tree's ``sql/updates/<db>/**`` and
-``local_sql_fixes/<db>/**`` plus the archived ``sql/old/*/<db>/**``) ordered by file *basename* and then:
+every ``.sql`` under the mounted include dirs (the tree's ``sql/updates/<db>/**`` and the archived
+``sql/old/*/<db>/**``) ordered by file *basename* and then:
 
   * aborts the whole update - the server crash-loops - on a basename that occurs twice in the scan;
   * applies a file whose name is not in the ``updates`` table, whatever its date;
@@ -46,7 +46,7 @@ import sqlrows  # noqa: E402
 PROG = "wow-sql-migration"
 
 KNOWN_DBS = ("world", "characters", "auth", "hotfixes")
-STREAMS = ("tree", "local", "archived")
+STREAMS = ("tree", "archived")
 def _script_repo_root():
     """The repo root from this script's own path - never cwd.
 
@@ -60,7 +60,6 @@ def _script_repo_root():
 ROTATION_SCRIPT = "contrib/bots/rotation-dsl/compile_dsl.py"
 ROTATION_TIMEOUT_S = 300
 DEFAULT_TREE = os.path.join(_script_repo_root(), "trinitycore")
-DEFAULT_LOCAL = os.path.join(_script_repo_root(), "local_sql_fixes")
 DEFAULT_CONTAINER = "wowmidnight-db"
 DEFAULT_UPSTREAM_REF = "origin/master"
 DEFAULT_DB = "world"
@@ -138,10 +137,9 @@ def archived_roots(args, db):
 
 
 def stream_roots(args, db):
-    """The three scan roots for one database (dirs may not exist)."""
+    """The two scan roots for one database (dirs may not exist)."""
     return {
         "tree": os.path.join(args.tree, "sql", "updates", db),
-        "local": os.path.join(args.local, db),
         "archived": archived_roots(args, db),
     }
 
@@ -348,13 +346,11 @@ def select_dbs(args):
     dbs = []
     for db in KNOWN_DBS:
         roots = stream_roots(args, db)
-        if (os.path.isdir(roots["tree"]) or os.path.isdir(roots["local"])
-                or roots["archived"]):
+        if os.path.isdir(roots["tree"]) or roots["archived"]:
             dbs.append(db)
     if not dbs:
         raise UsageError(
-            "no database under %s or %s has a scanned stream directory; pass --db"
-            % (args.tree, args.local))
+            "no database under %s has a scanned stream directory; pass --db" % args.tree)
     return dbs
 
 
@@ -581,7 +577,7 @@ def scan_db(args, db, rows):
         for path in streams[st]:
             by_name.setdefault(os.path.basename(path), []).append((st, path))
     applied = {row["name"] for row in rows}
-    pending = {os.path.basename(p) for st in ("tree", "local") for p in streams[st]} - applied
+    pending = {os.path.basename(p) for p in streams["tree"]} - applied
     drifted = set()
     for row in rows:
         if row["name"] in by_name:
@@ -684,7 +680,7 @@ def cmd_check(args):
         report["newestApplied"] = newest
 
         pending_names = sorted(
-            {os.path.basename(path) for st in ("tree", "local") for path in streams[st]}
+            {os.path.basename(path) for path in streams["tree"]}
             - applied_names)
         report["pending"] = pending_names
 
@@ -884,7 +880,7 @@ def cmd_check(args):
         code = EXIT_OK
     verdict = "ok" if code == EXIT_OK else "blocked"
 
-    doc = {"verdict": verdict, "tree": args.tree, "local": args.local,
+    doc = {"verdict": verdict, "tree": args.tree,
            "dbs": reports, "blockers": blockers, "warnings": warnings}
 
     if _json_mode:
@@ -990,15 +986,14 @@ def cmd_owner(args):
     probe = sqlrows.Write("DELETE", args.table.lower(), None, [want])
     streams = scan_streams(args, args.db)
     hits = []
-    for st in ("tree", "local"):
-        for path in streams[st]:
-            text = read_text(path)
-            if probe.table not in text.lower():
-                continue
-            verbs = sorted({w.verb for w in sqlrows.file_writes(text, schema, probe.table)
-                            if sqlrows.overlaps(probe, w)})
-            if verbs:
-                hits.append({"name": os.path.basename(path), "path": path, "verbs": verbs})
+    for path in streams["tree"]:
+        text = read_text(path)
+        if probe.table not in text.lower():
+            continue
+        verbs = sorted({w.verb for w in sqlrows.file_writes(text, schema, probe.table)
+                        if sqlrows.overlaps(probe, w)})
+        if verbs:
+            hits.append({"name": os.path.basename(path), "path": path, "verbs": verbs})
     hits.sort(key=lambda h: h["name"])
     if _json_mode:
         json.dump({"files": hits}, sys.stdout, indent=2)
@@ -1036,8 +1031,7 @@ def cmd_ledger(args):
         report["newest"] = max(names) if names else ""
         for row in rows:
             report["states"][row["state"]] = report["states"].get(row["state"], 0) + 1
-        pending = {os.path.basename(path) for st in ("tree", "local")
-                   for path in streams[st]} - names
+        pending = {os.path.basename(path) for path in streams["tree"]} - names
         report["pending"] = len(pending)
         reports.append(report)
         states = ",".join("%s=%d" % (state, report["states"][state])
@@ -1046,7 +1040,7 @@ def cmd_ledger(args):
             % (db, report["newest"] or "-", report["rows"], states, report["pending"]))
 
     if _json_mode:
-        json.dump({"tree": args.tree, "local": args.local, "dbs": reports},
+        json.dump({"tree": args.tree, "dbs": reports},
                   sys.stdout, indent=2)
         sys.stdout.write("\n")
     return EXIT_USAGE if failed else EXIT_OK
@@ -1059,8 +1053,6 @@ def cmd_ledger(args):
 def add_common_flags(parser):
     parser.add_argument("--tree", default=DEFAULT_TREE, metavar="PATH",
                         help="tree stream root (default: %s)" % DEFAULT_TREE)
-    parser.add_argument("--local", default=DEFAULT_LOCAL, metavar="PATH",
-                        help="local stream root (default: %s)" % DEFAULT_LOCAL)
     parser.add_argument("--db-container", default=None, metavar="NAME",
                         help="db container (default: %s)" % DEFAULT_CONTAINER)
     parser.add_argument("--ledger-file", default=None, metavar="PATH",

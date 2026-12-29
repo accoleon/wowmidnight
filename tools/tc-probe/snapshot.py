@@ -1,6 +1,6 @@
 """The world-DB snapshot: what live loads, built without a live stack.
 
-The pinned TDB world dump plus `trinitycore/sql/updates/world` and `local_sql_fixes/world`, applied by
+The pinned TDB world dump plus `trinitycore/sql/updates/world`, applied by
 TrinityCore's own updater (`worldserver -u`) into a throwaway MySQL container. The snapshot is keyed by the
 sha256 of its four inputs; a changed input makes it stale.
 
@@ -27,7 +27,7 @@ MYSQL_IMAGE = "mysql:8.4"
 TC_IMAGE = "trinitycore/trinitycore:local"
 ROOT_PASSWORD = "tcprobe"
 MYSQL_CMD = f"docker exec {DB_CONTAINER} mysql -uroot -p{ROOT_PASSWORD} world -N -e"
-INPUT_NAMES = ("tdb_world_dump", "sql_updates_world", "local_sql_fixes_world", "trinitycore_image")
+INPUT_NAMES = ("tdb_world_dump", "sql_updates_world", "trinitycore_image")
 READY_TIMEOUT_S = 180
 
 # What `worldserver -u` reads (trinitycore/src): StartDB adds all four pools (worldserver/Main.cpp:652-657);
@@ -71,16 +71,12 @@ class SnapshotError(RuntimeError):
 
 @dataclass(frozen=True)
 class Paths:
-    checkout: Path        # the main checkout: the trees live mounts (tdb/, trinitycore/, local_sql_fixes/)
+    checkout: Path        # the main checkout: the trees live mounts (tdb/, trinitycore/)
     state: Path           # $RUNTIME_ROOT/tc-probe
 
     @property
     def updates_world(self):
         return self.checkout / "trinitycore" / "sql" / "updates" / "world"
-
-    @property
-    def fixes_world(self):
-        return self.checkout / "local_sql_fixes" / "world"
 
     @property
     def key_file(self):
@@ -131,9 +127,9 @@ def image_id(run, image=TC_IMAGE):
 
 
 def current_inputs(paths, run):
-    """{input name: digest} of the four inputs as they are now."""
+    """{input name: digest} of the three inputs as they are now."""
     return {"tdb_world_dump": file_digest(paths.dump()), "sql_updates_world": tree_digest(paths.updates_world),
-            "local_sql_fixes_world": tree_digest(paths.fixes_world), "trinitycore_image": image_id(run)}
+            "trinitycore_image": image_id(run)}
 
 
 def key_of(inputs):
@@ -211,7 +207,6 @@ def updater_argv(paths):
     sql = "/home/circleci/project/sql"
     mounts = [(paths.state / "worldserver.conf", "/tc-probe/worldserver.conf"),
               (paths.checkout / "trinitycore" / "sql", sql)]
-    mounts += [(paths.checkout / "local_sql_fixes" / db, f"{sql}/custom/{db}") for db in ("world", "characters", "hotfixes")]
     mounts += [(d, f"/home/circleci/{d.name}") for d in (paths.dump("world"), paths.dump("hotfixes"))]
     argv = ["docker", "run", "--rm", "--name", UPDATER_CONTAINER, "--network", NETWORK,
             "--user", f"{os.getuid()}:{os.getgid()}", "-w", "/home/circleci", "--entrypoint", "worldserver"]

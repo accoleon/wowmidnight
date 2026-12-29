@@ -2,7 +2,7 @@
 
 A finding is a `Defect`. Its kind decides what it means: a DEAD kind (the step's target cannot exist) goes into
 `characters_bot_guide_step_defect.sql` for the server to load; every other kind (a phase nothing reaches, an exempt
-or runtime-spawned giver) is report-only. Output goes to the compiler's build directory, never to `local_sql_fixes/`.
+or runtime-spawned giver) is report-only. Output goes to the compiler's build directory, never to `trinitycore/sql/`.
 """
 
 from __future__ import annotations
