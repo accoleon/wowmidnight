@@ -292,6 +292,8 @@ class Archive:
         self.label, self.source = label_of(path), path
         self.path = zstcache.materialize(path, runtime) if zstcache.is_zst(path) else path
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro{'' if live else '&immutable=1'}", uri=True)
+        if not live:
+            self.con.execute(f"pragma mmap_size={1 << 40}")      # a read of a page is then no system call
         self.tables, self.live = event_tables(self.con), live
         self.typed = len(self.tables) > 1
         self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.con.execute("pragma table_info(damage_done)")}

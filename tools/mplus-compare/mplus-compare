@@ -915,6 +915,7 @@ class Ours:
         """The connection of this process: a forked one opens its own."""
         if self.connection[0] != os.getpid():
             self.connection = os.getpid(), sqlite3.connect(f"file:{self.path}?mode=ro&immutable=1", uri=True)
+            self.connection[1].execute(f"pragma mmap_size={frames.MAPPED}")
         return self.connection[1]
 
     def events_of(self, feature, types):

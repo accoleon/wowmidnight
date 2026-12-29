@@ -1,0 +1,48 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""queries ARGS...: `mplus-compare ARGS`: the archive queries by shape with their count, thread seconds and rows; then each collect with its wall and CPU seconds."""
+import collections
+import importlib.machinery
+import importlib.util
+import re
+import resource
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+loader = importlib.machinery.SourceFileLoader("mplus_compare", str(HERE / "mplus-compare"))
+M = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_compare", loader))
+sys.modules["mplus_compare"] = M
+loader.exec_module(M)
+F, seen, start = M.frames, collections.defaultdict(lambda: [0, 0.0, 0]), time.perf_counter()
+query, results = F.query, F.results
+cpu = lambda: sum(resource.getrusage(resource.RUSAGE_SELF)[:2])
+
+
+def timed(path, sql, live=False):
+    t = time.thread_time()
+    out = query(path, sql, live)
+    row = seen[re.sub(r"\(\d[\d, ]*\)|\b\d+\b", "#", sql)[:230]]
+    row[0], row[1], row[2] = row[0] + 1, row[1] + time.thread_time() - t, row[2] + out.height
+    return out
+
+
+def collected(plan):
+    t, c = time.perf_counter(), cpu()
+    out = results(plan)
+    print(f"collect at {t - start:5.1f} s: {len(plan):4} frames, wall {time.perf_counter() - t:5.1f} s, cpu {cpu() - c:5.1f} s: {', '.join(str(x) for x in list(plan)[:5])}", file=sys.stderr)
+    return out
+
+
+F.query, F.results = timed, collected
+try:
+    M.main(sys.argv[1:]) if M.main.__code__.co_argcount else (setattr(sys, "argv", ["mplus-compare", *sys.argv[1:]]), M.main())
+finally:
+    print(f"whole wall {time.perf_counter() - start:.1f} s, cpu {cpu():.1f} s", file=sys.stderr)
+    for sql, (n, s, rows) in sorted(seen.items(), key=lambda x: -x[1][1])[:16]:
+        print(f"{n:4} queries {s:6.2f} s {rows:9} rows  {sql}", file=sys.stderr)

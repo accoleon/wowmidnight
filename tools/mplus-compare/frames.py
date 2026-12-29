@@ -5,11 +5,13 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 """
 import functools
 import os
+import threading
 import inspect
 import math
 from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
+os.environ.setdefault("POLARS_MAX_THREADS", "8")       # more threads wait for each other, on a host that runs game servers
 
 import adbc_driver_sqlite.dbapi as adbc  # noqa: E402
 import polars as pl  # noqa: E402
@@ -133,10 +135,30 @@ def deferred(frame, function, schema=None):
 
 # ---------------------------------------------------------------- the archive
 
+MAPPED = 1 << 40     # as much of an archive as SQLite can map
+
+
+_OPEN = threading.local()       # .found: {path: connection} of a reading thread
+
+
 def query(path, sql, live=False):
-    """`live`: a database the server still writes."""
-    with adbc.connect(f"file:{path}?mode=ro{'' if live else '&immutable=1'}") as con:
-        return pl.read_database(sql, con)
+    """`live`: a database the server still writes. A finished one is mapped into memory: a read of a page is then no system call."""
+    if live:
+        with adbc.connect(f"file:{path}?mode=ro") as con:
+            return pl.read_database(sql, con)
+    found = _OPEN.__dict__.setdefault("found", {})
+    if path not in found:
+        found[path] = adbc.connect(f"file:{path}?mode=ro&immutable=1")
+        with found[path].cursor() as mapped:
+            mapped.execute(f"pragma mmap_size={MAPPED}")
+            mapped.fetchall()
+    return pl.read_database(sql, found[path])
+
+
+@functools.cache
+def readers():
+    """The threads that read archives, the same for every source of a plan: a pool a source would be hundreds of them."""
+    return ThreadPoolExecutor(THREADS)
 
 
 def source(shape, asked):
@@ -145,8 +167,7 @@ def source(shape, asked):
     def read(columns, predicate, n_rows, _):
         want = columns or list(shape)
         todo = asked(want)
-        with ThreadPoolExecutor(THREADS) as pool:
-            got = list(pool.map(lambda x: query(x[1].path, x[2], getattr(x[1], "live", False)), todo))
+        got = list(readers().map(lambda x: query(x[1].path, x[2], getattr(x[1], "live", False)), todo))
         rows = [x.with_columns(lit(v).alias(k) for k, v in fixed.items()).select(col(c).cast(shape[c]) for c in want) for (fixed, _, _), x in zip(todo, got) if x.height]
         out = pl.concat(rows) if rows else pl.DataFrame(schema={c: shape[c] for c in want})
         out = out if predicate is None else out.filter(predicate)
