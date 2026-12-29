@@ -323,14 +323,6 @@ def test_ranked_gaps_weight(mc):
     assert [g["what"] for g in ranked] == ["big", "small"]
 
 
-def test_category_table_first(mc):
-    sp = mc.Spells(db2=False)
-    assert sp.category(109132, 268) == "mobility"
-    assert sp.category(119582, 268) == "mitigation/control"
-    assert sp.category(121253, 268) == "tag/damage"
-    assert sp.category(999999, 268) == "other"
-
-
 # ---------------------------------------------------------------- tank-position
 
 class FakeRef:

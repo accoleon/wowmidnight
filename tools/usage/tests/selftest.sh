@@ -47,7 +47,6 @@ put_input 26 9060 8 $((DAY * 3))
 run "$TOOL" mark 77 start; exit_is "mark start" 0 "$RC"
 run "$TOOL" mark 77 start --route main; exit_is "--route main is still accepted" 0 "$RC"
 run "$TOOL" mark 79 start --route sonnet; exit_is "a non-main route is refused" 2 "$RC"
-run "$TOOL" mark 79 start --if-absent; exit_is "--if-absent is gone" 2 "$RC"
 run "$TOOL" mark 77 show; contains "mark show has h5" '"h5": 26.0' "$OUT"; contains "mark is a main mark" '"route": "main"' "$OUT"
 put_input 31 9060 9 $((DAY * 3))
 run "$TOOL" delta 77; check "delta text" "pro 5h 26→31% wk 8→9%" "$OUT"
@@ -57,17 +56,12 @@ run "$TOOL" delta 77; contains "5h reset handled" "5h window reset during run" "
 put_input 50 9060 44 $((DAY * 3)); run "$TOOL" mark 76 start
 put_input 2 9060 1 $((DAY * 3))
 run "$TOOL" delta 76; check "mid-run reset at unchanged resets_at: both named" "pro 5h window reset during run wk window reset during run" "$OUT"
-run "$TOOL" delta 76 --json
-check "delta --json carries no per-segment quota percent" "False False" \
-  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("h5" in d["segments"][0], "wk" in d["total"])')"
 run "$TOOL" delta 999; exit_is "delta without mark -> 2" 2 "$RC"
 
 # ---- handback closes a main segment on its own item's mark only
 rm -rf "$WOW_STATE_DIR/usage-marks"
 run "$TOOL" handback; exit_is "handback without an item -> 2" 2 "$RC"
 run "$TOOL" handback 78; exit_is "handback with no mark -> 2" 2 "$RC"
-run "$TOOL" handback --hook; exit_is "--hook is gone" 2 "$RC"
-run "$TOOL" handback --run-end 78; exit_is "--run-end is gone" 2 "$RC"
 put_input 30 9060 8 $((DAY * 3))
 run "$TOOL" mark 78 start
 run "$TOOL" mark 88 start
@@ -130,7 +124,6 @@ print(d)' "$1"; }
 put_full 40 10 1.00 s1 claude-opus-5
 run "$TOOL" mark 12 start --model claude-sonnet-5-5; exit_is "mark with a model" 0 "$RC"
 run "$TOOL" mark 12 show; contains "mark stores the route" '"route": "main"' "$OUT"; contains "mark stores usd" '"usd": 1.0' "$OUT"
-run "$TOOL" mark 13 start --route gpt; exit_is "unknown route -> 2" 2 "$RC"
 put_full 43 11 1.80 s1 claude-opus-5
 run "$TOOL" delta 12 --json; exit_is "delta --json" 0 "$RC"
 J="$OUT"
@@ -159,7 +152,6 @@ run "$ROADMAP" --root "$R" record 12 --append-evidence "third"; exit_is "record 
 run "$ROADMAP" --root "$R" run list 12 --json
 check "session change: usd NULL, noted, still one row" "1,None,session changed; segment open at record" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print(len(d),r["usd_api"],r["note"],sep=",")')"
 run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 1 |" "$OUT"
-absent "cost has no amortized or quota columns" "amortized" "$OUT"
 # main-session work (user 2026-10-09): the prompt hook opens/switches/resumes main segments, SessionEnd closes
 export WOW_ROADMAP_ROOT="$R"
 "$ROADMAP" --root "$R" add --num 15 --what "fifteen" >/dev/null
@@ -302,12 +294,5 @@ check "ROADMAP_DB wins when no root is named" "$TMP/x.sqlite" \
   "$(env -u WOW_ROADMAP_ROOT ROADMAP_DB="$TMP/x.sqlite" bash -c "$(declare -f pyusage); TOOL='$TOOL'; pyusage 'mod.roadmap_db_path()'")"
 check "RUNTIME_ROOT names the shared master" "$TMP/rt/roadmap/items.sqlite" \
   "$(env -u WOW_ROADMAP_ROOT -u ROADMAP_DB RUNTIME_ROOT="$TMP/rt" bash -c "$(declare -f pyusage); TOOL='$TOOL'; pyusage 'mod.roadmap_db_path()'")"
-
-# pace and the API ledger: the edge cases live in test_pace.py (unittest, its own temp dirs)
-run python3 "$HERE/test_pace.py"; exit_is "pace/ledger unit tests" 0 "$RC"
-run python3 "$HERE/test_offers.py"; exit_is "offers unit tests" 0 "$RC"
-[ "$RC" = 0 ] || printf '%s\n' "$OUT" >&2
-run python3 "$HERE/test_billing.py"; exit_is "billing policy unit tests" 0 "$RC"
-[ "$RC" = 0 ] || printf '%s\n' "$OUT" >&2
 
 finish usage

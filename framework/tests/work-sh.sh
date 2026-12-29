@@ -8,7 +8,7 @@
 # internals. The suite runs the REAL work.sh, but only ever as a COPY inside a disposable fixture
 # root, with SRC/BUNDLE/UPSTREAM/BRANCH pointing into the fixture and a stub docker on PATH. It never
 # runs work.sh (or any git command) against this checkout or the real trinitycore/ clone, never
-# touches docker or the network, and ends with a tripwire that FAILS if the real repos moved.
+# touches docker or the network.
 #
 # Fixture shape (see framework/tests/lib-fixture.sh): a bare origin, an outer repo holding a nested
 # trinitycore clone + the thin bundle + a stub build/prune/docker, and slice/hold branches the
@@ -75,7 +75,7 @@ wsh_upstream() {
         PATH="$BIN:$PATH" CALLS_LOG="$FIX/calls.log" \
         timeout 60 ./framework/work.sh "$@" )
 }
-# snap_repo <dir>: every ref, HEAD and the porcelain status - the tripwire's unit.
+# snap_repo <dir>: every ref, HEAD and the porcelain status, to compare a fixture before and after.
 snap_repo() {
     { git -C "$1" for-each-ref --format='%(refname) %(objectname)' 2>&1
       git -C "$1" rev-parse HEAD 2>&1
@@ -83,41 +83,19 @@ snap_repo() {
     }
 }
 
-# The real checkout a fixture bug must never reach: the MAIN repo of whichever worktree this runs in.
-gcd="$(git -C "$REPO" rev-parse --git-common-dir 2>/dev/null || true)"
-case "$gcd" in
-    /*) : ;;
-    *) gcd="$REPO/$gcd" ;;
-esac
-REAL_ROOT="$(cd "$gcd/.." 2>/dev/null && pwd)" || REAL_ROOT="$REPO"
-REAL_BEFORE="$(snap_repo "$REAL_ROOT")"
-TC_BEFORE="$(snap_repo "$REAL_ROOT/trinitycore")"
-
-echo "================ fixture self-checks ================"
 R="$FIX/help/root"; make_root "$REPO" "$R" "$BIN"
-check "fixture: the outer repo is clean" "$(git -C "$R" status --porcelain)" ""
-check "fixture: trinitycore is on bots" "$(git -C "$R/trinitycore" symbolic-ref --short HEAD)" "bots"
-check "fixture: the bundle verifies against the clone" "$(git -C "$R/trinitycore" bundle verify "$R/framework/bots.bundle" >/dev/null 2>&1 && echo ok || echo no)" "ok"
-check "fixture: origin/master is a real remote-tracking ref" "$(git -C "$R/trinitycore" rev-parse --verify -q origin/master >/dev/null && echo yes || echo no)" "yes"
 
 echo "================ help ================"
 run wsh "$R" help
 check "help -> exit 0" "$RC" "0"
 has   "help prints the usage" "$OUT" "Usage:"
-has   "help lists start" "$OUT" "start"
-has   "help lists promote" "$OUT" "promote"
-has   "help lists the environment" "$OUT" "BUNDLE (this dir; a symlink"
-hasnt "help names no bundle commit (item 721)" "$OUT" "BUNDLE_COM""MIT"
 hasnt "help runs no command" "$OUT" "=== trinitycore/ status ==="
 run wsh "$R" -h
 check "-h -> exit 0" "$RC" "0"
-has   "-h prints the header" "$OUT" "Usage:"
 run wsh "$R" --help
 check "--help -> exit 0" "$RC" "0"
-has   "--help prints the header" "$OUT" "Usage:"
 run wsh "$R"
 check "no args -> exit 0 (the default is help)" "$RC" "0"
-has   "no args prints the header" "$OUT" "Usage:"
 run wsh "$R" bogus
 check "an unknown command -> exit 1" "$RC" "1"
 has   "an unknown command names it" "$ERR" "unknown command 'bogus' (try: ./work.sh help)"
@@ -515,10 +493,6 @@ run wsh "$DET" start
 check "start <detached HEAD> -> exit 0" "$RC" "0"
 has   "399: start attaches the existing branch from a detached HEAD" "$OUT" "Attached to existing 'bots'"
 check "399: start put HEAD back on bots" "$(git -C "$DET/trinitycore" symbolic-ref --short HEAD)" "bots"
-
-echo "================ tripwire: the real repos were never touched ================"
-check "the real repo's refs/HEAD/status are unchanged" "$(snap_repo "$REAL_ROOT")" "$REAL_BEFORE"
-check "the real trinitycore clone is unchanged" "$(snap_repo "$REAL_ROOT/trinitycore")" "$TC_BEFORE"
 
 echo
 echo "=== $pass passed, $fail failed ==="

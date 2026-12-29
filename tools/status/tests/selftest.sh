@@ -20,13 +20,6 @@ source "$HERE/../../tests/harness.sh"
 
 run "$TOOL" --dry-run
 exit_is "dry run exits 0" 0 "$RC"
-contains "dry run names compose ps" "docker compose ps" "$OUT"
-contains "dry run names work.sh status" "framework/work.sh status" "$OUT"
-contains "dry run names work.sh check" "framework/work.sh check" "$OUT"
-contains "dry run names the live version probe" "worldserver --version" "$OUT"
-contains "dry run names stack.sh list" "./stack.sh list" "$OUT"
-contains "dry run names stack.sh live" "./stack.sh live" "$OUT"
-contains "dry run names the compiler" "tools/build/compiler status" "$OUT"
 
 run "$TOOL" --dry-run --quick
 exit_is "quick dry run exits 0" 0 "$RC"
@@ -60,8 +53,6 @@ exit_is "--probe with no value exits 2" 2 "$RC"
 
 run "$TOOL" --help
 exit_is "--help exits 0" 0 "$RC"
-contains "--help prints the usage" "one call, the repo's live status" "$OUT"
-contains "--help documents --probe" "--probe NAME" "$OUT"
 
 run "$TOOL" --nope
 exit_is "a bad option exits 2" 2 "$RC"

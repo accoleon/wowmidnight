@@ -3382,7 +3382,7 @@ def queue_socket():
 
 
 def _queue_call(req, timeout=600):
-    """One JSON request line -> one JSON reply, or None when no daemon is listening."""
+    """One JSON request line -> one JSON reply, or None when no daemon is listening (or one closed before it read this)."""
     import socket
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -3391,13 +3391,16 @@ def _queue_call(req, timeout=600):
             s.connect(queue_socket())
         except (ConnectionRefusedError, FileNotFoundError):
             return None
-        s.sendall((json.dumps(req) + "\n").encode())
         buf = b""
-        while not buf.endswith(b"\n"):
-            chunk = s.recv(65536)
-            if not chunk:
-                break
-            buf += chunk
+        try:
+            s.sendall((json.dumps(req) + "\n").encode())
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        except (ConnectionResetError, BrokenPipeError):
+            return None   # an exiting daemon closed its socket on a connection it had not accepted
         return json.loads(buf) if buf.strip() else {"ok": False, "error": "the queue daemon closed the connection"}
     finally:
         s.close()

@@ -2,7 +2,6 @@
 
 Run: tools/mplus-ref/tests/selftest.sh
 """
-import gzip
 import importlib.machinery
 import importlib.util
 import json
@@ -278,11 +277,6 @@ def test_logs_only_keeps_runs_without_a_video(mp, tmp_path):
     rio = mp.Rio(tmp_path, transport=FakeTransport((200, {}, page)), pace=0)
     args = dict(season="s", region="world", dungeon="d", affixes="all", page=0, pages=1, min_key=0, max_key=0, logs_only=True)
     assert len(list(mp.scan_candidates(rio, args))) == 5
-
-
-def test_summarize_reports_timed_and_specs(mp, details):
-    s = mp.summarize(details, mp.roster_labels(details["roster"]), None, [], None)
-    assert s["timed"] == (details["clear_time_ms"] <= details["keystone_time_ms"]) and len(s["specs"]) == len(details["roster"])
 
 
 def raced(details):

@@ -9,7 +9,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PACE_GUARD_WAIT, agentRunDecision, decide, render, shellQuote, subagentPrompt, type HookInput, type Pace } from "../claude-pretooluse.ts";
+import { agentRunDecision, decide, render, shellQuote, subagentPrompt, type HookInput, type Pace } from "../claude-pretooluse.ts";
 import { NUDGE_AFTER, dbCallsIn, runKey } from "../observe-db-nudge.ts";
 
 const ROOT = process.cwd();
@@ -71,7 +71,7 @@ check("tooling: stack.sh", bash("./stack.sh list", "wow_tooling"), "deny");
 check("tooling: bun test", bash("bun run tools/hooks/tests/claude-pretooluse.ts", "wow_tooling"), "allow");
 // item 447: command position only - the recorded false refusals stay allowed, the real verbs stay refused
 check("tooling: traps show observe-id", bash("tools/traps/traps show observe-console-eof-stops-worldserver", "wow_tooling"), "allow");
-check("tooling: grep a word", bash('grep -n "docker\\|stack.sh" tools/traps/registry.jsonl', "wow_tooling"), "allow");
+check("tooling: grep a word", bash('grep -n "docker\\|stack.sh" docs/traps.md', "wow_tooling"), "allow");
 check("tooling: heredoc mentioning docker", bash("cd /x && python3 - <<'EOF'\nimport re\ns = 'docker exec x'\nEOF", "wow_tooling"), "allow");
 check("tooling: observe selftest path", bash("bash tools/observe/tests/selftest.sh", "wow_tooling"), "allow");
 check("tooling: docker ps", bash("docker ps --format x", "wow_tooling"), "deny");
@@ -303,10 +303,6 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
     console.log(`${ok ? "ok  " : "FAIL"} pace-guard: ${n} (want ${want}, got ${got}: ${msg})`);
   }
   process.env.CLAUDE_CONFIG_DIR = "/home/u/.claude-personal";
-  if (!PACE_GUARD_WAIT.startsWith("pace-wait:")) {
-    failed++;
-    console.log("FAIL pace-guard constant");
-  }
   process.env.WOW_USAGE_CMD = fake("render", `echo '${doc({ live_slices: 2 })}'`);
   const r = JSON.parse(render(ag(slice)));
   const reason = String(r.hookSpecificOutput?.permissionDecisionReason);

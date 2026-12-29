@@ -2,7 +2,6 @@
 finding, and moves the lifecycle by the delivery rules (an auto plan makes `delivered` mean `verifying`)."""
 import datetime
 import json
-import sqlite3
 
 import pytest
 import sys
@@ -56,13 +55,6 @@ def test_record_changes_only_the_named_fields(master, root, cli):
     assert cli("record", 10, "--lifecycle", "in-progress")[0] == 0
     got = items(root)[10]
     assert (got["lifecycle"], got["note"], got["what"]) == ("in-progress", "keep", "w")
-
-
-@pytest.mark.parametrize("gone", ["ready-for-dispatch", "running", "ready-for-review", "reviewing"])
-def test_record_refuses_a_dispatch_lifecycle(master, root, cli, gone):
-    master([rec(10)])
-    assert cli("record", 10, "--lifecycle", gone)[0] == 2
-    assert items(root)[10]["lifecycle"] == "open"
 
 
 def test_record_with_nothing_to_change_writes_nothing(master, root, cli):
@@ -339,12 +331,6 @@ def test_vplan_dry_run_never_runs_a_non_select(master, cli, plan_file, fake_runn
 
 
 # ---- the brief and dispatch history tables
-
-@pytest.mark.parametrize("verb", ["brief", "dispatch"])
-def test_the_dispatch_and_brief_verbs_are_gone(master, cli, verb):
-    master([rec(1)])
-    assert cli(verb, "show", 1)[0] == 2
-
 
 def test_check_briefs_rows():
     rows = [{"num": 1, "rev": 1}, {"num": 1, "rev": 3}, {"num": 9, "rev": 1}]

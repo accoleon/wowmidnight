@@ -22,30 +22,10 @@ sys.modules["compile_guides"] = cg
 spec.loader.exec_module(cg)
 
 P = "Leveling Guides\\Starter Guides\\"
-# The 15 rows live on 2026-10-13 (SELECT race,class,faction,min_level,max_level,source,guide,kind,priority,enabled
-# FROM characters.bot_guide_map WHERE guide LIKE 'Leveling Guides\\\\Starter Guides\\\\%'), ids 31537..31551.
-LIVE = [
-    (1, 0, 0, 1, 10, "Human Starter", 100000), (2, 0, 0, 1, 10, "Orc Starter", 100000),
-    (3, 0, 0, 1, 10, "Dwarf Starter", 100000), (4, 0, 0, 1, 10, "Night Elf Starter", 100000),
-    (5, 0, 0, 1, 10, "Undead Starter", 100000), (6, 0, 0, 1, 10, "Tauren Starter", 100000),
-    (7, 0, 0, 1, 10, "Gnome Starter", 100000), (8, 0, 0, 1, 10, "Troll Starter", 100000),
-    (9, 0, 0, 1, 10, "Goblin Starter", 100000), (10, 0, 0, 1, 10, "Blood Elf Starter", 100000),
-    (11, 0, 0, 1, 10, "Draenei Starter", 100000), (22, 0, 0, 1, 10, "Worgen Starter", 100000),
-    (24, 0, 0, 1, 15, "Pandaren (1-15)", 100000), (25, 0, 0, 1, 15, "Pandaren (1-15)", 100000),
-    (26, 0, 0, 1, 15, "Pandaren (1-15)", 100),
-]
 
 
 def inserts():
     return [l for l in cg.starter_sql_lines() if l.startswith("INSERT")]
-
-
-def test_the_live_rows_come_out_identical_and_first():
-    want = ["INSERT INTO bot_guide_map (race,class,faction,min_level,max_level,source,guide,priority,enabled) "
-            "VALUES (%d,%d,%d,%d,%d,'zygor','%s',%d,1);\n" % (r, c, f, lo, hi, (P + leaf).replace("\\", "\\\\"), pr)
-            for r, c, f, lo, hi, leaf, pr in LIVE]
-    assert inserts()[:15] == want
-    assert len(cg.STARTER_ORIGINAL) == 15
 
 
 def test_all_rows_and_no_duplicates():

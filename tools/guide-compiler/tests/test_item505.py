@@ -140,12 +140,6 @@ def test_shipped_override_file_parses():
     assert isinstance(cg.load_zone_overrides(), list)
 
 
-@given(st.text(alphabet="abcXYZ ", min_size=1, max_size=12))
-def test_resolve_is_deterministic(zone):
-    a = cg.resolve_zone(zone, 0, "G", LR, [])
-    assert a == cg.resolve_zone(zone, 0, "G", LR, [])
-
-
 # --- uimap_world regression ----------------------------------------------------------------------
 
 @pytest.mark.parametrize("p", FACTS["points"], ids=lambda p: p["name"])

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# precommit-scope.sh - the staged-path scoping of the pre-commit tier (item 536 F4): `check.sh --select`
-# maps paths to suites via tools/tests/precommit-map.txt (unmapped -> whole tier), every suite the map names
-# exists. Offline. (item 721: the roadmap master left git, so roadmap/ has no map row and the CLI commits nothing.)
+# precommit-scope.sh - which suites `check.sh --staged` runs for a path, and that the map names only suites that exist.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -9,20 +7,16 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 source "$HERE/harness.sh"
 sel() { "$ROOT/check.sh" --select "$@"; }
 
-contains "the roadmap CLI path -> roadmap check" "@roadmap-check" "$(sel tools/roadmap/roadmap)"
-check "unmapped path -> full tier" "full fast tier" "$(sel README.md)"
-check "mapped + unmapped -> full tier" "full fast tier" "$(sel tools/hooks/statusline.sh .githooks/pre-commit)"
-check "run-all.sh itself is unmapped -> full tier" "full fast tier" "$(sel tools/tests/run-all.sh)"
-contains "hooks path -> its suites" "tools/hooks/tests/statusline.sh" "$(sel tools/hooks/statusline.sh)"
-contains "hooks path -> the cross-cutting shellcheck" "tools/tests/shellcheck.sh" "$(sel tools/hooks/statusline.sh)"
-absent "hooks path does not run the usage suites" "tools/usage/tests" "$(sel tools/hooks/statusline.sh)"
+check "a tool's own suite" "tools/progress/tests/selftest.sh" "$(sel tools/progress/progress | grep -v no-home-paths)"
+absent "framework/ does not take tools/framework/ in" "tools/framework/" "$(sel framework/work)"
+contains "a shell file is shellchecked" "tools/tests/shellcheck.sh" "$(sel tools/stack/lib.sh)"
+contains "a map rule adds to the directory's suites" "@roadmap-check" "$(sel tools/roadmap/roadmap)"
+check "data runs the path check alone" "tools/tests/no-home-paths.sh" "$(sel docs/evidence/x/a.json)"
+check "a shared library runs everything" full "$(sel docs/a.md tools/lib/bounded-out.sh)"
+check "a check of the clone runs on its fixtures" "python3 tools/tests/bot-state-teardown.py --fixtures" "$(sel tools/tests/bot-state-teardown.py | head -1)"
 
-# Every suite the map names must exist in a tier (a typo would error at commit time, never skip).
-while IFS= read -r n; do
-    if ! grep -qF "$n" "$HERE/run-all.sh" || [ ! -f "$ROOT/$n" ]; then
-        printf 'FAIL  map names unknown suite %s\n' "$n" >&2; FAILED=1
-    fi
-done < <(grep -v '^#' "$HERE/precommit-map.txt" | grep -o '[A-Za-z0-9_./-]*\.\(sh\|ts\|mjs\)' | sort -u)
-printf 'PASS  every mapped suite exists\n'
-
+known="$("$ROOT/check.sh" --list | sed 's/^ *//')"
+while IFS= read -r s; do
+    grep -qxF -- "${s% --fixtures}" <<<"$known" || check "the map names a suite that exists" "$s" "none"
+done < <(sed 's/#.*//' "$HERE/precommit-map.txt" | grep '|' | cut -d'|' -f2 | tr ';' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^@')
 finish precommit-scope

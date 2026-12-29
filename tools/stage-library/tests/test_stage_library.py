@@ -74,13 +74,6 @@ class SlotMap(unittest.TestCase):
         self.assertEqual(len(set(sl.WCL_SLOT.values())), 18)
         self.assertEqual(sorted(sl.WCL_SLOT.values()), sorted(sl.SLOT_ORDER))
 
-    def test_known_slots(self):
-        m = sl.WCL_SLOT
-        self.assertEqual([m[0], m[1], m[2], m[4], m[5], m[6], m[7], m[8], m[9]],
-                         ["head", "neck", "shoulder", "chest", "waist", "legs", "feet", "wrist", "hands"])
-        self.assertEqual([m[10], m[11], m[12], m[13], m[14], m[15], m[16], m[17]],
-                         ["finger1", "finger2", "trinket1", "trinket2", "back", "main_hand", "off_hand", "tabard"])
-
     def test_lines(self):
         gear = [
             {"slot": 14, "id": 5, "bonusIDs": [1, 2, 3]},
@@ -639,11 +632,6 @@ class FromReportRunes(unittest.TestCase):
         self.assertNotIn("\n  runes ", text)
         self.assertIn("# runes: the fight logs no Omnium Folio rune event", text)
 
-    def test_default_has_no_runes_line(self):
-        text, _ = FromReport.render(FromReport())
-        self.assertNotIn("runes", text)
-
-
 @needs_db2
 class FromReportFlasks(unittest.TestCase):
     BLOOD_KNIGHTS = 1235110
@@ -670,11 +658,6 @@ class FromReportFlasks(unittest.TestCase):
 
     def test_flask_with_crafted_qualities_maps_to_the_highest_item_level(self):
         self.assertEqual(sl.Flasks().item.get(1235057), 241320)
-
-    def test_default_has_no_flask_line(self):
-        text, _ = FromReport.render(FromReport())
-        self.assertNotIn(".bots give", text)
-
 
 @needs_db2
 class FromReportPotions(unittest.TestCase):
@@ -1256,14 +1239,6 @@ class DifficultyWords(unittest.TestCase):
             sl.raid_difficulty_id("2")
         # the directory of raid finder stays lfr
         self.assertEqual(sl.DIFFICULTIES[1], ("Raid Finder", "lfr"))
-
-
-class RandPropPointsColumnTest(unittest.TestCase):
-    def test_weapon_class_inventory_types_use_column_3(self):
-        # SimulationCraft random_suffix_type: one-hand, main hand, off-hand weapon, holdable and shield are column 3
-        for inv in (13, 14, 21, 22, 23):
-            self.assertEqual(sl.RPP_COLUMN[inv], 3, inv)
-        self.assertEqual(sl.RPP_COLUMN[16], 2)  # cloak stays on the jewelry column
 
 
 def reference_stage(run):

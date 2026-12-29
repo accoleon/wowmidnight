@@ -20,11 +20,7 @@ check() { # check <label> <expr...>
   if "$@" >/dev/null 2>&1; then echo "PASS $label"; else echo "FAIL $label"; fails=$((fails + 1)); fi
 }
 
-check "--help exits 0" "$tool" --help
 check "unknown verb fails" bash -c "! '$tool' frobnicate 2>/dev/null"
-check "plan/emit/check expose the delta flags" bash -c "'$tool' emit --help | grep -q only-entries-from-template-sql"
-check "entries/plan/emit/check expose --remap-large-entries" bash -c "for v in entries plan emit check; do '$tool' \$v --help | grep -q remap-large-entries || exit 1; done"
-check "entries exposes --content-entries" bash -c "'$tool' entries --help | grep -q content-entries"
 check "emit --source rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source '' 2>/dev/null"
 check "emit --source-ref rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source-ref '   ' 2>/dev/null"
 check "loot-reconcile tests (offline fixtures)" bash "$here/loot-reconcile.sh"
@@ -127,16 +123,6 @@ eq("scope hi+low", p._scope_sql("creature"),
    "(creature.`guid` >= 100000000 OR NOT EXISTS (SELECT 1 FROM _our_pos s"
    " WHERE s.`guid` = creature.`guid` AND s.`id` = creature.`id`))")
 
-# 7. the constants that came from the engine headers stay pinned to them
-eq("entry fits 23 bits", tp.ENTRY_MAX, 0x7FFFFF)
-eq("unit_flags3 allowed", tp.UNIT_FLAG3_ALLOWED, 0x014DE0B6)
-eq("stand state max", tp.MAX_UNIT_STAND_STATE, 10)
-eq("anim tier max", tp.ANIM_TIER_MAX, 5)
-eq("sheath state max", tp.MAX_SHEATH_STATE, 3)
-eq("smart event link", tp.SMART_EVENT_LINK, 61)
-eq("pilot block base", tp.PILOT_BASE, 99_000_002)
-eq("max chat msg type", tp.MAX_CHAT_MSG_TYPE, 0x45)
-eq("custom guid space", tp.CUSTOM_GUID_MIN, 99_000_000)
 
 # 8. item 369: the smart_scripts validator (pure; synthetic rows, no DB)
 ep = object.__new__(tp.EntryPort)

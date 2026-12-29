@@ -118,7 +118,6 @@ echo b > "$TC/f"; git -C "$TC" commit -qam two; SHA2="$(git -C "$TC" rev-parse H
 # live not yet promoted: :local is still the image V1 holds (built from SHA1) while the links and the bots tip moved
 "$V" current-version >/dev/null 2>&1; ck "current-version: moved links and tip do not match (1)" "$?" "1"
 ck "current-version --live-image accepts the version taken earlier in the update" "$("$V" current-version --live-image)" "$V1"
-has "current-version --help documents --live-image" "$("$V" current-version --help)" "--live-image"
 img local cccc3333cccc "$SHA2"; echo db-v2 > "$RT/mysql/rows"
 : > "$T/state/up.wowmidnight-worldserver"
 

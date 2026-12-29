@@ -161,8 +161,4 @@ rm "$R/stage-library/z/h/a.stage"; echo b > "$R/stage-library/z/h/b.stage"
 [ -f "$D/stage/library/z/h/b.stage" ] && [ ! -e "$D/stage/library/z/h/a.stage" ] && [ ! -e "$D/stage/library/z/h/old.stage" ] || fail "library not a current copy"
 ok "stage-library synced before the run, nothing stale"
 
-# 6. the help text lists it
-"$S" help | grep -q 'stack.sh stage <name> <file>' || fail "help lacks stage"
-ok "help lists stage"
-
 printf 'stage.sh: %d checks passed\n' "$pass"

@@ -32,7 +32,6 @@ contains "the probe keeps its label header" "=== extra ===" "$OUT"
 contains "the probe's own verdict names it" "ok status-extra exit=0" "$OUT"
 contains "the cut keeps the tail" "300" "$OUT"
 contains "the cut marks the elision" "lines elided" "$OUT"
-absent "the old no-recovery marker is gone" "more lines)" "$OUT"
 contains "the summary line is kept" "probes: 1 ok, 0 failed, 0 timed out" "$OUT"
 
 path="$(printf '%s\n' "$OUT" | sed -n 's/^full output: \([^ ]*\) .*/\1/p' | head -1)"

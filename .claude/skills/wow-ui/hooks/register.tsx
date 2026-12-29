@@ -93,7 +93,7 @@ const SUBCOMMANDS: Record<string, Record<string, string>> = {
     show: '<key>', stats: 'counts per region/lifecycle', verify: '<num>… [-- note]  delivered|verifying|auto-verify-failed -> verified',
     'next-id': 'the next free item number', check: 'validate the master', vocab: 'the field vocabulary',
   },
-  traps: { list: 'every trap', search: '<re>', show: '<id>', vocab: 'the status enum' },
+  traps: { list: 'every trap', search: '<re>', show: '<id>' },
 }
 
 /** The item numbers a word offers, as `roadmap ids --status`; '' is the CLI's default (the open items). */

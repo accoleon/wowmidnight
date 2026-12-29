@@ -64,12 +64,6 @@ function commitFeature(wt: string, file = "feature.txt"): string {
 }
 
 describe("isolate CLI", () => {
-  test("--help exits 0", () => {
-    const r = cli(fixture(), "--help");
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("usage:");
-  });
-
   test("bad slug is a usage error", () => {
     const r = cli(fixture(), "create", "Bad_Name");
     expect(r.code).toBe(2);

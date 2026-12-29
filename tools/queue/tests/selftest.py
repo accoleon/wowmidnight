@@ -317,6 +317,10 @@ def auto_vplan():
     expect("hello-queue" not in claude[0], "the exact-match item went to the judge")
     expect("--output-format json" in claude[0] and "--max-budget-usd" not in claude[0], f"plan judge argv: {claude}")
     expect(s.lines("usage pace --json") and not s.lines("usage ledger"), "a plan-billed judge wrote the API ledger")
+    s.done()
+
+
+def auto_quota():
     # under auto, a plan choice with the weekly pace over 1.3 defers the judge and leaves the item verifying
     s2 = Scenario("auto-quota")
     s2.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
@@ -330,6 +334,9 @@ def auto_vplan():
     expect("judge deferred (quota)" in s2.rm("show", "1", "--fields", "note").stdout, "no quota note")
     expect(not s2.lines("claude"), "claude called despite the quota gate")
     s2.done()
+
+
+def auto_quota_api():
     # WOW_CLAUDE_BILLING=api: the judge bills the API key, so a full plan does not defer it, and each call is capped
     s2a = Scenario("auto-quota-api")
     s2a.env["WOW_CLAUDE_BILLING"] = "api"
@@ -342,6 +349,9 @@ def auto_vplan():
     expect(len(claude) == 1 and "--max-budget-usd" in claude[0], f"api judge calls: {claude}")
     expect(not s2a.lines("usage pace"), "an explicit api billing asked usage pace")
     s2a.done()
+
+
+def auto_pace():
     # a plan pace under 1.3 (here 1.2, over the old 5h-style reserve) does not defer; an unknown pace never does
     for name, pace in (("auto-pace-ok", '{"billing_choice": "plan", "plan_pace": 1.2}'),
                        ("auto-pace-unknown", '{"billing_choice": "plan", "plan_pace": null}')):
@@ -352,6 +362,9 @@ def auto_vplan():
         sp.drain()
         expect(sp.lifecycle(1) == "verified", f"{name}: {sp.lifecycle(1)}")
         sp.done()
+
+
+def auto_api_ledger():
     # auto choosing api: the judge goes on the API key, its json result is parsed and its cost lands in the ledger
     s2b = Scenario("auto-api-ledger")
     s2b.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
@@ -367,6 +380,9 @@ def auto_vplan():
     ledger = s2b.lines("usage ledger add")
     expect(ledger == ["usage ledger add --tool drain-judge --cost 0.0123 --model sonnet --note item 1"], ledger)
     s2b.done()
+
+
+def auto_api_fail_json():
     # a json FAIL verdict and a failing ledger write: the item fails on the verdict, the ledger never breaks the drain
     s2c = Scenario("auto-api-fail-json")
     s2c.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
@@ -377,6 +393,9 @@ def auto_vplan():
     s2c.drain()
     expect(s2c.lifecycle(1) == "auto-verify-failed", s2c.lifecycle(1))
     s2c.done()
+
+
+def auto_fail():
     # a FAIL from the judge parks the item in auto-verify-failed (still shipped), never back at open
     s3 = Scenario("auto-fail")
     s3.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
@@ -386,6 +405,9 @@ def auto_vplan():
     s3.drain()
     expect(s3.lifecycle(1) == "auto-verify-failed", s3.lifecycle(1))
     s3.done()
+
+
+def auto_timeout():
     # a step that times out FAILs, even when its own command text holds the expected span
     s4 = Scenario("auto-timeout")
     s4.item(1, {"a.txt": "a\n"}, plan="1. Run `sleep 5; echo PASS bot=1`. Expected: `PASS bot=` in the output.\n")
@@ -394,6 +416,9 @@ def auto_vplan():
     expect(s4.lifecycle(1) == "auto-verify-failed", f"timed-out step left the item {s4.lifecycle(1)}")
     expect(not s4.lines("claude"), "a timed-out step went to the judge")
     s4.done()
+
+
+def auto_nonzero():
     # a nonzero exit with the span in its real output is never passed mechanically: the judge sees the rc
     s5 = Scenario("auto-nonzero")
     s5.item(1, {"a.txt": "a\n"}, plan="1. Run `echo PASS bot=1; exit 3`. Expected: `PASS bot=` in the output.\n")
@@ -402,14 +427,13 @@ def auto_vplan():
     claude = s5.lines("claude")
     expect(len(claude) == 1 and "(exit 3)" in claude[0], f"nonzero step not judged with its rc: {claude}")
     s5.done()
-    s.done()
 
 
 def lock():
     s = Scenario("lock")
     s.item(1, {"a.txt": "a\n"})
     expect(s.add(1).returncode == 0, "add")
-    env = dict(s.env, FAKE_BUILD_SLEEP="6")
+    env = dict(s.env, FAKE_BUILD_SLEEP="4")
     d = subprocess.Popen([str(DRAIN), "run"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     deadline = time.time() + 60
     while not s.lines("build ") and time.time() < deadline:
@@ -1038,7 +1062,7 @@ def umbrella():
     s.done()
 
 
-SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
+SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("auto-quota", auto_quota), ("auto-quota-api", auto_quota_api), ("auto-pace", auto_pace), ("auto-api-ledger", auto_api_ledger), ("auto-api-fail-json", auto_api_fail_json), ("auto-fail", auto_fail), ("auto-timeout", auto_timeout), ("auto-nonzero", auto_nonzero), ("plan-shapes", plan_shapes), ("lock", lock),
              ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tidy-after", tidy_after), ("boss-event-regenerated", boss_event_regenerated), ("promote-refused", promote_refused), ("guards-beside-build", guards_beside_build), ("phase-times", phase_times), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 

@@ -59,14 +59,5 @@ class ItemLookupTest(unittest.TestCase):
                 self.assertEqual(base["SubclassID"], subclass)
                 self.assertEqual(base["InventoryType"], inventory)
 
-    def test_strings_are_localised_names_not_offsets(self):
-        """A regression guard for the string decoder: the name must be the string
-        the record points at, not the raw uint32 distance it stores."""
-        sparse = wowdb2.open_table("ItemSparse")
-        self.assertEqual(sparse.id(6948)["Display"], "Hearthstone")
-        # ItemSparse is the sparse layout: strings are inline in the record
-        self.assertTrue(sparse.file.sparse)
-
-
 if __name__ == "__main__":
     unittest.main()

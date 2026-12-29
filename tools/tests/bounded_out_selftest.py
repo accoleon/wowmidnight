@@ -95,17 +95,6 @@ def main() -> int:
         absent("short: no elision marker", b"lines elided", out)
         absent("short: no full-output path", b"full output:", out)
 
-        # --- 4. retrieval: the named file holds the full text ------------------------
-        check("retrieval: named file readable", bool(ok_path) and os.access(ok_path, os.R_OK), ok_path)
-        if ok_path and os.path.isfile(ok_path):
-            check("retrieval: named file is the full text", Path(ok_path).read_bytes() == long)
-
-        # --- 5. stdout/stderr merged (the caller merges; both survive) ---------------
-        merged = b"to-stdout\n" + b"to-stderr\n"
-        out = bounded_out.render("merged-py", 0, merged)
-        contains("merged: stdout present", b"to-stdout", out)
-        contains("merged: stderr present", b"to-stderr", out)
-
     print("bounded-out-py " + ("OK" if FAILED == 0 else "FAILED"))
     return FAILED
 

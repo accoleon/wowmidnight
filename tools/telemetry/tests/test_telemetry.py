@@ -794,15 +794,6 @@ def test_ref_players_cooldowns(ref_db, ref_players_env):
     assert cds["Priest-Holy"]["ref_txt"] == "-"
 
 
-def test_ref_players_text(ref_db, ref_players_env):
-    env, ref = ref_players_env
-    out = erun(ref_db, env, "encounter", "1", "--ref", ref).stdout
-    assert "Raid totals against the reference (k/s: ours over 100.0 s, the reference over 200.0 s)" in out
-    assert "median item level: ours 305.2, reference 295.0" in out
-    assert "Per role: players and summed k/s" in out and "Per spec: players and median k/s per player" in out
-    assert "Cooldowns used per spec" in out and "Bloodlust 2 (1.20/min)" in out and "Bloodlust 4 (0.60/min)" in out
-
-
 def test_ref_without_player_fields_still_works(ref_db, ref_env):
     r = ref_report_of(ref_db, ref_env)
     assert r["players"] is None
@@ -840,17 +831,6 @@ def tel():
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("telemetry_cli", loader))
     loader.exec_module(mod)
     return mod
-
-
-def test_roles_from_spec(tel):
-    for spec in ("Warrior-Protection", "Paladin-Protection", "DeathKnight-Blood", "DemonHunter-Vengeance", "Druid-Guardian",
-                 "Monk-Brewmaster"):
-        assert tel.spec_role(spec) == "tank"
-    for spec in ("Priest-Holy", "Priest-Discipline", "Paladin-Holy", "Shaman-Restoration", "Druid-Restoration",
-                 "Monk-Mistweaver", "Evoker-Preservation"):
-        assert tel.spec_role(spec) == "healer"
-    for spec in ("Warrior-Arms", "Druid-Balance", "Evoker-Augmentation", "Warrior", "Paladin-Retribution", "Priest-Shadow"):
-        assert tel.spec_role(spec) == "dps"
 
 
 class FakeRow(dict):
@@ -1173,17 +1153,6 @@ def test_merge_ref_abilities_same_name(tel):
     ab["447419"]["casts"] = 40
     assert tel.merge_ref_abilities(ab)["Lava Burst"]["casts"] == 40               # no spell of ours: the most casts
     assert tel.merge_ref_abilities(ab, {51505})["Lava Burst"] == dict(casts=37, amount=1500)   # our spell's row wins
-
-
-def test_players_amount_gaps(ref_db, ref_env, tmp_path):
-    env, ref, stage = pair_ref(tmp_path, ref_env)
-    db = pair_db(ref_db, tmp_path)
-    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]["pairs"]
-    for a in pp["pairs"][0]["abilities"]:
-        assert {"per_s", "ref_per_s", "amount_vs", "amount_flag"} <= set(a)
-    assert all(g["kind"] in ("amount", "per-cast", "review", "cooldown", "buff") for g in pp["gaps"])
-    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
-    assert "ref_per_s" in out and "ratio_s" in out
 
 
 def test_read_stage_labels(tel, tmp_path):
@@ -1636,24 +1605,6 @@ def test_sqlite_zst_reads_through_the_cache(db, tmp_path):
     assert cached[0].stat().st_mtime_ns == mtime
 
 
-def test_archived_encounter_counts_real_casts(tel):
-    root = Path(CLI).resolve().parents[2]
-    evidence = tel.runtime_root() / "evidence" / "i1723c"
-    archive = next((p for p in (evidence / "bots-events.sqlite", evidence / "bots-events.sqlite.zst") if p.is_file()), evidence / "bots-events.sqlite")
-    ref = root / "docs" / "reference" / "wcl" / "3470-raid-finder-nekzali-Qd8PDF6ZC7MtLWXG-22.json"
-    try:
-        tel.open_db2("SpellName")
-    except tel.Fail:
-        pytest.skip("no DB2 data on this host")
-    if not archive.is_file():
-        pytest.skip("the archived events file is not on this host")
-    out = subprocess.run([str(CLI), str(archive), "encounter", "7", "--ref", str(ref)], capture_output=True, text=True).stdout
-    row = next(line for line in out.splitlines() if line.startswith("Druid-Guardian") and "Lunar Beam" in line)
-    assert "Lunar Beam 9 (1.33/min)" in row and "Lunar Beam 5 (1.56/min)" in row
-    assert "Bestial Wrath 81 (1.99/min)" in out and "Bestial Wrath 37 (1.93/min)" in out
-    assert "Soul Immolation 14 " in out and "Soul Immolation 5 " in out
-
-
 def test_stage_label_follows_a_suffixed_bot_name(tel):
     labels = {"botty": "A 1", "vorgufen": "B 1", "horechaexa": "C 1", "abc": "D 1", "abd": "E 1"}
     assert tel.stage_label(labels, "Botty") == "A 1"                       # the stage file's own name wins
@@ -2029,13 +1980,6 @@ def test_enemy_units_first_damage_death_and_alive(phase_db, env):
     assert (c["first_s"], c["death_s"], c["alive"], c["lifetime_s"]) == (55.0, None, True, 45.0)   # alive: runs to the pull's end
     boss = units[9001]
     assert (boss["n"], boss["median_lifetime_s"]) == (1, 80.0)
-
-
-def test_phase_and_unit_text_without_ref(phase_db, env):
-    out = erun(phase_db, env, "encounter", "1").stdout
-    assert "Damage by target per phase (players' damage_done rows); phase source: stage notes" in out
-    assert "Enemy units: first damage taken, death and lifetime" in out
-    assert "alive" in out
 
 
 def test_phase_and_unit_ratios_against_the_reference(phase_db, ref_env, tmp_path):

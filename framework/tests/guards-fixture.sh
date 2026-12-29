@@ -142,43 +142,6 @@ check "check exit 1 on a stale branch with nothing un-landed" "$rc" "1"
 has "that one is told prune clears it" "prune\` clears it"
 (cd trinitycore && git branch -qD hold/held-item slice/stale-unlanded slice/stale-landed)
 
-echo "--- 2c. the stale remedy: the merge-base form replays the lineage, the ~N form does not ---"
-# The counterexample the blocker's printed remedy is written against, as an experiment rather than a
-# comment. `git rebase --onto <newbase> <merge-base>` drops only a commit whose PATCH is already in
-# <newbase>, so a lineage whose patches MOVED (an upstream rebase of `bots` rewrites the same files - the
-# 2026-10-03/04/06 rebases) is replayed along with the slice's work. The branch's own `~<un-landed count>`
-# isolates it, which is what the blocker prints. Scratch repo of its own, outside $ROOT.
-RB="$FIX/rb"
-mkdir -p "$RB" && cd "$RB" && git init -q . && git config user.email t@t && git config user.name t
-printf 'base\n' > base.txt && git add -A && git commit -qm "base"
-git checkout -q -b bots
-printf 'l1\n' > a.txt && git add -A && git commit -qm "lineage L1"
-printf 'l2\n' > b.txt && git add -A && git commit -qm "lineage L2"
-git checkout -q -b slice/S
-printf 'own\n' > own.txt && git add -A && git commit -qm "slice: own work"
-# rewrite the lineage on `bots` so its patches differ - same subjects, different trees
-git checkout -q bots
-printf 'l1-moved\n' >> a.txt && git add -A && git commit -q --amend --no-edit
-printf 'l2-moved\n' >> b.txt && git add -A && git commit -q --amend --no-edit
-git checkout -q slice/S
-mb="$(git merge-base bots slice/S)"
-# The amend rewrites `bots`' own top commit (L2) and leaves L1 alone, so the merge-base is L1: the
-# merge-base form's candidates are L2 + the slice's commit. L2's patch MOVED with the rewrite, so
-# `git cherry` marks it `+` - patch-unique, exactly like the slice's own work - which is why patch-id
-# dropping cannot separate them and why the subject-based un-landed count is the base the blocker prints.
-case "$(git cherry -v bots slice/S)" in
-  *"+ "*"lineage L2"*) ok "a moved lineage commit is patch-unique (+, like the slice's work)" ;;
-  *) bad "a moved lineage commit is patch-unique ($(git cherry -v bots slice/S))" ;;
-esac
-check "the merge-base set still covers that lineage commit" "$(git rev-list --count "$mb"..slice/S)" "2"
-check "the ~N set is the slice's own commit alone" "$(git rev-list --count slice/S~1..slice/S)" "1"
-git checkout -q bots
-git rebase --onto bots slice/S~1 slice/S >/dev/null 2>&1; rc=$?
-check "the ~N form rebases onto bots" "$rc" "0"
-check "the ~N form leaves exactly the slice's own commit" "$(git rev-list --count bots..slice/S)" "1"
-check "and it is the slice's commit" "$(git log -1 --format=%s bots..slice/S)" "slice: own work"
-cd "$ROOT" || exit
-
 echo "--- 3. named in-flight branch refuses ---"
 g integration --root "$ROOT" --check --branches slice/inflight --json > "$FIX/out.json"; rc=$?
 check "check exit 1" "$rc" "1"

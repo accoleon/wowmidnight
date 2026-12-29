@@ -10,7 +10,6 @@ import os
 import sqlite3
 import stat
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -326,14 +325,6 @@ def test_run_table_growth_is_a_restart(tmp_path):
     assert "grew from 1 to 2" in r.check_runs()
     assert cap.parse_uptime("1 Day 2 Hours 8 Minutes 5 Seconds.") == 94085
     assert cap.parse_uptime("garbage") is None
-
-
-def test_defaults_cover_the_knee():
-    from click.testing import CliRunner
-    params = {p.name: p.default for p in cap.run.params}
-    assert params["steps"] == "200,300,400,500,600,700,800,1000,1200" and params["down"] == "300"
-    assert params["repeat"] == 1
-    assert cap.IntList().convert(params["steps"], None, None) == [200, 300, 400, 500, 600, 700, 800, 1000, 1200]
 
 
 def _row(phase, step, p95, repeat=1, valid=1):

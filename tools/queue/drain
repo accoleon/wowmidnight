@@ -201,6 +201,11 @@ class Drain:
         self.t0 = time.time()
 
     # ---- the phase times of a landing
+    def guards_env(self):
+        """The environment of a guards run: this batch's clone and branch, and the file its slow commands go to."""
+        self.out.mkdir(parents=True, exist_ok=True)
+        return dict(os.environ, SRC=str(self.src), BRANCH=self.branch, WOW_GUARDS_SLOW_LOG=str(self.out / "guards-slow.tsv"))
+
     @contextlib.contextmanager
     def phase(self, name):
         t = time.time()
@@ -563,7 +568,7 @@ class Drain:
         regenerated = False
         while heads:
             with self.phase("guards"), tempfile.TemporaryDirectory(prefix="queue-conf-") as tmp:
-                env = dict(os.environ, SRC=str(self.src), BRANCH=self.branch)
+                env = self.guards_env()
                 extra = self.conf_copies(heads, Path(tmp))
                 if extra:
                     env["WOW_GUARDS_EXTRA_CONF"] = ":".join(extra)
@@ -709,7 +714,7 @@ class Drain:
                 self.fail_head(h, f"companion conf merge failed: {failed_conf}; batch not promoted, bots back to {pre[:12]}")
             return []
         self.say(f"promote: {len(good)} head(s) {[h['num'] for h in good]}, bots {pre[:12]} -> {post[:12]}")
-        rc, plog = sh(self.promote_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        rc, plog = sh(self.promote_cmd, cwd=str(ROOT), env=self.guards_env())
         self.promote_phases(plog)
         if rc == 0:
             with self.phase("watch"):

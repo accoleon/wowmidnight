@@ -167,12 +167,17 @@ class RateTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg/ffprobe not on PATH")
 class CliTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.clip = Path(tempfile.mkdtemp()) / "clip.mp4"
+        cls.addClassCleanup(shutil.rmtree, cls.clip.parent)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30",
+                        "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", str(cls.clip)], check=True)
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        self.video = self.tmp / "clip.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30",
-                        "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", str(self.video)], check=True)
+        self.video = Path(shutil.copy(self.clip, self.tmp))
 
     def cli(self, *args):
         return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True)

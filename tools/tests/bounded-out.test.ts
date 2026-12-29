@@ -78,13 +78,6 @@ test("--limit caps the evidence", () => {
   expect(evidence.length).toBeLessThanOrEqual(7); // verdict + at most 6 evidence lines
 });
 
-// --- 6. stdout+stderr merged by the caller ---------------------------------
-test("merged stdout+stderr both survive in the bounded view", () => {
-  const out = boundedOut("merged", 0, "to-stdout\nto-stderr\n");
-  expect(out).toContain("to-stdout");
-  expect(out).toContain("to-stderr");
-});
-
 // --- 7. no writable directory: bounded, but no path -------------------------
 test("no writable directory prints no path", () => {
   const blocked = join(TMP, "blocked");

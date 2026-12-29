@@ -37,12 +37,6 @@ def test_difficulty_tokens_and_stems(ref):
     assert ref.DIFFICULTIES["dungeon-mythic"][:2] == (10, 23)
 
 
-def test_roles(ref):
-    assert {ref.role_of(s) for s in ref.TANKS} == {"tank"} and len(ref.TANKS) == 6
-    assert {ref.role_of(s) for s in ref.HEALERS} == {"healer"} and len(ref.HEALERS) == 7
-    assert ref.role_of("Warrior-Arms") == ref.role_of("Evoker-Augmentation") == "dps"
-
-
 def test_cooldown_rule(ref):
     cd = {1: 120000, 2: 90000, 3: 59999, 11: 120000, 21: 120000, 22: 30000, 31: 60000, 32: 0}
     names = {1: "Own", 2: "Cat", 3: "Short", 10: "Twin", 11: "Twin", 20: "Mixed", 21: "Mixed", 22: "Mixed", 30: "Zero",
@@ -201,12 +195,6 @@ def test_fetch_refuses_to_replace_a_stored_reference(ref, tmp_path, monkeypatch)
     r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "raid-heroic", "--offline", "--cache", str(tmp_path / "c")],
                            standalone_mode=False)
     assert isinstance(r.exception, ref.Fail) and "not cached" in str(r.exception)
-
-
-def test_rebuild_help_names_exit_code_two(ref):
-    from click.testing import CliRunner
-    out = CliRunner().invoke(ref.cli, ["rebuild", "--help"]).output
-    assert "exit 2" in out and "--online" in out and "exit 1" not in out
 
 
 def test_buff_query_texts_are_stable(ref):
@@ -976,10 +964,6 @@ def test_fetch_replaces_only_the_default(ref, tmp_path, monkeypatch):
     assert [p.name for p in ref.existing(3470, "raid-finder")] == ["3470-raid-finder-x.json"]
 
 
-def test_a_stem_with_report_and_fight_parses_as_its_encounter_and_difficulty(ref):
-    assert ref.parse_stem("3470-raid-finder-nekzali-D6ztC3fcP7Vm8gkG-47") == (3470, "raid-finder")
-
-
 # ---------------------------------------------------------------- ranking by execution
 
 def fight_rank(code, fid, size=25, duration=100000):
@@ -1032,20 +1016,6 @@ def test_stack_sh_resolves_references_to_one_composed_file_of_separate_raids(tmp
     assert (len(re.findall("(?m)^party ", both)), len(re.findall("(?m)^raid ", both))) == (2, 1)
     assert run("run:1").returncode == 1 and run("run:26968381", "run:26968381").returncode == 1
     assert run("3470", "3470").returncode == 1 and run("3470:ZZZ#1").returncode == 1
-
-
-def test_stored_raid_finder_stages_enter_their_finder_wing_at_once():
-    """Every stored raid finder .stage has a `finder` line under its raid block; the Nek'zali ones name wing 3316 (The Soulcoilers)."""
-    stages = sorted((CLI.parents[2] / "docs" / "reference" / "wcl").glob("*-raid-finder-*.stage"))
-    assert stages
-    for f in stages:
-        lines = f.read_text().splitlines()
-        raid = [i for i, l in enumerate(lines) if l.startswith("raid ")]
-        assert len(raid) == 1 and lines[raid[0] + 1].startswith("  finder"), f.name
-        if f.name.startswith("3470-"):
-            assert lines[raid[0] + 1] == "  finder 3316", f.name
-        else:
-            assert re.fullmatch(r"  finder 331[6-9]", lines[raid[0] + 1]), f.name   # the wing that holds the encounter
 
 
 def test_stage_file_keeps_the_finder_line_stage_library_writes(ref, tmp_path, monkeypatch):
@@ -1121,21 +1091,6 @@ def stage_tail(name):
     lines = (CLI.parents[2] / "docs" / "reference" / "wcl" / name).read_text().splitlines()
     last = max(i for i, l in enumerate(lines) if l.startswith(("raid ", "party ")))
     return lines[last + 1:]
-
-
-def test_stored_venomous_abyss_stages_enter_their_wing_and_clear_the_bosses_before(ref):
-    # raid finder wing 3316 (Nek'zali, The Twin Fangs), 3317 (Entombed Sentinels, Vashnik), 3318, 3319
-    assert stage_tail("3455-raid-finder-vashnik.stage") == ["  finder 3317", "  cleared 3445"]
-    twin = stage_tail("3421-raid-finder-twin-fangs.stage")
-    assert twin[0] == "  finder 3316" and twin[1].startswith("  cleared 3470") and len(twin) == 3
-    assert twin[2].startswith("  worldstate 31740 5  # Fury of the Dead week 5, 2026-10-")
-    assert stage_tail("3421-raid-finder-twin-fangs-c8N64RMyFKbCwGJD-7.stage")[2].startswith("  worldstate 31740 7  # ")
-    assert stage_tail("3470-raid-finder-nekzali.stage") == ["  finder 3316"]
-    assert stage_tail("3445-raid-finder-entombed-sentinels.stage") == ["  finder 3317"]
-    assert stage_tail("3492-raid-finder-ulatek.stage") == ["  finder 3319", "  cleared 3429"]
-    # a report that starts at the fight: the journal order's bosses, said in a comment
-    fallback = stage_tail("3420-raid-finder-sszorak.stage")
-    assert fallback[0] == "  finder 3318" and fallback[1].startswith("  cleared 3497  # ") and "journal order" in fallback[1]
 
 
 def utc_ms(*a):

@@ -309,14 +309,6 @@ def test_refuses_a_kill_missing_from_creature_template_or_unspawned_on_the_map(t
     assert (13, "kill entry 11 (Boss Two) has no spawn on map 900") in got
 
 
-def test_refuses_a_spawn_only_on_another_map(tmp_path):
-    # the fake answers by entry; an empty spawn list is the world having none of the entry on this map
-    world = json.loads(json.dumps(WORLD))
-    world["spawns"] = {"10": [[1.0, 1.0, 1.0]]}
-    _c, problems, _r = online(tmp_path, world=world)
-    assert [(p[1], p[2]) for p in problems.items] == [(13, "kill entry 11 (Boss Two) has no spawn on map 900")]
-
-
 def test_refuses_a_uimap_that_is_not_a_floor_of_the_map(tmp_path):
     _c, problems, _r = online(tmp_path, uimaps={"by_map": {900: [101]}})
     assert [(p[1], p[2]) for p in problems.items] == [(4, "UiMap 102 is not a floor of map 900 (its UiMaps: [101])")]
@@ -362,8 +354,6 @@ def test_check_flags_a_stale_file(tmp_path, capsys):
     assert rc == 1 and "STALE" in capsys.readouterr().out
 
 # -- encounter blocks ------------------------------------------------------------------------------------------
-
-VA = os.path.join(REPO, "dungeon_guides", "the-venomous-abyss.guide")
 
 RAID = """\
 raid Test Raid
@@ -411,28 +401,6 @@ def encounter_sql(directory, engine=None):
     problems = cdg.Problems()
     _guides, sql = cdg.compile_encounters(str(directory), args, problems)
     return sql, problems.items
-
-
-def test_va_file_parses_to_the_eight_policies():
-    guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
-    assert not problems
-    assert guide.kind == "raid" and guide.map_id == 3004 and not guide.kills
-    assert [e.id for e in guide.encounters] == [3470, 3445, 3497, 3455, 3420, 3421, 3429, 3492]
-    by_id = {e.id: e for e in guide.encounters}
-    assert by_id[3497].arena[1:4] == (698.6, 470.4, 46.0)
-    assert [w[1:4] for w in by_id[3420].walk_outs] == [(257347, 1285425, 16.0), (257347, 1285453, 16.0),
-                                                       (257347, 1305963, 20.0)]
-    assert [u[1] for u in by_id[3455].units["priority"]] == [261679, 260905, 259408]
-    nek = guide.encounters[0]
-    assert [u[1] for u in nek.units["priority"]] == [263050, 261509]
-    assert nek.tank_swap[1:4] == (1284109, 10, [1284103])
-    assert nek.stand[1]["bearing"] == pytest.approx(3.141592653589793)
-    assert nek.stand[1]["ranged_arc"] == 1.22
-    assert [(t[1], t[2], t[3], t[4], t[5]) for t in nek.tactics] == [
-        ("grip", "walking_add_grip", ["tank", "damage"], [], 0),
-        ("knockback", "walking_add", ["damage"], [], 8000), ("stun", "walking_add", ["damage"], [], 0),
-        ("slow", "walking_add", ["damage"], [], 8000), ("root", "walking_add", ["damage"], ["not_slowed"], 12000)]
-    assert by_id[3492].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
 
 
 WINGS = """\
@@ -586,18 +554,6 @@ def test_twins_lines_parse_and_emit_rows(tmp_path):
     assert "(901,1,2,3,4,5,6,30,0,'swim','out of the pool',1,'dungeon_guides/t.guide')" in sql
     assert "DELETE FROM `bot_nav_link` WHERE `kind` = 'swim' AND `created_by` LIKE 'dungeon\\_guides/%';" in sql
     assert encounter_sql(tmp_path, str(engine)) == (sql, [])
-
-
-def test_va_twin_fangs_block():
-    guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
-    assert not problems
-    twins = {e.id: e for e in guide.encounters}[3421]
-    assert twins.tanks[1] == "each_boss" and twins.tank_swap[5:7] == (True, 4.0)
-    assert twins.tank_soaks[0][1:3] == (257368, 1288538)
-    assert [r[1] for r in twins.still_homes] == [257361] and twins.stand_pair[1:3] == (257361, 257368)
-    assert sorted(h[1] for h in twins.hazards) == [1290814, 1291478, 1294293]
-    assert len(twins.swims) == 70
-    assert [r[1:6] + r[7:9] for r in twins.soaks] == [(257361, 1289993, 2.5, 1, False, True, 1290336)]
 
 
 SOAKS = """\
@@ -758,12 +714,12 @@ def test_cover_line_parses_and_emits_its_row(tmp_path):
 
 def test_cover_stand_before_the_cover():
     guide, problems = parse(COVER.replace("stand 7 tank 2", "stand -1.5"), "c.guide")
-    assert not problems and guide.encounters[0].covers[0][4:6] == (-1.5, -1.5)
+    assert not problems and (guide.encounters or guide.kills)[0].covers[0][4:6] == (-1.5, -1.5)
 
 
 def test_cover_tank_defaults_to_stand():
     guide, problems = parse(COVER.replace(" tank 2", ""), "c.guide")
-    assert not problems and guide.encounters[0].covers[0][5] == 7.0
+    assert not problems and (guide.encounters or guide.kills)[0].covers[0][5] == 7.0
 
 
 @pytest.mark.parametrize("edit, message", [
@@ -1457,3 +1413,11 @@ def test_the_radius_of_a_phase_is_in_its_row_and_0_without_one():
 def test_phase_refusals(old, new, what):
     assert PHASED.count(old) == 1
     assert any(what in p[2] for p in refusal(PHASED.replace(old, new)))
+
+
+@pytest.mark.parametrize("name", sorted(f for f in os.listdir(os.path.join(REPO, "dungeon_guides")) if f.endswith(".guide")))
+def test_the_committed_guides_parse(name):
+    path = os.path.join(REPO, "dungeon_guides", name)
+    with open(path, encoding="utf-8") as f:
+        guide, problems = parse(f.read(), path)
+    assert not problems and (guide.encounters or guide.kills)

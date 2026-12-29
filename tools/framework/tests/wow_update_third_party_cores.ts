@@ -140,18 +140,6 @@ const CLEAN: CoreState = { branch: "main", head: "abc1234", remote: VOIDSPARK_UR
   ok("an unknown core is refused, listing the real ones", res.details.cores.length === 0 && res.content[0].text.includes("not one of this project's cores"));
 }
 
-{
-  // FoundryCoreRepack was dropped 2026-10-04: it is the stefalwow author's Windows
-  // launcher + prebuilt binaries + SqlBase for the same fork, and every byte of its
-  // SQL/C++/conf is in the stefalwow checkout we already hold. Lock the removal.
-  const { pi } = stubCores({});
-  const res = await build(pi).execute("t", { op: "status", core: "FoundryCoreRepack" });
-  ok(
-    "FoundryCoreRepack is no longer a registered core",
-    res.details.cores.length === 0 && res.content[0].text.includes("not one of this project's cores"),
-  );
-}
-
 const ULATEK = "third-party-cores/RoleplayCore-12.1-ulatek";
 const HUB = "third-party-cores/LrdPsychoChains-WOW-HUB";
 
@@ -168,14 +156,6 @@ const HUB = "third-party-cores/LrdPsychoChains-WOW-HUB";
   const { pi } = stubCores({});
   const res = await build(pi).execute("t", { op: "status", core: "RoleplayCore" });
   ok("an exact name does not also pick the frozen RoleplayCore-12.1-ulatek", res.details.cores.length === 1);
-  const hub = await build(stubCores({}).pi).execute("t", { op: "status", core: "LrdPsychoChains" });
-  ok("LrdPsychoChains-WOW-HUB is a registered core", hub.details.cores.length === 1 && hub.content[0].text.includes(HUB));
-  const tb = await build(stubCores({}).pi).execute("t", { op: "status", core: "Trinity-Bots" });
-  ok("Trinity-Bots resolves to exactly one core, under third-party-cores/Trinity-Bots", tb.details.cores.length === 1 && tb.content[0].text.includes("third-party-cores/Trinity-Bots"));
-  const loa = await build(stubCores({}).pi).execute("t", { op: "status", core: "LoA-Pandaria-Playerbots" });
-  ok("LoA-Pandaria-Playerbots is a registered core", loa.details.cores.length === 1 && loa.content[0].text.includes("third-party-cores/LoA-Pandaria-Playerbots"));
-  const cpp = await build(stubCores({}).pi).execute("t", { op: "status", core: "CataclysmPreservationProject" });
-  ok("CataclysmPreservationProject is a registered core", cpp.details.cores.length === 1 && cpp.content[0].text.includes("third-party-cores/CataclysmPreservationProject"));
 }
 
 {

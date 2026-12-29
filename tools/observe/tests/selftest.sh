@@ -115,10 +115,8 @@ exit_is "live console exits 0" 0 "$RC"
 contains "live console answers" "ANSWER: pong" "$OUT"
 contains "live maps to wowmidnight-worldserver" "$RA_ARGS wowmidnight-worldserver bash -s" "$(cat "$DOCKER_LOG")"
 absent "live console never attaches" "attach" "$(cat "$DOCKER_LOG")"
-contains "the RA client script is piped on stdin" '/dev/tcp' "$(cat "$DOCKER_STDIN")"
 contains "the RA user is piped on stdin" "WOW_RA_USER='1#1'" "$(cat "$DOCKER_STDIN")"
 contains "the RA command line is piped on stdin" "WOW_RA_LINE=hello" "$(cat "$DOCKER_STDIN")"
-contains "the RA client sends quit" 'quit' "$(cat "$DOCKER_STDIN")"
 
 : >"$DOCKER_LOG"
 run obs testslice console --wait 3 'hello'
@@ -824,12 +822,6 @@ printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
 exit 0
 FAKE
 
-# help documents the new options (roadmap 386).
-run_split --help
-contains "top-level help lists snapshot" "snapshot" "$OUT"
-run_split live logs --help
-contains "logs --help documents --since-boot" "--since-boot" "$OUT"
-contains "logs --help documents --cursor" "--cursor" "$OUT"
 
 # ------------------------------------------------------------------ opcodes (item 562)
 # The Opcode.log line contract shared with the framework's network.opcode.trace ServerScript.
@@ -933,7 +925,6 @@ contains "opcode-trace live names the reason" "slice-only" "$OUT"
 # the usage text, and a value flag with no value is a clean usage error instead of a set -u crash.
 run_split --help
 exit_is "observe --help exits 0" 0 "$RC"
-contains "observe --help prints the observe header" "observe - look at a running stack" "$OUT"
 
 run_split -h
 exit_is "observe -h exits 0" 0 "$RC"

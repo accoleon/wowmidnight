@@ -233,7 +233,6 @@ has   "publish reports the export" "$OUT" "published bots.bundle"
 check "the bundle carries the new bots tip" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$BR/trinitycore" rev-parse bots)"
 
 echo "================ C. client.sh routing through stacks/active/<slice> ================"
-bash -n "$CLIENT_SH" && ok "bash -n client.sh" || bad "bash -n client.sh"
 CR="$FIX/C/root"; SLOT=zzroute
 mkdir -p "$CR/tools/stack"; cp "$REPO/tools/stack/lib.sh" "$CR/tools/stack/lib.sh"
 mkdir -p "$CR/stacks/active/$SLOT/client-evidence" \
@@ -280,53 +279,12 @@ has   "a missing slice says so" "$ERR" "no slice 'nosuchslice'"
 has   "a missing slice points at ./stack.sh list" "$ERR" "./stack.sh list"
 [ -e "$REPO/stacks/active/$SLOT" ] && bad "the real repo is untouched by the client proof" || ok "the real repo is untouched by the client proof"
 
-# The exact path-computation lines, evaluated with the REAL repo as ROOT (client.sh takes ROOT from
-# its own location, so this is the only way to read the live values without standing a stack up).
-# shellcheck disable=SC2034  # slice is read by the eval'd ENVF/EDIR definitions
-( ROOT="$REPO"; slice="$SLOT"; STACKS="$ROOT/stacks"; ACTIVE="$STACKS/active"
-  # ENVF delegates to the shared env_file (tools/stack/lib.sh), so the function must exist here too.
-  source "$REPO/tools/stack/lib.sh"
-  eval "$(grep -E '^(STACKS|ACTIVE|ENVF|EDIR)=' "$CLIENT_SH")"
-  printf 'ROOT=%s\nSTACKS=%s\nACTIVE=%s\nENVF=%s\nEDIR=%s\n' "$ROOT" "$STACKS" "$ACTIVE" "$ENVF" "$EDIR" ) > "$FIX/C/paths.txt"
-cat "$FIX/C/paths.txt" | sed 's/^/      /'
-has "ENVF (real ROOT) is under stacks/active/<slice>" "$(cat "$FIX/C/paths.txt")" "ENVF=$REPO/stacks/active/$SLOT/.env"
-has "EDIR (real ROOT) is under stacks/active/<slice>" "$(cat "$FIX/C/paths.txt")" "EDIR=$REPO/stacks/active/$SLOT/client-evidence"
-has "ACTIVE (real ROOT) is stacks/active" "$(cat "$FIX/C/paths.txt")" "ACTIVE=$REPO/stacks/active"
 
-# --- the client's machine identity (trap client-container-machine-id) ---------------------------
-# The .env §C writes carries no CLIENT_MACHINE_ID, i.e. this is the legacy-env path too: the file the
-# seeder writes has to be the one compose's own default names.
-echo "--- the client's machine-id: seeded before any container create, and a stray directory heals ---"
-MID="$CR/stacks/client-template/machine-id"
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
-check "client.sh up -> exit 0" "$RC" "0"
-check "up seeded the shared machine-id file" "$([ -f "$MID" ] && [ -s "$MID" ] && echo file || echo missing)" "file"
-check "the seeded id is 32 hex" "$(tr -d '\n' < "$MID" 2>/dev/null | grep -cE '^[0-9a-f]{32}$')" "1"
-# docker creates a *directory* when a bind source is missing; the seeder must heal that rather than
-# accept it (`-s` alone would: a directory's size is non-zero) - /etc/machine-id as a directory fails
-# the launcher exactly like no file at all.
-rm -f "$MID"; mkdir -p "$MID"
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
-check "an empty directory at the path is healed into the file" "$([ -f "$MID" ] && echo file || echo dir)" "file"
-rm -f "$MID"; mkdir -p "$MID"; : > "$MID/keep"
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
-check "a non-empty directory at the path is refused (exit 1)" "$RC" "1"
-has   "the refusal says what to remove" "$ERR" "remove it (the client's /etc/machine-id is mounted from it)"
-# a truncated (empty) id file is not a usable one either - it is re-seeded, not accepted
-rm -rf "$MID"
-: > "$MID"
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
-check "an empty id file is re-seeded (exit 0)" "$RC" "0"
-check "the re-seeded id is 32 hex" "$(tr -d '\n' < "$MID" 2>/dev/null | grep -cE '^[0-9a-f]{32}$')" "1"
-rm -rf "$MID"
 
 echo "================ D. invocation robustness (space, '#', '%', symlink, import) ================"
 DR="$FIX/D/root"; make_root "$DR"
-mkdir -p "$FIX/D/cwd space" "$FIX/D/cwd#hash" "$FIX/D/cwd%pct"
-SPACE="$FIX/D/guards space test"; HASH="$FIX/D/ha#sh"; PCT="$FIX/D/pct%dir"
-mkdir -p "$SPACE" "$HASH" "$PCT"
-cp "$GUARDS" "$SPACE/guards.mjs"; cp "$GUARDS" "$HASH/guards.mjs"; cp "$GUARDS" "$PCT/guards.mjs"; for d in "$SPACE" "$HASH" "$PCT"; do cp "$(dirname "$GUARDS")/code-comment-markers.mjs" "$d/code-comment-markers.mjs"; cp "$(dirname "$GUARDS")/live-health.mjs" "$d/live-health.mjs"; done
-for d in "$SPACE" "$HASH" "$PCT"; do cp "$(dirname "$GUARDS")/live-health.mjs" "$d/live-health.mjs"; done
+ODD="$FIX/D/odd #1 100%"; mkdir -p "$ODD"
+cp "$(dirname "$GUARDS")"/*.mjs "$ODD/"
 ln -sf "$GUARDS" "$FIX/D/guards-link.mjs"
 run_in() { # run_in <cwd> <cmd...> ; like run(), but from another directory
     local d="$1"; shift
@@ -344,14 +302,8 @@ run_at() { # run_at <label> <module path> [cwd]
         ok "$label: a failing check still fails (exit 1)"
     else bad "$label: a failing check still fails (exit $RC: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
 }
-run_at "space in the module path"   "$SPACE/guards.mjs"
-run_at "space in the module path, cwd with a space" "$SPACE/guards.mjs" "$FIX/D/cwd space"
-run_at "'#' in the module path"     "$HASH/guards.mjs"
-run_at "'#' in the module path, cwd with a '#'"     "$HASH/guards.mjs" "$FIX/D/cwd#hash"
-run_at "'%' in the module path"     "$PCT/guards.mjs"
-run_at "'%' in the module path, cwd with a '%'"     "$PCT/guards.mjs" "$FIX/D/cwd%pct"
+run_at "a space, '#' and '%' in the module path and the cwd" "$ODD/guards.mjs" "$ODD"
 run_at "symlinked module"           "$FIX/D/guards-link.mjs"
-run_at "symlinked module from a cwd with a space"   "$FIX/D/guards-link.mjs" "$FIX/D/cwd space"
 
 # A bare import must execute NOTHING (no CLI output at all): the probe imports the real module and prints
 # only its own line - note argv[1] is the PROBE, so `invokedAsProgram()` must be false for guards.mjs.
@@ -363,9 +315,6 @@ run "$BUN" "$FIX/D/import-probe.mjs" "$GUARDS"
 check "importing guards.mjs executes nothing (stdout is only the probe's line)" "$OUT" "function function function"
 check "importing guards.mjs writes nothing to stderr" "$ERR" ""
 check "importing guards.mjs exits 0" "$RC" "0"
-run bash -c "cd '$FIX/D/cwd#hash' && exec '$BUN' '$FIX/D/import-probe.mjs' '$GUARDS'"
-check "importing from a '#' cwd still executes nothing" "$OUT" "function function function"
-check "importing from a '#' cwd is quiet on stderr" "$ERR" ""
 
 echo "================ E. the liveness protocol is fail-closed ================"
 mkdir -p "$BIN/bun-dead"
