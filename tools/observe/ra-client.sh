@@ -17,8 +17,12 @@
 #   WOW_RA_TIMEOUT  per-read timeout in seconds (default 30)
 #
 # Protocol (trinitycore/src/server/worldserver/RemoteAccess/RASession.cpp):
-#   * the server waits up to 1 s for a telnet subnegotiation before it prompts, so we connect and
-#     READ first - writing immediately would be eaten as that negotiation;
+#   * the server waits up to 1 s for a telnet negotiation before it prompts. Bytes that arrive in
+#     that wait end it: the server takes them in ONE read, drops them and answers 0xFF 0xF0. So we
+#     send IAC NOP (0xFF 0xF1) in a single write right after the connect;
+#   * a reply that does not start with 0xFF 0xF0 means the server prompted before our two bytes
+#     arrived, and holds them as the start of the user name: we reconnect once, send nothing before
+#     the prompt, and let the server's wait run out;
 #   * "Authentication Required\r\n" then "Username: ", we send "<user>\r\n";
 #   * "Password: ", we send "<pass>\r\n";
 #   * on success the motd follows, then "TC>" (no newline); on failure "Authentication failed" and
@@ -28,6 +32,8 @@
 #
 # stdout carries ONLY the command's answer; every diagnostic goes to stderr.
 set -uo pipefail
+# Bytes, not characters: 0xFF 0xF0 is not valid UTF-8, and everything else passes through unchanged.
+LC_ALL=C
 
 host="${WOW_RA_HOST:-127.0.0.1}"
 port="${WOW_RA_PORT:?ra-client: WOW_RA_PORT is not set}"
@@ -36,11 +42,23 @@ pass="${WOW_RA_PASS:?ra-client: WOW_RA_PASS is not set}"
 line="${WOW_RA_LINE-}"
 read_timeout="${WOW_RA_TIMEOUT:-30}"
 
-# A pipe, not a tty: the RA session is a plain TCP socket. The connect itself sends nothing.
-exec 3<>"/dev/tcp/${host}/${port}" || {
-    printf 'ra-client: cannot connect to %s:%s\n' "$host" "$port" >&2
-    exit 3
+# A pipe, not a tty: the RA session is a plain TCP socket.
+connect() {
+    exec 3<>"/dev/tcp/${host}/${port}" || {
+        printf 'ra-client: cannot connect to %s:%s\n' "$host" "$port" >&2
+        exit 3
+    }
 }
+
+connect
+# No newline in the format: bash writes both bytes in one write.
+printf '\xff\xf1' >&3
+negotiated=""
+IFS= read -r -N 2 -t "$read_timeout" -u 3 negotiated
+if [ "$negotiated" != $'\xff\xf0' ]; then
+    exec 3>&-
+    connect
+fi
 
 RA_BUF=""
 # drain_until <marker>: read into RA_BUF until it ends with <marker>. Returns 1 on EOF.
