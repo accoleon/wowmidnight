@@ -30,6 +30,8 @@ SOURCES = {"rxp": "RestedXP", "zygor": "Zygor"}
 PROGRESS = {"objective", "accepted", "turned_in", "objectives_done", "done"}
 # A window edge farther than this from a recorded XP total is an estimate.
 EXACT_MS = 60_000
+# A wait for a respawn this long is the server's spawn data or a queue of bots, not the guide's route.
+RESPAWN_WAIT_MS = 180_000
 
 
 class Fail(Exception):
@@ -83,7 +85,7 @@ def read_events(files, guid, since_ms):
         mode = "mode=ro" if path.name == "bots-events.sqlite" else "mode=ro&immutable=1"
         with sqlite3.connect(f"file:{path}?{mode}", uri=True) as db:
             rows += [(path.name, *r) for r in db.execute(
-                "SELECT run_id, t, subsystem, type, CASE WHEN type IN ('failed', 'turned_in') THEN payload END"
+                "SELECT run_id, t, subsystem, type, CASE WHEN type IN ('failed', 'turned_in', 'objective', 'wait') THEN payload END"
                 " FROM event WHERE guid = ? AND t >= ? ORDER BY t, id", (guid, since_ms))]
     return rows
 
@@ -125,7 +127,7 @@ class Bot:
 
     def read_events(self, events):
         start = last = run = None
-        progress, reasons = None, []
+        progress, reasons, waiting, waits = None, [], None, []
         for file, run_id, t, subsystem, kind, payload in events:
             if (file, run_id) != run:
                 if start is not None:
@@ -140,6 +142,8 @@ class Bot:
             last = t
             if kind == "died":
                 self.deaths.append(t)
+            if kind == "wait" and waiting is None and json.loads(payload).get("why") == "respawn":
+                waiting = t
             if subsystem != "Guide":
                 continue
             if kind == "failed":
@@ -149,13 +153,17 @@ class Bot:
                 if reasons:
                     self.stalls.append((progress or t, t, reasons))
                     reasons = []
-                progress = t
+                elif waiting is not None:
+                    quest = json.loads(payload).get("quest") if payload else 0
+                    waits.append((waiting, t, [(quest or 0, "respawn_wait")]))
+                progress, waiting = t, None
                 if kind == "turned_in":
                     self.quests.append((t, json.loads(payload).get("xp") or 0))
         if start is not None:
             self.spans.append((start, last))
         if reasons:
             self.stalls.append((progress or last, last, reasons))
+        self.stalls += [w for w in waits if self.online(w[0], w[1]) >= RESPAWN_WAIT_MS]
 
     def online(self, a, b):
         return sum(max(0, min(b, e) - max(a, s)) for s, e in self.spans)
@@ -296,8 +304,8 @@ def main(target, bots, since, until, from_level, as_json):
     """Compare the leveling speed of BOTS on TARGET (`live` or a running slice), by guide source and class.
 
     BOTS are names. The rate is the character's whole XP gain (quests, kills, objectives, exploration) divided by its
-    active time: online time less every stretch from the last progress before a step failure to the next progress. Parked
-    time is offline and never counted. A bot's guide source is the one it spent the window on.
+    active time: online time less every stretch from the last progress before a step failure to the next progress, and
+    less respawn waits of three minutes or more. Parked time is offline and never counted. A bot's guide source is the one it spent the window on.
 
     Two sections: the whole window, and the levels every bot of the comparison has played (from --from-level up), where
     each bot earned the same XP. A `~` marks an XP total estimated between two recorded ones.
