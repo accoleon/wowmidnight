@@ -4,22 +4,18 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import functools
-import os
-import threading
 import inspect
 import math
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
-os.environ.setdefault("POLARS_MAX_THREADS", "8")       # more threads wait for each other, on a host that runs game servers
-
-import adbc_driver_sqlite.dbapi as adbc  # noqa: E402
-import polars as pl  # noqa: E402
-from polars import col, lit, when  # noqa: E402
-from polars.io.plugins import register_io_source  # noqa: E402
+import adbc_driver_sqlite.dbapi as adbc
+import polars as pl
+from polars import col, lit, when
+from polars.io.plugins import register_io_source
 
 MC = None
-THREADS = 6
+THREADS = 10         # of the readers: SQLite answers a query with one thread
 # the payload fields the analyses read, by type; some payloads write the numbers of MIXED as text
 NUMBERS = ("spell", "read_ms", "cast_id", "cast", "target_guid", "cast_result", "item", "target_entry")
 TEXTS = ("why", "what", "result", "kind", "cover", "state", "target")
@@ -147,14 +143,21 @@ def query(path, sql, live=False):
     """`live`: a database the server still writes. A finished one is mapped into memory: a read of a page is then no system call."""
     if live:
         with adbc.connect(f"file:{path}?mode=ro") as con:
-            return pl.read_database(sql, con)
+            return fetched(con, sql)
     found = _OPEN.__dict__.setdefault("found", {})
     if path not in found:
         found[path] = adbc.connect(f"file:{path}?mode=ro&immutable=1")
         with found[path].cursor() as mapped:
             mapped.execute(f"pragma mmap_size={MAPPED}")
             mapped.fetchall()
-    return pl.read_database(sql, found[path])
+    return fetched(found[path], sql)
+
+
+def fetched(con, sql):
+    """What `pl.read_database` gives, without its look for SQLAlchemy at each call: a failed import, which the reading threads would wait for in turn."""
+    with con.cursor() as cur:
+        cur.execute(sql)
+        return pl.DataFrame(cur.fetch_arrow())
 
 
 @functools.cache

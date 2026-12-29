@@ -45,6 +45,8 @@ import click
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
+os.environ.setdefault("POLARS_MAX_THREADS", "8")       # more threads wait for each other; both are read as Polars is first imported
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import archive as arc  # noqa: E402
