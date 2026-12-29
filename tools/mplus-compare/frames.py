@@ -4,6 +4,7 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import functools
+import os
 import inspect
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -92,7 +93,7 @@ def results(plan):
 
 
 def attempted(makes):
-    """What the functions `makes` return, the MC.Fail one raises in its place. One may return a generator, which yields its plan once, is sent its results and returns
+    """What the functions `makes` return, the MC.Fail one raises in its place. One may return, or be, a generator, which yields its plan once, is sent its results and returns
     its value: the plans of all of them are collected together."""
     def of(step):
         try:
@@ -104,7 +105,7 @@ def attempted(makes):
 
     out, running = [], {}
     for i, make in enumerate(makes):
-        made = of(make)
+        made = make if inspect.isgenerator(make) else of(make)
         out.append(made)
         if inspect.isgenerator(made):
             plan = of(lambda: next(made))       # noqa: B023  (called at once)
@@ -292,6 +293,20 @@ def log_events(ref, data_type, hostility):
         merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
         want = columns or list(shape)
         out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(LOG[name]) for e in merged] for name in want}, schema={name: shape[name] for name in want})
+        out = out if predicate is None else out.filter(predicate)
+        yield out if n_rows is None else out.head(n_rows)
+    return shared(register_io_source(read, schema=shape, is_pure=True))
+
+
+def log_fields(ref, data_type, hostility, fields):
+    """Further fields of the events of `log_events` by its `id`: `fields` {column: (the event's key, its type)}."""
+    shape = {"id": pl.Int64, **{name: kind for name, (_, kind) in fields.items()}}
+
+    def read(columns, predicate, n_rows, _):
+        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
+        want = columns or list(shape)
+        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(fields[name][0]) for e in merged] for name in want},
+                           schema={name: shape[name] for name in want}, strict=False)
         out = out if predicate is None else out.filter(predicate)
         yield out if n_rows is None else out.head(n_rows)
     return shared(register_io_source(read, schema=shape, is_pure=True))
