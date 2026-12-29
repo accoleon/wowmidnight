@@ -705,8 +705,10 @@ class Archive:
     def first_blow(self, key, guid, second, within_s=60):
         """Seconds from `second` to the member's next damage on a creature, or None within `within_s`."""
         at = key.start_ms + int(second * 1000)
-        row = self.con.execute("select t from event where guid=? and t>? and t<=? and feature='damage' and type='done' and run_id=? "
-                               "and json_extract(payload,'$.target_entry')>0 order by t limit 1",
+        blow = ("select d.t from damage_done d join unit u on u.id=d.target where d.guid=? and d.t>? and d.t<=? and d.run_id=? and u.entry>0 order by d.t limit 1" if self.typed
+                else "select t from event where guid=? and t>? and t<=? and feature='damage' and type='done' and run_id=? "
+                     "and json_extract(payload,'$.target_entry')>0 order by t limit 1")
+        row = self.con.execute(blow,
                                (guid, at, at + within_s * 1000, key.run)).fetchone()
         return (row[0] - at) / 1000 if row else None
 
