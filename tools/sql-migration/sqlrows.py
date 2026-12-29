@@ -13,8 +13,15 @@ What the text does not state is not guessed: a statement whose rows come from a 
 names no literal, has no box and overlaps nothing.
 """
 
+import hashlib
+import marshal
+import multiprocessing
+import os
 import re
+import sys
+import time
 from collections import namedtuple
+from concurrent.futures import ProcessPoolExecutor
 
 Write = namedtuple("Write", "verb table columns boxes key", defaults=(None,))
 
@@ -475,3 +482,102 @@ def shared_tables(writes_a, writes_b):
     index = RowIndex()
     index.add(None, writes_b)
     return sorted(index.sharing(writes_a).get(None, ()))
+
+
+class ParsedStore:
+    """``file_writes`` results on disk, one entry per file content, so that a file is parsed once.
+
+    The key is the content and this module's source. An INSERT is read with its table's columns and key, so an
+    entry also holds the schema of the tables it inserts into and counts only while those are the same. The writes
+    are kept per table: a caller decodes the tables it asks for. An entry that cannot be read is parsed again, a
+    folder that cannot be written stores nothing.
+    """
+
+    KEEP_S = 14 * 86400
+    WORKERS = 8
+    PARALLEL_BYTES = 2_000_000      # below this a second process costs more than it saves
+
+    def __init__(self, folder):
+        self.folder = folder
+        with open(os.path.realpath(__file__), "rb") as fh:
+            self._salt = hashlib.sha1(fh.read() + sys.implementation.cache_tag.encode()).digest()
+
+    def _path(self, text):
+        digest = hashlib.sha1(self._salt + text.encode("utf-8", "surrogatepass")).hexdigest()
+        return os.path.join(self.folder, digest + ".marshal")
+
+    def get(self, text, schema):
+        """{table: encoded writes} of a stored text, or None."""
+        path = self._path(text)
+        try:
+            with open(path, "rb") as fh:
+                used, tables = marshal.load(fh)
+            if any(schema.get(table) != info for table, info in used.items()):
+                return None
+            if time.time() - os.stat(path).st_mtime > 86400:
+                os.utime(path)
+            return tables
+        except (OSError, EOFError, ValueError, TypeError):
+            return None
+
+    def parse(self, text, schema):
+        """Parse a text, store it, and return {table: encoded writes}."""
+        by_table, used = {}, {}
+        for w in file_writes(text, schema):
+            by_table.setdefault(w.table, []).append(tuple(w))
+            if w.verb in ("INSERT", "REPLACE"):
+                used[w.table] = schema.get(w.table)
+        tables = {table: marshal.dumps(writes) for table, writes in by_table.items()}
+        path = self._path(text)
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            with open(tmp, "wb") as fh:
+                marshal.dump((used, tables), fh)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+        return tables
+
+    def parse_all(self, texts, schema):
+        """``parse`` of many texts, side by side when they are large."""
+        if len(texts) < 2 or sum(map(len, texts)) < self.PARALLEL_BYTES:
+            out = [self.parse(text, schema) for text in texts]
+            if out:
+                self.prune()
+            return out
+        order = sorted(range(len(texts)), key=lambda i: -len(texts[i]))
+        out = [None] * len(texts)
+        with ProcessPoolExecutor(min(self.WORKERS, os.cpu_count() or 1, len(texts)),
+                                 multiprocessing.get_context("fork"),
+                                 initializer=_worker, initargs=(self, schema)) as pool:
+            for i, tables in zip(order, pool.map(_worker_parse, [texts[i] for i in order])):
+                out[i] = tables
+        self.prune()
+        return out
+
+    def prune(self):
+        """Delete the entries no check has read for KEEP_S."""
+        try:
+            for entry in os.scandir(self.folder):
+                if time.time() - entry.stat().st_mtime > self.KEEP_S:
+                    os.unlink(entry.path)
+        except OSError:
+            pass
+
+    @staticmethod
+    def decode(encoded):
+        return [Write(*fields) for fields in marshal.loads(encoded)]
+
+
+_worker_state = None
+
+
+def _worker(store, schema):
+    global _worker_state
+    _worker_state = store, schema
+
+
+def _worker_parse(text):
+    store, schema = _worker_state
+    return store.parse(text, schema)

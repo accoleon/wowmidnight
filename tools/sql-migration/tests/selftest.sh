@@ -38,6 +38,7 @@ TOOL="$HERE/../wow-sql-migration"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+export RUNTIME_ROOT="$TMP/runtime"      # the store of parsed files
 TREE="$TMP/tree"
 LOCAL="$TMP/local"
 LEDGER="$TMP/ledger.tsv"
@@ -70,6 +71,42 @@ fixture() { # a fresh empty fixture for world + characters + one archive
              "$TREE/sql/old/3.3.5a/world" "$LOCAL/world" "$LOCAL/characters"
 }
 CHK=(check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER")
+
+
+# --- the store of parsed files -----------------------------------------------
+if python3 -B - "$HERE/.." "$TMP/store" <<'PY'
+import glob, os, sys
+sys.path.insert(0, sys.argv[1])
+import sqlrows
+folder = sys.argv[2]
+store = sqlrows.ParsedStore(folder)
+text = "DELETE FROM t WHERE a=1;\nINSERT INTO t VALUES (1,2),(3,'x');\nUPDATE u SET b=1 WHERE a IN (4,5);"
+one = {"t": {"columns": ["a", "b"], "key": ["a"]}, "u": {"columns": ["a", "b"], "key": ["a"]}}
+def read(tables):
+    return sorted((repr(w) for e in tables.values() for w in store.decode(e)))
+def parsed(schema):
+    return sorted(repr(w) for w in sqlrows.file_writes(text, schema))
+assert store.get(text, one) is None
+assert read(store.parse(text, one)) == parsed(one) == read(store.get(text, one))
+assert store.get(text + " ", one) is None                                         # other content
+assert store.get(text, dict(one, u={"columns": ["z"], "key": []})) is not None    # no INSERT into u
+swapped = dict(one, t={"columns": ["b", "a"], "key": ["a"]})
+assert store.get(text, swapped) is None                                           # the INSERT reads other columns
+assert read(store.parse(text, swapped)) == parsed(swapped) != parsed(one)
+entry, = glob.glob(folder + "/*")
+for damaged in (b"", b"junk", open(entry, "rb").read()[:40]):
+    open(entry, "wb").write(damaged)
+    assert store.get(text, swapped) is None, damaged
+texts = [text + "\nDELETE FROM t WHERE a=%d;" % n for n in range(6)]
+store.PARALLEL_BYTES = 0
+assert [read(t) for t in store.parse_all(texts, one)] == [read(store.parse(t, one)) for t in texts]
+os.utime(entry, (1, 1)); store.prune()
+assert not os.path.exists(entry) and store.get(texts[0], one) is not None
+blocked = sqlrows.ParsedStore("/proc/none")
+assert read(blocked.parse(text, one)) == parsed(one) and blocked.get(text, one) is None
+PY
+then printf 'PASS  store: parsed once per content and schema; a damaged entry is parsed again\n'
+else printf 'FAIL  store of parsed files\n' >&2; FAILED=1; fi
 
 # --- 1. clean ---------------------------------------------------------------
 fixture
