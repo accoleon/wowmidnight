@@ -12,8 +12,12 @@ compares those; a share at one gather is one yes or no a unit, Fisher's exact te
 import math
 from collections import Counter, defaultdict
 
+import frames
 import gathers
 import phases
+import polars as pl
+from frames import seconds
+from polars import col, lit, when
 
 MC = None
 LANDING_S = 1.0         # the defensives are read this long after the stand begins: the pack has arrived at the tank
@@ -24,75 +28,153 @@ CAST_SOURCES = ("rotation", "cooldown", "walk", "kick", "item", "chain")
 ANY = "any of them"
 
 
-def strikes(creatures, tank_hits, other_hits, zero):
-    """[(entry, tank's first strike s, its damage there when another first strikes)] of [(key, entry)] from `zero`; the hits are
-    [(s, key, amount)] in the order of s. None: the tank never struck it, or nobody else did."""
-    mine, others = defaultdict(list), {}
-    for t, key, amount in tank_hits:
-        mine[key].append((t, amount))
-    for t, key, _ in other_hits:
-        others.setdefault(key, t)
-    out = []
-    for key, entry in creatures:
-        got, other = mine.get(key), others.get(key)
-        out.append((entry, got[0][0] - zero if got else None, None if other is None else sum(a for t, a in got or () if t <= other)))
-    return out
+# ---------------------------------------------------------------- the gathers asked
+
+# `asked` is one gather of one unit, a log or a party: `g` is its number in every frame, `creatures` its [(key, entry)], `zero` the second its hits are
+# counted from and `stand`, None without one
+
+def log_asked(r, k, gather):
+    """A log's gather as asked, its windows in seconds of the log's clock."""
+    zero, stand = gather["first"], gather["stand"]
+    return dict(k=k, unit=r.label, ref=r, tank=r.by_role("tank")[0], zero=zero, stand=stand, end=(stand if stand is not None else gather["last"]) + STAND_AFTER_S,
+                length=None if stand is None else stand - zero, creatures=[(c[1], c[2]) for c in gather["creatures"]])
 
 
-def lowest(samples, lo, hi):
-    """The lowest health % of [(s, %)] within lo..hi."""
-    return min((h for t, h in samples if lo <= t <= hi and h is not None), default=None)
+def our_asked(P, k, got):
+    """A party's gather as asked, its windows in milliseconds of the archive."""
+    begin, stand = got["begin"], got["stand"]
+    end = (stand if stand is not None else max(got["first"].values())) + STAND_AFTER_S * 1000
+    return dict(k=k, unit=P, ref=None, tank=P.tank(), begin=begin, lo=min(got["first"].values()) - 1000, stand=stand, end=end,
+                length=None if stand is None else (stand - begin) / 1000, creatures=[(c[1], c[2]) for c in got["creatures"]])
 
 
-def log_gather(ref, book, g, tank, names):
-    """One gather of one log: {creatures, length, low, casts [(s from the stand, spell)], up (names; None unknown)}."""
-    zero, stand = g["first"], g["stand"]
-    end = (stand if stand is not None else g["last"]) + STAND_AFTER_S
-    damage = MC.ref_player_damage(ref, zero - 1, end + 25)
-    hits = lambda actors: sorted((d[0], d[5], d[2]) for a in actors for d in damage.get(a, []))  # noqa: E731
-    creatures = [(c[1], c[2]) for c in g["creatures"]]
-    out = {"creatures": strikes(creatures, hits([tank]), hits([a for a in ref.players() if a != tank]), zero),
-           "length": None if stand is None else stand - zero, "casts": [], "up": None}
-    track = [(r[0], 100 * r[4] / r[5]) for r in ref.positions().get(f"{tank}.0", []) if r[5]]
-    out["low"] = lowest(track, zero, end)
-    if stand is None:
-        return out
-    out["casts"] = [(t - stand, s) for t, s, _, _ in MC.ref_player_casts(ref, zero - 1, end).get(tank, [])]
-    latest, landed = {}, stand + LANDING_S
-    for e in MC.ref_damage_events(ref, landed - BUFF_AGE_S, landed) + ref.events("DamageTaken", "Friendlies", landed - BUFF_AGE_S, landed):
-        side = "sourceID" if e.get("sourceID") == tank else "targetID" if e.get("targetID") == tank else None
-        if side and e.get("buffs") is not None:
-            latest[side] = max(latest.get(side, e), e, key=lambda x: x["timestamp"])
-    if latest:
-        held = {int(x) for e in latest.values() for x in e["buffs"].split(".") if x}
-        out["up"] = {names(s) for s in held}
-    return out
+# ---------------------------------------------------------------- the plan
+
+HIT = dict(g=pl.Int64, t=pl.Float64, tank=pl.Boolean, key=pl.String, amount=pl.Int64)
+LOW = dict(g=pl.Int64, health=pl.Float64)
+CAST = dict(g=pl.Int64, s=pl.Float64, spell=pl.Int64)
+UP = dict(g=pl.Int64, spell=pl.Int64)
 
 
-def our_gather(P, got, names, auras):
-    """The same of one party's gather."""
-    tank, begin, stand = P.tank(), got["begin"], got["stand"]
-    last = max(got["first"].values())
-    end = (stand if stand is not None else last) + STAND_AFTER_S * 1000
-    lo = min(got["first"].values()) - 1000
-    hits = lambda guids: sorted((t / 1000, d, a) for g in guids for t, _, a, _, d, _ in MC.our_damage(P, g, lo, end + 25_000))  # noqa: E731
-    creatures = [(c[1], c[2]) for c in got["creatures"]]
-    out = {"creatures": strikes(creatures, hits([tank]), hits([g for g in P.members if g != tank]), begin / 1000),
-           "length": None if stand is None else (stand - begin) / 1000, "casts": [], "up": None}
-    if P.db.sampled:
-        track = [(t, 100 * hp / most) for t, hp, most in P.db.q(
-            "select t, hp, max_hp from member_sample where guid=? and run_id=? and t between ? and ? and max_hp>0", tank, P.run, begin, end)]
-    else:
-        track = [(t, 100 * d["hp"] / d["max_hp"]) for t, _, d in P.db.rows([tank], "damage", "taken", begin, end, P.run)
-                 if d.get("max_hp") and d.get("hp") is not None]
-    out["low"] = lowest(track, begin, end)
-    if stand is None:
-        return out
-    out["casts"] = [((t - stand) / 1000, s) for t, s, _, _ in MC.dedupe_casts(MC.our_casts(P, tank, begin - 1000, end, CAST_SOURCES))
-                    if isinstance(s, int)]
-    if auras is not None:
-        out["up"] = {names(spell) for spell, rows in auras.get(tank, {}).items()
-                     if any(a <= stand / 1000 + LANDING_S <= b for a, b in MC.byplace.aura_up(rows))}
+def shaped(x, shape):
+    return x.select([col(c).cast(kind) for c, kind in shape.items()])
+
+
+def stacked(frames_, shape):
+    return pl.concat([shaped(f, shape) for f in frames_]) if frames_ else pl.LazyFrame(schema=shape)
+
+
+def log_frames(asked):
+    """The hits, health, casts of the tank and the buffs as the pack lands of the logs' gathers, a list of frames each."""
+    hits, low, casts, up = [], [], [], []
+    for g, x in asked:
+        r, tank, zero, stand, end = x["ref"], x["tank"], x["zero"], x["stand"], x["end"]
+        S = MC.sides.of(r, ())
+        hits.append(S.log_blows(MC.Win(zero - 1, end + 25)).filter(col("actor").is_in(list(r.players()))).select(
+            g=lit(g), t="s", tank=col("actor") == tank, key=pl.format("{}.{}", col("creature") // 1000, col("creature") % 1000), amount="amount"))
+        track = r.positions().get(f"{tank}.0", [])
+        if track:
+            place = pl.LazyFrame(track, schema=[f"c{i}" for i in range(len(track[0]))], orient="row", strict=False)
+            low.append(place.filter(col("c0").is_between(zero, end), col("c5").fill_null(0) != 0).select(g=lit(g), health=100 * col("c4") / col("c5")))
+        if stand is None:
+            continue
+        casts.append(S.log_casts(MC.Win(zero - 1, end)).filter(col("actor") == tank).sort("t", "id").select(g=lit(g), s=col("s") - stand, spell="spell"))
+        landed = stand + LANDING_S
+        events = MC.ref_damage_events(r, landed - BUFF_AGE_S, landed) + r.events("DamageTaken", "Friendlies", landed - BUFF_AGE_S, landed)
+        seen = pl.from_dicts(events, schema=dict(sourceID=pl.Int64, targetID=pl.Int64, timestamp=pl.Int64, buffs=pl.String), strict=False).lazy()
+        # the buffs of the tank's last event as a source and as a target, the first of its moment
+        up.append(seen.filter(col("buffs").is_not_null(), (col("sourceID") == tank) | (col("targetID") == tank))
+                  .with_columns(source=(col("sourceID") == tank).fill_null(False)).sort("timestamp", descending=True, maintain_order=True)
+                  .group_by("source").agg(col("buffs").first())
+                  .select(g=lit(g), spell=col("buffs").str.split(".")).explode("spell").filter(col("spell") != "").with_columns(col("spell").cast(pl.Int64)))
+    return hits, low, casts, up
+
+
+def our_frames(ref, asked, parties):
+    """The same of the parties' gathers, the buffs apart."""
+    hits, low, casts = [], [], []
+    if not asked:
+        return hits, low, casts
+    number = {P: i for i, P in enumerate(parties)}
+    wins = pl.LazyFrame([(g, number[x["unit"]], x["tank"], x["lo"], x["begin"], x["stand"], x["end"]) for g, x in asked],
+                        schema=dict(g=pl.Int64, party=pl.Int64, tank=pl.Int64, lo=pl.Int64, begin=pl.Int64, stand=pl.Int64, end=pl.Int64), orient="row")
+    spans = {}
+    for _, x in asked:
+        a, b = spans.get(number[x["unit"]], (x["lo"], x["end"] + 25_000))
+        spans[number[x["unit"]]] = min(a, x["lo"]), max(b, x["end"] + 25_000)
+    hits.append(MC.align.member_hits(parties, spans).join(wins, on="party").filter(col("t").is_between("lo", col("end") + 25_000)).select(
+        "g", t=seconds(col("t")) - seconds(col("begin")), tank=col("guid") == col("tank"), key="key", amount="amount"))
+    inside = col("t").is_between("begin", "end")
+    health = 100 * col("hp") / col("max_hp")
+    sampled = [(i, P) for i, P in enumerate(parties) if i in spans and P.db.sampled]
+    if sampled:
+        tanks = {P: x["tank"] for _, x in asked for P in [x["unit"]]}
+        found = frames.of_parties(parties, {i: spans[i] for i, _ in sampled}, lambda P, mine:
+                                  f"select guid, t, hp, max_hp from member_sample where {mine} and guid={int(tanks[P])} and max_hp>0")
+        low.append(frames.planned(found, dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, hp=pl.Int64, max_hp=pl.Int64))
+                   .join(wins, on="party").filter(inside).select("g", health=health))
+    rest = {i: spans[i] for i, P in enumerate(parties) if i in spans and not P.db.sampled}
+    if rest:
+        low.append(frames.taken(parties, rest).join(wins, left_on=["party", "guid"], right_on=["party", "tank"])
+                   .filter(inside, col("max_hp").fill_null(0) != 0, col("hp").is_not_null()).select("g", health=health))
+    S = MC.sides.Sides(ref, tuple(parties))
+    S.whole = True
+    for k in dict.fromkeys(x["k"] for _, x in asked):
+        got = [(g, x) for g, x in asked if x["k"] == k and x["stand"] is not None]
+        if not got:
+            continue
+        cast = S.spaced(S.casts([(x["unit"], MC.Win(x["begin"] - 1000, x["end"])) for _, x in got], CAST_SOURCES),
+                        ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350)
+        casts.append(cast.join(wins.filter(col("g").is_in([g for g, _ in got])), left_on=["party", "guid"], right_on=["party", "tank"])
+                     .sort("g", "t", "rank", "nth", "id").select("g", s=seconds(col("t") - col("stand")), spell="spell"))
+    return hits, low, casts
+
+
+def plan(ref, theirs, ours, parties):
+    """{creatures, low, casts, up}: the finished rows of the gathers asked, `theirs` of the logs and `ours` of the parties, as [(g, asked)]."""
+    hits, low, casts, up = log_frames(theirs)
+    for into, more in zip((hits, low, casts), our_frames(ref, ours, parties)):
+        into += more
+    creatures = pl.LazyFrame([(g, n, key) for g, x in [*theirs, *ours] for n, (key, _) in enumerate(x["creatures"])],
+                             schema=dict(g=pl.Int64, n=pl.Int64, key=pl.String), orient="row")
+    zeros = pl.LazyFrame([(g, x["zero"] if x["ref"] else 0.0) for g, x in [*theirs, *ours]], schema=dict(g=pl.Int64, zero=pl.Float64), orient="row")
+    hit = stacked(hits, HIT)
+    mine = hit.filter(col("tank")).select("g", "key", "t", "amount")
+    other = hit.filter(~col("tank")).group_by("g", "key").agg(other=col("t").min())
+    dealt = (mine.join(other, on=["g", "key"]).filter(col("t") <= col("other")).group_by("g", "key").agg(dealt=col("amount").sum()))
+    # the tank's first strike and its damage there when another member first strikes it; null: the tank never struck it, or nobody else did
+    struck = (creatures.join(mine.group_by("g", "key").agg(first=col("t").min()), on=["g", "key"], how="left").join(other, on=["g", "key"], how="left")
+              .join(dealt, on=["g", "key"], how="left").join(zeros, on="g")
+              .select("g", "n", strike=col("first") - col("zero"), dealt=when(col("other").is_not_null()).then(col("dealt").fill_null(0))))
+    return dict(creatures=struck.sort("g", "n"), low=stacked(low, LOW).group_by("g").agg(col("health").min()), casts=stacked(casts, CAST),
+                up=stacked(up, UP).unique())
+
+
+def auras_up(P, asked):
+    """[(g, the spells the party's tank holds as the pack lands)] of its gathers with a stand."""
+    held = MC.our_auras(P, P.last or 2 ** 62).get(asked[0][1]["tank"], {})
+    spans = {spell: MC.byplace.aura_up(rows) for spell, rows in held.items()}
+    return [(g, {spell for spell, up in spans.items() if any(a <= x["stand"] / 1000 + LANDING_S <= b for a, b in up)}) for g, x in asked]
+
+
+def measured(ref, theirs, ours, parties, name):
+    """{g: {creatures, length, low, casts [(s from the stand, spell)], up (names; None unknown)}} of the gathers asked."""
+    outputs = plan(ref, theirs, ours, parties)
+    got = dict(zip(outputs, pl.collect_all(outputs.values())))
+    out = {g: dict(creatures=[], length=x["length"], low=None, casts=[], up=None) for g, x in [*theirs, *ours]}
+    entries = {g: [e for _, e in x["creatures"]] for g, x in [*theirs, *ours]}
+    for g, n, strike, dealt in got["creatures"].iter_rows():
+        out[g]["creatures"].append((entries[g][n], strike, dealt))
+    for g, health in got["low"].iter_rows():
+        out[g]["low"] = health
+    for g, s, spell in got["casts"].iter_rows():
+        out[g]["casts"].append((s, spell))
+    for g, spell in got["up"].iter_rows():
+        out[g]["up"] = (out[g]["up"] or set()) | {name(spell)}
+    for P in parties:
+        if MC.aura_casters(P.db) and (held := [(g, x) for g, x in ours if x["unit"] == P and x["stand"] is not None]):
+            for g, spells in auras_up(P, held):
+                out[g]["up"] = {name(s) for s in spells}
     return out
 
 
@@ -129,7 +211,6 @@ def tables(sec, ctx):
     name = ctx.spells.name
     major = sorted(MC.own_defensives(MC.SPEC_ID.get(spec)).values())
     labels = book.names()
-    auras = {P: MC.our_auras(P, P.last or 2 ** 62) if MC.aura_casters(P.db) else None for P in parties}
     logs = []
     for r in [ctx.ref, *ctx.more_refs]:
         other = book if r is ctx.ref else gathers.Book(r, [])
@@ -144,13 +225,23 @@ def tables(sec, ctx):
         logs.append((r, other, by))
     summary, creature_rows, cast_rows = [], [], []
     totals = {d: ({}, {}) for d in [*major, ANY]}     # (logs, keys): {unit: [gathers with it up, gathers known]}
-    seen = Counter()
+    seen, theirs_asked, ours_asked, found = Counter(), [], [], []
     for k, g in enumerate(book.log(), 1):
         at = g["place"], seen[g["place"]]
         seen[g["place"]] += 1
-        theirs = [dict(log_gather(r, other, by[at], r.by_role("tank")[0], name), unit=r.label) for r, other, by in logs if at in by and r.by_role("tank")]
         got = [(P, book.ours(P).get(k)) for P in parties]
-        ours = [dict(our_gather(P, x, name, auras[P]), unit=P) for P, x in got if x]
+        theirs_asked += [log_asked(r, k, by[at]) for r, _, by in logs if at in by and r.by_role("tank")]
+        ours_asked += [our_asked(P, k, x) for P, x in got if x]
+        found.append(got)
+    theirs_asked = list(enumerate(theirs_asked))
+    ours_asked = list(enumerate(ours_asked, len(theirs_asked)))
+    values = measured(ctx.ref, theirs_asked, ours_asked, parties, name)
+    seen = Counter()
+    for k, g in enumerate(book.log(), 1):
+        seen[g["place"]] += 1
+        theirs = [dict(values[i], unit=x["unit"]) for i, x in theirs_asked if x["k"] == k]
+        ours = [dict(values[i], unit=x["unit"]) for i, x in ours_asked if x["k"] == k]
+        got = found[k - 1]
         paired = Counter(book.relation(k, x) for _, x in got)
         sec.notes.append(f"gather {k} at {g['place']}: " + ", ".join(f"{n} of {len(parties)} parties {how}" for how, n in paired.most_common()))
         for title, key, side in (("seconds from the first blow to the stand", "length", ours), ("tank's lowest health %", "low", ours)):
