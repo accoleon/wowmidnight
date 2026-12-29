@@ -899,7 +899,8 @@ class Ours:
             self.label = Path(path).parent.name
         self.runs = {int(x) for x in runs.split(",") if x} if runs else None
         self.connection = None, None    # (process, connection)
-        self.sampled = bool(self.q("select 1 from sqlite_master where name='member_sample'"))
+        self.names = {n for n, in self.q("select name from sqlite_master")}
+        self.sampled = "member_sample" in self.names
         # a typed archive's `event` is a view that writes the typed tables' rows as JSON: a feature and type none of them holds is read from
         # event_row, and damage done from its own table
         view = self.q("select sql from sqlite_master where type='view' and name='event'")
@@ -2706,17 +2707,16 @@ def follow(ctx):
     return sec
 
 
-def planned(module):
-    """The analysis of a module that declares its frames (`plan`) and formats them (`section`): they are collected here, all of them at once."""
-    def run(ctx):
-        import polars
-        plan = module.plan(ctx)
-        return module.section(ctx, dict(zip(plan, polars.collect_all(plan.values()))))
-    return run
-
-
-ANALYSES = {"audit": audit.section, "survival": planned(survival), "gather": planned(gather), "healer": planned(healer), "mana": planned(mana), "tank-gather": planned(tankgather), "tank-position": tank_position, "kicks": kicks,
+ANALYSES = {"audit": audit.section, "survival": survival.section, "gather": gather.section, "healer": healer.section, "mana": mana.section, "tank-gather": tankgather.section, "tank-position": tank_position, "kicks": kicks,
             "census": census.section, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets.section, "idle": idle, "leaves": leaves, "follow": follow}
+
+
+def analysed(name, ctx):
+    """The Section of one analysis. One that calculates in Polars is a generator: it yields its plan, a lazy frame a table, and is sent the results."""
+    got = ANALYSES[name](ctx)
+    return frames.finished([got])[0] if inspect.isgenerator(got) else got
+
+
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
                   "targets": "run", "idle": "run", "leaves": "run", "follow": "run"}
@@ -3325,7 +3325,7 @@ def make_command(name):
     @common
     def cmd(**kw):
         ctx = build_ctx(kw, name)
-        emit([with_gathers(ANALYSES[name](ctx), ctx)], kw, ctx)
+        emit([with_gathers(analysed(name, ctx), ctx)], kw, ctx)
     return cmd
 
 
@@ -3672,7 +3672,7 @@ def run_analysis(name):
         c = build_ctx(kw, name, loaded)
         if name == "tank-position" and not ref.positions():
             return None, None, ref.fallbacks   # no cached page carries positions
-        return with_gathers(ANALYSES[name](c), c), None, ref.fallbacks
+        return with_gathers(analysed(name, c), c), None, ref.fallbacks
     except Fail as e:
         sec = Section(name, f"{name}: not run")
         sec.notes.append(str(e))

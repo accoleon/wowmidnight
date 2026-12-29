@@ -46,15 +46,15 @@ def log_plan(ctx, rw, healer, ticks):
     for kind in ("DamageTaken", "Healing", "Casts"):
         ref.events(kind, "Friendlies", lo, hi)      # raises where no page covers the window
     dt, hl, cs = (frames.log_events(ref, kind, "Friendlies").filter(S.in_window(window)) for kind in ("DamageTaken", "Healing", "Casts"))
-    dt, hl = dt.cache(), hl.cache()
+    dt, hl = dt.pipe(frames.shared), hl.pipe(frames.shared)
     s = seconds(col("ts") - ref.zero_ms)
     who = when(col("resource_actor") == 2).then("target").when(col("resource_actor") == 1).then("source")
     health = (pl.concat([dt, hl, cs]).filter(zero("max_hp") != 0).select(actor=who, at=s, pct=lit(100.0) * col("hp") / col("max_hp"))
-              .filter(col("actor").is_in(list(players))).sort("actor", "at", "pct"))
-    heals = hl.filter(col("source") == healer, col("type").is_in(["heal", "absorbed"])).with_columns(sec=bucket(s - st), amount=zero("amount")).cache()
+              .filter(col("actor").is_in(list(players))))
+    heals = hl.filter(col("source") == healer, col("type").is_in(["heal", "absorbed"])).with_columns(sec=bucket(s - st), amount=zero("amount")).pipe(frames.shared)
     roles = pl.LazyFrame([(a, p["role"]) for a, p in players.items()], schema=dict(target=pl.Int64, role=pl.String), orient="row")
     casts = (S.log_casts(window).filter(col("actor") == healer).select("target", rel=col("s") - st, before=col("s") - 0.001).sort("before")
-             .join_asof(health.sort("at"), left_on="before", right_on="at", by_left="target", by_right="actor", check_sortedness=False)
+             .join_asof(health.sort("at", "pct"), left_on="before", right_on="at", by_left="target", by_right="actor", check_sortedness=False)
              .select("rel", "pct"))
     return dict(
         ref_taken=dt.filter(col("type") == "damage", col("target").is_in(list(players)), ~col("ability").is_in(list(ticks)).fill_null(False))
@@ -78,14 +78,14 @@ def our_plan(ctx, wp, ticks):
     wins = [(S.parties[i], MC.Win(lo, hi)) for i, _, lo, hi, _ in parties]
     within, sec = col("t").is_between("lo", "hi"), bucket(seconds(col("t") - col("stand")))
     taken = (S.read("taken", wins).join(at, on="party").filter(within).join(members.select("party", "guid", "r"), on=["party", "guid"])
-             .with_columns(tick=col("spell").is_in(list(ticks)).fill_null(False), removed=zero("health_removed"), sec=sec).sort("party", "t", "guid", "id")
-             .with_columns(a=when(col("tick")).then(0).when(zero("original") != 0).then("original").otherwise(zero("damage"))).cache())
+             .with_columns(tick=col("spell").is_in(list(ticks)).fill_null(False), removed=zero("health_removed"), sec=sec)
+             .with_columns(a=when(col("tick")).then(0).when(zero("original") != 0).then("original").otherwise(zero("damage"))).pipe(frames.shared))
     heals = (S.read("heals", wins).join(at, on="party").filter(within, col("guid") == col("healer")).with_columns(sec=sec, effective=zero("effective"))
-             .join(by_name, left_on=["party", "target"], right_on=["party", "name"], how="left").sort("party", "t", "id").cache())
+             .join(by_name, left_on=["party", "target"], right_on=["party", "name"], how="left").pipe(frames.shared))
     # a member's full health: the last its damage rows name, else the first a heal on it names
-    hurt = taken.filter(zero("max_hp") != 0).group_by("party", "r").agg(hit=col("max_hp").last())
-    mended = heals.filter(col("r").is_not_null(), zero("target_max_hp") != 0).group_by("party", "r").agg(healed=col("target_max_hp").first())
-    most = hurt.join(mended, on=["party", "r"], how="full", coalesce=True).select("party", "r", most=pl.coalesce("hit", "healed")).cache()
+    hurt = taken.filter(zero("max_hp") != 0).group_by("party", "r").agg(hit=col("max_hp").sort_by("t", "guid", "id").last())
+    mended = heals.filter(col("r").is_not_null(), zero("target_max_hp") != 0).group_by("party", "r").agg(healed=col("target_max_hp").sort_by("t", "id").first())
+    most = hurt.join(mended, on=["party", "r"], how="full", coalesce=True).select("party", "r", most=pl.coalesce("hit", "healed")).pipe(frames.shared)
 
     def rows_of(feature, kind, fields):
         rows = frames.payload(S.parties, {feature: (kind,)}, fields, {i: (lo, hi) for i, _, lo, hi, _ in parties})
@@ -94,9 +94,9 @@ def our_plan(ctx, wp, ticks):
                 .with_columns(rel=seconds(col("t") - col("stand"))))
     verified = rows_of("rotation", "cast_verified", dict(target=pl.String, hp_from=pl.Float64)).select(
         "rel", pct=when(col("most").is_not_null()).then(lit(100.0) * col("hp_from") / col("most")))
-    picks = (rows_of("heal", "cast", PROJECTION).filter(col("r").is_not_null(), col("rel") <= 30).sort("party", "t", "id")
+    picks = (rows_of("heal", "cast", PROJECTION).filter(col("r").is_not_null(), col("rel") <= 30)
              .with_columns(most=col("most").fill_null(1), phase=when(col("rel") < 0).then(lit("gather")).otherwise(lit("stand")))
-             .with_row_index("pick").cache())
+             .sort("party", "guid", "t", "id").with_row_index("pick").pipe(frames.shared))
     came = (picks.select("pick", "party", "r", at="t").join(taken.select("party", "r", "t", "a", "removed"), on=["party", "r"])
             .filter(col("t") >= col("at"), col("t") < col("at") + 2500).group_by("pick").agg(col("a", "removed").sum()))
     ordered = lambda n: col(n).sort_by(col(n).cast(pl.Float64)).drop_nulls()  # noqa: E731
@@ -114,31 +114,22 @@ def our_plan(ctx, wp, ticks):
         our_projection=projected)
 
 
-def windows(ctx):
-    """(the log's healers, the log's window, our parties with a healer, the pools' tick spells)."""
+def section(ctx):
+    sec = MC.Section("healer", "Healer: per-second timeline, heal targets, proactive casts, the projection against actual damage")
     ctx.win = ctx.win.stand_kind()
     hs = ctx.ref.by_role("healer")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = [(P, w) for P, w in MC.window_parties(ctx) if P.by_role("healer")]
-    return hs, rw, wp, {k["pool"]["tick"] for k in MC.SPEC_KIT.values() if k.get("pool")}
-
-
-def plan(ctx):
-    hs, rw, wp, ticks = windows(ctx)
-    return {**(log_plan(ctx, rw, hs[0], ticks) if hs else {}), **(our_plan(ctx, wp, ticks) if wp else {})}
-
-
-def section(ctx, got):
-    sec = MC.Section("healer", "Healer: per-second timeline, heal targets, proactive casts, the projection against actual damage")
-    hs, rw, wp, ticks = windows(ctx)
     st = rw.stand
     players = ctx.ref.players()
+    wp = [(P, w) for P, w in MC.window_parties(ctx) if P.by_role("healer")]
+    ticks = {k["pool"]["tick"] for k in MC.SPEC_KIT.values() if k.get("pool")}
     sec.sources += [f"reference {ctx.ref.label} healer {players[hs[0]]['spec'] if hs else '-'}: DamageTaken/Friendlies, Healing/Friendlies, "
                     f"Casts/Friendlies {rw.begin - 2:g}-{st + 31:g} s ({rw.label})",
                     f"ours {ctx.ours_label()}: the healer's Combat.heal.cast (the projection the heal pick read), Combat.heal.done, "
                     f"Combat.rotation.cast_verified, the members' Combat.damage.taken; {len(wp)} parties, gather begin - 2 s to stand + 31 s",
                     "projection check: the pick's numbers against the target's damage in the next 2.5 s (`original`, pool ticks out) "
                     "and the health removed (pool ticks in), % of max health; taken = amount + absorbed, pool ticks out"]
+    got = yield {**(log_plan(ctx, rw, hs[0], ticks) if hs else {}), **(our_plan(ctx, wp, ticks) if wp else {})}
     pairs = lambda name: {key: v for key, v in got[name].iter_rows()} if name in got else {}  # noqa: E731
     ref_taken, ref_heal, ref_tgt = (pairs(n) for n in ("ref_taken", "ref_heal", "ref_targets"))
     o_tgt = pairs("our_targets")

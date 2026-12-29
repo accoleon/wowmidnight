@@ -176,7 +176,7 @@ def read_key(path, run, instance, layout_path, label):
                        "coalesce(d.taken_auras, '') as auras from damage_taken d left join unit u on u.id=d.source "
                        f"where d.{held} order by d.t")
     s = seconds(col("t") - lo)
-    got = got.lazy().filter(~col("spell").is_in(list(MC.REDIRECTS))).with_columns(t=s).cache()
+    got = got.lazy().filter(~col("spell").is_in(list(MC.REDIRECTS))).with_columns(t=s).pipe(frames.shared)
     landed = ~col("outcome").is_in(list(MC.NO_HIT_OURS))
     hits = got.filter(col("unit") != "", col("entry") != 0).with_columns(how=when(landed).then(lit("hit")).otherwise("outcome"))
     # a critical swing is left out: `clean` is what armor took ahead of its doubling
@@ -225,12 +225,12 @@ def plan(pairs, call):
     for n, i, side, common in pooled(pairs):
         tags = dict(n=lit(n, pl.Int64), i=lit(i, pl.Int64))
         at = sorted((side["places"][p], p) for p in common)
-        places = pl.LazyFrame([(a, b, p) for (a, b), p in at], schema=dict(a=pl.Float64, b=pl.Float64, place=pl.String), orient="row")
-        met = side["stacks"].lazy().rename({"t": "since", "n": "stack"}).sort("since", maintain_order=True)
+        places = pl.LazyFrame([(a, b, p) for (a, b), p in at], schema=dict(a=pl.Float64, b=pl.Float64, place=pl.String), orient="row").sort("a", "b", "place")
+        met = side["stacks"].lazy().rename({"t": "since", "n": "stack"}).with_row_index("row").sort("since", "row").drop("row")
         stacked = when(lit(bool(side["stacks"].height))).then(col("stack").fill_null(0))
-        placed = (side["hits"].lazy().join_asof(places, left_on="t", right_on="a", strategy="backward", check_sortedness=False)
-                  .join_asof(met, left_on="t", right_on="since", strategy="backward", allow_exact_matches=False, check_sortedness=False)
-                  .with_columns(**tags, order=pl.int_range(pl.len()), who=when(col("member").eq_missing(side["tank"])).then(lit("tank")).otherwise(lit("others")),
+        placed = (side["hits"].lazy().with_row_index("order").sort("t", "order").join_asof(places, left_on="t", right_on="a", strategy="backward", check_sortedness=False)
+                  .sort("t", "order").join_asof(met, left_on="t", right_on="since", strategy="backward", allow_exact_matches=False, check_sortedness=False)
+                  .with_columns(**tags, who=when(col("member").eq_missing(side["tank"])).then(lit("tank")).otherwise(lit("others")),
                                 tanked=col("member").eq_missing(side["tank"]), inside=(col("t") < col("b")).fill_null(False), stack=stacked,
                                 ability=col("spell").replace_strict(named, default=None, return_dtype=pl.String)))
         hits.append(placed.select("n", "i", "order", "t", "place", "who", "tanked", "inside", "name", "ability", "spell", "how", "size", "behind", "whole", "entry", "stack"))
@@ -239,19 +239,20 @@ def plan(pairs, call):
                      .with_columns(**tags))
         outside = pl.any_horizontal(lit(False), *((col("t") >= a) & (col("t") < b) for (a, b), _ in at))
         loose.append(side["loose"].lazy().filter(outside).select(**tags, size="size"))
-    hits, loose = pl.concat(hits).cache(), pl.concat(loose)
+    hits, loose = pl.concat(hits).sort("n", "i", "order").with_row_index("seq").pipe(frames.shared), pl.concat(loose)
     there = hits.filter("inside")
     whole = col("whole").filter(col("whole").fill_null(0) != 0)
     landed = col("how") == "hit"
-    out = dict(dealt=there.group_by(*ROW, "who", "name", "ability", maintain_order=True)
-               .agg(hits=pl.len(), lands=landed.sum(), damage=col("size").sum(), whole=whole.cum_sum().last().fill_null(0.0), known=whole.len()))
+    out = dict(dealt=there.group_by(*ROW, "who", "name", "ability")
+               .agg(first=col("seq").min(), hits=pl.len(), lands=landed.sum(), damage=col("size").sum(), whole=whole.sort_by(col("seq").filter(col("whole").fill_null(0) != 0)).cum_sum().last().fill_null(0.0),
+                    known=whole.len()).sort("first").drop("first"))
     seconds_in = (pl.min_horizontal("b", "y") - pl.max_horizontal("a", "x")).clip(0.0)
-    out["alive"] = (pl.concat(lives).group_by(*ROW, "a", "spawn", "name", maintain_order=True).agg(s=seconds_in.sum()).filter(col("s") != 0)
-                    .sort("n", "i", "a", "place", "spawn").group_by(*ROW, "name", maintain_order=True).agg(s=col("s").cum_sum().last()))
+    out["alive"] = (pl.concat(lives).group_by(*ROW, "a", "spawn", "name").agg(s=seconds_in.sort_by("x", "y").sum()).filter(col("s") != 0)
+                    .group_by(*ROW, "name").agg(s=col("s").sort_by("a", "spawn").cum_sum().last()))
     used = there.filter(col("spell") != SWING, landed)
-    out["origins"] = (used.group_by("i", "ability", "name", "entry", maintain_order=True).agg(count=pl.len()))
-    out["used"] = used.group_by("i", "ability", maintain_order=True).agg(
-        ids=col("spell").unique(), hits=pl.len(), damage=col("size").sum(), whole=whole.sum(), known=whole.len())
+    out["origins"] = used.group_by("i", "ability", "name", "entry").agg(first=col("seq").min(), count=pl.len()).sort("first").drop("first")
+    out["used"] = used.group_by("i", "ability").agg(ids=col("spell").unique(), hits=pl.len(), damage=col("size").sum(),
+                                                  whole=whole.sort_by(col("seq").filter(col("whole").fill_null(0) != 0)).sum(), known=whole.len())
     swung = there.filter(col("tanked"), col("spell") == SWING)
     swung = pl.concat([swung, swung.with_columns(place=lit("all"))])
     band = pl.coalesce(*[when(col("stack").is_between(a, 2 ** 62 if b == math.inf else b)).then(lit(label)) for a, b, label in BANDS])
@@ -448,8 +449,8 @@ def analyse(pairs, top=30, notes=()):
     call = lambda s: "swing" if s == SWING else spells.name(s)  # noqa: E731
     own = [[p for p in pairs if p[1] is log] for log in logs]
     plans = [plan(mine, call) for mine in own]
-    frames_ = iter(pl.collect_all([f for p in plans for f in p.values()]))
-    out = [section(log, mine, call, top, {name: next(frames_) for name in p}) for log, mine, p in zip(logs, own, plans)]
+    got = frames.results({(k, name): f for k, p in enumerate(plans) for name, f in p.items()})
+    out = [section(log, mine, call, top, {name: got[k, name] for name in plans[k]}) for k, (log, mine) in enumerate(zip(logs, own))]
     out += [castclock.section(log, [k for k, own in pairs if own is log], call, 2 * top) for log in logs]
     out[0].notes += notes
     return out

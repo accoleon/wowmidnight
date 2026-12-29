@@ -17,12 +17,18 @@ MC = None
 MANA_STEP_S = 10
 FREE_PAIR_S = (0.5, 4.0)   # a cast's cost is read from the next cast's reading this long after it
 NEAR_FULL = 0.995          # a reading this near the most held has lost regeneration to the cap
+CAST_ORDER = ["n", "t", "rank", "nth", "id"]     # our casts: party by party, in time
 
 
 def middle(name):
     """The median of a group's floats, the mean of the two middle ones of an even count."""
     ordered = col(name).sort()
     return (ordered.get((pl.len() - 1) // 2) + ordered.get(pl.len() // 2)) / 2
+
+
+def in_order_of(groups):
+    """Groups in the order of their `first`, which is left out."""
+    return groups.sort("first").drop("first")
 
 
 def steps(lo, hi):
@@ -36,9 +42,9 @@ def read_by(hi):
 
 
 def series(at, readings, by=None):
-    """A row of `at` (the steps) with `share`, the last reading [(sec, share)] by its end, null before the first."""
-    return (at.sort("before").join_asof(readings.sort("sec", maintain_order=True), left_on="before", right_on="sec", by=by, strategy="backward", allow_exact_matches=False,
-                                        check_sortedness=False))
+    """A row of `at` (the steps) with `share`, the last reading [(sec, share)] by its end, null before the first. `readings` sorted by `sec`, the
+    later of two at one second last."""
+    return at.sort("before").join_asof(readings, left_on="before", right_on="sec", by=by, strategy="backward", allow_exact_matches=False, check_sortedness=False)
 
 
 def counted_times(second, ends):
@@ -77,29 +83,30 @@ def log_plan(ctx, rw, healer, st, wp):
     ref.events("Casts", "Friendlies", rw.lo, rw.hi)      # raises where no page covers the window
     ref.events("Healing", "Friendlies", rw.lo, rw.hi)
     casts = (frames.log_made(ref).filter(S.in_window(rw), col("source") == healer, ~col("ability").is_in(list(MC.NOT_A_CAST)).fill_null(False))
-             .sort("id").with_columns(s=seconds(col("ts") - ref.zero_ms)).with_columns(times=counted_times(col("s"), st.ends)).cache())
-    held = (casts.join(frames.log_resources(ref).filter(col("rtype") == 0, zero("most") != 0), on="id").sort("id", "nth")
-            .with_columns(paid=when(zero("cost") != 0).then(col("cost") / col("most"))).cache())
-    price = held.filter(col("paid").is_not_null()).group_by("ability").agg(price=middle("paid")).cache()
-    paid = held.group_by("id").agg(paid=col("paid").drop_nulls().last())
+             .sort("id").with_columns(s=seconds(col("ts") - ref.zero_ms)).with_columns(times=counted_times(col("s"), st.ends)).pipe(frames.shared))
+    held = (casts.join(frames.log_resources(ref).filter(col("rtype") == 0, zero("most") != 0), on="id")
+            .with_columns(paid=when(zero("cost") != 0).then(col("cost") / col("most"))).pipe(frames.shared))
+    price = held.filter(col("paid").is_not_null()).group_by("ability").agg(price=middle("paid")).pipe(frames.shared)
+    paid = held.group_by("id").agg(paid=col("paid").sort_by("nth").drop_nulls().last())
     pressed = casts.filter(~col("made")).join(paid, on="id", how="left").sort("id").with_columns(paid=col("paid").fill_null(0.0))
     most = held.select(rmax=col("most").max().fill_null(0.0))
     heal = (frames.log_events(ref, "Healing", "Friendlies").filter(S.in_window(rw), col("source") == healer, col("type").is_in(["heal", "absorbed"]))
             .with_columns(times=counted_times(seconds(col("ts") - ref.zero_ms), st.ends)))
-    readings = held.select(sec=col("s") - rw.stand, share=col("held") / col("most"))
+    readings = held.select("id", "nth", sec=col("s") - rw.stand, share=col("held") / col("most"))
     out = dict(
-        ref_series=series(steps(rw.lo - rw.stand, rw.hi - rw.stand).with_columns(read_by(lit(float(rw.hi - rw.stand)))), readings).sort("s").select("s", "share"),
+        ref_series=series(steps(rw.lo - rw.stand, rw.hi - rw.stand).with_columns(read_by(lit(float(rw.hi - rw.stand)))), readings.sort("sec", "id", "nth"))
+        .select("s", "share").sort("s"),
         ref_price=price,
-        ref_casts=pressed.group_by("ability", maintain_order=True).agg(casts=col("times").sum(), free=(col("times") * (col("paid") == 0)).sum(),
-                                                                        spent=(col("paid") * col("times")).cum_sum().last()),
+        ref_casts=in_order_of(pressed.group_by("ability").agg(first=col("id").min(), casts=col("times").sum(), free=(col("times") * (col("paid") == 0)).sum(),
+                                                               spent=(col("paid") * col("times")).sort_by("id").cum_sum().last())),
         ref_heal=heal.group_by("ability").agg((zero("amount") * col("times")).sum()))
     cut = max(st.cuts(rw))
     if pages := gain_pages(ref, healer, rw.lo, cut):
         s = seconds(col("ts") - ref.zero_ms)
         gains = (gain_frame(ref, pages).with_row_index("id").filter(col("type") == "resourcechange", col("rtype") == 0, col("source") == healer, s.is_between(rw.lo, cut))
-                 .join(most, how="cross").sort("id")
+                 .join(most, how="cross")
                  .with_columns(part=when(col("rmax") != 0).then(col("gained") / col("rmax") * counted_times(s, st.ends)).otherwise(0.0)))
-        out["ref_gains"] = gains.group_by("ability", maintain_order=True).agg(gained=col("part").cum_sum().last())
+        out["ref_gains"] = in_order_of(gains.group_by("ability").agg(first=col("id").min(), gained=col("part").sort_by("id").cum_sum().last()))
     return out, price
 
 
@@ -117,23 +124,24 @@ def our_plan(ctx, rw, wp, full, price):
     bounds = (at.join(died, on="party", how="left")
               .with_columns(end=when(dies).then(pl.min_horizontal("hi", "death")).otherwise("hi"),
                             last=when(dies).then(pl.min_horizontal("full", "death")).otherwise("full"))
-              .cache())
+              .pipe(frames.shared))
     wins = [(P, MC.Win(w.lo, full[P].hi)) for P, w in wp]
     power = (frames.payload(S.parties, {"rotation": ("cast_verified", "cast_unverified")}, {"power_before": pl.Int64}, spans)
              .select("party", "guid", "id", nth="t", power="power_before", source=lit("rotation")))
     casts = (S.casts(wins, ("rotation", "heal")).join(bounds.select("party", "guid", "end", "last", "stand", "n"), on=WHO).filter(col("t") <= col("last"))
-             .join(power, on=["party", "guid", "source", "id", "nth"], how="left").sort("n", "t", "rank", "nth", "id").cache())
+             .join(power, on=["party", "guid", "source", "id", "nth"], how="left").pipe(frames.shared))
     with_mana = casts.filter(col("source") == "rotation", zero("power") > 0)
-    top = with_mana.group_by("party").agg(top=col("power").max()).cache()
-    readings = with_mana.join(top, on="party", maintain_order="left").select("party", sec=seconds(col("t") - col("stand")), share=col("power") / col("top"))
+    top = with_mana.group_by("party").agg(top=col("power").max()).pipe(frames.shared)
+    readings = (with_mana.join(top, on="party").select("party", "n", "t", "rank", "nth", "id", sec=seconds(col("t") - col("stand")), share=col("power") / col("top"))
+                .sort("sec", "n", "t", "rank", "nth", "id").select("party", "sec", "share"))
     lo, hi = rw.lo - rw.stand, rw.hi - rw.stand
     ends = seconds(col("last") - col("stand"))
     grid = bounds.join(steps(lo, hi), how="cross").filter(col("s") < ends.ceil()).select("party", "n", "s", read_by(ends))
     cast = casts.filter(col("t") <= col("end"))
-    pairs = (cast.join(top, on="party").join(price.rename({"ability": "spell"}), on="spell", how="left").sort("n", "t", "rank", "nth", "id")
-             .with_columns(next_t=col("t").shift(-1).over("party"), y=col("power").shift(-1).over("party"))
+    pairs = (cast.join(top, on="party").join(price.rename({"ability": "spell"}), on="spell", how="left")
+             .with_columns(next_t=col("t").shift(-1).over("party", order_by=CAST_ORDER), y=col("power").shift(-1).over("party", order_by=CAST_ORDER))
              .with_columns(dt=seconds(col("next_t") - col("t")), rise=col("y") - col("power"), cost=col("price").fill_null(0.0) * col("top"))
-             .filter(zero("power") != 0, zero("y") != 0, col("y") < lit(NEAR_FULL) * col("top"), col("dt").is_between(*FREE_PAIR_S)).cache())
+             .filter(zero("power") != 0, zero("y") != 0, col("y") < lit(NEAR_FULL) * col("top"), col("dt").is_between(*FREE_PAIR_S)).pipe(frames.shared))
     rate = pairs.with_columns(rate=(col("rise") + col("cost")) / col("dt")).group_by("party").agg(
         fast=col("rate").sort().get((0.9 * (pl.len() - 1)).floor().cast(pl.Int64)), rate=middle("rate"))
     paid = col("cost") > col("rate") * col("dt")
@@ -141,36 +149,32 @@ def our_plan(ctx, rw, wp, full, price):
     within = col("t").is_between("lo", "end")
     heals = S.read("heals", [(P, w) for P, w in wp]).join(bounds, on=["party", "guid"]).filter(within)
     energize = (frames.payload(S.parties, {"metrics": ("energize", "periodic_energize")}, {"spell": pl.Int64, "power": pl.Int64, "change": pl.Int64}, spans)
-                .join(bounds, on=["party", "guid"]).filter(within).join(top, on="party", how="left").sort("n", "t", "id").cache())
+                .join(bounds, on=["party", "guid"]).filter(within).join(top, on="party", how="left").pipe(frames.shared))
     return dict(
         our_bounds=bounds.sort("n").select("lo", "end"),
-        our_series=series(grid, readings, by="party").sort("n", "s").select("n", "s", "share"),
-        our_casts=cast.group_by("spell", maintain_order=True).agg(casts=pl.len()),
+        our_series=series(grid, readings, by="party").select("n", "s", "share").sort("n", "s"),
+        our_casts=in_order_of(cast.sort(CAST_ORDER).with_row_index("row").group_by("spell").agg(first=col("row").min(), casts=pl.len())),
         our_read=read.group_by("spell").agg(read=pl.len(), free=(col("rate") * col("dt") - col("rise") < col("cost") / 2).sum()),
         our_heal=heals.group_by("spell").agg(zero("effective").sum()),
         our_energize=energize.select(rows=pl.len()),
-        our_gains=energize.filter(col("power") == 0, zero("top") != 0).group_by("spell", maintain_order=True).agg(gained=(zero("change") / col("top")).cum_sum().last()))
+        our_gains=in_order_of(energize.filter(col("power") == 0, zero("top") != 0).sort("n", "t", "id").with_row_index("row").group_by("spell")
+                              .agg(first=col("row").min(), gained=(zero("change") / col("top")).sort_by("row").cum_sum().last())))
 
 
-def plan(ctx):
-    rw, hs, st, wp, full = windows(ctx, MC.Section("mana", ""))
-    if not hs:
-        return {}
-    out, price = log_plan(ctx, rw, hs[0], st, wp)
-    return {**out, **(our_plan(ctx, rw, wp, full, price) if wp else {})}
-
-
-def section(ctx, got):
+def section(ctx):
     """The healer's mana beside the logged healer's, what each spent it on and what gave it back."""
     sec = MC.Section("mana", "Healer's mana: the reading every 10 s, the casts it went to and the gains")
-    rw, hs, st, wp, _ = windows(ctx, sec)
+    rw, hs, st, wp, full = windows(ctx, sec)
     sec.sources += [f"reference {ctx.ref.label}: the mana (classResources) of Casts/Friendlies, {rw.lo:g}-{rw.hi:g} s; a cast costs what its event says",
                     f"ours {ctx.ours_label()}: `power_before` of the healer's verified casts, its Combat.heal.done; {len(wp)} parties",
                     "ours spends the reference's median paid cost a cast, less the share of casts seen to spend under half of it: the next cast's "
                     "`power_before` within 4 s, the member's regeneration taken off. A cost that is lowered but not below half is priced as paid"]
     if not hs:
         sec.notes.append("the reference has no healer")
+        yield {}
         return sec
+    out, price = log_plan(ctx, rw, hs[0], st, wp)
+    got = yield {**out, **(our_plan(ctx, rw, wp, full, price) if wp else {})}
 
     def counted(name, column):
         """A Counter of a frame's rows by their first column, in their order."""

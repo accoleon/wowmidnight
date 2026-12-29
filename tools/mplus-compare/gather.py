@@ -33,23 +33,23 @@ def our_plan(ctx, S, wp, both):
     members = pl.LazyFrame(members, schema=dict(party=pl.Int64, guid=pl.Int64, spec=pl.String, member=pl.Int64), orient="row")
     kits = pl.LazyFrame(kits, schema=dict(party=pl.Int64, guid=pl.Int64, spell=pl.Int64), orient="row")
     amount, t = col("amount"), col("t")
-    hits = S.read("hits", runs).join(at, on="party").cache()
+    hits = S.read("hits", runs).join(at, on="party").pipe(frames.shared)
     struck = hits.filter(t.is_between("lo", "hi")).group_by("party", "creature").agg(first=t.min(), soon=col("soon").first())
     old = hits.filter(t.is_between("start", "lo")).select("party", "creature").unique()
     new = struck.filter(col("first") >= col("soon")).join(old, on=["party", "creature"], how="anti").select("party", "creature", new=lit(True))
     mine = (hits.filter(t.is_between("lo", "hi")).join(members, on=WHO).join(new, on=["party", "creature"], how="left")
-            .with_columns(col("new").fill_null(False)).cache())
+            .with_columns(col("new").fill_null(False)).pipe(frames.shared))
     dealt = (mine.filter(t <= col("end")).group_by(WHO).agg(
         first=t.filter("new").min(), before=amount.filter(col("new"), t >= col("b"), t < col("stand")).sum(),
         stack=amount.filter(col("new"), t >= col("stand"), t < col("stack_end")).sum()))
     per = (members.join(at, on="party").join(dealt, on=WHO, how="left").sort("member")
            .select("spec", "before_s", "stack_s", first=seconds(col("first") - col("stand")), before=zero("before"), stack=zero("stack")))
     cast = (S.casts(casts, MC.ALL_SOURCES).join(kits, on=[*WHO, "spell"], how="semi").join(members, on=WHO).join(at.select("party", "stand"), on="party")
-            .with_row_index("cast").cache())
+            .with_row_index("cast").pipe(frames.shared))
     reached = (cast.select("cast", *WHO, at="t").join(mine.select(*WHO, "t", "creature"), on=WHO).filter(t >= col("at"), t < col("at") + 3000)
                .group_by("cast").agg(n=col("creature").n_unique()))
     cast = (cast.join(reached, on="cast", how="left").select(*WHO, "spec", "spell", n=zero("n").cast(pl.Int64), rel=seconds(col("t") - col("stand")))
-            .cache())
+            .pipe(frames.shared))
     key = "spec", "spell"
     return dict(
         our_members=per,
@@ -79,8 +79,8 @@ def bounds_plan(S, wp):
     tanks = pl.LazyFrame([(S.number[P], P.tank(), w.chain, float(P.start)) for P, w in wp],
                          schema=dict(party=pl.Int64, guid=pl.Int64, chain=pl.Int64, start=pl.Float64), orient="row")
     return (frames.payload(S.parties, {"pull": ("chain",)}, fields).filter(col("result") == "collapse_bound")
-            .join(tanks, on=["party", "guid", "chain"], nulls_equal=True).filter(col("t") >= col("start")).sort("t", "id")
-            .group_by("party").agg(col("fighting", "near", "far_yd").first()))
+            .join(tanks, on=["party", "guid", "chain"], nulls_equal=True).filter(col("t") >= col("start"))
+            .group_by("party").agg(col("fighting", "near", "far_yd").sort_by("t", "id").first()))
 
 
 def collapse_bounds(S, wp, found):
@@ -89,55 +89,45 @@ def collapse_bounds(S, wp, found):
     return [[P.label, *rows[S.number[P]]] for P, _ in wp if S.number[P] in rows]
 
 
-def windows(ctx):
-    """(the log's window, our parties' windows, the specializations on both sides)."""
+def section(ctx):
+    sec = MC.Section("gather", "Gather to stack: first damage from the stand, burst casts and their targets, compaction")
     ctx.win = ctx.win.stand_kind()
     rw = ctx.win.ref(ctx.ref, ctx.parties)
-    return rw, MC.window_parties(ctx), ctx.specs()[0]
-
-
-def plan(ctx):
-    rw, wp, both = windows(ctx)
     st, beg = rw.stand, rw.begin
     lo, hi = beg - 6, st + 30
-    S = ctx.sides()
-    blows, earlier = S.log_blows(MC.Win(lo, hi)), S.log_blows(MC.Win(0, lo))
-    casts = S.log_casts(MC.Win(lo, hi))
-    s, amount = col("s"), col("amount")
-    new = (blows.group_by("creature").agg(first=s.min()).filter(col("first") >= beg - 1)
-           .join(earlier.select("creature").unique(), on="creature", how="anti").select("creature", new=lit(True)))
-    new = new.cache()
-    blows = blows.join(new, on="creature", how="left").with_columns(col("new").fill_null(False)).sort("id").cache()
-    kits = pl.LazyFrame([(a, spell) for spec in both for a in ctx.ref_spec(spec) for spell in dict.fromkeys(MC.SPEC_KIT.get(MC.SPEC_ID.get(spec), {}).get("burst", []))],
-                        schema=dict(actor=pl.Int64, spell=pl.Int64), orient="row")
-    cast = casts.join(kits, on=["actor", "spell"], how="semi").select("id", "actor", "spell", at="s").cache()
-    reached = (cast.select("id", "actor", "at").join(blows.select("actor", "s", "creature"), on="actor").filter(s >= col("at"), s < col("at") + 3)
-               .group_by("id").agg(n=col("creature").n_unique()))
-    ctx.ref.events("Deaths", "Enemies", None, hi, check=False)
-    died = (frames.log_events(ctx.ref, "Deaths", "Enemies").filter(col("ts").is_between(ctx.ref.start_ms, ctx.ref.zero_ms + int(round(hi * 1000))))
-            .group_by("target", zero("target_instance")).agg(col("ts").last()))
-    out = dict(
-        pack=new.select("creature"),
-        dealt=blows.group_by("actor").agg(first=s.filter("new").first(), gather=amount.filter(col("new"), s >= beg, s < st).sum(),
-                                          stack=amount.filter(col("new"), s >= st, s < st + 30).sum()),
-        casts=cast.join(reached, on="id", how="left").sort("id").select("actor", "spell", "at", n=zero("n")),
-        died=died)
-    if wp:
-        out.update(our_plan(ctx, S, wp, both), bounds=bounds_plan(S, wp))
-    return out
-
-
-def section(ctx, got):
-    sec = MC.Section("gather", "Gather to stack: first damage from the stand, burst casts and their targets, compaction")
-    rw, wp, both = windows(ctx)
-    st, beg = rw.stand, rw.begin
-    lo, hi = beg - 6, st + 30
+    wp = MC.window_parties(ctx)
+    both, _, _ = ctx.specs()
     sec.sources += [f"reference {ctx.ref.label}: DamageDone/Friendlies and Casts/Friendlies events {lo:g}-{hi:g} s; {rw.label}",
                     f"ours {ctx.ours_label()}: Combat.damage.done and every cast row (rotation, heal, cooldown, kick, item, lust, the "
                     f"chain's draw / tag_cast / ring), each party's gather window ({ctx.win.spec}); {len(wp)} parties, "
                     "each from the gather's begin - 6 s to the party's next wipe or stand + 30 s",
                     "creatures = distinct creatures the player damages in the 3 s after the cast; the new pack = creatures first hit "
                     "from begin - 1 s that took no damage before the window, on both sides"]
+    S = ctx.sides()
+    blows, earlier = S.log_blows(MC.Win(lo, hi)), S.log_blows(MC.Win(0, lo))
+    casts = S.log_casts(MC.Win(lo, hi))
+    s, amount = col("s"), col("amount")
+    new = (blows.group_by("creature").agg(first=s.min()).filter(col("first") >= beg - 1)
+           .join(earlier.select("creature").unique(), on="creature", how="anti").select("creature", new=lit(True)))
+    new = new.pipe(frames.shared)
+    blows = blows.join(new, on="creature", how="left").with_columns(col("new").fill_null(False)).pipe(frames.shared)
+    kits = pl.LazyFrame([(a, spell) for spec in both for a in ctx.ref_spec(spec) for spell in dict.fromkeys(MC.SPEC_KIT.get(MC.SPEC_ID.get(spec), {}).get("burst", []))],
+                        schema=dict(actor=pl.Int64, spell=pl.Int64), orient="row")
+    cast = casts.join(kits, on=["actor", "spell"], how="semi").select("id", "actor", "spell", at="s").pipe(frames.shared)
+    reached = (cast.select("id", "actor", "at").join(blows.select("actor", "s", "creature"), on="actor").filter(s >= col("at"), s < col("at") + 3)
+               .group_by("id").agg(n=col("creature").n_unique()))
+    ctx.ref.events("Deaths", "Enemies", None, hi, check=False)
+    died = (frames.log_events(ctx.ref, "Deaths", "Enemies").filter(col("ts").is_between(ctx.ref.start_ms, ctx.ref.zero_ms + int(round(hi * 1000))))
+            .group_by("target", zero("target_instance")).agg(col("ts").max()))
+    out = dict(
+        pack=new.select("creature").sort("creature"),
+        dealt=blows.group_by("actor").agg(first=s.filter("new").min(), gather=amount.filter(col("new"), s >= beg, s < st).sum(),
+                                          stack=amount.filter(col("new"), s >= st, s < st + 30).sum()),
+        casts=cast.join(reached, on="id", how="left").sort("id").select("actor", "spell", "at", n=zero("n")),
+        died=died)
+    if wp:
+        out.update(our_plan(ctx, S, wp, both), bounds=bounds_plan(S, wp))
+    got = yield out
     dealt = {actor: rest for actor, *rest in got["dealt"].iter_rows()}
     rcast = {}
     for actor, spell, at, n in got["casts"].iter_rows():

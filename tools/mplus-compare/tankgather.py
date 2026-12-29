@@ -54,42 +54,31 @@ def our_plan(ctx, wp):
     t = col("t")
 
     casts = S.casts(wins, SOURCES).join(at.select("party", "guid", "b", "end", "place_"), on=WHO).filter(t >= col("b"), t < col("end"))
-    casts = S.spaced(casts, [*WHO, "spell"], ["t", "rank", "nth", "id"], CAST_GAP_MS, CAST_GAP_MS).sort("place_", "t", "rank", "nth", "id")
+    casts = (S.spaced(casts, [*WHO, "spell"], ["t", "rank", "nth", "id"], CAST_GAP_MS, CAST_GAP_MS).sort("place_", "t", "rank", "nth", "id")
+             .with_row_index("row"))
     around = t.is_between("lo", "hi")
-    sampled = frames.samples(S.parties, spans).join(at, on=WHO).filter(around).cache()
+    sampled = frames.samples(S.parties, spans).join(at, on=WHO).filter(around).pipe(frames.shared)
     written = frames.event_places(S.parties, spans).join(at, on=WHO).filter(around).join(sampled.select("party").unique(), on="party", how="anti")
     places = pl.concat([sampled, written]).with_columns(spell=lit(0))
     places = S.spaced(places, ["party"], ["t", "id"], SPOT_MS, SPOT_MS)
-    last = lambda c: col(c).last() - col(c).first()  # noqa: E731
-    walked = (places.join(grid, on="party").filter(t.is_between(col("s"), col("s") + 1000)).sort("party", "s", "t", "id").group_by("party", "s")
-              .agg(dx=last("x"), dy=last("y"), dt=last("t"), rows=pl.len()).filter(col("rows") >= 2, col("dt") >= 400))
+    moved = lambda c: col(c).sort_by("t", "id").last() - col(c).sort_by("t", "id").first()  # noqa: E731
+    walked = (places.join(grid, on="party").filter(t.is_between(col("s"), col("s") + 1000)).group_by("party", "s")
+              .agg(dx=moved("x"), dy=moved("y"), dt=moved("t"), rows=pl.len()).filter(col("rows") >= 2, col("dt") >= 400))
     gathered = t.is_between("b", "end")
-    health = (S.read("taken", wins).join(at, on=WHO).filter(gathered, zero("max_hp") > 0).sort("t", "id").group_by("party")
-              .agg(health=(lit(100.0) * col("hp") / col("max_hp")).last()))
+    health = (S.read("taken", wins).join(at, on=WHO).filter(gathered, zero("max_hp") > 0).group_by("party")
+              .agg(health=(lit(100.0) * col("hp") / col("max_hp")).sort_by("t", "id").last()))
     struck = (S.read("hits", wins).join(at, on=WHO).filter(gathered).group_by("party").agg(t=t.min(), end=col("end").first())
               .filter(col("t") != 0).select(before=seconds(col("end") - col("t"))))
-    return dict(our_casts=casts.group_by("place_", "spell", maintain_order=True).agg(casts=pl.len()), our_walked=walked.select("dx", "dy", "dt"),
+    return dict(our_casts=casts.group_by("place_", "spell").agg(first=col("row").min(), casts=pl.len()).sort("first").drop("first"), our_walked=walked.select("dx", "dy", "dt"),
                 our_health=health.select("health"), our_struck=struck)
 
 
-def plan(ctx):
-    found = windows(ctx)
-    if not found:
-        return {}
-    T, _, rw, wp, _ = found
-    beg, st = span_of(rw)
-    # pergather.py reads the keys of the gathers in processes of their own, which have to start ahead of the collecting
-    if (book := ctx.win.exact()) and ctx.parties:
-        book.ours(ctx.parties[0])
-    casts = ctx.sides().log_casts(MC.Win(beg - 2, st + 2)).filter(col("actor") == T).sort("id").select("s", "spell")
-    return {"casts": casts, **(our_plan(ctx, wp) if wp else {})}
-
-
-def section(ctx, got):
+def section(ctx):
     sec = MC.Section("tank-gather", "The tank's gather: casts per category, walk speed, first damage to the stand")
     found = windows(ctx)
     if not found:
         sec.notes.append("the reference has no tank")
+        yield {}
         return sec
     T, spec, rw, wp, others = found
     sid = MC.SPEC_ID.get(spec)
@@ -105,6 +94,12 @@ def section(ctx, got):
                     f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; {ends}; {len(wp)} parties",
                     f"categories: the tool's spec table ({'present' if sid in MC.SPEC_KIT else 'absent'}), DB2 spell effects for the rest; "
                     "speed = distance per second between position samples, seconds under 40 yd/s"]
+    # pergather.py reads the keys of the gathers in processes of their own, which have to start ahead of the collecting
+    if (book := ctx.win.exact()) and ctx.parties:
+        book.ours(ctx.parties[0])
+    casts = (ctx.sides().log_casts(MC.Win(beg - 2, st + 2)).filter(col("actor") == T).select("id", "s", "spell").sort("id")
+             .select("s", "spell"))
+    got = yield {"casts": casts, **(our_plan(ctx, wp) if wp else {})}
     rc = got["casts"].rows()
     rcat = Counter(ctx.spells.category(s, sid) for t, s in rc if beg <= t < st)
     rdur = st - beg

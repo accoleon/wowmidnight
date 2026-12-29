@@ -22,9 +22,9 @@ def named(column, name):
     return col(column).map_batches(look, return_dtype=pl.String, is_elementwise=True)
 
 
-def summed(rows, values):
-    """A row a (spec, ability): each of `values` a member, added up in the order of the rows."""
-    return rows.group_by(HIT, maintain_order=True).agg((v / col("of")).cum_sum().last().alias(f"v{i}") for i, v in enumerate(values))
+def summed(rows, values, order):
+    """A row a (spec, ability): each of `values` a member, added up in the order of the columns `order`."""
+    return rows.group_by(HIT).agg((v / col("of")).sort_by(order).cum_sum().last().alias(f"v{i}") for i, v in enumerate(values))
 
 
 def ref_taken(ref, spells, events):
@@ -37,8 +37,8 @@ def ref_taken(ref, spells, events):
     who = pl.LazyFrame([(a, p["spec"], count[p["spec"]]) for a, p in players.items()], schema=dict(target=pl.Int64, spec=pl.String, of=pl.Int64), orient="row")
     absorbed = zero("absorbed")
     name = named("ability", lambda s: "Melee" if s == 1 else abilities.get(s) or spells.name(s))
-    return summed(hits.join(who, on="target", maintain_order="left").with_columns(name=name),
-                  [lit(1), zero("unmitigated"), zero("amount") + absorbed + zero("blocked"), absorbed, zero("amount")])
+    return summed(hits.join(who, on="target").with_columns(name=name),
+                  [lit(1), zero("unmitigated"), zero("amount") + absorbed + zero("blocked"), absorbed, zero("amount")], ["id"])
 
 
 def our_taken(spells, parties, events):
@@ -50,8 +50,8 @@ def our_taken(spells, parties, events):
     hits = (events.join(who, on=["party", "guid"]).filter(col("t").is_between("lo", "hi"), zero("source_entry") != 0,
                                                           ~col("outcome").is_in(list(MC.NO_HIT_OURS)).fill_null(False),
                                                           ~col("spell").is_in(list(MC.REDIRECTS)).fill_null(False))
-            .sort("at", "t", "guid", "id").with_columns(name=named("spell", lambda s: spells.name(s or 0))))
-    return summed(hits, [lit(1), zero("original"), zero("absorbed"), zero("health_removed")])
+            .with_columns(name=named("spell", lambda s: spells.name(s or 0))))
+    return summed(hits, [lit(1), zero("original"), zero("absorbed"), zero("health_removed")], ["at", "t", "guid", "id"])
 
 
 def taken_table(ctx, sec, rw, got, parties):
@@ -78,20 +78,7 @@ def taken_table(ctx, sec, rw, got, parties):
 
 
 def total_by(frame, value, *by):
-    return frame.group_by(*by, maintain_order=True).agg(value.sum())
-
-
-def window(ctx, sec):
-    """(the tank, its specialization, the log's window, the compared parties, those of them with the specialization's tank); None without a tank in
-    the log. `sec` takes the source lines of the compared keys."""
-    ctx.win = ctx.win.stand_kind()
-    tanks = ctx.ref.by_role("tank")
-    if not tanks:
-        return None
-    spec = ctx.ref.players()[tanks[0]]["spec"]
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    counted = stretch.compared(ctx, sec, rw).parties
-    return tanks[0], spec, rw, counted, [(P, w) for P, w in counted if P.tank() and P.members[P.tank()]["spec"] == spec]
+    return frame.group_by(*by).agg(value.sum())
 
 
 def pool_of(spec):
@@ -103,7 +90,7 @@ def ref_plan(ctx, T, pool, rw):
     ctx.ref.events("DamageTaken", "Friendlies", rw.lo, rw.hi)     # raises where no page covers the window
     ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi)
     S = ctx.sides()
-    dt = frames.log_events(ctx.ref, "DamageTaken", "Friendlies").filter(S.in_window(rw)).cache()
+    dt = frames.log_events(ctx.ref, "DamageTaken", "Friendlies").filter(S.in_window(rw)).pipe(frames.shared)
     heal = frames.log_events(ctx.ref, "Healing", "Friendlies").filter(S.in_window(rw))
     mine = dt.filter(col("target") == T, col("type") == "damage")
     avoided = col("hit_type").is_in(list(MC.AVOID_WCL)).fill_null(False)
@@ -116,9 +103,9 @@ def ref_plan(ctx, T, pool, rw):
         ref_one=mine.select(swings_avoided=(avoided & swing).sum(), taken=when(~avoided).then(amount).otherwise(0).sum(), swings=(swing & (avoided | ~ticking)).sum()),
         ref_ticked=landed.filter(ticking).select(tick=amount.sum(), tick_full=full.sum()),
         ref_sources=total_by(landed.filter(~ticking), full, "source", "ability"),
-        ref_healed=heal.filter(col("target") == T, col("type").is_in(["absorbed", "heal"])).group_by("type", "ability", maintain_order=True).agg(zero("amount").sum()),
+        ref_healed=total_by(heal.filter(col("target") == T, col("type").is_in(["absorbed", "heal"])), zero("amount"), "type", "ability"),
         ref_pool=dt.filter(col("target") == T, col("ability") == (pool["tick"] if pool else -1), col("type") == "damage")
-        .select(first=zero("amount").first(), last=zero("amount").last(), n=pl.len()),
+        .select(first=zero("amount").sort_by("id").first(), last=zero("amount").sort_by("id").last(), n=pl.len()),
         ref_taken=ref_taken(ctx.ref, ctx.spells, dt))
 
 
@@ -137,10 +124,10 @@ def our_plan(ctx, pool, counted, wp):
     # each window is cut at the tank's death
     bounds = (held.join(died, on="party", how="left")
               .with_columns(end=when((col("death") != 0) & (col("death") <= col("hi"))).then("death").otherwise("hi"))
-              .cache())
+              .pipe(frames.shared))
     alive = bounds.filter((col("end") - col("lo")) / 1000 > 0)
     within = col("t").is_between("lo", "end")
-    rows = taken.join(alive, on=["party", "guid"]).filter(within).cache()
+    rows = taken.join(alive, on=["party", "guid"]).filter(within).pipe(frames.shared)
     avoid = col("outcome").is_in(list(MC.AVOID_OURS)).fill_null(False)
     melee = (col("spell") == 0).fill_null(False)
     hit = rows.filter(~avoid)
@@ -168,29 +155,26 @@ def our_plan(ctx, pool, counted, wp):
     return out
 
 
-def plan(ctx):
-    found = window(ctx, MC.Section("survival", ""))
-    if not found:
-        return {}
-    T, spec, rw, counted, wp = found
-    pool = pool_of(spec)
-    return {**ref_plan(ctx, T, pool, rw), **our_plan(ctx, pool, counted, wp)}
-
-
 def added(counter, rows, key):
     """Adds the (group, sum) rows of a frame to `counter` under `key(group)`."""
     for *group, total in rows.iter_rows():
         counter[key(*group)] += total
 
 
-def section(ctx, got):
+def section(ctx):
     sec = MC.Section("survival", "Tank survival: damage taken, avoidance, absorbs, the deferred-damage pool, healing received")
-    found = window(ctx, sec)
-    if not found:
+    ctx.win = ctx.win.stand_kind()
+    tanks = ctx.ref.by_role("tank")
+    if not tanks:
         sec.notes.append("the reference has no tank")
+        yield {}
         return sec
-    T, spec, rw, counted, wp = found
+    T = tanks[0]
+    spec = ctx.ref.players()[T]["spec"]
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
     pool = pool_of(spec)
+    counted = stretch.compared(ctx, sec, rw).parties
+    wp = [(P, w) for P, w in counted if P.tank() and P.members[P.tank()]["spec"] == spec]
     sec.sources += [f"reference {ctx.ref.label} {spec} (actor {T}): DamageTaken/Friendlies and Healing/Friendlies events, {rw.label}",
                     f"ours {ctx.ours_label()}: the {spec} tank's Combat.damage.taken and Combat.damage.stagger_cleared, the members' "
                     f"Combat.heal.done on the tank; {len(wp)} parties, {ctx.win.describe()}, cut at the tank's death; rates per alive "
@@ -199,6 +183,7 @@ def section(ctx, got):
                     + (f"pool = {pool['name']} (absorb {pool['absorb']}, tick {pool['tick']}); the reference's cleared amount = absorbed "
                        "into the pool - ticks - the pool's change (pool = tick x " + str(pool["tick_share"]) + "), ours the "
                        "stagger_cleared rows of a spell" if pool else "no deferred-damage pool for this spec")]
+    got = yield {**ref_plan(ctx, T, pool, rw), **our_plan(ctx, pool, counted, wp)}
     dur = rw.hi - rw.lo
     actors, abil = ctx.ref.master()
     nm = lambda aid: actors.get(aid, {}).get("name", f"actor {aid}")

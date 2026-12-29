@@ -4,6 +4,7 @@
 key's start. `Archive.scan` returns the raw rows of one feature and type, for `mplus-run changes`. `cut_copy` writes an
 archive that ends every key at the same second.
 """
+import functools
 import json
 import math
 import re
@@ -13,8 +14,10 @@ import sys
 from collections import defaultdict, namedtuple
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
+COMPARE = ROOT / "tools" / "mplus-compare"      # its `frames` read an archive into Polars
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402
 import zstcache  # noqa: E402
@@ -40,9 +43,9 @@ Decision = namedtuple("Decision", "t chain seq creatures chance limit forced rea
 Encounter = namedtuple("Encounter", "encounter name start end result health_left")
 Row = namedtuple("Row", "t guid feature type d")
 
-# The features `read` decodes. A row of any other feature counts only as a sign that the server ran in that second.
-FEATURES = ("damage", "heal", "death", "wipe", "run", "pull", "rotation", "cooldown", "controller", "shelter", "passage", "gate",
-            "navlink", "recovery", "prep", "travel", "way", "carry")
+# The features whose rows `_take` reads, and of these the types it reads alone.
+FEATURES = ("death", "wipe", "run", "pull", "controller", "shelter", "passage", "gate", "navlink", "recovery", "prep", "travel", "way", "carry")
+CASTS = {"cooldown": ("cast",), "rotation": ("cast_verified", "cast_unverified", "defensive_order", "after_tank_cast", "external_cast")}
 
 
 # The tables of an archive whose hits and heals are typed columns: `event` is then a view over them. Each has run_id, t, guid.
@@ -69,6 +72,11 @@ def next_pull_answer(d):
 def payloads(texts):
     """[dict] of payload texts, {} for one without. Read as one JSON list, which is faster than one by one and holds the name of a key once."""
     return json.loads("[" + ",".join(p if p and p.startswith("{") else "{}" for p in texts) + "]")
+
+
+def names_instance(text, instance):
+    """Whether a payload can be a row of this instance: most rows without a member are other parties', and are not parsed."""
+    return instance is None or f'"instance_id":{instance}' in text.replace(" ", "")
 
 
 def event_tables(con):
@@ -125,9 +133,9 @@ class KeyRows:
     run_end: dict = None             # {t, why}: the run's own end row
     forces: list = field(default_factory=list)      # (t, total, added, creature entry)
     forces_need: int = 0
-    damage: list = field(default_factory=list)      # Damage on creatures, reflected damage left out
-    taken: list = field(default_factory=list)       # Taken
-    healed: list = field(default_factory=list)      # (t, target guid, effective, healer guid, spell)
+    hits: object = None              # the frame of `Damage` rows on creatures, reflected damage left out
+    blows: object = None             # the frame of `Taken` rows
+    heals: object = None             # the frame of heals: t, target guid, effective, guid (the healer), spell
     died: list = field(default_factory=list)        # (t, guid)
     revived: list = field(default_factory=list)     # (t, guid)
     wipes: list = field(default_factory=list)       # seconds
@@ -147,6 +155,18 @@ class KeyRows:
     seconds: set = field(default_factory=set)       # whole seconds in which the party wrote a row
     pulled: list = field(default_factory=list)      # (t, spawn, added) of the route's pull rows
     approaches: list = field(default_factory=list)  # (t, "blocked" or "way_pull", the creature on the way, its spawn)
+
+    @functools.cached_property
+    def damage(self):
+        return [Damage(*x) for x in self.hits.rows()]
+
+    @functools.cached_property
+    def taken(self):
+        return [Taken(*x) for x in self.blows.rows()]
+
+    @functools.cached_property
+    def healed(self):
+        return self.heals.rows()
 
 
 def stall_before(stalls, second):
@@ -182,6 +202,58 @@ def guid_low(text):
     return int(text.rsplit("-", 1)[1], 16) if text and "-" in text else 0
 
 
+def read_keys(asked):
+    """The `KeyRows` of [(archive, key, span_s)], their queries side by side. A key is read up to the first of: its completion, `span_s`, one second after the run's
+    end row, the party's last row."""
+    if str(COMPARE) not in sys.path:
+        sys.path.append(str(COMPARE))
+    import frames
+    import polars as pl
+    from polars import col
+    out = [db._ends(key, span_s) for db, key, span_s in asked]
+    parties = [SimpleNamespace(db=db, run=key.run, members=key.members) for db, key, _ in asked]
+    spans = {i: (o.key.start_ms, o.key.start_ms + int(o.end * 1000)) for i, o in enumerate(out)}
+    at = pl.LazyFrame([(i, a) for i, (a, _) in spans.items()], schema=dict(party=pl.Int64, start=pl.Int64), orient="row")
+    typed = pl.LazyFrame([(i, db.typed) for i, (db, _, _) in enumerate(asked)], schema=dict(party=pl.Int64, typed=pl.Boolean), orient="row")
+    second = lambda rows: rows.join(at, on="party").sort("party", "t", "id").with_columns(ms="t", t=frames.seconds(col("t") - col("start")))  # noqa: E731
+    low = col("target_guid").str.split("-").list.last().str.to_integer(base=16, strict=False).fill_null(0)
+    # A hit the target's shields ate whole is a row of a typed archive alone: left out, as older sets have none.
+    whole = col("typed") & (col("dealt") <= 0) & (col("amount") != col("dealt"))
+    names = " or ".join(f"feature='{f}'" + (""" and type='order' and payload like '%"prep"%'""" if f == "controller" else "") for f in FEATURES)
+    plan = dict(hits=second(frames.hits(parties, spans).join(typed, on="party").filter(~col("reflected") & ~whole)).select(
+            "party", "t", "guid", spell="own_spell", amount="dealt", crit=col("crit").fill_null(False), target="target", entry="entry", killed="killed"),
+        blows=second(frames.taken(parties, spans).join(typed, on="party")).select(
+            "party", "t", "guid", source="source_guid", entry=frames.zero("source_entry"), name=col("source").fill_null(""), spell=frames.zero("spell"), hp=frames.zero("hp"),
+            max_hp=pl.when(frames.zero("max_hp") == 0).then(1).otherwise("max_hp"), lost=frames.zero("health_removed"), killed=col("killed").fill_null(False),
+            original=pl.when(~col("typed") & col("outcome").is_in(AVOIDED)).then(0).otherwise(frames.zero("original")), absorbed=frames.zero("absorbed")),
+        heals=second(frames.heals(parties, spans)).select("party", "t", target=low, effective=frames.zero("effective"), guid="guid", spell=frames.zero("spell")),
+        casts=second(frames.payload(parties, CASTS, dict(spell=pl.String, result=pl.String, what=pl.String), spans)).with_columns(spell=col("spell").cast(pl.Int64, strict=False)).filter(
+            frames.zero("spell") != 0, col("result").ne_missing("refused"), col("what").ne_missing("refused")).group_by("party", "guid", "spell").agg("t"),
+        ran=frames.of_parties(parties, spans, dict(t=pl.Int64), lambda P, _, mine: " union ".join(f"select t from {table} where {mine}" for table in P.db.tables))
+        .join(at, on="party").select("party", second=(col("t") - col("start")) // 1000).unique(),
+        rows=frames.of_parties(parties, spans, {**frames.ROW, **dict.fromkeys(("feature", "type", "payload"), pl.String)},
+                               lambda P, columns, mine: f"select {', '.join(columns)} from {P.db.tables[0]} where {mine} and ({names})"))
+    got = frames.results(plan)
+    part = lambda rows, i: rows.filter(col("party") == i).drop("party")  # noqa: E731
+    for i, o in enumerate(out):
+        db, start = asked[i][0], o.key.start_ms
+        o.hits, o.blows, o.heals = (part(got[name], i) for name in ("hits", "blows", "heals"))
+        o.casts = {(g, spell): times for g, spell, times in part(got["casts"], i).select("guid", "spell", "t").rows()}
+        o.seconds = set(part(got["ran"], i)["second"])
+        o.positions = db._positions(o.key, o.end)
+        orders, mine = {}, part(got["rows"], i).select("t", "id", "guid", "feature", "type", "payload").rows()
+        mine += [(t, n, None, f, y, p) for t, n, f, y, p in db.con.execute(
+            f"select t, id, feature, type, payload from {db.tables[0]} where guid is null and run_id=? and t between ? and ? and ({names})", (o.key.run, *spans[i])) if names_instance(p, o.key.instance)]
+        mine.sort(key=lambda x: x[:2])
+        for (t, _, g, f, y, _), d in zip(mine, payloads([x[5] for x in mine])):
+            if g is not None or d.get("instance_id") == o.key.instance:
+                Archive._take(o, orders, (t - start) / 1000, g, f, y, d)
+        o.holds += [(a, o.end, cause) for a, cause in orders.values()]
+        o.holds.sort()
+        o.encounters = db._encounters(o.key, o.end)
+    return out
+
+
 class Archive:
     """`spec` is PATH or PATH:RUN. `runtime` is where a .zst is unpacked once. `live` reads a database the server still
     writes."""
@@ -195,8 +267,9 @@ class Archive:
         self.label, self.source = label_of(path), path
         self.path = zstcache.materialize(path, runtime) if zstcache.is_zst(path) else path
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro{'' if live else '&immutable=1'}", uri=True)
-        self.tables = event_tables(self.con)
+        self.tables, self.live = event_tables(self.con), live
         self.typed = len(self.tables) > 1
+        self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.con.execute("pragma table_info(damage_done)")}
         self._parties = {}
 
     @property
@@ -389,7 +462,11 @@ class Archive:
                 yield (t - key.start_ms) / 1000, i, g, f, y, d, px, py
 
     def read(self, key, span_s=None):
-        """One key up to the first of: its completion, `span_s`, one second after the run's end row, the party's last row."""
+        """`read_keys` of one key."""
+        return read_keys([(self, key, span_s)])[0]
+
+    def _ends(self, key, span_s):
+        """The key's `KeyRows` with the second it ends at."""
         kinds = (("run", "keystone_complete"), ("run", "end"))
         ends = sorted(self.rows(key, kinds=kinds, table=self.tables[0]), key=lambda r: (r[0], r[1]))
         out = KeyRows(key)
@@ -405,70 +482,22 @@ class Archive:
                 out.run_end = dict(t=t, why=d.get("ended_by") or "")
                 limits.append(t + 1)
         out.end = min(limits)
-        tank, orders = key.role("tank"), {}
-        rows = sorted(self.rows(key, out.end, FEATURES, table=self.tables[0]), key=lambda r: (r[0], r[1]))
-        for t, _, g, f, y, d, x, py in rows:
-            if g is not None:
-                out.seconds.add(int(t))
-            if g == tank and x is not None:
-                out.positions.append((t, x, py))
-            if d is not None:
-                self._take(out, orders, t, g, f, y, d)
-        for a, cause in orders.values():
-            out.holds.append((a, out.end, cause))
-        if self.typed:
-            self._read_typed(out)
-        out.holds.sort()
-        out.encounters = self._encounters(key, out.end)
         return out
 
-    def _read_typed(self, o):
-        """The hits and heals of a typed archive, and the tank's positions: its samples where the archive has them."""
-        key, tank = o.key, o.key.role("tank")
-        guids = ",".join(str(g) for g in key.members)
-        span = (key.run, key.start_ms, key.start_ms + int(o.end * 1000))
-        where = f"d.run_id=? and d.t between ? and ? and d.guid in ({guids})"
-        # Python sorts the members' rows, each in the order of time already, faster than SQLite: they begin with the time and the row's id.
-        ordered = lambda sql: sorted(self.con.execute(sql, span))  # noqa: E731
-        # A hit the target's shields ate whole (amount 0) is a row of a typed archive alone: left out, as older sets have none.
-        for t, _, g, spell, amount, flags, target, entry in ordered(
-                "select d.t, d.id, d.guid, d.spell, d.amount, d.flags, u.guid, u.entry from damage_done d left join unit u on u.id=d.target "
-                f"where (d.amount>0 or d.absorbed=0) and {where}"):
-            if entry and not flags & 4:
-                o.damage.append(Damage((t - key.start_ms) / 1000, g, spell, amount, bool(flags & 2), target, entry, bool(flags & 1)))
-        for t, _, g, source, entry, name, spell, hp, max_hp, lost, killed, original, absorbed in ordered(
-                "select d.t, d.id, d.guid, u.guid, u.entry, u.name, d.spell, d.hp, d.max_hp, d.health_removed, d.killed, "
-                "d.original, d.absorbed from damage_taken d "
-                f"left join unit u on u.id=d.source where {where}"):
-            o.taken.append(Taken((t - key.start_ms) / 1000, g, source or "", entry or 0, name or "", spell, hp, max_hp or 1, lost, bool(killed),
-                                 original or 0, absorbed or 0))
-        for t, _, g, target, effective, spell in ordered(
-                f"select d.t, d.id, d.guid, u.guid, d.effective, d.spell from heal_done d left join unit u on u.id=d.target where {where}"):
-            o.healed.append(((t - key.start_ms) / 1000, guid_low(target), effective, g, spell or 0))
-        for table in self.tables[1:]:
-            o.seconds.update(s for s, in self.con.execute(f"select distinct (d.t-?)/1000 from {table} d where {where}", (key.start_ms, *span)))
-        samples = [((t - key.start_ms) / 1000, x, y) for t, x, y in self.con.execute(
-            "select t, x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? order by t", (tank, *span))]
-        if not samples:
-            places = o.positions + [((t - key.start_ms) / 1000, x, y) for table in self.tables[1:] for t, _, g, x, y in ordered(
-                f"select d.t, d.id, d.guid, d.x/100.0, d.y/100.0 from {table} d where {where}") if g == tank and x is not None]
-            samples = sorted(places, key=lambda p: p[0])
-        o.positions = samples
+    def _positions(self, key, end):
+        """The tank's (t, x, y): its samples where the archive has them, else the places its rows were written at."""
+        span = dict(g=key.role("tank"), r=key.run, a=key.start_ms, b=key.start_ms + int(end * 1000))
+        where = "guid=:g and run_id=:r and t between :a and :b"
+        got = self.con.execute(f"select t, x/100.0, y/100.0 from member_sample where {where} order by t", span).fetchall() if self.typed else []
+        if not got:
+            written = [f"select t, {i} as part, id, {'x, y' if i == 0 else 'x/100.0 as x, y/100.0 as y'} from {table} where {where} and x is not null" for i, table in enumerate(self.tables)]
+            got = self.con.execute(f"select t, x, y from ({' union all '.join(written)}) order by t, part, id", span)
+        return [((t - key.start_ms) / 1000, x, y) for t, x, y in got]
 
     @staticmethod
     def _take(o, orders, t, g, f, y, d):
         result = d.get("result")
-        if f == "damage" and y == "done":
-            if d.get("target_entry") and not d.get("reflected"):
-                o.damage.append(Damage(t, g, d.get("spell") or 0, d.get("amount") or 0, bool(d.get("crit")), d.get("target_guid"),
-                                       d["target_entry"], bool(d.get("killed"))))
-        elif f == "damage" and y == "taken":
-            o.taken.append(Taken(t, g, d.get("source_guid") or "", d.get("source_entry") or 0, d.get("source") or "", d.get("spell") or 0,
-                                 d.get("hp") or 0, d.get("max_hp") or 1, d.get("health_removed") or 0, bool(d.get("killed")),
-                                 0 if d.get("outcome") in AVOIDED else d.get("original") or 0, d.get("absorbed") or 0))
-        elif f == "heal" and y == "done":
-            o.healed.append((t, guid_low(d.get("target_guid")), d.get("effective") or 0, g, d.get("spell") or 0))
-        elif f == "death" and y in ("died", "revived"):
+        if f == "death" and y in ("died", "revived"):
             (o.died if y == "died" else o.revived).append((t, g))
         elif f == "wipe" and result == "detected":
             if not o.wipes or t - o.wipes[-1] > 15:
@@ -498,11 +527,6 @@ class Archive:
             o.patrols.add(d.get("spawn_id") or 0)
         if f == "pull" and y == "patrol_pass":
             o.patrols.update(pull_numbers(d.get("patrols")))
-        spell = d.get("spell")
-        if spell and result != "refused" and d.get("what") != "refused" and (
-                (f, y) == ("cooldown", "cast") or f == "rotation" and y in (
-                    "cast_verified", "cast_unverified", "defensive_order", "after_tank_cast", "external_cast")):
-            o.casts.setdefault((g, int(spell)), []).append(t)
         if f == "controller" and y == "order" and d.get("kind") == "prep" and d.get("step") == "hold":
             if d["state"] == "issued":
                 orders[d["order_id"]] = (t, "hold: " + d["detail"])
