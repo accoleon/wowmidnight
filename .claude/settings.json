@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "autoMemoryEnabled": false,
-  "worktree": {
-    "bgIsolation": "none"
+  "env": {
+    "CLAUDE_CODE_ENABLE_CFC": "0",
+    "BASH_ENV": "/home/accoleon/wowmidnight/tools/hooks/bash-env.sh"
   },
   "permissions": {
     "allow": [
@@ -51,26 +51,6 @@
       "Bash(tail *)",
       "Bash(wc *)"
     ],
-    "ask": [
-      "Bash(tools/framework/framework prune prune:*)",
-      "Bash(./framework/work.sh publish:*)",
-      "Bash(./stack.sh template:*)",
-      "Bash(docker compose:*)",
-      "Bash(./build-trinitycore.sh:*)",
-      "Edit(/configs/**)",
-      "Edit(/docker-compose.yml)",
-      "Edit(/trinitycore/**)",
-      "Edit(/local_sql_fixes/**)",
-      "Bash(./framework/work.sh integrate:*)",
-      "Bash(./framework/work.sh promote:*)",
-      "Bash(tools/framework/framework integration integrate:*)",
-      "Bash(tools/framework/framework promotion promote:*)",
-      "Bash(framework/work.sh integrate:*)",
-      "Bash(framework/work.sh promote:*)"
-    ],
-    "additionalDirectories": [
-      "/home/accoleon/wowmidnight-runtime/stacks/active"
-    ],
     "deny": [
       "mcp__claude-in-chrome",
       "Agent(Plan)",
@@ -82,7 +62,47 @@
       "RemoteTrigger",
       "PushNotification",
       "NotebookEdit"
+    ],
+    "ask": [
+      "Edit(/configs/**)",
+      "Edit(/docker-compose.yml)",
+      "Edit(/trinitycore/**)",
+      "Edit(/local_sql_fixes/**)"
+    ],
+    "additionalDirectories": [
+      "/home/accoleon/wowmidnight-runtime/stacks/active"
     ]
+  },
+  "disableClaudeAiConnectors": true,
+  "skillOverrides": {
+    "anthropic-skills:built-in-browser": "user-invocable-only",
+    "anthropic-skills:chrome-browser": "user-invocable-only",
+    "anthropic-skills:computer-use": "user-invocable-only",
+    "anthropic-skills:deep-research": "user-invocable-only",
+    "anthropic-skills:docs": "user-invocable-only",
+    "anthropic-skills:docx": "user-invocable-only",
+    "anthropic-skills:google-workspace": "user-invocable-only",
+    "anthropic-skills:import-memory": "user-invocable-only",
+    "anthropic-skills:morning": "user-invocable-only",
+    "anthropic-skills:pdf": "user-invocable-only",
+    "anthropic-skills:pptx": "user-invocable-only",
+    "anthropic-skills:setup-writing-style": "user-invocable-only",
+    "anthropic-skills:skill-creator": "user-invocable-only",
+    "anthropic-skills:xlsx": "user-invocable-only",
+    "claude-api": "user-invocable-only",
+    "workflow-authoring": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "claude-in-chrome": "user-invocable-only",
+    "schedule": "user-invocable-only",
+    "loop": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "init": "user-invocable-only",
+    "security-review": "user-invocable-only",
+    "run": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "code-review": "user-invocable-only",
+    "update-config": "user-invocable-only"
   },
   "hooks": {
     "PreToolUse": [
@@ -205,44 +225,13 @@
       }
     ]
   },
+  "worktree": {
+    "bgIsolation": "none"
+  },
   "statusLine": {
     "type": "command",
     "command": "\"${CLAUDE_PROJECT_DIR:-.}\"/tools/hooks/statusline.sh",
     "refreshInterval": 30
   },
-  "env": {
-    "CLAUDE_CODE_ENABLE_CFC": "0",
-    "BASH_ENV": "/home/accoleon/wowmidnight/tools/hooks/bash-env.sh"
-  },
-  "disableClaudeAiConnectors": true,
-  "skillOverrides": {
-    "anthropic-skills:built-in-browser": "user-invocable-only",
-    "anthropic-skills:chrome-browser": "user-invocable-only",
-    "anthropic-skills:computer-use": "user-invocable-only",
-    "anthropic-skills:deep-research": "user-invocable-only",
-    "anthropic-skills:docs": "user-invocable-only",
-    "anthropic-skills:docx": "user-invocable-only",
-    "anthropic-skills:google-workspace": "user-invocable-only",
-    "anthropic-skills:import-memory": "user-invocable-only",
-    "anthropic-skills:morning": "user-invocable-only",
-    "anthropic-skills:pdf": "user-invocable-only",
-    "anthropic-skills:pptx": "user-invocable-only",
-    "anthropic-skills:setup-writing-style": "user-invocable-only",
-    "anthropic-skills:skill-creator": "user-invocable-only",
-    "anthropic-skills:xlsx": "user-invocable-only",
-    "claude-api": "user-invocable-only",
-    "workflow-authoring": "user-invocable-only",
-    "plugin-authoring": "user-invocable-only",
-    "claude-in-chrome": "user-invocable-only",
-    "schedule": "user-invocable-only",
-    "loop": "user-invocable-only",
-    "keybindings-help": "user-invocable-only",
-    "fewer-permission-prompts": "user-invocable-only",
-    "init": "user-invocable-only",
-    "security-review": "user-invocable-only",
-    "run": "user-invocable-only",
-    "simplify": "user-invocable-only",
-    "code-review": "user-invocable-only",
-    "update-config": "user-invocable-only"
-  }
+  "autoMemoryEnabled": false
 }
