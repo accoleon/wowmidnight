@@ -6,7 +6,7 @@ what the routes are worth. Read-only: it reads the target's characters DB throug
 
 ```
 tools/bot-race/bot-race live Bailby Arthas Carl Alex Thoras Geros Clement Halian
-tools/bot-race/bot-race live Carl Clement --since "2026-01-31 18:00"   # Pacific time
+tools/bot-race/bot-race live Carl Clement --since "<date> <time>"   # Pacific time
 tools/bot-race/bot-race live Carl Clement --from-level 20 --json
 tools/bot-race/bot-race <slice> <bot>...                               # the slice's stack is up
 ```
