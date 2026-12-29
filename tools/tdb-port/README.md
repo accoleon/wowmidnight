@@ -166,8 +166,7 @@ uncached ids when a page is missing.  `--greens` adds the disenchant-greens migr
 statement.  The SQL migration holds an `UPDATE ... SET Chance` per (Item, Chance) group and chunked
 `DELETE ... (Entry, Item) IN (...)` statements, both guarded by `Chance >= 100` and idempotent.  The table
 columns are `Entry ItemType Item Chance|drop source count outof`; `source` is `wowhead-npc`, `wowhead-item`,
-`wowhead-npc-unsampled`, `wowhead-npc-absent`, `wowhead-item-absent` or `wowhead-item-pooled`.  The tests are
-`tests/loot-reconcile.sh` (fixture pages, a fake fetcher; run by `tests/selftest.sh`).
+`wowhead-npc-unsampled`, `wowhead-npc-absent`, `wowhead-item-absent` or `wowhead-item-pooled`.
 
 Currency rows (ItemType 2, Item = CurrencyID) are reconciled with `--item-type 2` on `rows`, `fetch` and
 `reconcile` (npc pages only; Wowhead's currency pages have no dropped-by listview).  From the NPC page's
@@ -368,9 +367,6 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
 
 ## Verification of the tool itself
 
-* `tools/tdb-port/tests/selftest.sh` — the pure half (dump reshaping, quoting, the block arithmetic in
-  the generated header, the smart_scripts validator, and the template step against a fake mine/live).
-  Run it with `tools/tdb-port/tests/selftest.sh`; it ends `selftest: OK`.
 * `tools/tdb-port/tdb-port verify --map 2444` — rebuilds the plan and diffs it against the pilot's own
   frozen tables (`_newc`/`_newa`, still in the mine) column by column.  **This is only a check because
   the plan's "already spawned by us" exclusion counts our *pre-existing* rows** (`guid <

@@ -20,8 +20,7 @@ stack or `data/`; the experiment source is mounted read-only.
   mmapbench compare              cmp outputs against golden and fast vs original
   mmapbench report               one markdown table -> report.md
 
-click and plumbum are imported lazily so tools/tests/mmapbench.py can load the pure helpers with the
-standard library alone.
+click and plumbum are imported lazily: the pure helpers need only the standard library.
 """
 import filecmp
 import hashlib

@@ -20,4 +20,4 @@ tools/mmapbench/mmapbench build prof && tools/mmapbench/mmapbench run --variant 
 
 Variants: base (Release -O3), prof (-g -gdwarf-4 -fno-omit-frame-pointer), znver5 (-march=znver5),
 znver5lto (-march=znver5 -flto=thin, lld if the image has it). Clean output dir before each run (the
-tool skips tiles already present). Test: `python3 tools/tests/mmapbench.py`.
+tool skips tiles already present).

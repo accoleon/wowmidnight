@@ -164,5 +164,4 @@ member's own next blow, and with `--then FEATURE.TYPE:FIELD=VALUE` whether such 
 `archive.py` is the module that knows the event archive's tables, rows and payload fields; `results.py` keeps a report's results between runs; `places.py` reads a data file's places and
 finds where each begins (shared with `mplus-compare`); `play.py` plays a set;
 `behind.py` holds what the damage comparison reads by the second, the pulls no log makes and the presses;
-`offroute.py` holds the walk against the corridor and what woke a pack; `mplus-run` holds the tables and the commands. Tests: `tools/mplus-run/tests/selftest.sh` (generated archives, a faked command
-layer).
+`offroute.py` holds the walk against the corridor and what woke a pack; `mplus-run` holds the tables and the commands.

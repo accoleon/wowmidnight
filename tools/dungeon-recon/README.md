@@ -108,10 +108,3 @@ sighting count, floor/UiMap, spread and pack. `skipped.sql`: every other placed 
 its reason, and every id with no placed spawn (`no Wowhead points`, `not fetched`, points only on floors
 with no UiMap fit). zoneId/areaId 0, orientation 0 and spawnDifficulties `1,2,8,23,205` are placeholders.
 The header names the addon version and the cache's page dates.
-
-## Tests
-
-`python3 tools/tests/dungeon-recon.py`: the Lua reader, the loaders, `g_mapperData` (a saved Den of
-Nalorakk fragment and the list form), the cache, `fetch` against a fake page loader (a 404 cached empty, a
-refusal never cached), the conversion, the floor fit, k-means, validate, placement and the drafts on a
-synthetic dungeon; standard library + numpy, no network, browser, addon, DB, DB2 or mmaps.

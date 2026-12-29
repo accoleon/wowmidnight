@@ -26,5 +26,3 @@ reads `spell N`.
 | Method | `playstyleTab_N` per hero tree: the `Priority:` and `Opener:` lists, the "At two targets" paragraph and the page's Playstyle and Cooldowns prose as notes. The page has no builds and no AoE lists. |
 
 The opener timelines (icon rows) of Icy Veins and Wowhead are not read; the numbered opener sequence is.
-
-Tests: `python3 tools/tests/spec-recon.py` (fixtures trimmed from the saved pages in `tools/tests/spec-recon-fixtures/`).

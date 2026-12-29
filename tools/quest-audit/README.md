@@ -78,5 +78,3 @@ Phases, the `conditions` table, unit flags (an immune target), `disables`, a cre
 than the guide row, distances and routes, drop chances, amounts that outnumber the spawns, sequenced objectives, quests
 that need an event completion flag without having an objective, and rewards or items a script removes. A source counts
 when it exists; whether it fires at the right moment is not checked.
-
-Tests: `tools/quest-audit/tests/selftest.sh` (a sqlite-backed fake observe; the fixture world holds diagnosed stalls).

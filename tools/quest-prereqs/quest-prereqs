@@ -37,8 +37,7 @@ never hides a head's real blocker.
 B (BreadcrumbForQuestId=Q, ExclusiveGroup G>0, NextQuestID<>Q) with a sibling S in G that still has
 NextQuestID=Q (via next) or is Q's PrevQuestID (via prev). `emit-sql` fixes both sets (item 612).
 
-`click` and `plumbum` are imported lazily so the pure classify/SQL helpers load under the offline
-test (tools/tests/quest-prereqs.py) with only the standard library.
+`click` and `plumbum` are imported lazily: the pure classify/SQL helpers need only the standard library.
 """
 
 import json

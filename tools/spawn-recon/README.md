@@ -194,14 +194,3 @@ with first min/max and repeat min/max in ms (no repeat: NOT_REPEATABLE); `health
 timing difficulty (`1` Normal, `2` Heroic, `23` Mythic, `8` Mythic+) unless the ability's `difficulties` says
 otherwise. The file sets `AIName='SmartAI'` for creatures without a ScriptName and deletes their source_type 0
 rows first. The comment names the creature, event, spell, n and sources.
-
-## Tests
-
-`python3 tools/tests/spawn-recon.py`: the MDT table reader, the LittleWigs/DBM parsers, a raid's BigWigs/DBM modules,
-EXBoss block, journal difficulties, raid discovery with no MDT entry and raid Warcraft Logs difficulty codes, DB2 facts on rows, the
-assembly and gap, the Warcraft Logs client against a fake transport (cache, one token, the secret never cached,
-rankings, the report scan, paging), the cast analysis and trigger proposal, the spec merge, the notes matcher
-(a sectioned tabbed guide included), the guide and Wowhead caches against a fake page loader, the loader's
-challenge/refusal classification and its order (fetch first, Firefox for a challenge, a refusal or
-browser-rendered tabs, `--browser`) against a fake fetch and browser, and the drafts. Standard library only; no network, browser, addon, DB, DB2 or
-model.

@@ -51,7 +51,3 @@ revokes nothing: revoke the app's access at https://myaccount.google.com/permiss
 `videos.insert` has its own Video Uploads bucket (default 100 uploads per day); `channels.list`,
 `videos.list` and `playlistItems.list` cost 1 unit each from the 10,000 per day default. A quota error is
 named as such.
-
-## Tests
-
-`tools/youtube-upload/tests/selftest.sh`: offline, fake service objects, temp `HOME` (its own credentials file), no network.

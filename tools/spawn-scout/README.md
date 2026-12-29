@@ -8,7 +8,6 @@ quest and writes candidate spawn SQL for review. **It never writes a DB.**
 tools/spawn-scout/spawn-scout scan  [--set enders|starters|both] [--limit N] [--zone UIMAPID] [--quest Q]... [--offline] [--json]
 tools/spawn-scout/spawn-scout sql   --out FILE [same filters]
 tools/spawn-scout/spawn-scout fetch [--set ...] [--limit N] [--quest Q]... [--npc ID]...
-uv run --quiet --with pytest pytest tools/spawn-scout/tests
 ```
 
 `--limit N` takes the first N quests (enders first, then starters, by quest id); `scan --limit N` and

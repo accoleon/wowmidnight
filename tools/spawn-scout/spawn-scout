@@ -10,8 +10,8 @@ Read-only: world/characters data through `tools/observe/observe live db` (SELECT
 through `dev-tools/wowdb2`, wowhead through a paced on-disk cache. It never writes a DB; the SQL file
 is for review (guid left as `@GUID+n`, item 483 and later pick rows from it).
 
-`click` and `plumbum` are imported lazily so the pure helpers (mapper-data parse, zone% -> world,
-classifier, SQL rendering) can be exercised by tests/ with the standard library alone.
+`click` and `plumbum` are imported lazily: the pure helpers (mapper-data parse, zone% -> world,
+classifier, SQL rendering) need only the standard library.
 """
 
 import gzip

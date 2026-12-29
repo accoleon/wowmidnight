@@ -35,5 +35,3 @@ tools/research/research show 20261208
 - A run dir `$RUNTIME_ROOT/research/<UTC stamp>-<slug>/` holds `prompt.txt`, `stream.jsonl`, `err.log`,
   `findings.md` and `meta.json` (question, model, billing, `cost_usd`, duration, turns, exit status).
 - Exit 0 with findings, 1 when the run produced no result (stderr tail printed) or no grounding, 2 on a usage error.
-
-Tests: `tools/research/tests/selftest.sh` (fake `claude-api`/`claude` on PATH; no model call).

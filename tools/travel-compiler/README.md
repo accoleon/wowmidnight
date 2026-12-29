@@ -18,7 +18,6 @@ columns and side tables are below). Output is derived from licensed addon data: 
 | `travel_meta.py` | Zygor pin, overlay validation, `content_key`, gap-class table |
 | `travel_db.py` | the matcher's world tables (through tc-probe's `Db`) + DB2 (`wowdb2`) -> `Facts` |
 | `dungeon_entrances.py` | report: LibRover's dungeon/raid entrances vs the world DB's entrance triggers, `areatrigger_map_entrance`, Map.db2 corpse point and `access_requirement` -> `build/dungeon-entrances/` (`--help`) |
-| `tests/selftest.sh` | offline tests (wired into `tools/tests/run-all.sh`) |
 
 **Conditions.** A LibRover `{cond:}` / `cond=function()` is Lua that Zygor `loadstring`s into LibRover's
 `cond_env` (`Libs/LibRover-1.0/LibRover-1.0.lua:745-765`, misses fall through to `_G`), exactly as a guide's `|only if` is

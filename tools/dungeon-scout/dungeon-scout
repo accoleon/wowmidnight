@@ -25,8 +25,7 @@ GetRedirectedContentTuningId) with the viewer's conditional flags, chosen by --r
 The same flags apply to the LFG dungeon's ContentTuningID and to each spawn's. A printed ContentTuning
 id shows the redirect as `202->1902`.
 
-`click` and `plumbum` are imported lazily so the pure kickable/ranking helpers can be exercised by
-the offline test (tools/tests/dungeon-scout.py) with only the standard library.
+`click` and `plumbum` are imported lazily: the pure kickable/ranking helpers need only the standard library.
 """
 
 import json

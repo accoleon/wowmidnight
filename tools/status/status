@@ -28,8 +28,8 @@ ends with `probes: N ok, M failed, K timed out`.
 
 The root is resolved from this script's own path, so every invocation works from any cwd; the
 resolved `repo=` line is printed. The hidden `STATUS_EXTRA_PROBE` (with `STATUS_ONLY_EXTRA=1`)
-appends/replaces the probe list with one command - the offline hook `tools/tests/cli-contract.sh`
-uses to prove the timeout reporting without docker.
+appends/replaces the probe list with one command - to try the timeout reporting
+without docker.
 
 Build/deploy/DB/GM console, and the `tail -f logs/worldserver/Server.log` this cannot do, are
 `docs/operations.md`.

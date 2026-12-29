@@ -209,9 +209,3 @@ The file ships with an empty list: a reason is added only once its restage is kn
 `$RUNTIME_ROOT/bot-watch/<bot>/<UTC stamp>/`: `packet.txt`, `diagnosis.stream.jsonl`, `diagnosis.err.log`,
 `diagnosis.result.txt`, `claude-N.stream.jsonl` (the fix session's raw stream), `claude-N.err.log`,
 `claude-N.result.txt`. Beside them: `fixes.json` and `lock`. `$RUNTIME_ROOT/bot-watch/spend.json` holds the daily API spend.
-
-## Tests
-
-`tools/bot-watch/tests/selftest.sh`: the detector, the result and diagnosis parsers, the triage, the spend cap, the
-restage validator, the stream renderer, the forward and the background fix sessions, the fix store and its resume, the
-proof on a simulated bot, `report`, `import`, and the run loop against fakes; no stack and no model call.

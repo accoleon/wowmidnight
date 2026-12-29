@@ -164,6 +164,3 @@ row with a SoundKit, then the lowest id, and the others are listed as `alts` - *
   `~/.cache/video-recon/tessdata` (or set `TESSDATA_PREFIX`).
 - Limits: OCR region boxes assume the reference video's UI layout; 1 fps samples give +-1 s; voice-over timing
   comes from whisper (`start` of the segment), chat time is the first sample that showed the line.
-
-Tests: `python3 tools/tests/video-recon.py` (in `./check.sh`), stdlib only, tiny fixtures; `look` runs against a
-fake `llama-server` and a fake DeepSeek endpoint (stdlib HTTP servers), never a model.

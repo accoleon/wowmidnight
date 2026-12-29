@@ -196,7 +196,3 @@ The way follows with `corridor` for the new route, its own run first.
 The Mythic Dungeon Tools route behind `route_key`: raider.io exposes no public route endpoint (`api/v1/mythic-plus/route`, `routes`
 answer 404), so only the key is stored. A page `https://keystone.guru/<route_key>` may show the route
 itself: its pulls, and lines and notes only where its author drew them.
-
-## Tests
-
-`tools/mplus-ref/tests/selftest.sh`: recorded and anonymized fixtures, fake transports and fake tools; no network.

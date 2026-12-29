@@ -93,5 +93,3 @@ ask, or allow).
 
 0 the run produced a result; 1 it failed, hit the cap or timed out (the report says which); 2 a usage error or a
 refusal (`dispatch: <reason>` on stderr).
-
-Tests: `tools/dispatch/tests/selftest.sh` (fake `claude-api`, `usage` and `isolate` on PATH; no model call).

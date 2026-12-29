@@ -71,5 +71,3 @@ under the table and not compared.
   in again at the restart and the stage names would collide.
 - The run leaves the slice conf at its last step's Max and Perf on.
 - The measurement is slice-wide: other load on the host moves the diff (use the same host state for A and B).
-
-Offline test: `tools/capacity/tests/selftest.sh` (fake observe, stack.sh and docker; no stack, no model).

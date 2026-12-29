@@ -187,8 +187,6 @@ the character**. Check with a `shot` if a login behaves oddly; the numbers are i
   measurement on a live client (a `y=0`/`?` row raises instead of clicking the top edge). Each file's
   `# reads:` header records where its numbers came from. A slice reports "recorded X, measured Y" rather
   than editing a table (`tools/**` is not a slice's to write).
-* `./check.sh` runs `tools/client-testing/tests/selftest.sh` (the toolbox's selftests, the tables', and the
-  op-table-vs-dispatch-arm contract).
 
 ## Readiness: do NOT trust the client's Logs
 

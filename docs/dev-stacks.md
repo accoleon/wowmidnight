@@ -409,8 +409,6 @@ The ops are **the script's own table** - `./client.sh --help` prints it and
 the `wow-client-slice` skill says how to use them - because a list copied into prose rots, falling
 behind the dispatch arms with nothing failing. `CLIENT_OPS` is the one source: `--help` prints it, `--ops` prints it as JSON with the
 client-action DSL's inventory attached.
-`tools/client-testing/tests/selftest.sh` checks that table against the dispatch arms in both
-directions; it runs in `./check.sh`.
 
 **A `launch` replaces a client that is already running.** `launch` closes the launcher and the game
 first, then starts its own, so a re-launch never leaves two clients (two windows on the human's

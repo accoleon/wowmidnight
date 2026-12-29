@@ -10,8 +10,7 @@ priority lines that hold for the chosen hero tree and build, each with its note 
 tools/lib/pageload.py's Loader (plain fetch, then headless Firefox). Spell ids resolve to names with the client
 DB2 (dev-tools/wowdb2). See README.md.
 
-The parsers are standard library; click, pageload's browser and wowdb2 load lazily so tools/tests/spec-recon.py
-runs offline.
+The parsers are standard library; click, pageload's browser and wowdb2 load lazily.
 """
 
 import html as htmllib

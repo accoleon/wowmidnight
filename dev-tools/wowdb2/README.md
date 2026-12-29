@@ -44,8 +44,7 @@ over library rows with `wowdb2.conversation_line_next_id(row)`, which returns
 unchanged, so a consumer of the CLI's JSON may apply it again. Over the enUS file, 12373 of the 12924 rows above id 65535 that have a next line reach an
 existing row with the rule (9661 with the raw value), and all 35 such rows in TDB's
 `conversation_line_template` reach another template line (none with the raw value).
-`tools/video-recon` keeps a copy of the rule for its JSON input; `tools/tests/video-recon.py`
-pins both to the same results.
+`tools/video-recon` keeps a copy of the rule for its JSON input.
 
 ## What it knows
 
@@ -76,7 +75,7 @@ checkout at runtime. Two guards:
 * **runtime**: opening a file validates it like `DB2FileLoader::LoadHeaders`:
   `TotalFieldCount + (1 when the parent id is not in the file) == FieldCount`, the layout hash,
   the file's field count; a mismatch raises `DB2LayoutError` (regenerate). `wowdb2 check` runs it
-  per table; `tests/test_layouts_drift.py` pins it.
+  per table.
 * **source**: `gen_tables.py --check` fails when `tables.py` is stale.
 
 Regenerate after a client/core update:

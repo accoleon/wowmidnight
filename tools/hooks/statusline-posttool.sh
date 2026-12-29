@@ -8,6 +8,6 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null)
 re='docker[[:space:]]+(stop|start|restart|kill|rm|compose)|stack\.sh|framework[[:space:]]+promotion|work\.sh[[:space:]]+(integrate|promote)|extract-client-data|update-(trinitycore|tdb)|dev-loop\.sh|selfupdate'
-# WOW_REFRESH_CMD stands in for the refresh in tools/hooks/tests/statusline.sh
+# WOW_REFRESH_CMD replaces the refresh
 [[ $cmd =~ $re ]] && "${WOW_REFRESH_CMD:-$ROOT/tools/hooks/statusline-refresh.sh}" >/dev/null 2>&1
 exit 0

@@ -228,12 +228,12 @@ revision. A TU past `--tu-timeout` is reported as `timeout`, one that does not c
 `tidy needs --base A --tip B` says whether a diff has C++ under `src/`; `tidy baseline [--rev R]` analyzes the whole
 tree into `$RUNTIME_ROOT/tidy/baseline-<sha>.{json,txt}`. An accepted finding is a reasoned line in
 `tools/tidy/suppressions.txt` (its `fp:` fingerprint or a substring of `file|check|function|message`). The queue runs
-`tidy after` through `WOW_QUEUE_TIDY_CMD`; `tools/tests/tidy.sh` is its offline test.
+`tidy after` through `WOW_QUEUE_TIDY_CMD`.
 
 ## Source identity and image builds
 
 The release authority is the clone's committed `refs/heads/bots`: an image is built from that revision,
 never the working tree, and image == live == branch tip (`worldserver --version`, no `+`). The resolver,
 its refusals, the bundle's role, the cache model and the smoke/negative recipes are in
-[`docs/build-tooling.md`](build-tooling.md). `./check.sh` runs every guard's tests (`--fast` is the
-pre-commit tier; `tools/tests/README.md` lists the suites).
+[`docs/build-tooling.md`](build-tooling.md). `./check.sh` runs the test suites; the
+pre-commit hook runs those of the tools a commit touches (`tools/tests/README.md`).
