@@ -52,7 +52,8 @@ def our_asked(P, k, got):
 
 HIT = dict(g=pl.Int64, t=pl.Float64, tank=pl.Boolean, key=pl.String, amount=pl.Int64)
 LOW = dict(g=pl.Int64, health=pl.Float64)
-CAST = dict(g=pl.Int64, s=pl.Float64, spell=pl.Int64)
+CAST = dict(g=pl.Int64, n=pl.Int64, s=pl.Float64, spell=pl.Int64)
+# a row for each gather whose buffs or auras are known; `spell` null: none is held
 UP = dict(g=pl.Int64, spell=pl.Int64)
 
 
@@ -78,7 +79,7 @@ def log_frames(asked):
             low.append(place.filter(col("c0").is_between(zero, end), col("c5").fill_null(0) != 0).select(g=lit(g), health=100 * col("c4") / col("c5")))
         if stand is None:
             continue
-        casts.append(S.log_casts(MC.Win(zero - 1, end)).filter(col("actor") == tank).sort("t", "id").select(g=lit(g), s=col("s") - stand, spell="spell"))
+        casts.append(S.log_casts(MC.Win(zero - 1, end)).filter(col("actor") == tank).sort("t", "id").select(g=lit(g), n=pl.int_range(pl.len()), s=col("s") - stand, spell="spell"))
         landed = stand + LANDING_S
         events = MC.ref_damage_events(r, landed - BUFF_AGE_S, landed) + r.events("DamageTaken", "Friendlies", landed - BUFF_AGE_S, landed)
         seen = pl.from_dicts(events, schema=dict(sourceID=pl.Int64, targetID=pl.Int64, timestamp=pl.Int64, buffs=pl.String), strict=False).lazy()
@@ -86,7 +87,7 @@ def log_frames(asked):
         up.append(seen.filter(col("buffs").is_not_null(), (col("sourceID") == tank) | (col("targetID") == tank))
                   .with_columns(source=(col("sourceID") == tank).fill_null(False)).sort("timestamp", descending=True, maintain_order=True)
                   .group_by("source").agg(col("buffs").first())
-                  .select(g=lit(g), spell=col("buffs").str.split(".")).explode("spell").filter(col("spell") != "").with_columns(col("spell").cast(pl.Int64)))
+                  .select(g=lit(g), spell=col("buffs").str.split(".")).explode("spell").with_columns(col("spell").cast(pl.Int64, strict=False)))
     return hits, low, casts, up
 
 
@@ -102,17 +103,16 @@ def our_frames(ref, asked, parties):
     for _, x in asked:
         a, b = spans.get(number[x["unit"]], (x["lo"], x["end"] + 25_000))
         spans[number[x["unit"]]] = min(a, x["lo"]), max(b, x["end"] + 25_000)
-    hits.append(MC.align.member_hits(parties, spans).join(wins, on="party").filter(col("t").is_between("lo", col("end") + 25_000)).select(
-        "g", t=seconds(col("t")) - seconds(col("begin")), tank=col("guid") == col("tank"), key="key", amount="amount"))
+    hits.append(frames.hits(parties, spans).join(wins, on="party").filter(col("t").is_between("lo", col("end") + 25_000)).select(
+        "g", t=seconds(col("t")) - seconds(col("begin")), tank=col("guid") == col("tank"), key=col("target").fill_null(""), amount="amount"))
     inside = col("t").is_between("begin", "end")
     health = 100 * col("hp") / col("max_hp")
-    sampled = [(i, P) for i, P in enumerate(parties) if i in spans and P.db.sampled]
+    sampled = {i: spans[i] for i, P in enumerate(parties) if i in spans and P.db.sampled}
     if sampled:
-        tanks = {P: x["tank"] for _, x in asked for P in [x["unit"]]}
-        found = frames.of_parties(parties, {i: spans[i] for i, _ in sampled}, lambda P, mine:
-                                  f"select guid, t, hp, max_hp from member_sample where {mine} and guid={int(tanks[P])} and max_hp>0")
-        low.append(frames.planned(found, dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, hp=pl.Int64, max_hp=pl.Int64))
-                   .join(wins, on="party").filter(inside).select("g", health=health))
+        tanks = {id(x["unit"]): x["tank"] for _, x in asked}
+        found = frames.of_parties(parties, sampled, {**frames.ROW, "hp": pl.Int64, "max_hp": pl.Int64}, lambda P, columns, mine: (
+            f"select {', '.join(columns)} from member_sample where {mine} and guid={int(tanks[id(P)])} and max_hp>0"))
+        low.append(found.join(wins, on="party").filter(inside).select("g", health=health))
     rest = {i: spans[i] for i, P in enumerate(parties) if i in spans and not P.db.sampled}
     if rest:
         low.append(frames.taken(parties, rest).join(wins, left_on=["party", "guid"], right_on=["party", "tank"])
@@ -126,8 +126,20 @@ def our_frames(ref, asked, parties):
         cast = S.spaced(S.casts([(x["unit"], MC.Win(x["begin"] - 1000, x["end"])) for _, x in got], CAST_SOURCES),
                         ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350)
         casts.append(cast.join(wins.filter(col("g").is_in([g for g, _ in got])), left_on=["party", "guid"], right_on=["party", "tank"])
-                     .sort("g", "t", "rank", "nth", "id").select("g", s=seconds(col("t") - col("stand")), spell="spell"))
+                     .sort("g", "t", "rank", "nth", "id").select("g", n=pl.int_range(pl.len()), s=seconds(col("t") - col("stand")), spell="spell"))
     return hits, low, casts
+
+
+def our_up(asked, parties):
+    """The spells each party's tank holds as the pack lands, of its gathers with a stand; no row for a party whose archive does not tell its auras."""
+    number = {P: i for i, P in enumerate(parties)}
+    held = [(g, number[x["unit"]], x["tank"], x["stand"]) for g, x in asked if x["stand"] is not None and MC.aura_casters(x["unit"].db)]
+    wins = pl.LazyFrame(held, schema=dict(g=pl.Int64, party=pl.Int64, guid=pl.Int64, stand=pl.Int64), orient="row")
+    until = {i: int(P.last or 2 ** 62) for i, P in enumerate(parties)}
+    at = seconds(col("stand")) + LANDING_S
+    up = (frames.held(parties, until).join(wins, on=["party", "guid"]).filter(col("a").is_null() | (seconds(col("a")) <= at), col("b").is_null() | (at <= seconds(col("b"))))
+          .select("g", "spell"))
+    return [wins.select("g", spell=lit(None, pl.Int64)), up]
 
 
 def plan(ref, theirs, ours, parties):
@@ -135,6 +147,7 @@ def plan(ref, theirs, ours, parties):
     hits, low, casts, up = log_frames(theirs)
     for into, more in zip((hits, low, casts), our_frames(ref, ours, parties)):
         into += more
+    up += our_up(ours, parties)
     creatures = pl.LazyFrame([(g, n, key) for g, x in [*theirs, *ours] for n, (key, _) in enumerate(x["creatures"])],
                              schema=dict(g=pl.Int64, n=pl.Int64, key=pl.String), orient="row")
     zeros = pl.LazyFrame([(g, x["zero"] if x["ref"] else 0.0) for g, x in [*theirs, *ours]], schema=dict(g=pl.Int64, zero=pl.Float64), orient="row")
@@ -146,35 +159,24 @@ def plan(ref, theirs, ours, parties):
     struck = (creatures.join(mine.group_by("g", "key").agg(first=col("t").min()), on=["g", "key"], how="left").join(other, on=["g", "key"], how="left")
               .join(dealt, on=["g", "key"], how="left").join(zeros, on="g")
               .select("g", "n", strike=col("first") - col("zero"), dealt=when(col("other").is_not_null()).then(col("dealt").fill_null(0))))
-    return dict(creatures=struck.sort("g", "n"), low=stacked(low, LOW).group_by("g").agg(col("health").min()), casts=stacked(casts, CAST),
+    return dict(creatures=struck.sort("g", "n"), low=stacked(low, LOW).group_by("g").agg(col("health").min()), casts=stacked(casts, CAST).sort("g", "n"),
                 up=stacked(up, UP).unique())
-
-
-def auras_up(P, asked):
-    """[(g, the spells the party's tank holds as the pack lands)] of its gathers with a stand."""
-    held = MC.our_auras(P, P.last or 2 ** 62).get(asked[0][1]["tank"], {})
-    spans = {spell: MC.byplace.aura_up(rows) for spell, rows in held.items()}
-    return [(g, {spell for spell, up in spans.items() if any(a <= x["stand"] / 1000 + LANDING_S <= b for a, b in up)}) for g, x in asked]
 
 
 def measured(ref, theirs, ours, parties, name):
     """{g: {creatures, length, low, casts [(s from the stand, spell)], up (names; None unknown)}} of the gathers asked."""
     outputs = plan(ref, theirs, ours, parties)
-    got = dict(zip(outputs, pl.collect_all(outputs.values())))
+    got = frames.results(outputs)
     out = {g: dict(creatures=[], length=x["length"], low=None, casts=[], up=None) for g, x in [*theirs, *ours]}
     entries = {g: [e for _, e in x["creatures"]] for g, x in [*theirs, *ours]}
     for g, n, strike, dealt in got["creatures"].iter_rows():
         out[g]["creatures"].append((entries[g][n], strike, dealt))
     for g, health in got["low"].iter_rows():
         out[g]["low"] = health
-    for g, s, spell in got["casts"].iter_rows():
+    for g, _, s, spell in got["casts"].iter_rows():
         out[g]["casts"].append((s, spell))
     for g, spell in got["up"].iter_rows():
-        out[g]["up"] = (out[g]["up"] or set()) | {name(spell)}
-    for P in parties:
-        if MC.aura_casters(P.db) and (held := [(g, x) for g, x in ours if x["unit"] == P and x["stand"] is not None]):
-            for g, spells in auras_up(P, held):
-                out[g]["up"] = {name(s) for s in spells}
+        out[g]["up"] = (out[g]["up"] or set()) | ({name(spell)} if spell is not None else set())
     return out
 
 
