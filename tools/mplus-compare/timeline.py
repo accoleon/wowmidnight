@@ -299,7 +299,7 @@ def log_side(selector, layout_path, cache_dir):
         raise MC.Fail(f"log {selector} has no phases: {why}")
     phases, events = cut_phases(read, fight.n)
     hits = theirs.blows.lazy().filter(col("spell") != 0, col("original") != 0).select("t", member="guid", spell="spell")
-    rows = {**{name: empty(shape) for name, shape in SIDE_ROWS.items()}, "raw": raw, "track": track, "hits": hits, "enemy": enemy, "stops": stops}
+    rows = {**{name: empty(shape) for name, shape in SIDE_ROWS.items()}, "raw": raw, "track": track.drop("seq"), "hits": hits, "enemy": enemy, "stops": stops}
     return dict(label=str(selector), log=True, end=fight.n, tank=tank, members={g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()},
                 dead=dict(dead), phases=phases, events=events, notes=route_phases.said(read, f"log {selector}"), clock=r.clock(),
                 names={i: n for i, n in abilities.items() if n}, ref=r, freed=freed, rows=rows)

@@ -48,10 +48,10 @@ ROWS = {"health": dict(member=INT, t=FLOAT, v=FLOAT, src=INT, seq=INT), "taken":
 
 def fights_of(times, part):
     """(part, a, b) of the stretches in combat: seconds with a blow, gaps up to COMBAT_GAP_S closed, that last COMBAT_MIN_S or more."""
-    x = times.select(*part, t=col("t").cast(INT)).unique().sort(*part, "t")
-    begins = (col("t") - col("t").shift(1).over(part, order_by="t") > MC.COMBAT_GAP_S).fill_null(True) if part else (col("t") - col("t").shift(1) > MC.COMBAT_GAP_S).fill_null(True)
-    x = x.with_columns(run=begins.cum_sum().over(part, order_by="t"))
-    return x.group_by(*part, "run").agg(a=col("t").min(), b=col("t").max()).filter(col("b") - col("a") >= MC.COMBAT_MIN_S).select(*part, "a", "b")
+    by = part or ["one"]
+    x = times.with_columns(one=lit(0)).select(*by, t=col("t").cast(INT)).unique()
+    x = x.with_columns(run=(col("t") - col("t").shift(1).over(by, order_by="t") > MC.COMBAT_GAP_S).fill_null(True).cum_sum().over(by, order_by="t"))
+    return x.group_by(*by, "run").agg(a=col("t").min(), b=col("t").max()).filter(col("b") - col("a") >= MC.COMBAT_MIN_S).select(*part, "a", "b")
 
 
 def cast_pairs(abilities):

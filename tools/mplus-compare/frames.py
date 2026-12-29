@@ -6,6 +6,7 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 import functools
 import inspect
 import math
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
