@@ -523,11 +523,11 @@ def compute_route_logs(dun, route, refs):
                 spans, died = [*spans, (died, t)], None
         logs[run] = cor.Log(run, [p[:3] for p in track], [], [], [[p[:3] for p in v] for v in samples.values()])
         left_out[run] = spans
-    corridor, walks = dun.corridor(route), {}
+    corridor, walks, ways = dun.corridor(route), {}, cor.walked_without(list(logs.values()), [None, *logs], gates)
     for run, log in logs.items():
-        others = offroute.Ways(cor.walked([x for r, x in logs.items() if r != run], gates), None if run == reference else corridor)
+        others = offroute.Ways(ways[run], None if run == reference else corridor)
         walks[run] = offroute.walk_rows(offroute.thinned(log.track), corridor, left_out[run], others, own=run == reference)
-    return dict(reference=reference, runs=walks, ways=cor.walked(list(logs.values()), gates))
+    return dict(reference=reference, runs=walks, ways=ways[None])
 
 
 def run_deaths(record):

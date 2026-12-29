@@ -58,10 +58,18 @@ def tracks(ref):
 def walked(logs, gates=()):
     """{log name: its tank's way in pieces [[(x, y)]]}, cut at gates and releases. Where a log has no place of its tank the way is the
     party's, another given log's, or a straight line, as in the corridor."""
-    tanks, out = [[p[1:] for p in log.track] for log in logs], {}
-    for log in logs:
-        party = [[p[1:] for p in track] for track in log.party]
-        out[log.name] = [filled([p[1:] for p in piece], party + tanks)[0] for piece in pieces(log.track, gates) if piece]
+    return walked_without(logs, [None], gates)[None]
+
+
+def walked_without(logs, names, gates=()):
+    """{name: `walked` of the logs but the one of that name}. A log's own way is cut, and each other way searched for a hole's bridge, once for all."""
+    tanks = {log.name: Way(p[1:] for p in log.track) for log in logs}
+    party = {log.name: [Way(p[1:] for p in track) for track in log.party] for log in logs}
+    own = {log.name: [[p[1:] for p in piece] for piece in pieces(log.track, gates) if piece] for log in logs}
+    out = {}
+    for left_out in names:
+        given = [way for name, way in tanks.items() if name != left_out]
+        out[left_out] = {name: [filled(piece, party[name] + given)[0] for piece in own[name]] for name in tanks if name != left_out}
     return out
 
 
@@ -197,15 +205,37 @@ def stepped(way, step=STEP_YD):
     return out
 
 
-def bridge(a, b, ways):
-    """The points between a and b read from the ways [[(x, y)]]: the part with the smallest hole that passes both, without its loops, else none."""
-    best, far = None, math.dist(a, b)
-    for way in ways:
-        for i, p in enumerate(way):
+class Way:
+    """Points [(x, y)] that can bridge a hole of another way: in a grid, so that a search begins at the few near its end, and with every answer kept."""
+
+    def __init__(self, points):
+        self.points, self.cells, self.found = list(points), defaultdict(list), {}
+        for i, (x, y) in enumerate(self.points):
+            self.cells[math.floor(x / JOIN_YD), math.floor(y / JOIN_YD)].append(i)
+
+    def near(self, p):
+        """The indices, in order, of the points in the cells around p: every one within JOIN_YD is among them."""
+        x, y = math.floor(p[0] / JOIN_YD), math.floor(p[1] / JOIN_YD)
+        return sorted(i for u in (x - 1, x, x + 1) for v in (y - 1, y, y + 1) for i in self.cells.get((u, v), ()))
+
+    def bridge(self, a, b):
+        """(largest hole, points) of this way's part from a to b with the smallest hole, the first of equals; None without one."""
+        if (a, b) not in self.found:
+            self.found[a, b] = self._bridge(a, b)
+        return self.found[a, b]
+
+    def _bridge(self, a, b):
+        way, best, far, tried = self.points, None, math.dist(a, b), None
+        for i in self.near(a):
+            p = way[i]
             if math.dist(a, p) > JOIN_YD or i and math.dist(a, way[i - 1]) < math.dist(a, p):
                 continue
+            again, tried = tried == i - 1 and way[i - 1] == p, i
+            if again:       # the tank stands: the part from here is the one from the sample before
+                continue
             part, length = [a], 0.0
-            for q in way[i:]:
+            for k in range(i, len(way)):
+                q = way[k]
                 length += math.dist(part[-1], q)
                 if length > far * DETOUR + JOIN_YD:
                     break
@@ -215,7 +245,13 @@ def bridge(a, b, ways):
                     if hole < far * .7 and (best is None or hole < best[0]):
                         best = (hole, part[1:])
                     break
-    return without_loops(best[1]) if best else []
+        return best
+
+
+def bridge(a, b, ways):
+    """The points between a and b read from the ways [Way or [(x, y)]]: the part with the smallest hole that passes both, without its loops, else none."""
+    found = [got for way in ways if (got := (way if isinstance(way, Way) else Way(way)).bridge(a, b))]
+    return without_loops(min(found, key=lambda x: x[0])[1]) if found else []
 
 
 def filled(way, ways):
@@ -259,7 +295,7 @@ def corridor(logs, pulls, gates=()):
     """[(pull, kind, [Point])] and [note] of a route {pull: [spawn id]}. The first log is the reference; a pull it does not fight is
     read from the next log that does. Every pull has a `stand`; the last pull of a gather has the `drag` to it."""
     seen, out, notes, end = read(logs, pulls), [], [], None
-    tanks = [[p[1:] for p in log.track] for log in logs]
+    tanks = [Way(p[1:] for p in log.track) for log in logs]
     for number in pulls:
         fought = [log for log in logs if number in seen[log.name][0]]
         if not fought:
@@ -273,7 +309,7 @@ def corridor(logs, pulls, gates=()):
         around = [g for g in (seen[logs[0].name][1].get(n) for n in neighbours(number, seen[logs[0].name][1])) if g]
         shared = base is not logs[0] and len(around) == 2 and around[0] is around[1]     # the reference fights the pulls around it at one stand
         ways = [window(log.track, seen[log.name], number, gates) for log in others]
-        party = [[p[1:] for p in between(track, gather.leave, max(gather.came, visit.last) + 6)] for track in base.party]
+        party = [Way(p[1:] for p in between(track, gather.leave, max(gather.came, visit.last) + 6)) for track in base.party]
         to, drag = pull_ways(base, seen[base.name], number, gates)
         way = without_loops([p[1:] for p in to if p[0] < visit.first]) + without_loops([p[1:] for p in to if p[0] >= visit.first], reach=STAND_YD)
         if end is None:
