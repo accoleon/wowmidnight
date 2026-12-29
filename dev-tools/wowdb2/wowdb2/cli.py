@@ -8,6 +8,8 @@
     wowdb2 spell 1292034 [--encounter ID]          spell facts; a journal encounter's spells
     wowdb2 spell 1292034 [--encounter ID]          spell facts; a journal encounter's spells
     wowdb2 check                                   validate layouts against the files
+    wowdb2 store fill [--jobs N]                   decode every table once into the store
+    wowdb2 store prune [--days N]                  remove the store entries no call used
 
 Data path: data/dbc/enUS by default, `--dbc DIR` or $WOWDB2_DATA_DIR otherwise.
 See dev-tools/wowdb2/README.md; this repository owns the tool.
@@ -18,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections import OrderedDict
 
 from .db2 import DB2, conversation_line_next_id, data_dir, supported_tables
@@ -112,9 +115,9 @@ def _where_terms(db2, terms):
     return out
 
 
-def _load(table, args):
+def _load(table, args, request_fill=True):
     try:
-        return DB2.open(table, directory=args.dbc)
+        return DB2.open(table, directory=args.dbc, request_fill=request_fill)
     except (DB2Error, DB2LayoutError) as error:
         raise SystemExit("error: %s" % error)
 
@@ -127,15 +130,15 @@ def cmd_tables(args):
                              ("file", path), ("present", os.path.isfile(path))])
         if entry["present"]:
             try:
-                db2 = DB2.open(table, directory=args.dbc)
+                db2 = DB2.open(table, directory=args.dbc, request_fill=False)
             except DB2Error as error:
                 entry["error"] = str(error)
             else:
-                entry["rows"] = len(db2.records)
+                entry["rows"] = len(db2)
                 entry["ids"] = len(db2.by_id)
-                entry["sparse"] = db2.file.sparse
-                if db2.file.records_without_id:
-                    entry["rows_without_id"] = db2.file.records_without_id
+                entry["sparse"] = db2.sparse
+                if db2.records_without_id:
+                    entry["rows_without_id"] = db2.records_without_id
         rows.append(entry)
     if args.json:
         _emit(rows, True, sys.stdout)
@@ -153,11 +156,11 @@ def cmd_tables(args):
 
 
 def cmd_fields(args):
-    db2 = _load(args.table, args)
+    db2 = _load(args.table, args, request_fill=False)
     layout = db2.layout
     print("%s: %d fields, %d rows (%s layout), layout hash 0x%08X, file data id %d"
-          % (db2.table_name, layout.field_count, len(db2.records),
-             "sparse" if db2.file.sparse else "regular", layout.layout_hash,
+          % (db2.table_name, layout.field_count, len(db2),
+             "sparse" if db2.sparse else "regular", layout.layout_hash,
              layout.file_data_id))
     if layout.names_from != "DB2LoadInfo.h":
         print("  note: this fork's DB2LoadInfo.h has no names for %s; names are positional"
@@ -175,10 +178,10 @@ def cmd_fields(args):
             source = "file"
         rows.append((field.index, field.name, field.type, field.array_size, source))
     for index, name, field_type, array_size, source in rows:
-        if db2.file.sparse:
+        if db2.sparse:
             storage = "n/a (sparse)"
-        elif isinstance(index, int) and index < len(db2.file.columns):
-            storage = COMPRESSION_NAMES.get(db2.file.columns[index].compression, "?")
+        elif isinstance(index, int) and index < len(db2.compressions):
+            storage = COMPRESSION_NAMES.get(db2.compressions[index], "?")
         else:
             storage = "-"
         print("  %-4s %-30s %-7s %-6d %-15s %s" % (index, name, field_type, array_size, source, storage))
@@ -192,7 +195,7 @@ def cmd_get(args):
     record = db2.id(args.id)
     if record is None:
         raise SystemExit("error: %s has no row with id %d (id table + %d record copies, %d rows)"
-                         % (db2.table_name, args.id, len(db2.copies), len(db2.records)))
+                         % (db2.table_name, args.id, len(db2.copies), len(db2)))
     out = OrderedDict()
     out[db2.layout.index_name] = record.id
     if record.parent_id is not None:
@@ -474,20 +477,75 @@ def cmd_check(args):
             print("%-20s SKIP (no %s)" % (table, path))
             continue
         try:
-            db2 = DB2.open(table, directory=args.dbc)
+            db2 = DB2.open(table, directory=args.dbc, request_fill=False)
         except DB2Error as error:
             failures += 1
             print("%-20s FAIL %s" % (table, error))
             continue
-        lines = ["%d rows" % len(db2.records)]
-        if db2.file.sparse:
+        lines = ["%d rows" % len(db2)]
+        if db2.sparse:
             lines.append("sparse")
-        if db2.file.records_without_id:
-            lines.append("%d encrypted-section row(s) absent" % db2.file.records_without_id)
+        if db2.records_without_id:
+            lines.append("%d encrypted-section row(s) absent" % db2.records_without_id)
         if db2.layout.parent_name:
             lines.append("parent %s" % db2.layout.parent_name)
         print("%-20s ok   %s" % (table, ", ".join(lines)))
     return 1 if failures else 0
+
+
+def _fill_one(job):
+    from . import store
+    table, path = job
+    start = time.perf_counter()
+    try:
+        outcome = store.fill(table, path)
+    except (DB2Error, OSError, store.sqlite3.Error) as error:
+        outcome = "FAIL %s" % error
+    return table, outcome, time.perf_counter() - start
+
+
+def cmd_store(args):
+    """Fill or prune the store of decoded tables (store.py)."""
+    from . import store
+    if store.directory() is None:
+        raise SystemExit("error: the store is off (WOWDB2_STORE, or no runtime root)")
+    folder = os.path.abspath(data_dir(args.dbc))
+    if args.action == "prune":
+        print("%d unused entries removed" % store.prune(days=args.days))
+        return 0
+    unknown = [table for table in args.tables if table not in TABLES]
+    if unknown:
+        raise SystemExit("error: no layout for table %s" % ", ".join(unknown))
+    if args.background:
+        store.fill_in_background(args.tables, folder)
+        return 0
+    jobs = [(table, os.path.join(folder, table + ".db2")) for table in args.tables or supported_tables()]
+    jobs = [job for job in jobs if os.path.isfile(job[1])]
+    if not jobs:
+        raise SystemExit("error: no DB2 file in %s" % folder)
+    jobs.sort(key=lambda job: -os.path.getsize(job[1]))     # the largest first: they bound the total time
+    start = time.perf_counter()
+    counts = OrderedDict()
+    from multiprocessing import Pool
+    with Pool(min(args.jobs, len(jobs))) as pool:
+        for table, outcome, seconds in pool.imap_unordered(_fill_one, jobs):
+            kind = outcome.split(" ", 1)[0]
+            counts[kind] = counts.get(kind, 0) + 1
+            if kind == "FAIL":
+                print("%-28s %s" % (table, outcome), file=sys.stderr)
+            elif seconds > 5:
+                print("%-28s %s in %.1f s" % (table, outcome, seconds))
+    store.prune()
+    print("%s: %s in %.1f s with %d processes" % (store.directory(), ", ".join("%d %s" % (count, kind)
+          for kind, count in counts.items()), time.perf_counter() - start, min(args.jobs, len(jobs))))
+    return 1 if "FAIL" in counts else 0
+
+
+def _job_count(text):
+    count = int(text)
+    if not 1 <= count <= 8:
+        raise argparse.ArgumentTypeError("1 to 8 processes")
+    return count
 
 
 def build_parser():
@@ -534,6 +592,15 @@ def build_parser():
 
     add_sub("check", help="validate every layout against its file")
 
+    stored = add_sub("store", help="fill or prune the store of decoded tables")
+    actions = stored.add_subparsers(dest="action", required=True)
+    fill = actions.add_parser("fill", help="decode every table (or TABLE...) that has no entry yet")
+    fill.add_argument("tables", nargs="*", metavar="TABLE")
+    fill.add_argument("--jobs", type=_job_count, default=8, metavar="N", help="processes, 1 to 8 (default 8)")
+    fill.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    prune = actions.add_parser("prune", help="remove the entries no call used lately")
+    prune.add_argument("--days", type=float, default=7, metavar="N", help="unused for N days (default 7)")
+
     return parser
 
 
@@ -544,7 +611,8 @@ def main(argv=None):
         parser.print_help()
         return 2
     handlers = {"tables": cmd_tables, "fields": cmd_fields, "get": cmd_get, "find": cmd_find,
-                "item": cmd_item, "spell": cmd_spell, "quest": cmd_quest, "check": cmd_check}
+                "item": cmd_item, "spell": cmd_spell, "quest": cmd_quest, "check": cmd_check,
+                "store": cmd_store}
     try:
         return handlers[args.command](args)
     except DB2Error as error:

@@ -16,6 +16,7 @@ cd "$ROOT" || exit 1
 # suite | the paths (bash patterns, `*` crosses `/`) whose commit runs it. A suite without paths runs only in the full check;
 # one whose paths start with `+` runs only for a commit that touches them.
 SUITES=(
+    "dev-tools/wowdb2/tests/test_store.py | dev-tools/wowdb2/*"
     "framework/tests/guard-memo.sh | framework/lib/guards.mjs"
     "framework/tests/guards-fixes.sh | framework/*"
     "framework/tests/guards-fixture.sh | framework/*"

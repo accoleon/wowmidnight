@@ -1080,9 +1080,11 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
     """Poll a worldserver log for `count` lines matching `grep` (item 447).
 
     Replaces the hand-rolled `until grep -q ...; do sleep N; done` / `docker inspect` loops slices
-    wrote 204 times in four days. Only appended bytes are read each poll (complete lines only); a
-    shrunken file is a rotation and restarts at 0. Exit 0 matched, 1 timeout, 3 the worldserver
-    stopped or restarted (unless --no-watch), 2 usage. `cursor` (a file `mark` wrote) starts the count at
+    wrote 204 times in four days. The log's size and inode are looked at every 0.1 s, and it is read
+    when they changed, at most once every 0.2 s; the container's state is checked every `interval`
+    seconds. Only appended bytes are read (complete lines only); a shrunken file is a rotation and
+    restarts at 0. Exit 0 matched, 1 timeout, 3 the worldserver stopped or restarted (unless
+    --no-watch), 2 usage. `cursor` (a file `mark` wrote) starts the count at
     the marked byte offset, reading a rotated copy's bytes after it first. A list `result` collects the
     matching lines and the call returns the exit code instead of printing and exiting.
     """
@@ -1136,37 +1138,67 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
         ino = _ino(Path(path)) if size else None
     elif ino is None and size:
         ino = _ino(Path(path))
-    while True:
-        if os.path.isfile(path):
-            size = os.path.getsize(path)
-            cur_ino = _ino(Path(path))
-            if ino is not None and cur_ino != ino:
+    def log_key():
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        return st.st_size, st.st_ino
+
+    def look():
+        """Grep what the log holds beyond `offset`; returns the (size, inode) that was read."""
+        nonlocal seen, offset, ino
+        try:
+            f = open(path, "rb")
+        except FileNotFoundError:
+            return None
+        with f:
+            # The open file's own stat: a rename meanwhile cannot mix two files' offsets.
+            st = os.fstat(f.fileno())
+            if ino is not None and st.st_ino != ino:
                 # Renamed away (a size rotation): finish the old inode's tail, then the new file from 0.
                 old = [e.path for e in os.scandir(os.path.dirname(path))
                        if e.name.startswith(log + ".") and e.inode() == ino]
                 if old:
-                    with open(old[0], "rb") as f:
-                        f.seek(offset)
-                        found = _grep_lines(f.read(), grep)
+                    with open(old[0], "rb") as rotated_file:
+                        rotated_file.seek(offset)
+                        found = _grep_lines(rotated_file.read(), grep)
                     seen += len(found)
                     hits.extend(found)
                 _werr(b"observe: %s rotated; reading the new file from 0\n" % _b(log))
                 offset = 0
-            elif size < offset:
+            elif st.st_size < offset:
                 _werr(b"observe: %s shrank below %d bytes (rotated/truncated); reading from 0\n"
                       % (_b(log), offset))
                 offset = 0
-            ino = cur_ino
-            if size > offset:
-                with open(path, "rb") as f:
-                    f.seek(offset)
-                    data = f.read(size - offset)
+            ino = st.st_ino
+            if st.st_size > offset:
+                f.seek(offset)
+                data = f.read(st.st_size - offset)
                 end = data.rfind(b"\n")
                 if end >= 0:
                     found = _grep_lines(data[:end + 1], grep)
                     seen += len(found)
                     hits.extend(found)
                     offset += end + 1
+        return st.st_size, st.st_ino
+
+    deadline = t0 + timeout_s
+    read_key = None
+    next_look = next_watch = t0
+    while True:
+        now = time.monotonic()
+        if log_key() != read_key and (now >= next_look or now >= deadline):
+            next_look = now + 0.2
+            read_key = look()
+        stopped = None
+        if watch and seen < count and (now >= next_watch or now >= deadline):
+            next_watch = now + interval
+            state = _container_state(target.prefix)
+            if state != state0:
+                stopped = state or b"gone"
+                # A line written just before the stop still counts.
+                read_key = look()
         elapsed = int(time.monotonic() - t0)
         if seen >= count and result is not None:
             result.extend(hits)
@@ -1175,23 +1207,26 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
             _write(b"matched /%s/ x%d after %ds (%s)\n" % (_b(grep), seen, elapsed, _b(log))
                    + b"\n".join(hits) + b"\n")
             sys.exit(0)
-        if watch:
-            state = _container_state(target.prefix)
-            if state != state0:
-                tail = clean(run_bytes(local["tail"]["-n", "15", target.logfile])[1]) \
-                    if os.path.isfile(target.logfile) else b""
-                _write(b"worldserver changed after %ds: %s -> %s; /%s/ matched %d/%d\n"
-                       % (elapsed, state0, state or b"gone", _b(grep), seen, count)
-                       + b"--- Server.log tail\n" + tail)
-                sys.exit(3)
-        if elapsed >= timeout_s and result is not None:
+        if stopped is not None:
+            tail = clean(run_bytes(local["tail"]["-n", "15", target.logfile])[1]) \
+                if os.path.isfile(target.logfile) else b""
+            _write(b"worldserver changed after %ds: %s -> %s; /%s/ matched %d/%d\n"
+                   % (elapsed, state0, stopped, _b(grep), seen, count)
+                   + b"--- Server.log tail\n" + tail)
+            sys.exit(3)
+        if now >= deadline and result is not None:
             result.extend(hits)
             return 1
-        if elapsed >= timeout_s:
+        if now >= deadline:
             _write(b"timeout after %ds: /%s/ matched %d/%d in %s\n" % (elapsed, _b(grep), seen, count, _b(log))
                    + b"\n".join(hits) + (b"\n" if hits else b""))
             sys.exit(1)
-        time.sleep(min(interval, max(0.2, timeout_s - (time.monotonic() - t0))))
+        due = min(deadline, next_watch) if watch else deadline
+        while True:
+            now = time.monotonic()
+            if now >= due or (now >= next_look and log_key() != read_key):
+                break
+            time.sleep(min(0.1, due - now))
 
 
 def _truthy(cell):
@@ -2086,7 +2121,9 @@ def ready(target, wait, marker):
                    "mark reads the rotated copy's bytes after it, then the new file); excludes --from")
 @click.option("--timeout", "timeout_s", type=click.IntRange(1, 3000), default=300, show_default=True,
               help="seconds; give the Bash tool a larger timeout, or run it in the background")
-@click.option("--interval", type=click.FloatRange(0.2, 60), default=3, show_default=True)
+@click.option("--interval", type=click.FloatRange(0.2, 60), default=3, show_default=True,
+              help="seconds between container state checks with --grep (the log is looked at every 0.1 s); "
+                   "between polls with --for, --db, --online and --console")
 @click.option("--lines", type=click.IntRange(1, 200), default=10, show_default=True,
               help="print at most the last N matching lines")
 @click.option("--watch/--no-watch", default=True, show_default=True,

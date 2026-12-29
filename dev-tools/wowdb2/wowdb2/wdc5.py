@@ -107,6 +107,14 @@ def _narrow(value, ftype, signed):
     return value - 0x100000000 if signed and value >= 0x80000000 else value
 
 
+def _entries(structure, data, position, count):
+    """`count` consecutive tuples of `structure`; a truncated file raises struct.error."""
+    chunk = data[position:position + count * structure.size]
+    if len(chunk) != count * structure.size:
+        raise struct.error("%d entries of %d bytes do not fit at offset %d" % (count, structure.size, position))
+    return structure.iter_unpack(chunk)
+
+
 class Section(object):
     __slots__ = ("tact_id", "file_offset", "record_count", "string_table_size", "catalog_offset",
                  "id_table_size", "parent_lookup_size", "catalog_count", "copy_table_count", "known")
@@ -320,8 +328,7 @@ class WDC5File(object):
                 record_index += section.record_count
                 continue
             start = section.file_offset
-            for row in range(section.record_count):
-                self._record_offsets.append(start + row * record_size)
+            self._record_offsets.extend(start + row * record_size for row in range(section.record_count))
             position = start + record_size * section.record_count + section.string_table_size
             if section.id_table_size:
                 count = section.id_table_size // 4
@@ -329,17 +336,14 @@ class WDC5File(object):
                 position += count * 4
                 base = len(self.ids)
                 # the loader repairs broken id tables (id <= MinId -> MinId + offset)
-                for k, value in enumerate(values):
-                    if value <= header["min_id"]:
-                        value = header["min_id"] + base + k
-                    self.ids.append(value)
-                    self.id_by_record[base + k] = value
+                if min(values) <= header["min_id"]:
+                    values = [header["min_id"] + base + k if value <= header["min_id"] else value
+                              for k, value in enumerate(values)]
+                self.ids.extend(values)
+                self.id_by_record.update(zip(range(base, base + count), values))
             if not self.sparse and section.copy_table_count:
                 count = section.copy_table_count
-                values = _RECORD_COPY.unpack_from
-                for k in range(count):
-                    new_id, source = values(self.data, position + k * 8)
-                    self.copies.append((new_id, source))
+                self.copies.extend(_entries(_RECORD_COPY, self.data, position, count))
                 position += count * 8
             self._read_parent_lookups(section, position, record_index)
             record_index += section.record_count
@@ -350,9 +354,8 @@ class WDC5File(object):
             position += 12
             if not info[0]:
                 continue
-            for k in range(info[0]):
-                parent_id, row = _INDEX_ENTRY.unpack_from(self.data, position + k * 8)
-                self.parents_by_record[record_index + row] = parent_id
+            entries = _entries(_INDEX_ENTRY, self.data, position, info[0])
+            self.parents_by_record.update((record_index + row, parent_id) for parent_id, row in entries)
             position += info[0] * 8
 
     def _read_catalog(self):
@@ -377,11 +380,9 @@ class WDC5File(object):
             catalog_ids = list(struct.unpack("<%dI" % count, self.data[position:position + count * 4]))
             position += count * 4
             if section.copy_table_count:
-                for k in range(section.copy_table_count):
-                    new_id, source = _RECORD_COPY.unpack_from(self.data, position + k * 8)
-                    self.copies.append((new_id, source))
+                self.copies.extend(_entries(_RECORD_COPY, self.data, position, section.copy_table_count))
                 position += section.copy_table_count * 8
-            entries = [_CATALOG_ENTRY.unpack_from(self.data, position + k * 6) for k in range(count)]
+            entries = list(_entries(_CATALOG_ENTRY, self.data, position, count))
             position += count * 6
             if self.skip_encrypted and not section.known:
                 self._record_offsets.extend([None] * count)
