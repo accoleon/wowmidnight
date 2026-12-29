@@ -4,8 +4,7 @@
 # RUNNING worldserver is not its tree's HEAD: trap `slice-stale-seeded-build`, docs/traps.md ->
 # "Container, stack and agent lifecycle".
 #
-# `stack.sh new` seeds a slice's build/deploy dir from the HOST build on purpose - a slice starts in
-# seconds instead of paying a ~40-minute build - so a slice whose tree is AHEAD boots other code and
+# A new slice runs the server image's binaries, so a slice whose tree is AHEAD boots other code and
 # nothing looks wrong: the worldserver boots, the mounted SQL applies, characters work, and the
 # feature the slice is about is simply absent. Item 357's phase 3 drove the pre-port binary
 # `be69c5135cc6` for 19 minutes and blamed the empty hotfix tables for the missing archaeology block.
@@ -67,13 +66,13 @@ run "$HEAD_REV"
 printf '%s' "$OUT" | grep -q "rev ok: p1 runs $HEAD_REV" || fail "no verdict line: $OUT"
 ok "a binary at the tree's HEAD passes"
 
-# 2. the seeded HOST build (a different revision) -> refuses, and names both revs and the remedy
+# 2. the image's binary (a different revision) -> refuses, and names both revs and the remedy
 run be69c5135cc6
 [ "$RC" != 0 ] || fail "a stale binary exited 0 (the whole point is to refuse it): $OUT"
 printf '%s' "$OUT" | grep -q "runs be69c5135cc6 but its tree is $HEAD_REV" || fail "did not name both revs: $OUT"
 printf '%s' "$OUT" | grep -q "dev-loop.sh --stack p1" || fail "did not name the remedy: $OUT"
-printf '%s' "$OUT" | grep -q "seeded from the HOST build" || fail "did not name the cause: $OUT"
-ok "the seeded host build is refused, with both revs and the remedy"
+printf '%s' "$OUT" | grep -q "runs the server image's binaries" || fail "did not name the cause: $OUT"
+ok "the image's binary is refused, with both revs and the remedy"
 
 # 3. the FULL-length rev: cmake records 40 hex chars, the banner prints them - a naive equality of
 #    "the tree's 12 chars" against a 40-char banner would refuse a correct stack.

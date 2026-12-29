@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -IS
+"""compile-slot COMPILER ARGS... - ccache's prefix command: waits for a job of the compile service, then becomes COMPILER.
+
+ccache runs it for a real compile only, never for a hit, and leaves it out of the cache key. The connection stays open
+in the compiler process, so the job is free again when that process ends, however it ends.
+"""
+import os
+import socket
+import sys
+
+s = socket.socket(socket.AF_UNIX)
+try:
+    s.connect(os.environ["COMPILE_SLOTS"])
+    s.sendall(os.environ["COMPILE_TREE"].encode() + b"\n")
+    s.recv(1)
+    s.set_inheritable(True)
+except (OSError, KeyError):
+    pass   # no service: compile without a job of it
+os.execv(sys.argv[1], sys.argv[1:])

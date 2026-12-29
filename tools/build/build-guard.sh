@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # tools/build/build-guard.sh - the ONE build-guard decision behind a persistent object directory.
 #
-# Sourced (never executed) by dev-loop.sh (the host dev loop) and tools/build/release-build.sh (the
+# Sourced (never executed) by tools/build/compile-tree.sh (a slice's build) and tools/build/release-build.sh (the
 # in-image release build) - which is also why it lives under tools/build/: docker/Dockerfile.trinitycore
-# copies tools/build/ into the builder, tools/stack/ it does not. Each caller keeps its own plumbing
-# (dev-loop's `bexec` and its cached PCH flags, release-build's ccache checks, dev-loop's container
-# marker writes) and asks this file the same question:
+# copies tools/build/ into the builder, tools/stack/ it does not. Both
+# ask this file the same question:
 #
 #   * the configure identity changed (the compiler, cmake, the configure argv, the shared configure
 #     file) -> WIPE the object directory and reconfigure: objects produced under another identity
 #     must never be reused;
 #   * the source set changed (a new revision, or a file added/renamed/deleted in the trees cmake's
-#     globbing collects) -> reconfigure: the new target list is invisible to make until cmake runs;
-#   * nothing relevant changed -> no configure; make's own .d files plus ccache decide, and usually
+#     globbing collects) -> reconfigure: the new target list is invisible to ninja until cmake runs;
+#   * nothing relevant changed -> no configure; ninja's recorded dependencies plus ccache decide, and usually
 #     do nothing.
 #
 # A stamp is a key=value file, one fact per line - the format release-build.sh already writes as the

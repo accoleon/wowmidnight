@@ -128,8 +128,11 @@ periodic save, `.save`/`saveall`).
 clock. Read the code path the task names, fix it, then run the task's check to show the fix works. Reading source: `rg -n
 <symbol> <dir>`, then read the whole function.
 
-1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, deploy, restart);
-   `--sql` when only `sql/` changed (a restart), `--force` when it reports nothing to build.
+1. `./dev-loop.sh --stack <slice>` when the change is whole (build, deploy, restart). The host's one compile
+   service (`tools/build/compiler`) watches your tree and compiles each file you write, so the cycle mostly waits for
+   the restart; it starts by itself. `tools/build/compiler build <slice>` only compiles and prints the errors: use it
+   while a change is in parts. `--sql` restarts without a build, `--force` restarts when nothing changed. Never run
+   cmake, ninja or a compiler container of your own.
    Run `./dev-loop.sh --stack <name>` from the repo root as its own Bash call, never chained with edits,
    commits or cleanup; write `rm` targets as literal paths, not shell variables.
 2. Confirm the built change with these (no `--help` needed); a cause is found in the code and the data, not by

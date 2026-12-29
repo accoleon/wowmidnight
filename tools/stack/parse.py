@@ -7,7 +7,6 @@ stdlib only; bash keeps the docker/exec/trap orchestration and calls these for t
   world-port          stack.sh world_port: worldserver.conf text on stdin -> the WorldServerPort digits
   kib-delta           stack.sh snapshot_client_template / cmd_new: byte delta -> whole KiB (bash truncation)
   template-delta      stack.sh cmd_template: key=value lines delta_kib / delta_pct / shared
-  build-jobs          dev-loop build_jobs: busy-build count -> the make -j value
   schema-catchup      stack.sh import_slice_data: the source DB's SHOW CREATE TABLE rows (-N -B) on stdin and
                       the target's "<table>\t<column>" rows in --target-columns -> the CREATE TABLE / ALTER
                       TABLE ... ADD COLUMN statements that give the target every table and column the source has
@@ -54,12 +53,6 @@ def cmd_template_delta(a) -> int:
     pct = str(tdiv(delta * 100, datadir_kib)) if datadir_kib else "?"
     shared = 1 if delta < tdiv(datadir_kib, 4) else 0
     print(f"delta_kib={delta}\ndelta_pct={pct}\nshared={shared}")
-    return 0
-
-
-def cmd_build_jobs(a) -> int:
-    busy = max(a.busy, 1)
-    sys.stdout.write(str(max(tdiv(a.total, busy), a.floor)))
     return 0
 
 
@@ -130,11 +123,6 @@ def main() -> int:
     t.add_argument("--after", type=int, required=True)
     t.add_argument("--datadir-bytes", type=int, required=True)
     t.set_defaults(fn=cmd_template_delta)
-    b = sub.add_parser("build-jobs")
-    b.add_argument("--busy", type=int, required=True)
-    b.add_argument("--total", type=int, default=28)
-    b.add_argument("--floor", type=int, default=8)
-    b.set_defaults(fn=cmd_build_jobs)
     c = sub.add_parser("schema-catchup")
     c.add_argument("--target-columns", required=True)
     c.set_defaults(fn=cmd_schema_catchup)

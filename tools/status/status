@@ -58,7 +58,7 @@ PROBES: list[tuple[str, str]] = [
     ("live-version", "docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version"),
     ("slices", "./stack.sh list"),
     ("live-drift", "./stack.sh live"),
-    ("builder", "./dev-loop.sh --status"),
+    ("compiler", "tools/build/compiler status"),
     ("disk", "tools/evidence/evidence du --line"),
 ]
 

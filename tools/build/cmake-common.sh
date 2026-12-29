@@ -2,29 +2,20 @@
 #
 # cmake-common.sh - the ONE definition of how TrinityCore is configured here.
 #
-# Sourced (bash), never executed. Two callers, so a flag cannot drift between
-# them:
+# Sourced (bash), never executed. Two callers, so a flag cannot drift between them, and every tree's compiles are equal
+# to the byte, which is what ccache needs:
 #
-#   * docker/Dockerfile.trinitycore - the release/packaging build: the file is
-#     COPYed into the builder and trinity_cmake_configure() runs there.
-#   * dev-loop.sh - the incremental development build: it sources this file on
-#     the host and passes trinity_cmake_args() to `docker exec` unchanged, so the
-#     builder container configures with the same argv the image would.
-#
-# The distinction that matters for cost is *not* the flags but the build
-# directory: the dev loop keeps /build (a named volume) and only recompiles what
-# changed, while the image build configures a fresh tree and re-invokes every
-# translation unit - what makes that affordable is the content-keyed ccache
-# (TRINITY_CCACHE_* below, ccache mount / volume in both paths).
+#   * tools/build/compile-tree.sh - a slice's build, in the compile container
+#   * tools/build/release-build.sh - the release image's build, in the same container or in the image
 #
 # Inputs are environment variables, all optional:
 #   TRINITY_BUILD_TYPE      Release (default) | RelWithDebInfo | Debug
 #   TRINITY_BUILD_TESTING   0 (default) | 1
 #   TRINITY_USE_CCACHE      1 (default) | 0
 #   TRINITY_PCH_FLAGS       output of trinity_pch_flags for the compiler in use
-#   TRINITY_BUILD_RPATH     non-empty => also add -DCMAKE_BUILD_RPATH (the dev
-#                           loop deploys build-tree binaries, which need it; the
-#                           image only ships installed ones)
+#   TRINITY_BUILD_RPATH     non-empty => also add -DCMAKE_BUILD_RPATH (a slice runs
+#                           build-tree binaries, which need it; the image ships
+#                           installed ones)
 #   TRINITY_INSTALL_PREFIX  bin/check_install (default)
 #   TRINITY_LINKER          empty (default) | mold | lld -> -fuse-ld=<name> for executables and
 #                           shared libraries. The environment must provide the linker; asserting it
@@ -32,8 +23,7 @@
 #   TRINITY_EXTRA_CMAKE_ARGS  extra argv, word-split (nothing sets it today)
 
 # ccache configuration. The image build exports the sloppiness as ENV and checks
-# it against this value; the dev loop puts both on its builder container. They
-# must be identical or the two ccaches behave differently on PCH compiles.
+# it against this value; tools/build/compiler puts both on the compile container.
 # shellcheck disable=SC2034  # read by the scripts that source this file
 TRINITY_CCACHE_SLOPPINESS="pch_defines,time_macros"
 TRINITY_CCACHE_MAXSIZE="100G"
@@ -63,7 +53,10 @@ trinity_cmake_args() {
     local use_ccache="${TRINITY_USE_CCACHE:-1}"
     local prefix="${TRINITY_INSTALL_PREFIX:-bin/check_install}"
 
+    # Ninja rebuilds a changed file and what depends on it. The Makefile generator rebuilds a whole library when a
+    # source file is added or removed.
     printf '%s\n' \
+        -GNinja \
         -DWITH_WARNINGS=1 \
         -DWITH_WARNINGS_AS_ERRORS=1 \
         -DWITH_COREDEBUG=0 \
@@ -89,13 +82,8 @@ trinity_cmake_args() {
         printf '%s\n' "-DCMAKE_BUILD_RPATH=$TRINITY_INSTALL_RPATH"
     fi
 
-    # The linker (TRINITY_LINKER=mold). It is an environment property, not a flag this file may
-    # assume: the builder base image ships binutils' bfd only, so `docker/Dockerfile.builder` adds
-    # mold and the two callers say so - dev-loop.sh probes for `ld.mold` then `ld.lld` in the
-    # container (an older builder image keeps linking with bfd instead of failing on an unknown
-    # linker name), and the image path sets the variable right after its FROM. Linking is the largest
-    # single step of a one-TU dev cycle after the boot gate (2.44 s of 16.6 s under bfd, measured
-    # 2026-10-01; mold links worldserver in 0.087 s vs lld's 0.180 s, measured 2026-10-03).
+    # The linker. The builder base image ships binutils' bfd only; docker/Dockerfile.builder adds mold, and the callers
+    # name it.
     if [ -n "${TRINITY_LINKER:-}" ]; then
         printf '%s\n' \
             "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=$TRINITY_LINKER" \

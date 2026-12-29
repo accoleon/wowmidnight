@@ -28,11 +28,11 @@ pass=0
 fail() { printf 'FAIL  %s\n' "$1"; exit 1; }
 ok()   { pass=$(( pass + 1 )); printf 'PASS  %d %s\n' "$pass" "$1"; }
 
-# note - run boss_event_note in a subshell with STACK=$1 and the fake compiler's exit code $2 -> ERR, RC
+# note - run boss_event_note in a subshell for stack $1 and the fake compiler's exit code $2 -> ERR, RC
 note() {
     set +e
     PATH="$TMP/bin:$PATH" SRC="$TMP/tree" BOSS_EVENT_COMPILER="$TMP/compiler" FAKE_RC="$2" \
-        bash -c 'root="$1"; stack="$2"; set --; source "$root/dev-loop.sh"; STACK="$stack"; SRC="$SRC"; boss_event_note' \
+        bash -c 'root="$1"; stack="$2"; src="$SRC"; set -- --stack "$stack"; source "$root/dev-loop.sh"; SRC="$src"; boss_event_note' \
         _ "$REAL" "$1" 2>"$TMP/err" >/dev/null
     RC=$?; set -e
     ERR="$(cat "$TMP/err")"
@@ -52,9 +52,5 @@ ok "a current file is silent"
 note probe 2
 [ "$RC" = 0 ] && [ -z "$ERR" ] || fail "a compiler error printed something (rc $RC): $ERR"
 ok "a compiler that cannot run is silent and does not fail"
-
-note "" 1
-[ "$RC" = 0 ] && [ -z "$ERR" ] || fail "the live loop (no STACK) checked the tree (rc $RC): $ERR"
-ok "the live loop does not check"
 
 printf '\ndev-loop-boss-event: %d assertions passed\n' "$pass"

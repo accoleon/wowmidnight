@@ -11,6 +11,7 @@
 # Usage: tools/stack/tests/client-setup-on-up.sh
 #
 set -euo pipefail
+export COMPILER=true   # no compile service
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REAL="$(cd "$HERE/../../.." && pwd)"

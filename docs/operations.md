@@ -11,7 +11,7 @@ cd "$(git rev-parse --show-toplevel)"
 
 # --- status / drift -------------------------------------------------------
 tools/status/status  # the whole status set in one call (compose ps, work.sh status/check, the
-                     # live --version, stack.sh list/live, dev-loop --status) — the human's /wstatus
+                     # live --version, stack.sh list/live, compiler status) — the human's /wstatus
 # framework/bots.bundle is the distribution export (thin, origin/master..bots; a build never reads it):
 # `framework/work.sh publish` regenerates it from the branch, `framework/work.sh status` reports its drift
 
@@ -20,12 +20,11 @@ tools/status/status  # the whole status set in one call (compose ps, work.sh sta
 # Re-standing live on a new image is the promotion's job (the merge queue, below): it recreates the
 # worldserver, waits for its ready marker, then recreates bnetserver (`--no-deps`), which reads
 # auth.build_info only at startup. A hand `docker compose up -d --force-recreate` is a human-only live operation.
-./dev-loop.sh --status              # builder container + artifact state
-./dev-loop.sh                       # human-only live C++ cycle: build, artifact deploy, restart (drifts live
-                                    # from the image until a promote); an agent's C++ cycle is --stack <slice>
-./dev-loop.sh --watch               # ... and again on every source change
-./dev-loop.sh --reset               # drop the builder container + its build directory; the shared
-                                    # ccache stays unless --reset-ccache (docs/build-tooling.md)
+./dev-loop.sh --stack <slice>       # a slice's C++ cycle: build, deploy, restart (live changes through the queue)
+./dev-loop.sh --stack <slice> --watch   # ... and again on every source change
+tools/build/compiler status         # the host's one compile service: its jobs, each tree's last build. It starts
+                                    # and ends by itself (docs/build-tooling.md)
+tools/build/compiler log <slice>    # the whole output of the tree's last build
 
 # --- logs (bounded reads only; streaming a log is refused by the noise hook) ---
 tools/observe/observe live logs --grep 'RE'                    # the server's own story (Server.log)

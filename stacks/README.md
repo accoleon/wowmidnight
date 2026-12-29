@@ -19,14 +19,13 @@ stacks/
       mysql/              reflinked copy of db-template/mysql   (copy-on-write, ~1% new bytes)
       configs/            worldserver.conf copy with Bot.AutoLogin.Min/Max + WorldServerPort = 0
       logs/worldserver/   that stack's Server.log
-      build/              the slice's cmake build directory (a host directory, not a docker volume)
-      deploy/             dev-loop artifacts + the previous binary for rollback
+      server/             bin/ and lib/ the slice runs (mounted into its containers, written by dev-loop.sh)
       .env                the paths the compose override interpolates
-      .dev-loop-stamp     which artifacts are deployed into this stack
+      .dev-loop-stamp     when the last whole dev-loop cycle started
 ```
 
-A reaped stack keeps **nothing** but its committed branch: `rm` takes the logs, the client evidence,
-the build directory and the worktree (`docs/dev-stacks.md`).
+A reaped stack keeps **nothing** but its committed branch: `rm` takes the logs, the client evidence
+and the worktree (`docs/dev-stacks.md`).
 
 ## Cheat sheet
 

@@ -26,7 +26,7 @@ contains "dry run names work.sh check" "framework/work.sh check" "$OUT"
 contains "dry run names the live version probe" "worldserver --version" "$OUT"
 contains "dry run names stack.sh list" "./stack.sh list" "$OUT"
 contains "dry run names stack.sh live" "./stack.sh live" "$OUT"
-contains "dry run names dev-loop --status" "./dev-loop.sh --status" "$OUT"
+contains "dry run names the compiler" "tools/build/compiler status" "$OUT"
 
 run "$TOOL" --dry-run --quick
 exit_is "quick dry run exits 0" 0 "$RC"

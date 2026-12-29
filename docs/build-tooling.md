@@ -96,33 +96,53 @@ Prerequisites that are easy to miss:
 
 | Change | Path |
 |---|---|
-| C++ (a slice) | `./dev-loop.sh --stack <name>` (without `--stack` it targets live, and live drifts from the image until a promote) — incremental build in a long-lived builder container, artifact-only deploy, restart; the boot gate dominates a one-TU cycle |
+| C++ (a slice) | `./dev-loop.sh --stack <name>` — the compile service builds the tree, the server goes into the slice's `server/`, its containers restart; the restart is most of the cycle |
 | C++ (release) | `./build-trinitycore.sh`, then the merge queue's promote re-stands live on the image |
-| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied) |
+| SQL only (`sql/updates/**`) | `./dev-loop.sh --stack <name> --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied) |
 | Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (`Bot.AutoLogin.*` is re-read with the roster) |
 
-`./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
-compiles the working tree (read-only mount), keeps its own build directory, shares its ccache with the release build,
-and never touches an image or the bundle. `./update-trinitycore.sh` is the upstream maintenance path: it
+`./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it builds a slice's
+working tree and never touches an image, a bundle or the live stack. `./update-trinitycore.sh` is the upstream maintenance path: it
 fast-forwards `master` (reporting `bots` drift, `--rebase-bots` to rebase it) and rebuilds through
 `./build-trinitycore.sh`.
 
+## The compile service
+
+One container compiles for the whole host: `wowmidnight-compiler` (`tools/build/compiler`, its main process
+`tools/build/compile-service.py`). Slices have no build tools.
+
+**It needs no care.** `./stack.sh new` and `up`, `./dev-loop.sh --stack` and an image build start it. It sleeps until the
+kernel reports a changed file, starts again on its own changed code between builds, is recreated when its image or its
+options change, deletes the objects of a removed slice, and ends 10 minutes after the last slice and build.
+
+* **It compiles ahead.** 0.7 s after the last change of a slice's `src/`, `cmake/`, `CMakeLists.txt` or `HEAD` it builds
+  that tree. A request (`compiler build <name>`, which `dev-loop.sh` calls) waits for the build under way and builds what
+  is left, usually nothing. Text that does not compile yet fails in `compiler log <name>` only.
+* **It compiles the next landing.** When a slice's `HEAD` or `bots` moves, it merges the two in a clone of its own (`git
+  merge-tree`) and compiles the result, for the objects this leaves in ccache. A head that conflicts is skipped.
+* **Only changed files.** The generator is Ninja: a file added or removed compiles that file. (The Makefile generator
+  compiles its whole library.)
+* **One set of jobs**, one per processor, at nice 19, so the game servers and databases come first. Each real compile
+  asks for one (`compile-slot`, ccache's `prefix_command`; a cache hit asks for none) and gives it back when its process
+  ends. A free job goes to the image build first, then to a request, a build ahead, a merge.
+* **One path for every tree.** ccache finds an object again only when the compile is the same to the byte, paths included.
+  Each build has a mount namespace of its own with its tree at `/src` and its objects at `/build` (`compile-tree.sh`).
+
+```
+$RUNTIME_ROOT/compile/<slice>/build   objects, .build-identity       (build.log: the last build's output)
+$RUNTIME_ROOT/compile/<slice>/out     the last requested build's bin/ and lib/
+$RUNTIME_ROOT/compile/release         the image build: src (a clone that borrows trinitycore/'s objects), build, out
+$RUNTIME_ROOT/compile/merge           bots with one slice's head merged in: src, build
+$RUNTIME_ROOT/compile/builds.jsonl    one line per build: tree, kind, compiled, cached, seconds, files
+```
+
+`tools/build/compiler --help` lists its commands; `docker logs wowmidnight-compiler` has one line per build.
+
 ## How an image build stays incremental
 
-Compilation is persistent, packaging is per build. `./build-trinitycore.sh` compiles in a container like a slice's
-builder (`tools/build/release-container.sh`): the same image, the source at `/src`, the build directory at `/build` and the
-volume `wowmidnight-builder-ccache`. ccache finds an object again only when the compile is the same to the byte, paths
-included, so what a slice compiled is not compiled again for the image that lands it.
-
-```
-$RUNTIME_ROOT/release-build/src    a clone that borrows the objects of trinitycore/, checked out at the revision
-$RUNTIME_ROOT/release-build/build  cmake build directory, objects, PCH, the last build identity
-$RUNTIME_ROOT/release-build/out    the install prefix of this build; it stands for the Dockerfile's compile stage
-                                   (`--build-context builder=...`), so the Dockerfile only packages it
-```
-
-The release compile runs on every hyperthread at nice 19; a slice's compile keeps to the CPUs of
-`tools/build/compile-cpus.sh`. Release builds take turns on a lock.
+Compilation is persistent, packaging is per build. `./build-trinitycore.sh` checks the revision out in the service's tree
+`release` (`tools/build/release-container.sh`) and has it compiled there. The install prefix of that build stands for the
+Dockerfile's compile stage (`--build-context builder=...`), so the Dockerfile only packages it.
 
 `--in-image` (implied by `--no-cache` and `--force-run`) and `docker compose build` compile in the Dockerfile's own stage,
 with a ccache of their own:
@@ -145,9 +165,9 @@ decides:
 
 | what changed since the last build | decision |
 |---|---|
-| nothing relevant | no configure; make's `.d` graph and ccache decide (usually: relink only, or nothing) |
-| a source file's content | make's dependency tracking (+ content-keyed ccache) |
-| the revision, or the source-file **membership** (added/renamed/deleted files) | reconfigure - TrinityCore populates targets by globbing (`cmake/macros/AutoCollect.cmake`), so membership is invisible to make |
+| nothing relevant | no configure; ninja's dependency log and ccache decide (usually: relink only, or nothing) |
+| a source file's content | ninja's dependency tracking (+ content-keyed ccache) |
+| the revision, or the source-file **membership** (added/renamed/deleted files) | reconfigure - TrinityCore populates targets by globbing (`cmake/macros/AutoCollect.cmake`), so membership is invisible to ninja |
 | the toolchain or the configure identity (compiler, cmake, argv, `tools/build/cmake-common.sh`) | **wipe the objects**, then reconfigure: objects built by another toolchain must never be reused |
 
 The cache therefore never decides what is built, and the revision stamp cannot go stale:
@@ -159,7 +179,7 @@ The cache therefore never decides what is built, and the revision stamp cannot g
   `revision_data.h` is a compiler input, so the translation units that include it (`GitRevision.cpp`,
   plus the generated `ScriptLoader.cpp` when the scripts are built as a dynamic loader) are
   recompiled and the image relinks — the rest of the tree comes from ccache;
-* a core-header or included-SQL change rebuilds its users through make/ccache, and an object can
+* a core-header or included-SQL change rebuilds its users through ninja/ccache, and an object can
   never be reused across a toolchain change because that wipes the directory;
 * simultaneous image builds serialise on the cache mount (`sharing=locked`), each resolving and
   asserting its own revision; slices and the default release build do not use this mount.
@@ -176,10 +196,7 @@ stage's `FORCE_RUN` build arg, which changes that RUN's cache key while the `/ca
 and ccache mounts stay intact. The RUN's own build output, the identity it writes
 and its trailing `ccache --show-stats` then show what a warm rebuild really does: on an
 unchanged revision, no compile units and `build-action=incremental` /
-`build-reason=up-to-date`. (The generator is **Unix Makefiles**, not Ninja -
-`CMAKE_GENERATOR` is unset and `release-build.sh` builds with `-- -j"$jobs" -k` - so the
-output says `make`, not `ninja`; the image builds more targets than the two the dev loop
-names.)
+`build-reason=up-to-date`.
 
 `--no-cache` is **not** that tool, and neither is `--no-cache-filter=builder`:
 both serve the RUN's cache mounts **empty** on read (their writes do
@@ -192,99 +209,33 @@ want.
 
 | what | where | keyed by | stale risk |
 |---|---|---|---|
-| release build | host directory `$RUNTIME_ROOT/release-build` | revision + membership + toolchain/config guard, then make timestamps | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
-| `--in-image` objects / PCH | BuildKit cache mount `wowmidnight-trinity-images` (`/cache/build`) | revision + membership + toolchain/config guard, then make timestamps | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
+| release build | host directory `$RUNTIME_ROOT/compile/release` | revision + membership + toolchain/config guard, then ninja's dependency log | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
+| `--in-image` objects / PCH | BuildKit cache mount `wowmidnight-trinity-images` (`/cache/build`) | revision + membership + toolchain/config guard, then ninja's dependency log | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
 | `--in-image` staged sources | same mount (`/cache/src`), refreshed by `git checkout` | content (only differing files are rewritten) | none: the staged tree is asserted to be the selected commit, clean |
 | `--in-image` ccache | BuildKit cache mount `wowmidnight-trinity-ccache` | preprocessed source + flags | none: content-keyed |
-| dev loop build | host directory `build/dev-loop` (live) or `stacks/active/<name>/build` (a slice) | make timestamps + `.d` files, plus a source-set fingerprint **and the configure-argv sha** (`.dev-loop-source-files` / `.dev-loop-argv-sha`), which force a reconfigure - and, on an argv change, a wipe of the objects | none, same membership argument as above; the argv marker is what stops a build directory from silently keeping the flags of an older `cmake-common.sh` |
-| shared ccache | named volume `wowmidnight-builder-ccache`: slices, the live dev loop and the release build | preprocessed source + flags | none; `TRINITY_CCACHE_SLOPPINESS`/`MAXSIZE` come from the shared file |
+| a slice's build | host directory `$RUNTIME_ROOT/compile/<name>/build` | membership + toolchain/config guard, then ninja's dependency log | none, the same guard (`tools/build/build-guard.sh`) |
+| shared ccache | named volume `wowmidnight-builder-ccache`: every build of the compile service | preprocessed source + flags | none; `TRINITY_CCACHE_SLOPPINESS`/`MAXSIZE` come from the shared file |
 
-## The dev loop (`./dev-loop.sh`)
+## The dev loop (`./dev-loop.sh --stack <name>`)
 
-```
-builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity`
-  /src   <- ./trinitycore, read-only
-  /build <- build/dev-loop (live) or stacks/active/<name>/build (a slice)   (cmake cache + objects)
-  /ccache<- named volume wowmidnight-builder-ccache  (ccache)
-  cpus   <- --cpuset-cpus 0-23  (all but the last 8 hyperthreads; the live stack's budget)
-```
+Build, deploy, restart, and check that the running server is the tree's `HEAD`:
 
-* The image is the upstream `trinitycore/circle-ci:debian-13-builder` plus mold, built from
-  [`docker/Dockerfile.builder`](../docker/Dockerfile.builder) (the upstream image carries
-  binutils' bfd only - no `ld.lld`, `ld.gold` or `mold` - and linking is the largest single step of a
-  one-TU cycle after the boot gate). Both paths link with mold (about twice as fast as lld here)
-  through `TRINITY_LINKER=mold` -> `-fuse-ld=mold` in `tools/build/cmake-common.sh`; the dev loop
-  probes for `ld.mold` then `ld.lld`, so a builder image without mold links with lld or bfd.
-  `BUILDER_CPUSET` overrides the cpuset (empty disables it).
+* **Build**: `tools/build/compiler build <name>`.
+* **Deploy**: the files that differ go into `stacks/active/<name>/server/{bin,lib}` by a rename. The slice's compose
+  services mount them, so nothing is copied into a container and a recreated one runs the same build. Before that,
+  `ldd` runs in the server image: a binary that misses a library would end with status 127 in a restart loop.
+* **Restart**: of the server whose binary changed, or of the worldserver when `sql/` changed. A running server keeps the
+  file it was started from; `docker restart` mounts the one that is there then. `--no-restart` leaves the restart to the
+  next cycle.
 
-* The compile budget is announced, not guessed: each build writes a marker
-  (`tools/build/build-marker.sh` — `<build dir>/.dev-loop-building.<pid>`, carrying the pid and its
-  `/proc/<pid>/stat` start time) **before** it asks `builder_jobs` for `-j`, so two builds starting at
-  the same moment each see the other. The image build announces itself with the same marker
-  (`build-trinitycore.sh`), because its compile runs at `-j$(nproc)` where `builder_jobs` cannot see
-  it. The pid alone is not an identity — the recorded start time is what makes a recycled pid's marker
-  read as stale.
-* `configure_if_needed`'s questions are answered on the **host** where they can be (the source-file
-  fingerprint, the recorded argv sha, whether a cache exists) and the two that genuinely live in the
-  container — its `safe.directory` git config and its compiler's PCH flags — are cached in the build
-  directory against the container id.
-* The migration preflight is memoized against its own inputs (a hash of `sql/updates` plus the
-  worldserver container's id, `StartedAt` and mount sources), so a deploying cycle that cannot have
-  changed the answer skips two `docker inspect` and up to four mysql client startups. A *failing*
-  preflight never writes the stamp, so a refusal is always re-derived.
-* `/build` is a **host directory, not a docker named volume**: a volume lives under `/var/lib/docker`,
-  a different btrfs filesystem on this host, and it does not leave with the stack directory the way
-  every other piece of slice state does.
-* The configure argv is **not written in the script**: it comes from
-  `tools/build/cmake-common.sh`, the same file the image builder copies and sources, so the
-  release build and the dev loop cannot drift apart (the only intentional difference is
-  `-DCMAKE_BUILD_RPATH=$ORIGIN/../lib`, which the dev loop needs because it deploys build-tree
-  binaries). `--status` prints a `config` line with the sha256 of that argv.
-* `cmake -S /src -B /build` once, then `cmake --build /build --target worldserver bnetserver` -
-  make's timestamps decide, so a one-file change compiles one TU and relinks. A slice's *first* cycle
-  pays the configure and every compile edge, which the shared warm ccache serves in seconds.
-* Deploy: `docker cp` the two binaries into their own containers
-  (`worldserver` → `wowmidnight-worldserver`, `bnetserver` → `wowmidnight-bnetserver`), then
-  restart the containers whose binary changed. No image, no container recreate.
-* `--stack <name>` points the whole loop at `stacks/active/<name>/` (worktree + containers of
-  that slice; see docs/dev-stacks.md).
-* `--watch` polls for a newer file under `trinitycore/src`, `trinitycore/sql`, `trinitycore/cmake`
-  and `trinitycore/CMakeLists.txt` (no `inotify-tools` on this host) and runs a cycle per change; a
-  change that only touches `sql/` takes the restart path instead of the compiler. `cmake/` and
-  `CMakeLists.txt` are watched because TrinityCore globs its targets from
-  `cmake/macros/AutoCollect.cmake`, so an edit there changes the build.
-* `--status` reports the builder container, the cmake state, the artifact and the build directory;
-  `--reset` removes the container and the build directory, and keeps the shared ccache unless
-  `--reset-ccache` is also given.
-
-### Three traps the loop guards
-1. **RUNPATH.** A binary from the build tree has the build tree's `RUNPATH`; the image resolves
-   `libopenssl_ed25519.so` out of `/usr/local/lib` through `$ORIGIN/../lib`. Deploying a build-tree
-   binary without that entry makes the server exit **127 in a restart loop**
-   (`worldserver: error while loading shared libraries: libopenssl_ed25519.so`). The shared
-   configure adds `-DCMAKE_BUILD_RPATH=$ORIGIN/../lib` for the dev loop, and **every** deploy is
-   checked with `ldd` inside the container before the restart and rolled back (the previous binary
-   is kept in `build/deploy/<bin>.prev`) if a library is unresolvable.
-2. **Revision stamp.** cmake's `genrev.cmake` runs `git` in the source tree; with the tree mounted
-   from the host (uid 1000) inside a root container, git refuses with
-   `detected dubious ownership in repository at '/src'`, the stamp silently becomes
-   `unknown 1970-01-01 ... (Archived)` and `worldserver --version` does not identify what is
-   running. The loop marks `/src` as a `safe.directory` before configuring, so a dev build reports
-   e.g. `TrinityCore rev. 9481f13676e2 ... (bots branch)`.
-3. **A new source file links as `undefined reference` until the builder is reconfigured.** The game target is populated by *globbing*
-   (`cmake/macros/AutoCollect.cmake`), so a translation unit added to `src/server/game/Bots/` after
-   the configure is compiled by nobody - `worldserver` links with
-   `undefined reference to 'BotTalentMgr::instance()'`, and because `make` keeps going after the
-   failing target the tail of the log still ends in `Built target …`, which reads like a successful
-   build. The loop fingerprints the globbed trees (`src`, `cmake`, `CMakeLists.txt`, name set
-   only) and **reconfigures by itself** when that set changes; `--configure` still forces
-   it and `--reset` removes the builder container and the build directory. The image build has the same guard (it must: it reuses
-   objects too).
-
-Also worth knowing: the loop never runs `cmake --install` (that would build every target), so the
-deployed binary is the build-tree object, and because a dev binary can never be byte-identical to
-the image's, the loop remembers the hash it last deployed (`build/deploy/.last-<bin>.md5`) so a
-cycle that did not change a binary's inputs neither copies nor restarts it.
+### Traps the build guards
+1. **RUNPATH.** A slice runs build-tree binaries, and the image resolves `libopenssl_ed25519.so` through
+   `$ORIGIN/../lib`: the shared configure adds `-DCMAKE_BUILD_RPATH=$ORIGIN/../lib` for them.
+2. **Revision stamp.** Ninja looks at `revision_data.h` before the step that may rewrite it, so a single run compiles a
+   new revision into the binary one build late. Both builds run the target `revision_data.h` first.
+3. **A new source file.** The targets are populated by globbing (`cmake/macros/AutoCollect.cmake`), so a file added after
+   the configure is compiled by nobody and links as `undefined reference`. The guard hashes the names under `src`,
+   `cmake` and `CMakeLists.txt` and configures again when they change.
 
 ## Non-live smoke recipe
 

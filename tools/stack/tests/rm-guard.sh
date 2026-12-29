@@ -13,6 +13,7 @@
 #
 # shellcheck disable=SC2015  # fail() exits, so `A && B || fail` cannot run it after a passing A && B
 set -euo pipefail
+export COMPILER=true   # no compile service
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REAL="$(cd "$HERE/../../.." && pwd)"

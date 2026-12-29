@@ -94,7 +94,7 @@ fi
 source "$CMAKE_COMMON"
 
 # The build-guard decision (the three rules behind a persistent object directory, plus the
-# source-file membership hash), shared with dev-loop.sh: tools/build/build-guard.sh.
+# source-file membership hash), shared with compile-tree.sh: tools/build/build-guard.sh.
 # shellcheck source=tools/build/build-guard.sh
 source "$(dirname "${BASH_SOURCE[0]}")/build-guard.sh"
 
@@ -126,7 +126,7 @@ toolchain="${TRINITY_TOOLCHAIN_ID:-$(c++ --version 2>/dev/null | head -1)}"
 cmake_id="${TRINITY_CMAKE_ID:-$(cmake --version 2>/dev/null | head -1)}"
 
 stamp="$BUILD/.build-identity"
-# The decision itself is tools/build/build-guard.sh's, the same three rules dev-loop.sh applies.
+# The decision itself is tools/build/build-guard.sh's, the same three rules compile-tree.sh applies.
 # `fresh` is "the stamp records no revision yet" - a build directory this path has never configured;
 # the identity keys and the source keys are the arguments, so the stamp stays a plain key=value file
 # that is also the image's /etc/wowmidnight-build-identity.
@@ -198,9 +198,11 @@ fi
 
 jobs="$JOBS"
 case "$jobs" in ''|0) jobs="$(nproc)" ;; esac
-# On every hyperthread, at the lowest priority: the game servers on the same host come first. A slice's compile keeps to
-# the CPUs of compile-cpus.sh; a landing waits for this one.
-nice -n "${RELEASE_BUILD_NICE:-19}" cmake --build "$BUILD" -- -j"$jobs" -k
+# On every hyperthread, at the lowest priority: the game servers on the same host come first.
+# The revision header first, in a run of its own: ninja looks at it before the step that may rewrite it, and would
+# compile the new revision into the binaries one build late.
+cmake --build "$BUILD" --target revision_data.h
+nice -n "${RELEASE_BUILD_NICE:-19}" cmake --build "$BUILD" -- -j "$jobs" -k 0
 mkdir -p "$INSTALL"
 cmake --install "$BUILD" --prefix "$INSTALL"
 

@@ -364,7 +364,7 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; raw?: RegExp; why: string }[] = [
   // Command position only (as TOOLING_FORBIDDEN below): `rg pat stack.sh dev-loop.sh` reads the script, it does not run it.
   {
     re: /(?:^|[\n;&|(]|\$\()\s*(?:(?:sudo|nohup|time|env|bash|sh|exec|timeout\s+(?:-\S+\s+)*\S+|\w+=\S*)\s+)*(?:\S*\/)?dev-loop\.sh(?=[\s;&|)]|$)(?![^|;&]*--stack\b)/,
-    why: "dev-loop without --stack builds and deploys the live stack",
+    why: "dev-loop works on a slice only: --stack <name>",
   },
   { re: /\bstack\.sh\s+template\b/, why: "stack.sh template stops the live worldserver" },
   // Command position only: `rg pat tools/dispatch/dispatch` reads the script; `list`/`show` only read the registry.
