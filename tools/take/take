@@ -1208,8 +1208,9 @@ Phases, each with its post-condition (state: stacks/active/<slice>/take/state.js
                   resolution and fps (an existing slice of that resolution: its client is closed and
                   ./stack.sh stage runs the file); 0 failed stage lines
    2 seed         ./client.sh ui-seed <camera> --view V; the seed names the camera
-   3 launch       addon install --secure, launch --no-harness --character <camera>; at the character list
-   4 enter-world  the camera is the character in the world
+   3 launch       launch --no-harness --character <camera> --enter (addon install --secure first when the
+                  slice's client lacks the current carrier); the camera has entered the world
+   4 enter-world  enter-world confirms that the camera is the character in the world
    5 self-bot     Bots.log `Stage camera '<camera>': self-bot on`
    6 record       (before-pull: the camera in an instance first) record start --codec --fps
    7 queue        content queue: `.bots lfg join <camera> <id> [role]` answers `LFG join ok`; content hunt:
