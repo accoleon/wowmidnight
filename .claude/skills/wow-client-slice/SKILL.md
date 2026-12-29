@@ -25,7 +25,7 @@ The op list is `./client.sh --ops` (JSON, with the client-action DSL's inventory
 ./stack.sh new <name> --bots 2 --with-client   # worktree + DB clone + client
 ./client.sh <name> status       # container, compositor, seat, inputd state, geometry verdict, sockets, screen
 ./client.sh <name> launch       # portal + login.txt, launcher; waits for the world socket
-./client.sh <name> enter-world  # key Return via keyinject; waits for characters.online (the DB)
+./client.sh <name> enter-world  # Return until the client starts to load; ends when its loading screen is gone
 ./client.sh <name> shot --name lfg-open   # -> stacks/active/<name>/client-evidence/*.png
 ./client.sh <name> evidence <label>       # shot + log digest + server hints
 ./client.sh <name> exec <command...>      # one shell line inside the container (docker exec -i is baked in)
@@ -37,7 +37,7 @@ evidence out or commit it **before** `./stack.sh rm`. Against the **live** stack
 `./client.sh <name> launch --portal 192.168.1.120`.
 
 `launch` **replaces** a running client (`--keep-existing` opts out), `close [--wait SECS]` is the same reap
-alone, and a container's client world **presents once**, so `launch` restarts the container when the
+alone (it kicks the character that was in the world, so it is offline when `close` returns), and a container's client world **presents once**, so `launch` restarts the container when the
 `client-world-used` marker is set - never start a second `Wow.exe` by hand. Mechanism: `docs/dev-stacks.md`
 -> *Driving it: `./client.sh`*.
 
@@ -111,7 +111,7 @@ deliberately skewed evidence only.
 | `record` | `wf-recorder` | `record start`/`stop`/`status`: an open-ended nvenc recording (mkv while running, remuxed to mp4 on stop, both kept; 60 fps, 12M up to 1080p and 45M above; set `CLIENT_MAXFPS=60` for a 60 fps client); `record clip --seconds N`: a fixed-length libx264 mp4; a recording of a run or a boss is a take: `tools/take/take run` (the `wow-client-recording` skill) |
 | `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 41x1 bar; `-o` and `-g` do not combine in grim, so no `-o`; PPM is raw RGB so the magic cells catch a channel swap; a pointer parked over the bar (0,0 after `launch`) covers them, so `read` then moves the pointer to the client-area centre once and re-captures |
 | `key`, `type` | `keyinject` inside the container | needs the capability `client-inputd` holds; creates no device |
-| `enter-world` | `key Return` via `keyinject` | `characters.online` is the readiness signal |
+| `enter-world` | `key Return` via `keyinject` | the client's loading-screen notice in `ServerClient.log` is the readiness signal |
 
 * **The client must render neutrally**: WoW's `Contrast` is **50** (the base trees carry 60). At 60 the whole
   frame, UI included, is a contrast expansion about mid-grey: the state bar's version byte dies (`read`
@@ -138,7 +138,7 @@ The recorded form of a login or scenario lives in `tools/client-testing/` and ru
 ./client.sh <name> client-actions                 # --list the actions and tests, with their spots
 ./client.sh <name> client-actions character-pick-rayna      # one recorded action
 ./client.sh <name> run-test enters-world --dry-run # print the client.sh commands, no stack needed
-./client.sh <name> run-test enters-world          # launch -> wait-screen character-list -> enter-world -> wait-bar -> assert checksum_ok -> shot
+./client.sh <name> run-test enters-world          # launch -> enter-world -> wait-bar -> assert checksum_ok -> shot
 ./client.sh <name> run-test character-pick        # the row click picks Rayna; the verdict is `characters.online`
 ./client.sh <name> run-test mail-send             # a mailbox open and a real CMSG_SEND_MAIL (asserted in the slice's DB)
 ```
@@ -197,8 +197,10 @@ flushes:
 * **logged in / character list**: the world socket, `docker exec -i wow-<slice>-client ss -tn state
   established '( dport = :8185 )'` (what `launch` waits for). `ss -tnp` names no process as root, so do not
   grep for `Wow.exe`;
-* **in world**: `characters.online = 1` on the client's game account (`CLIENT_ACCOUNT_ID` in the slice's
-  `.env`) - what `enter-world` waits for;
+* **in world**: the client's own loading-screen notice, which the worldserver writes to
+  `logs/worldserver/ServerClient.log` (`character-list`, `player-login`, `loading-screen showing=1/0`);
+  `enter-world` repeats Return until the client starts to load and ends at `showing=0`. A server without that
+  log is judged by `characters.online`;
 * the servers' logs (`docker logs wow-<slice>-bnetserver`, `stacks/active/<slice>/logs/worldserver/Server.log`),
   e.g. `[Player: <name> Player-1-..., Account: <id>]`;
 * a screenshot (`./client.sh <name> shot`) - ground truth for "on screen".
@@ -227,7 +229,8 @@ rules and their guards: `trinitycore/docs/evidence/README.md` (read it before co
   vkd3d-proton/DXVK DLLs win.
 * **The launcher's consent keys** (`HKCU\Software\Burralis\Launcher`, three values) are in the reflinked
   prefix; a *fresh* one blocks on a prompt and exits on closed stdin.
-* **Character select never auto-enters**: `enter-world` (one Return) is required.
+* **Entering the world from character select**: `enter-world` presses Return, or `launch --enter [--character
+  NAME]` lets the secure carrier enter the world (`addon install --secure` first), again after every logout.
 * **The launcher exits ~3 s after spawning `Wow.exe`** = "patches applied", not readiness; readiness is the
   world socket (what `launch` waits for).
 
