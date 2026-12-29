@@ -115,23 +115,6 @@ def log_side(layout, r):
                 frames={name: x.with_columns(party=lit(0, pl.Int64)) for name, x in shown.items()})
 
 
-def aura_up(rows):
-    """[(from, to)] of one aura's [(s, on|change|off)]; an aura whose first row is no begin was up from before."""
-    out, since = [], None
-    for i, (t, kind) in enumerate(rows):
-        if i == 0 and kind != "on":
-            since = -1e18
-        if kind == "off":
-            if since is not None:
-                out.append((since, t))
-            since = None
-        elif since is None:
-            since = t
-    if since is not None:
-        out.append((since, 1e18))
-    return out
-
-
 def key_sides(layout, keys, labels=None):
     """One side a key of ours, all calculated together. `keys`: [(path, mplus-run `Key`, its `KeyRows`, its places.Side, its `phases.of_key` or None)]; `labels`: their
     names, the keys' own by default."""

@@ -56,7 +56,6 @@ WITH_S = .05         # a cast this close to another of the member is one the gam
 BESIDE_S = 5         # what the others do is read this long before and after a click
 MOVE_WORTH_S = 3     # a movement ability, an interrupt or an answer counts as so many member seconds in the ranking
 DISTANCE_YD = 40     # a member this much farther or nearer counts as wholly elsewhere in the ranking
-PARTS = ("draw", "stand", "walk", "boss")
 MOVES = {"Roll", "Chi Torpedo", "Tiger's Lust", "Charge", "Heroic Leap", "Intervene", "Sprint", "Shadowstep", "Grappling Hook", "Blink", "Shimmer",
          "Divine Steed", "Wild Charge", "Stampeding Roar", "Dash", "Tiger Dash", "Ghost Wolf", "Feral Lunge", "Gust of Wind", "Spirit Walk",
          "Angelic Feather", "Wind Rush Totem", "Death's Advance", "Wraith Walk", "Aspect of the Cheetah", "Disengage", "Harpoon", "Burning Rush",
@@ -163,8 +162,6 @@ SIDE_ROWS = {"raw": RAW, "track": dict(member=pl.Int64, t=pl.Float64, x=pl.Float
              "clicks": dict(t=pl.Float64, member=pl.Int64, what=pl.String, entry=pl.Int64, boon=pl.Boolean, seq=pl.Int64),
              "asked": dict(t=pl.Float64, member=pl.Int64, what=pl.String, why=pl.String, seq=pl.Int64), "auras": dict(member=pl.Int64, spell=pl.Int64),
              "names": dict(spell=pl.Int64, name=pl.String, seq=pl.Int64)}
-ORDERS = {"raw": ("member", "grp", "t", "rank", "nth", "id"), "track": ("member", "t"), "applied": ("seq",), "clicks": ("seq",), "asked": ("seq",), "names": ("seq",),
-          "enemy": ("seq",), "hits": ("t", "member", "spell"), "stops": ("t", "caster", "spell", "who", "kick"), "auras": ("member", "spell"), "freed": ("member", "t", "spell")}
 ENEMY_TYPES = ("enemy_cast_begin", "enemy_cast")
 ORDERED = ("dispel_cast", "external_cast", "after_tank_cast", "stop_cast")
 

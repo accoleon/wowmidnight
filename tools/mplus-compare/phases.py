@@ -21,7 +21,6 @@ for folder in ("mplus-run", "mplus-ref", "dungeon-guide"):
     if str(HERE.parent / folder) not in sys.path:
         sys.path.append(str(HERE.parent / folder))
 
-import archive as arc  # noqa: E402
 import compile_dungeon_guide as cdg  # noqa: E402
 import places  # noqa: E402
 import route as rte  # noqa: E402

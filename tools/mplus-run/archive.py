@@ -215,10 +215,6 @@ def pull_numbers(text):
     return sorted({int(float(x)) for x in str(text or "").split(",") if x not in ("", "-")})
 
 
-def guid_low(text):
-    return int(text.rsplit("-", 1)[1], 16) if text and "-" in text else 0
-
-
 def read_keys(asked, layout=None):
     """The `KeyRows` of [(archive, key, span_s)], their queries side by side, with a `places.Layout` the `side` of each too. A key is read up to the first of: its completion, `span_s`, one second after the run's
     end row, the party's last row."""

@@ -568,7 +568,6 @@ def compute_log(dun, ref):
     entry = lambda i: actors.get(i, {}).get("gameID", 0)
     rows, side = places.log_rows(mpc, dun, r)
     value, need = mpc.ref_forces(r)
-    killed = {b["encounter"] for b in dun.bosses}
     bounds, why = places.log_bounds(dun, r, side)
     if why:
         raise mpc.Fail(f"no start for {places.why_said(why)}")

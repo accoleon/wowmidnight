@@ -184,7 +184,6 @@ SPEC_KIT = {
     270: {"name": "Monk-Mistweaver", "kick": 116705, "burst": [115310, 322118]},
     1468: {"name": "Evoker-Preservation", "kick": 351338, "burst": [363534, 359816]},
 }
-SPEC_BY_NAME = {k["name"]: sid for sid, k in SPEC_KIT.items()}
 # ChrSpecialization id -> "Class-Spec" (the Warcraft Logs icon spelling; tools/telemetry's table)
 SPEC_NAMES = {
     71: "Warrior-Arms", 72: "Warrior-Fury", 73: "Warrior-Protection", 65: "Paladin-Holy", 66: "Paladin-Protection",
@@ -530,6 +529,7 @@ class RefFight:
                 have = ", ".join(f"{self.fs(s):.1f}-{self.fs(e):.1f}" for s, e in sorted(spans)[:6]) or "none"
                 raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} from "
                            f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, s: {have})")
+
         def rows():
             merged, stamps, _ = self._merged(pages)
             return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
@@ -877,12 +877,6 @@ class KeyParty(Party):
 
 
 FOREVER = 1 << 62
-# The kinds of rows `Ours.fetch` reads ahead: those the analyses of `all` ask for again and again. Of any other kind `Ours.rows` asks the archive.
-AHEAD = {("rotation", t) for t in ("cast_verified", "cast_unverified", "cast", "interrupt", "lust_order", "blow_heal", "defensive_order", "interrupt_outcome", "dispel_cast",
-                                   "external_cast", "stop_cast", "after_tank_cast")} | {
-    ("controller", "order"), ("heal", "cast"), ("cooldown", "cast"), ("trinket", "used"), ("consumable", "used"), ("encounter", "move_ability"), ("pull", "chain"),
-    ("death", "died"), ("damage", "stagger_cleared"), ("metrics", "energize"), ("metrics", "periodic_energize")}
-AHEAD_TYPED = (("heal", "done"), ("damage", "taken"))     # the same of the kinds a typed archive's view writes
 
 
 class Ours:
@@ -913,7 +907,6 @@ class Ours:
         self.tables = ["event_row", *re.findall(r"\bFROM (\w+) d\b", view[0][0])] if plain else ["event"]     # what `event` is made of
         self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.q("pragma table_info(damage_done)")}
         self.damage = {}   # (guid, run, lo, hi) -> our_damage
-        self.ahead = {}    # (guid, run) -> `fetch`
 
     @property
     def con(self):
@@ -940,15 +933,6 @@ class Ours:
     def rows(self, guids, feature, types, lo, hi, run=None):
         """(t, guid, payload) of the guids' rows of a feature and type(s) in [lo, hi] ms (the guid, t index)."""
         types = (types,) if isinstance(types, str) else tuple(types)
-        if run is not None and all((g, run) in self.ahead for g in guids) and all((feature, t) in AHEAD or (feature, t) in AHEAD_TYPED for t in types):
-            out = []
-            for g in sorted(guids):
-                kinds = [rows for t in dict.fromkeys(types) if (rows := self.ahead[g, run]["rows"].get((feature, t)))]
-                found = [r for rows in kinds for r in rows[bisect.bisect_left(rows, lo, key=first_of):bisect.bisect_right(rows, hi, key=first_of)]]
-                if len(kinds) > 1:
-                    found.sort(key=lambda r: r[:2])
-                out += [(t, g, d) for t, _, d in found]
-            return sorted(out, key=first_of) if len(guids) > 1 else out
         gl = ",".join(str(int(g)) for g in guids)
         tl = ",".join("?" * len(types))
         sql = (f"select t, guid, payload from {self.events_of(feature, types)} where guid in ({gl}) and t between ? and ? and feature=? and type in ({tl})"
@@ -956,23 +940,6 @@ class Ours:
         args = [lo, hi, feature, *types] + ([run] if run is not None else [])
         got = self.con.execute(sql, args).fetchall()
         return [(t, g, d) for (t, g, _), d in zip(got, byplace.arc.payloads([r[2] for r in got]))]
-
-    def fetch(self, run, guids):
-        """{(guid, run): {rows: {(feature, type): [(t, order, payload)]}, damage: `damage_rows`, auras: `own_auras`}} of the whole run, each
-        guid's rows read once; None for an archive without typed tables. `ahead` takes it, and `rows`, `our_damage` and `ordered_casts` read it."""
-        if not (self.typed and self.typed_damage):
-            return None
-        out = {}
-        for g in guids:
-            by, auras = defaultdict(list), aura_casters(self)
-            got = [r for r in self.con.execute("select t, id, feature, type, payload from event_row where guid=? and run_id=? order by t, id", (g, run))
-                   if (r[2], r[3]) in AHEAD]
-            for (t, i, feature, kind, _), d in zip(got, byplace.arc.payloads([r[4] for r in got])):
-                by[feature, kind].append((t, i, d))
-            for feature, kind in AHEAD_TYPED:
-                by[feature, kind] = [(t, i, d) for i, (t, _, d) in enumerate(self.rows([g], feature, kind, 0, FOREVER, run))]
-            out[g, run] = dict(rows=dict(by), damage=damage_rows(self, g, run, 0, FOREVER), auras=own_auras(self, g, run, 0, FOREVER) if auras else [])
-        return out
 
     def kind_rows(self, subsystem, feature, types, lo, hi, run):
         types = (types,) if isinstance(types, str) else tuple(types)
@@ -1356,9 +1323,7 @@ def ordered_casts(P, guid, lo, hi):
             if d.get("state") == "fired":
                 out.append((t, d["spell"], "order", d))
     auras = []
-    if own and (held := o.ahead.get((guid, P.run))):
-        auras = [(t, s, "aura", {}) for t, s in between(held["auras"], lo, hi) if s in own]
-    elif own and aura_casters(o):
+    if own and aura_casters(o):
         auras = [(t, s, "aura", {}) for t, s in own_auras(o, guid, P.run, lo, hi) if s in own]
     return out + auras
 
@@ -1439,16 +1404,6 @@ def row_casts(P, guid, lo, hi, sources):
     return [r for r in out if r[1]]
 
 
-def dedupe_casts(rows):
-    """A cooldown row repeats a rotation cast, an item row a consumable: the same spell within 0.35 s counts once."""
-    out = []
-    for r in rows:
-        if any(abs(r[0] - x[0]) < 350 and r[1] == x[1] for x in out[-8:]):
-            continue
-        out.append(r)
-    return out
-
-
 # the reasons of a cast that ran and did not land; a face_hold row begins within HOLD_NEAR_MS of its cast; a member_sample row is written each
 # SAMPLE_MS and has the flag SAMPLE_CASTING while the member's cast bar runs
 LOST_CAST = ("cancelled_by_core", "failed_cast_end")
@@ -1468,23 +1423,12 @@ def our_damage(P, guid, lo, hi):
     o = P.db
     key = guid, P.run, lo, hi
     if key not in o.damage:
-        if held := o.ahead.get((guid, P.run)):
-            o.damage[key] = between(held["damage"], lo, hi)
-        elif o.typed and o.typed_damage:
+        if o.typed and o.typed_damage:
             o.damage[key] = damage_rows(o, guid, P.run, lo, hi)
         else:
             o.damage[key] = [(t, SPELL_REFLECTION if d.get("reflected") else d.get("spell") or 0, (d.get("amount") or 0) + (d.get("absorbed") or 0), d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
                              for t, g, d in o.rows([guid], "damage", "done", lo, hi, P.run) if d.get("target_entry")]
     return o.damage[key]
-
-
-def our_crits(P, guid, lo, hi):
-    """Whether each hit of `our_damage` is a critical one, in its order (bit 2 of `damage_done.flags`); None for an archive without the flag."""
-    o = P.db
-    if not (o.typed and o.typed_damage):
-        return None
-    return [bool(f and f & 2) for f, in o.q("select d.flags from damage_done d join unit u on u.id=d.target where d.guid=? and d.run_id=? "
-                                           "and d.t between ? and ? and u.entry order by d.t, d.id", guid, P.run, lo, hi)]
 
 
 def ref_damage_events(ref, lo, hi):
@@ -1555,12 +1499,6 @@ def party_name(P, parties):
     return P.label if many else str(P.suffix or P.group)
 
 
-def no_parties(ctx, sec):
-    if ctx.ours:
-        sec.notes.append(f"no party of {ctx.ours_label()} has the window {ctx.win.describe()}")
-    return sec
-
-
 # ---------------------------------------------------------------- audit
 
 def summarize(players, aoe_min=None):
@@ -1594,133 +1532,6 @@ def summarize(players, aoe_min=None):
     return ab, total, secs
 
 
-def targets_per_bin(players):
-    bins = defaultdict(set)
-    for i, p in enumerate(players):
-        for d in p["damage"]:
-            bins[(i, int(d[0]))].add(d[5])
-    return sum(len(v) for v in bins.values()) / len(bins) if bins else None
-
-
-def ability_rows(spells, ref_players, ours_players):
-    rab, rtot, rsecs = summarize(ref_players)
-    oab, otot, osecs = summarize(ours_players)
-
-    def merge(ab):
-        m = defaultdict(lambda: {"amount": 0, "hits": 0, "crits": 0, "crit_known": 0, "plain": 0, "casts": 0})
-        for (pet, s), v in ab.items():
-            d = m[("pet" if pet else "", s)]
-            for f in v:
-                d[f] += v[f]
-        return m
-    rm, om = merge(rab), merge(oab)
-    rnames = {spells.name(k[1]).lower(): k for k in rm}
-    for k in list(om):   # the same ability under another id on our side
-        nm_ = spells.name(k[1]).lower()
-        if k not in rm and nm_ in rnames and rnames[nm_] not in om:
-            om[rnames[nm_]] = om.pop(k)
-
-    def casts_by_name(m):
-        c = defaultdict(int)
-        for k, v in m.items():
-            c[spells.name(k[1]).lower()] += v["casts"]
-        return c
-    rcn, ocn = casts_by_name(rm), casts_by_name(om)
-
-    def cols(v, tot, secs, cn, k):
-        if not v:
-            return [None] * 6
-        nc = v["casts"] or (cn.get(spells.name(k[1]).lower(), 0) if not k[0] else 0)
-        return [v["casts"] / (secs / 60) if secs else 0, v["hits"] / nc if nc else None, v["amount"] / tot * 100 if tot else 0,
-                v["amount"] / v["hits"] if v["hits"] else None, v["crits"] / v["crit_known"] * 100 if v["crit_known"] else None,
-                v["amount"] / secs if secs else 0]
-
-    def plain(v):
-        """The mean of the hits that are no critical ones, from five of them on."""
-        n = v["crit_known"] - v["crits"] if v else 0
-        return v["plain"] / n if n >= 5 else None
-    rows = []
-    for k in by_name(set(rm) | set(om)):
-        r, o = rm.get(k), om.get(k)
-        if (not r or (r["amount"] == 0 and r["casts"] == 0)) and (not o or (o["amount"] == 0 and o["casts"] == 0)):
-            continue
-        rd = r["amount"] / rsecs if r and rsecs else 0
-        od = o["amount"] / osecs if o and osecs else 0
-        if r and r["amount"] > 0 and (not o or o["amount"] == 0):
-            flag = "MISSING"
-        elif o and o["amount"] > 0 and (not r or r["amount"] == 0):
-            flag = "ours-only"
-        elif r and r["casts"] > 0 and (not o or o["casts"] == 0) and r["amount"] == 0:
-            flag = "MISSING (cast)"
-        elif o and o["casts"] > 0 and (not r or r["casts"] == 0) and o["amount"] == 0:
-            flag = "ours-only (cast)"
-        elif rd > 0 and od / rd < 0.6:
-            flag = "low"
-        else:
-            flag = ""
-        rc, oc = cols(r, rtot, rsecs, rcn, k), cols(o, otot, osecs, ocn, k)
-        rows.append([k[1], (("[pet] " if k[0] else "") + spells.name(k[1]))[:40]] + rc + [oc[0], oc[1], oc[2], oc[3], oc[5],
-                                                                                          ratio(od, rd), rd - od, flag,
-                                                                                          oc[4], plain(r), plain(o), ratio(plain(o), plain(r))])
-    rows.sort(key=lambda x: -((x[7] or 0) + (x[12] or 0)))
-    return rows
-
-
-def creature_class(count):
-    """The index in CREATURE_CLASSES of a second in which `count` creatures are struck; None when none is."""
-    return next((i for i, (lo, hi, _) in enumerate(CREATURE_CLASSES) if lo <= count <= hi), None)
-
-
-def struck_by_second(*hits):
-    """{second: creatures struck} of the hit lists of one party's players [(t s, spell, amount, pet, crit, target)]."""
-    out, floor = defaultdict(set), math.floor
-    for damage in hits:
-        for d in damage:
-            if d[2] > 0:
-                out[floor(d[0])].add(d[5])
-    return {k: len(v) for k, v in out.items()}
-
-
-def combat_bins(times, gap=GAP_S):
-    """The whole seconds of the intervals `combat_seconds` merges."""
-    times, out = sorted(times), set()
-    if not times:
-        return out
-    first = last = times[0]
-    for t in times:
-        if t - last > gap:
-            out.update(range(math.floor(first), math.floor(last) + 1))
-            first = t
-        last = t
-    out.update(range(math.floor(first), math.floor(last) + 1))
-    return out
-
-
-def by_creatures(spells, players):
-    """({(class, ability): [damage, hits]}, {class: in-combat seconds}, {ability: its name}) of `players`, each with `struck`, the
-    creatures its party strikes in each second. An ability is (pet, name)."""
-    raw, secs, floor = defaultdict(lambda: [0, 0]), Counter(), math.floor
-    for p in players:
-        struck = p["struck"]
-        for b in combat_bins([d[0] for d in p["damage"]] + [c[0] for c in p["casts"]]):
-            secs[creature_class(struck.get(b, 0))] += 1
-        for t, spell, amount, pet, *_ in p["damage"]:
-            if amount > 0:
-                row = raw[struck[floor(t)], pet != 0, spell]
-                row[0] += amount
-                row[1] += 1
-    del secs[None]
-    ab, names = defaultdict(lambda: [0, 0]), {}
-    for (count, pet, spell), (amount, hits) in raw.items():
-        name = spells.name(spell)
-        key = pet, name.lower()
-        names[key] = ("[pet] " if pet else "") + name
-        row = ab[creature_class(count), key]
-        row[0] += amount
-        row[1] += hits
-    return ab, secs, names
-
-
 def shortfall(ref, ours):
     """(reference - ours damage a second, the part from fewer hits, the part from smaller hits) of (damage, hits, seconds) a side. Fewer
     hits: the missing hits a second at the reference's damage a hit. The rest is smaller hits."""
@@ -1731,82 +1542,9 @@ def shortfall(ref, ours):
     return short, fewer, short - fewer
 
 
-def creature_table(spells, ref_players, ours_players):
-    """Rows by class of creatures struck: all damage, then the CREATURE_ABILITIES largest abilities."""
-    sides = [by_creatures(spells, p) for p in (ref_players, ours_players)]
-    players = [max(1, len(p)) for p in (ref_players, ours_players)]
-    names = {**sides[1][2], **sides[0][2]}
-
-    def rate(key):
-        """The ability's damage a second on each side, summed."""
-        return sum(sum(ab.get((i, key), [0])[0] for i in range(len(CREATURE_CLASSES))) / max(1, sum(secs.values())) for ab, secs, _ in sides)
-    rows = []
-    for key in [None, *sorted(by_name(names), key=lambda k: -rate(k))[:CREATURE_ABILITIES]]:
-        for i, (_, _, label) in enumerate(CREATURE_CLASSES):
-            got = [(*([sum(v[j] for (c, k), v in ab.items() if c == i and key in (None, k)) for j in (0, 1)]), secs[i]) for ab, secs, _ in sides]
-            if not any(x[2] if key is None else x[1] for x in got):
-                continue
-            cols = [[s / n if s else None, d / s if s else None, h / s if s else None, d / h if h else None] for (d, h, s), n in zip(got, players)]
-            rows.append(["all damage" if key is None else names[key][:40], label, *cols[0], *cols[1], *shortfall(*got)])
-    return rows
-
-
 # ---------------------------------------------------------------- kicks
 
 # ---------------------------------------------------------------- census
-
-def merged_casts(casts, name, second):
-    """[(t, spell)] of [(t, spell)] with each cast once, `second` the clock's units a second. One id within 0.25 s is one cast; so is another id of
-    the name within 1.5 s: the log writes the spell and what it triggers."""
-    out, last = [], {}
-    for t, s in sorted(casts):
-        n = name(s).lower()
-        at, by = last.get(n, (None, None))
-        if at is None or t - at >= (.25 if s == by else 1.5) * second:
-            out.append((t, s))
-            last[n] = (t, s)
-    return out
-
-
-def named_casts(casts, name, second):
-    """Counter of ability name -> casts of `merged_casts`."""
-    return Counter(name(s).lower() for _, s in merged_casts(casts, name, second))
-
-
-def cast_gap(rcpm, ocpm, rhits, ohits):
-    """(reference, ours) a cast gap is taken from. The log writes the casts a talent triggers as the player's own, ours does not: an ability we cast
-    less, but whose damage events a minute are as many, is triggered. That is told apart only where one cast is about one event, or ours has no
-    cast of an ability it deals damage with."""
-    if ocpm < rcpm and rhits and ohits and (not ocpm or rhits / rcpm < 2) and ohits / rhits > 1.25 * ocpm / rcpm:
-        return rhits, ohits
-    return rcpm, ocpm
-
-
-def our_auras(P, hi):
-    """{guid: {spell: [(s, on|change|off)]}} of `member_aura`, the aura of every caster by itself merged: up while any stands."""
-    out = defaultdict(lambda: defaultdict(list))
-    held = defaultdict(set)
-    marks = ",".join("?" * len(P.members))
-    for t, g, spell, what, caster in P.db.q(f"SELECT t, guid, spell, what, caster FROM member_aura WHERE run_id=? AND guid IN ({marks}) "
-                                            "AND t <= ? ORDER BY id", P.run, *P.members, hi):
-        up = held[(g, spell)]
-        kind = "change"
-        if what == 2:
-            known = caster in up
-            up.discard(caster)
-            if up:
-                continue
-            kind = "off"
-            if not known and out[g][spell] and out[g][spell][-1][1] == "off":
-                continue
-        elif what == 0:
-            kind = "change" if up else "on"
-            up.add(caster)
-        out[g][spell].append((t / 1000, kind))
-    return out
-
-
-
 
 # creatures the other members strike within TARGETS_S of a cast, in groups; our log writes a cast up to CAST_LATE_S after its hits; an
 # ability is listed when the reference or ours casts it this often a minute
@@ -1822,24 +1560,6 @@ def target_group(count):
     return next(i for i, (top, _) in enumerate(TARGET_GROUPS) if count <= top)
 
 
-def by_targets(casts, own, party, member):
-    """{ability: [[casts, damage] per TARGET_GROUPS]} of `casts` [(t s, ability)] and the hits `own` [(t, ability, amount)] of `member`, and the
-    hits of its whole party [(t, target, member)] in the order of t: the count is of creatures the others strike, so that the cast does not choose
-    its own group. A hit belongs to the last cast of its ability. Casts at a time nobody else strikes anything are left out."""
-    out, times = {}, defaultdict(list)
-    for t, n in sorted(casts):
-        near = {h[1] for h in between(party, t - TARGETS_S, t + TARGETS_S) if h[2] != member}
-        group = target_group(len(near)) if near else None
-        times[n].append((t, group))
-        if group is not None:
-            out.setdefault(n, [[0, 0] for _ in TARGET_GROUPS])[group][0] += 1
-    for t, n, amount in own:
-        i = bisect.bisect_right(times.get(n, []), t + CAST_LATE_S, key=lambda c: c[0]) - 1
-        if i >= 0 and times[n][i][1] is not None and t - times[n][i][0] <= HIT_AFTER_S:
-            out[n][times[n][i][1]][1] += amount
-    return out
-
-
 def agrees(values):
     """Whether every log puts the first of a pair on the same side of an even split by `AIM_MARGIN`."""
     return len(values) >= AIM_LOGS and (min(values) >= 0.5 + AIM_MARGIN or max(values) <= 0.5 - AIM_MARGIN)
@@ -1847,16 +1567,6 @@ def agrees(values):
 
 # the party's combat is the seconds anybody strikes, gaps up to COMBAT_GAP_S bridged, stretches of COMBAT_MIN_S or more
 COMBAT_GAP_S, COMBAT_MIN_S = 6, 8
-
-
-def combat_stretches(times):
-    out = []
-    for t in sorted({int(t) for t in times}):
-        if out and t - out[-1][1] <= COMBAT_GAP_S:
-            out[-1][1] = t
-        else:
-            out.append([t, t])
-    return [(a, b) for a, b in out if b - a >= COMBAT_MIN_S]
 
 
 def quantile(xs, p):

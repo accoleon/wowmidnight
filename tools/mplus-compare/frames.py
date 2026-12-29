@@ -33,7 +33,6 @@ BLOW = pl.Struct(dict(spell=pl.Int64, amount=pl.Int64, absorbed=pl.Int64, source
 HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, amount=pl.Int64, pet=pl.Int64, crit=pl.Boolean, creature=pl.Int64, entry=pl.Int64,
             own_spell=pl.Int64, reflected=pl.Boolean, by_pet=pl.Boolean, dealt=pl.Int64, killed=pl.Boolean, target=pl.String)
 EVENTS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String, **{f: pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS})
-AURAS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64)
 LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sourceInstance", target="targetID", target_instance="targetInstance", ability="abilityGameID",
            amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill", unmitigated="unmitigatedAmount", blocked="blocked", resource_actor="resourceActor",
            hp="hitPoints", max_hp="maxHitPoints", tick="tick", stack="stack")
