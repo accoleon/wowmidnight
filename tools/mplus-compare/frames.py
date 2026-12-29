@@ -68,6 +68,12 @@ def joined(found, shape):
     return pl.concat(rows) if rows else pl.LazyFrame(schema=shape)
 
 
+def planned(found, shape, each=lambda x: x):
+    """`joined` as a plan: `each` of every party's frame in `found` is a step of it."""
+    rows = [each(f.lazy()).with_columns(party=lit(i, pl.Int64)).select([col(c).cast(kind) for c, kind in shape.items()]) for i, f in found if f.height]
+    return pl.concat(rows) if rows else pl.LazyFrame(schema=shape)
+
+
 def members_of(P, span):
     """The rows of a party's members in its run; `span` (from, to) in ms, None for the whole run."""
     return (f"guid in ({', '.join(str(int(g)) for g in P.members)}) and run_id = {int(P.run)}"
