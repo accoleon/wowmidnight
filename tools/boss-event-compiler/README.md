@@ -8,7 +8,6 @@ the spell appears only in the dispatch `case EVENT_X: DoCastVictim(SPELL_X);`. T
 ```bash
 tools/boss-event-compiler/compile_boss_events.py --scripts trinitycore/src/server/scripts --sql OUT.sql [--report OUT.md]
 tools/boss-event-compiler/compile_boss_events.py --scripts trinitycore/src/server/scripts --check OUT.sql   # exit 1 when stale
-tools/boss-event-compiler/tests/selftest.sh
 ```
 
 `OUT.sql` is a characters-DB file: `DROP TABLE IF EXISTS bot_boss_event_cast`, `CREATE TABLE bot_boss_event_cast`,
@@ -51,12 +50,9 @@ A slice build runs the same comparison early: after a successful build, `./dev-l
 `bots_2_data_bot_boss_event_cast.sql`. A stale file prints a warning with the one regenerate command (`cd <tree> &&
 .../compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/bots/bots_2_data_bot_boss_event_cast.sql`) on stderr; the
 build still succeeds. A missing `uv`, scripts directory or SQL file (or several SQL files) skips the check silently, and
-the live loop (no `--stack`) does not run it. `tools/stack/tests/dev-loop-boss-event.sh` covers it with a fake compiler.
+the live loop (no `--stack`) does not run it.
 
-Two more callers: `./check.sh` runs `tools/tests/boss-event-ref.py` (full tier; `refs/heads/bots` of `trinitycore/`, plus a
-fixture that renames one `case EVENT_...:` label in a scratch copy and expects the stale failure; an absent clone
-prints a NOTE, skips the clone check and runs the fixture on a synthetic boss script), and `framework/lib/guards.mjs` runs the check against the
-framework branch (a promotion blocker, an integration warning; skipped with a warning when the tool, the clone or `uv`
+`framework/lib/guards.mjs` runs the check against the framework branch (a promotion blocker, an integration warning; skipped with a warning when the tool, the clone or `uv`
 is missing).
 
 ## target_kind

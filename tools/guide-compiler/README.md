@@ -933,7 +933,3 @@ carries the count, or an alternative of a non-bound row's own `|complete`. Amoun
 a PROGRESS_BAR objective counts as 100, since its K is a percent of the bar;
 K >= Amount stays `== 0`, a pair with no objective row keeps its old condition. The compile summary's `|count` line
 counts the three outcomes.
-
-Tests (offline; pytest + hypothesis): `tools/guide-compiler/tests/selftest.sh` (runs `test_item505.py` and
-`test_item508.py`; each also runs alone with `uv run --script`).
-Fixtures hold game facts only (UiMapAssignment numbers, spawn coordinates).

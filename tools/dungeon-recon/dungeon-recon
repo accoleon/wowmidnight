@@ -14,7 +14,7 @@ z is the navmesh layer (dev-tools/nav-links' reader) nearest the floor's spawned
 
 Pages load through the shared loader tools/lib/pageload.py: a plain fetch, else headless Firefox over WebDriver
 BiDi. The Lua reader, the parsing, conversion and clustering are standard library + numpy; click, plumbum,
-websockets, wowdb2 and the navmesh reader are imported lazily so tools/tests/dungeon-recon.py runs offline.
+websockets, wowdb2 and the navmesh reader are imported lazily.
 """
 
 import csv

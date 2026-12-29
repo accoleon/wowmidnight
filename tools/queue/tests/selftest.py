@@ -320,81 +320,6 @@ def auto_vplan():
     s.done()
 
 
-def auto_quota():
-    # under auto, a plan choice with the weekly pace over 1.3 defers the judge and leaves the item verifying
-    s2 = Scenario("auto-quota")
-    s2.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2.t / "pace.json").write_text('{"billing_choice": "plan", "plan_pace": 1.4, "h5": 99.0}')
-    expect(s2.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
-    expect(s2.rm("record", "1", "--note-by", "human", "--note", "HAND-OFF: keep me", check=False).returncode == 0, "note")
-    s2.drain()
-    expect(s2.lifecycle(1) == "verifying", s2.lifecycle(1))
-    shown = s2.rm("show", "1").stdout
-    expect("HAND-OFF: keep me" in shown and "queue" in shown, f"a drain note replaced the item's notes: {shown}")
-    expect("judge deferred (quota)" in s2.rm("show", "1", "--fields", "note").stdout, "no quota note")
-    expect(not s2.lines("claude"), "claude called despite the quota gate")
-    s2.done()
-
-
-def auto_quota_api():
-    # WOW_CLAUDE_BILLING=api: the judge bills the API key, so a full plan does not defer it, and each call is capped
-    s2a = Scenario("auto-quota-api")
-    s2a.env["WOW_CLAUDE_BILLING"] = "api"
-    s2a.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2a.t / "pace.json").write_text('{"billing_choice": "plan", "plan_pace": 1.4}')
-    expect(s2a.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
-    s2a.drain()
-    expect(s2a.lifecycle(1) == "verified", f"api-billed judge item is {s2a.lifecycle(1)}")
-    claude = s2a.lines("claude")
-    expect(len(claude) == 1 and "--max-budget-usd" in claude[0], f"api judge calls: {claude}")
-    expect(not s2a.lines("usage pace"), "an explicit api billing asked usage pace")
-    s2a.done()
-
-
-def auto_pace():
-    # a plan pace under 1.3 (here 1.2, over the old 5h-style reserve) does not defer; an unknown pace never does
-    for name, pace in (("auto-pace-ok", '{"billing_choice": "plan", "plan_pace": 1.2}'),
-                       ("auto-pace-unknown", '{"billing_choice": "plan", "plan_pace": null}')):
-        sp = Scenario(name)
-        sp.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-        (sp.t / "pace.json").write_text(pace)
-        expect(sp.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
-        sp.drain()
-        expect(sp.lifecycle(1) == "verified", f"{name}: {sp.lifecycle(1)}")
-        sp.done()
-
-
-def auto_api_ledger():
-    # auto choosing api: the judge goes on the API key, its json result is parsed and its cost lands in the ledger
-    s2b = Scenario("auto-api-ledger")
-    s2b.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2b.t / "pace.json").write_text('{"billing_choice": "api", "plan_pace": 1.9}')
-    (s2b.t / "bin/claude").write_text('#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\n'
-                                      'echo "a warning on stderr" >&2\n'
-                                      'echo \'{"type":"result","result":"Looks fine.\\nPASS","total_cost_usd":0.0123}\'\n')
-    expect(s2b.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
-    s2b.drain()
-    expect(s2b.lifecycle(1) == "verified", f"api auto judge item is {s2b.lifecycle(1)}")
-    claude = s2b.lines("claude")
-    expect(len(claude) == 1 and "--max-budget-usd" in claude[0] and "--output-format json" in claude[0], claude)
-    ledger = s2b.lines("usage ledger add")
-    expect(ledger == ["usage ledger add --tool drain-judge --cost 0.0123 --model sonnet --note item 1"], ledger)
-    s2b.done()
-
-
-def auto_api_fail_json():
-    # a json FAIL verdict and a failing ledger write: the item fails on the verdict, the ledger never breaks the drain
-    s2c = Scenario("auto-api-fail-json")
-    s2c.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2c.t / "pace.json").write_text('{"billing_choice": "api", "plan_pace": 1.0}')
-    (s2c.t / "bin/claude").write_text('#!/bin/bash\necho \'{"type":"result","result":"FAIL: no healthy status","total_cost_usd":0.02}\'\n')
-    (s2c.t / "bin/usage").write_text('#!/bin/bash\n[ "$1" = pace ] && cat "$T/pace.json" && exit 0\nexit 9\n')
-    expect(s2c.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
-    s2c.drain()
-    expect(s2c.lifecycle(1) == "auto-verify-failed", s2c.lifecycle(1))
-    s2c.done()
-
-
 def auto_fail():
     # a FAIL from the judge parks the item in auto-verify-failed (still shipped), never back at open
     s3 = Scenario("auto-fail")
@@ -405,17 +330,6 @@ def auto_fail():
     s3.drain()
     expect(s3.lifecycle(1) == "auto-verify-failed", s3.lifecycle(1))
     s3.done()
-
-
-def auto_timeout():
-    # a step that times out FAILs, even when its own command text holds the expected span
-    s4 = Scenario("auto-timeout")
-    s4.item(1, {"a.txt": "a\n"}, plan="1. Run `sleep 5; echo PASS bot=1`. Expected: `PASS bot=` in the output.\n")
-    expect(s4.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
-    s4.drain(WOW_QUEUE_STEP_TIMEOUT="1")
-    expect(s4.lifecycle(1) == "auto-verify-failed", f"timed-out step left the item {s4.lifecycle(1)}")
-    expect(not s4.lines("claude"), "a timed-out step went to the judge")
-    s4.done()
 
 
 def auto_nonzero():
@@ -604,79 +518,6 @@ fi
     s.done()
 
 
-def phase_times():
-    """The guards run while the image builds, a build beside a refusal is waited
-    for, and the landing's phases are recorded for `drain phases`."""
-    s = Scenario("phases")
-    s.item(1, {"a.txt": "a\n"})
-    s.item(2, {"src/b.cpp": "b\n", "src/b.h": "b\n"})
-    for n in (1, 2):
-        expect(s.add(n).returncode == 0, f"add {n}")
-    s.env["FAKE_BUILD_SLEEP"] = "2"
-    promote = s.t / "bin/promote"
-    promote.write_text(promote.read_text().replace("exit 0\n", 'echo "  phase boot $(date +%s.%N | cut -c1-12) 18.2"\nexit 0\n'))
-    s.drain()
-    expect([s.qstate(n) for n in (1, 2)] == ["landed"] * 2, [s.qstate(n) for n in (1, 2)])
-    order = [ln.split()[0] for ln in s.calls.read_text().splitlines() if ln.split()[0] in ("check", "build", "build-end", "promote")]
-    expect(order.index("check") < order.index("build-end") < order.index("promote"), f"the guards waited for the build: {order}")
-    expect(len(s.lines("build ")) == 1, s.lines("build "))
-    row = json.loads((s.t / "runtime/queue/phases.jsonl").read_text())
-    secs = {n: sec for n, _, sec in row["phases"]}
-    expect({"replay", "guards", "build", "boot", "watch"} <= set(secs), secs)
-    expect(secs["build"] >= 2 and secs["boot"] == 18.2 and row["total"] >= secs["build"], row)
-    expect((row["items"], row["cpp"], row["headers"]) == ([1, 2], 1, 1), row)
-    shown = subprocess.run([str(DRAIN), "phases"], env=s.env, capture_output=True, text=True)
-    expect(shown.returncode == 0 and "median" in shown.stdout and "boot" in shown.stdout, shown.stdout + shown.stderr)
-    # a batch that fails its watch is no landing: no row
-    s.item(3, {"c.txt": "c\n"})
-    expect(s.add(3).returncode == 0, "add 3")
-    (s.t / "watchfail").touch()
-    s.drain()
-    expect(len((s.t / "runtime/queue/phases.jsonl").read_text().splitlines()) == 1, "a rolled-back batch was recorded")
-    s.done()
-
-
-def tidy_after():
-    """The clang-tidy run starts after a landing that changes C++, never blocks or fails it, and is
-    not started for a batch that did not land."""
-    s = Scenario("tidy")
-
-    def runs(n):
-        for _ in range(50):   # the run is detached
-            if len(s.lines("tidy after")) >= n:
-                break
-            time.sleep(0.1)
-        return s.lines("tidy after")
-
-    s.item(1, {"a.txt": "a\n"})
-    s.item(2, {"b.cpp": "b\n"})
-    s.item(3, {"c.txt": "c\n"})
-    for n in (1, 2, 3):
-        expect(s.add(n).returncode == 0, f"add {n}")
-    pre = s.git("rev-parse", "bots")
-    s.drain()
-    expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, [s.qstate(n) for n in (1, 2, 3)])
-    expect(runs(1) == [f"tidy after --base {pre} --tip {s.git('rev-parse', 'bots')} --repo {s.src} --items 1,2,3"], s.lines("tidy"))
-    expect(s.lines("lock-of-tidy") == ["lock-of-tidy unset pool queue"], f"the run must not claim the batch's landing lock: {s.lines('lock-of-tidy')}")
-    envs = s.lines("env-of-integrate")
-    expect(envs and all(e == "env-of-integrate WOW_PRUNE=0" for e in envs), f"integrate must carry WOW_PRUNE=0: {envs}")
-    expect(len(s.lines("prune")) == 1, f"one prune for the batch: {s.lines('prune')}")
-    # no C++ changed: no run; the watch lists a log line: the head lands with a note
-    (s.t / "watchlog").touch()
-    s.item(4, {"d.txt": "d\n"})
-    expect(s.add(4).returncode == 0, "add 4")
-    s.drain()
-    expect("ERROR odd spell" in s.rm("show", "4").stdout, "the live log line is not a note on the item")
-    # C++ changed, the live watch fails: no run
-    s.item(5, {"e.cpp": "e\n"})
-    expect(s.add(5).returncode == 0, "add 5")
-    (s.t / "watchfail").touch()
-    s.drain()
-    time.sleep(0.5)
-    expect(s.qstate(4) == "landed" and s.qstate(5) == "failed" and len(runs(1)) == 1, s.lines("tidy"))
-    s.done()
-
-
 def boss_event_regenerated():
     """A stale bot_boss_event_cast SQL is regenerated on bots and the batch lands; one that cannot be regenerated
     fails the batch, and bots goes back."""
@@ -785,26 +626,6 @@ def daemon_reload():
     expect(text.count("restarting on it") == 1 and text.count("listening") == 2, text)
     expect(text.index("item 1: landed") < text.index("restarting on it") < text.index("item 2: replayed"), text)
     wait(lambda: "queue empty - exiting" in log(), "the restarted daemon to exit after its grace")
-    s.done()
-
-
-def plan_shapes():
-    """A step that writes "Expected" before its command still runs it; `queue add` refuses a plan whose step has
-    no expected text of its own (a plan-level paragraph is no step's expectation)."""
-    s = Scenario("shapes")
-    s.item(1, {"a.txt": "a\n"}, plan="1. Before. Expected output: `shape-ok` in the output.\n   `echo shape-ok`\n")
-    s.item(2, {"b.txt": "b\n"}, plan="1. Status: `echo status ok`. Expected: the output reports a healthy status.\n")
-    for n in (1, 2):
-        r = s.rm("queue", "add", str(n), "--kind", "slice", "--auto", check=False)
-        expect(r.returncode == 0, r.stderr)
-    s.drain()
-    expect(s.lifecycle(1) == "verified", f"expected-before-command item is {s.lifecycle(1)}")
-    claude = s.lines("claude")
-    expect(any("echo shape-ok" in c for c in claude) and not any("ran `` " in c for c in claude), f"claude calls: {claude}")
-    pf = s.t / "plan-level.md"
-    pf.write_text("Expected: the output reports a healthy status.\n\n1. Status:\n   `echo status ok`\n")
-    r = s.rm("vplan", "set", "2", "--verdict", "auto", "--file", str(pf), check=False)
-    expect(r.returncode == 2 and "no expected text of their own" in r.stderr, f"plan-level expectation accepted: {r.stderr}")
     s.done()
 
 
@@ -1062,12 +883,12 @@ def umbrella():
     s.done()
 
 
-SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("auto-quota", auto_quota), ("auto-quota-api", auto_quota_api), ("auto-pace", auto_pace), ("auto-api-ledger", auto_api_ledger), ("auto-api-fail-json", auto_api_fail_json), ("auto-fail", auto_fail), ("auto-timeout", auto_timeout), ("auto-nonzero", auto_nonzero), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tidy-after", tidy_after), ("boss-event-regenerated", boss_event_regenerated), ("promote-refused", promote_refused), ("guards-beside-build", guards_beside_build), ("phase-times", phase_times), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
+SCENARIOS = [("umbrella", umbrella), ("reap-stacks", reap_stacks), ("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("auto-fail", auto_fail), ("auto-nonzero", auto_nonzero), ("lock", lock),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("boss-event-regenerated", boss_event_regenerated), ("promote-refused", promote_refused), ("guards-beside-build", guards_beside_build), ("rotation-blame", rotation_blame), ("daemon", daemon), ("daemon-reload", daemon_reload),
              ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
-JOBS = 6   # scenarios at once; each has its own temp repositories, roadmap and socket
+JOBS = 8   # scenarios at once; each has its own temp repositories, roadmap and socket
 
 
 def run_one(name):

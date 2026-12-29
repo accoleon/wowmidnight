@@ -24,8 +24,6 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 
 No `rate_limits` in the input (API-key session) -> "unavailable", exit 3.
 
-Test: `tools/usage/tests/selftest.sh` (the pace and ledger cases: `tools/usage/tests/test_pace.py`).
-
 ## Pace
 
 `usage pace` spreads two refilling budgets evenly over their cycles. A pace is the use so far over the even use by
@@ -120,8 +118,6 @@ offers on the whole weekly limit are paced on; a reset for some models or the fi
 due at `reset_use_at` (95) percent of the week or `reset_lead_h` (6) hours before it expires; then the status line shows
 `USE FREE RESET`, the prompt hook tells the session, and `notify-send` fires once per reason. The reset leaves the
 weekly reset day where it is.
-
-Test: `tools/usage/tests/test_offers.py`.
 
 ## Run rows
 

@@ -134,10 +134,3 @@ core grants for free (TraitCond type Granted whose specialization set holds the 
 purchased, with the grant subtracted from the logged rank. Tables: TraitTreeLoadout's class tree through the
 class skill lines, TraitNode, TraitNodeXTraitNodeEntry, TraitNodeEntry, TraitCond, TraitNodeXTraitCond,
 TraitNodeGroupXTraitCond, TraitNodeGroupXTraitNode, TraitNodeEntryXTraitCond, SpecSetMember.
-
-## Tests
-
-`python3 tools/stage-library/tests/test_stage_library.py` (offline, no model): the encoder against the decoder port
-on logged talent trees and on every spec's compiled `bot_talent_build` rows (when the Zygor addon and lua are
-present), the slot map, the name generator, the percentile pick, the points guard, a golden `from-report` from a
-fixture cache, the crafted-stat pair of a logged player (`tests/fixtures/crafted-player.json`), and the committed library's files. `python3 tools/tests/stage-check.py` covers `check`.

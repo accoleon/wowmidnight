@@ -59,8 +59,7 @@ row either way, because a highlight is invisible to everything but an eye.  In w
 readiness signal (`wait-bar`) and an assertion should name a field.
 
 Verification of THIS file is offline: `--dry-run` prints every command the file would issue (no
-docker, no slice), `--selftest` proves the parser, the tables and the expansion, and
-`tools/client-testing/tests/selftest.sh` runs both plus the Lua/pixel-bridge selftests.
+docker, no slice), `--selftest` proves the parser, the tables and the expansion.
 """
 
 from __future__ import annotations

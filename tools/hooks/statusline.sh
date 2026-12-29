@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RATE_SUSTAINABLE=90
 RATE_GUARD_WK=0.142857
 in=$(cat) # the session JSON on stdin: context window, model, cost
-# One clock read per redraw; WOW_NOW pins it (tools/hooks/tests/statusline.sh, item 525).
+# One clock read per redraw; WOW_NOW pins it.
 now=${WOW_NOW:-$(date +%s)}
 cache="$STATE/statusline"
 # Cache age (item 539). Past STALE_SEC the cached facts get a dim "(4m ago)": the redraw that finds a
@@ -22,7 +22,7 @@ cache="$STATE/statusline"
 STALE_SEC=120
 age=0; [ -f "$cache" ] && age=$(( now - $(stat -c %Y "$cache") ))
 if [ ! -f "$cache" ] || [ "$age" -gt 60 ]; then
-  # WOW_REFRESH_CMD stands in for the refresh in tools/hooks/tests/statusline.sh (no docker there)
+  # WOW_REFRESH_CMD replaces the refresh
   setsid "${WOW_REFRESH_CMD:-$ROOT/tools/hooks/statusline-refresh.sh}" --if-idle </dev/null >/dev/null 2>&1 &
 fi
 # Colours: labels dim, percentages green/yellow/red by load, reset times cyan. NO_COLOR=1 turns them off.

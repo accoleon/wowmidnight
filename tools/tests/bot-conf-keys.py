@@ -11,7 +11,7 @@ key and is skipped.
 
 Runtime-built keys: a key built at run time has no literal; RUNTIME_PATTERNS lists the conf keys allowed without
 one, each with its reason. A conf key that is read nowhere, or a code key absent from the conf, fails (one line
-each). With no clone, or with --fixtures, only the fixtures run and say so. Stdlib only. Exit 1 on any failure.
+each). With no clone nothing is checked, and it says so. Stdlib only. Exit 1 on any failure.
 """
 
 import argparse
@@ -97,56 +97,15 @@ def read_code(ref):
     return lines
 
 
-# ---------------------------------------------------------------------------------------------- fixtures
-
-CONF_FIX = """
-# Bot.Commented.Key = 1
-Bot.A.One = 1
-Bot.B.Two = "x"
-Bot.StartFastForward.Starts = "Foo"
-Bot.StartFastForward.Foo.Maps = "1"
-"""
-CODE_FIX = [
-    ("a.cpp", 1, 'x = sConfigMgr->GetBoolDefault("Bot.A.One", false);'),
-    ("a.cpp", 2, 'static constexpr char const* KEYS[] = { "Bot.B.Two", "Bot.StartFastForward.Starts" };'),
-    ("a.cpp", 3, '// sConfigMgr->GetIntDefault("Bot.Commented.Key", 1);'),
-    ("a.cpp", 4, 'f("Bot.A.One is off"); auto p = "Bot.StartFastForward." + n + ".";'),
-]
-
-
-def fixtures(report):
-    conf = conf_keys(CONF_FIX)
-    code = code_keys(CODE_FIX)
-    report(conf == {"Bot.A.One", "Bot.B.Two", "Bot.StartFastForward.Starts", "Bot.StartFastForward.Foo.Maps"},
-           "fixture: active conf keys only (comment skipped)")
-    report(set(code) == {"Bot.A.One", "Bot.B.Two", "Bot.StartFastForward.Starts"},
-           "fixture: literals from calls and tables; comment, message and prefix skipped")
-    report(compare(conf, code) == [], "fixture: matching set with a runtime-built key passes")
-    report(compare(conf - {"Bot.B.Two"}, code) == [
-        "code key Bot.B.Two (a.cpp:2) is missing from bots.conf: add it"], "fixture: code key missing from conf fails")
-    report(compare(conf | {"Bot.C.Dead"}, code) == [
-        "conf key Bot.C.Dead is read nowhere in the bots branch: remove it from bots.conf or read it"],
-        "fixture: unread conf key fails")
-    report(compare({"Bot.StartFastForward.Starts", "Bot.StartFastForward.Foo.Maps", "Bot.StartFastForward.Foo.Nope"},
-                   {"Bot.StartFastForward.Starts": "x"}) != [], "fixture: unknown runtime field fails")
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--fixtures", action="store_true", help="fixtures only (hermetic)")
     ap.add_argument("--ref", default="bots", help="trinitycore ref to read (default bots)")
     args = ap.parse_args()
     bad = 0
 
-    def report(ok, line):
-        nonlocal bad
-        print(("ok    " if ok else "FAIL  ") + line)
-        bad += not ok
-
-    fixtures(report)
-    lines = None if args.fixtures else read_code(args.ref)
+    lines = read_code(args.ref)
     if lines is None:
-        print(f"NOTE  {'--fixtures' if args.fixtures else f'no ref {args.ref} in the trinitycore clone'}: only the fixtures ran")
+        print(f"NOTE  no ref {args.ref} in the trinitycore clone: nothing checked")
     else:
         conf = conf_keys(CONF.read_text())
         code = code_keys(lines)

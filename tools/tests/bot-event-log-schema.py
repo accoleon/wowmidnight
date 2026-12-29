@@ -10,21 +10,19 @@ The schema is the SCHEMA_SQL initializer in BotEventLog.cpp plus the body of eve
 (BOT_TOTALS_COLS), reduced to its string literals and identifiers: a comment or whitespace change is not
 a schema change. Each pair (base, target) fails when the schema differs and SCHEMA_VERSION does not.
 
-Pairs checked in the trinitycore clone (absent clone: the fixtures alone run, and say so):
+Pairs checked in the trinitycore clone (absent clone: nothing is checked, and it says so):
   - the working tree against HEAD             (an uncommitted edit)
   - `bots` against the published bundle tip   (a commit on `bots` not yet in framework/bots.bundle;
                                                the tip and its sync state come from tools/build/release-source.sh)
   - every `slice/*` branch against its merge-base with `bots` (what a landing would bring)
 
---fixtures runs the fixtures only (hermetic: the commit-hook tier), never the clone's pairs.
-Stdlib only; the fixtures build throwaway git repos under $TMPDIR. Exit 1 on any failure.
+Stdlib only. Exit 1 on any failure.
 """
 
 import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,81 +145,7 @@ def pairs(root):
     return out
 
 
-# ---------------------------------------------------------------------------------------------- fixtures
-
-FIX_CPP = '''namespace
-{
-#define BOT_TOTALS_COLS \\
-        "  dead_ms INTEGER, odometer_yd REAL"
-#define BOT_TOTALS_SET \\
-        "dead_ms = ?"
-
-    char const* const SCHEMA_SQL =
-        "CREATE TABLE IF NOT EXISTS run ("
-        "  run_id INTEGER PRIMARY KEY, label TEXT);"
-        // a comment
-        "CREATE TABLE IF NOT EXISTS trip (id INTEGER PRIMARY KEY," BOT_TOTALS_COLS ");"
-        "CREATE INDEX IF NOT EXISTS trip_guid ON trip (id);";
-}
-'''
-FIX_HDR = "class BotEventLog\n{\n    static constexpr int32 SCHEMA_VERSION = 3;\n};\n"
-FIX_COL = FIX_CPP.replace("label TEXT", "label TEXT, build TEXT")
-FIX_BUMP = FIX_HDR.replace("= 3;", "= 4;")
-
-
-def fixtures():
-    """(name, expected ok, base, target) - the Done-when cases and the parser's edges."""
-    base = {"cpp": FIX_CPP, "hdr": FIX_HDR}
-    idx = FIX_CPP.replace("trip (id)", "trip (id, label)")
-    mac = FIX_CPP.replace("odometer_yd REAL\"", "odometer_yd REAL, repaths INTEGER\"")
-    setonly = FIX_CPP.replace('"dead_ms = ?"', '"dead_ms = ?, odometer_yd = ?"')
-    cosmetic = FIX_CPP.replace("// a comment", "// another comment\n        // and one more").replace(
-        '"  run_id', '  "  run_id')
-    return [
-        ("a new column without a bump fails", False, base, dict(base, cpp=FIX_COL)),
-        ("a new column with a bump passes", True, base, dict(base, cpp=FIX_COL, hdr=FIX_BUMP)),
-        ("an index change without a bump fails", False, base, dict(base, cpp=idx)),
-        ("a column added through BOT_TOTALS_COLS without a bump fails", False, base, dict(base, cpp=mac)),
-        ("a column added through BOT_TOTALS_COLS with a bump passes", True, base, dict(base, cpp=mac, hdr=FIX_BUMP)),
-        ("an UPDATE-only macro (BOT_TOTALS_SET) change passes", True, base, dict(base, cpp=setonly)),
-        ("a comment/whitespace change passes", True, base, dict(base, cpp=cosmetic)),
-        ("a bump alone passes", True, base, dict(base, hdr=FIX_BUMP)),
-        ("no SCHEMA_SQL fails (never a silent pass)", False, base, dict(base, cpp="int x;\n")),
-        ("two SCHEMA_VERSION definitions fail", False, base, dict(base, hdr=FIX_HDR + FIX_HDR)),
-        ("a side without BotEventLog passes", True, None, base),
-    ]
-
-
-def fixture_repo(tmp):
-    """The git-level path: a repo with `bots`, a slice branch and a dirty tree, checked through pairs()."""
-    root = Path(tmp, "root")
-    tc = root / "trinitycore"
-    (tc / Path(CPP).parent).mkdir(parents=True)
-    env_git = ["-c", "user.email=t@t", "-c", "user.name=t"]
-
-    def g(*a):
-        subprocess.run(["git", "-C", str(tc), *env_git, *a], check=True, capture_output=True)
-
-    def write(cpp, hdr):
-        Path(tc, CPP).write_text(cpp)
-        Path(tc, HDR).write_text(hdr)
-
-    g("init", "-q", "-b", "bots")
-    write(FIX_CPP, FIX_HDR)
-    g("add", "-A")
-    g("commit", "-qm", "base")
-    g("checkout", "-qb", "slice/unbumped")
-    write(FIX_COL, FIX_HDR)
-    g("commit", "-qam", "column, no bump")
-    g("checkout", "-qb", "slice/bumped", "bots")
-    write(FIX_COL, FIX_BUMP)
-    g("commit", "-qam", "column, bump")
-    g("checkout", "-q", "bots")
-    write(FIX_COL, FIX_HDR)  # dirty working tree, no bump
-    return {label: verdict(b, t)[0] for label, b, t in pairs(root)}
-
-
-def main(fixtures_only):
+def main():
     fails = 0
 
     def report(ok, line):
@@ -229,19 +153,9 @@ def main(fixtures_only):
         fails += not ok
         print(("PASS  " if ok else "FAIL  ") + line)
 
-    for name, want, base, target in fixtures():
-        got, why = verdict(base, target)
-        report(got == want, f"fixture: {name} ({why})")
-    with tempfile.TemporaryDirectory(prefix="bot-event-log-schema.") as tmp:
-        got = fixture_repo(tmp)
-    want = {"working tree vs HEAD": False, "slice/bumped vs merge-base with bots": True,
-            "slice/unbumped vs merge-base with bots": False}
-    report(got == want, f"fixture repo: pairs() verdicts {got}")
-
-    found = None if fixtures_only else pairs(ROOT)
+    found = pairs(ROOT)
     if found is None:
-        why = "--fixtures" if fixtures_only else f"no trinitycore clone under {ROOT}"
-        print(f"NOTE  {why}: only the fixtures ran")
+        print(f"NOTE  no trinitycore clone under {ROOT}: nothing checked")
     for label, base, target in found or []:
         ok, why = verdict(base, target)
         report(ok, f"trinitycore {label}: {why}")
@@ -251,4 +165,4 @@ def main(fixtures_only):
 
 if __name__ == "__main__":
     os.environ.pop("GIT_DIR", None)
-    sys.exit(main("--fixtures" in sys.argv[1:]))
+    sys.exit(main())

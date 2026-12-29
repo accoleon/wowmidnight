@@ -87,8 +87,3 @@ The loop holds nothing else. The terminal shows each session's text and tool cal
 `run --resume <stamp-dir>` reloads `state.json` and continues: settled items stay settled, a `queued` item only
 waits for its landing, a `pending` item starts, and an item left `running` by an interrupted loop starts a new
 session without counting the cut-off one against `--max-attempts`.
-
-## Tests
-
-`tools/item-watch/tests/selftest.sh` runs `test_item_watch.py` against a fake roadmap, usage and claude: no stack,
-no model call.

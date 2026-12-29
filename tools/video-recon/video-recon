@@ -20,8 +20,7 @@ A retail UI shows `Name says: <text>` in the chat frame, so the OCR is usually a
 source than the speech recogniser; the speech gives the voice-over timing and catches lines the UI
 did not show. Each is fuzzy-matched to `hotfixes.broadcast_text` (Text = male form, Text1 = female).
 
-The matcher (normalisation, placeholders, scoring) is stdlib only and is exercised by
-tools/tests/video-recon.py; click, whisper and the DB access are imported lazily.
+The matcher (normalisation, placeholders, scoring) is stdlib only; click, whisper and the DB access are imported lazily.
 Regions are for a 1920x1080 retail UI (default layout, as in the reference video); `--regions`
 overrides them with a JSON file.
 """

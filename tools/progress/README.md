@@ -46,5 +46,3 @@ finished run shows `[done]` and the first line of its final text.
 | `--json` | the same data as a JSON list |
 | `--since HOURS` | window for finished and ended runs (default 24) |
 | `--tail N` | recent tool calls shown (default 3) |
-
-Tests: `tools/progress/tests/selftest.sh` (synthetic transcripts, fake docker, offline).

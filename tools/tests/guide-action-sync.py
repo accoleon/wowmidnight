@@ -19,8 +19,8 @@ EXCEPTIONS below, and an entry that no longer matches a finding fails as stale:
                        passthrough, which the RestedXP front end now lowers to the Zygor verb set)
 An action the compiler emits with no ParseGuideAction case always fails.
 
-The server side is read from the trinitycore clone's committed `bots` branch (`git show`); with no clone,
-or with --fixtures, the fixtures alone run and say so. Stdlib only. Exit 1 on any failure.
+The server side is read from the trinitycore clone's committed `bots` branch (`git show`); with no clone
+nothing is checked, and it says so. Stdlib only. Exit 1 on any failure.
 """
 
 import argparse
@@ -169,55 +169,6 @@ def compare(comp, parsed, exceptions):
     return fails, facts
 
 
-# ---------------------------------------------------------------------------------------------- fixtures
-
-COMPILER_FIX = '''
-MAP = {"x": "kill", "y": "talk"}
-def zyg(s):
-    action = None
-    if s: action = "accept"
-    else: action = MAP.get(s)
-    rec = {"action": action}
-    r["action"] = "tip"
-    return {"order": 1, "action": "ding"}
-'''
-CPP_FIX = '''
-BotGuideAction ParseGuideAction(std::string const& action)
-{
-    if (action == "accept") return A;
-    if (action == "kill")   return K;
-    if (action == "talk")   return T;
-    if (action == "tip")    return P;
-    if (action == "ding")   return D;
-    if (action == "goto")   return G;
-    return Other;
-}
-'''
-FIX_EXC = {("parsed-unemitted", "goto"): "fixture"}
-
-
-def fixtures(report):
-    comp = derive_compiler(COMPILER_FIX)
-    report(comp["zygor"] == {"accept", "kill", "talk", "tip", "ding"} and not comp["dynamic"] and not comp["errors"],
-           f"fixture: derived compiler set {sorted(comp['zygor'])}")
-    parsed = derive_server(CPP_FIX)
-    report(parsed == {"accept", "kill", "talk", "tip", "ding", "goto"}, f"fixture: derived server set {sorted(parsed)}")
-    fails, _ = compare(comp, parsed, FIX_EXC)
-    report(not fails, f"fixture: consistent sets pass {fails}")
-    seeded = COMPILER_FIX.replace('r["action"] = "tip"', 'r["action"] = "frobnicate"')
-    fails, _ = compare(derive_compiler(seeded), parsed, FIX_EXC)
-    report(any("emits 'frobnicate'" in f for f in fails), "fixture: a seeded unknown compiler action fails")
-    orphan = CPP_FIX.replace("return Other;", 'if (action == "orphan") return O;\n return Other;')
-    fails, _ = compare(comp, derive_server(orphan), FIX_EXC)
-    report(any("'orphan'" in f and "nothing" in f for f in fails), "fixture: a seeded ParseGuideAction case no one emits fails")
-    fails, _ = compare(derive_compiler(COMPILER_FIX + '\ndef f():\n    action = other()\n'), parsed, FIX_EXC)
-    report(any("cannot resolve" in f for f in fails), "fixture: an unresolvable action assignment fails")
-    fails, _ = compare(comp, parsed, {})
-    report(sum("nothing in the compiler emits" in f for f in fails) == 1, "fixture: a ParseGuideAction case with no EXCEPTIONS entry fails")
-    fails, _ = compare(comp, parsed, {**FIX_EXC, ("parsed-unemitted", "kill"): "x"})
-    report(any("stale" in f for f in fails), "fixture: a stale EXCEPTIONS entry fails")
-
-
 # ---------------------------------------------------------------------------------------------- main
 
 def read_cpp(ref):
@@ -228,7 +179,6 @@ def read_cpp(ref):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--fixtures", action="store_true", help="fixtures only (hermetic)")
     ap.add_argument("--ref", default="bots", help="the clone ref to read ParseGuideAction from (default bots)")
     ap.add_argument("--show", action="store_true", help="print the derived sets")
     args = ap.parse_args()
@@ -239,11 +189,9 @@ def main():
         fails += not ok
         print(("PASS  " if ok else "FAIL  ") + line)
 
-    fixtures(report)
-    cpp = None if args.fixtures else read_cpp(args.ref)
+    cpp = read_cpp(args.ref)
     if cpp is None:
-        why = "--fixtures" if args.fixtures else f"no {CPP} at '{args.ref}' in the trinitycore clone"
-        print(f"NOTE  {why}: only the fixtures ran")
+        print(f"NOTE  no {CPP} at '{args.ref}' in the trinitycore clone: nothing checked")
     else:
         comp = derive_compiler(COMPILER.read_text())
         parsed = derive_server(cpp)

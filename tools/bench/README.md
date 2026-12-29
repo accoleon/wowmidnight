@@ -35,9 +35,3 @@ A line that is not valid JSON is counted in `malformed_lines` and skipped; unkno
 | `top_tools` | top 5 tool names by summed `result_bytes` (tool name resolved through its `tool_use.id`) |
 | `commands` | per-Bash-command-shape `count`, `result_bytes`, `max_result_bytes` over main sessions + subagents (evidence for noise-guard hook rules); the shape (JSON key `program`) is taken from `input.command` with leading `cd … &&`/`cd …;` and `VAR=…` assignments stripped, then the program plus up to W-1 following bare-word subcommands, stopping at the first flag/path (`git status -s` → `git status`, `git -C t show` → `git`, `cat a/b` → `cat`; `--words 1` = program only); result bytes resolved through `tool_use.id`, sorted total desc |
 | `malformed_lines` | JSON lines that failed to parse (never fatal) |
-
-## Test
-
-`tools/bench/tests/selftest.sh` builds a synthetic transcript dir in a `mktemp` dir and asserts the
-exact metric values above with `python3` extraction through the repo shell harness; no network and no
-model calls. It also asserts a malformed line is counted without crashing.

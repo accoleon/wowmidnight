@@ -116,7 +116,7 @@ default and read site, every migration finding (order conflicts, duplicate names
 ### The fixtures
 
 `framework/tests/` holds the harnesses that exercise `lib/guards.mjs` (and, through it, `work.sh`'s gate
-wiring and `client.sh`'s routing) against disposable roots built under
+wiring) against disposable roots built under
 `${TMPDIR:-/tmp}/guards-fixture` — real git repos, a real bundle, stub `docker`/`python3` where a fixture
 needs them, no live service. Each derives the repo root from its own location, prints `PASS`/`FAIL` per
 assertion and exits non-zero on any failure:
@@ -124,10 +124,8 @@ assertion and exits non-zero on any failure:
 - `bash framework/tests/guards-fixture.sh` — the guard decisions: `check`, `integration`, the
   `--targets` gate, the pure predicates, the mutable recheck.
 - `bash framework/tests/guards-fixes.sh` — the end-to-end regressions: fail-closed liveness, no
-  mutation before a refusal, `client.sh`'s `stacks/active/<slice>` routing, invocation robustness,
+  mutation before a refusal, invocation robustness,
   the migration delegation.
-- `bash framework/tests/guards-drift.sh` — an older or missing bundle does not hold a
-  promotion up; nor does an `origin/master` that moved on.
 
 ### Reading the retired numbering
 

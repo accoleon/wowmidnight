@@ -435,8 +435,3 @@ unless `--offline`: a creature entry missing from `world.creature_template`, a s
 `SpellName`, an encounter id that is not a client `DungeonEncounter` of the file's map, and a tactic verb, selector,
 role or condition the engine's `BotEncounter.cpp` (`--engine`, default `trinitycore/src/server/game/Bots/`) does not
 name, or one it names that the compiler does not know.
-
-## Tests
-
-`uv run --script tools/dungeon-guide/tests/test_dungeon_guide.py` (offline fixtures, a fake world DB command and a
-fake nav-links); `tools/guide-compiler/tests/selftest.sh` runs it with the guide compiler's tests.

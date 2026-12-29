@@ -3,8 +3,8 @@
  * show, in present tense. A roadmap item, run, patch or slice number, a date or an evidence count belongs
  * in the commit message and the roadmap record.
  *
- * Dependency-free so `guards.mjs` (the integration blocker), `tools/hooks/guidance-rules.ts` (the
- * PreToolUse refusal) and `tools/tests/code-comment-markers.ts` (the check.sh suite) share one definition.
+ * Dependency-free so `guards.mjs` (the integration blocker) and `tools/hooks/guidance-rules.ts` (the
+ * PreToolUse refusal) share one definition.
  */
 
 /** One regex for C++ and SQL comment text; game-data numbers (spell ids, ranks) never match. */

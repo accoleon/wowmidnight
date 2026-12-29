@@ -87,4 +87,4 @@ the console over Remote Access and the rest of the day-to-day commands are in
 - [`docs/dev-stacks.md`](docs/dev-stacks.md): per-slice stacks for development.
 - [`framework/README.md`](framework/README.md): the `bots` branch and how it is packaged.
 - [`AGENTS.md`](AGENTS.md): the rules every contributor and agent follows, and the map to the rest.
-- `./check.sh`: the guard suite (`--fast` for the docker-free tier).
+- `./check.sh`: the test suites.

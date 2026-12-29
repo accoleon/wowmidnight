@@ -10,7 +10,6 @@ both import: the one source of world facts for both.
 | `world.py` | `Db` (the SELECT-only connection) and `World` (the tables loaded once; one function per fact) |
 | `defects.py` | findings as build output: `defects.tsv`, the report's "Defects" section, the dead-target SQL |
 | `cli.py`, `tc-probe` | the argparse front end |
-| `tests/selftest.sh` | offline tests: a fake docker and a fake mysql, no stack |
 
 ## The snapshot
 

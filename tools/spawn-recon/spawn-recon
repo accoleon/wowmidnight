@@ -14,7 +14,7 @@ Wowhead NPC pages are optional notes, never a timing source. Wowhead and guide p
 tools/lib/pageload.py: a plain fetch, else headless Firefox over WebDriver BiDi. See README.md.
 
 The parsers, the log analysis, the spec merge and the SQL rendering are standard library; click, plumbum,
-websockets and wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
+websockets and wowdb2 are imported lazily.
 """
 
 import csv

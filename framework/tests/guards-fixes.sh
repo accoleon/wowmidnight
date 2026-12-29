@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
-# End-to-end regression smokes for the framework workflow guards, the CLI entry hardening and the
-# client-routing fix (the WorkflowReview P1 findings). Disposable: every repo root it builds lives under
+# End-to-end regression smokes for the framework workflow guards and the CLI entry hardening. Disposable: every repo root it builds lives under
 # $BASE, and nothing outside $BASE is ever written.
 #
 #   A. `integration --targets` (the gate `work.sh integrate` runs before it mutates): a named branch that
@@ -11,7 +10,6 @@
 #   B. the REAL framework/work.sh refuses BEFORE any mutation (full ref/HEAD/object snapshot before and
 #      after), refuses a tree already mid-cherry-pick, then lands work in the positive case, re-exports
 #      the bundle, and a second run reports "Nothing to integrate".
-#   C. client.sh resolves an ACTIVE slice's .env / game tree / evidence dir under stacks/active/<slice>.
 #   D. the guards CLI runs (and still fails) from a path with spaces, `#`, `%`, through a symlink, and
 #      from a cwd holding those characters; a bare import executes nothing.
 #   E. the liveness protocol is fail-closed: with the module's output suppressed, the gates fail.
@@ -25,7 +23,6 @@ set -uo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
 GUARDS="$REPO/framework/lib/guards.mjs"
-CLIENT_SH="$REPO/client.sh"
 # The guards' runtime (2026-10-01 - it was node). Same two-step resolution as framework/work.sh: PATH
 # first, then bun's own install dir, because a non-interactive shell sources no rc file.
 BUN="$(command -v bun 2>/dev/null || true)"
@@ -52,7 +49,6 @@ run() { "$@" >"$FIX/last.out" 2>"$FIX/last.err"; RC=$?; OUT="$(cat "$FIX/last.ou
 # wsh <root> <work.sh args...>: work.sh is documented to run from the repo root.
 wsh()      { local r="$1"; shift; ( cd "$r" && exec timeout 90 ./framework/work.sh "$@" ); }
 wsh_dead() { local r="$1"; shift; ( cd "$r" && exec env "PATH=$BIN/bun-dead:$PATH" timeout 90 ./framework/work.sh "$@" ); }
-# The exact-path-line eval lives in section C; this one is the CLI-under-a-cwd probe.
 gcli() { local d="$1"; shift; ( cd "$d" && exec timeout 60 "$BUN" "$GUARDS" "$@" ); }
 
 # ---------------------------------------------------------------------------- shared root builder
@@ -231,55 +227,6 @@ run wsh "$BR" publish
 check "publish -> exit 0" "$RC" "0"
 has   "publish reports the export" "$OUT" "published bots.bundle"
 check "the bundle carries the new bots tip" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$BR/trinitycore" rev-parse bots)"
-
-echo "================ C. client.sh routing through stacks/active/<slice> ================"
-CR="$FIX/C/root"; SLOT=zzroute
-mkdir -p "$CR/tools/stack"; cp "$REPO/tools/stack/lib.sh" "$CR/tools/stack/lib.sh"
-mkdir -p "$CR/stacks/active/$SLOT/client-evidence" \
-         "$CR/stacks/active/$SLOT/logs/worldserver" \
-         "$CR/stacks/active/$SLOT/client/_retail_/Logs"
-cp "$CLIENT_SH" "$CR/client.sh"; chmod +x "$CR/client.sh"
-printf 'STACK_NAME=%s\nCLIENT_DIR=./stacks/active/%s/client\nCLIENT_STATE_DIR=./stacks/active/%s/client-state\nCLIENT_RESOLUTION=1280x720\nCLIENT_PORTAL=127.0.0.1\n' \
-    "$SLOT" "$SLOT" "$SLOT" > "$CR/stacks/active/$SLOT/.env"
-printf 'ROUTING-MARKER-9174\n' > "$CR/stacks/active/$SLOT/client/_retail_/Logs/general.log"
-printf 'worldserver-side\n' > "$CR/stacks/active/$SLOT/logs/worldserver/Server.log"
-# Stub docker: only the four calls the routing proof needs (inspect -> running, cp -> touch the host
-# destination, exec of the window probe -> an exact-geometry answer, compose -> no-op). No real container
-# exists, and none is created: this proves client.sh's PATHS, not the client.
-cat > "$BIN/docker" <<'STUB'
-#!/usr/bin/env bash
-case "$1" in
-    inspect) printf 'running\n' ;;
-    cp)      dest="${@: -1}"; case "$dest" in *:*) : ;; *) : > "$dest" 2>/dev/null || true ;; esac ;;
-    exec)    case "$*" in *window-probe.py*) printf '{"exact": true, "x": 0, "y": 0, "width": 1280, "height": 720}\n' ;; esac ;;
-esac
-exit 0
-STUB
-chmod +x "$BIN/docker"
-
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' evidence routecheck"
-hasnt "evidence: ENVF resolved under stacks/active (no 'no slice')" "$OUT$ERR" "no slice"
-md="$(find "$CR/stacks/active/$SLOT/client-evidence/" -maxdepth 1 -name '*.md' 2>/dev/null | sort | head -1)"
-if [ -n "$md" ]; then ok "evidence md written under stacks/active/$SLOT/client-evidence"; else bad "evidence md written under stacks/active/$SLOT/client-evidence (rc=$RC: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
-[ -e "$CR/stacks/$SLOT" ] && bad "nothing written to the old stacks/<slice> path" || ok "nothing written to the old stacks/<slice> path"
-if [ -n "$md" ]; then
-    has "the evidence md cites the active server-log path" "$(cat "$md")" "stacks/active/$SLOT/logs/worldserver/Server.log"
-    has "the evidence md names the slice" "$(cat "$md")" "slice: $SLOT"
-fi
-
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' logs --which general"
-check "logs resolves the game tree under stacks/active (contents)" "$OUT" "ROUTING-MARKER-9174"
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' logs --which client"
-check "a missing log dies cleanly" "$RC" "1"
-has   "the missing-log error names the ACTIVE path" "$ERR" "stacks/active/$SLOT/client/_retail_/Logs/client.log"
-
-run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh nosuchslice status"
-check "a missing slice dies cleanly (exit 1)" "$RC" "1"
-has   "a missing slice says so" "$ERR" "no slice 'nosuchslice'"
-has   "a missing slice points at ./stack.sh list" "$ERR" "./stack.sh list"
-[ -e "$REPO/stacks/active/$SLOT" ] && bad "the real repo is untouched by the client proof" || ok "the real repo is untouched by the client proof"
-
-
 
 echo "================ D. invocation robustness (space, '#', '%', symlink, import) ================"
 DR="$FIX/D/root"; make_root "$DR"

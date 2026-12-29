@@ -307,8 +307,3 @@ Nalorakk; Guardian tank, Holy healer, Elemental, Arms, Subtlety):
   DamageTaken/Enemies pages (the same events), and the report says so.
 - stops loudly: `survival` and `healer` (no DamageTaken/Friendlies or Healing pages are cached) and the reference
   stand (no position pages: `--ref-stand` is required).
-
-## Tests
-
-`tools/mplus-compare/tests/selftest.sh` (pytest over a generated cache and database; registered in
-`tools/tests/run-all.sh` and `tools/tests/precommit-map.txt`).

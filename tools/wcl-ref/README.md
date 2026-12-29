@@ -223,7 +223,3 @@ answers in `$RUNTIME_ROOT/cache/spell-cooldowns.json` together with the DB2 buil
 `rebuild` rewrites every stored `.json` and `.txt`, or those of the references named, from the cache alone (`--stage` also the `.stage`, from the
 stage-library cache); it lists the references whose responses are missing and exits 2. `--online` queries what the cache
 lacks (the stored report and fight, never a new kill) and prints the points spent.
-
-## Tests
-
-`tools/wcl-ref/tests/selftest.sh`: a fixture cache and a fake transport; no network, no DB2.
