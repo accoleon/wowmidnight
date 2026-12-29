@@ -1,9 +1,9 @@
 """`mplus-compare timeline`: each member of our keys beside the logged member of its specialization, on the key's clock, by phase.
 
-Each side, a log or a key of ours, is read into one plain dictionary (`read_log`, `read_key`) and every number is counted from those by one
-rule. A key is compared with the log `mplus-run report` compares it with. A phase begins and ends with an event: a gather's `draw` runs from
-its begin to its stand, `stand` from there to its end, `walk` from there to the next phase's begin (phases.py); a boss is one
-phase. A phase our key ends early, by a death or the end of the archive, is compared with as many seconds of the log's phase.
+A log and a key of ours are read into the same rows, frames of Polars, and every number is counted from those by one rule (`plan`). A key is
+compared with the log `mplus-run report` compares it with. A phase begins and ends with an event: a gather's `draw` runs from its begin to its
+stand, `stand` from there to its end, `walk` from there to the next phase's begin (phases.py); a boss is one phase. A phase our key ends early,
+by a death or the end of the archive, is compared with as many seconds of the log's phase.
 
 What the two sources hold differs, and the reading levels it: a log has a member's place only at its casts, so ours is read at casts too; a
 log's `cast` events hold casts that other abilities make, which `made_casts` leaves out, and item effects, so idle seconds and casts count the spells both sides cast; our movement abilities are
@@ -12,17 +12,17 @@ member's seconds are left out of its idle seconds.
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import bisect
 import importlib.machinery
 import importlib.util
-import json
 import multiprocessing
 import os
-import re
 import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+
+import polars as pl
+from polars import col, lit, when
 
 HERE = Path(__file__).resolve().parent
 RUN_DIR = HERE.parent / "mplus-run"
@@ -31,8 +31,10 @@ if str(RUN_DIR) not in sys.path:
 
 import archive as arc  # noqa: E402
 import behind  # noqa: E402  (the casts the dungeon puts on a player)
+import frames  # noqa: E402
 import places  # noqa: E402
 import phases as route_phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
+import sides  # noqa: E402
 
 MC = None
 CAST_S = 2.5         # a member is without a cast from this long after its last one
@@ -84,74 +86,6 @@ def union(spans, lo, hi):
     return total
 
 
-def one_press(rows):
-    """[(t, name, target)] of [(t, name, target, source)] in the order of t: a name again within SAME_S, or from another feature within ROWS_S, is
-    the same press. The source of a logged movement ability is its spell id: a Charge is two spells."""
-    out, last = [], {}
-    for t, name, target, source in sorted(rows, key=lambda r: r[0]):
-        seen = last.get(name)
-        if seen and (t - seen[0] < SAME_S or source != seen[1] and t - seen[0] < ROWS_S):
-            continue
-        last[name] = (t, source)
-        out.append((t, name, target))
-    return out
-
-
-def health_pct(hp, most):
-    """None for an event that holds no health value."""
-    return None if hp is None or not most else 100 * hp / most
-
-
-def near(track, t, tol):
-    return MC.near_sample(track, t, tol) if track else None
-
-
-def yards(track, lo, hi):
-    """The chords of a track between the places of every STEP_S seconds, so that a side with more casts does not count a longer way."""
-    times, total, last = [p[0] for p in track], 0.0, None
-    t = lo
-    while t <= hi:
-        i = bisect.bisect_left(times, t)
-        if 0 < i < len(track):
-            a, b = track[i - 1], track[i]
-            k = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0
-            now = (a[1] + k * (b[1] - a[1]), a[2] + k * (b[2] - a[2]))
-            if last:
-                d = ((now[0] - last[0]) ** 2 + (now[1] - last[1]) ** 2) ** .5
-                total += d if d <= JUMP_YD else 0
-            last = now
-        t += STEP_S
-    return total
-
-
-def measure(side, member, lo, hi, shared):
-    """What a member does in [lo, hi): None when it lives for less than MIN_S of it."""
-    dead = side["dead"].get(member, [])
-    living = hi - lo - union(dead, lo, hi)
-    if living < MIN_S:
-        return None
-    presses = side["presses"].get(member, [])
-    casts = [t for t, name, _ in presses if name in shared]
-    covered = union([(t, t + CAST_S) for t in casts] + list(dead), lo, hi)
-    track, tank = side["track"].get(member, []), side["track"].get(side["tank"], [])
-    there = [p for p in track if lo <= p[0] < hi]
-    apart = []
-    if member != side["tank"]:
-        for p in there:
-            if q := near(tank, p[0], TANK_S):
-                apart.append(((p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2) ** .5)
-    return dict(s=hi - lo, living=living, idle=hi - lo - covered, casts=sum(lo <= t < hi for t in casts),
-                moves=dict(Counter(name for t, name, _ in presses if lo <= t < hi and name in MOVES)), yards=yards(track, lo, hi), distance=MC.med(apart) if len(apart) >= MIN_PLACES else None,
-                far=sum(d > FAR_YD for d in apart) / len(apart) if len(apart) >= MIN_PLACES else None, health=min((p[3] for p in there if p[3] is not None), default=None))
-
-
-def rates(x):
-    """A measure by the minute of living seconds."""
-    k = 60 / x["living"]
-    return dict(idle=x["idle"] * k, casts=x["casts"] * k, moves=sum(x["moves"].values()) * k, yards=x["yards"] * k, distance=x["distance"], far=x["far"],
-                health=x["health"])
-
-
 def cut_phases(read, end):
     """(phases, events) of one side from `phases.read`. A gather's `draw` runs from its begin to its stand, its `stand` to its end; without
     a stand it has neither. A `walk` is a way of the route, or else what follows a phase to the next begin."""
@@ -188,19 +122,19 @@ def first_death(side):
     return min((a for v in side["dead"].values() for a, _ in v), default=float("inf"))
 
 
-# ---------------------------------------------------------------- reading a log
+# ---------------------------------------------------------------- what no player pressed
 
 def made_casts(casts, spec):
     """The indices of [cast event] of one logged member, in the order of time, that it did not press: marked `fake`, put on it by the dungeon, or
     made by another of its abilities (MADE)."""
-    out, table = set(), MADE.get(spec, {})
+    out, table_ = set(), MADE.get(spec, {})
     for i, e in enumerate(casts):
         spell = e["abilityGameID"]
         if e.get("fake") or spell in ENVIRONMENT:
             out.add(i)
-        elif spell in table and not any(x.get("cost") for x in e.get("classResources") or []):
+        elif spell in table_ and not any(x.get("cost") for x in e.get("classResources") or []):
             beside = (x["abilityGameID"] for x in casts if abs(x["timestamp"] - e["timestamp"]) <= 1000 * WITH_S)
-            if table[spell] is None or any(x in table[spell] for x in beside):
+            if table_[spell] is None or any(x in table_[spell] for x in beside):
                 out.add(i)
     return out
 
@@ -218,159 +152,343 @@ def made_of(r):
     return {cast_key(v[i]) for g, v in by.items() for i in made_casts(v, players[g]["spec"])}
 
 
-def read_log(selector, layout_path, cache_dir):
+# ---------------------------------------------------------------- frames
+
+# the rows of a side. `grp`, `rank`, `nth`, `id` put casts of the same moment in the order of their sources; `seq` is the place of a row among its side's
+RAW = dict(member=pl.Int64, t=pl.Float64, spell=pl.Int64, target=pl.Int64, source=pl.String, grp=pl.Int64, rank=pl.Int64, nth=pl.Int64, id=pl.Int64)
+SIDE_ROWS = {"raw": RAW, "track": dict(member=pl.Int64, t=pl.Float64, x=pl.Float64, y=pl.Float64, h=pl.Float64), "hits": dict(t=pl.Float64, member=pl.Int64, spell=pl.Int64),
+             "enemy": dict(t=pl.Float64, begin=pl.Boolean, spell=pl.Int64, caster=pl.String, target=pl.Int64, seq=pl.Int64),
+             "stops": dict(t=pl.Float64, caster=pl.String, spell=pl.Int64, who=pl.Int64, kick=pl.Int64),
+             "applied": dict(t=pl.Float64, member=pl.Int64, spell=pl.Int64, dtype=pl.String, seq=pl.Int64),
+             "clicks": dict(t=pl.Float64, member=pl.Int64, what=pl.String, entry=pl.Int64, boon=pl.Boolean, seq=pl.Int64),
+             "asked": dict(t=pl.Float64, member=pl.Int64, what=pl.String, why=pl.String, seq=pl.Int64), "auras": dict(member=pl.Int64, spell=pl.Int64),
+             "names": dict(spell=pl.Int64, name=pl.String, seq=pl.Int64)}
+ORDERS = {"raw": ("member", "grp", "t", "rank", "nth", "id"), "track": ("member", "t"), "applied": ("seq",), "clicks": ("seq",), "asked": ("seq",), "names": ("seq",)}
+TAKEN = dict(t=pl.Float64, guid=pl.Int64, source=pl.String, entry=pl.Int64, name=pl.String, spell=pl.Int64, hp=pl.Int64, max_hp=pl.Int64, lost=pl.Int64, killed=pl.Boolean,
+             original=pl.Int64, absorbed=pl.Int64)
+ENEMY_TYPES = ("enemy_cast_begin", "enemy_cast")
+ORDERED = ("dispel_cast", "external_cast", "after_tank_cast", "stop_cast")
+
+
+def empty(shape):
+    return pl.LazyFrame(schema=shape)
+
+
+def results(plan_):
+    """{name: DataFrame} of a plan, collected at once."""
+    return dict(zip(plan_, pl.collect_all(list(plan_.values()))))
+
+
+def divided(c, by):
+    """A column divided by a constant the way Python divides: Polars takes such a division as a product with the inverse."""
+    return c / (c * 0 + by)
+
+
+def power(x, k):
+    """x ** k as Python's float has it: Polars takes a constant exponent as a square root or a product."""
+    return x.pow(pl.repeat(float(k), pl.len()))
+
+
+def median(x):
+    """`statistics.median` of the values that are not null, inside an aggregation; null without one."""
+    v = x.drop_nulls().sort()
+    n = v.len()
+    return (v.get((n - 1) // 2, null_on_oob=True) + v.get(n // 2, null_on_oob=True)) / 2
+
+
+def walked(x, part, order, free, keep, cols):
+    """The rows of `x` a rule keeps, one after the other, each judged against the last kept one of its `part`. `free(prev)`: true where a row is far enough
+    from the row before it to be kept whatever came before (`prev` names that row's column); such a row starts a stretch of its own, and the stretches are
+    walked side by side. `keep(last)`: whether a row is kept after the last kept one, `last` naming its `cols`."""
+    prev = lambda c: col(c).shift(1).over(part)  # noqa: E731
+    walk_ = (x.sort(*part, *order).with_columns(_n=pl.int_range(pl.len()).over(part), _free=free(prev).fill_null(True))
+             .with_columns(_stretch=col("_free").cum_sum().over(part)))
+    key = [*part, "_stretch"]
+    found = [walk_.filter("_free")]
+    last, rest = found[0], walk_.filter(~col("_free"))
+    while last.height:
+        last = (rest.join(last.select(*key, _m="_n", **{f"_l_{c}": c for c in cols}), on=key).filter(col("_n") > col("_m"), keep(lambda c: col(f"_l_{c}")))
+                .filter(col("_n") == col("_n").min().over(key)).select(walk_.columns))
+        found.append(last)
+    return pl.concat(found).sort(*part, "_n").select(x.columns)
+
+
+def walk(x, part, order, free, keep, cols=("t",)):
+    """`walked` as a step of a plan."""
+    return x.map_batches(lambda df: walked(df, part, order, free, keep, cols), schema=x.collect_schema(), predicate_pushdown=False, projection_pushdown=False, streamable=False)
+
+
+def covered(spans, windows):
+    """(w, covered) of the windows (w, lo, hi): the length of the union of the spans (w, a, b) inside each; a window without a span has no row."""
+    x = (spans.join(windows.select("w", "lo", "hi"), on="w").sort("w", "a", "b").with_columns(end=pl.min_horizontal("b", "hi"))
+         .with_columns(at=pl.max_horizontal("lo", col("end").cum_max().shift(1).over("w"))).with_columns(begin=pl.max_horizontal("a", "at")))
+    return (x.with_columns(part=when(col("end") > col("begin")).then(col("end") - col("begin")).otherwise(0.0))
+            .group_by("w", maintain_order=True).agg(covered=col("part").cum_sum().last()))
+
+
+def near(rows, track, by, tol, names):
+    """`rows` with the sample of `track` nearest in time, at most `tol` s off (the earlier of two as near), as the columns `names` {of the track: new},
+    and `found`. `track` is in the order of time within `by`; the result is sorted by `t`."""
+    back = track.select(*by, tb="t", **{f"b_{n}": c for c, n in names.items()}).with_columns(at="tb").sort("at", maintain_order=True)
+    fore = track.select(*by, tf="t", **{f"f_{n}": c for c, n in names.items()}).with_columns(at="tf").sort("at", maintain_order=True)
+    got = (rows.with_columns(at="t").sort("at", maintain_order=True)
+           .join_asof(back, on="at", by=by, strategy="backward", allow_exact_matches=False, check_sortedness=False)
+           .join_asof(fore, on="at", by=by, strategy="forward", check_sortedness=False))
+    late, early = (col("tf") - col("t")).abs(), (col("tb") - col("t")).abs()
+    first = (early <= tol).fill_null(False) & ~((late <= tol) & (late < early)).fill_null(False)
+    second = ~first & (late <= tol).fill_null(False)
+    return got.with_columns(**{n: when(first).then(f"b_{n}").when(second).then(f"f_{n}") for n in names.values()}, found=first | second).drop(
+        "at", "tb", "tf", *[f"b_{n}" for n in names.values()], *[f"f_{n}" for n in names.values()])
+
+
+def named(spells):
+    """The expression that names a column of spell ids."""
+    def of(ids):
+        unique = ids.unique().drop_nulls()
+        if not unique.len():
+            return pl.Series(ids.name, [None] * ids.len(), dtype=pl.String)
+        return ids.replace_strict(unique, pl.Series([spells.name(i) for i in unique], dtype=pl.String), default=None, return_dtype=pl.String)
+    return lambda name: col(name).map_batches(of, return_dtype=pl.String)
+
+
+# ---------------------------------------------------------------- reading a log
+
+def table(events, fields):
+    """The events as a frame with the columns {name: (field, type)} and `seq`, their order."""
+    return (pl.LazyFrame({n: [e.get(f) for e in events] for n, (f, _) in fields.items()}, schema={n: k for n, (_, k) in fields.items()}, strict=False)
+            .with_row_index("seq").with_columns(col("seq").cast(pl.Int64)))
+
+
+def log_side(selector, layout_path, cache_dir):
+    """One log: what `read_log` gives, its rows as the frames `rows` and `freed`."""
     layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.WclCache(cache_dir))
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
+    int_, str_ = pl.Int64, pl.String
+    seen = lambda c: col(c).is_in(list(players)).fill_null(False)  # noqa: E731
+    second = frames.seconds(col("ts") - r.zero_ms)
+    kind, ts, spell = ("type", str_), ("timestamp", int_), ("abilityGameID", int_)
     try:
         damage, taken, fight = places.log_side(MC, layout, r)
         tank = next(iter(r.by_role("tank")), None)
-        presses, track, made, freed = defaultdict(list), defaultdict(list), made_of(r), defaultdict(list)
-        for e in r.events("Casts", "Friendlies"):
-            g, t = e.get("sourceID"), r.fs(e["timestamp"])
-            if e["type"] != "cast" or g not in players:
-                continue
-            if e.get("x") is not None and e.get("resourceActor", 1) == 1:
-                track[g].append([t, e["x"] / 100, e["y"] / 100, health_pct(e.get("hitPoints"), e.get("maxHitPoints"))])
-            if cast_key(e) in made:
-                freed[g].append((t, e["abilityGameID"]))
-            elif e.get("abilityGameID") not in MC.NOT_A_CAST and e.get("abilityGameID") not in MELEE:
-                presses[g].append((t, e["abilityGameID"], e["targetID"] if e.get("targetID") in players else None, "log"))
-        key = lambda e, who: f"{e.get(who + 'ID')}.{e.get(who + 'Instance', 0)}"  # noqa: E731
-        enemy, stops = [], []
-        for e in r.events("Casts", "Enemies"):
-            if e["type"] in ("begincast", "cast") and e.get("abilityGameID") not in MELEE:
-                enemy.append((r.fs(e["timestamp"]), e["type"] == "begincast", e["abilityGameID"], key(e, "source"), e.get("targetID") if e.get("targetID") in players else None))
-        for e in r.events("Interrupts", "Friendlies"):
-            if e["type"] == "interrupt":
-                stops.append((r.fs(e["timestamp"]), key(e, "target"), e.get("extraAbilityGameID"), owner.get(e["sourceID"], e["sourceID"]), e.get("abilityGameID")))
-        dead = defaultdict(list)
-        for e in r.events("Deaths", "Friendlies", check=False):
-            if e["type"] == "death" and e.get("targetID") in players:
-                t = r.fs(e["timestamp"])
-                dead[e["targetID"]].append((t, next((p[0] for p in track[e["targetID"]] if p[0] > t + 1), fight.n)))
+        made = pl.LazyFrame(sorted(made_of(r)), schema=dict(ts=int_, member=int_, spell=int_), orient="row").unique().with_columns(made=lit(True))
+        place = dict(kind=kind, member=("sourceID", int_), ts=ts, spell=spell, target=("targetID", int_), x=("x", pl.Float64), y=("y", pl.Float64),
+                     actor=("resourceActor", int_), hp=("hitPoints", int_), top=("maxHitPoints", int_))
+        casts = (table(r.events("Casts", "Friendlies"), place).filter(col("kind") == "cast", seen("member")).with_columns(t=second)
+                 .join(made, on=["ts", "member", "spell"], how="left", nulls_equal=True, maintain_order="left").with_columns(col("made").fill_null(False)))
+        track = (casts.filter(col("x").is_not_null(), col("actor").fill_null(1) == 1)
+                 .select("member", "t", x=divided(col("x"), 100), y=divided(col("y"), 100), h=when(col("top") != 0).then(100 * col("hp") / col("top"))))
+        freed = casts.filter("made").select("member", "t", "spell")
+        raw = (casts.filter(~col("made"), ~col("spell").is_in([*MC.NOT_A_CAST, *MELEE]).fill_null(False))
+               .select("member", "t", "spell", target=when(seen("target")).then("target"), source=lit("log"), grp=lit(0, int_), rank=lit(0, int_), nth=lit(0, int_), id="seq"))
+        enemy = (table(r.events("Casts", "Enemies"), dict(kind=kind, ts=ts, spell=spell, source=("sourceID", int_), instance=("sourceInstance", int_), target=("targetID", int_)))
+                 .filter(col("kind").is_in(["begincast", "cast"]), ~col("spell").is_in(list(MELEE)).fill_null(False))
+                 .select(t=second, begin=col("kind") == "begincast", spell="spell", caster=pl.format("{}.{}", col("source"), col("instance").fill_null(0)),
+                         target=when(seen("target")).then("target"), seq="seq"))
+        owners = pl.LazyFrame({"source": list(owner), "owner": list(owner.values())}, schema=dict(source=int_, owner=int_))
+        stops = (table(r.events("Interrupts", "Friendlies"), dict(kind=kind, ts=ts, source=("sourceID", int_), target=("targetID", int_), instance=("targetInstance", int_),
+                                                                 extra=("extraAbilityGameID", int_), kick=spell))
+                 .filter(col("kind") == "interrupt").join(owners, on="source", how="left", maintain_order="left")
+                 .select(t=second, caster=pl.format("{}.{}", col("target"), col("instance").fill_null(0)), spell="extra", who=pl.coalesce("owner", "source"), kick="kick"))
+        deaths = (table(r.events("Deaths", "Friendlies", check=False), dict(kind=kind, member=("targetID", int_), ts=ts))
+                  .filter(col("kind") == "death", seen("member")).select("member", t=second))
     except places.Fail as e:
         raise MC.Fail(str(e))
+    # the dead seconds and the phases are numbers the plan of the comparison is written with
+    deaths, placed = pl.collect_all([deaths, track.select("member", "t")])
+    dead = defaultdict(list)
+    for g, t in deaths.iter_rows():
+        later = placed.filter((col("member") == g) & (col("t") > t + 1))["t"]
+        dead[g].append((t, later[0] if later.len() else fight.n))
     read, _, why = route_phases.of_log(layout, r, (damage, fight))
     if why:
         raise MC.Fail(f"log {selector} has no phases: {why}")
     phases, events = cut_phases(read, fight.n)
+    hits = pl.LazyFrame(taken, schema=TAKEN, orient="row").filter(col("spell") != 0, col("original") != 0).select("t", member="guid", spell="spell")
+    rows = {**{name: empty(shape) for name, shape in SIDE_ROWS.items()}, "raw": raw, "track": track, "hits": hits, "enemy": enemy, "stops": stops}
     return dict(label=str(selector), log=True, end=fight.n, tank=tank, members={g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()},
-                raw=dict(presses), freed=dict(freed), track=dict(track), dead=dict(dead), phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in taken if x.spell and x.original],
-                enemy=enemy, stops=stops, applied=[], clicks=[], asked=[], auras={}, notes=route_phases.said(read, f"log {selector}"), clock=r.clock(),
-                names={i: n for i, n in abilities.items() if n})
+                dead=dict(dead), phases=phases, events=events, notes=route_phases.said(read, f"log {selector}"), clock=r.clock(),
+                names={i: n for i, n in abilities.items() if n}, ref=r, freed=freed, rows=rows)
 
 
 # ---------------------------------------------------------------- reading a key
 
-def our_presses(P, guid, lo, hi, by_name):
-    """[(second, spell or name, target, feature)] of everything a member cast, whichever feature wrote it."""
-    out, second = [], lambda t: (t - P.start) / 1000
+class NoLog:
+    """What `sides.Sides` asks of a log when only our casts are read."""
 
-    def aim(d):
-        if d.get("target_guid") in P.members:
-            return d["target_guid"]
-        return by_name.get(d.get("target"))
-    for t, spell, source, d in MC.our_casts(P, guid, lo, hi, MC.ALL_SOURCES):
-        if isinstance(spell, int):
-            out.append((second(t), spell, aim(d), source))
-    for feature, types in (("encounter", "gather_speed"), ("rotation", ("dispel_cast", "external_cast", "after_tank_cast", "stop_cast"))):
-        for t, _, d in P.db.rows([guid], feature, types, lo, hi, P.run):
-            if d.get("spell") and d.get("result", "ok") == "ok":
-                out.append((second(t), d["spell"], aim(d), feature + ".other"))
-    return out
+    def players(self):
+        return {}
 
 
-def our_track(P, guid, lo, hi, times):
-    """The member's places [second, x, y, health %] at the seconds of its casts alone."""
-    rows = P.db.q("select t, x/100.0, y/100.0, hp, max_hp from member_sample where guid=? and run_id=? and t between ? and ? order by t", guid, P.run, lo, hi) \
-        if P.db.sampled else [(*r, None, None) for r in P.db.track(guid, P.run, lo, hi)]
-    samples, out = [[(t - P.start) / 1000, x, y, health_pct(hp, most)] for t, x, y, hp, most in rows], []
-    for t in sorted(times):
-        if s := near(samples, t, 1):
-            out.append([t, *s[1:]])
-    return out
+def key_side(db, ours, k, layout, label):
+    """One key: what `read_key` gives without its rows, which `key_frames` reads for all keys together."""
+    rows = db.read(k)
+    P = MC.Party(ours, k.run, k.group, k.start_ms, k.level, k.instance)
+    P.members = k.members
+    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    dead = {}
+    for g in k.members:
+        back = sorted(t for t, who in rows.revived if who == g)
+        dead[g] = [(t, next((x for x in back if x >= t), rows.end)) for t, who in rows.died if who == g]
+    read, _, why = route_phases.of_key(layout, str(db.path), k, rows, fight)
+    phases, events = cut_phases(read, rows.end)
+    return dict(label=label, log=False, route=k.route, level=k.level, end=rows.end, tank=k.role("tank"),
+                members={g: dict(spec=m["spec"], role=m["role"]) for g, m in k.members.items()}, dead={g: v for g, v in dead.items() if v}, phases=phases, events=events,
+                notes=route_phases.said(read, f"key {label}") + ([f"key {label} has no phases: {why}"] if why else []), party=P,
+                lo=k.start_ms, hi=k.start_ms + int(rows.end * 1000), taken=rows.taken)
 
 
-def our_clicks(P, lo, hi):
-    """(clicks [(second, member, name or None, entry, incense)], orders not carried out [(second, member, kind, reason)])."""
-    clicks, asked = [], []
-    for feature in ("gate", "boon"):
-        for t, g, d in P.db.rows(list(P.members), feature, "use", lo, hi, P.run):
-            if d.get("result") == "used":
-                named = re.search(r"'(.+?)'", d.get("summary") or "")
-                clicks.append(((t - P.start) / 1000, g, named[1] if named else None, d.get("use_entry"), feature == "boon"))
-    for t, g, d in P.db.rows(list(P.members), "controller", "order", lo, hi, P.run):
-        if d.get("kind") in ("gate", "boon") and d.get("state") in ("refused", "cancelled", "expired"):
-            asked.append(((t - P.start) / 1000, g, f"{d['kind']} {d.get('step') or ''}".strip(), d.get("reason") or d["state"]))
-    return clicks, asked
+def queried(parties, spans, make, shape):
+    """The rows of a query of each party (`make(P, its members' rows)`) with the party's number, in the order of the query."""
+    return frames.joined(frames.of_parties(parties, spans, make), shape)
 
 
-def name_clicks(keys):
-    """Our clicks as [(second, member, what, kind)]; a use in combat writes its creature's entry alone, which another use of it names."""
-    names = {entry: what for k in keys for _, _, what, entry, _ in k["clicks"] if what}
-    for k in keys:
-        named = [(t, g, names.get(entry, f"entry {entry}"), boon) for t, g, _, entry, boon in k["clicks"]]
-        k["clicks"] = [(t, g, what, "incense" if boon else "offering" if "Offering" in what else "gather") for t, g, what, boon in named]
+def key_frames(keys):
+    """{name: the frame of SIDE_ROWS of all keys, `k` the key's place among `keys`}."""
+    parties = tuple(s["party"] for s in keys)
+    spans = {i: (s["lo"], s["hi"]) for i, s in enumerate(keys)}
+    int_, str_ = pl.Int64, pl.String
+    K = pl.LazyFrame({"party": range(len(keys)), "start": [s["lo"] for s in keys], "instance": [P.instance for P in parties]}, schema=dict(party=int_, start=int_, instance=int_))
+    M = pl.LazyFrame([(i, g, P.members[g]["name"]) for i, P in enumerate(parties) for g in P.members], schema=dict(party=int_, member=int_, name=str_), orient="row")
+    mine = M.select("party", "member")
+    timed = lambda x: (x.join(K.select("party", "start"), on="party", how="left", maintain_order="left")  # noqa: E731
+                       .with_columns(t=frames.seconds(col("t") - col("start"))).rename({"party": "k"}))
+    rows = lambda x, name: timed(x).select("k", *SIDE_ROWS[name])  # noqa: E731
+    payload = lambda kinds, fields: frames.payload(parties, kinds, fields, spans)  # noqa: E731
+
+    sd = sides.Sides(NoLog(), parties)
+    sd.whole = True
+    wins = [(P, MC.Win(s["lo"], s["hi"])) for P, s in zip(parties, keys)]
+    casts = sd.casts(wins, MC.ALL_SOURCES).filter(col("spell") != 0)
+    written = sd.read("events", wins).select("party", "guid", "id", "kind_of", "result", "target_guid")
+    row = col("rank") < 9      # an ordered cast (rank 9) is no row of the archive: its `id` is not one of `written`
+    casts = (casts.join(written, on=["party", "guid", "id"], how="left", maintain_order="left")
+             .select("party", member="guid", t="t", spell="spell",
+                     source=when(col("rank") == 5).then(col("kind_of").str.split(".").list.first()).when(col("rank") == 7).then(pl.format("chain_{}", "result")).otherwise("source"),
+                     grp=lit(0, int_), rank="rank", nth="nth", id="id", target="target", aim=when(row).then("target_guid")))
+    extra = (payload({"encounter": ("gather_speed",), "rotation": ORDERED}, dict(spell=int_, result=str_, target=str_, target_guid=int_))
+             .filter(col("spell") != 0, col("result").fill_null("ok") == "ok")
+             .select("party", member="guid", t="t", spell="spell", source=pl.format("{}.other", col("kind_of").str.split(".").list.first()),
+                     grp=when(col("kind_of").str.starts_with("encounter.")).then(1).otherwise(2).cast(int_), rank=lit(0, int_), nth="t", id="id",
+                     target="target", aim="target_guid"))
+    # a cast's target: the member of its guid, else of its name
+    raw = (pl.concat([casts, extra]).join(mine, on=["party", "member"], how="semi")
+           .join(mine.select("party", aim="member", by_id="member"), on=["party", "aim"], how="left")
+           .join(M.select("party", target="name", by_name="member").unique(["party", "target"], keep="last"), on=["party", "target"], how="left")
+           .with_columns(target=pl.coalesce("by_id", "by_name")))
+    raw = timed(raw).select("k", *RAW).cache()
+
+    def samples(P, where):
+        if P.db.sampled:
+            return f"select guid, t, x/100.0 as x, y/100.0 as y, hp, max_hp from member_sample where {where} order by t"
+        return f"select guid, t, x * 1.0 as x, y * 1.0 as y, null as hp, null as max_hp from event where {where} and x is not null order by t"
+    got = queried(parties, spans, samples, dict(party=int_, guid=int_, t=int_, x=pl.Float64, y=pl.Float64, hp=int_, max_hp=int_))
+    got = timed(got).select("k", member="guid", t="t", x="x", y="y", h=when(col("max_hp") != 0).then(100 * col("hp") / col("max_hp")))
+    # the places of a member at the seconds of its casts alone
+    track = (near(raw.select("k", "member", "t"), got, ["k", "member"], 1, dict(x="x", y="y", h="h")).filter("found")
+             .select("k", "member", "t", "x", "y", "h"))
+
+    taken = pl.concat([pl.LazyFrame(s["taken"], schema=TAKEN, orient="row").with_columns(k=lit(i, int_)) for i, s in enumerate(keys)])
+    hits = taken.filter(col("spell") != 0, col("entry") != 0, (col("original") != 0) | (col("absorbed") != 0)).select("k", "t", member="guid", spell="spell")
+
+    def enemies(P, _):
+        types = ", ".join(repr(t) for t in ENEMY_TYPES)
+        lo, hi = spans[parties.index(P)]
+        return (f"select type, t, payload from {P.db.events_of('timeline', ENEMY_TYPES)} where subsystem='Combat' and feature='timeline' and type in ({types}) "
+                f"and run_id={int(P.run)} and t between {int(lo)} and {int(hi)} order by t")
+    enemy = (queried(parties, spans, enemies, dict(party=int_, type=str_, t=int_, payload=str_)).with_row_index("seq")
+             .with_columns(col("payload").str.json_decode(pl.Struct(dict(instance_id=int_, spell=int_, cast_id=int_)))).unnest("payload")
+             .join(K.select("party", "instance"), on="party", how="left", maintain_order="left").filter(col("instance_id") == col("instance"))
+             .with_columns(begin=col("type") == "enemy_cast_begin", caster=col("cast_id").cast(str_), target=lit(None, int_), seq=col("seq").cast(int_)))
+
+    ordered = lambda x, *by: x.sort("party", *by, maintain_order=True).with_row_index("seq").with_columns(col("seq").cast(int_))  # noqa: E731
+    stops = (payload({"rotation": ("interrupt_outcome",)}, dict(result=str_, cast=int_, spell=int_, kick_spell=int_)).filter(col("result") == "interrupted")
+             .with_columns(caster=col("cast").cast(str_), who="guid", kick="kick_spell"))
+    applied = (payload({"dispel": ("applied",)}, dict(target_guid=int_, aura=int_, dispel_type=str_))
+               .join(mine.select("party", target_guid="member"), on=["party", "target_guid"], how="semi")
+               .with_columns(member="target_guid", spell="aura", dtype="dispel_type"))
+    used = (payload({"gate": ("use",), "boon": ("use",)}, dict(result=str_, summary=str_, use_entry=int_)).filter(col("result") == "used")
+            .with_columns(member="guid", what=col("summary").str.extract(r"'(.+?)'", 1), entry="use_entry", boon=col("kind_of") == "boon.use"))
+    orders = (payload({"controller": ("order",)}, dict(kind=str_, state=str_, step=str_, reason=str_))
+              .filter(col("kind").is_in(["gate", "boon"]), col("state").is_in(["refused", "cancelled", "expired"]))
+              .with_columns(member="guid", what=pl.format("{} {}", "kind", col("step").fill_null("")).str.strip_chars(),
+                            why=when(col("reason").fill_null("") != "").then("reason").otherwise("state")))
+
+    def auras(P, where):
+        return f"select distinct guid, spell from member_aura where {where}" if P.db.q("select 1 from sqlite_master where name='member_aura'") else None
+    held = queried(parties, spans, auras, dict(party=int_, guid=int_, spell=int_)).select(k="party", member="guid", spell="spell")
+    said = payload({"consumable": ("used",), "encounter": ("move_ability",)}, dict(spell=int_, name=str_)).filter(col("spell") != 0, col("name") != "")
+    return {"raw": raw, "track": track, "hits": hits, "enemy": rows(enemy, "enemy"), "stops": rows(stops, "stops"), "applied": rows(ordered(applied, "t", "guid", "id"), "applied"),
+            "clicks": rows(ordered(used, "boon", "t", "guid", "id"), "clicks"), "asked": rows(ordered(orders, "t", "guid", "id"), "asked"), "auras": held,
+            "names": ordered(said, "kind_of", "t", "guid", "id").select(k="party", spell="spell", name="name", seq="seq")}
+
+
+# ---------------------------------------------------------------- one side as plain values
+
+def listed(side, rows):
+    """The dictionary `read_key` and `read_log` give, from a side and its collected frames."""
+    members, log = side["members"], side["log"]
+
+    def by(name, make):
+        out = {g: [] for g in members}
+        for g, *rest in rows[name].iter_rows():
+            out[g].append(make(rest))
+        return out
+    plain_ = {k: side[k] for k in ("label", "log", "end", "tank", "members", "phases", "events", "notes", "dead")}
+    raw = by("raw", lambda r: tuple(r[:4]))
+    track = by("track", list)
+    caster = lambda c: c if log or c is None else int(c)  # noqa: E731
+    plain_.update(hits=list(rows["hits"].iter_rows()), enemy=[(t, begin, spell, caster(c), target) for t, begin, spell, c, target, _ in rows["enemy"].iter_rows()],
+                  stops=[(t, caster(c), spell, who, kick) for t, c, spell, who, kick in rows["stops"].iter_rows()])
+    if log:
+        freed = defaultdict(list)
+        for g, t, s in rows["freed"].iter_rows():
+            freed[g].append((t, s))
+        plain_.update(raw={g: v for g, v in raw.items() if v}, freed=dict(freed), track={g: v for g, v in track.items() if v}, applied=[], clicks=[], asked=[], auras={},
+                      clock=side["clock"], names=side["names"])
+        return plain_
+    auras = {g: [] for g in members} if side["party"].db.q("select 1 from sqlite_master where name='member_aura'") else {}
+    for g, s in rows["auras"].iter_rows():
+        if g in auras:
+            auras[g].append(s)
+    plain_.update(route=side["route"], level=side["level"], raw=raw, track=track, applied=[r[:4] for r in rows["applied"].iter_rows()],
+                  clicks=[r[:5] for r in rows["clicks"].iter_rows()], asked=[r[:4] for r in rows["asked"].iter_rows()],
+                  auras={g: sorted(v) for g, v in auras.items()}, names={s: n for s, n, _ in rows["names"].iter_rows()})
+    return plain_
+
+
+def plain(side, rows):
+    return listed(side, results({name: (x.sort(*ORDERS[name], maintain_order=True) if name in ORDERS else x) for name, x in rows.items()}))
+
+
+def read_log(selector, layout_path, cache_dir):
+    side = log_side(selector, layout_path, cache_dir)
+    return plain(side, {**side["rows"], "freed": side["freed"]})
 
 
 def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
-    key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    rows = db.read(key)
-    ours = MC.Ours(str(path))
-    P = MC.Party(ours, key.run, key.group, key.start_ms, key.level, key.instance)
-    P.members = key.members
-    lo, hi = key.start_ms, key.start_ms + int(rows.end * 1000)
-    P.chain = [(t, g, json.loads(p)) for g in key.members for t, p in ours.q(
-        "select t, payload from event where guid=? and run_id=? and feature='pull' and type='chain' and t between ? and ? order by t", g, run, lo, hi)]
-    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
-    by_name, tank = {m["name"]: g for g, m in key.members.items()}, key.role("tank")
-    raw = {g: our_presses(P, g, lo, hi, by_name) for g in key.members}
-    track = {g: our_track(P, g, lo, hi, [r[0] for r in v]) for g, v in raw.items()}
-    dead = {}
-    for g in key.members:
-        back = sorted(t for t, who in rows.revived if who == g)
-        dead[g] = [(t, next((x for x in back if x >= t), rows.end)) for t, who in rows.died if who == g]
-    second = lambda t: (t - key.start_ms) / 1000  # noqa: E731
-    enemy, stops = [], []
-    for t, _, kind, d in ours.kind_rows("Combat", "timeline", ("enemy_cast_begin", "enemy_cast"), lo, hi, run):
-        if d.get("instance_id") == instance:
-            enemy.append((second(t), kind == "enemy_cast_begin", d.get("spell"), d.get("cast_id"), None))
-    for t, g, d in ours.rows(list(key.members), "rotation", "interrupt_outcome", lo, hi, run):
-        if d.get("result") == "interrupted":
-            stops.append((second(t), d.get("cast"), d.get("spell"), g, d.get("kick_spell")))
-    applied = [(second(t), d["target_guid"], d.get("aura"), d.get("dispel_type")) for t, _, d in ours.rows(list(key.members), "dispel", "applied", lo, hi, run)
-               if d.get("target_guid") in key.members]
-    clicks, asked = our_clicks(P, lo, hi)
-    read, _, why = route_phases.of_key(layout, path, key, rows, fight)
-    phases, events = cut_phases(read, rows.end)
-    auras = {g: sorted({s for s, in ours.q("select distinct spell from member_aura where guid=? and run_id=? and t between ? and ?", g, run, lo, hi)})
-             for g in key.members} if ours.q("select 1 from sqlite_master where name='member_aura'") else {}
-    return dict(label=label, log=False, route=key.route, level=key.level, end=rows.end, tank=tank,
-                members={g: dict(spec=m["spec"], role=m["role"]) for g, m in key.members.items()}, raw=raw, track=track, dead={g: v for g, v in dead.items() if v},
-                phases=phases, events=events, hits=[(x.t, x.guid, x.spell) for x in rows.taken if x.spell and x.entry and (x.original or x.absorbed)], enemy=enemy, stops=stops,
-                applied=applied, clicks=clicks, asked=asked, auras=auras, notes=route_phases.said(read, f"key {label}") + ([f"key {label} has no phases: {why}"] if why else []),
-                names={d["spell"]: d["name"] for feature, kind in (("consumable", "used"), ("encounter", "move_ability"))
-                       for _, _, d in ours.rows(list(key.members), feature, kind, lo, hi, run) if d.get("spell") and d.get("name")})
+    k = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
+    side = key_side(db, MC.Ours(str(path)), k, layout, label)
+    return plain(side, {name: x.drop("k") for name, x in key_frames([side]).items()})
 
 
 # ---------------------------------------------------------------- names and what a creature's ability is
 
+def dispel_table(spells):
+    """{spell: DispelType} of DB2 SpellCategories; empty without DB2."""
+    if not spells._db2():
+        return {}
+    import wowdb2
+    data = os.environ.get("WOWDB2_DATA_DIR") or next(str(d) for d in (MC.ROOT / "data" / "dbc" / "enUS", MC.runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS") if d.is_dir())
+    return {r["SpellID"]: r["DispelType"] for r in wowdb2.open_table("SpellCategories", directory=data).records if r["DispelType"]}
+
+
 class Facts:
-    """Spell names on both sides, and the kinds of a creature's ability by name: every id of a name is one ability."""
+    """The kinds of a creature's ability by name: every id of a name is one ability. `ids` {name: its ids}, `applied` {name: dispel type}, `stopped` and
+    `struck` the names interrupted and put on members on a side."""
 
-    def __init__(self, spells, sides, dispel_types=None):
-        self.spells, self.ids, self.by_id = spells, defaultdict(set), dispel_types or {}
-        for s in sides:
-            for spell in [x[2] for x in s["hits"]] + [x[2] for x in s["enemy"]] + [x[2] for x in s["stops"]] + [x[2] for x in s["applied"]]:
-                if spell and spell not in MELEE:
-                    self.ids[self.name(spell)].add(spell)
-        self.applied = {self.name(x[2]): x[3] for s in sides for x in s["applied"] if x[2]}
-        self.stopped = {self.name(x[2]) for s in sides for x in s["stops"] if x[2]}
-        self.struck = {self.name(x[2]) for s in sides for x in s["hits"]} | set(self.applied) | {self.name(x[2]) for s in sides for x in s["enemy"] if x[4]}
-
-    def name(self, spell):
-        return spell if isinstance(spell, str) else self.spells.name(spell)
+    def __init__(self, spells, ids, applied, stopped, struck, dispel_types):
+        self.spells, self.ids, self.applied, self.stopped, self.struck, self.by_id = spells, ids, applied, stopped, struck, dispel_types
 
     def effects(self, name):
         tables = self.spells._db2()
@@ -393,36 +511,6 @@ class Facts:
         return out
 
 
-def dispel_table(spells):
-    """{spell: DispelType} of DB2 SpellCategories; empty without DB2."""
-    if not spells._db2():
-        return {}
-    import wowdb2
-    data = os.environ.get("WOWDB2_DATA_DIR") or next(str(d) for d in (MC.ROOT / "data" / "dbc" / "enUS", MC.runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS") if d.is_dir())
-    return {r["SpellID"]: r["DispelType"] for r in wowdb2.open_table("SpellCategories", directory=data).records if r["DispelType"]}
-
-
-def name_presses(side, name):
-    """Adds `presses`, {member: [(t, name, target)]}, and the logs' clicks."""
-    source_of = lambda spell, source: spell if side["log"] and name(spell) in MOVES else source  # noqa: E731
-    side["presses"] = {g: one_press([(t, name(s), target, source_of(s, source)) for t, s, target, source in v]) for g, v in side["raw"].items()}
-    if side["log"]:
-        side["clicks"] = sorted((t, g, n, CLICKS[n]) for g, v in side["presses"].items() for t, n, _ in v if n in CLICKS)
-
-
-def shared_spells(logs, keys):
-    """{spec: (names both sides cast, {name: casts} of the logs alone, {name: casts} of ours alone)}, over every key and log."""
-    count = {True: defaultdict(Counter), False: defaultdict(Counter)}
-    for s in (*logs, *keys):
-        for g, m in s["members"].items():
-            count[s["log"]][m["spec"]].update(n for _, n, _ in s["presses"].get(g, []))
-    out = {}
-    for spec in set(count[True]) & set(count[False]):
-        a, b = count[True][spec], count[False][spec]
-        out[spec] = (set(a) & set(b), Counter({n: c for n, c in a.items() if n not in b and n not in CLICKS}), Counter({n: c for n, c in b.items() if n not in a}))
-    return out
-
-
 # ---------------------------------------------------------------- phases and members
 
 def pair_members(key, log):
@@ -436,26 +524,81 @@ def pair_members(key, log):
     return out
 
 
-def compare_key(key, log, shared):
-    """[{place, part, after_death, spec, role, ours_s, log_s, ours, log}] of one key: one row for the seconds before the party's first death, one
-    for those after it, which are set beside the whole phase of the log."""
-    of, out, died = {(p["place"], p["part"]): p for p in log["phases"]}, [], first_death(key)
-    for p in key["phases"]:
-        q = of.get((p["place"], p["part"]))
-        if not q:
-            continue
-        for after, lo, hi in ((False, p["a"], min(p["b"], died)), (True, max(p["a"], died), p["b"])):
-            if hi - lo < MIN_S:
-                continue
-            cut = not after and (hi < p["b"] or p["running"])
-            until = min(q["b"], first_death(log), q["a"] + hi - lo if cut else q["b"])
-            for g, a, spec, role in pair_members(key, log):
-                x, y = measure(key, g, lo, hi, shared[spec][0]), measure(log, a, q["a"], until, shared[spec][0]) if until > q["a"] else None
-                if x and y:
-                    out.append(dict(key=key["label"], route=key["route"], log_label=log["label"], place=p["place"], part=p["part"], after_death=after, cut=cut, spec=spec, role=role,
-                                    ours_s=x["living"], log_s=y["living"], ours=rates(x), log=rates(y), ours_moves=x["moves"], log_moves=y["moves"]))
-    return out
+def compared(pairs, number):
+    """(the rows of the comparison without their measures, the windows (w, s, member, lo, hi, living) they are measured in): one row for the seconds before the
+    party's first death, one for those after it, which are set beside the whole phase of the log. A window in which the member lives for less than MIN_S is none."""
+    out, windows, made = [], [], {}
 
+    def window(side, g, lo, hi):
+        key = number[id(side)], g, lo, hi
+        if key not in made:
+            living = hi - lo - union(side["dead"].get(g, []), lo, hi)
+            made[key] = None if living < MIN_S else len(windows)
+            if made[key] is not None:
+                windows.append((len(windows), *key, living))
+        return made[key]
+    for key, log in pairs:
+        of, died = {(p["place"], p["part"]): p for p in log["phases"]}, first_death(key)
+        for p in key["phases"]:
+            q = of.get((p["place"], p["part"]))
+            if not q:
+                continue
+            for after, lo, hi in ((False, p["a"], min(p["b"], died)), (True, max(p["a"], died), p["b"])):
+                if hi - lo < MIN_S:
+                    continue
+                cut = not after and (hi < p["b"] or p["running"])
+                until = min(q["b"], first_death(log), q["a"] + hi - lo if cut else q["b"])
+                for g, a, spec, role in pair_members(key, log):
+                    x, y = window(key, g, lo, hi), window(log, a, q["a"], until) if until > q["a"] else None
+                    if x is not None and y is not None:
+                        out.append((x, y, dict(key=key["label"], route=key["route"], log_label=log["label"], place=p["place"], part=p["part"], after_death=after, cut=cut, spec=spec, role=role)))
+    return out, windows
+
+
+def rates(window, m, moves):
+    """(living seconds, the measures by the minute of them, the movement abilities) of one window from its measured row."""
+    _, _, _, lo, hi, living = window
+    k = 60 / living
+    enough = m["apart"] >= MIN_PLACES
+    return living, dict(idle=(hi - lo - m["covered"]) * k, casts=m["casts"] * k, moves=sum(moves.values()) * k, yards=m["yards"] * k, distance=m["distance"] if enough else None,
+                        far=m["far"] if enough else None, health=m["health"]), moves
+
+
+def measured(windows, M, presses, shared, dead, track):
+    """The plan's frames `measure` (a row a window) and `moves` (its movement abilities in the order first made)."""
+    int_, float_ = pl.Int64, pl.Float64
+    W = (pl.LazyFrame(windows, schema=dict(w=int_, s=int_, member=int_, lo=float_, hi=float_, living=float_), orient="row")
+         .join(M.select("s", "member", "spec", "tank"), on=["s", "member"], how="left", maintain_order="left").cache())
+    inside = W.join(presses, on=["s", "member"]).filter(col("t") >= col("lo"), col("t") < col("hi")).cache()
+    casts = inside.join(shared, on=["spec", "name"], how="semi")
+    # a cast begun before a window covers its first seconds
+    held = (W.join(presses.join(shared, on=["spec", "name"], how="semi").select("s", "member", a="t", b=col("t") + CAST_S), on=["s", "member"])
+            .filter(col("a") < col("hi"), col("b") > col("lo")).select("w", "a", "b"))
+    spans = pl.concat([held, W.join(dead, on=["s", "member"]).select("w", "a", "b")])
+    moves = inside.filter(col("name").is_in(list(MOVES))).group_by("w", "name").agg(n=pl.len(), first=col("pidx").min()).sort("w", "first").select("w", "name", "n")
+    # the yards: the places at every STEP_S seconds from the window's begin, added up as the clock would be
+    grid = (W.select("w", "s", "member", "lo", "hi", k=pl.int_ranges(0, ((col("hi") - col("lo")) / STEP_S).floor().cast(int_) + 2)).explode("k")
+            .with_columns(t=when(col("k") == 0).then("lo").otherwise(float(STEP_S)).cum_sum().over("w")).filter(col("t") <= col("hi")).sort("t", maintain_order=True))
+    places_ = track.sort("t", maintain_order=True)
+    at = (grid.join_asof(places_.select("s", "member", "t", t0="t", x0="x", y0="y"), on="t", by=["s", "member"], strategy="backward", allow_exact_matches=False, check_sortedness=False)
+          .join_asof(places_.select("s", "member", "t", t1="t", x1="x", y1="y"), on="t", by=["s", "member"], strategy="forward", check_sortedness=False)
+          .filter(col("t0").is_not_null(), col("t1").is_not_null()).sort("w", "k")
+          .with_columns(f=when(col("t1") > col("t0")).then((col("t") - col("t0")) / (col("t1") - col("t0"))).otherwise(0.0))
+          .with_columns(px=col("x0") + col("f") * (col("x1") - col("x0")), py=col("y0") + col("f") * (col("y1") - col("y0"))))
+    step = power(power(col("px") - col("px").shift(1).over("w"), 2) + power(col("py") - col("py").shift(1).over("w"), 2), .5)
+    yards = at.with_columns(d=step).with_columns(d=when(col("d") <= JUMP_YD).then("d").otherwise(0.0)).group_by("w", maintain_order=True).agg(yards=col("d").cum_sum().last())
+    there = (W.select("w", "s", "member", "lo", "hi", "tank").join(track, on=["s", "member"]).filter(col("t") >= col("lo"), col("t") < col("hi")).cache())
+    tank = track.join(M.filter(col("member") == col("tank")).select("s", "member"), on=["s", "member"], how="semi").select("s", "t", tx="x", ty="y")
+    apart = (near(there.filter(col("member") != col("tank")), tank, ["s"], TANK_S, dict(tx="tx", ty="ty")).filter("found")
+             .with_columns(d=power(power(col("x") - col("tx"), 2) + power(col("y") - col("ty"), 2), .5)).sort("w")
+             .group_by("w").agg(apart=pl.len(), distance=median(col("d")), far=(col("d") > FAR_YD).sum() / pl.len()))
+    out = (W.select("w").join(covered(spans, W), on="w", how="left").join(casts.group_by("w").agg(casts=pl.len()), on="w", how="left").join(yards, on="w", how="left")
+           .join(apart, on="w", how="left").join(there.group_by("w").agg(health=col("h").min()), on="w", how="left")
+           .with_columns(col("covered").fill_null(0.0), col("casts").fill_null(0), col("yards").fill_null(0.0), col("apart").fill_null(0)).sort("w"))
+    return out, moves
+
+
+# ---------------------------------------------------------------- the whole comparison
 
 MEASURES = ("distance", "far", "yards", "idle", "casts", "moves", "health")
 
@@ -511,70 +654,6 @@ def event_rows(pairs):
     return order
 
 
-# ---------------------------------------------------------------- clicks
-
-def beside(side, t, but):
-    """What the other members do within BESIDE_S of a second: casts, yards to the tank; dead ones are named dead."""
-    out = []
-    for g, m in sorted(side["members"].items()):
-        if g == but:
-            continue
-        if any(a <= t < b for a, b in side["dead"].get(g, [])):
-            out.append(f"{m['spec']} dead")
-            continue
-        n = sum(abs(x[0] - t) <= BESIDE_S for x in side["presses"].get(g, []))
-        p = near(side["track"].get(g), t, BESIDE_S)
-        q = near(side["track"].get(side["tank"]), t, BESIDE_S)
-        yd = f", {((p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2) ** .5:.0f} yd" if p and q and g != side["tank"] else ""
-        out.append(f"{m['spec']} {n} casts{yd}")
-    return "; ".join(out)
-
-
-def click_rows(side, until=float("inf")):
-    return [dict(side="log" if side["log"] else "ours", label=side["label"], t=t, spec=side["members"][g]["spec"], what=what, kind=kind, phase=phase_at(side, t),
-                 others=beside(side, t, g)) for t, g, what, kind in sorted(side["clicks"]) if t <= until]
-
-
-# ---------------------------------------------------------------- mechanics
-
-def landings(side, name, facts):
-    """[(member, second, last hit)] of an ability on members: hits closer than STAY_S are one landing, which begins with the creature's cast up to
-    CAST_LEAD_S before the first; an ability that deals no damage lands with its aura or its cast on a member."""
-    ids, hits = facts.ids[name], defaultdict(list)
-    for t, g, spell in side["hits"]:
-        if spell in ids:
-            hits[g].append(t)
-    casts, out = sorted(t for t, begin, spell, _, _ in side["enemy"] if spell in ids and not begin), []
-    for g, times in hits.items():
-        for a, b in places.spans(times, STAY_S):
-            i = bisect.bisect_right(casts, a) - 1
-            out.append((g, casts[i] if i >= 0 and a - casts[i] <= CAST_LEAD_S else a, b))
-    if not hits:
-        out = [(g, t, t) for t, g, spell, _ in side["applied"] if spell in ids] or \
-              [(g, t, t) for t, begin, spell, _, g in side["enemy"] if spell in ids and not begin and g]
-    return sorted(out, key=lambda x: x[1])
-
-
-def casts_answered(side, name, facts):
-    """[(second, answer or None, completed)] of every begun cast of an interruptible ability; the answer is (seconds, spell, who)."""
-    ids, out = facts.ids[name], []
-    ends = defaultdict(list)
-    for t, begin, spell, caster, _ in side["enemy"]:
-        if spell in ids and not begin:
-            ends[caster].append(t)
-    begins = defaultdict(list)
-    for t, begin, spell, caster, _ in side["enemy"]:
-        if spell in ids and begin:
-            begins[caster].append(t)
-    for caster, times in begins.items():
-        for t, following in zip(times, [*times[1:], float("inf")]):
-            hi = min(following, t + STOP_S)
-            stop = min(((s, spell, who) for s, on, cast, who, spell in side["stops"] if on == caster and cast in ids and t <= s < hi), default=None)
-            who = side["members"].get(stop[2], {}).get("spec", "-") if stop else None
-            out.append((t, (stop[0] - t, facts.name(stop[1]), who) if stop else None, not stop and any(t <= e < hi for e in ends[caster])))
-    return sorted(out, key=lambda x: x[0])
-
-
 def log_spans(log, keys):
     """The seconds of the log in the phases these keys played, a phase none of them finished as long as the longest of theirs."""
     out = []
@@ -585,92 +664,164 @@ def log_spans(log, keys):
     return out
 
 
-def tally(sides, name, kind, facts, spans_of):
-    """One ability on one or more sides, in each side's spans of seconds: its landings and how long they hold, or its begun casts and what
-    interrupts them."""
-    held, casts = [], []
-    for side in sides:
-        inside = lambda t, spans=spans_of(side): any(a <= t < b for a, b in spans)  # noqa: E731
-        if kind == "interruptible":
-            casts += [x for x in casts_answered(side, name, facts) if inside(x[0])]
-        else:
-            held += [b - a for _, a, b in landings(side, name, facts) if inside(a)]
-    n, got = len(casts) + len(held), [x[1] for x in casts if x[1]]
-    if not n:
-        return None
-    return dict(n=n, per_side=n / len(sides), held=MC.med(held), answered=len(got) / n, seconds=MC.med([x[0] for x in got]), completed=sum(x[2] for x in casts) / n,
-                answers=dict(Counter(f"{x[1]} ({x[2]})" for x in got).most_common()))
+def plan(sides_, windows, played, spells, asked_spans):
+    """{name: LazyFrame} of everything `analyse` prints of the sides' rows. `sides_`: the logs, then the keys; `windows` of `compared`; `played`
+    [(s, from, to)]: the seconds of a log its keys played; `asked_spans` [(q, s, from, to)]: the seconds of a side a tally `q` of the harmful abilities counts."""
+    int_, float_, str_ = pl.Int64, pl.Float64, pl.String
+    n_logs = sum(s["log"] for s in sides_)
+    keys = key_frames(sides_[n_logs:])
+    every = {}
+    for name, shape in SIDE_ROWS.items():
+        of_logs = [sides_[i]["rows"][name].with_columns(s=lit(i, int_)).select("s", *shape) for i in range(n_logs)]
+        every[name] = pl.concat([*of_logs, keys[name].with_columns(s=col("k") + n_logs).select("s", *shape)]).cache()
+    name_of = named(spells)
+    M = pl.LazyFrame([(i, j, g, m["spec"], s["tank"], i < n_logs) for i, s in enumerate(sides_) for j, (g, m) in enumerate(s["members"].items())],
+                     schema=dict(s=int_, midx=int_, member=int_, spec=str_, tank=int_, log=pl.Boolean), orient="row")
+    fd = pl.LazyFrame({"s": range(len(sides_)), "died": [first_death(s) for s in sides_]}, schema=dict(s=int_, died=float_))
+    dead = pl.LazyFrame([(i, g, float(a), float(b)) for i, s in enumerate(sides_) for g, v in s["dead"].items() for a, b in v],
+                        schema=dict(s=int_, member=int_, a=float_, b=float_), orient="row")
+
+    # one press: a name again within SAME_S, or from another feature within ROWS_S, is the same press. The source of a logged movement ability is its
+    # spell id: a Charge is two spells
+    raw = (every["raw"].join(M.select("s", "member", "midx", "spec", "log"), on=["s", "member"]).with_columns(name=name_of("spell"))
+           .with_columns(source=when(col("log") & col("name").is_in(list(MOVES))).then(col("spell").cast(str_)).otherwise("source")))
+    presses = walk(raw.select("s", "midx", "member", "spec", "log", "t", "name", "source", "grp", "rank", "nth", "id"), ["s", "midx", "name"], ["t", "grp", "rank", "nth", "id"],
+                   lambda prev: col("t") - prev("t") >= ROWS_S,
+                   lambda last: ~((col("t") - last("t") < SAME_S) | (col("source") != last("source")) & (col("t") - last("t") < ROWS_S)), ("t", "source"))
+    presses = (presses.sort("s", "midx", "t", "grp", "rank", "nth", "id").with_columns(pidx=pl.int_range(pl.len()).over("s", "midx"))
+               .select("s", "midx", "member", "spec", "log", "t", "name", "pidx").cache())
+    counts = presses.group_by("log", "spec", "name", maintain_order=True).agg(n=pl.len()).cache()
+    shared = counts.filter("log").join(counts.filter(~col("log")), on=["spec", "name"], how="semi").select("spec", "name")
+    track = every["track"].sort("s", "member", "t", maintain_order=True).cache()
+    out = {"counts": counts}
+    out["measure"], out["moves"] = measured(windows, M, presses, shared, dead, track)
+
+    # the logs' casts of a use are their clicks; ours take the name another use of the same creature gives
+    clicked = presses.filter(col("log"), col("name").is_in(list(CLICKS))).select("s", "t", "member", what="name", kind=col("name").replace_strict(CLICKS, default=None, return_dtype=str_))
+    used = every["clicks"]
+    called = used.filter(col("what").is_not_null()).sort("s", "seq").group_by("entry").agg(called=col("what").last())
+    ours = (used.join(called, on="entry", how="left", nulls_equal=True).with_columns(what=pl.coalesce("called", pl.format("entry {}", col("entry").cast(str_).fill_null("None"))))
+            .with_columns(kind=when("boon").then(lit("incense")).when(col("what").str.contains("Offering", literal=True)).then(lit("offering")).otherwise(lit("gather")))
+            .select("s", "t", "member", "what", "kind"))
+    clicks = pl.concat([clicked, ours]).sort("s", "t", "member", "what", "kind").with_row_index("c").with_columns(col("c").cast(int_)).cache()
+    out["clicks"] = clicks
+
+    # beside each click: whether another member is dead, its casts around the second and its place beside the tank's
+    others = clicks.select("c", "s", "t", by="member").join(M.select("s", "member", "midx", "tank"), on="s").filter(col("member") != col("by")).cache()
+    gone = others.join(dead, on=["s", "member"]).filter(col("a") <= col("t"), col("t") < col("b")).select("c", "member").unique().with_columns(dead=lit(True))
+    done = (others.join(presses.select("s", "member", at="t"), on=["s", "member"]).filter((col("at") - col("t")).abs() <= BESIDE_S)
+            .group_by("c", "member").agg(casts=pl.len()))
+    mine = near(others, track.select("s", "member", "t", "x", "y"), ["s", "member"], BESIDE_S, dict(x="x", y="y")).rename({"found": "has"})
+    both = near(mine, track.select("s", "t", "x", "y", tank="member"), ["s", "tank"], BESIDE_S, dict(x="tx", y="ty"))
+    out["beside"] = (both.join(gone, on=["c", "member"], how="left").join(done, on=["c", "member"], how="left")
+                     .with_columns(col("casts").fill_null(0), col("dead").fill_null(False), placed=col("has") & col("found") & (col("member") != col("tank")))
+                     .sort("c", "midx").select("c", "member", "dead", "casts", "placed", "x", "y", "tx", "ty"))
+    out["asked"] = every["asked"].sort("s", "seq").group_by("s", "what", "why", maintain_order=True).agg(n=pl.len())
+    out["held"] = (every["auras"].join(M.select("s", "member", "spec"), on=["s", "member"]).with_columns(name=name_of("spell")).select("s", "member", "spec", "name").unique()
+                   .group_by("spec", "name").agg(n=pl.len()))
+
+    # what a creature's abilities are
+    strikes = pl.concat([every[n].select("spell") for n in ("hits", "enemy", "stops", "applied")]).unique()
+    ids = strikes.filter(col("spell") != 0, ~col("spell").is_in(list(MELEE))).with_columns(name=name_of("spell")).select("name", "spell").cache()
+    out["ids"] = ids
+    applied = every["applied"].filter(col("spell") != 0).sort("s", "seq").with_columns(name=name_of("spell"))
+    out["applied"] = applied.group_by("name", maintain_order=True).agg(dtype=col("dtype").last())
+    out["stopped"] = every["stops"].filter(col("spell") != 0).select(name=name_of("spell")).unique()
+    struck = pl.concat([every["hits"].select("spell"), every["applied"].filter(col("spell") != 0).select("spell"), every["enemy"].filter(col("target") != 0).select("spell")])
+    struck = struck.unique().select(name=name_of("spell")).unique().cache()
+    out["struck"] = struck
+
+    # landings: hits closer than STAY_S are one landing, which begins with the creature's cast up to CAST_LEAD_S before the first; an ability that deals
+    # no damage lands with its aura or its cast on a member
+    part = ["s", "name", "member"]
+    hits = every["hits"].join(ids, on="spell").sort(*part, "t")
+    hits = (hits.with_columns(new=(col("t") - col("t").shift(1).over(part) > STAY_S).fill_null(True)).with_columns(run=col("new").cum_sum().over(part))
+            .group_by(*part, "run", maintain_order=True).agg(a=col("t").first(), b=col("t").last()).cache())
+    enemy = every["enemy"].join(ids, on="spell").sort("s", "seq").cache()
+    cast = enemy.filter(~col("begin")).select("s", "name", cast="t", a="t").sort("a", maintain_order=True)
+    led = (hits.sort("a", maintain_order=True).join_asof(cast, on="a", by=["s", "name"], strategy="backward", check_sortedness=False)
+           .select("s", "name", "member", begin=when(col("a") - col("cast") <= CAST_LEAD_S).then("cast").otherwise("a"), end="b"))
+    had = hits.select("s", "name").unique()
+    aura = every["applied"].join(ids, on="spell").join(had, on=["s", "name"], how="anti").select("s", "name", "member", begin="t", end="t")
+    aimed = (enemy.filter(~col("begin"), col("target") != 0).join(had, on=["s", "name"], how="anti").join(aura, on=["s", "name"], how="anti")
+             .select("s", "name", member="target", begin="t", end="t"))
+    landed = pl.concat([led, aura, aimed]).sort("s", "name", "begin", "member").with_row_index("lid").cache()
+    spans = pl.LazyFrame(asked_spans, schema=dict(q=int_, s=int_, a=float_, b=float_), orient="row")
+    of_q = landed.join(spans, on="s").filter(col("a") <= col("begin"), col("begin") < col("b")).unique(["q", "lid"], maintain_order=True)
+    out["held_s"] = of_q.group_by("q", "name").agg(n=pl.len(), held=median(col("end") - col("begin")))
+
+    # every begun cast of an ability, what interrupts it within STOP_S and before the caster's next, and whether it is completed
+    who = ["s", "name", "caster"]
+    begun = (enemy.filter("begin").with_columns(following=col("t").shift(-1).over(who), first=col("seq").first().over(who))
+             .with_columns(until=pl.min_horizontal(col("following").fill_null(float("inf")), col("t") + STOP_S)).sort("t", maintain_order=True))
+    stops = every["stops"].join(ids, on="spell").sort("t", "kick", "who").select("s", "name", "caster", "t", stop="t", kick="kick", by="who")
+    ends = enemy.filter(~col("begin")).select("s", "name", "caster", "t", ended="t").sort("t", maintain_order=True)
+    begun = (begun.join_asof(stops, on="t", by=who, strategy="forward", check_sortedness=False)
+             .join_asof(ends, on="t", by=who, strategy="forward", check_sortedness=False))
+    stopped = (col("stop") < col("until")).fill_null(False)
+    begun = (begun.join(M.select("s", by="member", who_spec="spec"), on=["s", "by"], how="left")
+             .with_columns(stopped=stopped, secs=when(stopped).then(col("stop") - col("t")), completed=~stopped & (col("ended") < col("until")).fill_null(False),
+                           answer=when(stopped).then(pl.format("{} ({})", name_of("kick").fill_null("None"), col("who_spec").fill_null("-")))))
+    of_q = (begun.join(spans, on="s").filter(col("a") <= col("t"), col("t") < col("b")).unique(["q", "s", "seq", "name"], maintain_order=True)
+            .sort("q", "s", "t", "first", "seq").with_row_index("pos").cache())
+    out["casts_n"] = of_q.group_by("q", "name").agg(n=pl.len(), stopped=col("stopped").sum(), seconds=median(col("secs")), completed=col("completed").sum())
+    out["answers"] = (of_q.filter("stopped").group_by("q", "name", "answer").agg(n=pl.len(), pos=col("pos").min())
+                      .sort(["q", "name", "n", "pos"], descending=[False, False, True, False]))
+
+    # what a member casts in the AFTER_S s after an ability lands on the party, the landings within AFTER_S of the last left out
+    apart = walk(landed.select("s", "name", start="begin").join(struck.filter(col("name") != "Melee"), on="name", how="semi"), ["s", "name"], ["start"],
+                 lambda prev: col("start") > prev("start") + AFTER_S, lambda last: col("start") > last("start") + AFTER_S, ("start",))
+    flag = when(col("s") < n_logs).then(lit("log")).when(col("start") < col("died")).then(lit("ours")).otherwise(lit("after"))
+    there = apart.join(fd, on="s").with_columns(flag=flag).join(M.select("s", "member", "spec"), on="s")
+    down = there.join(dead, on=["s", "member"]).filter(col("a") <= col("start"), col("start") < col("b")).select("s", "name", "member", "start")
+    there = there.join(down, on=["s", "name", "member", "start"], how="anti").cache()
+    out["windows"] = there.group_by("flag", "name", "spec").agg(windows=pl.len())
+    after = (there.join_where(presses.select(ps="s", pm="member", midx="midx", pidx="pidx", t="t", spell="name"), col("s") == col("ps"), col("member") == col("pm"),
+                              col("t") >= col("start"), col("t") <= col("start") + AFTER_S + 1)
+             .with_columns(delta=col("t") - col("start")).filter(col("delta") <= AFTER_S)
+             .group_by("flag", "name", "s", "member", "pidx").agg(spec=col("spec").first(), spell=col("spell").first(), midx=col("midx").first(),
+                                                                  delta=col("delta").sort_by("start").last()))
+    out["after"] = (after.sort("s", "midx", "pidx").group_by("flag", "name", "spec", "spell", maintain_order=True)
+                    .agg(n=pl.len(), at=median(col("delta")), s=col("s").first(), midx=col("midx").first(), pidx=col("pidx").first()))
+    out["usual"] = presses.filter(col("log"), col("t") >= 0).group_by("spec", "name").agg(n=pl.len())
+
+    # every press of the logs: in the phases our keys played, and together with another of its member
+    near_one = lambda k: (col("t").shift(k).over("s", "midx") - col("t")).abs() <= WITH_S  # noqa: E731
+    phased = pl.LazyFrame(played, schema=dict(s=int_, a=float_, b=float_), orient="row")
+    of_logs = presses.filter("log").with_columns(together=(near_one(1).fill_null(False) | near_one(-1).fill_null(False)))
+    in_spans = of_logs.join(phased, on="s").filter(col("a") <= col("t"), col("t") < col("b")).select("s", "midx", "pidx").unique().with_columns(played=lit(True))
+    of_logs = of_logs.join(in_spans, on=["s", "midx", "pidx"], how="left").cache()
+    out["never"] = of_logs.group_by("spec", "name").agg(played=col("played").fill_null(False).sum(), together=col("together").sum())
+    out["casters"] = of_logs.select("spec", "name").unique().group_by("name").agg(specs=pl.len())
+    return out
 
 
-def mechanic_rows(route, log, keys, facts):
+def mechanic_rows(route, log, keys, facts, q, tallies, minutes):
     """Every harmful ability of a creature on members, and every cast that is interrupted, in the log and in a route's keys: ours before the
-    party's first death and after it."""
-    spans, out = log_spans(log, keys), []
-    clean, dead = lambda k: [(0, min(k["end"], first_death(k)))], [k for k in keys if first_death(k) < k["end"]]  # noqa: E731
-    minutes = sum(b - a for k in keys for a, b in clean(k)) / 60
+    party's first death and after it. `q`: the tallies (number, sides counted) of the log, of ours and of ours after a death."""
+    casts, held, answers = tallies
+    out = []
+
+    def tally(at, name, kind):
+        q_, n_sides = at
+        if kind == "interruptible":
+            got = casts.get((q_, name))
+            if not got:
+                return None
+            n = got["n"]
+            return dict(n=n, per_side=n / n_sides, held=None, answered=got["stopped"] / n, seconds=got["seconds"], completed=got["completed"] / n, answers=answers.get((q_, name), {}))
+        got = held.get((q_, name))
+        if not got:
+            return None
+        return dict(n=got["n"], per_side=got["n"] / n_sides, held=got["held"], answered=0 / got["n"], seconds=None, completed=0 / got["n"], answers={})
     for name in sorted(facts.ids):
         for kind, detail in facts.kinds(name).items():
-            theirs, ours = tally([log], name, kind, facts, lambda _: spans), tally(keys, name, kind, facts, clean)
-            after = tally(dead, name, kind, facts, lambda k: [(first_death(k), k["end"])]) if dead else None
+            theirs, ours = tally(q[0], name, kind), tally(q[1], name, kind)
+            after = tally(q[2], name, kind) if q[2] else None
             if theirs or ours or after:
                 out.append(dict(route=route, log_label=log["label"], ability=name, ids=sorted(facts.ids[name]), kind=kind, detail=detail, log=theirs, ours=ours, after=after,
-                                log_min=sum(b - a for a, b in spans) / 60, ours_min=minutes, keys=len(keys)))
+                                log_min=minutes[0], ours_min=minutes[1], keys=len(keys)))
     return out
-
-
-def windows(side, name, facts):
-    """The seconds an ability lands on a member, one within AFTER_S of the last left out: the windows do not overlap."""
-    out = []
-    for t in sorted(a for _, a, _ in landings(side, name, facts)):
-        if not out or t > out[-1] + AFTER_S:
-            out.append(t)
-    return out
-
-
-def casts_after(sides, name, facts, chosen=lambda side, t: True):
-    """({spec: member windows}, {(spec, spell): [seconds after the landing]}): every cast of a member in the windows it was alive at."""
-    n, casts = Counter(), defaultdict(list)
-    for side in sides:
-        starts = [t for t in windows(side, name, facts) if chosen(side, t)]
-        for g, m in side["members"].items():
-            there = [t for t in starts if not any(a <= t < b for a, b in side["dead"].get(g, []))]
-            n[m["spec"]] += len(there)
-            for t, spell, _ in side["presses"].get(g, []):
-                i = bisect.bisect_right(there, t) - 1
-                if i >= 0 and t - there[i] <= AFTER_S:
-                    casts[m["spec"], spell].append(t - there[i])
-    return n, casts
-
-
-def usual_rates(sides):
-    """{(spec, spell): casts a second of its members' living seconds in the whole key}."""
-    seconds, casts = Counter(), Counter()
-    for side in sides:
-        for g, m in side["members"].items():
-            seconds[m["spec"]] += side["end"] - union(side["dead"].get(g, []), 0, side["end"])
-            casts.update((m["spec"], spell) for t, spell, _ in side["presses"].get(g, []) if t >= 0)
-    return {k: c / seconds[k[0]] for k, c in casts.items() if seconds[k[0]]}
-
-
-def responses(logs, keys, facts):
-    """What the logged members of a specialization cast after an ability landed on the party, by no list of spells: each spell that comes LIFT times its
-    usual rate in the AFTER_S seconds after, with ours beside it, over every log and key. `ours_n` counts the windows before the first death."""
-    usual, out, specs = usual_rates(logs), [], defaultdict(set)
-    for spec, spell in usual:
-        specs[spell].add(spec)
-    for name in sorted(facts.struck & set(facts.ids) - {"Melee"}):
-        n, casts = casts_after(logs, name, facts)
-        ours_n, ours = casts_after(keys, name, facts, lambda s, t: t < first_death(s))
-        after_n, after = casts_after(keys, name, facts, lambda s, t: t >= first_death(s))
-        for (spec, spell), at in casts.items():
-            due = usual.get((spec, spell), 0) * n[spec] * AFTER_S
-            if spell in CLICKS or len(at) < MIN_CASTS or n[spec] < MIN_CASTS or not due or len(at) / due < LIFT:
-                continue
-            mine, late = ours.get((spec, spell), []), after.get((spec, spell), [])
-            out.append(dict(ability=name, kind=", ".join(facts.kinds(name)) or "hit", spec=spec, spell=spell, specs=len(specs[spell]), log_windows=n[spec], log_casts=len(at), by_chance=due, lift=len(at) / due, log_at=MC.med(at),
-                            log_rate=10 * len(at) / n[spec], ours_windows=ours_n[spec], ours_casts=len(mine), ours_at=MC.med(mine), ours_rate=10 * len(mine) / ours_n[spec] if ours_n[spec] else None,
-                            after_windows=after_n[spec], after_casts=len(late)))
-    return sorted(out, key=lambda x: (-(x["log_rate"] - (x["ours_rate"] or 0)), x["ability"], x["spell"]))
 
 
 def unanswered(found):
@@ -678,22 +829,146 @@ def unanswered(found):
     return [x for x in found if x["ours_windows"] >= MIN_CASTS and x["ours_rate"] < x["log_rate"] / 2]
 
 
-def never_cast(pairs, shared, held):
+def responses(logs, facts, got):
+    """What the logged members of a specialization cast after an ability landed on the party, by no list of spells: each spell that comes LIFT times its
+    usual rate in the AFTER_S seconds after, with ours beside it, over every log and key. `ours_n` counts the windows before the first death."""
+    seconds = Counter()
+    for side in logs:
+        for g, m in side["members"].items():
+            seconds[m["spec"]] += side["end"] - union(side["dead"].get(g, []), 0, side["end"])
+    usual = {(spec, spell): n / seconds[spec] for spec, spell, n in got["usual"].iter_rows() if seconds[spec]}
+    specs = Counter(spell for _, spell in usual)
+    windows = {(flag, name, spec): n for flag, name, spec, n in got["windows"].iter_rows()}
+    after, order = {}, defaultdict(list)
+    for r in got["after"].iter_rows(named=True):
+        after[r["flag"], r["name"], r["spec"], r["spell"]] = r
+        if r["flag"] == "log":
+            order[r["name"]].append(r)
+    out = []
+    for name in sorted(facts.struck & set(facts.ids) - {"Melee"}):
+        for r in sorted(order.get(name, ()), key=lambda r: (r["s"], r["midx"], r["pidx"])):
+            spec, spell, n, at = r["spec"], r["spell"], r["n"], r["at"]
+            log_windows = windows.get(("log", name, spec), 0)
+            due = usual.get((spec, spell), 0) * log_windows * AFTER_S
+            if spell in CLICKS or n < MIN_CASTS or log_windows < MIN_CASTS or not due or n / due < LIFT:
+                continue
+            mine, late = after.get(("ours", name, spec, spell)), after.get(("after", name, spec, spell))
+            ours_n, ours = windows.get(("ours", name, spec), 0), mine["n"] if mine else 0
+            out.append(dict(ability=name, kind=", ".join(facts.kinds(name)) or "hit", spec=spec, spell=spell, specs=specs[spell], log_windows=log_windows, log_casts=n, by_chance=due, lift=n / due,
+                            log_at=at, log_rate=10 * n / log_windows, ours_windows=ours_n, ours_casts=ours, ours_at=mine["at"] if mine else None,
+                            ours_rate=10 * ours / ours_n if ours_n else None, after_windows=windows.get(("after", name, spec), 0), after_casts=late["n"] if late else 0))
+    return sorted(out, key=lambda x: (-(x["log_rate"] - (x["ours_rate"] or 0)), x["ability"], x["spell"]))
+
+
+def click_rows(side, clicks, beside_, until=float("inf")):
+    out = []
+    for r in clicks:
+        if r["t"] > until:
+            continue
+        said = []
+        for x in beside_.get(r["c"], ()):
+            spec = side["members"][x["member"]]["spec"]
+            if x["dead"]:
+                said.append(f"{spec} dead")
+                continue
+            yd = f", {((x['x'] - x['tx']) ** 2 + (x['y'] - x['ty']) ** 2) ** .5:.0f} yd" if x["placed"] else ""
+            said.append(f"{spec} {x['casts']} casts{yd}")
+        out.append(dict(side="log" if side["log"] else "ours", label=side["label"], t=r["t"], spec=side["members"][r["member"]]["spec"], what=r["what"], kind=r["kind"],
+                        phase=phase_at(side, r["t"]), others="; ".join(said)))
+    return out
+
+
+def never_cast(specs_of, got, held):
     """Every spell the logged members of a specialization cast and ours never do, by any feature's rows: its casts in the whole logs and in the phases our
     keys played; what speaks for a proc or an item's effect is beside it: the share of its casts made together with another, and how many specializations cast it."""
-    logs, played, with_other, specs = {id(b): b for _, b in pairs}, Counter(), Counter(), defaultdict(set)
-    for i, log in logs.items():
-        spans = log_spans(log, [k for k, b in pairs if id(b) == i])
-        for g, v in log["presses"].items():
-            times = [t for t, _, _ in v]
-            for k, (t, spell, _) in enumerate(v):
-                spec = log["members"][g]["spec"]
-                specs[spell].add(spec)
-                played[spec, spell] += any(a <= t < b for a, b in spans)
-                with_other[spec, spell] += any(0 <= j < len(v) and j != k and abs(times[j] - t) <= WITH_S for j in (k - 1, k + 1))
-    out = [dict(spec=spec, spell=n, casts=c, played=played[spec, n], together=with_other[spec, n] / c, specs=len(specs[n]), aura_keys=held[spec][n])
-           for spec, (_, only, _) in shared.items() for n, c in only.items()]
+    seen = {(spec, name): (played, together) for spec, name, played, together in got["never"].iter_rows()}
+    casters = dict(got["casters"].iter_rows())
+    out = [dict(spec=spec, spell=n, casts=c, played=seen[spec, n][0], together=seen[spec, n][1] / c, specs=casters[n], aura_keys=held[spec][n])
+           for spec, (only, _) in specs_of.items() for n, c in only.items()]
     return sorted(out, key=lambda x: (-x["played"], -x["casts"], x["spec"], x["spell"]))
+
+
+def analyse(pairs, notes=(), spells=None, dispel_types=None):
+    """The whole result as one dictionary of plain values, from the sides of `log_side` and `key_side`."""
+    logs, keys = list({id(b): b for _, b in pairs}.values()), [a for a, _ in pairs]
+    spells = spells or MC.Spells(extra={int(i): n for s in logs for i, n in s["names"].items()})
+    dispel_types = dispel_table(spells) if dispel_types is None else dispel_types
+    every = [*logs, *keys]
+    number = {id(s): i for i, s in enumerate(every)}
+    compared_, windows = compared(pairs, number)
+    played = [(i, float(a), float(b)) for i, log in enumerate(logs) for a, b in log_spans(log, [k for k, x in pairs if x is log])]
+    routes = defaultdict(list)
+    for key, log in pairs:
+        routes[key["route"], log["label"]].append((key, log))
+
+    # the tallies of the harmful abilities of each route: the log's, ours before the party's first death, ours after it
+    asked_spans, tallied = [], []
+
+    def ask(q, sides_):
+        asked_spans.extend((q, number[id(s)], float(a), float(b)) for s, spans in sides_ for a, b in spans)
+        return q, len(sides_)
+    for i, ((route, _), v) in enumerate(sorted(routes.items())):
+        log, ks = v[0][1], [k for k, _ in v]
+        spans = log_spans(log, ks)
+        clean = [(k, [(0, min(k["end"], first_death(k)))]) for k in ks]
+        dead = [(k, [(first_death(k), k["end"])]) for k in ks if first_death(k) < k["end"]]
+        q = ask(3 * i, [(log, spans)]), ask(3 * i + 1, clean), ask(3 * i + 2, dead) if dead else None
+        tallied.append((route, log, ks, q, (sum(b - a for a, b in spans) / 60, sum(b - a for _, v in clean for a, b in v) / 60)))
+
+    got = results(plan(every, windows, played, spells, asked_spans))
+
+    measures = got["measure"].to_dicts()
+    moves = defaultdict(dict)
+    for w, name, n in got["moves"].iter_rows():
+        moves[w][name] = n
+    rows = []
+    for x, y, row in compared_:
+        (ours_s, ours, ours_moves), (log_s, theirs, log_moves) = (rates(windows[w], measures[w], moves.get(w, {})) for w in (x, y))
+        rows.append(dict(row, ours_s=ours_s, log_s=log_s, ours=ours, log=theirs, ours_moves=ours_moves, log_moves=log_moves))
+    middle, events = medians(rows), event_rows(pairs)
+
+    ids = defaultdict(set)
+    for name, spell in got["ids"].iter_rows():
+        ids[name].add(spell)
+    facts = Facts(spells, ids, dict(got["applied"].iter_rows()), set(got["stopped"].to_series()), set(got["struck"].to_series()), dispel_types)
+    casts = {(r["q"], r["name"]): r for r in got["casts_n"].iter_rows(named=True)}
+    held_s = {(r["q"], r["name"]): r for r in got["held_s"].iter_rows(named=True)}
+    answers = defaultdict(dict)
+    for q, name, answer, n, _ in got["answers"].iter_rows():
+        answers[q, name][answer] = n
+    mechanics = [m for route, log, ks, q, minutes in tallied for m in mechanic_rows(route, log, ks, facts, q, (casts, held_s, answers), minutes)]
+    found = responses(logs, facts, got)
+
+    clicked, beside_ = defaultdict(list), defaultdict(list)
+    for r in got["clicks"].iter_rows(named=True):
+        clicked[r["s"]].append(r)
+    for r in got["beside"].iter_rows(named=True):
+        beside_[r["c"]].append(r)
+    for s, side in enumerate(every):
+        side["clicks"] = [(r["t"], r["member"], r["what"], r["kind"]) for r in clicked.get(s, ())]
+    shown = lambda side, until=float("inf"): click_rows(side, clicked.get(number[id(side)], ()), beside_, until)  # noqa: E731
+    clicks = {f"{route} / log {label}": shown(v[0][1], max(k["end"] for k, _ in v)) + [r for k, _ in v for r in shown(k)] for (route, label), v in sorted(routes.items())}
+
+    held = defaultdict(Counter)
+    for spec, name, n in got["held"].iter_rows():
+        held[spec][name] += n
+    count = {True: defaultdict(Counter), False: defaultdict(Counter)}
+    for log, spec, name, n in got["counts"].iter_rows():
+        count[log][spec][name] = n
+    specs_of = {}      # {spec: ({name: casts} of the logs alone, {name: casts} of ours alone)}
+    for spec in set(count[True]) & set(count[False]):
+        a, b = count[True][spec], count[False][spec]
+        specs_of[spec] = Counter({n: c for n, c in a.items() if n not in b and n not in CLICKS}), Counter({n: c for n, c in b.items() if n not in a})
+    only_ours = [dict(spec=spec, spell=n, casts=c) for spec, (_, b) in sorted(specs_of.items()) for n, c in b.most_common()]
+    counts = click_counts(pairs)
+    orders = Counter()
+    for s, what, why, n in got["asked"].iter_rows():
+        orders[every[s]["route"], what, why] += n
+    unpaired = sorted({f"{k['label']}: {m['spec']}" for k, log in pairs for g, m in k["members"].items() if g not in {x[0] for x in pair_members(k, log)}})
+    return dict(pairs=[dict(key=k["label"], route=k["route"], level=k["level"], log=log["label"], end=k["end"], first_death=None if first_death(k) == float("inf") else first_death(k))
+                       for k, log in pairs], clocks=[c for s in logs if (c := s["clock"])], ranked=ranked(middle, events, mechanics, unanswered(found), counts, len(keys)), events=events, medians=middle, keys=rows,
+                clicks=clicks, click_counts=counts, orders_not_done=[dict(route=r, order=w, reason=y, n=n) for (r, w, y), n in orders.most_common()], mechanics=mechanics, responses=found, missing=unanswered(found),
+                never_cast=never_cast(specs_of, got, held), only_ours=only_ours, notes=[*notes, *(n for s in every for n in s["notes"]), *([f"members without their specialization in the log: {', '.join(unpaired)}"] if unpaired else [])])
 
 
 # ---------------------------------------------------------------- the ranking
@@ -759,7 +1034,7 @@ def click_counts(pairs):
 
 # ---------------------------------------------------------------- which log, and the whole
 
-SHARED = ("byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch", "topped", "taken", "castclock")   # the modules that hold `MC`
+SHARED = ("frames", "sides", "byplace", "align", "swings", "timeline", "gathers", "phases", "pergather", "kills", "stretch", "topped", "taken", "castclock")   # the modules that hold `MC`
 
 
 def load_run():
@@ -791,8 +1066,8 @@ def data_file(keys, name):
 
 
 def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, readers=None):
-    """(pairs [(key, log)], notes): every key of the archives beside its log, read in parallel. `readers`: another (read_key, read_log)."""
-    key_reader, log_reader = readers or (read_key, read_log)
+    """(pairs [(key, log)], notes): every key of the archives beside its log, as `key_side` and `log_side` have them. `readers`: a (read_key, read_log)
+    that reads its rows itself, one process a key."""
     cache, found, notes = str(cache or MC.runtime_root() / "cache" / "warcraftlogs"), [], []
     for spec in specs:
         try:
@@ -808,65 +1083,55 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, r
     many = len({db.label for db, _ in found}) > 1
     unread, logs = {}, {}
     specs_of = lambda k: [m["spec"] for m in k.members.values()]  # noqa: E731
+    label = lambda db, k: f"{db.label} {k.label}" if many else k.label  # noqa: E731
 
     def chosen(k):
         if ref:
             return ref
         got = dun.log_beside(k.route, k.level, specs_of(k), unread)
         return got["log"] if got else None
-    MC.WclCache(cache)      # the index of the cache is written once, before the processes read it
-    with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=multiprocessing.get_context("fork")) as pool:
-        jobs = [pool.submit(key_reader, str(db.path), k.run, k.instance, str(layout), f"{db.label} {k.label}" if many else k.label) for db, k in found]
+
+    def read_logs(read):
         while want := {c for _, k in found if (c := chosen(k))} - set(logs):
-            for run, job in {run: pool.submit(log_reader, run, str(layout), cache) for run in sorted(want)}.items():
+            for run, got in {run: read(run) for run in sorted(want)}.items():
                 try:
-                    logs[run] = job.result()
+                    logs[run] = got()
                 except MC.Fail as e:
                     if ref:
                         raise
                     unread[run] = str(e)
                     notes.append(f"log {run} is not read: {e}")
-        sides = [j.result() for j in jobs]
-    pairs = [(s, logs[c]) for s, (_, k) in zip(sides, found) if (c := chosen(k))]
+
+    def deferred(read, *args):
+        try:
+            value = read(*args)
+        except MC.Fail as e:
+            error = e
+
+            def fail():
+                raise error
+            return fail
+        return lambda: value
+    MC.WclCache(cache)      # the index of the cache is written once, before processes read it
+    if readers:
+        key_reader, log_reader = readers
+        with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=multiprocessing.get_context("fork")) as pool:
+            jobs = [pool.submit(key_reader, str(db.path), k.run, k.instance, str(layout), label(db, k)) for db, k in found]
+            read_logs(lambda run: pool.submit(log_reader, run, str(layout), cache).result)
+            sides_ = [j.result() for j in jobs]
+    else:
+        read_logs(lambda run: deferred(log_side, run, str(layout), cache))
+        route_layout, ours = places.Layout(Path(layout)), {}
+        sides_ = [key_side(db, ours.get(db.path) or ours.setdefault(db.path, MC.Ours(str(db.path))), k, route_layout, label(db, k)) for db, k in found]
+    pairs = [(s, logs[c]) for s, (_, k) in zip(sides_, found) if (c := chosen(k))]
     if not pairs:
         raise MC.Fail("no stored log to compare these keys with: " + "; ".join(notes or ["mplus-ref list"]))
-    notes += [f"key {s['label']}: no stored log" for s, (_, k) in zip(sides, found) if not chosen(k)]
-    for (_, k), s in zip(found, sides):
+    notes += [f"key {s['label']}: no stored log" for s, (_, k) in zip(sides_, found) if not chosen(k)]
+    for (_, k), s in zip(found, sides_):
         own = dun.own_log(k.route)
         if not ref and own != chosen(k):
             notes.append(f"key {s['label']} (route {k.route}): route's own log {own or 'none'}; compared with {chosen(k)}, the choice of mplus-run report")
     return pairs, notes
-
-
-def analyse(pairs, notes=(), spells=None, dispel_types=None):
-    """The whole result as one dictionary of plain values."""
-    logs, keys = list({id(b): b for _, b in pairs}.values()), [a for a, _ in pairs]
-    spells = spells or MC.Spells(extra={int(i): n for s in logs for i, n in s["names"].items()})
-    facts = Facts(spells, [*logs, *keys], dispel_table(spells) if dispel_types is None else dispel_types)
-    for s in (*logs, *keys):
-        name_presses(s, facts.name)
-    name_clicks(keys)
-    shared = shared_spells(logs, keys)
-    rows = [r for key, log in pairs for r in compare_key(key, log, shared)]
-    middle, events = medians(rows), event_rows(pairs)
-    routes = defaultdict(list)
-    for key, log in pairs:
-        routes[key["route"], log["label"]].append((key, log))
-    mechanics = [m for (route, _), v in sorted(routes.items()) for m in mechanic_rows(route, v[0][1], [k for k, _ in v], facts)]
-    found = responses(logs, keys, facts)
-    clicks = {f"{route} / log {label}": click_rows(v[0][1], max(k["end"] for k, _ in v)) + [r for k, _ in v for r in click_rows(k)] for (route, label), v in sorted(routes.items())}
-    held = defaultdict(Counter)
-    for k in keys:
-        for g, v in k["auras"].items():
-            held[k["members"][g]["spec"]].update({facts.name(s) for s in v})
-    only_ours = [dict(spec=spec, spell=n, casts=c) for spec, (_, _, b) in sorted(shared.items()) for n, c in b.most_common()]
-    counts = click_counts(pairs)
-    asked = Counter((k["route"], what, why) for k in keys for _, _, what, why in k["asked"])
-    unpaired = sorted({f"{k['label']}: {m['spec']}" for k, log in pairs for g, m in k["members"].items() if g not in {x[0] for x in pair_members(k, log)}})
-    return dict(pairs=[dict(key=k["label"], route=k["route"], level=k["level"], log=log["label"], end=k["end"], first_death=None if first_death(k) == float("inf") else first_death(k))
-                       for k, log in pairs], clocks=[c for s in logs if (c := s["clock"])], ranked=ranked(middle, events, mechanics, unanswered(found), counts, len(keys)), events=events, medians=middle, keys=rows,
-                clicks=clicks, click_counts=counts, orders_not_done=[dict(route=r, order=w, reason=y, n=n) for (r, w, y), n in asked.most_common()], mechanics=mechanics, responses=found, missing=unanswered(found),
-                never_cast=never_cast(pairs, shared, held), only_ours=only_ours, notes=[*notes, *(n for s in (*logs, *keys) for n in s["notes"]), *([f"members without their specialization in the log: {', '.join(unpaired)}"] if unpaired else [])])
 
 
 # ---------------------------------------------------------------- the report
