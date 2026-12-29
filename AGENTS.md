@@ -23,6 +23,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 | a set of full Mythic+ keys on a slice, its report beside older sets, whether a change showed | the `wow-mplus-run` skill; `tools/mplus-run/mplus-run --help` |
 | what a bot did (structured events per bot, SQLite) | `tools/telemetry/telemetry --help`; [`docs/bot-events.md`](docs/bot-events.md) |
 | leveling rate per day / cause | `tools/leveling/leveling --help` |
+| which guide source or bot levels faster (total character XP per active questing hour, by class and level) | `tools/bot-race/bot-race --help`; [`tools/bot-race/README.md`](tools/bot-race/README.md) |
 | a live bot that keeps stalling: watch it and fix each stall | `tools/bot-watch/bot-watch --help`; [`tools/bot-watch/README.md`](tools/bot-watch/README.md) (`check`/`--dry-run` for debugging; `--billing api` bills the API key, [`docs/operations.md`](docs/operations.md); the user launches `run` in a terminal) |
 | quest prerequisite heads | `tools/quest-prereqs/quest-prereqs --help` |
 | unspawned quest NPCs/objects | [`tools/spawn-scout/README.md`](tools/spawn-scout/README.md) |

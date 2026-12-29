@@ -91,14 +91,11 @@ def band_of(lv):
 
 
 def analyze(rh, lh, nxt, cum):
-    def tot(lv, x):
-        return cum.get(lv, 0) + x
-
     recs = []
     for r in rh:
         recs.append(dict(
             guid=r[0], name=r[1], rk=r[3].split("\\")[-1], t1=int(r[6]), h=int(r[7]) / 3.6e6,
-            le=int(r[8]), lx=int(r[10]), gain=max(0, tot(int(r[10]), int(r[11])) - tot(int(r[8]), int(r[9]))),
+            le=int(r[8]), lx=int(r[10]), gain=max(0, int(r[11]) - int(r[9])),
             ex=int(r[12]), q=int(r[15]), d=int(r[18])))
     total_h = sum(x["h"] for x in recs)
     total_xp = sum(x["gain"] for x in recs)

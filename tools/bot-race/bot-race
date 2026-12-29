@@ -1,0 +1,365 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""bot-race - total character XP per active questing hour, RestedXP bots beside Zygor bots.
+
+Read-only: `tools/observe/observe <target> db "<SELECT>"` (characters, bot_level_history, bot_route_history),
+data/gt/xp.txt, and the target's bots-events.sqlite files opened with mode=ro.
+"""
+
+import bisect
+import collections
+import datetime as dt
+import json
+import sqlite3
+import sys
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import click
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCAL = ZoneInfo("America/Los_Angeles")
+CLASSES = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 6: "Death Knight", 7: "Shaman", 8: "Mage",
+           9: "Warlock", 10: "Monk", 11: "Druid", 12: "Demon Hunter", 13: "Evoker"}
+SOURCES = {"rxp": "RestedXP", "zygor": "Zygor"}
+# The Guide events that show the bot got on with its route.
+PROGRESS = {"objective", "accepted", "turned_in", "objectives_done", "done"}
+# A window edge farther than this from a recorded XP total is an estimate.
+EXACT_MS = 60_000
+
+
+class Fail(Exception):
+    pass
+
+
+def main_root():
+    """The main checkout: a linked worktree has no data/, logs/ or stacks/."""
+    common = local["git"]["-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"]().strip()
+    return Path(common).parent
+
+
+def query(main, target, sql):
+    proc = local[str(main / "tools" / "observe" / "observe")][target, "db", sql].popen()
+    out, err = proc.communicate()
+    if proc.returncode != 0:
+        raise Fail(f"observe {target} db failed (rc={proc.returncode}): {(out + err).decode('utf-8', 'replace').strip()[:300]}")
+    lines = out.decode("utf-8", "replace").splitlines()
+    head = lines[0].split("\t") if lines else []
+    return [dict(zip(head, line.split("\t"))) for line in lines[1:]]
+
+
+def level_totals(main):
+    """level -> the total XP of a character that just reached it."""
+    path = main / "data" / "gt" / "xp.txt"
+    if not path.is_file():
+        raise Fail(f"no XP table at {path}")
+    totals, sum_ = {}, 0
+    for line in path.read_text().splitlines()[1:]:
+        level, need = line.split("\t")[:2]
+        totals[int(level)] = sum_
+        sum_ += int(float(need))
+    return totals
+
+
+def event_files(main, target, since_ms):
+    """The target's event files that can hold events at or after since_ms, oldest first."""
+    logs = (main if target == "live" else main / "stacks" / "active" / target) / "logs" / "worldserver"
+    current = logs / "bots-events.sqlite"
+    if not current.is_file():
+        raise Fail(f"no event log at {current}")
+    aside = sorted((p for p in logs.glob("bots-events.sqlite.v*") if not p.name.endswith(("-shm", "-wal"))),
+                   key=lambda p: p.name.rsplit(".", 1)[1])
+    return [p for p in aside if p.stat().st_mtime * 1000 >= since_ms] + [current]
+
+
+def read_events(files, guid, since_ms):
+    """(file, run, t, subsystem, type, payload) of one bot; the payload only where the report reads it."""
+    rows = []
+    for path in files:
+        mode = "mode=ro" if path.name == "bots-events.sqlite" else "mode=ro&immutable=1"
+        with sqlite3.connect(f"file:{path}?{mode}", uri=True) as db:
+            rows += [(path.name, *r) for r in db.execute(
+                "SELECT run_id, t, subsystem, type, CASE WHEN type IN ('failed', 'turned_in') THEN payload END"
+                " FROM event WHERE guid = ? AND t >= ? ORDER BY t, id", (guid, since_ms))]
+    return rows
+
+
+class Bot:
+    def __init__(self, char, levels, routes, events, cum):
+        self.name, self.guid = char["name"], int(char["guid"])
+        self.cls = CLASSES.get(int(char["class"]), char["class"])
+        self.levels = {int(r["level"]): int(r["ms"]) for r in levels}
+        if not self.levels:
+            raise Fail(f"{self.name}: no bot_level_history row, so no XP by time")
+        self.born = min(self.levels.values())
+        self.cum = cum
+        self.spans, self.stalls, self.quests, self.deaths = [], [], [], []
+        self.read_events([e for e in events if e[2] >= self.born])
+        self.routes = [r for r in routes if int(r["t0"]) >= self.born - 1000]
+        self.first_event = self.spans[0][0] if self.spans else None
+
+        # (t, total XP) wherever the database recorded it. The character row is as old as the last save: its time is where
+        # the played time it holds was reached.
+        marks = {t: cum[lv] for lv, t in self.levels.items()}
+        for r in self.routes:
+            marks[int(r["t0"])] = int(r["xp_entry"])
+            if int(r["t1"]) > int(r["t0"]):
+                marks[int(r["t1"])] = int(r["xp_exit"])
+        level, played = int(char["level"]), int(char["totaltime"])
+        base = max(lv for lv in self.levels if lv <= level)
+        played_base = next(int(r["played_s"]) for r in levels if int(r["level"]) == base)
+        saved = self.advance(self.levels[base], (played - played_base) * 1000)
+        marks[saved] = cum[level] + int(char["xp"])
+        # Totals never fall; a mark behind an earlier one was written late.
+        self.marks, best = [], -1
+        for t, xp in sorted(marks.items()):
+            if xp >= best:
+                self.marks.append((t, xp))
+                best = xp
+        self.last = self.marks[-1][0]
+        self.level = max(lv for lv, t in cum.items() if t <= best)
+
+    def read_events(self, events):
+        start = last = run = None
+        progress, reasons = None, []
+        for file, run_id, t, subsystem, kind, payload in events:
+            if (file, run_id) != run:
+                if start is not None:
+                    self.spans.append((start, last))
+                start, run = None, (file, run_id)
+            if subsystem == "Pool" and kind == "logout":
+                if start is not None:
+                    self.spans.append((start, t))
+                start = None
+            elif start is None and kind == "entered":
+                start = t
+            last = t
+            if kind == "died":
+                self.deaths.append(t)
+            if subsystem != "Guide":
+                continue
+            if kind == "failed":
+                data = json.loads(payload)
+                reasons.append((data.get("quest_id") or 0, data.get("reason", "?")))
+            elif kind in PROGRESS:
+                if reasons:
+                    self.stalls.append((progress or t, t, reasons))
+                    reasons = []
+                progress = t
+                if kind == "turned_in":
+                    self.quests.append((t, json.loads(payload).get("xp") or 0))
+        if start is not None:
+            self.spans.append((start, last))
+        if reasons:
+            self.stalls.append((progress or last, last, reasons))
+
+    def online(self, a, b):
+        return sum(max(0, min(b, e) - max(a, s)) for s, e in self.spans)
+
+    def advance(self, t, online_ms):
+        """The moment online_ms of online time after t."""
+        for s, e in self.spans:
+            s = max(s, t)
+            if e <= s:
+                continue
+            if e - s >= online_ms:
+                return s + max(0, online_ms)
+            online_ms -= e - s
+        return max(t, self.spans[-1][1]) if self.spans else t
+
+    def xp_at(self, t):
+        """Total XP at t, and whether a recorded total is near enough to be exact. Between two totals: by online time."""
+        times = [m[0] for m in self.marks]
+        i = bisect.bisect_right(times, t) - 1
+        if i < 0:
+            return self.marks[0][1], True
+        t0, x0 = self.marks[i]
+        if i + 1 == len(self.marks):
+            return x0, True
+        t1, x1 = self.marks[i + 1]
+        span = self.online(t0, t1)
+        near = x0 == x1 or min(self.online(t0, t), self.online(t, t1)) <= EXACT_MS
+        return x0 + (x1 - x0) * (self.online(t0, t) / span if span else 0), near
+
+    def source(self, a, b):
+        spent = collections.Counter()
+        for r in self.routes:
+            if int(r["t1"]) > a and int(r["t0"]) < b:
+                spent[r["source"]] += int(r["active_ms"])
+        return SOURCES.get(spent.most_common(1)[0][0], spent.most_common(1)[0][0]) if spent else "?"
+
+    def fraction_level(self, xp):
+        level = max(lv for lv, t in self.cum.items() if t <= xp)
+        need = self.cum.get(level + 1, self.cum[level]) - self.cum[level]
+        return level + ((xp - self.cum[level]) / need if need else 0)
+
+    def measure(self, a, b):
+        a, b = max(a, self.born), min(b, self.last)
+        if b <= a:
+            return None
+        (xa, exact_a), (xb, exact_b) = self.xp_at(a), self.xp_at(b)
+        lost = collections.Counter()
+        for s, e, reasons in self.stalls:
+            if ms := self.online(max(s, a), min(e, b)):
+                lost[" + ".join(dict.fromkeys(f"{q or 'no quest'} {why}" for q, why in reasons))] += ms
+        online, stalled = self.online(a, b), sum(lost.values())
+        la, lb = self.fraction_level(xa), self.fraction_level(xb)
+        return dict(name=self.name, guid=self.guid, cls=self.cls, source=self.source(a, b), level_from=la, level_to=lb,
+                    xp=xb - xa, quest_xp=sum(x for t, x in self.quests if a <= t <= b), online_ms=online, stalled_ms=stalled,
+                    active_ms=online - stalled, deaths=sum(a <= t <= b for t in self.deaths), exact=exact_a and exact_b,
+                    covered=self.first_event is not None and self.first_event <= a + EXACT_MS, stalls=dict(lost))
+
+
+def rate(xp, ms):
+    return xp / ms * 3_600_000 if ms > 0 else 0.0
+
+
+def group(rows):
+    xp, online, active = (sum(r[k] for r in rows) for k in ("xp", "online_ms", "active_ms"))
+    levels = sum(r["level_to"] - r["level_from"] for r in rows)
+    return dict(bots=len(rows), xp=xp, online_ms=online, active_ms=active, xp_per_h=rate(xp, active),
+                xp_per_online_h=rate(xp, online), levels_per_h=rate(levels, active))
+
+
+def lead(a, b, key="xp_per_h"):
+    return (a[key] / b[key] - 1) * 100 if b[key] else None
+
+
+def table(head, rows):
+    cells = [head] + rows
+    width = [max(len(r[i]) for r in cells) for i in range(len(head))]
+    for n, r in enumerate(cells):
+        click.echo("| " + " | ".join(c.rjust(w) if n and c.lstrip("~+-")[:1].isdigit() else c.ljust(w)
+                                      for c, w in zip(r, width)) + " |")
+        if not n:
+            click.echo("|" + "|".join("-" * (w + 2) for w in width) + "|")
+
+
+def compare(rows):
+    sides = {s: [r for r in rows if r["source"] == s] for s in dict.fromkeys(r["source"] for r in rows)}
+    names = [s for s in ("RestedXP", "Zygor") if s in sides]
+    result = dict(sources={s: group(v) for s, v in sides.items()}, classes=[])
+    if len(names) == 2:
+        a, b = names
+        for cls in sorted({r["cls"] for r in sides[a]} & {r["cls"] for r in sides[b]}):
+            pair = [group([r for r in sides[s] if r["cls"] == cls]) for s in names]
+            result["classes"].append(dict(cls=cls, a=pair[0]["xp_per_h"], b=pair[1]["xp_per_h"], lead_pct=lead(*pair)))
+        result["lead_pct"] = lead(result["sources"][a], result["sources"][b])
+        result["lead_online_pct"] = lead(result["sources"][a], result["sources"][b], "xp_per_online_h")
+    return result
+
+
+def print_section(title, rows, result):
+    click.echo(f"\n## {title}\n")
+    minutes = lambda ms: f"{ms / 60000:.0f}"
+    order = sorted(rows, key=lambda r: (r["source"], r["cls"], r["name"]))
+    table(["Bot", "Guide", "Class", "Levels", "XP", "Quest XP", "Online min", "Stalled min", "Active min", "XP/active h", "Deaths"],
+          [[r["name"], r["source"], r["cls"], f"{r['level_from']:.1f}-{r['level_to']:.1f}",
+            ("" if r["exact"] else "~") + f"{r['xp']:,.0f}", f"{r['quest_xp']:,.0f}", minutes(r["online_ms"]), minutes(r["stalled_ms"]),
+            minutes(r["active_ms"]), f"{rate(r['xp'], r['active_ms']):,.0f}", str(r["deaths"])] for r in order])
+    pct = lambda v: "-" if v is None else f"{v:+.0f}%"
+    if result["classes"]:
+        click.echo()
+        table(["XP per active hour", "RestedXP", "Zygor", "RestedXP lead"],
+              [[c["cls"], f"{c['a']:,.0f}", f"{c['b']:,.0f}", pct(c["lead_pct"])] for c in result["classes"]]
+              + [["All", *(f"{result['sources'][s]['xp_per_h']:,.0f}" for s in ("RestedXP", "Zygor")), pct(result["lead_pct"])]])
+    click.echo()
+    for s, g in result["sources"].items():
+        click.echo(f"{s}: {g['bots']} bot(s), {g['xp_per_h']:,.0f} XP/active h, {g['xp_per_online_h']:,.0f} XP/online h, "
+                   f"{g['levels_per_h']:.2f} levels/active h")
+
+
+def parse_when(ctx, param, text):
+    if text is None:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return int(dt.datetime.strptime(text, fmt).replace(tzinfo=LOCAL).timestamp() * 1000)
+        except ValueError:
+            continue
+    raise click.BadParameter("expected 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD' (Pacific time)")
+
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.argument("target")
+@click.argument("bots", nargs=-1, required=True)
+@click.option("--since", callback=parse_when, help="Window start, 'YYYY-MM-DD HH:MM' Pacific time (default: the bot's creation).")
+@click.option("--until", callback=parse_when, help="Window end, same form (default: the last saved state).")
+@click.option("--from-level", type=click.IntRange(1), default=10, show_default=True,
+              help="Start of the same-levels section.")
+@click.option("--json", "as_json", is_flag=True, help="Print the result as JSON.")
+def main(target, bots, since, until, from_level, as_json):
+    """Compare the leveling speed of BOTS on TARGET (`live` or a running slice), by guide source and class.
+
+    BOTS are names. The rate is the character's whole XP gain (quests, kills, objectives, exploration) divided by its
+    active time: online time less every stretch from the last progress before a step failure to the next progress. Parked
+    time is offline and never counted. A bot's guide source is the one it spent the window on.
+
+    Two sections: the whole window, and the levels every bot of the comparison has played (from --from-level up), where
+    each bot earned the same XP. A `~` marks an XP total estimated between two recorded ones.
+    """
+    main_ = main_root()
+    cum = level_totals(main_)
+    names = ", ".join(f"'{b}'" for b in bots if b.isalpha())
+    if bad := [b for b in bots if not b.isalpha()]:
+        raise Fail(f"not a character name: {', '.join(bad)}")
+    chars = query(main_, target, f"SELECT guid, name, class, level, xp, totaltime FROM characters WHERE name IN ({names})")
+    if missing := {b.lower() for b in bots} - {c["name"].lower() for c in chars}:
+        raise Fail(f"no character on {target}: {', '.join(sorted(missing))}")
+    guids = ", ".join(c["guid"] for c in chars)
+    levels = query(main_, target, "SELECT guid, level, played_s, UNIX_TIMESTAMP(reached_at) * 1000 AS ms FROM bot_level_history"
+                                  f" WHERE guid IN ({guids})")
+    routes = query(main_, target, "SELECT guid, source, UNIX_TIMESTAMP(entered_at) * 1000 AS t0, UNIX_TIMESTAMP(exited_at) * 1000 AS t1,"
+                                  f" active_ms, xp_entry, xp_exit FROM bot_route_history WHERE guid IN ({guids})")
+    field = []
+    for c in chars:
+        mine = [r for r in levels if r["guid"] == c["guid"]]
+        born = min((int(r["ms"]) for r in mine), default=0)
+        events = read_events(event_files(main_, target, born), int(c["guid"]), born)
+        field.append(Bot(c, mine, [r for r in routes if r["guid"] == c["guid"]], events, cum))
+
+    whole = [m for b in field if (m := b.measure(since or 0, until or sys.maxsize))]
+    if not whole:
+        raise Fail("no bot has recorded XP in the window")
+    sections = [("whole window", whole)]
+    # The levels every bot started and finished inside the window.
+    reached = lambda b, lv: lv in b.levels and (since or 0) <= b.levels[lv] <= (until or sys.maxsize)
+    shared = [lv for lv in sorted(cum) if lv >= from_level and all(reached(b, lv) for b in field)]
+    if len(shared) > 1:
+        sections.append((f"same levels: {shared[0]} to {shared[-1]}",
+                         [m for b in field if (m := b.measure(b.levels[shared[0]], b.levels[shared[-1]]))]))
+    results = [(title, rows, compare(rows)) for title, rows in sections]
+    if as_json:
+        click.echo(json.dumps([dict(section=t, bots=rows, **res) for t, rows, res in results], indent=1))
+        return
+    stamp = lambda ms: dt.datetime.fromtimestamp(ms / 1000, LOCAL).strftime("%Y-%m-%d %H:%M %Z")
+    click.echo(f"bot-race {target}: {stamp(max(since or 0, min(b.born for b in field)))} to "
+               f"{stamp(min(until or sys.maxsize, max(b.last for b in field)))}")
+    for title, rows, res in results:
+        print_section(title, rows, res)
+    if len(sections) == 1:
+        click.echo(f"\nNo same-levels section: the bots do not share two level-ups from level {from_level} on in the window.")
+    lost = sorted(((ms, r["name"], what) for r in whole for what, ms in r["stalls"].items()), reverse=True)
+    if lost:
+        click.echo("\n## stalls taken out of the active time\n")
+        table(["Bot", "Quest and reason", "Minutes"], [[n, what, f"{ms / 60000:.1f}"] for ms, n, what in lost])
+    if short := [r["name"] for r in whole if not r["covered"]]:
+        click.echo(f"\nThe event log starts after the window does for {', '.join(short)}: their online and stalled time is"
+                   " short, so their rate is too high. Set --since inside the log.")
+
+
+if __name__ == "__main__":
+    try:
+        main(standalone_mode=False)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except click.Abort:
+        sys.exit(130)
+    except Fail as e:
+        print(f"bot-race: {e}", file=sys.stderr)
+        sys.exit(2)
