@@ -8,7 +8,10 @@ is the spawn the party's own rows name (ours `pull engaged`), else the spawn of 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import functools
+import hashlib
 import math
+import os
+import pickle
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -67,11 +70,50 @@ def files(layout):
     return path, table if table.is_file() else None
 
 
+@functools.cache
+def _code():
+    """The state of everything that reads a guide: this file, the guide's compiler and what that imports."""
+    state = hashlib.sha256(repr(sys.version_info[:2]).encode())
+    for f in (Path(__file__).resolve(), *(p for folder in ("dungeon-guide", "guide-compiler", "mplus-ref", "lib") for p in sorted((HERE.parent / folder).glob("*.py")))):
+        state.update(f"{f.name} {f.stat().st_size} ".encode() + f.read_bytes())
+    return state.digest()
+
+
+@functools.cache
+def _kept_route(path, table, name):
+    """`_read_route` of a guide, kept under $RUNTIME_ROOT/cache/mplus-compare until the guide, its spawns or the code that reads them changes: a
+    guide takes a second to parse. A route without phases is not kept."""
+    state = hashlib.sha256(_code() + str(path).encode())
+    for f in filter(None, (path, table)):
+        state.update(hashlib.sha256(f.read_bytes()).digest())
+    kept = MC.runtime_root() / "cache" / "mplus-compare" / f"route-{path.stem}-{name.replace('/', '-')}-{state.hexdigest()[:24]}.pickle"
+    try:
+        return pickle.loads(kept.read_bytes()), None
+    except Exception:       # no entry, or one that cannot be read
+        pass
+    way, why = _read_route(path, table, name)
+    if way:
+        try:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            part = kept.with_suffix(f".{os.getpid()}")
+            part.write_bytes(pickle.dumps(way))
+            part.replace(kept)
+        except OSError:
+            pass
+    return way, why
+
+
 def route(layout, name):
     """(SimpleNamespace(name, phases [dict(kind, name, chain, spawns, point, radius, entry)], spawns {id: Spawn}), None), or (None, why it has no phases)."""
     path, table = files(layout)
     if path is None:
         return None, f"the data file {layout.file.name} names no guide"
+    way, why = _kept_route(path, table, name)
+    # the caller names each boss phase's creature in its own copy
+    return way and SimpleNamespace(name=way.name, phases=[dict(p) for p in way.phases], spawns=way.spawns), why
+
+
+def _read_route(path, table, name):
     guide = _guide(str(path), path.stat().st_mtime_ns)
     routes = {"default": 0} | {r.name: r.id for r in guide.named_routes}
     if name not in routes:

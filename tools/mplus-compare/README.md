@@ -151,6 +151,19 @@ A place here is a [phase](#phases-and-gathers) of the side's route, from its beg
 data file whose guide marks them; default: the file whose `reference` directory holds the `--ref` run). A log without phases of its own
 route is refused. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`; logs and keys are read in parallel.
 
+The same directory holds what takes long to read and changes seldom. Each file is named by the state of what it is made from, so none is
+read once that changes, and any of them can be deleted:
+
+| file | holds | named by |
+|---|---|---|
+| `events-CODE-FIGHT-…` | the merged events of one kind of a log (`logevents.py`) | the pages, their files' size and time, `logevents.py`, the Python version |
+| `route-…` | a route of the dungeon guide as the phases read it (`phases.py`) | the guide, the spawns, the code that reads them |
+| `db2-TABLE-…` | the spell names and effects of the game data | the table's file, the columns, the function that makes it |
+
+`all` and `mplus-run report` read the logs' events, the gathers and the keys' rows once and run each analysis in a process forked after that
+(`share` in `mplus-compare`, `forks.py`), which begins with all of it. `Ours.rows` answers from those rows for the kinds in `AHEAD` and asks
+the archive for any other: a kind that several analyses ask for belongs there.
+
 Ratios are taken over a window that begins at the place's first blow on both sides and is equally long on both: `--length`
 seconds (100), cut at the end of the shorter side (its next place, the first wipe of ours in the place, or the end of the
 key). Every log is paired with every key that reached the place and holds the spec, and a value is the mean over the pairs;

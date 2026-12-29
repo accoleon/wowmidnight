@@ -213,6 +213,11 @@ def ours_side(db, key, bounds, end, wipes):
                 casts=casts, potions=potions, recorded=[], names={}, auras=auras)
 
 
+def labels(ctx):
+    """{party: the name of its side}."""
+    return {P: f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix for P in ctx.parties}
+
+
 def read_key(path, run, instance, layout_path, label):
     """One key of an archive, read and cut into places."""
     layout = places.Layout(Path(layout_path))
@@ -227,27 +232,30 @@ def read_key(path, run, instance, layout_path, label):
     return out
 
 
-def key_side(layout, path, key, rows, side):
-    """`ours_side` of one read key, its places the phases of its route as a log's are."""
-    read, _, why = phases.of_key(layout, path, key, rows, side)
-    return ours_side(MC.Ours(str(path)), key, phases.bounds(read), rows.end, rows.wipes) | ({"unplaced": why} if why else {})
+def key_side(layout, path, key, rows, side, read=None, db=None):
+    """`ours_side` of one read key, its places the phases of its route as a log's are. `read`: its `phases.of_key`; `db`: the archive as an
+    mplus-compare `Ours`."""
+    read, _, why = read or phases.of_key(layout, path, key, rows, side)
+    return ours_side(db or MC.Ours(str(path)), key, phases.bounds(read), rows.end, rows.wipes) | ({"unplaced": why} if why else {})
 
 
-def submit(pool, ctx, dungeon=None):
-    """(the log jobs, the key jobs) of a context: the reference and `--more-refs`, and every party of `--ours`."""
-    layout = dungeon_file(ctx.ref, dungeon)
+def submit_logs(pool, ctx, layout, **order):
+    """The jobs of the sides of a context's reference and `--more-refs`."""
     refs = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)]))
-    logs = [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir)) for r in refs]
-    keys = [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout),
-                        f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix) for P in ctx.parties]
-    return logs, keys
+    return [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir), **order) for r in refs]
+
+
+def submit_keys(pool, ctx, layout):
+    """The jobs of the sides of every party of `--ours`."""
+    return [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout), label) for P, label in labels(ctx).items()]
 
 
 def collect(ctx, dungeon=None):
-    """(log sides, key sides) of `submit`, read in parallel."""
+    """(log sides, key sides), read in parallel."""
+    layout = dungeon_file(ctx.ref, dungeon)
     count = len(ctx.parties) + len(ctx.more_refs) + 1
     with ProcessPoolExecutor(min(count, len(os.sched_getaffinity(0))), mp_context=multiprocessing.get_context("fork")) as pool:
-        return [[j.result() for j in side] for side in submit(pool, ctx, dungeon)]
+        return [[j.result() for j in side] for side in (submit_logs(pool, ctx, layout), submit_keys(pool, ctx, layout))]
 
 
 # ---------------------------------------------------------------- counting

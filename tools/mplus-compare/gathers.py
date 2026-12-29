@@ -5,6 +5,7 @@ the phase of its own route with that name.
 
 `Book` binds one reference and the parties of a context; `MC` is the mplus-compare module, set by whoever loads this one.
 """
+import functools
 import math
 import multiprocessing
 from collections import Counter
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import byplace
 import phases
+import stretch
 
 MC = None
 EXACT_P = 20_000    # arrangements up to which a rank test counts every one
@@ -74,18 +76,23 @@ def log_key(ref, layout):
     return ref.code, ref.fight, ref.zero_ms, ref.selector, str(layout.file)
 
 
-def fetch_log(ref, layout):
-    """(`read_log`, the reference fallbacks it met), read once a process."""
+def once(kept, read, ref, layout):
+    """(`read(ref, layout)`, the reference fallbacks it met), from `kept` {`log_key`: both} when it is there."""
     key = log_key(ref, layout)
-    if key not in _LOGS:
+    if key not in kept:
         had, ref.fallbacks = ref.fallbacks, set()
         try:
-            _LOGS[key] = read_log(ref, layout), ref.fallbacks
+            kept[key] = read(ref, layout), ref.fallbacks
         finally:
             ref.fallbacks |= had
-    got, met = _LOGS[key]
+    got, met = kept[key]
     ref.fallbacks |= met
     return got, met
+
+
+def fetch_log(ref, layout):
+    """(`read_log`, the reference fallbacks it met), read once a process."""
+    return once(_LOGS, read_log, ref, layout)
 
 
 def read_log(ref, layout):
@@ -127,6 +134,30 @@ def read_key(path, run, instance, layout_path, runtime):
     return (*phases.of_key(layout, path, key, db.read(key)), key.start_ms)
 
 
+def read_party(P, wanted, label=None):
+    """What one read of a party's key gives: {gathers: `read_key`, ahead: `Ours.fetch` of its members, side: with a `label` its
+    `byplace.read_key`, or the failure of that}."""
+    path, run, instance, layout_path = wanted
+    P.db.ahead.update(ahead := P.db.fetch(run, P.members) or {})
+    layout = byplace.places.Layout(Path(layout_path))
+    db = byplace.arc.Archive(f"{path}:{run}", MC.runtime_root())
+    key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance), None)
+    if key is None:
+        return dict(gathers=None, ahead=ahead, side=MC.Fail(f"{path} run {run} holds no keystone of instance {instance} in {layout.name}"))
+    rows = db.read(key)
+    fight = byplace.places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    read, side = phases.of_key(layout, path, key, rows, fight), None
+    if label is not None:
+        side = byplace.key_side(layout, path, key, rows, fight, read, P.db)
+        side["label"] = label or side["label"]
+    return dict(gathers=(*read, key.start_ms), ahead=ahead, side=side)
+
+
+def take_party(P, key, got):
+    _KEYS[key] = got["gathers"]
+    P.db.ahead.update(got["ahead"])
+
+
 class Book:
     """The gathers of one reference and of the parties beside it. `why`: why there are none."""
 
@@ -151,18 +182,16 @@ class Book:
     def _wanted(self):
         return {P: (str(P.db.path), P.run, P.instance, str(self.layout.file)) for P in self.parties}
 
-    def preload(self, pool, refs):
-        """Reads the gathers of the logs and keys in `pool`, for the processes forked afterwards. What fails is left to the analysis that
-        needs it to read again and report."""
+    def preload(self, pool, refs, labels, weight=0):
+        """(the jobs that read the gathers of the logs, {party: its `read_party` job}) in `pool` (forks.Forks), for the processes it starts after
+        them. What fails is left to the analysis that needs it to read again and report. `labels` {party: name} asks for the parties' sides too."""
         if self.layout is None:
-            return
-        logs = {log_key(r, self.layout): pool.submit(fetch_log, r, self.layout) for r in refs}
-        runtime = MC.runtime_root()
-        keys = {k: pool.submit(read_key, *k, runtime) for k in dict.fromkeys(self._wanted().values())}
-        for found, cache in ((logs, _LOGS), (keys, _KEYS)):
-            for key, job in found.items():
-                if job.exception() is None:
-                    cache[key] = job.result()
+            return [], {}
+        logs = [(cache, log_key(r, self.layout), fetch, (r, self.layout)) for r in refs for cache, fetch in ((_LOGS, fetch_log), (stretch._ENDS, stretch.fetch_ends))]
+        keys = self._wanted()
+        return ([pool.submit(fetch, *args, weight=weight, then=functools.partial(cache.__setitem__, key)) for cache, key, fetch, args in logs if key not in cache],
+                {P: pool.submit(read_party, P, key, labels.get(P), weight=weight, then=functools.partial(take_party, P, key)) for P, key in keys.items()
+                 if P in labels or key not in _KEYS})
 
     def _read_keys(self):
         want = self._wanted()

@@ -49,9 +49,9 @@ import bisect
 import functools
 import gzip
 import hashlib
+import inspect
 import json
 import math
-import multiprocessing
 import os
 import re
 import sqlite3
@@ -60,7 +60,6 @@ import subprocess
 import sys
 import tomllib
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import click
@@ -71,6 +70,8 @@ sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles)
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
+import forks  # noqa: E402  (jobs in processes that inherit what is read)
+import logevents  # noqa: E402  (a stored log's events, merged once and kept)
 import align  # noqa: E402  (one stretch, member beside member)
 import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
@@ -187,6 +188,7 @@ class Fail(Exception):
     pass
 
 
+@functools.cache
 def runtime_root():
     if os.environ.get("RUNTIME_ROOT"):
         return Path(os.environ["RUNTIME_ROOT"])
@@ -248,42 +250,43 @@ def db2_data():
         (str(d) for d in (ROOT / "data" / "dbc" / "enUS", runtime_root().parent / "wowmidnight" / "data" / "dbc" / "enUS") if d.is_dir()), None)
 
 
-@functools.cache
-def db2_columns(data, table, *columns):
-    """[[id, value, ...]] of the columns of one DB2 table. Decoding a large table takes seconds, so the rows are kept under
-    $RUNTIME_ROOT/cache/mplus-compare until the file changes."""
+def db2_table(data, table, columns, make):
+    """`make([(value of each column) of each row])` of one DB2 table. Decoding a large table takes seconds, so the result is kept under
+    $RUNTIME_ROOT/cache/mplus-compare until the file or `make` changes."""
     path = Path(data) / f"{table}.db2"
     stat = path.stat()
-    state = hashlib.sha1(f"{path.resolve()} {stat.st_size} {stat.st_mtime_ns} {columns}".encode()).hexdigest()[:16]
-    kept = runtime_root() / "cache" / "mplus-compare" / f"db2-{table}-{state}.json"
-    try:
-        return json.loads(kept.read_text())
-    except (OSError, ValueError):
-        pass
+    state = hashlib.sha1(f"{path.resolve()} {stat.st_size} {stat.st_mtime_ns} {columns} {inspect.getsource(make)}".encode()).hexdigest()[:16]
+    kept = runtime_root() / "cache" / "mplus-compare" / f"db2-{table}-{state}.{logevents.MADE_BY}"
+    if (out := logevents.load(kept)) is not None:
+        return out
     sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
     import wowdb2
-    out = [[r.get(c) for c in columns] for r in wowdb2.open_table(table, directory=data).records]
-    try:
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        part = kept.with_suffix(f".{os.getpid()}")
-        part.write_text(json.dumps(out))
-        part.replace(kept)
-    except OSError:
-        pass
+    out = make([tuple(r.get(c) for c in columns) for r in wowdb2.open_table(table, directory=data).records])
+    logevents.keep(kept, out)
     return out
 
 
+def by_first(rows):
+    return dict(rows)
+
+
+def pairs_by_first(rows):
+    out = defaultdict(set)
+    for key, *pair in rows:
+        out[key].add(tuple(pair))
+    return dict(out)
+
+
+@functools.cache
 def spell_names(data):
-    return {i: n for i, n in db2_columns(data, "SpellName", "ID", "Name")}
+    """{spell: name} of DB2 SpellName."""
+    return db2_table(data, "SpellName", ("ID", "Name"), by_first)
 
 
 @functools.cache
 def spell_effects(data):
     """{spell: {(Effect, EffectAura)}} of DB2 SpellEffect."""
-    out = defaultdict(set)
-    for spell, effect, aura in db2_columns(data, "SpellEffect", "SpellID", "Effect", "EffectAura"):
-        out[spell].add((effect, aura))
-    return dict(out)
+    return db2_table(data, "SpellEffect", ("SpellID", "Effect", "EffectAura"), pairs_by_first)
 
 
 class Spells:
@@ -425,6 +428,15 @@ def _q_int(q, key):
     return int(m.group(1)) if m else None
 
 
+def first_of(row):
+    return row[0]
+
+
+def between(rows, lo, hi):
+    """The rows (t, ...), in the order of t, from `lo` to `hi`, both within."""
+    return rows[bisect.bisect_left(rows, lo, key=first_of):bisect.bisect_right(rows, hi, key=first_of)]
+
+
 def near_sample(samples, t, tol):
     """The sample ([t, x, y, facing, hp, maxhp], in the order of t) nearest to t, None when none is within tol."""
     if not samples:
@@ -527,20 +539,15 @@ class RefFight:
     def _merged(self, pages):
         key = self.cache.dir, tuple(pages)
         if key not in _EVENTS:
-            got, spans = {}, []
-            for n, filtered, s, e in pages:
-                d = self.cache.page(n)["data"]["reportData"]["report"]["events"]
-                if not filtered:
-                    spans.append((s, d.get("nextPageTimestamp") or e))
-                for ev in d["data"]:
-                    k = (ev["timestamp"], ev["type"], ev.get("sourceID"), ev.get("sourceInstance"), ev.get("targetID"),
-                         ev.get("targetInstance"), ev.get("abilityGameID"), ev.get("amount"), ev.get("hitType"),
-                         ev.get("attackerID"), ev.get("extraAbilityGameID"), ev.get("overheal"), ev.get("stack"))
-                    if k not in got or len(ev) > len(got[k]):
-                        got[k] = ev
-            merged = sorted(got.values(), key=lambda e: e["timestamp"])
-            _EVENTS[key] = merged, [e["timestamp"] for e in merged], spans
+            _EVENTS[key] = logevents.merged(self.cache.dir, pages, self._entry(pages))
         return _EVENTS[key]
+
+    def _entry(self, pages):
+        return logevents.entry(self.cache.dir, pages, runtime_root() / "cache" / "mplus-compare", f"{self.code}-{self.fight}")
+
+    def kept(self, data_type, hostility="Friendlies"):
+        """Whether the merged events of one kind are kept, so that `events` reads no page."""
+        return self._entry(self._event_pages(data_type, hostility, False)).is_file()
 
     def coverage(self):
         """{(data type, hostility): [(from, to) s]} of the cached unfiltered event pages, merged."""
@@ -827,6 +834,43 @@ class Party:
         return out
 
 
+class KeyParty(Party):
+    """A party of `Ours.parties`: its chain and death rows and its last row are read when an analysis asks for them."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        for name in ("chain", "deaths", "last"):
+            del self.__dict__[name]
+
+    @functools.cached_property
+    def chain(self):
+        """[(t ms, guid, payload)] of the pull.chain rows from the key's start."""
+        return self.db.rows(self.members, "pull", "chain", self.start, FOREVER, self.run)
+
+    @functools.cached_property
+    def deaths(self):
+        """{guid: [t ms]} from the key's start."""
+        out = defaultdict(list)
+        for t, g, _ in self.db.rows(self.members, "death", "died", self.start, FOREVER, self.run):
+            out[g].append(t)
+        return out
+
+    @functools.cached_property
+    def last(self):
+        """The time of the last row of a member in the run."""
+        got = [self.db.q(f"select t from {table} where guid=? and run_id=? order by t desc limit 1", g, self.run) for table in self.db.tables for g in self.members]
+        return max((r[0][0] for r in got if r), default=None)
+
+
+FOREVER = 1 << 62
+# The kinds of rows `Ours.fetch` reads ahead: those the analyses of `all` ask for again and again. Of any other kind `Ours.rows` asks the archive.
+AHEAD = {("rotation", t) for t in ("cast_verified", "cast_unverified", "cast", "interrupt", "lust_order", "blow_heal", "defensive_order", "interrupt_outcome", "dispel_cast",
+                                   "external_cast", "stop_cast", "after_tank_cast")} | {
+    ("controller", "order"), ("heal", "cast"), ("cooldown", "cast"), ("trinket", "used"), ("consumable", "used"), ("encounter", "move_ability"), ("pull", "chain"),
+    ("death", "died"), ("damage", "stagger_cleared"), ("metrics", "energize"), ("metrics", "periodic_energize")}
+AHEAD_TYPED = (("heal", "done"), ("damage", "taken"))     # the same of the kinds a typed archive's view writes
+
+
 class Ours:
     def __init__(self, spec):
         m = re.fullmatch(r"(.+?)(?::([\d,]+))?", spec)
@@ -844,19 +888,24 @@ class Ours:
         if self.label.startswith("bots-events") and Path(path).parent.name:
             self.label = Path(path).parent.name
         self.runs = {int(x) for x in runs.split(",") if x} if runs else None
-        self.connect()
+        self.connection = None, None    # (process, connection)
         self.sampled = bool(self.q("select 1 from sqlite_master where name='member_sample'"))
         # a typed archive's `event` is a view that writes the typed tables' rows as JSON: a feature and type none of them holds is read from
         # event_row, and damage done from its own table
         view = self.q("select sql from sqlite_master where type='view' and name='event'")
         plain = view and self.q("select 1 from sqlite_master where type='table' and name='event_row'")
         self.typed = set(re.findall(r"d\.guid, '\w+', '(\w+)', '(\w+)'", view[0][0])) if plain else None
+        self.tables = ["event_row", *re.findall(r"\bFROM (\w+) d\b", view[0][0])] if plain else ["event"]     # what `event` is made of
         self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.q("pragma table_info(damage_done)")}
         self.damage = {}   # (guid, run, lo, hi) -> our_damage
+        self.ahead = {}    # (guid, run) -> `fetch`
 
-    def connect(self):
-        """A new connection: a forked process opens its own."""
-        self.con = sqlite3.connect(f"file:{self.path}?mode=ro&immutable=1", uri=True)
+    @property
+    def con(self):
+        """The connection of this process: a forked one opens its own."""
+        if self.connection[0] != os.getpid():
+            self.connection = os.getpid(), sqlite3.connect(f"file:{self.path}?mode=ro&immutable=1", uri=True)
+        return self.connection[1]
 
     def events_of(self, feature, types):
         """The table that holds every row of a feature and types."""
@@ -875,25 +924,52 @@ class Ours:
     def rows(self, guids, feature, types, lo, hi, run=None):
         """(t, guid, payload) of the guids' rows of a feature and type(s) in [lo, hi] ms (the guid, t index)."""
         types = (types,) if isinstance(types, str) else tuple(types)
+        if run is not None and all((g, run) in self.ahead for g in guids) and all((feature, t) in AHEAD or (feature, t) in AHEAD_TYPED for t in types):
+            out = []
+            for g in sorted(guids):
+                kinds = [rows for t in dict.fromkeys(types) if (rows := self.ahead[g, run]["rows"].get((feature, t)))]
+                found = [r for rows in kinds for r in rows[bisect.bisect_left(rows, lo, key=first_of):bisect.bisect_right(rows, hi, key=first_of)]]
+                if len(kinds) > 1:
+                    found.sort(key=lambda r: r[:2])
+                out += [(t, g, d) for t, _, d in found]
+            return sorted(out, key=first_of) if len(guids) > 1 else out
         gl = ",".join(str(int(g)) for g in guids)
         tl = ",".join("?" * len(types))
         sql = (f"select t, guid, payload from {self.events_of(feature, types)} where guid in ({gl}) and t between ? and ? and feature=? and type in ({tl})"
                + (" and run_id=?" if run is not None else "") + " order by t")
         args = [lo, hi, feature, *types] + ([run] if run is not None else [])
-        return [(t, g, json.loads(p) if p and p.startswith("{") else {}) for t, g, p in self.con.execute(sql, args)]
+        got = self.con.execute(sql, args).fetchall()
+        return [(t, g, d) for (t, g, _), d in zip(got, byplace.arc.payloads([r[2] for r in got]))]
+
+    def fetch(self, run, guids):
+        """{(guid, run): {rows: {(feature, type): [(t, order, payload)]}, damage: `damage_rows`, auras: `own_auras`}} of the whole run, each
+        guid's rows read once; None for an archive without typed tables. `ahead` takes it, and `rows`, `our_damage` and `ordered_casts` read it."""
+        if not (self.typed and self.typed_damage):
+            return None
+        out = {}
+        for g in guids:
+            by, auras = defaultdict(list), aura_casters(self)
+            got = [r for r in self.con.execute("select t, id, feature, type, payload from event_row where guid=? and run_id=? order by t, id", (g, run))
+                   if (r[2], r[3]) in AHEAD]
+            for (t, i, feature, kind, _), d in zip(got, byplace.arc.payloads([r[4] for r in got])):
+                by[feature, kind].append((t, i, d))
+            for feature, kind in AHEAD_TYPED:
+                by[feature, kind] = [(t, i, d) for i, (t, _, d) in enumerate(self.rows([g], feature, kind, 0, FOREVER, run))]
+            out[g, run] = dict(rows=dict(by), damage=damage_rows(self, g, run, 0, FOREVER), auras=own_auras(self, g, run, 0, FOREVER) if auras else [])
+        return out
 
     def kind_rows(self, subsystem, feature, types, lo, hi, run):
         types = (types,) if isinstance(types, str) else tuple(types)
         tl = ",".join("?" * len(types))
         sql = (f"select t, guid, type, payload from {self.events_of(feature, types)} where subsystem=? and feature=? and type in ({tl}) and run_id=? "
                "and t between ? and ? order by t")
-        return [(t, g, ty, json.loads(p) if p and p.startswith("{") else {})
-                for t, g, ty, p in self.con.execute(sql, [subsystem, feature, *types, run, lo, hi])]
+        got = self.con.execute(sql, [subsystem, feature, *types, run, lo, hi]).fetchall()
+        return [(t, g, ty, d) for (t, g, ty, _), d in zip(got, byplace.arc.payloads([r[3] for r in got]))]
 
     def spec_of(self, guid, before):
-        r = self.q("select json_extract(payload,'$.to') from event where guid=? and subsystem='Combat' and feature='spec' "
+        r = self.q(f"select json_extract(payload,'$.to') from {self.events_of('spec', ('spec_set',))} where guid=? and subsystem='Combat' and feature='spec' "
                    "and type='spec_set' and t<=? order by t desc limit 1", guid, before) or \
-            self.q("select json_extract(payload,'$.to') from event where guid=? and subsystem='Combat' and feature='spec' "
+            self.q(f"select json_extract(payload,'$.to') from {self.events_of('spec', ('spec_set',))} where guid=? and subsystem='Combat' and feature='spec' "
                    "and type='spec_set' order by t limit 1", guid)
         if r and r[0][0]:
             return int(r[0][0])
@@ -905,7 +981,7 @@ class Ours:
 
     def parties(self, level=None, suffixes=None):
         out, seen = [], set()
-        rows = self.q("select run_id, t, payload from event where subsystem='Group' and feature='run' and type='keystone' "
+        rows = self.q(f"select run_id, t, payload from {self.events_of('run', ('keystone',))} where subsystem='Group' and feature='run' and type='keystone' "
                       "and json_extract(payload,'$.result')='running' order by t")
         for run, t, p in rows:
             d = json.loads(p)
@@ -916,8 +992,8 @@ class Ours:
                 continue
             seen.add(key)
             start = t - (d.get("elapsed_ms") or 0)
-            P = Party(self, run, d.get("group"), start, d.get("level"), d.get("instance_id"))
-            guids = [g for (g,) in self.q("select distinct guid from event where run_id=? and subsystem='Group' and feature='run' "
+            P = KeyParty(self, run, d.get("group"), start, d.get("level"), d.get("instance_id"))
+            guids = [g for (g,) in self.q(f"select distinct guid from {self.events_of('run', ('enter',))} where run_id=? and subsystem='Group' and feature='run' "
                                           "and type='enter' and json_extract(payload,'$.group')=? and guid is not null",
                                           run, d.get("group"))]
             if not guids:
@@ -931,20 +1007,12 @@ class Ours:
             P.suffix = suf if suf and len(names) > 1 else str(P.group)
             if suffixes and P.suffix not in suffixes:
                 continue
-            gl = ",".join(map(str, P.members))
-            P.wipes = [w for (w,) in self.q("select t from event where run_id=? and subsystem='Group' and feature='wipe' and type='wipe' "
+            P.wipes = [w for (w,) in self.q(f"select t from {self.events_of('wipe', ('wipe',))} where run_id=? and subsystem='Group' and feature='wipe' and type='wipe' "
                                             "and json_extract(payload,'$.group')=? and json_extract(payload,'$.result')='detected' "
                                             "and t>=? order by t", run, P.group, start)]
-            P.pulls = self.q("select t, json_extract(payload,'$.pull_n') from event where run_id=? and subsystem='Group' and "
+            P.pulls = self.q(f"select t, json_extract(payload,'$.pull_n') from {self.events_of('pull', ('pull',))} where run_id=? and subsystem='Group' and "
                              "feature='pull' and type='pull' and json_extract(payload,'$.group')=? and "
                              "json_extract(payload,'$.result')='pulling' and t>=? order by t", run, P.group, start)
-            P.chain = [(ct, g, json.loads(pp)) for ct, g, pp in self.q(
-                f"select t, guid, payload from event where guid in ({gl}) and run_id=? and feature='pull' and type='chain' "
-                "and t>=? order by t", run, start)]
-            for g, dt_ in self.q(f"select guid, t from event where guid in ({gl}) and run_id=? and feature='death' and type='died' "
-                                 "and t>=? order by t", run, start):
-                P.deaths[g].append(dt_)
-            P.last = self.q(f"select max(t) from event where run_id=? and guid in ({gl})", run)[0][0]
             out.append(P)
         return out
 
@@ -1265,6 +1333,12 @@ def aura_casters(db):
     return {"spell", "what", "caster"} <= {r[1] for r in db.q("pragma table_info(member_aura)")}
 
 
+def own_auras(db, guid, run, lo, hi):
+    """[(t ms, spell)] of the auras a member put on itself."""
+    return db.q("select t, spell from member_aura where guid=? and run_id=? and t between ? and ? and what=0 and coalesce(caster, guid)=guid order by t",
+                guid, run, lo, hi)
+
+
 def ordered_casts(P, guid, lo, hi):
     """[(t ms, spell, "order", payload)] of the casts ordered for a member, every record of each: the caller keeps one a cast. Then the
     applications of its self defensives [(t ms, spell, "aura", {})], the record of a cast no row names."""
@@ -1281,11 +1355,10 @@ def ordered_casts(P, guid, lo, hi):
             if d.get("state") == "fired":
                 out.append((t, d["spell"], "order", d))
     auras = []
-    if own and aura_casters(o):
-        marks = ",".join("?" * len(own))
-        auras = [(t, s, "aura", {}) for t, s in o.q(
-            f"select t, spell from member_aura where guid=? and run_id=? and t between ? and ? and what=0 and coalesce(caster, guid)=guid "
-            f"and spell in ({marks}) order by t", guid, P.run, lo, hi, *sorted(own))]
+    if own and (held := o.ahead.get((guid, P.run))):
+        auras = [(t, s, "aura", {}) for t, s in between(held["auras"], lo, hi) if s in own]
+    elif own and aura_casters(o):
+        auras = [(t, s, "aura", {}) for t, s in own_auras(o, guid, P.run, lo, hi) if s in own]
     return out + auras
 
 
@@ -1426,16 +1499,23 @@ def landed_casts(P, guid, lo, hi, sources):
     return sorted(out, key=lambda r: r[0])
 
 
+def damage_rows(db, guid, run, lo, hi):
+    """`our_damage` from the table of a typed archive."""
+    return db.q(f"select d.t, case when d.flags & 4 then {SPELL_REFLECTION} else coalesce(d.spell, 0) end, coalesce(d.amount, 0) + coalesce(d.absorbed, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
+                "from damage_done d join unit u on u.id=d.target left join unit s on s.id=d.source "
+                "where d.guid=? and d.run_id=? and d.t between ? and ? and u.entry order by d.t, d.id", guid, run, lo, hi)
+
+
 def our_damage(P, guid, lo, hi):
     """[(t ms, spell, amount + absorbed, pet entry, target guid, target entry)] of Combat.damage.done on creatures. A reflected spell counts as
     Spell Reflection, as in a log."""
     o = P.db
     key = guid, P.run, lo, hi
     if key not in o.damage:
-        if o.typed and o.typed_damage:
-            o.damage[key] = o.q(f"select d.t, case when d.flags & 4 then {SPELL_REFLECTION} else coalesce(d.spell, 0) end, coalesce(d.amount, 0) + coalesce(d.absorbed, 0), coalesce(s.entry, 0), coalesce(u.guid, ''), u.entry "
-                                "from damage_done d join unit u on u.id=d.target left join unit s on s.id=d.source "
-                                "where d.guid=? and d.run_id=? and d.t between ? and ? and u.entry order by d.t, d.id", guid, P.run, lo, hi)
+        if held := o.ahead.get((guid, P.run)):
+            o.damage[key] = between(held["damage"], lo, hi)
+        elif o.typed and o.typed_damage:
+            o.damage[key] = damage_rows(o, guid, P.run, lo, hi)
         else:
             o.damage[key] = [(t, SPELL_REFLECTION if d.get("reflected") else d.get("spell") or 0, (d.get("amount") or 0) + (d.get("absorbed") or 0), d.get("source_entry") or 0, d.get("target_guid", ""), d["target_entry"])
                              for t, g, d in o.rows([guid], "damage", "done", lo, hi, P.run) if d.get("target_entry")]
@@ -1531,7 +1611,7 @@ def summarize(players, aoe_min=None):
     ab = defaultdict(lambda: {"amount": 0, "hits": 0, "crits": 0, "crit_known": 0, "plain": 0, "casts": 0})
     total, secs = 0, 0.0
     for p in players:
-        dmg, casts = p["damage"], p["casts"]
+        dmg, casts, crit = p["damage"], p["casts"], p.get("crit")
         if aoe_min:
             bins = defaultdict(set)
             for d in dmg:
@@ -1549,7 +1629,7 @@ def summarize(players, aoe_min=None):
             a["amount"] += d[2]
             a["hits"] += 1
             total += d[2]
-            if p.get("crit"):
+            if crit:
                 a["crit_known"] += 1
                 a["crits"] += bool(d[4])
                 a["plain"] += 0 if d[4] else d[2]
@@ -3044,7 +3124,7 @@ def cooldowns(ctx):
     def pack_damage(at, hits):
         got = []
         for t in at:
-            window = [h for h in hits if t <= h[0] <= t + 12]
+            window = between(hits, t, t + 12)
             if len({h[2] for h in window}) >= 5:
                 got.append(sum(h[1] for h in window))
         return got
@@ -3102,15 +3182,13 @@ def target_group(count):
     return next(i for i, (top, _) in enumerate(TARGET_GROUPS) if count <= top)
 
 
-def by_targets(casts, own, others):
-    """{ability: [[casts, damage] per TARGET_GROUPS]} of `casts` [(t s, ability)], the member's hits `own` [(t, ability, amount)] and the
-    other members' hits `others` [(t, target)]: the count is of creatures the others strike, so that the cast does not choose its own group.
-    A hit belongs to the last cast of its ability. Casts at a time nobody else strikes anything are left out."""
-    others = sorted(others)
-    at = [h[0] for h in others]
+def by_targets(casts, own, party, member):
+    """{ability: [[casts, damage] per TARGET_GROUPS]} of `casts` [(t s, ability)] and the hits `own` [(t, ability, amount)] of `member`, and the
+    hits of its whole party [(t, target, member)] in the order of t: the count is of creatures the others strike, so that the cast does not choose
+    its own group. A hit belongs to the last cast of its ability. Casts at a time nobody else strikes anything are left out."""
     out, times = {}, defaultdict(list)
     for t, n in sorted(casts):
-        near = {h[1] for h in others[bisect.bisect_left(at, t - TARGETS_S):bisect.bisect_right(at, t + TARGETS_S)]}
+        near = {h[1] for h in between(party, t - TARGETS_S, t + TARGETS_S) if h[2] != member}
         group = target_group(len(near)) if near else None
         times[n].append((t, group))
         if group is not None:
@@ -3129,7 +3207,7 @@ def aims(lives, casts):
     other]} over the casts at which both live, the lower entry first. A cast at a creature that is not among the living is left out."""
     by_entry, pairs = {}, {}
     for t, _, target in casts:
-        alive = Counter(e for e, a, b in lives if a <= t <= b)
+        alive = Counter([e for e, a, b in lives if a <= t <= b])
         if target not in alive or len(alive) < 2:
             continue
         total = sum(alive.values())
@@ -3257,6 +3335,8 @@ def targets(ctx):
                     "1.5 s of its cast is that cast", PRESSED_NOTE]
     rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
     names = [n for _, n in TARGET_GROUPS]
+    ref_party = sorted((d[0], d[5], k) for k, hits in rd.items() for d in hits)
+    our_party = {P: sorted((d[0] / 1000, d[4], k) for k in P.members for d in our_damage(P, k, w.lo, w.hi)) for P, w in wp}
 
     def add(into, got):
         for n, groups in got.items():
@@ -3269,7 +3349,7 @@ def targets(ctx):
         ref, ours, minutes = {}, {}, [(rw.hi - rw.lo) / 60, 0]
         add(ref, by_targets([(t, name(s)) for t, s in merged_casts([(t, s) for t, s, _, _ in rc.get(a, [])], name, 1)],
                             [(d[0], name(d[1]), d[2]) for d in rd.get(a, [])],
-                            [(d[0], d[5]) for k, hits in rd.items() if k != a for d in hits]))
+                            ref_party, a))
         for P, w in wp:
             for g, m in P.members.items():
                 if m["spec"] != spec:
@@ -3278,7 +3358,7 @@ def targets(ctx):
                 casts = [(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))]
                 add(ours, by_targets([(t / 1000, name(s)) for t, s in merged_casts(casts, name, 1000)],
                                      [(d[0] / 1000, name(d[1]), d[2]) for d in our_damage(P, g, w.lo, w.hi)],
-                                     [(d[0] / 1000, d[4]) for k in P.members if k != g for d in our_damage(P, k, w.lo, w.hi)]))
+                                     our_party[P], g))
         count = lambda side, n: sum(c for c, _ in side.get(n, []))
         listed = [n for n in {**ref, **ours} if any(d for side in (ref, ours) for _, d in side.get(n, []))
                   and any(mins and count(side, n) / mins >= TARGETS_CPM for side, mins in zip((ref, ours), minutes))]
@@ -4195,12 +4275,18 @@ def common(f):
     return f
 
 
+@functools.cache
+def opened(spec):
+    """One `Ours` an archive, so that what is read ahead of it serves every report on it."""
+    return Ours(spec)
+
+
 def load(kw):
     """(ref, ours, parties, more refs, level) of a command's options: what every analysis of one report shares."""
     wc = WclCache(kw["cache"] or runtime_root() / "cache" / "warcraftlogs")
     ref = resolve_ref(kw["ref_sel"], wc)
     level = kw["level"] if kw["level"] is not None else ref.record.get("mythic_level")
-    ours = [Ours(s) for s in kw["ours_specs"]]
+    ours = [opened(s) for s in kw["ours_specs"]]
     sufs = set(kw["party"].split(",")) if kw["party"] else None
     parties = [P for o in ours for P in o.parties(level or None, sufs)]
     if ours and not parties:
@@ -4533,16 +4619,65 @@ SLOWEST = ("targets", "idle", "tank-gather", "census", "audit", "cooldowns", "su
 _REPORT = None   # (options, `load` of them) of the report being made, inherited by the processes that make it
 
 
+# the events of a log that more than one analysis reads
+SHARED_EVENTS = (("DamageDone", "Friendlies"), ("DamageTaken", "Friendlies"), ("Healing", "Friendlies"), ("Buffs", "Friendlies"), ("Casts", "Friendlies"),
+                 ("Casts", "Enemies"), ("Interrupts", "Friendlies"), ("Deaths", "Friendlies"), ("Deaths", "Enemies"))
+
+
+class SideJob:
+    """The side of a key (`byplace.read_key`) of a `gathers.read_party` job."""
+
+    def __init__(self, job):
+        self.job = job
+
+    def result(self):
+        side = self.job.result()["side"]
+        if isinstance(side, Exception):
+            raise side
+        return side
+
+
 def start_worker():
-    """A process of `all`: low priority, on the CPUs its parent may use, with its own database connections."""
+    """A process of `all`: low priority."""
     os.nice(max(0, ALL_NICE - os.nice(0)))
-    for o in _REPORT[1][1]:
-        o.connect()
 
 
-def workers():
-    return ProcessPoolExecutor(min(ALL_WORKERS, len(os.sched_getaffinity(0))), mp_context=multiprocessing.get_context("fork"),
-                               initializer=start_worker)
+def keep_events(ref, *kind):
+    """Has the merged events of one kind kept, for the parent to load."""
+    ref.events(*kind, check=False)
+
+
+def share(pool, ctxs, places=None):
+    """Reads what the analyses of these contexts have in common, once, for the processes that `pool` (forks.Forks) starts afterwards: the
+    logs' events, the gathers of the logs and keys, and our rows of the kinds in AHEAD. A log that lacks something is left to the analysis that
+    needs it to report. `places`: the data file to read the sides of the first context by, whose jobs are returned as (logs, keys)."""
+    refs = list({(r.code, r.fight): r for c in ctxs for r in (c.ref, *c.more_refs)}.values())
+    kinds = [(r, kind) for r in refs for kind in SHARED_EVENTS]
+    jobs = [pool.submit(keep_events, r, *kind, weight=100) for r, kind in kinds if not r.kept(*kind)]
+    for j in jobs:
+        j.result()
+    logs = byplace.submit_logs(pool, ctxs[0], places, weight=90) if places else []
+    jobs, keys = [], []
+    for c in ctxs:
+        mine = places if c is ctxs[0] else None
+        both = mine and c.win.book.layout and Path(mine) == c.win.book.layout.file      # one read of a key serves its gathers and its side
+        read, parties = c.win.book.preload(pool, [c.ref, *c.more_refs], byplace.labels(c) if both else {}, weight=95)
+        jobs += read + list(parties.values())
+        if mine:
+            keys = [SideJob(parties[P]) for P in c.parties] if both else byplace.submit_keys(pool, c, mine)
+    for r, kind in kinds:
+        r.events(*kind, check=False)
+        pool.step(0)
+    stretch.preload(ctxs)
+    pool.step(0)
+    ctxs[0].spells._db2()
+    for j in jobs:
+        j.wait()
+    return logs, keys
+
+
+def weight_of(name):
+    return len(SLOWEST) - SLOWEST.index(name) if name in SLOWEST else 0
 
 
 def run_analysis(name):
@@ -4570,22 +4705,23 @@ def all_(**kw):
     loaded = load(kw)
     ctx = build_ctx(kw, next(iter(ANALYSES)), loaded)
     _REPORT = kw, loaded
-    places = True
+    places = None
     try:
-        byplace.dungeon_file(ctx.ref, kw["dungeon"])
+        places = byplace.dungeon_file(ctx.ref, kw["dungeon"])
     except Fail as e:
         if kw["dungeon"]:
             raise
-        places = False
         left_out = str(e)
-    # the gathers of the logs and keys are read once, before the processes that all use them begin
-    with workers() as pool:
-        ctx.win.book.preload(pool, [ctx.ref, *ctx.more_refs])
-    ctx.spells._db2()
     secs, failed, met = [], 0, set()
-    with workers() as pool:
-        reads = byplace.submit(pool, ctx, kw["dungeon"]) if places else None
-        jobs = {n: pool.submit(run_analysis, n) for n in sorted(ANALYSES, key=lambda n: SLOWEST.index(n) if n in SLOWEST else len(SLOWEST))}
+    with forks.Forks(forks.limit(ALL_WORKERS), start_worker) as pool:
+        reads, sections, broken = share(pool, [ctx], places), [], None
+        if places:
+            try:
+                logs, keys = [[j.result() for j in side] for side in reads]
+                sections = [pool.submit(byplace.sections, n, logs, keys, kw["length"], weight=len(SLOWEST)) for n in byplace.NAMES]
+            except Fail as e:
+                broken = e
+        jobs = {n: pool.submit(run_analysis, n, weight=weight_of(n)) for n in ANALYSES}
         for name in ANALYSES:
             sec, why, fallbacks = jobs[name].result()
             if name == next(iter(ANALYSES)):
@@ -4600,8 +4736,9 @@ def all_(**kw):
             print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {left_out}", file=sys.stderr)
         else:
             try:
-                logs, keys = [[j.result() for j in side] for side in reads]
-                secs += [byplace.sections(n, logs, keys, kw["length"]) for n in byplace.NAMES]
+                if broken:
+                    raise broken
+                secs += [j.result() for j in sections]
             except Fail as e:
                 failed += 1
                 secs.append(Section("abilities", "abilities, uptime, presses: not run"))
@@ -4873,4 +5010,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    forks.leave(main)

@@ -7,6 +7,7 @@ every key, over that key's own cut.
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
+import functools
 import math
 
 import byplace
@@ -15,6 +16,7 @@ import phases
 import timeline
 
 MC = None
+_ENDS = {}      # `gathers.log_key` -> (`read_ends`, the reference fallbacks it met)
 
 
 class Stretch:
@@ -42,19 +44,39 @@ class Stretch:
         return [rw.hi] if self.ends is None else self.ends
 
 
+@functools.cache
+def dungeon(path):
+    """mplus-run's reading of a data file, which chooses the log a key is compared with."""
+    return timeline.load_run().Dungeon(path)
+
+
+@functools.cache
+def keys_of(archive, mode):
+    """{(run, instance): key} of an archive."""
+    return {(k.run, k.instance): k for k in byplace.arc.Archive(archive, MC.runtime_root()).keys(MC.SPEC_NAMES, mode)}
+
+
+def preload(ctxs):
+    """Reads what `paired` asks of these contexts, for the processes forked afterwards; what fails is left to the analysis to report."""
+    for ctx in ctxs:
+        if ctx.pair and (ctx.ref.record or {}).get("run_id"):
+            try:
+                dun = dungeon(byplace.dungeon_file(ctx.ref))
+                for path in {str(P.db.path) for P in ctx.parties}:
+                    keys_of(path, dun.mode)
+                _ = dun.logged
+            except (MC.Fail, byplace.arc.ArchiveError, OSError, ValueError, KeyError):
+                return
+
+
 def paired(ctx, sec, parties):
     """The parties of [(party, window)] whose key is compared with the reference's run, and a source line naming both groups."""
     run = str((ctx.ref.record or {}).get("run_id") or "")
     try:
         if not run:
             raise MC.Fail(f"{ctx.ref.label} is no stored run")
-        mr = timeline.load_run()
-        dun = mr.Dungeon(byplace.dungeon_file(ctx.ref))
-        keys = {}
-        for P, _ in parties:
-            if str(P.db.path) not in keys:
-                found = byplace.arc.Archive(str(P.db.path), MC.runtime_root()).keys(MC.SPEC_NAMES, dun.mode)
-                keys[str(P.db.path)] = {(k.run, k.instance): k for k in found}
+        dun = dungeon(byplace.dungeon_file(ctx.ref))
+        keys = {path: keys_of(path, dun.mode) for path in {str(P.db.path) for P, _ in parties}}
     except (MC.Fail, byplace.arc.ArchiveError) as e:
         sec.notes.append(f"every party counts, whatever its route: {e}")
         return parties
@@ -88,12 +110,25 @@ def paired(ctx, sec, parties):
     return held
 
 
+def fetch_ends(ref, layout):
+    """(`read_ends`, the reference fallbacks it met), read once a process."""
+    return gathers.once(_ENDS, read_ends, ref, layout)
+
+
 def phase_ends(layout, ref):
     """{phase name: the second its gather's last death, or its boss fight, ends in the log}."""
+    ends, why = fetch_ends(ref, layout)[0]
+    if why:
+        raise MC.Fail(why)
+    return ends
+
+
+def read_ends(ref, layout):
+    """(`phase_ends`, None), or (None, why the log has none)."""
     side = byplace.places.log_side(MC, layout, ref)
     read, creatures, why = phases.of_log(layout, ref, (side[0], side[2]))
     if why:
-        raise MC.Fail(why)
+        return None, why
     out = {}
     for x in read:
         if x["kind"] == "way" or x["begin"] is None:
@@ -103,7 +138,7 @@ def phase_ends(layout, ref):
             end = max(h.t for h in side[0] if h.target in x["keys"])
         if end is not None:
             out[x["name"]] = end
-    return out
+    return out, None
 
 
 def cut(ctx, sec, rw, parties):
