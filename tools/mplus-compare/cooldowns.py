@@ -3,7 +3,7 @@
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import polars as pl
-from frames import seconds
+from frames import seconds, shared
 from polars import col, lit
 
 MC = None
@@ -41,37 +41,34 @@ def followed(casts, others, key):
             .with_columns(near=(col("found") <= col("at") + PARTNER_S).fill_null(False), ahead=(col("found") <= col("at")).fill_null(False)))
 
 
-def plan(ctx):
-    """`pairs`, the abilities cast together with each cooldown, and `bursts`, their damage into a pack: each in the order it is listed."""
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = MC.window_parties(ctx)
-    side = ctx.sides()
+def rows_of(ctx, side, wp, rw):
+    """The plan: `pairs`, the abilities cast together with each cooldown, and `bursts`, their damage into a pack, each in the order it is listed."""
     # the log is read first: a window its pages do not cover stops here
     window = side.log_casts(rw)
     blows = side.log_blows(rw)
     whole = side.log_casts(None, check=False)
     minutes = ctx.ref.fs(ctx.ref.end_ms) / 60
     names = side.names(ctx.spells, wp)
-    first = side.log_players().select("sp", actor="first").cache()
+    first = side.log_players().select("sp", actor="first").pipe(shared)
 
     def log(casts):
         kept = side.spaced(casts, ["actor", "spell"], ["t", "id"], DEDUPE_MS, DEDUPE_MS).join(first, on=["sp", "actor"]).join(names, on="spell")
         return kept.select("sp", "name", "lname", "spell", "id", ms="t", t="s")
-    pressed = log(window).cache()
-    ref = apart(pressed, ["sp"], 1.5).with_columns(at=col("t")).with_columns(i=pl.int_range(pl.len())).cache()
+    pressed = log(window).pipe(shared)
+    ref = apart(pressed, ["sp"], 1.5).with_columns(at=col("t")).with_columns(i=pl.int_range(pl.len())).pipe(shared)
     every = apart(log(whole), ["sp"], 1.5).group_by("sp", "lname").agg(every=pl.len())
-    abilities = ref.group_by("sp", "lname").agg(times=pl.len(), i=col("i").min()).cache()
-    label = pressed.sort("ms", "id").group_by("sp", "lname", maintain_order=True).agg(label=col("name").last()).cache()
+    abilities = ref.group_by("sp", "lname").agg(times=pl.len(), i=col("i").min()).pipe(shared)
+    label = pressed.group_by("sp", "lname").agg(label=col("name").sort_by("ms", "id").last()).pipe(shared)
     cds = (abilities.join(every, on=["sp", "lname"]).filter(col("every") >= MC.COOLDOWN_CASTS)
-           .filter(~(col("every") / (col("every") * 0 + minutes) > MC.COOLDOWN_CPM)).join(label, on=["sp", "lname"])).cache()
+           .filter(~(col("every") / (col("every") * 0 + minutes) > MC.COOLDOWN_CPM)).join(label, on=["sp", "lname"])).pipe(shared)
 
     cast = side.landed(wp, MC.ALL_SOURCES).filter(col("sp").is_not_null()).join(names, on="spell")
-    ours = apart(cast, MEMBER, 1500).with_columns(at=seconds(col("t"))).select(*MEMBER, "lname", "at").cache()
+    ours = apart(cast, MEMBER, 1500).with_columns(at=seconds(col("t"))).select(*MEMBER, "lname", "at").pipe(shared)
     struck = side.our_hits(wp).filter(col("sp").is_not_null()).select(*MEMBER, "amount", "creature", s=seconds(col("t")))
     ref_struck = blows.join(first, on=["sp", "actor"]).select("sp", "s", "amount", "creature")
 
     mine = lambda x: x.join(cds.select("sp", "lname"), on=["sp", "lname"], how="semi")  # noqa: E731
-    ref_cds, our_cds = mine(ref).cache(), mine(ours).cache()
+    ref_cds, our_cds = mine(ref).pipe(shared), mine(ours).pipe(shared)
     ref_dmg = damage(ref_cds.select("sp", "lname", "at"), ref_struck, ["sp"])
     our_dmg = damage(our_cds, struck, MEMBER).rename({"n": "ours_n", "total": "ours_total"})
     bursts = (cds.join(ref_dmg, on=["sp", "lname"]).join(our_dmg, on=["sp", "lname"], how="left").filter(col("n") >= 3).sort("sp", "i")
@@ -82,17 +79,17 @@ def plan(ctx):
     asked = ref_cds.select("sp", "lname", "at").join(pairs.select("sp", "lname", "partner"), on=["sp", "lname"])
     shares = followed(asked, ref, ["sp"]).group_by("sp", "lname", "partner").agg(near=col("near").sum(), ahead=col("ahead").sum())
     paired = (pairs.join(shares, on=["sp", "lname", "partner"]).filter(col("near") / col("times") >= PARTNER_SHARE)
-                 .join(label.select("sp", partner="lname", other="label"), on=["sp", "partner"])).cache()
+                 .join(label.select("sp", partner="lname", other="label"), on=["sp", "partner"])).pipe(shared)
     asked = our_cds.join(paired.select("sp", "lname", "partner"), on=["sp", "lname"])
     members = (followed(asked, ours, MEMBER).group_by("sp", "lname", "partner", "party", "place").agg(h=col("near").sum(), m=pl.len())
-               .sort("party", "place").group_by("sp", "lname", "partner").agg("h", "m"))
+               .group_by("sp", "lname", "partner").agg(col("h").sort_by("party", "place"), col("m").sort_by("party", "place")))
     total = our_cds.group_by("sp", "lname").agg(cast=pl.len())
     paired = (paired.join(total, on=["sp", "lname"], how="left").join(members, on=["sp", "lname", "partner"], how="left", maintain_order="left")
                  .sort("sp", "i", "j"))
     return {"pairs": paired, "bursts": bursts}
 
 
-def section(ctx, got):
+def section(ctx):
     sec = MC.Section("cooldowns", "The cooldowns the reference casts together, and how often ours does; the damage they give on a pack")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     wp = MC.window_parties(ctx)
@@ -101,7 +98,9 @@ def section(ctx, got):
                     f"cooldown = cast at most {MC.COOLDOWN_CPM:g} times a minute and {MC.COOLDOWN_CASTS} times or more by the reference over its whole fight, "
                     f"listed when it casts it in the window; partner = an ability within {PARTNER_S:g} s of {PARTNER_SHARE:.0%} or more of its casts and no more than four times as often cast; damage = of the {BURST_S} s "
                     f"after a cast that strike {BURST_HITS} creatures or more"]
-    for sp, spec in enumerate(ctx.sides().both):
+    side = ctx.sides()
+    got = yield rows_of(ctx, side, wp, rw)
+    for sp, spec in enumerate(side.both):
         rows, burst = [], []
         for r in got["bursts"].filter(col("sp") == lit(sp)).iter_rows(named=True):
             rv, ov = r["total"] / r["n"], r["ours_total"] / r["ours_n"] if r["ours_n"] else None

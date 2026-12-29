@@ -1913,7 +1913,7 @@ def compare_analysis(args, name):
         ctx = mpc.build_ctx(kw, name, loaded)
         if name == "tank-position" and not ctx.ref.positions():
             return None, None
-        sec = mpc.ANALYSES[name](ctx)
+        sec = mpc.analysed(name, ctx)
     except mpc.Fail as e:
         sec = mpc.Section(name, f"{name}: not run")
         sec.notes.append(str(e))

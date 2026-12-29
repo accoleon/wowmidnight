@@ -1,0 +1,24 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""checkheld ARCHIVE...: `frames.held` of every party holds the spans `byplace.aura_up` makes of `our_auras`."""
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import window  # noqa: E402
+
+M = window.load_tool()
+for path in sys.argv[1:]:
+    o = M.Ours(path)
+    parties = o.parties()
+    until = {i: P.start + 1_500_000 for i, P in enumerate(parties)}
+    a = time.perf_counter()
+    got = {(i, g, s, x if x is None else x / 1000, y if y is None else y / 1000) for i, g, s, x, y in M.frames.held(parties, until).collect().rows()}
+    b = time.perf_counter()
+    want = {(i, g, s, None if x < 0 else x, None if y > 1e17 else y) for i, P in enumerate(parties) for g, by in M.our_auras(P, until[i]).items() for s, rows in by.items()
+            for x, y in M.byplace.aura_up(rows)}
+    print(o.label, len(got), len(want), "same" if got == want else f"only frames {sorted(got - want, key=str)[:3]} only loops {sorted(want - got, key=str)[:3]}", f"{b - a:.2f} s, loops {time.perf_counter() - b:.2f} s")

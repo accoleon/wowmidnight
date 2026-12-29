@@ -6,7 +6,7 @@ import math
 
 import frames
 import polars as pl
-from frames import seconds, zero
+from frames import deferred, seconds, shared, zero
 from polars import col, lit, when
 
 MC = None
@@ -42,9 +42,9 @@ def gaps(actions, stretches, on, key):
     return pl.concat([between, last.with_columns(col("g").cast(pl.Float64))]).sort(*part, "tail", "at")
 
 
-def listed(frame, key, value):
-    """The values of `value` of each `key` in the order of the frame's rows, to sum as Python sums floats."""
-    return frame.group_by(key, maintain_order=True).agg(col(value))
+def listed(frame, key, value, order):
+    """The values of `value` of each `key` in the order of the columns `order`, to sum as Python sums floats."""
+    return frame.group_by(key).agg(col(value).sort_by(order))
 
 
 def by_key(got):
@@ -59,7 +59,7 @@ def names_of(rows, spells):
     def look(found):
         ids = found["spell"].to_list()
         return pl.DataFrame({"spell": ids, "name": [spells.name(i) for i in ids]}, schema=schema)
-    return rows.select("spell").unique().map_batches(look, schema=schema, predicate_pushdown=False, projection_pushdown=False, slice_pushdown=False)
+    return deferred(rows.select("spell").unique(), look, schema)
 
 
 def uncast(hits, casts, key):
@@ -86,16 +86,13 @@ def cross(casts, stretches, on):
             .filter(col("v") > col("u")).drop("t", "x", "y").rename({"u": "x", "v": "y"}))
 
 
-def plan(ctx):
-    """The gaps and lengths of both sides over the fight and inside each cooldown, and the casts our log leaves out."""
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = MC.window_parties(ctx)
-    side = ctx.sides()
+def rows_of(ctx, side, wp, rw):
+    """The plan: the gaps and lengths of both sides over the fight and inside each cooldown, and the casts our log leaves out."""
     # the log is read first: a window its pages do not cover stops here
     pressed = side.log_casts(rw)
     blows = side.log_blows(rw)
     spells, r = ctx.spells, ctx.ref
-    first = side.log_players().select("sp", actor="first").cache()
+    first = side.log_players().select("sp", actor="first").pipe(shared)
     made = (frames.log_events(r, "Casts", "Friendlies").filter(col("type") == "cast", ~col("ability").is_in(list(MC.NOT_A_CAST)), side.in_window(rw))
             .select("id", t="ts", actor="source", spell="ability", s=seconds(col("ts") - r.zero_ms)))
     names = side.names(spells, wp)
@@ -103,34 +100,34 @@ def plan(ctx):
     def log(casts):
         return (side.spaced(casts.join(first, on="actor"), ["actor", "spell"], ["t", "id"], DEDUPE_MS, DEDUPE_MS).join(names, on="spell")
                 .select("sp", "name", "id", t="s"))
-    casts, every = log(pressed.drop("sp")).cache(), log(made)
+    casts, every = log(pressed.drop("sp")).pipe(shared), log(made)
     hits = blows.select("sp", "actor", "spell", "s").join(first, on=["sp", "actor"]).join(names, on="spell").select("sp", "name", t="s")
-    ref_at = casts.group_by("sp", "name").agg(n=pl.len(), first=col("id").min()).cache()
+    ref_at = casts.group_by("sp", "name").agg(n=pl.len(), first=col("id").min()).pipe(shared)
     # an ability cast within half a second of the cast before it, as a rule, waits for no global cooldown
     close = (casts.sort("sp", "t", "name").with_columns(before=col("t").shift(1).over("sp")).filter(col("t") - col("before") < 0.5)
              .group_by("sp", "name").agg(near=pl.len()))
-    free = ref_at.join(close, on=["sp", "name"], how="left").filter(col("near").fill_null(0) >= 0.4 * col("n")).select("sp", "name").cache()
-    struck = hits.join(ref_at.select("sp", "name"), on=["sp", "name"], how="semi").cache()
+    free = ref_at.join(close, on=["sp", "name"], how="left").filter(col("near").fill_null(0) >= 0.4 * col("n")).select("sp", "name").pipe(shared)
+    struck = hits.join(ref_at.select("sp", "name"), on=["sp", "name"], how="semi").pipe(shared)
     missed = uncast(struck, every, ["sp", "name"]).group_by("sp", "name").agg(missed=pl.len())
     strikes = (struck.group_by("sp", "name").agg(hits=pl.len()).join(missed, on=["sp", "name"], how="left")
-               .filter(col("missed").fill_null(0) <= (1 - OWN_HITS) * col("hits")).select("sp", "name")).cache()
+               .filter(col("missed").fill_null(0) <= (1 - OWN_HITS) * col("hits")).select("sp", "name")).pipe(shared)
     # the logs write a cast bar's begin and its end (begincast, cast); our row has its begin, and its hit or heal is its end
     begun = (frames.log_events(r, "Casts", "Friendlies").filter(col("type") == "begincast", side.in_window(rw))
              .join(first, left_on="source", right_on="actor").join(names, left_on="ability", right_on="spell")
-             .select("sp", "name", b=seconds(col("ts") - r.zero_ms))).cache()
+             .select("sp", "name", b=seconds(col("ts") - r.zero_ms))).pipe(shared)
     barred = (begun.group_by("sp", "name").agg(begins=pl.len()).join(ref_at, on=["sp", "name"], how="left")
-              .filter(col("begins") >= 0.5 * col("n").fill_null(0)).join(free, on=["sp", "name"], how="anti").select("sp", "name")).cache()
+              .filter(col("begins") >= 0.5 * col("n").fill_null(0)).join(free, on=["sp", "name"], how="anti").select("sp", "name")).pipe(shared)
     bar = lambda x: x.join(barred, on=["sp", "name"], how="semi")  # noqa: E731
     plain = lambda x: x.join(barred, on=["sp", "name"], how="anti")  # noqa: E731
     paced = casts.join(free, on=["sp", "name"], how="anti")
     ref_actions = pl.concat([bar(paced).sort("t").join_asof(begun.sort("b"), left_on="t", right_on="b", by=["sp", "name"], check_sortedness=False)
                              .select("sp", "name", begin=when(col("b") >= col("t") - BAR_MAX_S).then("b").otherwise("t"), end="t"),
-                             plain(paced).select("sp", "name", begin="t", end="t")]).cache()
+                             plain(paced).select("sp", "name", begin="t", end="t")]).pipe(shared)
     # combat of the log: the hits of all its players
-    ref_combat = combat(blows.select(t="s"), []).cache()
-    ref_spans = side.specs.select("sp").join(ref_combat, how="cross").cache()
+    ref_combat = combat(blows.select(t="s"), []).pipe(shared)
+    ref_spans = side.specs.select("sp").join(ref_combat, how="cross").pipe(shared)
 
-    mine = side.members(wp).filter(col("sp").is_not_null()).select(*MEMBER, "sp").cache()
+    mine = side.members(wp).filter(col("sp").is_not_null()).select(*MEMBER, "sp").pipe(shared)
     # the minutes of a specialization's windows, summed member by member
     ours_ms = {}
     for _, w, sp, _ in ours_members(ctx, side, wp):
@@ -139,52 +136,52 @@ def plan(ctx):
     ours_min = pl.LazyFrame({"sp": list(ours_ms), "ours_min": [x / 60000 for x in ours_ms.values()]}, schema=dict(sp=pl.Int64, ours_min=pl.Float64))
 
     cast = side.spaced(side.casts(wp, MC.ALL_SOURCES), ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350).filter(col("sp").is_not_null())
-    at = cast.join(names, on="spell").select(*MEMBER, "sp", "name", t=seconds(col("t"))).cache()
-    landed_hits = side.our_hits(wp).cache()
-    ours_combat = combat(landed_hits.select("party", t=seconds(col("t"))), ["party"]).cache()
-    mine_hits = landed_hits.filter(col("sp").is_not_null()).join(names, on="spell").select(*MEMBER, "sp", "name", "id", ms="t", t=seconds(col("t"))).cache()
+    at = cast.join(names, on="spell").select(*MEMBER, "sp", "name", t=seconds(col("t"))).pipe(shared)
+    landed_hits = side.our_hits(wp).pipe(shared)
+    ours_combat = combat(landed_hits.select("party", t=seconds(col("t"))), ["party"]).pipe(shared)
+    mine_hits = landed_hits.filter(col("sp").is_not_null()).join(names, on="spell").select(*MEMBER, "sp", "name", "id", ms="t", t=seconds(col("t"))).pipe(shared)
     # ticks and echoes strike without a cast on both sides: only an ability our log has clearly fewer casts of lacks rows
-    rows_of_ours = at.group_by("sp", "name").agg(rows=pl.len()).cache()
+    rows_of_ours = at.group_by("sp", "name").agg(rows=pl.len()).pipe(shared)
     lacking = (strikes.join(ref_at, on=["sp", "name"]).join(ours_min, on="sp").join(rows_of_ours, on=["sp", "name"], how="left")
                .filter(col("ours_min") > 0, col("rows").fill_null(0) / col("ours_min") < ROWS_LACK * col("n") / (col("n") * 0 + ref_min)).select("sp", "name"))
-    lacking_hits = mine_hits.join(lacking, on=["sp", "name"], how="semi").cache()
-    extra = uncast(lacking_hits.select(*MEMBER, "name", "t"), at, [*MEMBER, "name"]).cache()
+    lacking_hits = mine_hits.join(lacking, on=["sp", "name"], how="semi").pipe(shared)
+    extra = uncast(lacking_hits.select(*MEMBER, "name", "t"), at, [*MEMBER, "name"]).pipe(shared)
     order = lacking_hits.group_by("sp", "name").agg(first=pl.struct(*MEMBER, "ms", "id").min())
     missing = (order.join(extra.join(mine, on=MEMBER).group_by("sp", "name").agg(c=pl.len()), on=["sp", "name"])
                .filter(col("c") >= 5).join(rows_of_ours, on=["sp", "name"], how="left").sort("sp", "c", "first", descending=[False, True, False]))
 
     healed = side.read("heals", wp).join(side.members(wp).select("party", "guid", "place", "sp", "lo", "hi"), on=["party", "guid"]).filter(
-        col("t").is_between("lo", "hi"), col("sp").is_not_null()).select(*MEMBER, "sp", spell=zero("spell"), t=seconds(col("t"))).cache()
+        col("t").is_between("lo", "hi"), col("sp").is_not_null()).select(*MEMBER, "sp", spell=zero("spell"), t=seconds(col("t"))).pipe(shared)
     lands = pl.concat([mine_hits.select(*MEMBER, "sp", "name", "t"),
                        healed.join(names_of(healed, spells), on="spell").select(*MEMBER, "sp", "name", "t")])
     lands = bar(lands).select(*MEMBER, "name", "t")
     paced = at.join(free, on=["sp", "name"], how="anti")
     actions = pl.concat([bars(bar(paced).select(*MEMBER, "name", "t"), lands, [*MEMBER, "name"]).select(*MEMBER, begin="begin", end="end"),
                          plain(paced).select(*MEMBER, begin="t", end="t"),
-                         extra.select(*MEMBER, begin="t", end="t")]).cache()
+                         extra.select(*MEMBER, begin="t", end="t")]).pipe(shared)
 
     # over the fight
-    spans = mine.join(ours_combat, on="party").cache()
+    spans = mine.join(ours_combat, on="party").pipe(shared)
     out = {"combat": ref_combat.select(d=col("y") - col("x")),
-           "ref_gaps": listed(gaps(ref_actions, ref_spans, ["sp"], ["sp"]), ["sp"], "g"),
-           "gaps": listed(gaps(actions, spans, MEMBER, MEMBER), MEMBER, "g"),
-           "lengths": listed(spans.sort(*MEMBER, "i").with_columns(d=col("y") - col("x")), MEMBER, "d")}
+           "ref_gaps": listed(gaps(ref_actions, ref_spans, ["sp"], ["sp"]), ["sp"], "g", ["i", "tail", "at"]),
+           "gaps": listed(gaps(actions, spans, MEMBER, MEMBER), MEMBER, "g", ["i", "tail", "at"]),
+           "lengths": listed(spans.with_columns(d=col("y") - col("x")), MEMBER, "d", "i")}
 
     # inside the seconds after each cooldown
     minutes = (rw.hi - rw.lo) / 60
-    cds = ref_at.filter(col("n") >= MC.COOLDOWN_CASTS).filter(~(col("n") / (col("n") * 0 + minutes) > MC.COOLDOWN_CPM)).cache()
+    cds = ref_at.filter(col("n") >= MC.COOLDOWN_CASTS).filter(~(col("n") / (col("n") * 0 + minutes) > MC.COOLDOWN_CPM)).pipe(shared)
     of_cd = cds.select("sp", "name")
     key = ["sp", "name"]
     spans = (cross(casts.join(of_cd, on=key, how="semi").sort("t", "id").select("sp", "name", "t", c=pl.int_range(pl.len())), ref_spans, "sp")
-             .sort("sp", "name", "c", "i").with_columns(i=pl.int_range(pl.len()).over(key)).cache())
+             .sort("sp", "name", "c", "i").with_columns(i=pl.int_range(pl.len()).over(key)).pipe(shared))
     out |= {"cooldowns": cds.sort("sp", "first").select("sp", "name"),
-            "ref_in": listed(gaps(ref_actions.drop("name"), spans, ["sp"], key), key, "g"),
-            "ref_in_lengths": listed(spans.sort("sp", "name", "i").with_columns(d=col("y") - col("x")), key, "d")}
+            "ref_in": listed(gaps(ref_actions.drop("name"), spans, ["sp"], key), key, "g", ["i", "tail", "at"]),
+            "ref_in_lengths": listed(spans.with_columns(d=col("y") - col("x")), key, "d", "i")}
     key = [*MEMBER, "name"]
     after = at.join(of_cd, on=["sp", "name"], how="semi").sort(*key, "t").select(*key, "t", c=pl.int_range(pl.len()).over(key))
-    spans = cross(after, ours_combat, "party").sort(*key, "c", "i").with_columns(i=pl.int_range(pl.len()).over(key)).cache()
-    out |= {"in": listed(gaps(actions, spans, MEMBER, key), key, "g"),
-            "in_lengths": listed(spans.sort(*key, "i").with_columns(d=col("y") - col("x")), key, "d"),
+    spans = cross(after, ours_combat, "party").sort(*key, "c", "i").with_columns(i=pl.int_range(pl.len()).over(key)).pipe(shared)
+    out |= {"in": listed(gaps(actions, spans, MEMBER, key), key, "g", ["i", "tail", "at"]),
+            "in_lengths": listed(spans.with_columns(d=col("y") - col("x")), key, "d", "i"),
             "missing": missing.select("sp", "name", "c", "rows")}
     return out
 
@@ -219,7 +216,7 @@ def figures(ctx, got, wp):
     return shares, inside, left_out
 
 
-def section(ctx, got):
+def section(ctx):
     sec = MC.Section("idle", "Combat time without an action, over the fight and inside each cooldown, and the casts our log leaves out")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     wp = MC.window_parties(ctx)
@@ -230,9 +227,11 @@ def section(ctx, got):
                     f"row = hits of ours without a cast within {HIT_NEAR_S:g} s, of an ability that strikes at its cast in {OWN_HITS:.0%} of the reference's hits "
                     f"and has under {ROWS_LACK:.0%} of its casts a minute in our log: "
                     "counted as actions"]
+    side = ctx.sides()
+    got = yield rows_of(ctx, side, wp, rw)
     shares, inside, left_out = figures(ctx, got, wp)
     rows = []
-    for sp, spec in enumerate(ctx.sides().both):
+    for sp, spec in enumerate(side.both):
         r, o = shares[sp]
         rows.append([spec, r, o, MC.ratio(o, r)])
         if ctx.ours:
