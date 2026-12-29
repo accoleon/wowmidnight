@@ -30,7 +30,8 @@ HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int
 EVENTS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String, **{f: pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS})
 AURAS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64)
 LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sourceInstance", target="targetID", target_instance="targetInstance", ability="abilityGameID",
-           amount="amount", absorbed="absorbed", hit_type="hitType")
+           amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill", unmitigated="unmitigatedAmount", blocked="blocked", resource_actor="resourceActor",
+           hp="hitPoints", max_hp="maxHitPoints", tick="tick", stack="stack")
 
 
 def zero(name):
@@ -196,3 +197,25 @@ def names(spells, ids):
     ids = sorted({0, *ids})
     found = [spells.name(i) for i in ids]
     return pl.LazyFrame({"spell": ids, "name": found, "lname": [n.lower() for n in found]}, schema=dict(spell=pl.Int64, name=pl.String, lname=pl.String))
+
+
+@functools.cache
+def log_resources(ref):
+    """The power readings (classResources) of the casts of a log, `id` the cast's place among log_events' casts."""
+    merged = ref._merged(ref._event_pages("Casts", "Friendlies", False))[0]
+    rows = [(i, n, r.get("type"), r.get("amount"), r.get("max"), r.get("cost")) for i, e in enumerate(merged) for n, r in enumerate(e.get("classResources") or [])]
+    return pl.LazyFrame(rows, schema=dict(id=pl.Int64, nth=pl.Int64, rtype=pl.Int64, held=pl.Float64, most=pl.Float64, cost=pl.Float64), orient="row")
+
+
+def samples(parties, spans=None):
+    """The position samples of the members (member_sample), x and y in yards; `id` is the sample's time."""
+    return joined(of_parties(parties, spans, lambda P, mine: f"select guid, t, t as id, x / 100.0 as x, y / 100.0 as y from member_sample where {mine}" if P.db.sampled else None),
+                  PLACES).collect().lazy()
+
+
+def event_places(parties, spans=None):
+    """The places the members' events were written at."""
+    return joined(of_parties(parties, spans, lambda P, mine: f"select guid, t, id, x, y from event where {mine} and x is not null"), PLACES).collect().lazy()
+
+
+PLACES = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, x=pl.Float64, y=pl.Float64)
