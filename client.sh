@@ -82,10 +82,10 @@ CLIENT_OPS=(
     "down||stop the client container"
     "restart||restart the client container"
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
-    "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first)"
-    "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--enter] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first); --enter makes the carrier enter the world from the character list (again after every logout) and waits like enter-world"
+    "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366); the server's session of the character that was in the world is kicked, so it is offline when close returns"
     "ui-seed|<character> [--view raid, party, close]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording, no What's New panel (latestSplashScreen above every splash id), the camera view preset from tools/client-ui/recording/views.txt (default party) (tools/client-ui/seed); run it before launch or before enter-world"
-    "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online); exit 1 when it is not the launch --character name"
+    "enter-world|[--wait SECS]|press Return until the client starts to load, then wait until its loading screen is gone (the server's CLIENT lines; characters.online on a server without them); exit 1 at once when the client is gone, and when the character is not the launch --character name"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); record start clears the damage meter's sessions through the secure carrier (.wth do meterreset, refused without it unless --force); prints the paths"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
@@ -283,15 +283,21 @@ addons_isolate() { # addons_isolate <harness:on|off> - "off" parks WowTestHarnes
 # alpha, anchored TOPLEFT at the TOOLTIP strata) draws over the LFG "Dungeon is ready" dialog, which
 # is exactly why session 01a0f898 re-shot four arms on 2026-10-01.
 CARRIER_FILE="Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
-carrier_pick() { # carrier_pick <name|""> - the character the installed carrier selects in the character list
-    local f="$FILES/$CARRIER_FILE"
+carrier_pick() { # carrier_pick <name|""> <enter:0|1> - what the installed carrier does in the character list
+    local f="$FILES/$CARRIER_FILE" enter=false
+    [ "$2" = 0 ] || enter=true
     if [ ! -f "$f" ]; then
-        [ -z "$1" ] || die "launch --character: no secure carrier in this client - run ./client.sh $slice addon install --secure"
+        [ -z "$1" ] && [ "$2" = 0 ] || die "launch --character/--enter: no secure carrier in this client - run ./client.sh $slice addon install --secure"
         return 0
     fi
     grep -q '^local WTH_PICK_NAME = ' "$f" \
         || die "the installed secure carrier has no character pick - run ./client.sh $slice addon install --secure"
     /usr/bin/sed -i "s/^local WTH_PICK_NAME = .*/local WTH_PICK_NAME = \"$1\"/" "$f"
+    if ! grep -q '^local WTH_ENTER = ' "$f"; then
+        [ "$2" = 0 ] || die "the installed secure carrier cannot enter the world - run ./client.sh $slice addon install --secure"
+        return 0
+    fi
+    /usr/bin/sed -i "s/^local WTH_ENTER = .*/local WTH_ENTER = $enter/" "$f"
 }
 meter_reset() { # meter_reset <force:0|1> - clear the damage meter's sessions through the secure carrier
     local force="$1" pdb pacct who out cons sessions
@@ -741,21 +747,127 @@ launcher_refused() { # the launcher exited over the prefix's Windows build ident
     grep -qhF 'Unsupported (End of Service) Windows version' "$SDIR/launcher.log" 2>/dev/null
 }
 wait_login() { # wait_login <seconds> - the character list (0), the launcher's refusal (2), a lost compositor (3), or timeout (1)
-    local t="$1" i
-    for i in $(seq 1 "$t"); do
+    local end=$((SECONDS + $1)) probe=$((SECONDS + 5))
+    while [ "$SECONDS" -lt "$end" ]; do
         logged_in && return 0
         launcher_refused && return 2
-        # Item 349: a compositor that dies *during* the wait can never finish the login, so the rest
-        # of the window would only be burnt.  Probed every 5 s, and a single miss is confirmed 2 s
-        # later, so a transient hiccup cannot abort a healthy wait.  Only `sway` has a container
-        # compositor to probe; in `wayland` the compositor is the host's own.
-        if [ "$MODE" = sway ] && [ $((i % 5)) = 0 ] && ! compositor_alive; then
-            sleep 2
-            compositor_alive || return 3
+        # A compositor that dies during the wait can never finish the login.  Probed every 5 s, and a
+        # single miss is confirmed 2 s later, so a transient hiccup cannot abort a healthy wait.  Only
+        # `sway` has a container compositor to probe; in `wayland` the compositor is the host's own.
+        if [ "$MODE" = sway ] && [ "$SECONDS" -ge "$probe" ]; then
+            probe=$((SECONDS + 5))
+            if ! compositor_alive; then
+                sleep 2
+                compositor_alive || return 3
+            fi
         fi
-        sleep 1
+        sleep 0.2
     done
     return 1
+}
+
+# --- the client's state, as its server receives it -----------------------------------------------
+# The worldserver writes one CLIENT line in Server.log for each packet that reports the client's login
+# state (src/server/game/Bots/BotOpcodeTrace.cpp).  The client sends a loading-screen notice the moment
+# it accepts Enter World, and another when the loading screen is gone.  Only the lines of the current
+# launch count: `launch` records its start as `since`, `close` moves it forward.
+client_state() { # client_state - sets CS_STATE (character-list, entering, in-world, or empty without lines) and CS_CHAR
+    local db acct target
+    read -r db acct <<<"$(world_probe)"
+    target="${db#wow-}"; target="${target%-db}"
+    CS_STATE=""; CS_CHAR=""
+    read -r CS_STATE CS_CHAR < <(
+        grep -aF "CLIENT account=$acct " "$ACTIVE/$target/logs/worldserver/Server.log" 2>/dev/null |
+        awk -v since="$(launch_field since)" '
+            { sub(/^.*CLIENT account=/, ""); char = substr($2, 6); at = substr($3, 4) }
+            at < since                  { next }
+            $4 == "character-list"      { st = $4; who = "" }
+            $4 == "player-login"        { st = "entering" }
+            $4 == "loading-screen" && $5 == "showing=1" { st = "entering" }
+            $4 == "loading-screen" && $5 == "showing=0" { if (char != "-") { st = "in-world"; who = char } else st = "character-list" }
+            END { print st, who }') || true
+}
+client_state_reset() { # the lines so far belong to a client that is gone
+    [ -f "$SDIR/launch-mode" ] || return 0
+    /usr/bin/sed -i '/^since=/d' "$SDIR/launch-mode"
+    printf 'since=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" >> "$SDIR/launch-mode"
+}
+
+# Return is repeated because the character list drops a key that arrives before it is ready, and shows
+# no sign of it.  The client reports an accepted Return within milliseconds, so none follows that one.
+# A carrier launched with --enter enters by itself: no Return then.  A --character pick gets 2 s at the
+# list before the first Return.  A server without CLIENT lines is judged by characters.online.
+enter_wait() { # enter_wait <seconds> - 0 in world (EW_CHAR), 1 timeout, 2 the game is not running, 3 no world socket
+    local end=$((SECONDS + $1)) offline="" press_at=0 every=500 now keys=1 pick
+    EW_CHAR=""
+    pick="$(launch_field pick)"
+    [ "$MODE" != wayland ] && [ "$(launch_field enter)" != 1 ] || keys=0
+    [ -z "$pick" ] || press_at=$(( $(date +%s%3N) + 2000 ))
+    while [ "$SECONDS" -lt "$end" ]; do
+        if logged_in; then
+            offline=""
+            client_state
+            if [ "$CS_STATE" = in-world ]; then EW_CHAR="$CS_CHAR"; return 0; fi
+            if [ -z "$CS_STATE" ]; then
+                every=20000
+                if in_world; then
+                    read -r pdb pacct <<<"$(world_probe)"
+                    EW_CHAR="$(online_names "$pdb" "$pacct" 2>/dev/null)"
+                    return 0
+                fi
+            else
+                every=500
+            fi
+            now="$(date +%s%3N)"
+            if [ "$keys" = 1 ] && [ "$CS_STATE" != entering ] && [ "$now" -ge "$press_at" ]; then
+                inject_key Return >/dev/null
+                press_at=$((now + every))
+            fi
+        else
+            [ -n "$(client_procs)" ] || return 2
+            : "${offline:=$SECONDS}"
+            [ $((SECONDS - offline)) -lt 10 ] || return 3
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+enter_report() { # enter_report <enter_wait's code> <seconds> - say what happened; 0 only in world as the asked character
+    local want_pick seeded_name="" seed_why
+    case "$1" in
+        0) ;;
+        2) info "NOT in world: the game is not running in $CONTAINER - ./client.sh $slice launch"; return 1 ;;
+        3) info "NOT in world: the client holds no world socket (disconnected, or still at the login screens) - ./client.sh $slice shot shows which"; return 1 ;;
+        *) info "world entry not confirmed in ${2}s; the server's last word on the client: ${CS_STATE:-none}"
+           info "sockets: $(sockets)   (a live :8185 means the character list is up; ./client.sh $slice shot shows the screen)"
+           return 1 ;;
+    esac
+    info "in world: $EW_CHAR is online"
+    want_pick="$(launch_field pick)"
+    if [ -n "$want_pick" ] && ! printf '%s\n' "$EW_CHAR" | grep -qw "$want_pick"; then
+        info "the client entered the world as '$EW_CHAR', not $want_pick (launch --character $want_pick)"
+        return 1
+    fi
+    [ ! -s "$SDIR/ui-seed" ] || read -r seeded_name _ < "$SDIR/ui-seed" || true
+    if [ -n "$seeded_name" ] && ! printf '%s\n' "$EW_CHAR" | grep -qw "$seeded_name"; then
+        info "WARNING: the recording UI was seeded for $seeded_name, not this character - log out, ui-seed it, and enter again"
+    fi
+    seed_why="$(seed_mismatch)"
+    [ -z "$seed_why" ] || info "WARNING: $seed_why - ui-seed it again (it writes under the client's account), log out and enter again"
+    info "screenshot: ./client.sh $slice shot --name in-world"
+}
+# The server keeps the session of a client that went away for a minute, with its character online.
+session_end() { # session_end - kick the character the closed client had in the world
+    local db acct target i
+    client_state
+    client_state_reset
+    [ "$CS_STATE" = in-world ] || return 0
+    read -r db acct <<<"$(world_probe)"
+    in_world || return 0
+    target="${db#wow-}"; target="${target%-db}"
+    "$ROOT/tools/observe/observe" "$target" console "kick $CS_CHAR" >/dev/null 2>&1 || true
+    for i in $(seq 1 50); do in_world || { info "$CS_CHAR is offline"; return 0; }; sleep 0.2; done
+    info "$CS_CHAR is still online on $target; the server ends its session within a minute"
 }
 win_build_reg() { # the prefix's registry file, as the host sees it
     printf '%s\n' "$ROOT/${CLIENT_PREFIX_DIR#./}/pfx/system.reg"
@@ -1045,6 +1157,8 @@ status)
         online="$(online_names "$pdb" "$pacct" "CONCAT(name,'/',level)" 2>/dev/null)"
         info "in world : ${online:-none of account ${pacct} is online}$([ "$pdb" = "wow-$slice-db" ] || printf '  (observer on %s)' "$pdb")"
     fi
+    client_state
+    info "client   : ${CS_STATE:-no CLIENT line of this launch}${CS_CHAR:+ as $CS_CHAR}  (Server.log)"
     info "screen   : $(screen_now)   launcher log: $SDIR/launcher.log"
     ;;
 
@@ -1127,11 +1241,12 @@ display)
 
 launch)
     shift || true
-    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""; pick=""
+    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""; pick=""; enter=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --portal)  portal="${2:?}"; shift ;;
             --character) pick="${2:?}"; shift ;;
+            --enter)   enter=1 ;;
             --account) IFS=: read -r CLIENT_ACCOUNT_NAME CLIENT_ACCOUNT_PASS <<<"${2:?}"; shift ;;
             --wait)    wait_s="${2:?}"; shift ;;
             --no-wait) wait_s=0 ;;
@@ -1153,6 +1268,10 @@ launch)
         [[ "$pick" =~ ^[A-Za-z]+$ ]] || die "launch --character takes a character name (letters only, got '$pick')"
         [ -z "$mods" ] && mods=Interface
         [ "$mods" = Interface ] || [ "$mods" = Full ] || die "launch --character needs the secure carrier, which --mods $mods does not load"
+    fi
+    if [ "$enter" = 1 ]; then
+        [ -z "$mods" ] && mods=Interface
+        [ "$mods" = Interface ] || [ "$mods" = Full ] || die "launch --enter needs the secure carrier, which --mods $mods does not load"
     fi
     # The item 560 secure carrier shadows a real Blizzard file: never launch a copy built for another
     # client build into the mode that loads it.
@@ -1231,8 +1350,8 @@ launch)
     # Which UI this launch left behind, for the pixel verbs to warn from: `shot`/`record` read this
     # file (never the addon tree) to say when a frame carries the harness overlay.
     mkdir -p "$SDIR"
-    carrier_pick "$pick"
-    printf 'harness=%s\nmods=%s\npick=%s\n' "$harness" "${mods:-Disable}" "$pick" > "$SDIR/launch-mode"
+    carrier_pick "$pick" "$enter"
+    printf 'harness=%s\nmods=%s\npick=%s\nenter=%s\nsince=%s\n' "$harness" "${mods:-Disable}" "$pick" "$enter" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" > "$SDIR/launch-mode"
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
@@ -1266,6 +1385,11 @@ launch)
     fi
     if [ "$wr" = 0 ]; then
         info "logged in - the client holds a world socket (:8185), i.e. it is at the character list"
+        if [ "$enter" = 1 ]; then
+            if enter_wait 90; then wr=0; else wr=$?; fi
+            enter_report "$wr" 90 || exit 1
+            exit 0
+        fi
         info "sockets: $(sockets)"
         info "next: ./client.sh $slice enter-world   (or shot / addon dump)"
     else
@@ -1300,6 +1424,7 @@ close)
     done
     rc=0
     client_stop "$wait_s" || rc=$?
+    [ "$rc" != 0 ] || session_end
     if [ "$rc" = 0 ] && world_used && [ "$(state)" = running ]; then
         info "note: this container's client world is used - the next launch restarts the container (item 366)"
     fi
@@ -1558,45 +1683,10 @@ enter-world)
     shift || true
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
-    if [ "$MODE" = wayland ]; then
-        # No synthetic input on the host's compositor, so the human presses Enter World in the window.
-        # What this op then confirms is the same server-side fact the sway path waits on: a character
-        # on the client's own account is online (characters.online).
-        info "wayland mode: press Enter World in the client window - waiting for characters.online"
-    else
-        # Enter World is driven by Return, not by a click: the keyboard is deterministic here and
-        # needs no coordinates, while a click depends on the window's exact geometry.  Return activates
-        # the default dialog button, and keyinject_do refuses while client-inputd is not holding the
-        # seat's keyboard capability (so the keystroke cannot silently vanish).
-        inject_key Return
-        if ! wait_until 20 in_world; then
-            info "Return did not enter the world yet - sending it again (keyinject, compositor-scoped)"
-            inject_key Return
-        fi
-    fi
-    # The client's Client.log would say "Active Player Created", but it only flushes at exit - so the
-    # signal is authoritative server state instead: a character on the client's own game account is
-    # online (characters.online is set when the player *enters the world*, not at the character list).
-    if wait_until "$wait_s" in_world; then
-        read -r pdb pacct <<<"$(world_probe)"
-        info "in world: $(online_names "$pdb" "$pacct" 2>/dev/null) is online"
-        want_pick="$(launch_field pick)"
-        if [ -n "$want_pick" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$want_pick"; then
-            info "the client entered the world as '$(online_names "$pdb" "$pacct" 2>/dev/null)', not $want_pick (launch --character $want_pick)"
-            exit 1
-        fi
-        seeded_name=""; [ ! -s "$SDIR/ui-seed" ] || read -r seeded_name _ < "$SDIR/ui-seed" || true
-        if [ -n "$seeded_name" ] && ! online_names "$pdb" "$pacct" 2>/dev/null | grep -qw "$seeded_name"; then
-            info "WARNING: the recording UI was seeded for $seeded_name, not this character - log out, ui-seed it, and enter again"
-        fi
-        seed_why="$(seed_mismatch)"
-        [ -z "$seed_why" ] || info "WARNING: $seed_why - ui-seed it again (it writes under the client's account), log out and enter again"
-        info "screenshot: ./client.sh $slice shot --name in-world"
-    else
-        info "world entry not confirmed in ${wait_s}s - characters.online is still 0 for the client's account"
-        info "sockets: $(sockets)   (a live :8185 means the character list is up; press with ./client.sh $slice key Return)"
-        exit 1
-    fi
+    # No synthetic input reaches the host's compositor, so there the human presses Enter World.
+    [ "$MODE" != wayland ] || info "wayland mode: press Enter World in the client window - waiting for the client to be in the world"
+    if enter_wait "$wait_s"; then rc=0; else rc=$?; fi
+    enter_report "$rc" "$wait_s" || exit 1
     ;;
 
 logs)
