@@ -12,6 +12,8 @@ stdlib only; bash keeps the docker/exec/trap orchestration and calls these for t
                       TABLE ... ADD COLUMN statements that give the target every table and column the source has
   queue-state         stack.sh held_landed: `roadmap queue status --all --json` on stdin and --branch B -> the state
                       of the merge queue's latest row for B (highest id, else the last in the list), or nothing
+  queue-landed        stack.sh tip_landed: the same rows on stdin, --branch B and --sha S -> exit 0 when a `landed`
+                      row of B has the tip S, else 1
   item-lifecycle      stack.sh held_landed: `roadmap ids --part all` (`num<TAB>lifecycle<TAB>P..` rows) on stdin and
                       --item N -> the item's lifecycle, or nothing when the item is not listed
 
@@ -100,6 +102,17 @@ def cmd_queue_state(a) -> int:
     return 0
 
 
+def cmd_queue_landed(a) -> int:
+    import json
+    try:
+        rows = json.loads(sys.stdin.read() or "[]")
+    except ValueError:
+        return 1
+    want = (a.branch, a.sha, "landed")
+    return 0 if isinstance(rows, list) and any(
+        isinstance(r, dict) and (r.get("branch"), r.get("sha"), r.get("state")) == want for r in rows) else 1
+
+
 def cmd_item_lifecycle(a) -> int:
     for line in sys.stdin.read().splitlines():
         f = line.split("\t")
@@ -129,6 +142,10 @@ def main() -> int:
     q = sub.add_parser("queue-state")
     q.add_argument("--branch", required=True)
     q.set_defaults(fn=cmd_queue_state)
+    ql = sub.add_parser("queue-landed")
+    ql.add_argument("--branch", required=True)
+    ql.add_argument("--sha", required=True)
+    ql.set_defaults(fn=cmd_queue_landed)
     i = sub.add_parser("item-lifecycle")
     i.add_argument("--item", type=int, required=True)
     i.set_defaults(fn=cmd_item_lifecycle)

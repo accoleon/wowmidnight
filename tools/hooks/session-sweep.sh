@@ -26,13 +26,33 @@ flock -n 9 || exit 0
 
 report=()
 info=()
-reaped=$(timeout -s KILL 180 ./stack.sh rm --stale 2 2>&1 || true)
+STALE_LIMIT=${WOW_SWEEP_STALE_LIMIT:-180}
+# While a landing runs the stale sweep judges nothing; this process is detached, so it waits the landing out.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  began=$SECONDS
+  reaped=$(timeout -s KILL "$STALE_LIMIT" ./stack.sh rm --stale 2 2>&1)
+  rc=$?
+  skipped=$(printf '%s' "$reaped" | grep -F 'stale sweep skipped' | sed 's/^ *//' || true)
+  [ -n "$skipped" ] || break
+  sleep "${WOW_SWEEP_RETRY_SECONDS:-30}"
+done
+if [ -n "$skipped" ]; then
+  info+=("stack-reaper: $skipped")
+elif [ "$rc" -eq 137 ]; then
+  report+=("stack-reaper: killed at its $STALE_LIMIT s limit, so stale stacks may be left (./stack.sh rm --stale 2); last line: $(printf '%s' "$reaped" | tail -n 1)")
+elif [ "$rc" -ne 0 ]; then
+  report+=("stack-reaper: failed after $((SECONDS - began)) s (exit $rc): $(printf '%s' "$reaped" | tail -n 1)")
+fi
 if [[ "$reaped" =~ reaped[[:space:]]+([1-9][0-9]*) ]]; then
   info+=("stack-reaper: ${reaped//$'\n'/ | }")
 fi
 # A held stack is the agent's hand-back awaiting review (roadmap item 430): the sweep left it alone,
 # so surface it instead of letting it read as "nothing happened".
 held=$(printf '%s' "$reaped" | grep -F 'held (awaiting review' | sed 's/^ *//' || true)
+# A sweep that judged nothing or was cut short says nothing about the stacks the last one reported held.
+if [ -z "$held" ] && { [ -n "$skipped" ] || [ "$rc" -ne 0 ]; }; then
+  held=$(grep -F 'held (awaiting review' "$STATE/session-report" 2>/dev/null || true)
+fi
 if [ -n "$held" ]; then
   report+=("stack-held: awaiting review (./stack.sh release <name> drops a hold):" "$held")
 fi
@@ -46,7 +66,10 @@ fi
 # Prune the slice branches: delete the landed, squashed and merged ones, hold the idle ones. A landing may
 # still reset `bots`, so this runs only when the landing lock is free (the queue prunes after each landing).
 pruned=$(timeout -s KILL 170 python3 tools/lib/landing_lock.py exec --what "session-sweep prune" --no-wait -- \
-  tools/framework/framework prune prune 2>&1 | grep -E '^ *(deleted|held|FAILED)' || true)
+  tools/framework/framework prune prune 2>&1)
+rc=$?
+[ "$rc" -ne 137 ] || report+=("slice-prune: killed at its 170 s limit (tools/framework/framework prune prune)")
+pruned=$(printf '%s' "$pruned" | grep -E '^ *(deleted|held|FAILED)' || true)
 [ -z "$pruned" ] || info+=("slice-prune: ${pruned//$'\n'/ | }")
 hygiene=$(timeout -s KILL 120 ./framework/work.sh hygiene 2>&1 || true)
 signal=$(printf '%s' "$hygiene" | bun tools/hooks/hygiene-signal.ts 2>/dev/null || true)
