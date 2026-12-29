@@ -66,6 +66,11 @@ def next_pull_answer(d):
     return {"overlap": "a pull comes", "joined": "a pull comes", "walk_on": "walks to the next pull"}.get(d.get("result"), d.get("result") or "")
 
 
+def payloads(texts):
+    """[dict] of payload texts, {} for one without. Read as one JSON list, which is faster than one by one and holds the name of a key once."""
+    return json.loads("[" + ",".join(p if p and p.startswith("{") else "{}" for p in texts) + "]")
+
+
 def event_tables(con):
     """The tables that hold the archive's events."""
     typed = con.execute("select 1 from sqlite_master where type='table' and name='event_row'").fetchone()
@@ -373,11 +378,13 @@ class Archive:
             where = " and (" + " or ".join(["(feature=? and type=?)"] * len(kinds)) + ")"
             args = [x for k in kinds for x in k]
         cols = f"select t, id, guid, feature, type, payload, x, y from {table} where run_id=? and t between ? and ?"
-        member = self.con.execute(f"{cols} and guid in ({guids}){where}", [key.run, key.start_ms, hi, *args])
+        member = self.con.execute(f"{cols} and guid in ({guids}){where}", [key.run, key.start_ms, hi, *args]).fetchall()
+        read = iter(payloads([r[5] for r in member if features is None or r[3] in features]))
         for t, i, g, f, y, p, px, py in member:
-            yield (t - key.start_ms) / 1000, i, g, f, y, json.loads(p) if features is None or f in features else None, px, py
-        for t, i, g, f, y, p, px, py in self.con.execute(f"{cols} and guid is null{where}", [key.run, key.start_ms, hi, *args]):
-            d = json.loads(p)
+            yield (t - key.start_ms) / 1000, i, g, f, y, next(read) if features is None or f in features else None, px, py
+        names = re.compile(rf'"instance_id"\s*:\s*{key.instance}\b' if key.instance is not None else "").search      # most of these rows are other parties': only those that can be ours are parsed
+        ours = [r for r in self.con.execute(f"{cols} and guid is null{where}", [key.run, key.start_ms, hi, *args]) if names(r[5])]
+        for (t, i, g, f, y, p, px, py), d in zip(ours, payloads([r[5] for r in ours])):
             if d.get("instance_id") == key.instance:
                 yield (t - key.start_ms) / 1000, i, g, f, y, d, px, py
 
@@ -420,31 +427,33 @@ class Archive:
         key, tank = o.key, o.key.role("tank")
         guids = ",".join(str(g) for g in key.members)
         span = (key.run, key.start_ms, key.start_ms + int(o.end * 1000))
-        where = f"d.run_id=? and d.t between ? and ? and d.guid in ({guids}) order by d.t, d.id"
+        where = f"d.run_id=? and d.t between ? and ? and d.guid in ({guids})"
+        # Python sorts the members' rows, each in the order of time already, faster than SQLite: they begin with the time and the row's id.
+        ordered = lambda sql: sorted(self.con.execute(sql, span))  # noqa: E731
         # A hit the target's shields ate whole (amount 0) is a row of a typed archive alone: left out, as older sets have none.
-        for t, g, spell, amount, flags, target, entry in self.con.execute(
-                "select d.t, d.guid, d.spell, d.amount, d.flags, u.guid, u.entry from damage_done d left join unit u on u.id=d.target "
-                f"where (d.amount>0 or d.absorbed=0) and {where}", span):
+        for t, _, g, spell, amount, flags, target, entry in ordered(
+                "select d.t, d.id, d.guid, d.spell, d.amount, d.flags, u.guid, u.entry from damage_done d left join unit u on u.id=d.target "
+                f"where (d.amount>0 or d.absorbed=0) and {where}"):
             if entry and not flags & 4:
                 o.damage.append(Damage((t - key.start_ms) / 1000, g, spell, amount, bool(flags & 2), target, entry, bool(flags & 1)))
-        for t, g, source, entry, name, spell, hp, max_hp, lost, killed, original, absorbed in self.con.execute(
-                "select d.t, d.guid, u.guid, u.entry, u.name, d.spell, d.hp, d.max_hp, d.health_removed, d.killed, "
+        for t, _, g, source, entry, name, spell, hp, max_hp, lost, killed, original, absorbed in ordered(
+                "select d.t, d.id, d.guid, u.guid, u.entry, u.name, d.spell, d.hp, d.max_hp, d.health_removed, d.killed, "
                 "d.original, d.absorbed from damage_taken d "
-                f"left join unit u on u.id=d.source where {where}", span):
+                f"left join unit u on u.id=d.source where {where}"):
             o.taken.append(Taken((t - key.start_ms) / 1000, g, source or "", entry or 0, name or "", spell, hp, max_hp or 1, lost, bool(killed),
                                  original or 0, absorbed or 0))
-        for t, g, target, effective, spell in self.con.execute(
-                f"select d.t, d.guid, u.guid, d.effective, d.spell from heal_done d left join unit u on u.id=d.target where {where}", span):
+        for t, _, g, target, effective, spell in ordered(
+                f"select d.t, d.id, d.guid, u.guid, d.effective, d.spell from heal_done d left join unit u on u.id=d.target where {where}"):
             o.healed.append(((t - key.start_ms) / 1000, guid_low(target), effective, g, spell or 0))
-        places = list(o.positions)
         for table in self.tables[1:]:
-            for t, g, x, y in self.con.execute(f"select d.t, d.guid, d.x/100.0, d.y/100.0 from {table} d where {where}", span):
-                o.seconds.add(int((t - key.start_ms) / 1000))
-                if g == tank and x is not None:
-                    places.append(((t - key.start_ms) / 1000, x, y))
+            o.seconds.update(s for s, in self.con.execute(f"select distinct (d.t-?)/1000 from {table} d where {where}", (key.start_ms, *span)))
         samples = [((t - key.start_ms) / 1000, x, y) for t, x, y in self.con.execute(
             "select t, x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? order by t", (tank, *span))]
-        o.positions = samples or sorted(places, key=lambda p: p[0])
+        if not samples:
+            places = o.positions + [((t - key.start_ms) / 1000, x, y) for table in self.tables[1:] for t, _, g, x, y in ordered(
+                f"select d.t, d.id, d.guid, d.x/100.0, d.y/100.0 from {table} d where {where}") if g == tank and x is not None]
+            samples = sorted(places, key=lambda p: p[0])
+        o.positions = samples
 
     @staticmethod
     def _take(o, orders, t, g, f, y, d):
