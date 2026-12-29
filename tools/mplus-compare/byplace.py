@@ -5,15 +5,12 @@ file).
 Each side, a log or a key of ours, is read into one plain dictionary (`ref_side`, `ours_side`); the sections are counted from those.
 Times are key seconds. `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import bisect
 import functools
 import hashlib
 import json
-import multiprocessing
 import os
 import sys
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,8 +19,12 @@ if str(RUN_DIR) not in sys.path:
     sys.path.append(str(RUN_DIR))
 
 import archive as arc  # noqa: E402
+import frames  # noqa: E402  (this directory's readers)
 import places  # noqa: E402
 import phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
+import polars as pl  # noqa: E402
+from frames import seconds, zero  # noqa: E402
+from polars import col, lit  # noqa: E402
 
 MC = None
 NAMES = ("abilities", "uptime", "presses")
@@ -165,52 +166,48 @@ def aura_up(rows):
     return out
 
 
-def our_damage(db, key, lo, hi):
-    """(t ms, member, spell, amount + absorbed, reflected, by a pet) of every hit on a creature, in the order of t. A typed archive's
-    table is read itself: its view writes every row as JSON."""
-    if {"absorbed", "flags", "source"} <= {r[1] for r in db.q("pragma table_info(damage_done)")}:
-        guids = ",".join(str(int(g)) for g in key.members)
-        return db.q("select d.t, d.guid, coalesce(d.spell, 0), coalesce(d.amount, 0) + coalesce(d.absorbed, 0), (d.flags & 4) != 0, "
-                    "d.source is not null from damage_done d join unit u on u.id=d.target "
-                    f"where d.guid in ({guids}) and d.run_id=? and d.t between ? and ? and u.entry and coalesce(d.amount, 0) + coalesce(d.absorbed, 0) "
-                    "order by d.t, d.id", key.run, lo, hi)
+def key_sides(layout, keys, labels=None):
+    """One side a key of ours, all calculated together. `keys`: [(path, mplus-run `Key`, its `KeyRows`, its places.Side, its `phases.of_key` or None)]; `labels`: their
+    names, the keys' own by default."""
+    opened, parties, wins, bounds = {}, [], [], []
+    for path, key, rows, side, read in keys:
+        db = opened.setdefault(str(path), None) or MC.Ours(str(path))
+        opened[str(path)] = db
+        P = MC.Party(db, key.run, key.group, key.start_ms, key.level, key.instance)
+        P.members = key.members
+        read, _, why = read or phases.of_key(layout, path, key, rows, side)
+        parties.append(P)
+        bounds.append((phases.bounds(read), why))
+        wins.append((P, MC.Win(key.start_ms, key.start_ms + int(rows.end * 1000))))
+    ours = MC.sides.Ours(parties)
+    blows, casts = ours.our_hits(wins).filter(col("amount") != 0), ours.casts(wins, ("rotation", "heal", "cooldown", "item", "lust"))
+    second = (seconds(col("t")) - seconds(col("start"))).cast(pl.Int64)      # the whole second of the key
+    struck = blows.filter(~col("by_pet")).join(ours.members(wins).select("party", "guid", "start"), on=["party", "guid"]).select("party", "guid", "t", second=second).sort("t").collect().lazy()
+    held = frames.held(parties, {i: int(w.hi) for i, (_, w) in enumerate(wins)}).with_columns(a=col("a").fill_null(0), b=col("b").fill_null(1 << 60))
+    who = ["party", "guid"]
+    # the seconds of the first and the last blow under an aura, and every second with a blow between
+    under = (held.sort("a").join_asof(struck.select(*who, "t", first="second", since="t").rename({"t": "a"}), on="a", by=who, strategy="forward", check_sortedness=False).sort("b")
+             .join_asof(struck.select(*who, "t", last="second", until="t").rename({"t": "b"}), on="b", by=who, strategy="backward", check_sortedness=False).filter(col("since") <= col("until"))
+             .select(*who, "spell", second=pl.int_ranges("first", col("last") + 1)).explode("second").unique())
+    potion = frames.payload(parties, {"consumable": ("used",)}, dict(spell=pl.Int64, category=pl.String), {i: (w.lo, w.hi) for i, (_, w) in enumerate(wins)}).filter(
+        col("category") == "damage_potion", zero("spell") != 0)
+    seen = struck.select(*who, "second").unique()
+    member = col("guid").cast(pl.String).alias("member")
+    at = seconds(col("t") - col("start")).round(3)
+    start = ours.members(wins).select(*who, "start")
+    got = dict(zip(("dmg", "active", "struck", "casts", "potions"), pl.collect_all([
+        blows.join(start, on=who).select("party", member, t=at, spell="own_spell", amount="amount", mark="reflected"),
+        under.join(seen, on=[*who, "second"], how="semi").select("party", member, "second", "spell"), seen.select("party", member, "second"),
+        casts.join(start, on=who).sort("party", "place", "t", "rank", "nth", "id").select("party", member, t=at, spell="spell"),
+        potion.join(ours.members(wins).select(*who, "lo", "hi"), on=who).filter(col("t").is_between("lo", "hi")).select("party", "spell").unique().sort("party", "spell")])))
     out = []
-    for t, g, d in db.rows(list(key.members), "damage", "done", lo, hi, key.run):
-        amount = (d.get("amount") or 0) + (d.get("absorbed") or 0)
-        if d.get("target_entry") and amount:
-            out.append((t, g, d.get("spell") or 0, amount, int(bool(d.get("reflected"))), int(bool(d.get("source_entry")))))
+    for i, (path, key, rows, _, _) in enumerate(keys):
+        mine = {kind: x.filter(col("party") == i).drop("party") for kind, x in got.items()}
+        between, why = bounds[i]
+        out.append(dict(label=(labels or {}).get(i) or key.label, log=False, places=intervals(between, rows.end, False), order=[n for n, _, _ in between], wipes=sorted(rows.wipes),
+                        members=[[str(g), m["spec"]] for g, m in sorted(key.members.items())], potions=mine.pop("potions")["spell"].to_list(), recorded=[], names={},
+                        auras="member_aura" in parties[i].db.names, frames=mine) | ({"unplaced": why} if why else {}))
     return out
-
-
-def ours_side(db, key, bounds, end, wipes):
-    """One key of ours: `db` an mplus-compare `Ours`, `key` an mplus-run `Key`, `bounds` and `wipes` in key seconds."""
-    P = MC.Party(db, key.run, key.group, key.start_ms, key.level, key.instance)
-    P.members = key.members
-    lo, hi, sec = key.start_ms, key.start_ms + int(end * 1000), lambda t: (t - key.start_ms) / 1000
-    dmg, blows = defaultdict(list), defaultdict(list)
-    for t, g, spell, amount, reflected, pet in our_damage(db, key, lo, hi):
-        dmg[str(g)].append([round(sec(t), 3), spell, amount, reflected])
-        if not pet:
-            blows[g].append(t / 1000)
-    auras = bool(db.q("select 1 from sqlite_master where name='member_aura'"))
-    held = MC.our_auras(P, hi) if auras else {}
-    active = {}
-    for g, times in blows.items():
-        by, seconds = defaultdict(set), sorted({int(t - lo / 1000) for t in times})
-        for spell, rows in held.get(g, {}).items():
-            for a, b in aura_up(rows):
-                i, j = bisect.bisect_left(times, a), bisect.bisect_right(times, b)
-                if i < j:   # the seconds of the first and the last blow under it, and every second with a blow between
-                    for s in seconds[bisect.bisect_left(seconds, int(times[i] - lo / 1000)):bisect.bisect_right(seconds, int(times[j - 1] - lo / 1000))]:
-                        by[s].add(spell)
-        active[str(g)] = [[s, sorted(by.get(s, ()))] for s in seconds]
-    casts = {str(g): [[round(sec(t), 3), s] for t, s, _, _ in MC.our_casts(P, g, lo, hi, ("rotation", "heal", "cooldown", "item", "lust"))
-                      if isinstance(s, int)] for g in key.members}
-    potions = sorted({d["spell"] for _, _, d in db.rows(list(key.members), "consumable", "used", lo, hi, key.run)
-                      if d.get("category") == "damage_potion" and d.get("spell")})
-    return dict(label=key.label, log=False, places=intervals(bounds, end, False), order=[n for n, _, _ in bounds],
-                wipes=sorted(wipes), members=[[str(g), m["spec"]] for g, m in sorted(key.members.items())], dmg=dict(dmg), active=active,
-                casts=casts, potions=potions, recorded=[], names={}, auras=auras)
 
 
 def labels(ctx):
@@ -218,47 +215,44 @@ def labels(ctx):
     return {P: f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix for P in ctx.parties}
 
 
-def read_key(path, run, instance, layout_path, label):
-    """One key of an archive, read and cut into places."""
-    layout = places.Layout(Path(layout_path))
-    db = arc.Archive(f"{path}:{run}")
-    key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance), None)
-    if key is None:
-        raise MC.Fail(f"{path} run {run} holds no keystone of instance {instance} in {layout.name}")
-    rows = db.read(key)
-    side = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
-    out = key_side(layout, path, key, rows, side)
-    out["label"] = label or out["label"]
+def log_sides(selectors, layout_path, cache_dir):
+    """The sides of these logs, their rows as frames."""
+    out = []
+    for selector in selectors:
+        side = dict(ref_side(layout_path, selector, cache_dir))
+        rows = lambda kind: [(g, *x) for g, v in side.pop(kind).items() for x in v]  # noqa: B023, E731
+        dmg, casts, active = rows("dmg"), rows("casts"), rows("active")
+        shape = dict(member=pl.String, t=pl.Float64, spell=pl.Int64)
+        side["frames"] = dict(
+            dmg=pl.DataFrame(dmg, schema={**shape, "amount": pl.Int64, "mark": pl.Int64}, orient="row").with_columns(col("mark") != 0), casts=pl.DataFrame(casts, schema=shape, orient="row"),
+            struck=pl.DataFrame([x[:2] for x in active], schema=dict(member=pl.String, second=pl.Int64), orient="row"),
+            active=pl.DataFrame(active, schema=dict(member=pl.String, second=pl.Int64, spell=pl.List(pl.Int64)), orient="row").explode("spell").drop_nulls())
+        out.append(side)
     return out
 
 
-def key_side(layout, path, key, rows, side, read=None, db=None):
-    """`ours_side` of one read key, its places the phases of its route as a log's are. `read`: its `phases.of_key`; `db`: the archive as an
-    mplus-compare `Ours`."""
-    read, _, why = read or phases.of_key(layout, path, key, rows, side)
-    return ours_side(db or MC.Ours(str(path)), key, phases.bounds(read), rows.end, rows.wipes) | ({"unplaced": why} if why else {})
-
-
-def submit_logs(pool, ctx, layout, **order):
-    """The jobs of the sides of a context's reference and `--more-refs`."""
-    refs = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)]))
-    return [pool.submit(ref_side, str(layout), r, str(ctx.ref.cache.dir), **order) for r in refs]
-
-
-def submit_keys(pool, ctx, layout):
-    """The jobs of the sides of every party of `--ours`."""
-    return [pool.submit(read_key, str(P.db.path), P.run, P.instance, str(layout), label) for P, label in labels(ctx).items()]
-
-
 def collect(ctx, dungeon=None):
-    """(log sides, key sides), read in parallel."""
-    layout = dungeon_file(ctx.ref, dungeon)
-    count = len(ctx.parties) + len(ctx.more_refs) + 1
-    with ProcessPoolExecutor(min(count, len(os.sched_getaffinity(0))), mp_context=multiprocessing.get_context("fork")) as pool:
-        return [[j.result() for j in side] for side in (submit_logs(pool, ctx, layout), submit_keys(pool, ctx, layout))]
+    """(log sides, key sides)."""
+    layout = places.Layout(dungeon_file(ctx.ref, dungeon))
+    refs = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)]))
+    logs, found, names = log_sides(refs, str(layout.file), str(ctx.ref.cache.dir)), [], {}
+    for i, (P, label) in enumerate(labels(ctx).items()):
+        db = arc.Archive(f"{P.db.path}:{P.run}")
+        key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == P.instance), None)
+        if key is None:
+            raise MC.Fail(f"{P.db.path} run {P.run} holds no keystone of instance {P.instance} in {layout.name}")
+        rows = db.read(key)
+        found.append((P.db.path, key, rows, places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end), None))
+        names[i] = label
+    return logs, key_sides(layout, found, names) if found else []
 
 
 # ---------------------------------------------------------------- counting
+
+def table(sides, kind):
+    """The rows of a kind of every side, `side` its number among them."""
+    return pl.concat([s["frames"][kind].lazy().with_columns(side=lit(i, pl.Int64)) for i, s in enumerate(sides)])
+
 
 class Book:
     """Spell names across the sides: the logs' ability lists first, the telemetry cache and DB2 SpellName for the rest. Melee is one
@@ -266,16 +260,20 @@ class Book:
 
     def __init__(self, sides):
         self.spells = MC.Spells(extra={int(i): n for s in sides for i, n in s["names"].items()}, db2=False)
-        want = {x[1] for s in sides for kind in ("dmg", "casts") for v in s[kind].values() for x in v}
-        want |= {x for s in sides for v in s["active"].values() for _, held in v for x in held}
-        want |= {x for s in sides for x in (*s["recorded"], *s["potions"])}
-        missing = want - set(self.spells.names) - {0, 1}
+        found = pl.concat([table(sides, kind).select("spell").unique() for kind in ("dmg", "casts", "active")]).unique().drop_nulls().collect().to_series().to_list()
+        self.want = {*found, *(x for s in sides for x in (*s["recorded"], *s["potions"]))}
+        missing = self.want - set(self.spells.names) - {0, 1}
         if missing:
-            table = spell_table()
-            self.spells.names.update({i: table[i] for i in missing if table.get(i)})
+            named = spell_table()
+            self.spells.names.update({i: named[i] for i in missing if named.get(i)})
 
     def name(self, spell):
         return "Melee" if spell in (0, 1) else self.spells.name(spell)
+
+    def frame(self, of=lambda name: name):
+        """`of` the name of every spell of the sides."""
+        ids = sorted(self.want)
+        return pl.LazyFrame({"spell": ids, "name": [of(self.name(i)) for i in ids]}, schema=dict(spell=pl.Int64, name=pl.String))
 
 
 @functools.cache
@@ -327,9 +325,31 @@ def both_specs(logs, keys):
     return sorted(specs_of(logs) & specs_of(keys), key=lambda s: (MC.ROLE_ORDER[role(s)], s))
 
 
-def cut(rows, a, b):
-    """The rows [t, ...] in the order of t with a <= t < b."""
-    return rows[bisect.bisect_left(rows, [a]):bisect.bisect_left(rows, [b])]
+def compared(logs, keys, length, specs):
+    """The windows of every place and specialization of `specs` on both sides: ({(place, spec): (seconds of each pair, labels of the logs, of the keys)}, their frame:
+    place, spec, `i` 0 for a log and 1 for a key, `side` its number in logs + keys, member, from `a` to `b`, and in how many pairs they are)."""
+    found, rows, number = {}, Counter(), {id(s): i for i, s in enumerate(logs + keys)}
+    for place in order_of(logs + keys):
+        got = pairs(logs, keys, place, length)
+        for spec in specs:
+            for j, k, ja, ka, n in got:
+                who = of_spec(j, spec), of_spec(k, spec)
+                if not all(who):
+                    continue
+                lengths, *used = found.setdefault((place, spec), ([], set(), set()))
+                lengths.append(n)
+                for i, (side, a) in enumerate(((j, ja), (k, ka))):
+                    used[i].add(side["label"])
+                    rows.update((place, spec, i, number[id(side)], g, a, a + n) for g in who[i])
+    shape = dict(place=pl.String, spec=pl.String, i=pl.Int64, side=pl.Int64, member=pl.String, a=pl.Float64, b=pl.Float64, pairs=pl.Int64)
+    return found, pl.LazyFrame([(*k, n) for k, n in rows.items()], schema=shape, orient="row").with_row_index("window")
+
+
+def inside(windows, rows, at):
+    """`rows` with each window whose member and time `at` they lie in, a <= at < b."""
+    bucket = lambda x: (x / 100).floor().cast(pl.Int64)  # noqa: E731
+    return (rows.with_columns(bucket=bucket(col(at))).join(windows.with_columns(bucket=pl.int_ranges(bucket(col("a")), bucket(col("b")) + 1)).explode("bucket"), on=["side", "member", "bucket"])
+            .filter(col("a") <= col(at), col(at) < col("b")).drop("bucket"))
 
 
 def of_spec(side, spec):
@@ -349,27 +369,20 @@ def abilities(logs, keys, length=LENGTH_S):
         "the mean over the pairs",
         "damage = amount + absorbed on creatures, pets on their owner; a hit = one damage event; white hits are Melee; abilities of one name merge; "
         "missing = reference - ours; creature's spell = damage a member deals with a spell the creatures use on the party"])
-    book, specs, places_ = Book(logs + keys), both_specs(logs, keys), order_of(logs + keys)
+    sides, specs, places_ = logs + keys, both_specs(logs, keys), order_of(logs + keys)
+    found, windows = compared(logs, keys, length, specs)
+    hits = inside(windows, table(sides, "dmg"), "t").join(Book(sides).frame(), on="spell")
+    summed, marks = defaultdict(lambda: ({}, {})), defaultdict(set)
+    for place, spec, i, name, amount, n, mark in hits.group_by("place", "spec", "i", "name").agg(
+            (col("amount") * col("pairs")).sum(), n=col("pairs").sum(), mark=col("mark").any()).collect().rows():
+        summed[place, spec][i][name] = amount, n
+        if mark:
+            marks[place, spec].add(name)
     summary, detail, ratios = [], {}, []
     for place in places_:
-        got = pairs(logs, keys, place, length)
         for spec in specs:
-            sums, marked, lengths, used = [defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])], set(), [], [set(), set()]
-            for j, k, ja, ka, n in got:
-                who = of_spec(j, spec), of_spec(k, spec)
-                if not all(who):
-                    continue
-                lengths.append(n)
-                for i, (side, a) in enumerate(((j, ja), (k, ka))):
-                    used[i].add(side["label"])
-                    for g in who[i]:
-                        for _, spell, amount, mark in cut(side["dmg"].get(g, []), a, a + n):
-                            name = book.name(spell)
-                            x = sums[i][name]
-                            x[0] += amount
-                            x[1] += 1
-                            if mark:
-                                marked.add(name)
+            lengths, *used = found.get((place, spec), ([], set(), set()))
+            sums, marked = summed[place, spec], marks[place, spec]
             if not lengths:
                 continue
             count = len(lengths)
@@ -411,26 +424,26 @@ def uptime(logs, keys, length=LENGTH_S):
     if any(not k.get("auras", True) for k in keys):
         sec.notes.append("an archive has no member_aura table: its keys are left out")
         keys = [k for k in keys if k.get("auras", True)]
-    book = Book(logs + keys)
-    spells = {s for x in logs for s in x["recorded"]} | {s for k in keys for v in k["active"].values() for _, held in v for s in held}
+    sides = logs + keys
     # one buff for the potions and one for the raid haste: the sides drink and cast different ones
-    one = lambda n: POTION if n in POTIONS else HASTE if n in HASTES else n
-    name = {s: one(book.name(s)) for s in sorted(spells)}
-    recorded = {name[s] for x in logs for s in x["recorded"]}
+    one = lambda n: POTION if n in POTIONS else HASTE if n in HASTES else n  # noqa: E731
+    book = Book(sides)
+    recorded = {one(book.name(s)) for x in logs for s in x["recorded"]}
+    up = table(sides, "active").join(book.frame(one), on="spell")
+    specs = both_specs(logs, keys)
+    found, windows = compared(logs, keys, length, specs)
+    windows = windows.with_columns(a=col("a").floor())
+    blows, under, ever = pl.collect_all([
+        inside(windows, table(sides, "struck"), "second").group_by("place", "spec", "i").agg(col("pairs").sum()),
+        inside(windows, up.select("side", "member", "second", "name").unique(), "second").group_by("place", "spec", "i", "name").agg(col("pairs").sum()),
+        up.filter(col("side") >= len(logs)).select("name").unique()])
+    counts, helds = {x[:3]: x[3] for x in blows.rows()}, defaultdict(Counter)
+    for place, spec, i, name, n in under.rows():
+        helds[place, spec, i][name] = n
     rows, unrecorded = [], set()
-    for place in order_of(logs + keys):
-        got = pairs(logs, keys, place, length)
-        for spec in both_specs(logs, keys):
-            secs, held = [0, 0], [Counter(), Counter()]
-            for j, k, ja, ka, n in got:
-                who = of_spec(j, spec), of_spec(k, spec)
-                if not all(who):
-                    continue
-                for i, (side, a) in enumerate(((j, ja), (k, ka))):
-                    for g in who[i]:
-                        for _, up in cut(side["active"].get(g, []), int(a), a + n):
-                            secs[i] += 1
-                            held[i].update({name[s] for s in up})
+    for place in order_of(sides):
+        for spec in specs:
+            secs, held = [counts.get((place, spec, i), 0) for i in (0, 1)], [helds[place, spec, i] for i in (0, 1)]
             if not all(secs):
                 continue
             unrecorded |= set(held[1]) - recorded
@@ -439,7 +452,7 @@ def uptime(logs, keys, length=LENGTH_S):
                 if abs(r - o) >= UPTIME_GAP:
                     rows.append((place, spec, buff, r, o, "not in these windows of ours" if not held[1][buff] else "not in these windows of the logs" if not held[0][buff] else ""))
     at = order_of(logs + keys)
-    ever = {name[s] for k in keys for v in k["active"].values() for _, held in v for s in held}
+    ever = set(ever["name"])
     never = defaultdict(set)
     for place, spec, buff, r, o, _ in rows:
         if buff not in ever:
@@ -456,25 +469,20 @@ def uptime(logs, keys, length=LENGTH_S):
     return sec, rows
 
 
-def uses(side, book, potions):
-    """[(t, spec, what, spell name)] of a side, in the order of t."""
-    out = []
-    for g, spec in side["members"]:
-        last = {}
-        for t, spell in side["casts"].get(g, []):
-            name = book.name(spell)
-            if name in potions:
-                who, what = spec, POTION
-            elif name in HASTES:
-                who, what = PARTY, HASTE
-            elif name in MAJOR.get(spec, ()):
-                who, what = spec, name
-            else:
-                continue
-            if what not in last or t - last[what] >= USE_GAP_S:
-                out.append((t, who, what, name))
-            last[what] = t
-    return sorted(out)
+def uses(sides, book, potions):
+    """[[(t, spec, what, spell name)] of each side, in the order of t]. A cast within USE_GAP_S of the one before it of the same thing is that use."""
+    things = [(spec, name, spec, POTION) for spec in specs_of(sides) for name in potions]
+    things += [(spec, name, PARTY, HASTE) for spec in specs_of(sides) for name in HASTES - potions]
+    things += [(spec, name, spec, name) for spec in specs_of(sides) for name in set(MAJOR.get(spec, ())) - potions - HASTES]
+    named = pl.LazyFrame(things, schema=dict(spec=pl.String, name=pl.String, who=pl.String, what=pl.String), orient="row")
+    members = pl.LazyFrame([(i, g, spec) for i, s in enumerate(sides) for g, spec in s["members"]], schema=dict(side=pl.Int64, member=pl.String, spec=pl.String), orient="row")
+    one = ["side", "member", "what"]
+    rows = (table(sides, "casts").join(book.frame(), on="spell").join(members, on=["side", "member"]).join(named, on=["spec", "name"]).sort("t", maintain_order=True)
+            .filter((col("t") - col("t").shift(1).over(one) >= USE_GAP_S).fill_null(True)).select("side", "t", "who", "what", "name").collect().rows())
+    out = [[] for _ in sides]
+    for i, *use in rows:
+        out[i].append(tuple(use))
+    return [sorted(x) for x in out]
 
 
 def presses(logs, keys):
@@ -489,7 +497,7 @@ def presses(logs, keys):
     sides = logs + keys
     book = Book(sides)
     potions = POTIONS | {book.name(s) for k in keys for s in k["potions"]}
-    used = [uses(s, book, potions) for s in sides]
+    used = uses(sides, book, potions)
     at = order_of(sides)
     things = sorted({(who, what) for u in used for _, who, what, _ in u}, key=lambda x: (x[0] != PARTY, x[0], x[1] != POTION, x[1]))
     place_of = lambda side, t: next((p for p, (a, b) in side["places"].items() if a <= t < b), "-")
