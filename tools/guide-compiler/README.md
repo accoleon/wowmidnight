@@ -262,6 +262,7 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   | `.complete Q,N[,K]` with `.mob <name>` | `kill` bound to `Q/N` (K = the objective's `count`); `npc_id` from the world pass |
   | `.complete Q,N` with `.target <name>`, no `.mob` / `.use` / `.cast` | `talk` bound to `Q/N` (a kill objective makes it a `kill`) |
   | `.complete Q,N` with `.use ITEM` / `.cast SPELL` / `.usespell SPELL` | `use` / `cast` bound to `Q/N` |
+  | several `.complete` in one step | each `Q/N` has a row, see *Several objectives* below |
   | `.complete Q,N` alone | typed by the quest's objective: item `collect`, monster `kill`, game object `click`, talk-to `talk`; else `objective` |
   | `.collect ITEM,N[,Q,flags]` | `collect`, `item_id`, `item_count` N (`Q/O` when the flag names one objective) |
   | `.fp <name>`, `.home <name>`, `.buy ITEM,N[,Q,O]`, `.xp L[+x]` | `fpath`, `home`, `buy`, `ding` (`ding_level` L) |
@@ -269,7 +270,7 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   | `.skipgossipid ID`, `.gossipoption ID` | `gossip_option_id` on every row of the step |
   | `.chromietime N` | a `talk` row on Chromie (creature 167032) with her "Select a timeline" gossip option 51901 (the row the Zygor Chromie Time guide's dispatch step has), placed before the step's other action rows and gated by a `chromie_policy` condition (`arg1` N, the UIChromieTimeExpansionInfo id): the runtime runs it only when `Bot.ChromieTime.Expansion` resolves to N |
   | `.goto UiMapID,x,y[,radius]` | the point of the step's rows: an action row takes the nearest `.goto` before it, else the first; the radius is `arrive_radius`; a step with no action line is one `objective` walk row per `.goto` |
-  | `#completewith L` | the step is `sticky`; the steps after it up to label L (`next` = the following step) list its order in `sticky_orders` when it has a kill row |
+  | `#completewith L` | the step is `sticky`; the steps after it up to label L (`next` = the following step) list its order in `sticky_orders` when it has a kill row: a `.mob`, or a `.complete` the world pass types as a kill. The runtime works a sticky step on the way by its kill rows only, so a step of only collect, click, talk or use rows opens no window |
   | `.complete` + `.target` in a `#completewith` step with no `.goto`, accept or turn-in | no row when a later step without `#completewith`, shown under no further condition, has the same objective: the addon shows the step as a reminder and never waits on it |
   | `.mob <name>` in a `#completewith` step with no `.complete` | no row: a kill on the way to label L's step, which no objective ends (the step keeps its `.goto` walk) |
   | `.use ITEM` of gear or a bag (ItemSparse `InventoryType` set), no `.complete` in the step | no row: it equips the item, which the bot's gear logic does |
@@ -316,9 +317,20 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   no compiled guide (`rxp_next_unresolved`: the target and whether a guide of that name exists in another group).
 * **Class and race variants.** A step with `.complete` lines carrying `<<` tags (one quest per class variant) writes
   its `.mob` / `.use` / `.cast` / talk rows once per variant, each with its own `|q` and its `|only if`; no row is
-  bound to the first variant, and no `Complete` row is added beside them. `.complete` lines with no tag keep the
-  one bound row. A kill row with no quest in a step whose `.xp N,1` gate skips it at level N completes at
+  bound to the first variant. `.complete` lines with no tag share the step's bound rows. The further objectives of
+  one variant, or of an untagged step, are *Several objectives*. A kill row with no quest in a step whose `.xp N,1`
+  gate skips it at level N completes at
   `level >= N`.
+* **Several objectives** (`rxp_assign_objectives`, in the world pass). Every `.complete Q,N` of a step has a row with
+  that quest and objective, except in a `#completewith` reminder whose rows are dropped (above). A kill or talk row goes to the objective its named creature credits, with a copy for each
+  further kill, talk-to or progress bar objective it credits; one that credits none of them stays on the step's first
+  objective. An item objective that some creature or object loots is a `collect` row with its item and, in `npc_id` /
+  `npc_ids` (else `gameobject_id`), those the step names that hold it. Of the objectives no named creature
+  credits, one that nothing spawned credits or loots goes to the step's talk rows that credit nothing, and the rest,
+  other than lootable items, talk-to and game object objectives, to its use and cast rows (game object ones too when
+  the first is one), each in line order. An objective left over is typed by its kind, as `.complete Q,N` alone. In a step with bound rows the added rows are bound too and carry
+  the same `complete` condition. The added rows have the step's `step_order`. Without `--db` a further objective
+  stays an `objective` row.
 * **Hunt points.** A step's `.goto` points no row starts at are `hunt_raw` of the step's `kill`, `collect` and
   `objective` rows (and any bound row), located by `apply_hunt_points` like a Zygor "find more around" point and
   written to `routes_points.sql` (`source` `zygor`). A step whose rows are only `accept` / `turnin` / `talk` keeps

@@ -35,6 +35,7 @@ Output:
 
 from __future__ import annotations
 
+import copy
 import glob
 import fnmatch
 import json
@@ -518,6 +519,8 @@ RXP_CHROMIE_GOSSIP = 51901
 RXP_CHROMIE_GOSSIP_TEXT = "(Recommended) Select a timeline."
 # the rows of a step a path point can attach to (a bound row of any action does too)
 RXP_HUNT_ACTIONS = ("kill", "collect", "objective")
+RXP_OBJECTIVE_ACTIONS = ("kill", "talk", "use", "cast")   # the action rows of a step that act for its `.complete` lines
+RXP_STICKY_METAS = {}            # guide key -> its steps' metas, for `rxp_extend_sticky`
 
 # commands whose line is display or addon state only
 RXP_DISPLAY_ONLY = {
@@ -763,7 +766,7 @@ def rxp_requires_outcome(label, ctx):
 def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
     """`(lines, meta)`: the Zygor text of one step (without its `step` line) and what the guide pass keeps."""
     lines = []
-    meta = {"sticky": False, "completewith": None, "label": None, "kills": False, "hunt_gotos": []}
+    meta = {"sticky": False, "completewith": None, "label": None, "kills": False, "hunt_gotos": [], "pair_groups": []}
     tags = step["tags"]
     stats = ctx["stats"]
     if ctx.get("conv"):
@@ -838,6 +841,9 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                     break
             else:
                 variants.append((c[3]["cond"], c))
+    # the `Q/N` pairs that are done together: every `.complete` of the step, or of one variant's tag
+    for tag in ([v[0] for v in variants] or [None]):
+        meta["pair_groups"].append(tuple(dict.fromkeys((c[0], c[1]) for c in completes if not variants or c[3]["cond"] == tag)))
     has = {c: any(el["cmd"] == c for el in step["elements"]) for c in
            ("mob", "target", "use", "usespell", "cast", "accept", "turnin", "dailyturnin", "skipgossipid", "gossipoption")}
     gossips = []
@@ -862,11 +868,13 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
         return "" if ex == "true" else " |only if " + rxp_cond_wrap(ex)
 
     variant_rows = bool(variants) and any(has[c] for c in ("mob", "target", "use", "usespell", "cast"))
+    variant_named = set()        # the (tag, quest, objective) the variants' action rows were written for
 
     def emit(kind, text, goto, el=None, own_cond=True):
         nonlocal action_lines
         if variant_rows and kind in ("kill", "talk", "use", "cast"):
-            for _cond, (q, n, _k, vel) in variants:
+            for tag, (q, n, _k, vel) in variants:
+                variant_named.add((tag, q, n))
                 emit_one(kind, "%s |q %d/%d" % (text, q, n), goto, el, own_cond, vel)
             return
         emit_one(kind, text, goto, el, own_cond)
@@ -1216,6 +1224,13 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             rxp_cov(cmd, "dropped: no row for this command")
     if completes and not complete_lines_done:
         emit_completes(first_goto)
+    if variant_rows:
+        # the action rows carry each variant's first objective; its others keep a row of their own
+        for q, n, k, cel in completes:
+            if (cel["cond"], q, n) not in variant_named:
+                variant_named.add((cel["cond"], q, n))
+                RXP_EMITTED["complete"] += 1
+                lines.append("Complete |q %d/%d" % (q, n) + (" |count %d" % k if k else "") + rxp_goto_text(first_goto) + line_cond(cel))
     if not action_lines and not completes and gotos:
         # a travel step: every goto is a walk row, as a Zygor block of verb-less `|goto` lines is
         for g in gotos:
@@ -1390,6 +1405,8 @@ def rxp_drop_reminder_talks(records, metas):
     turns in the same quest; a step that keeps one keeps its other rows too, which act in its order. A reminder's
     quest-less talk is marked: without a creature of that name (`drop_unplaced_reminder_talks`) it has no place."""
     borrowed = {m["order"] for m in metas if m["completewith"] and not m["own_point"]}
+    talk_only = {r["order"] for r in records if r["action"] == "talk"} - {
+        r["order"] for r in records if r["action"] in ("kill", "use", "cast")}
     beside = {m["order"] for m in metas if m["completewith"]}
 
     def shown_when(r):
@@ -1414,11 +1431,17 @@ def rxp_drop_reminder_talks(records, metas):
         if r["order"] not in beside and r.get("quest_id") and r.get("objective_index"):
             later[(r["quest_id"], r["objective_index"])].append((r["order"], shown_when(r)))
     drop = {id(r) for r in records
-            if r["order"] in reminder and r["action"] == "talk" and r.get("quest_id") and r.get("objective_index")
+            if r["order"] in reminder and r.get("quest_id") and r.get("objective_index")
+            and (r["action"] == "talk" or (r["order"] in talk_only and rxp_is_complete_row(r)))
             and any(order > r["order"] and cond <= shown_when(r) for order, cond in later[(r["quest_id"], r["objective_index"])])}
     if drop:
-        RXP_GUIDE_STATS["reminder_talks_dropped"] += len(drop)
+        RXP_GUIDE_STATS["reminder_talks_dropped"] += sum(1 for r in records if id(r) in drop and r["action"] == "talk")
         records[:] = [r for r in records if id(r) not in drop]
+
+
+def rxp_is_complete_row(r):
+    """Whether the record is a lowered `Complete |q Q/N` line that no pass has given a target yet."""
+    return r["action"] == "objective" and r["raw"].startswith("Complete |q")
 
 
 def rxp_finish_guide(records, metas):
@@ -1426,9 +1449,15 @@ def rxp_finish_guide(records, metas):
     a `.complete` that nothing bound (the world pass types it from the quest's objective)."""
     rxp_drop_reminder_talks(records, metas)
     rxp_apply_sticky(records, metas)
+    groups = {m["order"]: m["pair_groups"] for m in metas}
     for r in records:
-        if r["action"] == "objective" and r["raw"].startswith("Complete |q"):
+        if rxp_is_complete_row(r):
             r["rxp_complete"] = True
+        if r["action"] in RXP_OBJECTIVE_ACTIONS and r.get("quest_id") and r.get("objective_index"):
+            pair = (r["quest_id"], r["objective_index"])
+            group = next((g for g in groups[r["order"]] if pair in g), groups[r["order"]][0] if r.get("bound") else ())
+            if len(group) > 1:
+                r["rxp_pairs"] = group      # `rxp_assign_objectives` gives the row the ones its creature credits
         if r["action"] == "talk" and r["raw"].startswith("talk Chromie##%d |gossip %d" % (RXP_CHROMIE_NPC, RXP_CHROMIE_GOSSIP)):
             r["gossip_option_text"] = RXP_CHROMIE_GOSSIP_TEXT
             # the timeline choice is not the step's `.complete` objective: the runtime picks the timeline only on an
@@ -1468,15 +1497,19 @@ def rxp_attach_hunt_points(records, metas):
         RXP_GUIDE_STATS["hunt_points_rows"] += len(targets)
 
 
-def rxp_apply_sticky(records, metas):
-    """`#completewith L`: the steps from the sticky step up to label L's step show it beside them (`sticky_orders`)."""
+def rxp_apply_sticky(records, metas, kill_orders=None):
+    """`#completewith L`: the steps from the sticky step up to label L's step show it beside them (`sticky_orders`).
+
+    The runtime works a sticky step on the way by its kill rows only (`BotQuestMgr::CollectStickyEntries`,
+    `StickyKillsGoAlong`), so a step without one opens no window. `kill_orders` None: the steps with a `.mob` row.
+    Else the steps whose `.complete` the world data typed as a kill, added to the windows already there."""
     labels = {}
     for m in metas:
         if m["label"]:
             labels[m["label"]] = m["order"]       # the viewer keeps the last step carrying a label
     covered = defaultdict(set)
     for m in metas:
-        if not m["completewith"] or not m["kills"]:
+        if not m["completewith"] or (not m["kills"] if kill_orders is None else m["kills"] or m["order"] not in kill_orders):
             continue
         target = m["order"] + 1 if m["completewith"] == "next" else labels.get(m["completewith"])
         if target is None or target <= m["order"]:
@@ -1486,8 +1519,26 @@ def rxp_apply_sticky(records, metas):
             covered[o].add(m["order"])
     for rec in records:
         if rec["order"] in covered:
-            rec["sticky_orders"] = ",".join(str(o) for o in sorted(covered[rec["order"]]))
+            have = {int(o) for o in (rec.get("sticky_orders") or "").split(",") if o}
+            rec["sticky_orders"] = ",".join(str(o) for o in sorted(have | covered[rec["order"]]))
     RXP_GUIDE_STATS["sticky_window_steps"] += len(covered)
+
+
+def rxp_extend_sticky(records):
+    """The sticky windows of the `#completewith` steps that name no `.mob` and whose `.complete` is a kill objective
+    (known once `resolve_rxp_rows` has typed the rows). Returns the number of windows opened."""
+    by_guide = defaultdict(list)
+    for r in records:
+        if r.get("source") == "rxp":
+            by_guide[r["guide"]].append(r)
+    opened = 0
+    for guide, metas in RXP_STICKY_METAS.items():
+        kills = {r["order"] for r in by_guide[guide] if r["action"] == "kill" and r.get("quest_id") and r.get("objective_index")}
+        kills &= {m["order"] for m in metas if m["completewith"] and not m["kills"]}
+        if kills:
+            rxp_apply_sticky(by_guide[guide], metas, kills)
+            opened += len(kills)
+    return opened
 
 
 def rxp_source_dir(client_root):
@@ -2886,6 +2937,32 @@ def _respawn_target(rec):
     return None
 
 
+def rxp_keep_objective_rows(block_recs, lines, line_only, block_only, block_pairs, block_counts):
+    """The rows of a RestedXP step with a bound row, its `Complete |q Q/N` lines of the objectives no other row names
+    bound as well and placed after the last bound row, so the step's row loop works on every objective. (A Zygor step
+    names its objectives in progress text, which the bound rows stand for.)"""
+    named = {(r["quest_id"], r["objective_index"]) for r in block_recs if not r.get("_dropq")}
+    own = []
+    for r in block_recs:
+        pair = (r["quest_id"], r["objective_index"])
+        if not r.get("_dropq") or not rxp_is_complete_row(r) or pair in named:
+            continue
+        named.add(pair)
+        del r["_dropq"]
+        r["bound"] = True
+        r["conditions"] = line_conditions(r["raw"], block_only, {"quest_id": pair[0]}, line_only[lines.index(r["raw"])],
+                                          ["countremains(%d,%d) == 0" % p for p in block_pairs])
+        goals = [(q, n, block_counts[(q, n)]) for q, n in block_pairs if (q, n) in block_counts]
+        if goals:
+            r["count_goals"] = goals
+        own.append(r)
+    if not own:
+        return block_recs
+    rest = [r for r in block_recs if all(r is not o for o in own)]
+    at = 1 + max(i for i, r in enumerate(rest) if r.get("bound"))
+    return rest[:at] + own + rest[at:]
+
+
 def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, chest_loot=None, collect_fix=None,
                       vehicle_npcs=None):
     """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own).
@@ -3439,6 +3516,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             stats["buy_vendor_talk_dropped"] += len(block_recs) - len(kept)
             records[block_start:] = block_recs = kept
         if any(r.get("bound") for r in block_recs):
+            if guide["source"] == "rxp":
+                block_recs = rxp_keep_objective_rows(block_recs, lines, line_only, block_only, block_pairs, block_counts)
             kept = [r for r in block_recs if not r.pop("_dropq", False)]
             stats["dropped_q_rows"] += len(block_recs) - len(kept)
             text = [r for r in kept if r.pop("_droptext", False) and not _respawn_target(r)
@@ -4587,11 +4666,12 @@ def rxp_coverage_lines(records):
     kept = Counter()
     for r in rxp:
         kind = RXP_RAW_KINDS.get((r["raw"].split(None, 1) or [""])[0].lower())
-        if kind:
+        if kind and not r.get("rxp_added"):
             kept[kind] += 1
     out.append("rxp_rows\tkind\tlowered\tkept\tfolded_into_a_bound_row_or_dropped")
     for kind in sorted(set(RXP_EMITTED) | set(kept)):
         out.append("rxp_rows\t%s\t%d\t%d\t%d" % (kind, RXP_EMITTED[kind], kept[kind], RXP_EMITTED[kind] - kept[kind]))
+    out.append("rxp rows added for a further objective of their step: %d" % sum(1 for r in rxp if r.get("rxp_added")))
     out.append("rxp rows by action: " + ", ".join("%s=%d" % kv for kv in sorted(Counter(r["action"] for r in rxp).items())))
     placed = sum(1 for r in rxp if r.get("loc_source") not in (None, "unresolved"))
     targets = [r for r in rxp if r["action"] in ("kill", "talk")]
@@ -4813,6 +4893,7 @@ def main():
     RXP_MAP_META.clear()
     RXP_NEXT_LOG.clear()
     RXP_NEXT_KEYS.clear()
+    RXP_STICKY_METAS.clear()
     if args.source in ("rxp", "all") and args.kind != "dungeons":
         rxp_guides, rxp_index = rxp_all_guides(args.client)
         if not rxp_guides:
@@ -4838,6 +4919,7 @@ def main():
             rxp_rec, rxp_body, rxp_origins, rxp_metas = rxp_compile_guide(rxp_guide, rxp_index)
             rxp_recs = parse_zygor_steps(rxp_rec, rxp_body, None, stats, rxp_origins)
             rxp_finish_guide(rxp_recs, rxp_metas)
+            RXP_STICKY_METAS[rxp_guide["key"]] = rxp_metas
             RXP_GUIDE_STATS["guides"] += 1
             RXP_GUIDE_STATS["steps"] += len(rxp_metas)
             add(rxp_recs)
@@ -8105,6 +8187,197 @@ def load_rxp_world(db_cmd, rows):
     return dict(objectives), dict(crediting), dict(names)
 
 
+def load_item_sources(db_cmd, items):
+    """`(creatures, objects)` of `items`: item -> {creature entries} and item -> {gameobject entry: name} whose loot
+    (its own table, or a reference it draws from) holds the item, or None when a query failed."""
+    def query(sql, wanted, width):
+        rows = []
+        for chunk in _chunks(sorted(wanted), 2000):
+            got = _db_rows(db_cmd, sql % ",".join(map(str, chunk)), width)
+            if got is None:
+                return None
+            rows += got
+        return rows
+
+    # (ItemType, Item) of a loot row -> the items it can give: the item itself, then each reference holding it
+    gives = {(0, i): {i} for i in items}
+    level = set(gives)
+    while level:
+        found = defaultdict(set)
+        for typ in (0, 1):
+            wanted = {i for t, i in level if t == typ}
+            got = query("SELECT Entry, Item FROM reference_loot_template WHERE ItemType = %d AND Item IN (%%s);" % typ, wanted, 2)
+            if got is None:
+                return None
+            for ref, i in got:
+                found[(1, int(ref))] |= gives[(typ, int(i))]
+        level = {k for k, v in found.items() if not v <= gives.get(k, set())}
+        for k in level:
+            gives[k] = gives.get(k, set()) | found[k]
+    creatures, objects = defaultdict(set), defaultdict(dict)
+    for typ in (0, 1):
+        wanted = {i for t, i in gives if t == typ}
+        got = query("SELECT DISTINCT l.Item, d.Entry FROM creature_loot_template l JOIN creature_template_difficulty d "
+                    "ON d.LootID = l.Entry WHERE l.Entry > 0 AND l.ItemType = %d AND l.Item IN (%%s);" % typ, wanted, 2)
+        gos = query("SELECT DISTINCT l.Item, g.entry, g.name FROM gameobject_loot_template l JOIN gameobject_template g "
+                    "ON g.type = 3 AND l.Entry IN (g.Data1, g.Data30) WHERE l.Entry > 0 AND l.ItemType = %d "
+                    "AND l.Item IN (%%s);" % typ, wanted, 3)
+        if got is None or gos is None:
+            return None
+        for i, e in got:
+            for item in gives[(typ, int(i))]:
+                creatures[item].add(int(e))
+        for i, e, name in gos:
+            for item in gives[(typ, int(i))]:
+                objects[item][int(e)] = name
+    return dict(creatures), dict(objects)
+
+
+def rxp_objective_row(src, pair):
+    """A new `Complete |q Q/N` row of `src`'s step for `pair`: no target, typed later by the quest's objective."""
+    r = copy.deepcopy(src)
+    r.update({"action": "objective", "raw": "Complete |q %d/%d" % pair, "quest_id": pair[0], "objective_index": pair[1],
+              "npc_id": None, "npc_name": None, "item_id": None, "spell_id": None, "rxp_complete": True, "rxp_added": True})
+    for k in ("npc_ids", "item_count", "rxp_pairs", "talk_bound", "respawn_target"):
+        r.pop(k, None)
+    return r
+
+
+def rxp_assign_objectives(records, db_cmd, data, counts):
+    """Give every `.complete Q,N` of a RestedXP step a row that works on it. Returns False when a query failed.
+
+    The lowering binds a step's action rows to its first objective and leaves the others a target-less row
+    (`rxp_complete`). Here, per step (per `<<` variant of it):
+    * a kill or talk row serves each kill, talk-to or progress bar objective its named creature credits: it moves
+      there from a first objective it does not credit, and is copied when it serves several. A creature that drops
+      the item of an item objective is a source of that objective's `collect` row (`rxp_sources`). A row that credits
+      none of them, or whose first objective the world data cannot judge, stays on the first.
+    * of the objectives no named creature credits, one that no spawned creature or loot gives (a credit-only creature,
+      an item from a gossip) belongs to the step's talk rows that credit nothing. The rest belong to its use and cast
+      rows, except a lootable item, a talk-to and, unless the item's first objective is one, a game object. The
+      objectives in line order take those rows in line order, the last one again when they run out.
+    * any other objective keeps its target-less row, which `resolve_rxp_rows` types."""
+    objectives, crediting, names = data
+    steps = defaultdict(list)
+    for r in records:
+        if r.get("rxp_pairs"):
+            steps[(r["guide"], r["order"], r["rxp_pairs"])].append(r)
+    if not steps:
+        return True
+    completes, named = defaultdict(dict), set()        # `named`: the objectives a collect or buy row of the step names
+    for r in records:
+        if r.get("rxp_complete"):
+            completes[(r["guide"], r["order"])][(r["quest_id"], r["objective_index"])] = r
+        elif r.get("source") == "rxp" and not r.get("rxp_pairs") and r.get("objective_index"):
+            named.add((r["guide"], r["order"], r.get("quest_id"), r["objective_index"]))
+
+    def objective(pair):
+        shown = [o for o in objectives.get(pair[0], ()) if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
+        return shown[pair[1] - 1] if 1 <= pair[1] <= len(shown) else (None, 0, 0)
+
+    def is_item(pair):
+        return objective(pair)[0] == QUEST_OBJECTIVE_ITEM and objective(pair)[1] > 0
+
+    all_pairs = {p for _g, _o, ps in steps for p in ps} | {(r["quest_id"], r["objective_index"]) for rs in steps.values() for r in rs}
+    sources = load_item_sources(db_cmd, {objective(p)[1] for p in all_pairs if is_item(p)})
+    if sources is None:
+        return False
+    droppers, holders = sources
+
+    credit = {}         # pair -> the creatures that give it, None when the world data cannot say
+    for p in all_pairs:
+        typ, oid, _f = objective(p)
+        if typ == QUEST_OBJECTIVE_ITEM:
+            credit[p] = droppers.get(oid)
+            continue
+        own = {oid} if typ == QUEST_OBJECTIVE_TALKTO and oid else objective_credit_entries(objectives.get(p[0], ()), p[1])
+        credit[p] = own and own | {e for c in own for e in crediting.get(c, ())}
+    spawned = world_points(db_cmd, "creature", sorted({e for es in credit.values() for e in es or ()}))
+    if spawned is None:
+        return False
+
+    def sourced(pair):
+        return is_item(pair) and bool(droppers.get(objective(pair)[1]) or holders.get(objective(pair)[1]))
+
+    def by_interaction(pair):
+        """Nothing is there to kill or loot for the objective."""
+        if is_item(pair):
+            return not sourced(pair)
+        return objective(pair)[0] == QUEST_OBJECTIVE_MONSTER and not any(spawned.get(e) for e in credit[pair] or ())
+
+    after, gone = defaultdict(list), set()
+    for (guide, order, pairs), rows in steps.items():
+        firsts = {(r["quest_id"], r["objective_index"]) for r in rows}
+        covered, matched, idle, source_ids, labels = set(), set(), [], defaultdict(set), set()
+        mine = completes[(guide, order)]
+
+        def add_copy(src, pair, counts=counts, covered=covered):
+            row = copy.deepcopy(src)
+            row.update({"quest_id": pair[0], "objective_index": pair[1], "rxp_added": True})
+            after[id(src)].append(row)
+            covered.add(pair)
+            counts["objective_row_copied"] += 1
+
+        for r in rows:
+            first = (r["quest_id"], r["objective_index"])
+            if r["action"] not in ("kill", "talk"):
+                covered.add(first)
+                continue
+            own = {p.strip().lower() for p in (r.get("npc_name") or "").split(";") if p.strip()}
+            labels |= own
+            cands = {e for n in own for e in names.get(n, ())}
+            hits = [p for p in pairs if credit[p] and cands & credit[p]]
+            for p in hits:
+                if is_item(p):
+                    source_ids[p] |= cands & credit[p]
+            matched.update(hits)
+            serves = [p for p in hits if p == first or not is_item(p)]
+            if first not in hits and hits and credit[first]:
+                serves = serves or hits[:1]
+                r["quest_id"], r["objective_index"] = serves[0]
+                counts["objective_row_moved"] += 1
+            else:
+                if not hits:
+                    idle.append(r)
+                serves = [first] + [p for p in serves if p != first]
+            covered.add(serves[0])
+            for p in serves[1:]:
+                add_copy(r, p)
+
+        def hand_out(actors, wanted, covered=covered, add_copy=add_copy):
+            for i, p in enumerate(wanted if actors else ()):
+                if p not in covered:
+                    add_copy(actors[min(i, len(actors) - 1)], p)
+
+        left = [p for p in pairs if p not in matched]
+        hand_out([r for r in idle if r["action"] == "talk"], [p for p in left if by_interaction(p)])
+        tools = [r for r in rows if r["action"] in ("use", "cast")]
+        on_object = tools and objective((tools[0]["quest_id"], tools[0]["objective_index"]))[0] == QUEST_OBJECTIVE_GAMEOBJECT
+        typed = (None, QUEST_OBJECTIVE_TALKTO) + (() if on_object else (QUEST_OBJECTIVE_GAMEOBJECT,))
+        hand_out(tools, [p for p in left if not sourced(p) and objective(p)[0] not in typed])
+
+        for p in pairs:
+            row = mine.get(p)
+            if p in covered and not (sourced(p) and p not in firsts):
+                if row is not None:
+                    gone.add(id(row))
+                continue
+            if row is None:
+                if (guide, order) + p in named:
+                    continue
+                row = rxp_objective_row(next(iter(mine.values()), rows[-1]), p)
+                after[id(rows[-1])].append(row)
+            counts["objective_row_own"] += 1
+            if is_item(p):
+                item = objective(p)[1]
+                row["rxp_sources"] = sorted(source_ids[p]), sorted(
+                    e for e, name in holders.get(item, {}).items() if name.lower() in labels)
+    records[:] = [x for r in records for x in ([] if id(r) in gone else [r]) + after.get(id(r), [])]
+    for r in records:
+        r.pop("rxp_pairs", None)
+    return True
+
+
 def resolve_rxp_rows(records, db_cmd):
     """The ids RestedXP leaves to the world data: its rows name a creature, never give an entry.
 
@@ -8116,8 +8389,10 @@ def resolve_rxp_rows(records, db_cmd):
       credit-only entry) and a gossip creature of the row's name spawns at its point (`credit_only_talk`): the talk
       gives the credit, and the nearest such creature is the row's npc. One whose objective is a talk-to objective
       takes that creature.
-    * a `Complete |q Q/N` row nothing bound (`.complete` alone) takes the objective's type: an item objective is a
-      `collect` of that item, a kill objective a `kill`, a game object a `click`, a talk-to a `talk`.
+    * a `Complete |q Q/N` row nothing bound (`.complete` alone, or an objective no action row of the step works on)
+      takes the objective's type: an item objective is a `collect` of that item (with the step's creatures that drop
+      it), a kill objective a `kill`, a game object a `click`, a talk-to a `talk`.
+    Before that, `rxp_assign_objectives` gives every objective of a step its rows.
     Returns the outcome counts, or None when a query failed."""
     rows = [r for r in records if r.get("source") == "rxp" and is_leveling_step(r)]
     want = [r for r in rows if (r["action"] in ("kill", "talk") and r.get("npc_id") is None)
@@ -8129,6 +8404,11 @@ def resolve_rxp_rows(records, db_cmd):
     if data is None:
         return None
     objectives, crediting, names = data
+    if not rxp_assign_objectives(records, db_cmd, data, counts):
+        return None
+    want = [r for r in records if r.get("source") == "rxp" and is_leveling_step(r) and (
+        (r["action"] in ("kill", "talk") and r.get("npc_id") is None)
+        or (r.get("rxp_complete") and r.get("quest_id") and r.get("objective_index")))]
 
     def shown(r):
         ol = [o for o in objectives.get(r.get("quest_id"), ()) if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
@@ -8174,6 +8454,7 @@ def resolve_rxp_rows(records, db_cmd):
     ambiguous = []
     for r in want:
         obj = shown(r)
+        creatures, holders = r.pop("rxp_sources", ((), ()))
         if r.get("rxp_complete"):
             if obj is None:
                 counts["complete_no_objective"] += 1
@@ -8181,6 +8462,12 @@ def resolve_rxp_rows(records, db_cmd):
             typ, oid, _f = obj
             if typ == QUEST_OBJECTIVE_ITEM and oid:
                 r["action"], r["item_id"] = "collect", oid
+                if creatures:
+                    r["npc_id"] = creatures[0]
+                    if len(creatures) > 1:
+                        r["npc_ids"] = list(creatures)
+                elif holders:
+                    r["gameobject_id"] = holders[0]
             elif typ == QUEST_OBJECTIVE_MONSTER and oid:
                 r["action"], r["npc_id"] = "kill", oid
             elif typ == QUEST_OBJECTIVE_GAMEOBJECT and oid:
@@ -8996,6 +9283,7 @@ def apply_locations(args, records, uimap_index):
             if rxp_ids is None:
                 print("rxp id pass skipped: a --db query failed", file=sys.stderr)
             else:
+                print("rxp sticky windows of steps typed as kills by their objective:", rxp_extend_sticky(records))
                 print("rxp rows by quest objective / name:", ", ".join(f"{k}={v}" for k, v in sorted(rxp_ids.items())) or "none")
         credit_caster = resolve_credit_caster_kill_ids(records, args.event_data)
         kdata = load_unspawned_kill_data(args.db, records)

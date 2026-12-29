@@ -49,6 +49,7 @@ SUITES=(
     "tools/tests/guide-action-sync.py | tools/guide-compiler/*"
     "tools/tests/observe-console-eof.sh | tools/observe/*"
     "tools/tests/rotation-dsl-tree.py |"
+    "tools/tests/rxp-step-objectives.py | tools/guide-compiler/*"
     "tools/tests/shellcheck.sh |"
     "tools/versions/tests/selftest.sh | tools/versions/* update-client.sh extract-client-data.sh"
 )
