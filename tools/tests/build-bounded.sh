@@ -30,7 +30,6 @@ mkdir -p "$FAKE/tools/stack" "$FAKE/tools/build" "$FAKE/tools/lib" \
 # The real script under test and the shared libraries it sources, at the paths it derives from ROOT.
 cp "$ROOT_REPO/build-trinitycore.sh" "$FAKE/build-trinitycore.sh"
 cp "$ROOT_REPO/tools/stack/lib.sh" "$FAKE/tools/stack/lib.sh"
-cp "$ROOT_REPO/tools/build/build-marker.sh" "$FAKE/tools/build/build-marker.sh"
 cp "$ROOT_REPO/tools/lib/bounded-out.sh" "$FAKE/tools/lib/bounded-out.sh"
 chmod +x "$FAKE/build-trinitycore.sh"
 : > "$FAKE/docker/Dockerfile.trinitycore"

@@ -15,7 +15,7 @@
 #     reachable from outside the host, which is why several can coexist; agents
 #     drive it through `docker exec` and the pty console (see docs/dev-stacks.md)
 #   * per-stack bind mounts: mysql datadir (a btrfs reflink clone), logs,
-#     configs, and the dev-loop deploy dir
+#     configs, and the server's executables (server/, written by dev-loop.sh)
 #   * `data/`, `local_sql_fixes/` and `tdb/` are shared READ-ONLY (30 GB of
 #     mmaps/maps; nothing in them is written at runtime, so every stack reads
 #     the same copy instead of duplicating it)
@@ -23,7 +23,7 @@
 #     slice stack is slice verification, not fleet load
 #
 # INTERPOLATED FROM THE PER-STACK .env: STACK_NAME, STACK_DIR, LOGS_DIR,
-# CONFIGS_DIR, STAGE_DIR, DEPLOY_DIR, DATA_DIR (default ./data), DB_BUFFER_POOL.
+# CONFIGS_DIR, STAGE_DIR, DATA_DIR (default ./data), DB_BUFFER_POOL.
 
 services:
   db:
@@ -128,6 +128,10 @@ services:
       # The stage files `.bots stage <file>` reads (Bot.Stage.Dir, default /stage); stack.sh creates
       # the directory (ensure_stage_dir) so the bind source always exists.
       - ${STAGE_DIR}:/stage:ro
+      # The executables of this slice's own build. A file mount: the container keeps the file it was started with, and
+      # `docker restart` mounts the one that is there then.
+      - ${STACK_DIR}/server/bin/worldserver:/usr/local/bin/worldserver:ro
+      - ${STACK_DIR}/server/lib/libopenssl_ed25519.so:/usr/local/lib/libopenssl_ed25519.so:ro
     # `docker exec -it wow-<name>-worldserver bash` for the binary, the pty
     # console is `stack.sh console <name>`.
 
@@ -148,6 +152,8 @@ services:
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${LOGS_DIR}/bnetserver:/logs
+      - ${STACK_DIR}/server/bin/bnetserver:/usr/local/bin/bnetserver:ro
+      - ${STACK_DIR}/server/lib/libopenssl_ed25519.so:/usr/local/lib/libopenssl_ed25519.so:ro
 
   # The slice's own headless game client (profile `client`, enabled together with bnetserver by
   # `stack.sh new <name> --with-client`). It publishes nothing and joins the stack's **shared

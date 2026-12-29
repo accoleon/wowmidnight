@@ -60,6 +60,7 @@ SH_ALL=(
     tools/hooks/tests/subagent-acceptance.sh
     tools/build/tests/selftest.sh
     tools/build/tests/compile-cpus.sh
+    tools/build/tests/compile-service.py
     tools/bot-config/tests/selftest.sh
     tools/bot-watch/tests/selftest.sh
     tools/item-watch/tests/selftest.sh
@@ -119,8 +120,8 @@ SH_ALL=(
     tools/stack/tests/server-room.sh
     tools/stack/tests/networks.sh
     tools/stack/tests/stage.sh
-    tools/stack/tests/dev-loop-build-fail.sh
     tools/stack/tests/dev-loop-boss-event.sh
+    tools/stack/tests/slice-deploy-rev.sh
     tools/stack/tests/parse-selftest.sh
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
@@ -280,8 +281,8 @@ SH_FAST=(
     tools/stack/tests/server-room.sh
     tools/stack/tests/networks.sh
     tools/stack/tests/stage.sh
-    tools/stack/tests/dev-loop-build-fail.sh
     tools/stack/tests/dev-loop-boss-event.sh
+    tools/stack/tests/slice-deploy-rev.sh
     tools/stack/tests/parse-selftest.sh
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh

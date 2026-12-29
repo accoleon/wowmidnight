@@ -64,13 +64,6 @@ eq td-copied $'delta_kib=1048576\ndelta_pct=100\nshared=0' \
 eq td-zero $'delta_kib=5\ndelta_pct=?\nshared=0' \
     "$(python3 "$P" template-delta --before 0 --after 5120 --datadir-bytes 0)"
 
-# build-jobs
-eq bj-0 "28" "$(python3 "$P" build-jobs --busy 0)"
-eq bj-1 "28" "$(python3 "$P" build-jobs --busy 1)"
-eq bj-5 "8" "$(python3 "$P" build-jobs --busy 5)"
-eq bj-3 "9" "$(python3 "$P" build-jobs --busy 3)"
-eq bj-opt "10" "$(python3 "$P" build-jobs --busy 4 --total 40 --floor 2)"
-
 # client/bar_json_matches.py
 b() { printf '%s' "$1" | python3 "$C/bar_json_matches.py" "$2" "$3" >/dev/null 2>&1; echo $?; }
 eq bar-field 0 "$(b '{"fields":{"hp":"24"}}' hp 24)"

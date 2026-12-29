@@ -211,9 +211,6 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
 
 ## Image builds, recreate and rebuild cost
 
-- **A recreate restores the image's binaries**, reverting a dev-loop-deployed build. Recreate first,
-  then `./dev-loop.sh --force`; the `--version` banner's `+` suffix marks a dev-loop binary
-  (`./stack.sh live` and `tools/framework/framework promotion check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild.
 
 ## Client slice input and rendering

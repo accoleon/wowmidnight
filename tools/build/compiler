@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""compiler - the host's side of the one compile container (compile-service.py, docs/build-tooling.md).
+
+  compiler build TREE     build what is left of a slice's tree (or `release`); prints the output and a summary line.
+                          The executables are then in $RUNTIME_ROOT/compile/TREE/out/{bin,lib}
+  compiler up             create or start the container; every build, `stack.sh new` and `stack.sh up` do this
+  compiler status [--json]   jobs, trees, each tree's last build
+  compiler log TREE       the output of the tree's last build, ahead builds included
+  compiler reset TREE     delete the tree's objects (ccache keeps its own)
+  compiler down           remove the container; objects and ccache stay
+
+Exit codes: 0 ok, 1 the build failed, 2 the service or the call failed.
+
+Environment: COMPILER_NAME (wowmidnight-compiler), COMPILE_ROOT ($RUNTIME_ROOT/compile), COMPILE_STACKS
+($RUNTIME_ROOT/stacks/active), BUILDER_IMAGE, CCACHE_VOLUME. TRINITY_BUILD_TYPE, TRINITY_BUILD_TESTING, TRINITY_USE_CCACHE
+and TRINITY_EXTRA_CMAKE_ARGS change the configure of the tree that is built and stay with it until its next build. Stdlib only.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "tools/lib"))
+import landing_lock  # noqa: E402
+
+RUNTIME = landing_lock.runtime_root()
+NAME = os.environ.get("COMPILER_NAME", "wowmidnight-compiler")
+ROOT = Path(os.environ.get("COMPILE_ROOT", RUNTIME / "compile"))
+STACKS = Path(os.environ.get("COMPILE_STACKS", RUNTIME / "stacks/active"))
+IMAGE = os.environ.get("BUILDER_IMAGE", "trinitycore/circle-ci:debian-13-builder-mold")
+VOLUME = os.environ.get("CCACHE_VOLUME", "wowmidnight-builder-ccache")
+SOCK = ROOT / "compiler.sock"
+ENV_KEYS = ("TRINITY_BUILD_TYPE", "TRINITY_BUILD_TESTING", "TRINITY_USE_CCACHE", "TRINITY_EXTRA_CMAKE_ARGS")
+
+
+class Fail(Exception):
+    pass
+
+
+def docker(*args, check=True):
+    r = subprocess.run(["docker", *args], capture_output=True, text=True)
+    if check and r.returncode:
+        raise Fail(f"docker {args[0]}: {r.stderr.strip()}")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def main_repo():
+    """The checkout whose trinitycore/ and tools/ outlive every worktree."""
+    out = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True).stdout.strip()
+    return Path(out).parent if out else REPO
+
+
+def run_args():
+    # The shared container runs the main checkout's scripts, from whichever worktree it is called.
+    tools = HERE if "COMPILER_NAME" in os.environ else main_repo() / "tools/build"
+    cfg = subprocess.run(["bash", "-c", f'. "{tools}/cmake-common.sh"; echo "$TRINITY_CCACHE_SLOPPINESS"; echo "$TRINITY_CCACHE_MAXSIZE"'],
+                         capture_output=True, text=True, check=True).stdout.split()
+    gitdir = Path(os.environ.get("COMPILE_GITDIR", main_repo() / "trinitycore/.git")).resolve()
+    return ["--init", "--restart", "on-failure", "--network", "none", "--user", "0",
+            # mount(2) for the mount namespace each build gets
+            "--cap-add", "SYS_ADMIN",
+            # Under the kernel's own scheduler the shares put the game servers first; a sched_ext scheduler such as
+            # scx_bpfland weighs a task by its nice value instead, which every process here inherits.
+            "--cpu-shares", "2",
+            "-v", f"{ROOT}:{ROOT}", "-v", f"{STACKS}:{STACKS}:ro", "-v", f"{gitdir}:{gitdir}:ro",
+            "-v", f"{tools}:/tools-build:ro", "-v", f"{VOLUME}:/ccache",
+            "-e", "CCACHE_DIR=/ccache", "-e", f"CCACHE_SLOPPINESS={cfg[0]}", "-e", f"CCACHE_MAXSIZE={cfg[1]}",
+            "--entrypoint", "nice", IMAGE, "-n", "19", "python3", "-I", "/tools-build/compile-service.py",
+            "--root", str(ROOT), "--stacks", str(STACKS), "--gitdir", str(gitdir),
+            "--uid", str(os.getuid()), "--gid", str(os.getgid())]
+
+
+def connect(wait=0.0):
+    end = time.time() + wait
+    while True:
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect(str(SOCK))
+            return s
+        except OSError:
+            s.close()
+            if time.time() >= end:
+                return None
+            time.sleep(0.1)
+
+
+def call(req, emit=None, wait=0.0):
+    s = connect(wait)
+    if s is None:
+        raise Fail(f"no answer on {SOCK} (docker logs {NAME})")
+    with s, s.makefile("rw") as f:
+        f.write(json.dumps(req) + "\n")
+        f.flush()
+        for line in f:
+            obj = json.loads(line)
+            if "line" not in obj:
+                if "error" in obj:
+                    raise Fail(obj["error"])
+                return obj
+            if emit:
+                emit(obj["line"])
+    raise Fail(f"the service stopped before it answered (docker logs {NAME})")
+
+
+def up():
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with open(ROOT / ".up.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if docker("image", "inspect", "-f", "{{.Id}}", IMAGE, check=False) is None:
+            print(f"building the builder image {IMAGE} (docker/Dockerfile.builder)", file=sys.stderr)
+            docker("build", "-f", str(REPO / "docker/Dockerfile.builder"), "-t", IMAGE, str(REPO / "docker"))
+        args = run_args()
+        want = hashlib.sha256("\n".join([*args, docker("image", "inspect", "-f", "{{.Id}}", IMAGE)]).encode()).hexdigest()
+        have = docker("inspect", "-f", '{{index .Config.Labels "config"}} {{.State.Running}}', NAME, check=False)
+        if have == f"{want} true":
+            return
+        if have and have.split()[0] == want:
+            docker("start", NAME)
+        else:
+            if have:
+                while connect() and call({"op": "status"})["active"]:   # let the builds under way finish
+                    time.sleep(0.5)
+                docker("rm", "-f", NAME)
+            docker("run", "-d", "--name", NAME, "--label", f"config={want}", *args)
+    if connect(20) is None:
+        raise Fail(f"the compile service did not start (docker logs {NAME})")
+
+
+def build(tree):
+    up()
+    env = {k: os.environ[k] for k in ENV_KEYS if os.environ.get(k)}
+    r = call({"op": "build", "tree": tree, "env": env}, lambda line: print(line, flush=True), wait=20)
+    names = " ".join(os.path.basename(f) for f in r["files"][:8]) + (" ..." if len(r["files"]) > 8 else "")
+    print(f"build: {r['seconds']} s, {r['compiled']} compiled, {r['cached']} from ccache"
+          f"{', waited ' + str(r['waited']) + ' s' if r['waited'] >= 1 else ''}{': ' + names if names else ''}")
+    return 1 if r["rc"] else 0
+
+
+def status(as_json):
+    if connect() is None:
+        print("{}" if as_json else f"compiler : {NAME} is not running (tools/build/compiler up)")
+        return 0
+    r = call({"op": "status"})
+    if as_json:
+        print(json.dumps(r))
+        return 0
+    print(f"compiler : {NAME}, {r['running']}/{r['jobs']} jobs running, {r['waiting']} waiting, {r['watches']} directories watched")
+    for t in r["trees"]:
+        b = t["last"]
+        last = "no build since the service started" if not b else (
+            f"{time.strftime('%H:%M:%S', time.localtime(b['at']))} {b['kind']}, {'ok' if b['rc'] == 0 else 'FAILED'}, "
+            f"{b['compiled']} compiled, {b['cached']} cached, {b['seconds']} s")
+        print(f"  {t['tree']:<14} {'building (' + str(t['jobs']) + ' jobs), last ' if t['building'] else ''}{last}")
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="op", required=True)
+    for op in ("build", "log", "reset"):
+        sub.add_parser(op).add_argument("tree")
+    sub.add_parser("status").add_argument("--json", action="store_true")
+    sub.add_parser("up")
+    sub.add_parser("down")
+    a = p.parse_args()
+    if a.op == "build":
+        return build(a.tree)
+    if a.op == "status":
+        return status(a.json)
+    if a.op == "up":
+        up()
+    elif a.op == "down":
+        docker("rm", "-f", NAME, check=False)
+        SOCK.unlink(missing_ok=True)
+    elif a.op == "reset":
+        up()
+        call({"op": "reset", "tree": a.tree}, wait=20)
+    else:
+        sys.stdout.write((ROOT / a.tree / "build.log").read_text(errors="replace"))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (Fail, OSError) as exc:
+        print(f"compiler: {exc}", file=sys.stderr)
+        sys.exit(2)

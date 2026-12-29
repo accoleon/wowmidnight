@@ -369,9 +369,8 @@ seed_client_machine_id() {
 
 # --- the running binary vs the slice's own tree (trap slice-stale-seeded-build) ---------------
 #
-# `stack.sh new` seeds a slice's build/deploy dir from the HOST build - deliberately, so a slice
-# starts in seconds instead of paying a ~40-minute full build. But when the slice's worktree is
-# AHEAD of the host's revision, the seeded binary is the OLD code and nothing looks wrong: the
+# A new slice runs the server image's binaries (ensure_slice_server), so it starts in seconds. But when the slice's
+# worktree is AHEAD of the image's revision, that binary is the OLD code and nothing looks wrong: the
 # worldserver boots, the mounted SQL applies, characters work, and the feature the slice is about
 # is simply absent (item 357's phase 3 lost 19 minutes and blamed the empty hotfix tables for it,
 # because the slice's first run drove the pre-port binary be69c5135cc6). The one fact that tells
@@ -404,59 +403,53 @@ slice_running_rev() {
     esac
 }
 
-# A build-tree binary carries a build-tree RUNPATH; if that (or anything else)
-# leaves a library unresolvable in the runtime image the process dies with
-# status 127 in a restart loop, which is exactly what must never happen
-# unnoticed. Check it before the container is restarted.
-verify_binary() {
-    local container="$1" bin="$2" out
-    if ! out=$(docker exec "$container" ldd "/usr/local/bin/$bin" 2>&1); then
-        printf 'warning: could not run ldd on %s; skipping the check\n' "$bin" >&2
-        return 0
-    fi
+# --- the server a slice runs -----------------------------------------------------------------
+# A slice's compose services mount their executables from stacks/active/<name>/server/{bin,lib}. dev-loop.sh puts the
+# tree's build there; before the first build it holds the image's.
+SERVER_IMAGE="${SERVER_IMAGE:-trinitycore/trinitycore:local}"
 
-    if printf '%s\n' "$out" | grep -q 'not found'; then
-        printf '%s\n' "$out" | grep 'not found' >&2
-        return 1
-    fi
-
-    return 0
+# mount_source <container> <destination> - the host path mounted there, or nothing.
+mount_source() {
+    docker inspect -f "{{range .Mounts}}{{if eq .Destination \"$2\"}}{{.Source}}{{end}}{{end}}" "$1" 2>/dev/null || true
 }
 
+# place_server_file <source> <destination> - by a rename: a running server keeps the file it was started from. The
+# compiler never writes into a file it has published, so a second link to it is enough.
+place_server_file() {
+    cp -lf "$1" "$2.new" 2>/dev/null || cp -f "$1" "$2.new"
+    mv -fT "$2.new" "$2"
+}
 
-# restore_slice_deploy <slice> - put the slice's own deployed binaries back into recreated containers.
-# `compose up` recreates a container whose image id changed, and the recreated container runs the
-# image's binary: the one dev-loop copied into the old writable layer is gone. The deploy dir keeps
-# what dev-loop last put in (`deploy/<bin>` and `deploy/.last-<bin>.md5`), so a container whose
-# binary differs from that file gets it back, passes the same ldd check, and is restarted. A bin
-# with no deploy/<bin> (a slice that never ran dev-loop), or whose file is not the recorded one, is
-# left alone.
-restore_slice_deploy() {
-    local name="$1" dir bin container want have saved
-    dir="$(stack_dir "$name")/deploy"
-    for bin in worldserver bnetserver; do
-        container="wow-$name-$bin"
-        [ -f "$dir/$bin" ] && [ -f "$dir/.last-$bin.md5" ] || continue
-        container_exists "$container" || continue
-        want="$(md5sum "$dir/$bin" | awk '{ print $1 }')"
-        [ "$want" = "$(tr -d '[:space:]' < "$dir/.last-$bin.md5")" ] || continue
-        have="$(docker exec "$container" md5sum "/usr/local/bin/$bin" 2>/dev/null | awk '{ print $1 }' || true)"
-        [ "$want" != "$have" ] || continue
-        info "$container was recreated from the image: restoring the slice's deployed $bin ($want)"
-        # The image's binary is kept until the restored one passes the ldd check, so a failure puts it back.
-        saved="$dir/$bin.image"
-        rm -f "$saved"
-        docker cp "$container:/usr/local/bin/$bin" "$saved" >/dev/null 2>&1 || true
-        [ -f "$saved" ] || die "cannot save $container's $bin before restoring it: no rollback copy exists, nothing was copied"
-        docker cp "$dir/$bin" "$container:/usr/local/bin/$bin"
-        if ! verify_binary "$container" "$bin"; then
-            docker cp "$saved" "$container:/usr/local/bin/$bin" >/dev/null
-            rm -f "$saved"
-            die "the restored $bin cannot resolve its libraries in $container: rolled back, the container still runs the image's binary; run ./dev-loop.sh --stack $name --force (see: docker exec $container ldd /usr/local/bin/$bin)"
+# check_server_libs <dir with bin/ and lib/> - both servers find every library inside the server image. One that does
+# not would end with status 127 in a restart loop.
+check_server_libs() {
+    local out
+    out="$(docker run --rm --network none --entrypoint sh \
+        -v "$1/bin/worldserver:/usr/local/bin/worldserver:ro" -v "$1/bin/bnetserver:/usr/local/bin/bnetserver:ro" \
+        -v "$1/lib/libopenssl_ed25519.so:/usr/local/lib/libopenssl_ed25519.so:ro" \
+        "$SERVER_IMAGE" -c 'ldd /usr/local/bin/worldserver /usr/local/bin/bnetserver' 2>&1)" \
+        || { printf '%s\n' "$out" >&2; return 1; }
+    ! grep 'not found' <<<"$out" >&2
+}
+
+# ensure_slice_server <slice> - every mounted file exists before compose creates a container (docker would make a
+# directory of a missing one). A stack from before the mounts gives its deployed binaries.
+ensure_slice_server() {
+    local dir file from id=""
+    dir="$(stack_dir "$1")"
+    mkdir -p "$dir/server/bin" "$dir/server/lib"
+    for file in bin/worldserver bin/bnetserver lib/libopenssl_ed25519.so; do
+        [ ! -f "$dir/server/$file" ] || continue
+        from="$dir/deploy/${file#*/}"
+        if [ -f "$from" ]; then
+            place_server_file "$from" "$dir/server/$file"
+            continue
         fi
-        rm -f "$saved"
-        docker restart "$container" >/dev/null
+        [ -n "$id" ] || id="$(docker create "$SERVER_IMAGE")" || die "cannot read the server from $SERVER_IMAGE"
+        docker cp "$id:/usr/local/$file" "$dir/server/$file.new" >/dev/null
+        mv -fT "$dir/server/$file.new" "$dir/server/$file"
     done
+    [ -z "$id" ] || docker rm "$id" >/dev/null
 }
 
 # ensure_slice_rev <slice> - return 1 (with the remedy) when the running binary is not the tree's HEAD.
@@ -468,7 +461,7 @@ ensure_slice_rev() {
     [ -n "$got" ] || die "cannot read the running worldserver's revision on stack '$name' (is it up?)"
     if [ "${got%+}" != "$want" ]; then
         printf 'error: stack %s runs %s but its tree is %s\n' "$name" "$got" "$want" >&2
-        printf '       the deploy dir was seeded from the HOST build (stack.sh new), so this stack is\n' >&2
+        printf '       a new stack runs the server image'"'"'s binaries, so this one is\n' >&2
         printf '       running other code than its tree holds - build it before driving it:\n' >&2
         printf '         ./dev-loop.sh --stack %s        (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2
         return 1
@@ -489,7 +482,7 @@ warn_slice_rev() {
     want="$(slice_tree_rev "$name")"; got="$(slice_running_rev "$name")"
     if [ -n "$want" ] && [ -n "$got" ] && [ "${got%+}" = "$want" ]; then return 0; fi
     printf 'warning: stack %s runs %s but its tree is %s\n' "$name" "${got:-<unreadable>}" "${want:-<no worktree>}" >&2
-    printf '         the deploy dir is seeded from the HOST build, so this slice is not running its own\n' >&2
+    printf '         a new stack runs the server image'"'"'s binaries, so this slice is not running its own\n' >&2
     printf '         code - build it first:  ./dev-loop.sh --stack %s   (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2
     return 0
 }

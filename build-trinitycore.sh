@@ -28,7 +28,7 @@
 #
 # Options:
 #   -t, --tag NAME       Image tag to build (default: trinitycore/trinitycore:local)
-#   -j, --jobs N         Parallel compile jobs (default: all cores)
+#   -j, --jobs N         Compile jobs of --in-image (default: all cores)
 #   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
 #   -r, --rev SHA        Build exactly this revision (default: the selected branch tip)
 #       --testing        Also build the unit test suite (slower)
@@ -64,12 +64,6 @@ RESOLVER="$ROOT/tools/build/release-source.sh"
 # log/info/die and the shared calls: tools/stack/lib.sh (one definition, shared with stack.sh).
 # shellcheck source=tools/stack/lib.sh
 source "$ROOT/tools/stack/lib.sh"
-# The build-marker protocol, shared with dev-loop.sh: this build announces itself with the same marker
-# so the dev loops divide the host's compile budget by it too.
-MARKER_LIB="$ROOT/tools/build/build-marker.sh"
-[ -f "$MARKER_LIB" ] || die "missing $MARKER_LIB (the build-marker protocol)"
-# shellcheck source=tools/build/build-marker.sh
-source "$MARKER_LIB"
 # The bounded output contract (roadmap item 384): the docker build's verbose log stays small (verdict,
 # first error, tail) and its full log is one Read away on the host, instead of the model seeing a wall
 # of BuildKit output (or, on failure, only the first 4000 chars).
@@ -265,22 +259,15 @@ if ! image_exists "$BUILDER_BASE_IMAGE"; then
     bounded_run "build-trinitycore-base" -- docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_BASE_IMAGE" "$ROOT"
 fi
 
-# Announce this build to every dev loop (tools/build/build-marker.sh, the same protocol a cycle uses):
-# the image's own compile runs at -j$(nproc) inside BuildKit, which `builder_jobs` cannot see, so a
-# dev-loop build starting beside it took the full -j28 on top of it (2026-10-01 audit). The marker
-# lives in the live loop's build directory, which is one of the two directories builder_jobs scans.
-IMAGE_BUILD_MARKER="$(build_marker_start "$ROOT/build/dev-loop")"
-trap 'build_marker_stop "$IMAGE_BUILD_MARKER"' EXIT
-
 log "Building image $IMAGE from $MODE source ${SOURCE_SHORT} (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
 if docker buildx version >/dev/null 2>&1; then
     if [ "$IN_IMAGE" = 0 ]; then
         compiled="$(mktemp)"
-        trap 'build_marker_stop "$IMAGE_BUILD_MARKER"; rm -f "$compiled"' EXIT
+        trap 'rm -f "$compiled"' EXIT
         bounded_run "build-trinitycore-compile" -- env TRINITY_BUILD_TYPE="$BUILD_TYPE" \
             TRINITY_BUILD_TESTING="$BUILD_TESTING" TRINITY_USE_CCACHE="$USE_CCACHE" BUILDER_IMAGE="$BUILDER_BASE_IMAGE" \
             "$ROOT/tools/build/release-container.sh" --repo "$SRC_PATH" --rev "$SOURCE_REV" --mode "$MODE" \
-            --jobs "$JOBS" --result "$compiled"
+            --result "$compiled"
         # The compiled tree stands for the Dockerfile's compile stage, which then does not run.
         build_args+=(--build-context "builder=$(cat "$compiled")")
     fi
@@ -294,11 +281,6 @@ else
     echo "docker buildx not available; falling back to plain docker build" >&2
     bounded_run "build-trinitycore" -- env DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
 fi
-# The compile is over; identity verification below is cheap and must not hold a slot in every dev
-# loop's budget (the EXIT trap still covers a failure before this line).
-build_marker_stop "$IMAGE_BUILD_MARKER"
-IMAGE_BUILD_MARKER=""
-
 log "Built image"
 docker image inspect "$IMAGE" \
     --format 'id       : {{.Id}}

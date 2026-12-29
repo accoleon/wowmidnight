@@ -7,7 +7,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 |---|---|---|
 | `bench/` | `tools/bench/bench sessions` | baseline cost/context metrics over Claude Code session transcripts (read-only, no model calls) |
 | `bot-config/` | `tools/bot-config/wow-bot-config show Bot.AutoLogin.Max` | a `Bot.*` option from its home `configs/bots.d/bots.conf` (the key's own comment block + value); `where <Key>` finds the C++ read sites |
-| `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | image/dev-loop build plumbing: source staging, persistent build dir, build-marker protocol |
+| `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | the compile service of the host (`tools/build/compiler status`; it starts and ends by itself) and the image build: source staging, configure flags, build guard |
 | `capacity/` | `tools/capacity/capacity run --slice SLICE` | a quick, repeatable bot capacity measurement on an up slice: quester steps through `Bot.AutoLogin.Max`, diff / BotPerf / cores per step, the 17 ms and 50 ms crossings; `compare` puts two runs side by side |
 | `client-testing/` | `python3 tools/client-testing/read-state.py` | decode the addon's encoded state bar (`window-probe.py` checks the client window geometry) |
 | `dispatch/` | `tools/dispatch/dispatch run --agent wow_slice --model sonnet --description "item N: ..." --prompt-file F` | a `wow_slice`/`wow_tooling` run as a headless `claude-api` process billed to the API credit (the PreToolUse hook redirects a plan session's Agent call to it while the pace picks the API); `resume`, `list`, `show` |
@@ -35,13 +35,13 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `spawn-scout/` | `tools/spawn-scout/spawn-scout --help` | guide quests whose ender or starter has no spawn anywhere, with candidate spawn SQL from wowhead coords (read-only) |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration owner\|subject\|check` | the fork's SQL file rules: which file owns a row, a new file's path, safe to boot |
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
-| `status/` | `tools/status/status` | one labelled status/drift snapshot: compose ps, `work.sh status`/`check`, the live `--version`, `stack.sh list`/`live`, `dev-loop --status`; `--quick` drops the slow probes, `--probe NAME[,NAME]` runs only the named ones |
+| `status/` | `tools/status/status` | one labelled status/drift snapshot: compose ps, `work.sh status`/`check`, the live `--version`, `stack.sh list`/`live`, `compiler status`; `--quick` drops the slow probes, `--probe NAME[,NAME]` runs only the named ones |
 | `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
 | `take/` | `tools/take/take check <video>` | whether a recorded client take is fit to report or publish, from the file alone: frame rate, both meter windows present and filling, no stale meter, no What's New dialog, no Edit Mode; stills and a verdict per check (`--json`) |
 | `tc-probe/` | `tools/tc-probe/tc-probe snapshot status` | the world-DB snapshot (TDB + updates via `worldserver -u`) and the world facts both compilers check against: spawns, event-only gate, quest givers, phase reach |
 | `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
 | `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
-| `tidy/` | `tools/tidy/tidy gate --base REV --tip REV` | clang-tidy on a diff, in containers of the builder image; the merge queue starts `tidy after` on what it landed, and a new finding opens a roadmap item; its configure, build and clang-tidy run at nice 19 (`WOW_TIDY_NICE`), as `dev-loop.sh`'s configure and build do (`BUILDER_NICE`) |
+| `tidy/` | `tools/tidy/tidy gate --base REV --tip REV` | clang-tidy on a diff, in containers of the builder image; the merge queue starts `tidy after` on what it landed, and a new finding opens a roadmap item; its configure, build and clang-tidy run at nice 19 (`WOW_TIDY_NICE`), as the compile service's builds do |
 | `travel-compiler/` | `python3 tools/travel-compiler/compile_travel.py --help` | LibRover instant-travel data -> the `bot_travel_edge` + gate `bot_condition` migration |
 | `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
 | `usage/` | `tools/usage/usage now` | Claude plan quota meter and router (`now`, `mark`, `delta`, `route`) |

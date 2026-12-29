@@ -108,7 +108,7 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
                                     # and names the holder). Without `--from`, a new branch starts from
                                     # `refs/promoted/bots`, the last promoted revision of `bots` (the
                                     # `bots` tip while none is recorded).
-./dev-loop.sh --stack slice-foo     # build THAT tree, deploy into THAT container, restart it
+./dev-loop.sh --stack slice-foo     # build THAT tree, put the server into THAT slice's server/, restart it
 ./stack.sh status slice-foo         # worktree branch/rev, containers, binary, bots online
 ./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log
 ./stack.sh db slice-foo "SELECT ..." # mysql inside the stack
@@ -141,8 +141,8 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
 case the session-start reaper cannot see - is gone before the next slice needs the host.
 
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
-the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
-leftover is visible instead of silently holding a datadir, three containers and a builder. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
+the ones older than `STALE_HOURS` (6 by default), so a leftover is visible instead of silently holding a
+datadir and three containers. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
 `held (awaiting review)` with its reason: the sweeps skip it until its work has landed (the branch is in `refs/promoted/bots`; or the queue's latest row for the branch is `landed` and its commits are in `bots`; or its hold reason names `item N`, that item is `verified`, and the branch has at least one commit and all of its commits are in the promoted revision); while a landing holds the landing lock the sweeps skip every stack, and `rm` keeps a branch that is in `bots` unless given `--drop-branch` (once landed, the next
 sweep reaps it, whatever its age); the merge queue, `framework squash` and `framework hold` reap the stack they are done with; otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
 drops the hold without reaping.
@@ -186,9 +186,10 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    The bot roster (`character_bot_roster.enabled`) is the exception: the pool re-reads it every 30 s, which
    is what `./stack.sh party` relies on.
 2. **Change code, build, deploy.** Edit in `stacks/active/slice-<task>/tree`, then
-   `./dev-loop.sh --stack slice-<task>` (incremental build of the changed TU, artifact deploy,
-   container restart; `docs/build-tooling.md`). The worktree is a read-only mount for the builder, so
-   the loop can never dirty your tree. `docker compose` is not involved and the image is never rebuilt.
+   `./dev-loop.sh --stack slice-<task>`. The compile service watches the tree and has usually compiled the
+   change by then; the cycle links, puts the server into the slice's `server/`, which the containers mount, and
+   restarts them (`docs/build-tooling.md`). The service mounts the worktree read-only, so it can never dirty your
+   tree. The image is never rebuilt.
 3. **Monitor behaviour.** `./stack.sh logs slice-<task>` (or
    `tools/observe/observe slice-<task> logs --grep '<pattern>'`; bot lines: `--log Bots.log --since-boot`,
    which spans its size-rotated copies), the client's packets with `./stack.sh opcode-trace
@@ -580,7 +581,8 @@ this container's own:
 | DB per stack | **1.5 GB of reflinked extents** (0 new bytes until a page is written) — `btrfs filesystem du stacks/active/<name>/mysql` shows it |
 | `data/` | shared read-only (30 GB; nothing writes it at runtime) — `--clone-data` reflinks a private copy if a test needs one |
 | memory | DB pool is `512M` per stack (the live one uses 4G) and the pool is 2–4 bots; four stacks ≈ one live stack's worth |
-| builder | one per stack, **stopped between cycles** (so ~0 CPU/RAM while idle) and counted in `JOBS` only while a build is running: `28 / builds in flight`, floor 8 |
+| compiling | none in the stack: one compile service for the host (`tools/build/compiler`), on every free processor at nice 19, asleep while no source changes |
+| objects | ~1.3 GB per slice in `$RUNTIME_ROOT/compile/<name>`, deleted by the service once the slice is gone |
 | ccache | shared across slices on purpose (ccache 4.x tolerates concurrent writers), so a new slice's first build starts warm |
 | db binlog | **off** (`--skip-log-bin`) and absent from the template: MySQL 8 enables `log_bin` + `sync_binlog=1` by default, which cost 698 µs per commit against 46 µs without it and materialized ~1.17× its write payload as new extents; `stack.sh template` prunes the live datadir's ~2.9 GB of them from every snapshot |
 | ports | none published — a slice stack is unreachable from outside the host; use `docker exec`/the console |
@@ -599,22 +601,16 @@ this container's own:
   slice's conclusion depends on the live DB, re-clone the template and re-run.
 * **A slice's worldserver reads the *slice's* `tree/sql/`**, so `--sql` / `sqlOnly=true` is just a
   restart (trap `slice-own-tree-sql`).
-* **Each slice gets its own builder container** (`wow-<name>-builder`) with the worktree's git dir
-  mounted read-only, so the binary it deploys is stamped with the slice's branch and dirty state.
-  Its cmake build directory is the stack's own `build/` (a host directory, so it leaves with the
-  stack); `./stack.sh rm` removes the container with the stack directory, and the shared ccache
-  survives. **The builder is stopped between cycles** (its normal state, and what the
-  `--status` line claims) - `ensure_builder` starts it again in ~0.5 s. A builder left running would
-  pin `JOBS` (`28 / divisor`, floor 8) low on a 32-thread host, so the divisor counts **builds in flight** (the build marker:
-  [`build-tooling.md`](build-tooling.md)).
+* **A slice runs the files in its own folder**: `server/bin` and `server/lib` are mounted into its containers. A new
+  slice has the image's; `./dev-loop.sh --stack` puts the tree's build there by a rename, so a running server keeps
+  the file it started from until it restarts, and a recreated container still runs the slice's build.
 * **Chaining costs wall-clock and budget**: a slice chained behind another's build waits for it to
   land before it can edit. Use a slice stack whenever two or more slices can genuinely run in
   parallel, and keep the chain only for *integration*, which is serial by construction.
 * **Integration requires the main worktree to be clean** and on `bots`; it cherry-picks slice
   commits in order, so a conflict stops it with instructions rather than half-integrating.
-* **The live stack's binary can drift from the image** if someone ran `./dev-loop.sh` (no `--stack`)
-  against it. `./stack.sh live` and `tools/framework/framework promotion check` print that drift explicitly;
-  a promote fixes it.
+* **The live stack's binary must be the image's**: `./stack.sh live` and `tools/framework/framework promotion check`
+  print a difference; a promote fixes it.
 
 ## Slice details worth knowing
 

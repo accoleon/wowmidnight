@@ -57,7 +57,7 @@
 #   ./stack.sh list                        every slice stack and its state and age, plus any
 #                                          *unregistered* stack directory under stacks/active/ (a
 #                                          skeleton with no .env, which `list` used to skip and
-#                                          `rm --all` never reached) and any orphaned builder
+#                                          `rm --all` never reached)
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
 #   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh;
@@ -504,6 +504,11 @@ normalize_client_env() { # normalize_client_env <name>
 
 compose() { # compose <name> <compose args...> - the stack tool's slice compose, with the .env repair
     normalize_client_env "$1"
+    if [ "${2:-}" = up ]; then
+        ensure_slice_server "$1"
+        # The compile service watches this slice's tree from here on (docs/build-tooling.md). A slice runs without it.
+        "${COMPILER:-$ROOT/tools/build/compiler}" up || info "warning: the compile service did not start; ./dev-loop.sh --stack $1 tries again"
+    fi
     compose_slice "$@"
 }
 exists() { [ -f "$(env_file "$1")" ]; }
@@ -838,7 +843,7 @@ cmd_new() {
     log "Creating stack '$name' under $dir"
     # Every bind-mount source exists before compose runs: the daemon would create a missing one as
     # root, which the services (running as this user, item 538) could not write.
-    mkdir -p "$dir/logs/worldserver" "$dir/logs/bnetserver" "$dir/deploy" "$dir/tree"
+    mkdir -p "$dir/logs/worldserver" "$dir/logs/bnetserver" "$dir/tree"
     if [ "$with_client" = 1 ]; then
         mkdir -p "$dir/client-evidence" "$dir/client-state/home" "$dir/client-state/xdg"
     fi
@@ -945,7 +950,6 @@ STACK_DIR=./stacks/active/$name
 LOGS_DIR=./stacks/active/$name/logs
 CONFIGS_DIR=./stacks/active/$name/configs
 STAGE_DIR=./stacks/active/$name/stage
-DEPLOY_DIR=./stacks/active/$name/deploy
 DATA_DIR=$data_dir
 DB_BUFFER_POOL=512M
 COMPOSE_PROFILES=$profiles
@@ -1110,7 +1114,7 @@ cmd_list() {
     # Age is the stack's creation stamp, which `new` writes into its README - the one datum that
     # says whether a stack is somebody's running work or a leftover. 32% of the slices created on
     # 2026-09-29..10-01 were never reaped (37 of 117; 6 of them by agents the 50-minute cap killed),
-    # and a leftover keeps 3 containers, its datadir and its builder alive.
+    # and a leftover keeps 3 containers and its datadir alive.
     local stale_hours="${STALE_HOURS:-6}" stale=() held_stacks=()
     # Rows are collected first and the widths taken from the longest value (item 434): a fixed
     # %-28s let a long branch or slice name push every later field out from under its header.
@@ -1171,21 +1175,8 @@ cmd_list() {
         printf '\ntemplate: none (./stack.sh template)\n'
     fi
 
-    # A builder is a `sleep infinity` container: cheap while it is up, but an orphan (its stack is
-    # gone) holds its RAM and its name for good, and this list is where a leftover gets noticed. Name
-    # them (the live stack's own builder keeps its name and is not an orphan). The compile budget is
-    # unaffected either way - `builder_jobs` divides by the builds in flight (their markers), never by
-    # running containers (2026-10-01), and a cycle no longer parks its builder between builds.
-    local b s orphans_b=""
-    for b in $(docker ps --filter 'name=-builder$' --format '{{.Names}}' 2>/dev/null || true); do
-        [ "$b" = "wowmidnight-builder" ] && continue
-        s="${b#wow-}"; s="${s%-builder}"
-        [ -d "$ACTIVE/$s" ] || orphans_b+=" $b"
-    done
-    [ -n "$orphans_b" ] && info "orphan builders (their stack is gone):$orphans_b - remove: docker rm -f$orphans_b"
-
     if [ "${#stale[@]}" -gt 0 ]; then
-        info "older than ${stale_hours}h (yours? a reaped stack frees its containers, datadir and builder): ${stale[*]}"
+        info "older than ${stale_hours}h (yours? a reaped stack frees its containers and datadir): ${stale[*]}"
         info "  reap them all: ./stack.sh rm --stale $stale_hours     (any one: ./stack.sh rm <name>)"
     fi
 
@@ -1713,13 +1704,11 @@ cmd_up() {
         log "Checking the compiled guides"
         if ensure_slice_guides "$n"; then rm -f "$(stack_dir "$n")/.fresh-db"; fi
     fi
-    restore_slice_deploy "$n"
     wait_world_ready "$n"; ensure_slice_rev "$n"
 }
 # down removes the stack's containers and its project network (the network holds an address pool slice for as long
 # as it exists, and a held stack stays down for days); `up` recreates both. Nothing durable lives in the containers:
-# the datadir, configs, logs and deploy dir are bind mounts, and `up` puts the deployed binaries back
-# (restore_slice_deploy). The builder is not a compose service and is untouched.
+# the datadir, configs, logs and the server's executables are bind mounts.
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" down; }
 
 # slice_busy <name> -> "<pid>: <command line>" of an `mplus-run play` or `dev-loop.sh --stack` of the slice,
@@ -2367,9 +2356,7 @@ cmd_rm() {
     docker rm -f "wow-$name-db" "wow-$name-worldserver" "wow-$name-bnetserver" "wow-$name-client" "wow-$name-builder" >/dev/null 2>&1 || true
     # `compose down` cannot name the network of a stack whose .env is gone, so remove it by name as well.
     docker network rm "$(slice_network "$name")" >/dev/null 2>&1 || true
-    # Its own build directory (stacks/active/<name>/build) leaves with the stack directory at the
-    # bottom of this function - it is a host dir now, not a docker volume, so there is no volume to
-    # remove here. The ccache volume is shared with every stack and stays.
+    # Its objects ($RUNTIME_ROOT/compile/<name>) are deleted by the compile service once the directory is gone.
 
     local br; br="$(git -C "$dir/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
     git -C "$TREE" worktree remove --force "$dir/tree" >/dev/null 2>&1 || true

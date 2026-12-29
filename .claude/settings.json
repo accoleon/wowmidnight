@@ -26,7 +26,7 @@
       "Bash(./stack.sh:*)",
       "Bash(./client.sh:*)",
       "Bash(./dev-loop.sh --stack:*)",
-      "Bash(./dev-loop.sh --status:*)",
+      "Bash(tools/build/compiler:*)",
       "Bash(./framework/work.sh status:*)",
       "Bash(./framework/work.sh check:*)",
       "Bash(./framework/work.sh hygiene:*)",
@@ -54,7 +54,6 @@
     "ask": [
       "Bash(tools/framework/framework prune prune:*)",
       "Bash(./framework/work.sh publish:*)",
-      "Bash(./dev-loop.sh)",
       "Bash(./stack.sh template:*)",
       "Bash(docker compose:*)",
       "Bash(./build-trinitycore.sh:*)",

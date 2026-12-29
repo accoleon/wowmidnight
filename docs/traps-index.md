@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-75 records: 10 guard, 46 advisory, 19 enforced.
+74 records: 9 guard, 46 advisory, 19 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -35,7 +35,6 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
 | `stack-sweep-resumed-stack` | Container, stack and agent lifecycle | guard | `stack.sh` | — |
 | `conf-dir-recursive` | Framework config and RBAC | guard | `framework/lib/guards.mjs:confScanVerdict` | — |
-| `force-recreate-restores-image` | Image builds, recreate and rebuild cost | guard | `dev-loop.sh` | — |
 | `bind-mount-mv-exdev` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `git-clean-deletes-links` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `symlink-copy-H` | Runtime trees, symlinks and relocation | guard | `stack.sh:copy_reflink` | — |

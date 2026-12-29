@@ -65,9 +65,10 @@ required.
   linked worktree is refused (slice work uses `./dev-loop.sh`), and `--rev <sha>` must be on the branch.
   Vanilla mode (`--no-framework`, or the upstream revision through `--rev`) takes `origin/master`
   whatever the checkout is on.
-- The image build is **persistent and incremental**, not a fresh tree per build: staged sources, objects
-  and the CMake cache survive between builds in BuildKit cache mounts, and packaging stays per build. The
-  cache ids, the invalidation rules and the smoke recipes have **one home**: `docs/build-tooling.md`.
+- The image build is **persistent and incremental**: the host's one compile service (`tools/build/compiler`, the
+  container `wowmidnight-compiler`) compiles the revision with the slices' ccache, ahead of their work, and the
+  Dockerfile packages the result. The service starts with the first slice or build and ends when it is idle. How it
+  works, the invalidation rules and the smoke recipes have **one home**: `docs/build-tooling.md`.
 - The image records what it was built from at `/etc/wowmidnight-build-identity`, and
   `worldserver --version` prints `<sha> … (bots branch)` with **no `+`** — the tree is clean by
   construction.
@@ -100,7 +101,7 @@ index of `tools/`.
 ```
 wowmidnight/
 ├── docker-compose.yml, docker/, .dockerignore   # live stack, server image recipe, build context allowlist
-├── build-trinitycore.sh, dev-loop.sh, stack.sh  # image build, fast C++ loop (docs/build-tooling.md), per-slice stacks (docs/dev-stacks.md)
+├── build-trinitycore.sh, dev-loop.sh, stack.sh  # image build, a slice's C++ loop (docs/build-tooling.md), per-slice stacks (docs/dev-stacks.md)
 ├── update-*.sh, extract-client-data.sh          # self-update scripts (wow-self-updating)
 ├── stacks/          # per-slice state (active/<name> is ignored except compose.slice.yml)
 ├── configs/         # bnetserver.conf, worldserver.conf, bots.d/bots.conf

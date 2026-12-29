@@ -7,7 +7,7 @@
 
   tsan gate --rev SHA [--seconds N] [--bots N] [--keep]
       stand up a throwaway stack `tsan` on SHA (./stack.sh new), build it with clang -DTSAN=1
-      (RelWithDebInfo, the stack's own build directory; ./dev-loop.sh --stack), boot it with the
+      (RelWithDebInfo, ./dev-loop.sh --stack), boot it with the
       auto-login pool for N seconds after the worldserver is ready, read every ThreadSanitizer
       report the run printed, then remove the stack (unless --keep).
   tsan nightly [--install|--uninstall|--status]
@@ -24,7 +24,7 @@ Bots reports, one `<function or file substring>  <reason>` per line; a report wh
 match an entry is reported as suppressed.
 
 The runtime image has no llvm-symbolizer, so TSan prints `(worldserver+0xOFFSET)` frames; they are
-symbolized here with the builder container's llvm-symbolizer against the build tree's binary.
+symbolized here with the compile container's llvm-symbolizer against the build tree's binary.
 
 Exit: 0 no failing report, 1 a failing report (each printed), 2 usage / the run could not be made.
 """
@@ -49,8 +49,16 @@ ROOT = Path(__file__).resolve().parents[2]
 STACK = os.environ.get("WOW_TSAN_STACK") or "tsan"
 SUPPRESSIONS = Path(__file__).resolve().parent / "suppressions.txt"
 BOTS_DIR = "/src/server/game/Bots/"
-BUILD_ENV = {"BUILD_TYPE": "RelWithDebInfo", "TRINITY_EXTRA_CMAKE_ARGS": "-DTSAN=1"}
-OBJ = "/build/bin/RelWithDebInfo/bin/worldserver"
+BUILD_ENV = {"TRINITY_BUILD_TYPE": "RelWithDebInfo", "TRINITY_EXTRA_CMAKE_ARGS": "-DTSAN=1"}
+COMPILER = os.environ.get("COMPILER_NAME") or "wowmidnight-compiler"
+
+
+def obj_path(stack):
+    """The build tree's binary (it has the debug info), at the same path in the compile container and on the host."""
+    sys.path.insert(0, str(ROOT / "tools/lib"))
+    import landing_lock
+    return str(landing_lock.runtime_root() / "compile" / stack / "build/bin/RelWithDebInfo/bin/worldserver")
+
 
 ANSI = re.compile(rb"\x1b\[[0-9;]*m")
 FRAME = re.compile(r"^\s+#(\d+) .*\((worldserver)\+(0x[0-9a-f]+)\)")
@@ -272,7 +280,7 @@ def gate(rev, seconds, bots, keep, stack=STACK):
         raw = logs_since(f"wow-{stack}-worldserver", since)
         if b"ThreadSanitizer: unexpected memory mapping" in raw or b"FATAL: ThreadSanitizer" in raw:
             raise Fail("the TSan runtime refused to start:\n" + raw[-2000:].decode(errors="replace"))
-        return judge(raw, f"wow-{stack}-builder", OBJ)
+        return judge(raw, COMPILER, obj_path(stack))
     finally:
         if keep:
             say(f"tsan: stack '{stack}' kept (./stack.sh rm {stack} removes it)")
@@ -297,8 +305,8 @@ def gate_cmd(rev, seconds, bots, keep):
 @cli.command("report")
 @click.option("--container", default=f"wow-{STACK}-worldserver")
 @click.option("--since", default="0", help="docker logs --since (default: the whole container log)")
-@click.option("--builder", default=f"wow-{STACK}-builder")
-@click.option("--obj", default=OBJ)
+@click.option("--builder", default=COMPILER)
+@click.option("--obj", default=lambda: obj_path(STACK))
 def report_cmd(container, since, builder, obj):
     sys.exit(judge(logs_since(container, since), builder, obj))
 

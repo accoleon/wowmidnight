@@ -77,7 +77,7 @@ for line in sys.stdin:
 PY
 chmod +x "$TMP/bin/docker"
 
-run() { PATH="$TMP/bin:$PATH" FAKE_LOG="$TMP/log" "$TMP/tool/tsan" report --container x --builder y 2>&1; }
+run() { PATH="$TMP/bin:$PATH" FAKE_LOG="$TMP/log" "$TMP/tool/tsan" report --container x --builder y --obj z 2>&1; }
 
 out=$(run); rc=$?
 if [ "$rc" = 1 ]; then ok "a race whose access is in a Bots function exits 1"; else bad "exit $rc, want 1: $out"; fi
