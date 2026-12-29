@@ -1,17 +1,14 @@
-"""Shared fixtures for the roadmap CLI's unit tests: the module loaded from its extensionless script, a fixture
+"""Shared fixtures for the roadmap CLI's unit tests: the module, a fixture
 master per test (never the shared one), and `cli` to call `main(argv)` in-process.
 
 Run: uv run --with pytest --with hypothesis python -m pytest -q tools/roadmap/tests"""
-import importlib.machinery
-import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "roadmap"
-_loader = importlib.machinery.SourceFileLoader("roadmap_cli", str(SRC))
-rm = importlib.util.module_from_spec(importlib.util.spec_from_loader("roadmap_cli", _loader))
-_loader.exec_module(rm)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import roadmap_cli as rm  # noqa: E402
 
 
 def rec(num, lifecycle="open", **kw):

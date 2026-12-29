@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import subprocess
+from pathlib import Path
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -62,7 +63,7 @@ def test_backup_then_restore_brings_the_master_back_and_keeps_later_events(maste
 def test_concurrent_writers_never_fail_and_every_write_is_logged(master, root):
     master([rec(1)])
     env = dict(os.environ, ROADMAP_ROOT=str(root), WOW_REFRESH_CMD="true")
-    procs = [subprocess.Popen([str(rm.__file__), "record", "1", "--no-usage", "--note", f"n{i}"], env=env,
+    procs = [subprocess.Popen([str(Path(rm.__file__).with_name("roadmap")), "record", "1", "--no-usage", "--note", f"n{i}"], env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for i in range(20)]
     errs = [p.communicate()[1] for p in procs]
     assert [p.returncode for p in procs] == [0] * 20, errs

@@ -11,13 +11,17 @@
 #
 # Usage: tools/stack/tests/rm-guard.sh
 #
-# shellcheck disable=SC2015  # fail() exits, so `A && B || fail` cannot run it after a passing A && B
+# shellcheck disable=SC2015,SC2329  # fail() exits, so `A && B || fail` cannot run it after a passing A && B; run_sections invokes the functions
 set -euo pipefail
 export COMPILER=true   # no compile service
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REAL="$(cd "$HERE/../../.." && pwd)"
 
+# shellcheck source=tools/tests/sections.sh
+source "$REAL/tools/tests/sections.sh"
+
+section_begin() { # a scratch stack root of the section's own
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -61,6 +65,8 @@ cp "$REAL/stack.sh" "$TMP/repo/stack.sh"
 ln -s "$REAL/tools" "$TMP/repo/tools"
 git -C "$TMP/repo/trinitycore" init -q -b bots
 git -C "$TMP/repo/trinitycore" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+}
+section_end() { printf '%d assertions passed\n' "$pass"; }
 
 pass=0
 fail() { printf 'FAIL  %s\n' "$1"; exit 1; }
@@ -76,6 +82,37 @@ mkprobe() { # mkprobe <name> <clean|dirty>
     return 0
 }
 
+mkheld() { # mkheld <name> <landed|unlanded> - a just-created held stack on slice/<name>
+    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
+    mkprobe "$n" clean
+    git -C "$t" checkout -q -b bots
+    git -C "$t" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+    git -C "$t" checkout -q -b "slice/$n"
+    if [ "$2" = landed ]; then
+        printf 'a\n' > "$t/f"; git -C "$t" add f
+        git -C "$t" -c user.email=t@t -c user.name=t commit -q -m work
+        git -C "$t" checkout -q bots; git -C "$t" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null; git -C "$t" checkout -q "slice/$n"
+    else
+        printf 'b\n' > "$t/g"; git -C "$t" add g
+        git -C "$t" -c user.email=t@t -c user.name=t commit -q -m unlanded
+    fi
+    printf 'created at %s.\n' "$(date -Is)" > "$TMP/repo/stacks/active/$n/README.md"
+    printf '%s\nitem 0: probe\n' "$(date -Is)" > "$TMP/repo/stacks/active/$n/.hold"
+}
+held_item() { # held_item <name> <landed|unlanded> <reason> - mkheld, then the reason and a promoted revision holding the commit
+    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
+    mkheld "$n" "$2"
+    # replay the commit onto bots with another committer date: a different commit with the same patch-id, so the
+    # branch is not an ancestor of the promoted revision
+    git -C "$t" checkout -q bots; git -C "$t" reset -q --hard bots~1
+    GIT_COMMITTER_DATE="2000-01-01T00:00:00" git -C "$t" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null
+    git -C "$t" checkout -q "slice/$n"
+    printf '%s\n%s\n' "$(date -Is)" "$3" > "$TMP/repo/stacks/active/$n/.hold"
+    git -C "$t" update-ref refs/promoted/bots "$(git -C "$t" rev-parse bots)"
+}
+sweep_other() { out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true; }
+
+t_rm() {
 # 1. a dirty worktree: rm refuses, and nothing is torn down
 mkprobe p1 dirty
 set +e; out="$("$TMP/repo/stack.sh" rm p1 2>&1)"; rc=$?; set -e
@@ -125,25 +162,10 @@ printf '2020-01-01T00:00:00+00:00\n' > "$TMP/repo/stacks/active/p7/.released"
 set +e; out="$("$TMP/repo/stack.sh" rm --stale 1 2>&1)"; rc=$?; set -e
 [ -d "$TMP/repo/stacks/active/p7" ] && fail "stale sweep kept a stack released long ago"
 ok "stale sweep keeps a just-released stack, reaps an old release"
-
-# 5c. a young held stack is reaped once its branch is in `bots` (landed), and kept while it is not
-mkheld() { # mkheld <name> <landed|unlanded> - a just-created held stack on slice/<name>
-    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
-    mkprobe "$n" clean
-    git -C "$t" checkout -q -b bots
-    git -C "$t" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
-    git -C "$t" checkout -q -b "slice/$n"
-    if [ "$2" = landed ]; then
-        printf 'a\n' > "$t/f"; git -C "$t" add f
-        git -C "$t" -c user.email=t@t -c user.name=t commit -q -m work
-        git -C "$t" checkout -q bots; git -C "$t" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null; git -C "$t" checkout -q "slice/$n"
-    else
-        printf 'b\n' > "$t/g"; git -C "$t" add g
-        git -C "$t" -c user.email=t@t -c user.name=t commit -q -m unlanded
-    fi
-    printf 'created at %s.\n' "$(date -Is)" > "$TMP/repo/stacks/active/$n/README.md"
-    printf '%s\nitem 0: probe\n' "$(date -Is)" > "$TMP/repo/stacks/active/$n/.hold"
 }
+
+t_held() {
+# 5c. a young held stack is reaped once its branch is in `bots` (landed), and kept while it is not
 mkheld p8 landed
 mkheld p9 unlanded
 printf '[{"id":1,"num":8,"branch":"slice/p8","state":"landed"}]\n' > "$ROWS"
@@ -179,22 +201,12 @@ echo '[]' > "$ROWS"
 out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true
 [ -d "$TMP/repo/stacks/active/p11" ] && fail "sweep kept a held stack whose branch is an ancestor of the promoted revision"
 ok "held-stack sweep: kept while the lock is held and unless the queue row is landed; promoted ancestry reaps"
+}
 
+t_held_other_branch() {
 # 5f. a held stack whose item landed through another branch: the hold reason names `item N`, the roadmap lists N
 # as verified, and every commit of the branch is in the promoted revision
 # by patch-id (at least one commit of its own). Kept otherwise.
-held_item() { # held_item <name> <landed|unlanded> <reason> - mkheld, then the reason and a promoted revision holding the commit
-    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
-    mkheld "$n" "$2"
-    # replay the commit onto bots with another committer date: a different commit with the same patch-id, so the
-    # branch is not an ancestor of the promoted revision
-    git -C "$t" checkout -q bots; git -C "$t" reset -q --hard bots~1
-    GIT_COMMITTER_DATE="2000-01-01T00:00:00" git -C "$t" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null
-    git -C "$t" checkout -q "slice/$n"
-    printf '%s\n%s\n' "$(date -Is)" "$3" > "$TMP/repo/stacks/active/$n/.hold"
-    git -C "$t" update-ref refs/promoted/bots "$(git -C "$t" rev-parse bots)"
-}
-sweep_other() { out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true; }
 echo '[{"id":1,"num":77,"branch":"slice/other","state":"landed"},{"id":2,"num":77,"branch":"slice/q1","state":"blocked"}]' > "$ROWS"
 printf '77\tverified\tP1\n' > "$LIFE"
 held_item q1 landed "item 77: held for review"
@@ -242,7 +254,9 @@ sweep_other
 [ -d "$TMP/repo/stacks/active/q7" ] || fail "sweep reaped a held branch with no commit of its own: $out"
 rm -rf "$TMP/repo/stacks/active/q7"
 ok "held-stack sweep: an item landed through another branch reaps, open or finished; extra commit, auto-verify-failed, no item, unreadable roadmap, empty branch keep"
+}
 
+t_squashed() {
 # 5g. a held stack whose tip a promoted commit names in a Squashed-Slice trailer is reaped; one that moved on is kept
 echo '[]' > "$ROWS"
 for n in s1 s2; do
@@ -269,7 +283,9 @@ sweep_other
 { [ -d "$TMP/repo/stacks/active/b2" ] && [ -d "$TMP/repo/stacks/active/b3" ]; } || fail "sweep removed a young or non-build directory: $out"
 rm -rf "$TMP/repo/stacks/active/b2" "$TMP/repo/stacks/active/b3"
 ok "stale sweep removes an old build leftover only"
+}
 
+t_landing_lock_and_reset_db() {
 # 5e. `rm` keeps an in-bots branch while the landing lock is held; --drop-branch still drops; a free lock deletes
 mkslicetree() { # mkslicetree <name> - a worktree of the real TrinityCore repo on slice/<name>, its commit cherry-picked into bots
     local n="$1" t="$TMP/repo/stacks/active/$1/tree"
@@ -333,5 +349,6 @@ set +e; out="$("$TMP/repo/stack.sh" reset-db r1 2>&1)"; rc=$?; set -e
 compgen -G "$R1/logs/worldserver/bots-events.sqlite*" >/dev/null && fail "reset-db kept the event archive"
 [ -e "$R1/.fresh-db" ] && ! grep -q CLIENT_ACCOUNT_ID "$R1/.env" || fail "reset-db left no work for up"
 ok "reset-db replaces the datadir and the event archive, keeps the build directory"
+}
 
-printf '\n%d assertions passed\n' "$pass"
+run_sections t_rm t_held t_held_other_branch t_squashed t_landing_lock_and_reset_db

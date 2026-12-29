@@ -19,6 +19,8 @@ HERE="$(cd "$(dirname "$(readlink -f -- "$0")")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=framework/tests/lib-fixture.sh
 source "$HERE/lib-fixture.sh"
+# shellcheck source=tools/tests/sections.sh
+source "$REPO/tools/tests/sections.sh"
 
 # The fixture's git repos must not inherit a hook's or an agent's git environment (run-all.sh already
 # scrubs these, but this suite is also run standalone). GIT_CONFIG_GLOBAL/SYSTEM = /dev/null makes
@@ -35,8 +37,9 @@ mkdir -p "$BASE" || exit 1
 # `set -uo pipefail` (no -e) would let the following git calls run somewhere real. Fail closed.
 FIX="$(mktemp -d "$BASE/run.XXXXXX")" || exit 1
 [ -n "$FIX" ] || exit 1
-BIN="$FIX/bin"
-mkdir -p "$BIN"
+TOP="$FIX"
+section_begin() { FIX="$TOP/$1"; BIN="$FIX/bin"; mkdir -p "$BIN"; }
+section_end() { printf '%d passed, %d failed\n' "$pass" "$fail"; [ "$fail" = 0 ]; }
 cleanup() { rm -rf "$FIX"; }
 trap cleanup EXIT
 
@@ -83,6 +86,7 @@ snap_repo() {
     }
 }
 
+t_help() {
 R="$FIX/help/root"; make_root "$REPO" "$R" "$BIN"
 
 echo "================ help ================"
@@ -99,7 +103,9 @@ check "no args -> exit 0 (the default is help)" "$RC" "0"
 run wsh "$R" bogus
 check "an unknown command -> exit 1" "$RC" "1"
 has   "an unknown command names it" "$ERR" "unknown command 'bogus' (try: ./work.sh help)"
+}
 
+t_start() {
 echo "================ start ================"
 ST="$FIX/start/root"; make_root "$REPO" "$ST" "$BIN"
 git -C "$ST/trinitycore" checkout -q master
@@ -142,7 +148,9 @@ rm -f "$ST/framework/bots.bundle"
 run wsh "$ST" start
 check "start <no bundle> -> exit 1" "$RC" "1"
 has   "start names the missing bundle" "$ERR" "no bundle at"
+}
 
+t_status() {
 echo "================ status ================"
 SS="$FIX/status/root"; make_root "$REPO" "$SS" "$BIN"
 run wsh "$SS" status
@@ -197,7 +205,9 @@ git -C "$S397B/trinitycore" fetch -q fork master
 run wsh_upstream "$S397B" fork/master status
 check "status <non-origin UPSTREAM, master in sync> -> exit 0" "$RC" "0"
 hasnt "397: no warning when local master matches the non-origin UPSTREAM" "$OUT" "WARNING: local master is not"
+}
 
+t_check() {
 echo "================ check ================"
 CK="$FIX/check/root"; make_root "$REPO" "$CK" "$BIN"
 run wsh "$CK" check
@@ -220,7 +230,9 @@ check "check <moved upstream> -> exit 1" "$RC" "1"
 has   "check reports the failed verdict" "$OUT" "verdict  : FAILED"
 has   "check reports the branch not contained" "$OUT" "ancestry : origin/master <SHA> NOT contained"
 has   "check names the remedy" "$ERR" "bots does not contain origin/master - run ./framework/work.sh rebase"
+}
 
+t_rebase() {
 echo "================ rebase ================"
 RB="$FIX/rebase/root"; make_root "$REPO" "$RB" "$BIN"
 upstream_commit "$RB-upstream.git" README.md "upstream moved" "upstream: moved"
@@ -248,7 +260,9 @@ check "rebase --abort -> exit 0" "$RC" "0"
 check "rebase --abort restored the branch" "$(git -C "$RC2/trinitycore" symbolic-ref --short HEAD)" "bots"
 check "rebase --abort restored the tip" "$(git -C "$RC2/trinitycore" rev-parse bots)" "$PRE_BOTS"
 check "rebase --abort left a clean tree" "$(git -C "$RC2/trinitycore" status --porcelain)" ""
+}
 
+t_publish() {
 echo "================ publish ================"
 PB="$FIX/publish/root"; make_root "$REPO" "$PB" "$BIN"
 run wsh "$PB" publish
@@ -294,7 +308,9 @@ check "the bundle path is still a symlink" "$([ -L "$PB/framework/bots.bundle" ]
 check "the link still names the runtime file" "$(readlink "$PB/framework/bots.bundle")" "$FIX/publish/runtime/framework/bots.bundle"
 check "the runtime file names the new branch tip" "$(git -C "$PB/trinitycore" bundle list-heads "$FIX/publish/runtime/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$PB/trinitycore" rev-parse bots)"
 check "publish leaves no temp file beside the runtime file" "$(find "$FIX/publish/runtime/framework" -mindepth 1 -name '.bots.bundle.*' | wc -l | tr -d ' ')" "0"
+}
 
+t_integrate() {
 echo "================ integrate ================"
 IN="$FIX/integrate/root"; make_root "$REPO" "$IN" "$BIN"
 (
@@ -350,7 +366,9 @@ run wsh "$IN2" integrate slice/named
 check "integrate <named ready branch> -> exit 0" "$RC" "0"
 has   "integrate replays the named branch" "$OUT" "slice/named: replaying 1 commit(s) onto bots"
 check "the named branch landed in bots" "$(git -C "$IN2/trinitycore" log --format=%s bots | grep -c '^slice: named1$')" "1"
+}
 
+t_hygiene() {
 echo "================ hygiene ================"
 HY="$FIX/hygiene/root"; make_root "$REPO" "$HY" "$BIN"
 (
@@ -402,7 +420,9 @@ GUARDS_NOSLICES
 run wsh "$HY" hygiene
 check "hygiene <guards with no slices line> -> exit 1" "$RC" "1"
 has   "hygiene names the missing slices line" "$OUT" "slices   : unknown (guards integration failed: no slices line in the report)"
+}
 
+t_promote() {
 echo "================ promote ================"
 PR="$FIX/promote/root"; make_root "$REPO" "$PR" "$BIN"
 : > "$FIX/calls.log"
@@ -462,7 +482,9 @@ run wsh "$PR" promote
 check "promote <failing build> -> nonzero" "$([ "$RC" != 0 ] && echo nonzero || echo zero)" "nonzero"
 check "a failing build never composes" "$(grep -c 'up -d --force-recreate' "$FIX/calls.log" || true)" "0"
 rm -f "$PR/build-fail"
+}
 
+t_finish() {
 echo "================ finish / log ================"
 FL="$FIX/finish/root"; make_root "$REPO" "$FL" "$BIN"
 run wsh "$FL" finish
@@ -477,7 +499,9 @@ run wsh "$FL" log
 check "log -> exit 0" "$RC" "0"
 has   "log lists the framework commit" "$OUT" "bots: framework"
 hasnt "log does not list upstream commits" "$OUT" "upstream: base"
+}
 
+t_detached() {
 echo "================ detached HEAD (item 399) ================"
 DET="$FIX/detached/root"; make_root "$REPO" "$DET" "$BIN"
 git -C "$DET/trinitycore" checkout -q --detach
@@ -493,7 +517,6 @@ run wsh "$DET" start
 check "start <detached HEAD> -> exit 0" "$RC" "0"
 has   "399: start attaches the existing branch from a detached HEAD" "$OUT" "Attached to existing 'bots'"
 check "399: start put HEAD back on bots" "$(git -C "$DET/trinitycore" symbolic-ref --short HEAD)" "bots"
+}
 
-echo
-echo "=== $pass passed, $fail failed ==="
-[ "$fail" = 0 ] || exit 1
+run_sections t_help t_start t_status t_check t_rebase t_publish t_integrate t_hygiene t_promote t_finish t_detached
