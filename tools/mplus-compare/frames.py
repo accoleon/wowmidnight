@@ -96,26 +96,29 @@ def results(plan):
 
 
 def attempted(makes):
-    """What the functions `makes` return, the MC.Fail one raises in its place. One may return, or be, a generator, which yields its plan once, is sent its results and returns
-    its value: the plans of all of them are collected together."""
-    def of(step):
-        try:
-            return step()
-        except StopIteration as end:
-            return end.value
-        except MC.Fail as e:
-            return e
+    """What the functions `makes` return, the MC.Fail one raises in its place. One may return, or be, a generator, which yields a plan, is sent its results, may
+    yield another and returns its value: the plans of all of them are collected together."""
+    out, waiting = [], []
 
-    out, running = [], {}
+    def step(i, call):
+        try:
+            out[i] = call()
+        except StopIteration as end:
+            out[i] = end.value
+        except MC.Fail as e:
+            out[i] = e
+        else:
+            return True
+        return False
+
     for i, make in enumerate(makes):
-        made = make if inspect.isgenerator(make) else of(make)
-        out.append(made)
-        if inspect.isgenerator(made):
-            plan = of(lambda: next(made))       # noqa: B023  (called at once)
-            running, out[i] = (running | {i: (made, plan)}, None) if isinstance(plan, dict) else (running, plan)
-    got = results({(i, name): frame for i, (_, plan) in running.items() for name, frame in plan.items()})
-    for i, (made, plan) in running.items():
-        out[i] = of(lambda: made.send({name: got[i, name] for name in plan}))       # noqa: B023
+        out.append(None)
+        if inspect.isgenerator(make) or step(i, make) and inspect.isgenerator(out[i]):
+            waiting.append((i, make if inspect.isgenerator(make) else out[i], None))
+    while waiting:
+        running = [(i, made, out[i]) for i, made, got in waiting if step(i, lambda: made.send(got))]       # noqa: B023  (called at once)
+        got = results({(i, name): frame for i, _, plan in running for name, frame in plan.items()})
+        waiting = [(i, made, {name: got[i, name] for name in plan}) for i, made, plan in running]
     return out
 
 
@@ -173,6 +176,16 @@ def source(shape, asked):
         out = out if predicate is None else out.filter(predicate)
         yield out if n_rows is None else out.head(n_rows)
     return shared(register_io_source(read, schema=shape, is_pure=True))
+
+
+def asked(db, shape, sql):
+    """The rows of one query as a lazy frame, `row` their place in its order."""
+    def read(columns, predicate, n_rows, _):
+        out = readers().submit(query, db.path, sql, getattr(db, "live", False)).result().with_row_index("row").select(
+            col(c).cast(kind) for c, kind in dict(row=pl.Int64, **shape).items() if not columns or c in columns)
+        out = out if predicate is None else out.filter(predicate)
+        yield out if n_rows is None else out.head(n_rows)
+    return shared(register_io_source(read, schema=dict(row=pl.Int64, **shape), is_pure=True))
 
 
 def of_parties(parties, spans, shape, make):

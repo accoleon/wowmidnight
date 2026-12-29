@@ -1,0 +1,15 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""summoned LOG...: the creatures other creatures summon in stored logs, with the spell."""
+import collections
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import window  # noqa: E402
+M = window.load_tool()
+for x in sys.argv[1:]:
+    r = M.kills.opened(x, str(M.runtime_root() / "cache" / "warcraftlogs"))
+    print(x, collections.Counter((e, s) for _, s, e in M.kills.summons_of(r).values()).most_common(5))

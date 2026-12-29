@@ -146,7 +146,6 @@ def key_rows(keys):
     M = pl.LazyFrame([(i, g, P.members[g]["name"]) for i, P in enumerate(parties) for g in P.members], schema=dict(party=INT, member=INT, name=pl.String), orient="row")
     second = lambda c: frames.seconds(c - col("start"))  # noqa: E731
     timed = lambda x: x.join(K, on="party", how="left", maintain_order="left").rename({"party": "k"})  # noqa: E731
-    rows = lambda x, shape: timed(x).with_columns(t=second(col("t"))).select("k", *shape)  # noqa: E731
     read = lambda make, shape: timeline.queried(parties, spans, make, shape).with_row_index("seq").with_columns(col("seq").cast(INT))  # noqa: E731
 
     samples = read(lambda P, mine: f"select t, guid, hp, max_hp, flags, spell from member_sample where {mine} order by t",
@@ -231,41 +230,6 @@ def finish(rows):
     ordered = lambda name, by: rows[name].sort(*part, *by).with_row_index("idx").with_columns(col("idx").cast(INT))  # noqa: E731
     return dict(rows, casts=casts, taken=ordered("taken", ("t", "member", "amount", "spell")), healed=ordered("healed", ("t", "own", "member", "spell", "eff", "over")),
                 moving=rows["moving"].sort(*part, "t", "moves"))
-
-
-def listed(side, got):
-    """What `read_key` and `read_log` add to timeline's dictionary of a side."""
-    health = defaultdict(list)
-    for g, t, v, src, seq in got["health"].iter_rows():
-        health[g].append((t, v))
-    keep = lambda name, *cols: list(got[name].select(*cols).iter_rows())  # noqa: E731
-    out = dict(healer=side["healer"], health={g: health[g] for g in (side["members"] if side["log"] else health)}, taken=keep("taken", "t", "member", "amount", "spell"),
-               healed=keep("healed", "t", "own", "member", "spell", "eff", "over"), casts=[list(r) for r in keep("casts", "a", "b", "spell", "target", "broken")],
-               hurts=set(got["hurts"]["spell"]), moving=keep("moving", "t", "moves"), most=defaultdict(int, got["most"].iter_rows()),
-               fights=sorted(keep("fights", "a", "b")), made=keep("made", "t", "spell"))
-    return out
-
-
-def read(side, base, rows):
-    """One side as `read_key` and `read_log` give it: timeline's dictionary of its frames `base` and this one's of `rows`, all read at once."""
-    rows = finish(rows)
-    rows["fights"] = fights_of(rows["times"], [])
-    mine = {n: x.sort(*timeline.ORDERS[n], maintain_order=True) for n, x in base.items()}
-    rows["health"] = rows["health"].sort("t", "src", "seq")
-    got = frames.results({**{("base", n): x for n, x in mine.items()}, **{("own", n): x for n, x in rows.items()}})
-    plain = timeline.listed(side, {n: got["base", n] for n in base})
-    plain.update(listed(side, {n: got["own", n] for n in rows}))
-    return plain
-
-
-def read_log(selector, layout_path, cache_dir):
-    side = timeline.log_side(selector, layout_path, cache_dir)
-    return read(side, {**side["rows"], "freed": side["freed"]}, log_rows(side))
-
-
-def read_key(path, run, instance, layout_path, label):
-    side, base = timeline.one_key(path, run, instance, layout_path, label)
-    return read(side, base, {n: x.drop("k") for n, x in key_rows([side]).items()})
 
 
 def rows_of(sides_):

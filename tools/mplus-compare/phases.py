@@ -151,9 +151,8 @@ def identify(way, creatures):
 def arrival(track, point, radius, lo, hi):
     """(the first second from `lo` to `hi` at which the tank is within `radius` of `point`, its nearest distance in them or None
     without a place of it then)."""
-    track = [list(p) for p in track]
     start = MC.near_sample(track, lo, 1.0)
-    held = ([(lo, start[1], start[2])] if start else []) + [p for p in track if lo <= p[0] <= hi]
+    held = ([(lo, start[1], start[2])] if start else []) + MC.between(track, lo, hi)
     near = None
     for p in held:
         d = math.dist((p[1], p[2]), point)

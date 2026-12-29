@@ -1,7 +1,7 @@
 """`mplus-compare kills`: how long each creature of a dungeon lives, who damages it and the order a gather dies in, over whole keys, every
 stored log of about the keys' level beside every key of ours.
 
-Each side, a log or a key, is read into one plain dictionary (`read_log`, `read_key`), side by side in processes; `counted` puts what was done
+Each side, a log or a key, is read into one plain dictionary (`read_log`, `read_key`), all in one plan; `counted` puts what was done
 to each creature into it, from one plan over every side; `settle` gives every struck creature the second it appeared, and every number is
 counted from those by one rule. What a member does to a creature is the damage it deals to it, whatever deals
 it: area damage, cleave, pets (on their owner) and damage over time. The casts that name a creature are a column beside that and judge nothing.
@@ -13,11 +13,10 @@ side counts from the first blow on both, so that both read one clock.
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import multiprocessing
-import os
+import functools
 import statistics
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import byplace
@@ -88,6 +87,13 @@ def by_place(side, dealt):
     return out
 
 
+@functools.cache
+def opened(selector, cache_dir):
+    """A log by its name, one for all who read it."""
+    return MC.resolve_ref(selector, MC.log_cache(cache_dir))
+
+
+@functools.cache
 def summons_of(r):
     """{creature: (s, spell, entry)} of the creatures other creatures summon, by the summon events of any cached page: a filtered one tells of
     those it holds."""
@@ -103,14 +109,14 @@ def summons_of(r):
 
 def read_spells(selector, cache_dir):
     """{(creature entry, the spell that summons it)} of one log."""
-    return {(entry, spell) for _, spell, entry in summons_of(MC.resolve_ref(selector, MC.WclCache(cache_dir))).values()}
+    return {(entry, spell) for _, spell, entry in summons_of(opened(selector, cache_dir)).values()}
 
 
 def read_log(selector, layout_path, cache_dir):
-    layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.WclCache(cache_dir))
+    layout, r = places.Layout(Path(layout_path)), opened(selector, cache_dir)
     players, (actors, abilities) = r.players(), r.master()
     try:
-        rows, fight = places.log_rows(MC, layout, r)
+        rows, fight = yield from places.read_log_rows(MC, layout, r)
     except places.Fail as e:
         raise MC.Fail(str(e))
     entry = lambda i: (actors.get(i) or {}).get("gameID", 0)  # noqa: E731
@@ -123,8 +129,11 @@ def read_log(selector, layout_path, cache_dir):
     for e in r.events("Deaths", "Enemies", check=False):
         if e["type"] == "death":
             killed.setdefault(key(e, "target"), r.fs(e["timestamp"]))
-    aimed = [entry(target) for rows in MC.ref_player_casts(r, None, None).values() for _, spell, target, _ in rows
-             if npc(target) and spell not in MELEE]
+    r.events("Casts", "Friendlies")      # raises where no page covers the fight
+    creatures = {i: entry(i) for i in actors if npc(i)}
+    aimed = (yield dict(aimed=frames.log_made(r).filter(
+        ~col("made"), col("ts").is_between(r.start_ms, r.end_ms or 10 ** 15), col("source").is_in(list(players)), ~col("ability").is_in([*MC.NOT_A_CAST, *MELEE]).fill_null(False),
+        col("target").is_in(list(creatures))).select(entry=col("target").replace_strict(creatures, return_dtype=pl.Int64, default=None))))["aimed"].get_column("entry")
     deaths = [r.fs(e["timestamp"]) for e in r.events("Deaths", "Friendlies", check=False) if e["type"] == "death" and e.get("targetID") in players]
     ended = {b["encounter"] for b in layout.bosses}
     name = str(r.record.get("run_id") or r.selector)
@@ -144,21 +153,16 @@ def read_log(selector, layout_path, cache_dir):
                 names={a["gameID"]: a.get("name") for a in actors.values() if a.get("gameID") and a.get("type") != "Player"})
 
 
-def our_hits(db, key, rows):
-    """[(s, member, creature, amount + absorbed)] of the damage on creatures, damage thrown back at them left out, as in `rows.damage`."""
-    if not db.typed:
-        return [(x.t, x.guid, x.target, x.amount) for x in rows.damage]
-    guids = ",".join(str(int(g)) for g in key.members)
-    return [((t - key.start_ms) / 1000, g, target, amount) for t, g, target, amount in db.con.execute(
-        "select d.t, d.guid, u.guid, coalesce(d.amount, 0) + coalesce(d.absorbed, 0) from damage_done d join unit u on u.id=d.target "
-        f"where d.guid in ({guids}) and d.run_id=? and d.t between ? and ? and u.entry and not coalesce(d.flags, 0) & 4 order by d.t, d.id",
-        (key.run, key.start_ms, key.start_ms + int(rows.end * 1000)))]
+def our_hits(P, span):
+    """The damage of a party's members on creatures as a frame of HIT with what shields took, where the archive tells it; damage thrown back at them left out."""
+    if not P.db.typed:
+        return None
+    return (frames.hits([P], {0: span}).filter(~col("reflected")).sort("t", "id")
+            .select(t=frames.seconds(col("t") - P.start), member="guid", creature="target", amount="amount"))
 
 
-def read_key(path, run, instance, layout_path, label):
-    layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
-    key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    rows, ours = db.read(key, layout=layout), MC.Ours(str(path))
+def read_key(db, ours, key, rows, layout, label):
+    path, run, instance = str(db.path), key.run, key.instance
     lo, hi, second = key.start_ms, key.start_ms + int(rows.end * 1000), lambda t: (t - key.start_ms) / 1000
     fight = rows.side
     killed, combat = dict(fight.killed), {}
@@ -175,9 +179,13 @@ def read_key(path, run, instance, layout_path, label):
     ended = {e.encounter for e in rows.encounters if e.result == "kill"}
     read, _, why = phases.of_key(layout, path, key, rows, fight)
     damage = rows.hits.select("t", creature="target")
+    P = MC.Party(ours, run, key.group, lo, key.level, instance)
+    P.members = key.members
+    typed = our_hits(P, (lo, hi))
+    hits = rows.hits.select("t", member="guid", creature="target", amount="amount") if typed is None else (yield dict(hits=typed))["hits"]
     return dict(label=label, log=False, level=key.level, members={m: dict(spec=p["spec"], role=p["role"]) for m, p in key.members.items()},
-                life=lived(layout, fight, killed, ended), damage=damage, hits=pl.DataFrame(our_hits(db, key, rows), schema=HIT, orient="row"),
-                party=(str(path), key.run, key.group, key.start_ms, key.level, key.instance, key.members), span=(lo, hi), begun=begun, casts=casts, summons={},
+                life=lived(layout, fight, killed, ended), damage=damage, hits=hits,
+                party=(path, key.run, key.group, key.start_ms, key.level, key.instance, key.members), span=(lo, hi), begun=begun, casts=casts, summons={},
                 combat=combat, spells={}, names={}, notes=phases.said(read, f"key {label}") + ([f"key {label} is in no table by phase: {why}"] if why else []),
                 read=[] if why else read, fight=list(fight.fight), end=rows.end, deaths=[t for t, _ in rows.died])
 
@@ -539,7 +547,7 @@ def stored_logs(layout, levels, around):
 
 
 def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUND, cache=None):
-    """(logs, keys, {creature entry: the spells that summon it} by every stored log of the dungeon, notes): every key of the archives and every log of `refs`, else the stored ones of about their level, read in parallel."""
+    """(logs, keys, {creature entry: the spells that summon it} by every stored log of the dungeon, notes): every key of the archives and every log of `refs`, else the stored ones of about their level, read in one plan."""
     cache, found, notes = str(cache or MC.runtime_root() / "cache" / "warcraftlogs"), [], []
     for spec in specs:
         try:
@@ -554,25 +562,24 @@ def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUN
     found = [(db, k) for db, k in found if k.challenge_mode == layout.mode]
     wanted = list(dict.fromkeys(MC.run_id_of(r) for r in refs)) if refs else stored_logs(layout, {k.level for _, k in found}, around)
     many = len({db.label for db, _ in found}) > 1
-    MC.WclCache(cache)      # the index of the cache is written once, before the processes read it
-    with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=multiprocessing.get_context("fork")) as pool:
-        jobs = [pool.submit(read_key, str(db.path), k.run, k.instance, str(path), f"{db.label} {k.label}" if many else k.label) for db, k in found]
-        logs = []
-        for run, job in [(run, pool.submit(read_log, run, str(path), cache)) for run in wanted]:
-            try:
-                logs.append(job.result())
-            except MC.Fail as e:
-                if refs:
-                    raise
-                notes.append(f"log {run} is not read: {e}")
-        keys, known = [j.result() for j in jobs], defaultdict(set)
-        others = [d for d in stored_logs(layout, [0], 99) if d not in wanted]
-        for job in [pool.submit(read_spells, run, cache) for run in dict.fromkeys([*wanted, *others])]:
-            try:
-                for entry, spell in job.result():
-                    known[entry].add(spell)
-            except MC.Fail:      # a stored run without a cached page names no summons
-                pass
+    ours = {str(db.path): MC.Ours(str(db.path)) for db, _ in found}
+    reads = [partial(read_key, db, ours[str(db.path)], k, rows, layout, f"{db.label} {k.label}" if many else k.label)
+             for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found], layout))]
+    read = frames.attempted([*reads, *(partial(read_log, run, str(path), cache) for run in wanted)])
+    keys, logs, known = read[:len(reads)], [], defaultdict(set)
+    for run, log in zip([None] * len(keys) + wanted, read):
+        if isinstance(log, MC.Fail):
+            if refs or run is None:
+                raise log
+            notes.append(f"log {run} is not read: {log}")
+        elif run is not None:
+            logs.append(log)
+    for run in dict.fromkeys([*wanted, *(d for d in stored_logs(layout, [0], 99) if d not in wanted)]):
+        try:
+            for entry, spell in read_spells(run, cache):
+                known[entry].add(spell)
+        except MC.Fail:      # a stored run without a cached page names no summons
+            pass
     if not logs:
         raise MC.Fail("no stored log to compare these keys with: " + "; ".join(notes or [f"none within {around} levels"]))
     logs, twins = one_log_a_fight(logs)

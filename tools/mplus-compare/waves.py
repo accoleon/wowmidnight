@@ -17,59 +17,34 @@ WAVE = ["side", "wave"]
 MEMBER = ["side", "wave", "member"]
 
 
-def read_log(selector, layout_path, cache_dir):
-    return dict(topped.read_log(selector, layout_path, cache_dir), cache=cache_dir)
-
-
-def read_key(path, run, instance, layout_path, label):
-    side = topped.read_key(path, run, instance, layout_path, label)
-    P = next(p for p in MC.Ours(str(path)).parties() if p.run == run and p.instance == instance)
-    return dict(side, party=(str(path), P.run, P.group, P.start, P.level, P.instance, P.members))
-
-
 def blows_of(sides, entry):
     """The members' hits on creatures of `entry` on every side, `n` their place in the order of their side."""
-    out, ours, opened = [], [], {}
+    out, ours = [], [(i, side) for i, side in enumerate(sides) if not side["log"]]
     for i, side in enumerate(sides):
         if side["log"]:
-            r = MC.resolve_ref(side["label"], MC.WclCache(side["cache"]))
+            r = side["ref"]
             out.append(MC.sides.of(r, ()).log_blows(None).filter(col("actor").is_in(list(r.players())), col("entry") == entry)
                        .select(side=lit(i), t="s", member="actor", creature=pl.format("{}.{}", col("creature") // 1000, col("creature") % 1000), spell="spell", amount="amount")
                        .sort("t", "member", "creature", "spell", "amount").with_columns(n=pl.int_range(pl.len())))
-        else:
-            path, *key, members = side["party"]
-            Q = MC.Party(opened.get(path) or opened.setdefault(path, MC.Ours(path)), *key)
-            Q.members = members
-            ours.append((i, Q, side["end"]))
     if ours:
-        parties = [P for _, P, _ in ours]
-        spans = {n: (P.start, P.start + int(end * 1000)) for n, (_, P, end) in enumerate(ours)}
-        at = pl.LazyFrame([(n, i, int(P.start)) for n, (i, P, _) in enumerate(ours)], schema=dict(party=pl.Int64, side=pl.Int64, start=pl.Int64), orient="row")
-        out.append(frames.hits(parties, spans).filter(col("entry") == entry).join(at, on="party").sort("side", "t", "guid", "id")
+        spans = {n: (side["lo"], side["hi"]) for n, (_, side) in enumerate(ours)}
+        at = pl.LazyFrame([(n, i, int(side["lo"])) for n, (i, side) in enumerate(ours)], schema=dict(party=pl.Int64, side=pl.Int64, start=pl.Int64), orient="row")
+        out.append(frames.hits([side["party"] for _, side in ours], spans).filter(col("entry") == entry).join(at, on="party").sort("side", "t", "guid", "id")
                    .select("side", t=seconds(col("t") - col("start")), member="guid", creature=col("target").fill_null(""), spell="own_spell", amount="amount",
                            n=pl.int_range(pl.len()).over("side")))
     return pl.concat([x.select(col(c).cast(kind) for c, kind in BLOW.items()) for x in out]) if out else pl.LazyFrame(schema=BLOW)
 
 
-def table(parts, shape):
-    """One frame of [(the values of a row's first columns, the rows of the others)], `n` the row's place among them."""
-    every = [pl.LazyFrame(rows, schema=list(shape)[len(head):], orient="row", strict=False).select(
-        *[lit(v, shape[c]).alias(c) for c, v in zip(shape, head)], *[col(c).cast(kind, strict=False) for c, kind in list(shape.items())[len(head):]])
-        .with_columns(n=pl.int_range(pl.len())) for head, rows in parts if rows]
-    return pl.concat(every) if every else pl.LazyFrame(schema={**shape, "n": pl.Int64})
-
-
 def plan(sides, entry, summons, burns):
-    """{waves, members, damage, presses}: the finished rows of the waves of every side, `side` its number among `sides`."""
+    """{waves, members, damage, presses, names}: the finished rows of the waves of every side, `side` its number among `sides`, the logs first."""
     member = dict(side=pl.Int64, member=pl.Int64)
-    casts = table([((i,), [(t, begun, spell) for t, begun, spell, _, _ in side["enemy"]]) for i, side in enumerate(sides)],
-                  dict(side=pl.Int64, t=pl.Float64, begun=pl.Boolean, spell=pl.Int64))
-    taken = table([((i,), side["taken"]) for i, side in enumerate(sides)], dict(**{"side": pl.Int64}, t=pl.Float64, member=pl.Int64, value=pl.Float64, spell=pl.Int64))
-    healed = table([((i,), [(x[0], x[2], x[4]) for x in side["healed"]]) for i, side in enumerate(sides)],
-                   dict(side=pl.Int64, t=pl.Float64, member=pl.Int64, value=pl.Float64))
-    health = table([((i, g), v) for i, side in enumerate(sides) for g, v in side["health"].items()], dict(**member, t=pl.Float64, value=pl.Float64))
-    raw = table([((i, g), [(x[0], x[1]) for x in v]) for i, side in enumerate(sides) for g, v in side["raw"].items()], dict(**member, t=pl.Float64, spell=pl.Int64))
-    dead = table([((i, g), v) for i, side in enumerate(sides) for g, v in side["dead"].items()], dict(**member, t=pl.Float64, back=pl.Float64))
+    of, healer = timeline.rows_of(sides), topped.rows_of(sides)
+    casts = of["enemy"].select("t", "spell", side="s", begun="begin", n="seq")
+    taken = healer["taken"].select("t", "member", "spell", side="s", value="amount")
+    healed = healer["healed"].select("t", "member", side="s", value="eff")
+    health = healer["health"].select("t", "member", side="s", value="v")
+    raw = of["raw"].select("t", "member", "spell", "grp", "rank", "nth", "id", side="s")
+    dead = pl.LazyFrame([(i, g, *v) for i, side in enumerate(sides) for g, every in side["dead"].items() for v in every], schema=dict(**member, t=pl.Float64, back=pl.Float64), orient="row", strict=False)
     crew = pl.LazyFrame([(i, g) for i, side in enumerate(sides) for g in side["members"]], schema=member, orient="row")
 
     begun = (casts.filter(~col("begun"), col("spell") == summons).sort("side", "t", "n").select("side", at="t", wave=pl.int_range(pl.len()).over("side"))
@@ -98,7 +73,8 @@ def plan(sides, entry, summons, burns):
         members=members.select(*MEMBER, first=col("first") - col("at"), on=col("on").fill_null(0), burns=col("burns").fill_null(0), burnt=col("burnt").fill_null(0),
                                low="low", healed=col("healed").fill_null(0), died=col("died").fill_null(False)),
         damage=mine.group_by(*MEMBER, "spell").agg(amount=col("amount").sum(), n=col("n").min()).sort(*MEMBER, "n"),
-        presses=within(raw, col("at") - 3, col("end")).sort(*MEMBER, "n").select(*MEMBER, "spell"))
+        presses=within(raw, col("at") - 3, col("end")).sort(*MEMBER, "grp", "t", "rank", "nth", "id").select(*MEMBER, "spell"),
+        names=of["names"].sort("s", "seq").select("s", "spell", "name"))
 
 
 def waves_of(sides, got):
@@ -118,21 +94,24 @@ def waves_of(sides, got):
 
 
 def sections(pairs, entry, summons, burns):
-    said, seen = {}, set()
+    logs, keys, beside = {}, {}, {}
     for ours, log in pairs:
-        said = {**ours["names"], **said, **log["names"]}
+        logs.setdefault(log["label"], log)
+        keys.setdefault(ours["label"], ours)
+        beside.setdefault(log["label"], log["label"])
+        beside.setdefault(ours["label"], log["label"])
+    sides = [*logs.values(), *keys.values()]
+    got = frames.results(plan(sides, entry, summons, burns))
+    named, said = defaultdict(dict), {}
+    for i, spell, name in got["names"].iter_rows():
+        named[sides[i]["label"]][spell] = name
+    for ours, log in pairs:
+        said = {**named[ours["label"]], **said, **log["names"]}
     spells = MC.Spells(extra=said)
     call = lambda s: "auto attack" if s in timeline.MELEE or not s else spells.name(s)  # noqa: E731
     num = lambda v, d=1: "-" if v is None else f"{v:.{d}f}"  # noqa: E731
-    sides, logs = [], []
-    for ours, log in pairs:
-        for side in (log, ours):
-            if side["label"] not in seen:
-                seen.add(side["label"])
-                sides.append(side)
-                logs.append(log["label"])
-    found = waves_of(sides, frames.results(plan(sides, entry, summons, burns)))
-    rows = [(side, w, log) for side, waves, log in zip(sides, found, logs) for w in waves]
+    found = {side["label"]: (side, waves) for side, waves in zip(sides, waves_of(sides, got))}
+    rows = [(found[label][0], w, log) for label, log in beside.items() for w in found[label][1]]
     return rows, call, num
 
 

@@ -70,7 +70,6 @@ sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles)
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
-import forks  # noqa: E402  (jobs in processes that inherit what is read)
 import logevents  # noqa: E402
 import logtables  # noqa: E402  (a stored log's events, merged once and kept)
 import align  # noqa: E402  (one stretch, member beside member)
@@ -746,6 +745,12 @@ def known_runs():
         other = [f"log-{d['run_id']}", d.get("route_key"), f"{w['report']}#{w['fight']}" if w.get("report") else None]
         names.append(f"  {d['run_id']} +{d.get('mythic_level', '?')} ({', '.join(x for x in other if x)})" + ("" if w.get("report") else " no log"))
     return "\n".join(names) or "  none"
+
+
+@functools.cache
+def log_cache(cache_dir):
+    """The `WclCache` of a directory, its index read once."""
+    return WclCache(cache_dir)
 
 
 def resolve_ref(selector, cache):
@@ -2280,7 +2285,7 @@ def taken_(ours_specs, ref, party, level, top, cache, as_json, out):
 @click.option("--level", type=int, help="only keys of this level")
 @click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
 def waves_(ours_specs, entry, summons, burns, party, level, cache):
-    pairs, _ = timeline.collect(ours_specs, None, None, set(party.split(",")) if party else None, level, cache, (waves.read_key, waves.read_log))
+    pairs, _ = timeline.collect(ours_specs, None, None, set(party.split(",")) if party else None, level, cache)
     waves.text(pairs, entry, summons, burns, sys.stdout)
 
 
@@ -2412,5 +2417,19 @@ def main():
         sys.exit(2)
 
 
+def leave():
+    """Ends the program with what `main()` ends it with, without freeing the gigabytes a report has read object by object, which takes seconds."""
+    code = 0
+    try:
+        main()
+    except SystemExit as e:
+        code = e.code
+    if not isinstance(code, int | None):
+        sys.exit(code)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit((code or 0) & 0xFF)
+
+
 if __name__ == "__main__":
-    forks.leave(main)
+    leave()

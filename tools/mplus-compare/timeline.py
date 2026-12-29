@@ -14,11 +14,10 @@ member's seconds are left out of its idle seconds.
 """
 import importlib.machinery
 import importlib.util
-import multiprocessing
 import os
 import sys
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import polars as pl
@@ -256,7 +255,7 @@ def table(events, fields):
 
 def log_side(selector, layout_path, cache_dir):
     """One log: what `read_log` gives, its rows as the frames `rows` and `freed`."""
-    layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.WclCache(cache_dir))
+    layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.log_cache(cache_dir))
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
     int_, str_ = pl.Int64, pl.String
     seen = lambda c: col(c).is_in(list(players)).fill_null(False)  # noqa: E731
@@ -410,61 +409,6 @@ def key_frames(keys):
     return {"raw": raw, "track": track, "hits": hits, "enemy": rows(enemy, "enemy"), "stops": rows(stops, "stops"), "applied": rows(ordered(applied, "t", "guid", "id"), "applied"),
             "clicks": rows(ordered(used, "boon", "t", "guid", "id"), "clicks"), "asked": rows(ordered(orders, "t", "guid", "id"), "asked"), "auras": held,
             "names": ordered(said, "kind_of", "t", "guid", "id").select(k="party", spell="spell", name="name", seq="seq")}
-
-
-# ---------------------------------------------------------------- one side as plain values
-
-def listed(side, rows):
-    """The dictionary `read_key` and `read_log` give, from a side and its collected frames."""
-    members, log = side["members"], side["log"]
-
-    def by(name, make):
-        out = {g: [] for g in members}
-        for g, *rest in rows[name].iter_rows():
-            out[g].append(make(rest))
-        return out
-    plain_ = {k: side[k] for k in ("label", "log", "end", "tank", "members", "phases", "events", "notes", "dead")}
-    raw = by("raw", lambda r: tuple(r[:4]))
-    track = by("track", list)
-    caster = lambda c: c if log or c is None else int(c)  # noqa: E731
-    plain_.update(hits=list(rows["hits"].iter_rows()), enemy=[(t, begin, spell, caster(c), target) for t, begin, spell, c, target, _ in rows["enemy"].iter_rows()],
-                  stops=[(t, caster(c), spell, who, kick) for t, c, spell, who, kick in rows["stops"].iter_rows()])
-    if log:
-        freed = defaultdict(list)
-        for g, t, s in rows["freed"].iter_rows():
-            freed[g].append((t, s))
-        plain_.update(raw={g: v for g, v in raw.items() if v}, freed=dict(freed), track={g: v for g, v in track.items() if v}, applied=[], clicks=[], asked=[], auras={},
-                      clock=side["clock"], names=side["names"])
-        return plain_
-    auras = {g: [] for g in members} if side["party"].db.q("select 1 from sqlite_master where name='member_aura'") else {}
-    for g, s in rows["auras"].iter_rows():
-        if g in auras:
-            auras[g].append(s)
-    plain_.update(route=side["route"], level=side["level"], raw=raw, track=track, applied=[r[:4] for r in rows["applied"].iter_rows()],
-                  clicks=[r[:5] for r in rows["clicks"].iter_rows()], asked=[r[:4] for r in rows["asked"].iter_rows()],
-                  auras={g: sorted(v) for g, v in auras.items()}, names={s: n for s, n, _ in rows["names"].iter_rows()})
-    return plain_
-
-
-def plain(side, rows):
-    return listed(side, frames.results({name: x.sort(*ORDERS[name], maintain_order=True) for name, x in rows.items()}))
-
-
-def read_log(selector, layout_path, cache_dir):
-    side = log_side(selector, layout_path, cache_dir)
-    return plain(side, {**side["rows"], "freed": side["freed"]})
-
-
-def one_key(path, run, instance, layout_path, label):
-    """(one key as `key_side` has it, its rows as the frames `plain` takes)."""
-    layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
-    k = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    side = key_side(db, MC.Ours(str(path)), k, db.read(k, layout=layout), layout, label)
-    return side, {name: x.drop("k") for name, x in key_frames([side]).items()}
-
-
-def read_key(path, run, instance, layout_path, label):
-    return plain(*one_key(path, run, instance, layout_path, label))
 
 
 # ---------------------------------------------------------------- names and what a creature's ability is
@@ -659,16 +603,22 @@ def log_spans(log, keys):
     return out
 
 
+def rows_of(sides_):
+    """{name: LazyFrame} of the SIDE_ROWS of every side, `s` its place among `sides_`, the logs first."""
+    n_logs = sum(s["log"] for s in sides_)
+    keys, every = key_frames(sides_[n_logs:]), {}
+    for name, shape in SIDE_ROWS.items():
+        of_logs = [sides_[i]["rows"][name].with_columns(s=lit(i, pl.Int64)).select("s", *shape) for i in range(n_logs)]
+        every[name] = pl.concat([*of_logs, keys[name].with_columns(s=col("k") + n_logs).select("s", *shape)]).pipe(shared)
+    return every
+
+
 def plan(sides_, windows, played, spells, asked_spans):
     """{name: LazyFrame} of everything `analyse` prints of the sides' rows. `sides_`: the logs, then the keys; `windows` of `compared`; `played`
     [(s, from, to)]: the seconds of a log its keys played; `asked_spans` [(q, s, from, to)]: the seconds of a side a tally `q` of the harmful abilities counts."""
     int_, float_, str_ = pl.Int64, pl.Float64, pl.String
     n_logs = sum(s["log"] for s in sides_)
-    keys = key_frames(sides_[n_logs:])
-    every = {}
-    for name, shape in SIDE_ROWS.items():
-        of_logs = [sides_[i]["rows"][name].with_columns(s=lit(i, int_)).select("s", *shape) for i in range(n_logs)]
-        every[name] = pl.concat([*of_logs, keys[name].with_columns(s=col("k") + n_logs).select("s", *shape)]).pipe(shared)
+    every = rows_of(sides_)
     name_of = named(spells)
     M = pl.LazyFrame([(i, j, g, m["spec"], s["tank"], i < n_logs) for i, s in enumerate(sides_) for j, (g, m) in enumerate(s["members"].items())],
                      schema=dict(s=int_, midx=int_, member=int_, spec=str_, tank=int_, log=pl.Boolean), orient="row")
@@ -1062,7 +1012,7 @@ def data_file(keys, name):
 
 def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, readers=None):
     """(pairs [(key, log)], notes): every key of the archives beside its log, as `key_side` and `log_side` have them. `readers`: a (read_key, read_log)
-    that reads its rows itself, one process a key."""
+    that reads its rows itself, each a generator of its plan (`frames.attempted`)."""
     cache, found, notes = str(cache or MC.runtime_root() / "cache" / "warcraftlogs"), [], []
     for spec in specs:
         try:
@@ -1088,37 +1038,19 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, r
 
     def read_logs(read):
         while want := {c for _, k in found if (c := chosen(k))} - set(logs):
-            for run, got in {run: read(run) for run in sorted(want)}.items():
-                try:
-                    logs[run] = got()
-                except MC.Fail as e:
-                    if ref:
-                        raise
-                    unread[run] = str(e)
-                    notes.append(f"log {run} is not read: {e}")
-
-    def deferred(read, *args):
-        try:
-            value = read(*args)
-        except MC.Fail as e:
-            error = e
-
-            def fail():
-                raise error
-            return fail
-        return lambda: value
-    MC.WclCache(cache)      # the index of the cache is written once, before processes read it
-    if readers:
-        key_reader, log_reader = readers
-        with ProcessPoolExecutor(os.cpu_count() or 4, mp_context=multiprocessing.get_context("fork")) as pool:
-            jobs = [pool.submit(key_reader, str(db.path), k.run, k.instance, str(layout), label(db, k)) for db, k in found]
-            read_logs(lambda run: pool.submit(log_reader, run, str(layout), cache).result)
-            sides_ = [j.result() for j in jobs]
-    else:
-        read_logs(lambda run: deferred(log_side, run, str(layout), cache))
-        route_layout, ours = places.Layout(Path(layout)), {}
-        sides_ = [key_side(db, ours.get(db.path) or ours.setdefault(db.path, MC.Ours(str(db.path))), k, rows, route_layout, label(db, k))
-                  for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found], route_layout))]
+            for run, got in zip(sorted(want), frames.attempted([partial(read, run, str(layout), cache) for run in sorted(want)])):
+                if not isinstance(got, MC.Fail):
+                    logs[run] = got
+                elif ref:
+                    raise got
+                else:
+                    unread[run] = str(got)
+                    notes.append(f"log {run} is not read: {got}")
+    key_reader, log_reader = readers or (key_side, log_side)
+    read_logs(log_reader)
+    route_layout, ours = places.Layout(Path(layout)), {str(db.path): MC.Ours(str(db.path)) for db, _ in found}
+    read = arc.read_keys([(db, k, None) for db, k in found], route_layout)
+    sides_ = frames.finished(*(partial(key_reader, db, ours[str(db.path)], k, rows, route_layout, label(db, k)) for (db, k), rows in zip(found, read)))
     pairs = [(s, logs[c]) for s, (_, k) in zip(sides_, found) if (c := chosen(k))]
     if not pairs:
         raise MC.Fail("no stored log to compare these keys with: " + "; ".join(notes or ["mplus-ref list"]))

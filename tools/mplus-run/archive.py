@@ -520,14 +520,14 @@ class Archive:
         return out
 
     def _positions(self, key, end):
-        """The tank's (t, x, y): its samples where the archive has them, else the places its rows were written at."""
+        """The tank's [t, x, y]: its samples where the archive has them, else the places its rows were written at."""
         span = dict(g=key.role("tank"), r=key.run, a=key.start_ms, b=key.start_ms + int(end * 1000))
         where = "guid=:g and run_id=:r and t between :a and :b"
         got = self.con.execute(f"select t, x/100.0, y/100.0 from member_sample where {where} order by t", span).fetchall() if self.typed else []
         if not got:
             written = [f"select t, {i} as part, id, {'x, y' if i == 0 else 'x/100.0 as x, y/100.0 as y'} from {table} where {where} and x is not null" for i, table in enumerate(self.tables)]
             got = self.con.execute(f"select t, x, y from ({' union all '.join(written)}) order by t, part, id", span)
-        return [((t - key.start_ms) / 1000, x, y) for t, x, y in got]
+        return [[(t - key.start_ms) / 1000, x, y] for t, x, y in got]
 
     @staticmethod
     def _take(o, orders, t, g, f, y, d):

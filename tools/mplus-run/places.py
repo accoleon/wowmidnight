@@ -247,8 +247,14 @@ def stood_at(db, key, name, second):
 
 
 def log_rows(mc, layout, r):
-    """(the hits, the hits on members and the heals of one reference fight as `KeyRows` in key seconds, its `Side`); `mc` is the mplus-compare module. The heals are None
-    in a log without them."""
+    """What `read_log_rows` returns, read alone."""
+    import frames
+    return frames.finished(read_log_rows(mc, layout, r))[0]
+
+
+def read_log_rows(mc, layout, r):
+    """(the hits, the hits on members and the heals of one reference fight as `KeyRows` in key seconds, its `Side`), as a generator of its plan (`frames.attempted`);
+    `mc` is the mplus-compare module. The heals are None in a log without them."""
     import frames
     import polars as pl
     from polars import col, lit, when
@@ -275,19 +281,13 @@ def log_rows(mc, layout, r):
                              t=second, target="target", effective=frames.zero("amount"), guid=pl.coalesce("owner", "source"), spell=frames.zero("ability")).sort("t", "guid", "effective", "spell"))
     except mc.Fail:
         pass
-    got = frames.results(plan)
+    got = yield plan
     rows = arc.KeyRows(None, hits=got["hits"], blows=got["blows"], heals=got.get("heals"))
     return rows, sides_of(layout, got, [got["hits"]["t"].max()])[0]
 
 
-def log_side(mc, layout, r):
-    """(damage, taken, Side) of one reference fight in key seconds."""
-    rows, side = log_rows(mc, layout, r)
-    return rows.damage, rows.taken, side
-
-
 def log_bounds(layout, r, side):
-    """(`place_bounds` of one reference fight, {place: why it has no start}) from what `log_side` read."""
+    """(`place_bounds` of one reference fight, {place: why it has no start}) from what `log_rows` read."""
     def near(key, t):
         at = r.near(key, t, NEAR_S)
         return (at[1], at[2]) if at else None
