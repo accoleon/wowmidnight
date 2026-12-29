@@ -7,8 +7,18 @@ the parties, specializations or finished report rows is fine. Where a rule is tr
 
 Start: in your worktree run `git merge --ff-only work/mplus-polars` (a local branch; it holds the shared layer). Work only in your worktree.
 Read first: `tools/mplus-compare/frames.py` (readers: hits, events, auras, taken, heals, payload, typed_rows, log_events, names), `sides.py` (casts, our_hits, log_blows,
-log_casts, pressed over windows), and `census.py`, `targets.py`, `audit.py` as the pattern to follow: a module per analysis with the calculation and `section(ctx)`, wired
+log_casts, pressed over windows), and `census.py`, `targets.py`, `audit.py` as the pattern to follow: a module per analysis with `plan(ctx)` and `section(ctx, got)`, wired
 through `ANALYSES` or its command in `mplus-compare`, the old functions deleted once nothing else uses them (grep the other modules of mplus-compare and mplus-run too).
+
+**One plan, collected once.** An analysis declares its outputs and never manages interim results:
+- `plan(ctx) -> {name: LazyFrame}`: the frames of the finished rows its tables print, sorted and rounded nowhere else; `section(ctx, got)` formats `got` {name: DataFrame} into the Section.
+  The caller collects: `got = frames.results(plan(ctx))` for one command, and one `frames.results` over the plans of all analyses for `all` (names prefixed by the analysis).
+- No `.collect()`, `pl.collect_all`, `.collect().lazy()`, `DataFrame` arithmetic or `.rows()` inside a plan. Polars orders the work, pushes filters and columns down and runs it.
+- The readers of frames.py are lazy sources: nothing is read until the plan is collected, and then once, with the columns the plan uses. A frame several outputs share
+  gets `.cache()` (`Sides.once` does that): without it Polars pushes a different projection into each branch and reads or computes it once per branch.
+- A rule that is truly sequential goes into the plan as `LazyFrame.map_batches(function, schema=...)`: a deferred step that gets its finished input as a DataFrame. Only there.
+- What Python must know before it can write the plan (the windows of the gathers, the members, the log's player list) comes from `ctx`. If an analysis needs numbers of its own first,
+  say so in the report: that is a second plan, and there should be none if a join or a window expression can do it.
 
 Contract: arguments, printed text, exit codes, notes and the `--out` files stay byte for byte the same. The one allowed difference is the last printed digit
 of a value that lies on the rounding edge of a floating point sum; list each one you find with both exact values. Ties in a sort must come out as before.
