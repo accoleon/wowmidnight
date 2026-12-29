@@ -19,10 +19,12 @@ A server stall is a time of 1000 ms or more, inside a key, in which the server s
 position sample and no damage row. `play` prints each as it happens; `report` and `changes` name them beside what they judge.
 """
 import bisect
+import contextlib
 import functools
 import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import itertools
 import json
 import math
@@ -31,7 +33,6 @@ import os
 import re
 import sqlite3
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
@@ -62,6 +63,7 @@ CORRIDOR = ROOT / "tools" / "mplus-ref" / "corridor.py"
 IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
+FIRST, KEYS = 200, 50     # weights of a report's jobs: what the keys wait for, the keys; an analysis has `mpc.weight_of`
 JOBS = 6             # the most processes a report runs at once
 NICE = 10            # the niceness a report runs at
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
@@ -446,7 +448,7 @@ def log_pages(r):
 def read_log(dun, ref):
     """The tables of one reference run, computed once for one state of these tools, the dungeon's file and the stored log."""
     t0, state = time.monotonic(), hashlib.sha256()
-    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", HERE / "behind.py", COMPARE, *sorted(ROOT.glob("tools/lib/*.py"))):
+    for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", HERE / "behind.py", COMPARE, *sorted(COMPARE.parent.glob("*.py")), *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(repr(dun.settings()).encode())
     fight = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
@@ -478,7 +480,7 @@ def route_logs(dun, route):
     if not runs or not dun.corridor(route):
         return None
     refs, state = [mpc.resolve_ref(r, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")) for r in runs], hashlib.sha256()
-    for f in (Path(__file__).resolve(), HERE / "offroute.py", CORRIDOR, COMPARE, dun.path("guide"), *sorted(ROOT.glob("tools/lib/*.py"))):
+    for f in (Path(__file__).resolve(), HERE / "offroute.py", CORRIDOR, COMPARE, COMPARE.parent / "logevents.py", dun.path("guide"), *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(json.dumps([sorted(dun.creature.values()), [r.record for r in refs], [log_pages(r) for r in refs]], sort_keys=True).encode())
     kept = mpc.runtime_root() / "cache" / TOOL / f"ways-{dun.key}-{route}.json"
@@ -1851,7 +1853,7 @@ def read_logs(dun, pool, wanted, notes, clock):
     """({log: its tables}, {log that cannot be read: why}) of what `wanted(unread)` names: a log that cannot be read is replaced by the next choice."""
     logs, unread = {}, {}
     while left := [r for r in wanted(unread) if r not in logs]:
-        for run, job in [(r, pool.submit(read_log, dun, r)) for r in left]:
+        for run, job in [(r, pool.submit(read_log, dun, r, weight=FIRST)) for r in left]:
             try:
                 logs[run], took = job.result()
                 clock.part(f"  log {run}", took)
@@ -1862,22 +1864,53 @@ def read_logs(dun, pool, wanted, notes, clock):
 
 
 def run_accept(args, ours, limit_s):
-    """(exit code, printed text, the points as JSON text or None) of `mplus-compare accept` of one set, level and log."""
+    """(exit code, printed text, the points as JSON text or None) of `mplus-compare accept` of one set, level and log. Runs in a process of its
+    own, which begins with what the report has read: it takes the program's arguments and its output over."""
+    printed = io.StringIO()
     with tempfile.TemporaryDirectory() as tmp:
         points = Path(tmp) / "points.json"
-        r = subprocess.run([str(COMPARE), "accept", *args, "--ours", ours, "--limit-sec", str(limit_s), "--json", str(points)],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors="replace")
+        sys.argv = [str(COMPARE), "accept", *args, "--ours", ours, "--limit-sec", str(limit_s), "--json", str(points)]
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            try:
+                code = mpc.main() or 0
+            except SystemExit as e:
+                code = e.code or 0
         got = points.read_text() if points.is_file() else None
-    if r.returncode not in (0, 1):   # 1: a failed point
-        raise Fail(f"mplus-compare accept {' '.join(args)} exited {r.returncode}: {r.stdout.strip()[-400:]}")
-    return r.returncode, r.stdout, got
+    if code not in (0, 1):   # 1: a failed point
+        raise Fail(f"mplus-compare accept {' '.join(args)} exited {code}: {printed.getvalue().strip()[-400:]}")
+    return code, printed.getvalue(), got
+
+
+LOADED = {}          # arguments of a level's part -> (its options, `mpc.load` of them); read before the analyses' processes start, which inherit it
+
+
+def compare_options(args):
+    return mpc.cli.commands["all"].make_context("all", list(args)).params
+
+
+def load_shared(pool, bundles):
+    """Reads what the analyses of these [arguments] have in common. One that cannot be read is left to its analyses, which say why."""
+    LOADED.clear()
+    ctxs = []
+    for args in bundles:
+        kw = compare_options(args)
+        try:
+            loaded = mpc.load(kw)
+            ctxs.append(mpc.build_ctx(kw, next(iter(mpc.ANALYSES)), loaded))
+        except mpc.Fail:
+            continue
+        LOADED[tuple(args)] = kw, loaded
+    if ctxs:
+        mpc.share(pool, ctxs)
 
 
 def compare_analysis(args, name):
     """One analysis of `mplus-compare all`: its section (a `not run` one when the cache does not cover it) and the parties read."""
-    kw = mpc.cli.commands["all"].make_context("all", list(args)).params
+    kw, loaded = LOADED.get(tuple(args)) or (compare_options(args), None)
     try:
-        ctx = mpc.build_ctx(kw, name)
+        if loaded:
+            loaded[0].fallbacks = set()
+        ctx = mpc.build_ctx(kw, name, loaded)
         if name == "tank-position" and not ctx.ref.positions():
             return None, None
         sec = mpc.ANALYSES[name](ctx)
@@ -1905,8 +1938,7 @@ def write_all(args, parts, where):
 def finish_accept(running, out):
     """{level, or level-log: {set: its points}}, and the files of each beside the report."""
     doc = defaultdict(dict)
-    for name, part, job in running:
-        _, text, points = job.result()
+    for name, part, (_, text, points) in running:
         (out / f"accept-{name}-{part}.txt").write_text(text)
         (out / f"accept-{name}-{part}.json").write_text(points)
         doc[str(part)][name] = json.loads(points)["count"]
@@ -1960,12 +1992,16 @@ def bots_checked(archive):
 
 def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True, cache=True):
     """report.json as a dict, and the seconds of each part on stderr."""
+    with mpc.forks.Forks(jobs or min(JOBS, os.cpu_count() or 1)) as pool:
+        return build_with(pool, dun, main, against, out, span_s, compare, give_up, cache)
+
+
+def build_with(pool, dun, main, against, out, span_s, compare, give_up, cache):
     global USE_CACHE
     USE_CACHE = cache
     clock, runtime = Clock(), mpc.runtime_root()
     out.mkdir(parents=True, exist_ok=True)
-    cut_dir, notes, running, bundles, opened = out / "cut", [], [], {}, {}
-    jobs, fork = jobs or min(JOBS, os.cpu_count() or 1), multiprocessing.get_context("fork")
+    cut_dir, notes, bundles, opened = out / "cut", [], {}, {}
     for spec in (main, *against):
         name, path = named(spec)
         if name in opened:
@@ -1987,9 +2023,8 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
     ROUTE_LOGS.clear()
     walks = {}
     routes = sorted({k.route for _, keys in opened.values() for k in keys})
-    with ProcessPoolExecutor(jobs, mp_context=fork) as pool:   # before the keys' processes, which inherit the ways read here
-        way_jobs = {route: pool.submit(route_logs, dun, route) for route in routes}
-        logs, unreadable = read_logs(dun, pool, lambda unread: list(dict.fromkeys(choices(unread))), notes, clock)
+    way_jobs = {route: pool.submit(route_logs, dun, route, weight=FIRST) for route in routes}
+    logs, unreadable = read_logs(dun, pool, lambda unread: list(dict.fromkeys(choices(unread))), notes, clock)
     for route in routes:
         try:
             found = way_jobs[route].result()
@@ -2011,8 +2046,24 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
     archives = {name: results.file_hash(db.source) for name, (db, _) in opened.items()} if cache else {}
     kept = lambda kind, *parts: runtime / "cache" / TOOL / "results" / f"{kind}-{results.digest(state, parts)}.pickle" if cache else None  # noqa: E731
     clock.part("hashed what the results come from")
+    done, wanted = {}, {}        # the kept results found; what else is computed: what -> (its kept path, a function, its arguments)
+
+    def ask(what, path, compute, *args):
+        found, out = results.load(path)
+        if found:
+            done[what] = out
+        else:
+            wanted[what] = path, compute, args
+
+    def start(what, weight):
+        path, compute, args = wanted[what]
+        started[what] = pool.submit(results.through, path, compute, *args, weight=weight)
+
+    def result(what):
+        return done[what] if what in done else started[what].result()
+    started = {}
     try:
-        groups, specs, wanted, ids = {}, {}, {}, {}
+        groups, specs, ids = {}, {}, {}
         if compare and logs:
             groups = {n: compare_groups(keys, log_of) for n, (_, keys) in opened.items()}
             main_name = next(iter(opened))
@@ -2023,13 +2074,13 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
                 ids[name] = (archives.get(name), runs, span_s if cut else str(db.path), name)
             for name in opened:
                 for _, part, args in groups[name]:
-                    wanted["accept", name, part] = (run_accept, kept("accept", ids[name], args, dun.limit_s), (args, specs[name], dun.limit_s))
+                    ask(("accept", name, part), kept("accept", ids[name], args, dun.limit_s), run_accept, args, specs[name], dun.limit_s)
             bundles = {part: [*args, "--ours", specs[main_name]] for _, part, args in groups[main_name]}
             for _, part, args in groups[main_name]:
                 for a in mpc.ANALYSES:
-                    wanted["all", part, a] = (compare_analysis, kept("analysis", ids[main_name], args, a), (bundles[part], a))
+                    ask(("all", part, a), kept("analysis", ids[main_name], args, a), compare_analysis, bundles[part], a)
             # A copy is cut only for a set that has something left to compute.
-            todo = {name for (kind, x, _), (_, path, _) in wanted.items() if not results.load(path)[0] for name in [x if kind == "accept" else main_name]}
+            todo = {x if kind == "accept" else main_name for kind, x, _ in wanted}
             for name, (db, keys) in opened.items():
                 if name in todo and specs[name] != db.spec:
                     cut_dir.mkdir(exist_ok=True)
@@ -2043,55 +2094,64 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
         # Uptime and presses read every log of the level, abilities the logs the keys are compared with.
         beside_level = {lv: list(dict.fromkeys([*(r for k in opened[next(iter(opened))][1] if k.level == lv and (r := log_of(k))), *dun.level_logs(lv, unreadable)])) for lv in levels}
         side_refs = list(dict.fromkeys(r for refs in beside_level.values() for r in refs)) if bundles and dun.places else []
-        with ProcessPoolExecutor(jobs, mp_context=fork) as pool:
-            contact_jobs = {r: pool.submit(results.through, kept("contacts", r), log_contacts, r) for r in dun.records()}
-            responses = str(runtime / "cache" / "warcraftlogs")
-            side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, responses) for r in side_refs}
-            key_jobs = {}
-            for n, (db, keys) in opened.items():
-                with_side = bool(side_refs) and n == next(iter(opened))
-                key_jobs[n] = []
-                for k in keys:
-                    log, asked = log_of(k), reach(k.level)
-                    path = kept("key", archives.get(n), str(db.path), db.run, k.run, k.instance, k.label, span_s, asked and asked.args, with_side, log)
-                    key_jobs[n].append(pool.submit(results.through, path, read_key, dun, db.spec, runtime, k, span_s, kit, asked, with_side, log))
-            compare_jobs = {what: pool.submit(results.through, path, f, *args) for what, (f, path, args) in wanted.items()}
-            running = [(name, part, job) for (kind, name, part), job in compare_jobs.items() if kind == "accept"]
-            all_jobs = {lv: [compare_jobs["all", lv, a] for a in mpc.ANALYSES] for lv in bundles}
-            read = {n: [j.result() for j in js] for n, js in key_jobs.items()}
-            clock.part("read the keys and built their tables")
-            for n, js in read.items():
-                clock.part(f"  {n}: slowest key, rows", max(a for _, a, _ in js))
-                clock.part(f"  {n}: slowest key, tables", max(b for _, _, b in js))
-            sides = [r.pop("byplace", None) for r, _, _ in read.get(next(iter(opened)), [])]
-            log_sides = []
-            for r, j in side_jobs.items():
-                try:
-                    log_sides.append(j.result())
-                except mpc.Fail as e:
-                    notes.append(f"log {r} is left out of abilities, uptime and presses: {e}")
-            by_place = {}
-            if running:
-                clock.at = time.monotonic()
-                gaps, counted = {}, 0.0
-                for lv, args in bundles.items():
-                    parts = [j.result() for j in all_jobs[lv]]
-                    began = time.monotonic()
-                    level, _, own = lv.partition("-")    # `compare_groups`' part: the level, and its log when the level has more than one
-                    mine = [s | {"log": log} for s, (r, _, _) in zip(sides, read[next(iter(opened))]) if s and str(r["level"]) == level
-                            and (log := chosen(r["route"], r["level"], r["members"])["log"]) and own in ("", log)]
-                    beside = {s["log"] for s in mine}
-                    theirs = [s for s in log_sides if s["label"] in beside_level[int(level)]]
-                    if mine and any(s["label"] in beside for s in theirs):   # none when the log of a key is left out
-                        abilities, ratios = mpc.byplace.abilities([s for s in theirs if s["label"] in beside], mine)
-                        presses, flags = mpc.byplace.presses(theirs, mine)
-                        parts += [(s, None) for s in (abilities, mpc.byplace.uptime(theirs, mine)[0], presses)]
-                        by_place[lv] = dict(ratios=ratios, flags=flags, log=", ".join(sorted(beside)), logs=", ".join(s["label"] for s in theirs))
-                    counted += time.monotonic() - began
-                    gaps[str(lv)] = write_all(args, parts, out / f"compare-{lv}")
-                waited = time.monotonic() - clock.at
-                clock.part("counted abilities, uptime and presses", counted)
-                clock.part("waited for mplus-compare's analyses", waited - counted)
+        compare_what, main_name = list(wanted), next(iter(opened))
+        for r in dun.records():
+            ask(("contacts", r), kept("contacts", r), log_contacts, r)
+        responses = str(runtime / "cache" / "warcraftlogs")
+        side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, responses, weight=KEYS) for r in side_refs}
+        key_whats = {n: [("key", n, i) for i in range(len(keys))] for n, (_, keys) in opened.items()}
+        for n, (db, keys) in opened.items():
+            with_side = bool(side_refs) and n == main_name
+            for what, k in zip(key_whats[n], keys):
+                log, asked = log_of(k), reach(k.level)
+                path = kept("key", archives.get(n), str(db.path), db.run, k.run, k.instance, k.label, span_s, asked and asked.args, with_side, log)
+                ask(what, path, read_key, dun, db.spec, runtime, k, span_s, kit, asked, with_side, log)
+        for what in wanted:
+            if what not in compare_what:
+                start(what, KEYS)
+        load_shared(pool, [args for lv, args in bundles.items() if any(("all", lv, a) in wanted for a in mpc.ANALYSES)])
+        for what in compare_what:
+            start(what, KEYS + 1 if what[0] == "accept" else mpc.weight_of(what[2]))
+        read = {n: [result(what) for what in whats] for n, whats in key_whats.items()}
+        clock.part("read the keys and built their tables")
+        for n, rows in read.items():
+            clock.part(f"  {n}: slowest key, rows", max(a for _, a, _ in rows))
+            clock.part(f"  {n}: slowest key, tables", max(b for _, _, b in rows))
+        sides = [r.pop("byplace", None) for r, _, _ in read[main_name]]
+        contacts, unread = [], []
+        for r in dun.records():
+            try:
+                contacts.append(result(("contacts", r)))
+            except mpc.Fail:
+                unread.append(r)
+        fought = [dict(fought=r["fought"]) for rows in read.values() for r, _, _ in rows]
+        unlogged = pool.submit(behind.unlogged, fought, [c for c in contacts if c], cor.match_spawns, weight=KEYS) if any(contacts) else None
+        log_sides = []
+        for r, j in side_jobs.items():
+            try:
+                log_sides.append(j.result())
+            except mpc.Fail as e:
+                notes.append(f"log {r} is left out of abilities, uptime and presses: {e}")
+        by_place, gaps, place_jobs = {}, {}, {}
+        for lv in bundles:
+            level, _, own = lv.partition("-")    # `compare_groups`' part: the level, and its log when the level has more than one
+            mine = [s | {"log": log} for s, (r, _, _) in zip(sides, read[main_name]) if s and str(r["level"]) == level
+                    and (log := chosen(r["route"], r["level"], r["members"])["log"]) and own in ("", log)]
+            beside = {s["log"] for s in mine}
+            theirs = [s for s in log_sides if s["label"] in beside_level[int(level)]]
+            if mine and any(s["label"] in beside for s in theirs):   # none when the log of a key is left out
+                place_jobs[lv] = [pool.submit(f, logs_, mine, weight=KEYS) for f, logs_ in (
+                    (mpc.byplace.abilities, [s for s in theirs if s["label"] in beside]), (mpc.byplace.uptime, theirs), (mpc.byplace.presses, theirs))]
+                by_place[lv] = dict(log=", ".join(sorted(beside)), logs=", ".join(s["label"] for s in theirs))
+        for lv, args in bundles.items():
+            parts = [result(("all", lv, a)) for a in mpc.ANALYSES]
+            if lv in place_jobs:
+                (abilities, ratios), (uptime, _), (presses, flags) = [j.result() for j in place_jobs[lv]]
+                parts += [(s, None) for s in (abilities, uptime, presses)]
+                by_place[lv] = dict(ratios=ratios, flags=flags) | by_place[lv]
+            gaps[str(lv)] = write_all(args, parts, out / f"compare-{lv}")
+        if bundles:
+            clock.part("waited for mplus-compare's analyses")
         doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if any(map(reach, levels)) else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes, byplace=by_place,
                    unchecked=[n for n, (db, _) in opened.items() if bots_checked(db.source) is False],
                    bots_differ={n: found for n, (db, _) in opened.items() if isinstance(found := bots_checked(db.source), dict)})
@@ -2100,18 +2160,11 @@ def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
             runs = sorted({k.run for k in keys})
             doc["sets"][name] = dict(archive=str(db.source), runs=runs, build=db.build(runs[0]), levels=by, keys=rows)
-        contacts, unread = [], []
-        for r, j in contact_jobs.items():
-            try:
-                contacts.append(j.result())
-            except mpc.Fail:
-                unread.append(r)
         if unread:
             notes.append(f"logs {', '.join(unread)} cannot be read: their creatures do not count for *Pulls no log makes*")
-        every = [k for s in doc["sets"].values() for k in s["keys"]]
-        doc["unlogged"] = sorted(behind.unlogged(every, [c for c in contacts if c], cor.match_spawns)) if any(contacts) else None
+        doc["unlogged"] = sorted(unlogged.result()) if unlogged else None
         clock.part("matched the logs' creatures to the spawns")
-        clock.at = time.monotonic()
+        running = [(name, part, result(("accept", name, part))) for name, parts in groups.items() for _, part, _ in parts]
         doc["compare"] = dict(accept=finish_accept(running, out), gaps=gaps) if running else None
         if running:
             clock.part("waited for mplus-compare accept")
@@ -2429,4 +2482,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    mpc.forks.leave(main)
