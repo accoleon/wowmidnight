@@ -2424,12 +2424,14 @@ def mana(ctx):
         sec.notes.append("the reference has no healer")
         return sec
     rmana, cost, rcasts, rheal, rspent, rfree, rmax = [], defaultdict(list), Counter(), Counter(), Counter(), Counter(), 0
+    rread = []
     pressed = {timeline.cast_key(e) for *_, e in ref_player_casts(ctx.ref, rw.lo, rw.hi).get(hs[0], [])}
     for t, spell, _, e in ref_player_casts(ctx.ref, rw.lo, rw.hi, with_made=True).get(hs[0], []):
         times, paid = st.times(t), 0
         for r in e.get("classResources") or []:
             if r.get("type") == 0 and r.get("max"):
                 rmana.append((t - rw.stand, r["amount"] / r["max"]))     # a cast nobody pressed reads the mana all the same
+                rread.append((t - rw.stand, r["amount"] / r["max"], (r.get("cost") or 0) / r["max"]))
                 rmax = max(rmax, r["max"])
                 if r.get("cost"):
                     paid = r["cost"] / r["max"]
@@ -2445,6 +2447,7 @@ def mana(ctx):
     lo, hi = rw.lo - rw.stand, rw.hi - rw.stand
     rs, ours, ocasts, oheal, lived = mana_series(rmana, lo, hi), [], Counter(), Counter(), 0.0
     read, free, ogain, gain_rows = Counter(), Counter(), Counter(), 0
+    oread = []
     for P, w in wp:
         H = P.by_role("healer")[0]
         death = P.first_death(H, w.lo)
@@ -2464,10 +2467,13 @@ def mana(ctx):
             free.update(got[1])
         for t, g, d in P.db.rows([H], "heal", "done", w.lo, end, P.run):
             oheal[d.get("spell")] += d.get("effective") or 0
+        got_back = []
         for t, g, d in P.db.rows([H], "metrics", ("energize", "periodic_energize"), w.lo, end, P.run):
             gain_rows += 1
             if d.get("power") == 0 and top:
                 ogain[d.get("spell")] += (d.get("change") or 0) / top
+                got_back.append((t / 1000, (d.get("change") or 0) / top))
+        oread.append(([(t / 1000, d["power_before"] / top, price.get(s)) for t, s, src, d in with_mana(series) if t <= end] if top else [], got_back))
     sec.table(f"Mana, % of the most held, at the end of each {MANA_STEP_S} s (a party's column ends with its healer's death)",
               ["s", "reference", *(P.suffix or P.group for P, _ in ours)],
               [[f"{s:+d}", None if v is None else round(100 * v), *(None if x.get(s) is None else round(100 * x[s]) for _, x in ours)] for s, v in rs.items()])
@@ -2493,14 +2499,39 @@ def mana(ctx):
     rgain = Counter()
     for t, spell, amount in gains or ():
         rgain[spell] += amount / rmax * st.times(t) if rmax else 0
+    ref_rate = regeneration([(t + rw.stand, x, c) for t, x, c in rread], [(t, a / rmax) for t, _, a in gains or ()] if rmax else [])
+    our_rates = [regeneration(*x) for x in oread]
+    sec.table("Regeneration, % of the full mana a minute, between two casts at most 6 s apart, both under 97 % (the mana gained plus the first cast's "
+              "cost, less the gains listed below; the middle half of the pairs)",
+              ["side", "pairs", "a quarter under", "median", "a quarter over"],
+              [["reference", *ref_rate], *([P.suffix or P.group, *r] for (P, _), r in zip(ours, our_rates))])
     if wp and not gain_rows:
-        sec.notes.append("no gains of ours: the archive holds no `Combat.metrics.energize` row, written only under `Bot.Debug.SpellHits`")
+        sec.notes.append("no gains of ours: the archive holds no `Combat.metrics.energize` row, which older servers wrote only under `Bot.Debug.SpellHits`")
     if rgain or ogain:
         sec.table("Mana gained by source, % of the full mana a minute (regeneration is in neither)", ["spell", "id", "reference", "ours"],
                   [[ctx.spells.name(s), s, None if gains is None else 100 * 60 * rgain[s] / dur,
                     100 * 60 * ogain[s] / lived if lived and gain_rows else None]
                    for s in sorted(set(rgain) | set(ogain), key=lambda s: -(rgain[s] / dur + (ogain[s] / lived if lived else 0)))])
     return sec
+
+
+REGEN_PAIR_S = 6        # two casts farther apart may have a drink between them
+REGEN_BELOW = 0.97      # a member this full gains less than it regenerates
+
+
+def regeneration(readings, gains):
+    """(pairs, lower quarter, median, upper quarter) of the mana regained a minute, in % of the full mana, between two successive `readings` (s, share held
+    before the cast, share it costs or None). A pair whose first cast has no known cost is left out."""
+    rates = []
+    readings = sorted(readings, key=lambda x: x[0])
+    for (t, held, cost), (u, then, _) in zip(readings, readings[1:]):
+        if cost is None or not 0.5 <= u - t <= REGEN_PAIR_S or max(held, then) > REGEN_BELOW:
+            continue
+        rates.append(6000 * (then - held + cost - sum(x for s, x in gains if t < s <= u)) / (u - t))
+    if not rates:
+        return 0, None, None, None
+    rates.sort()
+    return len(rates), *(rates[int(q * (len(rates) - 1))] for q in (0.25, 0.5, 0.75))
 
 
 def with_mana(casts):
