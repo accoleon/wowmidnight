@@ -2550,10 +2550,10 @@ class DataBase:
         """{spec id: set of spell effect numbers its specialization spells have, one learned spell deep}."""
         if "effects" not in self._tables:
             effects, learn = {}, {}
-            for r in self.records("SpellEffect"):
-                if r["Effect"] in (EFFECT_DUAL_WIELD, EFFECT_TITAN_GRIP, EFFECT_LEARN_SPELL) and r["DifficultyID"] == 0:
-                    effects.setdefault(r.parent_id, set()).add(r["Effect"])
-                    if r["Effect"] == EFFECT_LEARN_SPELL and r["EffectTriggerSpell"]:
+            for effect in (EFFECT_DUAL_WIELD, EFFECT_TITAN_GRIP, EFFECT_LEARN_SPELL):
+                for r in self.table("SpellEffect").find(Effect=effect, DifficultyID=0):
+                    effects.setdefault(r.parent_id, set()).add(effect)
+                    if effect == EFFECT_LEARN_SPELL and r["EffectTriggerSpell"]:
                         learn.setdefault(r.parent_id, []).append(r["EffectTriggerSpell"])
             out = {}
             for r in self.records("SpecializationSpells"):
