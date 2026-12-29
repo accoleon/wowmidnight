@@ -199,12 +199,7 @@ class Sides:
     def log_blows(self, rw):
         """The hits of the log's players and their pets on creatures in the window. Raises as `ref_damage_events` does where no page covers it."""
         lo, hi = (None, None) if rw is None else (rw.lo, rw.hi)
-        had, self.ref.fallbacks = self.ref.fallbacks, set()
-        try:
-            MC.ref_damage_events(self.ref, lo, hi)
-            kind = ("DamageTaken", "Enemies") if self.ref.fallbacks else FULL
-        finally:
-            self.ref.fallbacks |= had
+        kind = self.blows_kind(rw)
         a = self.actors
         return self.once(("log_blows", kind, lo, hi), lambda: frames.log_events(self.ref, *kind).filter(col("type") == "damage", self.in_window(rw))
                          .join(a.filter(col("owner").is_not_null()).select(source="actor", actor="owner", source_entry="entry"), on="source")
@@ -213,6 +208,15 @@ class Sides:
                          .select("id", "actor", "sp", "ts", "entry", "name", amount=zero("amount") + zero("absorbed"), crit=(col("hit_type") == 2).fill_null(False),
                                  s=seconds(col("ts") - self.ref.zero_ms), spell=when(col("ability") == 1).then(0).otherwise("ability"),
                                  pet=when(col("source") != col("actor")).then("source_entry").otherwise(0), creature=col("target") * 1000 + zero("target_instance")))
+
+    def blows_kind(self, rw):
+        """(data type, hostility) of the events `log_blows` of the window reads."""
+        had, self.ref.fallbacks = self.ref.fallbacks, set()
+        try:
+            MC.ref_damage_events(self.ref, *((None, None) if rw is None else (rw.lo, rw.hi)))
+            return ("DamageTaken", "Enemies") if self.ref.fallbacks else FULL
+        finally:
+            self.ref.fallbacks |= had
 
     def log_casts(self, rw, check=True):
         """The casts the log's players pressed in the window."""

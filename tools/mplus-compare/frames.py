@@ -42,6 +42,11 @@ def seconds(ms):
     return ms / (ms * 0 + 1000)
 
 
+def results(plan):
+    """{name: DataFrame} of the plan's LazyFrames, collected together."""
+    return dict(zip(plan, pl.collect_all(list(plan.values()))))
+
+
 def together(frames):
     """The frames, computed together: what they share is computed once."""
     return [f.lazy() for f in pl.collect_all(frames)]
@@ -172,6 +177,13 @@ def log_events(ref, data_type, hostility):
     text = lambda name: pl.String if name == "type" else pl.Int64  # noqa: E731
     return pl.DataFrame({name: [e.get(f) for e in merged] for name, f in LOG.items()}, schema={name: text(name) for name in LOG}).with_row_index("id").with_columns(
         col("id").cast(pl.Int64)).lazy()
+
+
+def log_fields(ref, data_type, hostility, fields):
+    """Further fields of the events of `log_events` by its `id`: `fields` {column: (the event's key, its type)}."""
+    merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
+    return pl.DataFrame({name: [e.get(key) for e in merged] for name, (key, _) in fields.items()}, schema={name: kind for name, (_, kind) in fields.items()},
+                        strict=False).with_row_index("id").with_columns(col("id").cast(pl.Int64)).lazy()
 
 
 @functools.cache
