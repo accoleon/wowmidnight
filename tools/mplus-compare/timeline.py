@@ -35,6 +35,7 @@ import frames  # noqa: E402
 import places  # noqa: E402
 import phases as route_phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
 import sides  # noqa: E402
+from frames import shared  # noqa: E402
 
 MC = None
 CAST_S = 2.5         # a member is without a cast from this long after its last one
@@ -163,7 +164,8 @@ SIDE_ROWS = {"raw": RAW, "track": dict(member=pl.Int64, t=pl.Float64, x=pl.Float
              "clicks": dict(t=pl.Float64, member=pl.Int64, what=pl.String, entry=pl.Int64, boon=pl.Boolean, seq=pl.Int64),
              "asked": dict(t=pl.Float64, member=pl.Int64, what=pl.String, why=pl.String, seq=pl.Int64), "auras": dict(member=pl.Int64, spell=pl.Int64),
              "names": dict(spell=pl.Int64, name=pl.String, seq=pl.Int64)}
-ORDERS = {"raw": ("member", "grp", "t", "rank", "nth", "id"), "track": ("member", "t"), "applied": ("seq",), "clicks": ("seq",), "asked": ("seq",), "names": ("seq",)}
+ORDERS = {"raw": ("member", "grp", "t", "rank", "nth", "id"), "track": ("member", "t"), "applied": ("seq",), "clicks": ("seq",), "asked": ("seq",), "names": ("seq",),
+          "enemy": ("seq",), "hits": ("t", "member", "spell"), "stops": ("t", "caster", "spell", "who", "kick"), "auras": ("member", "spell"), "freed": ("member", "t", "spell")}
 TAKEN = dict(t=pl.Float64, guid=pl.Int64, source=pl.String, entry=pl.Int64, name=pl.String, spell=pl.Int64, hp=pl.Int64, max_hp=pl.Int64, lost=pl.Int64, killed=pl.Boolean,
              original=pl.Int64, absorbed=pl.Int64)
 ENEMY_TYPES = ("enemy_cast_begin", "enemy_cast")
@@ -172,11 +174,6 @@ ORDERED = ("dispel_cast", "external_cast", "after_tank_cast", "stop_cast")
 
 def empty(shape):
     return pl.LazyFrame(schema=shape)
-
-
-def results(plan_):
-    """{name: DataFrame} of a plan, collected at once."""
-    return dict(zip(plan_, pl.collect_all(list(plan_.values()))))
 
 
 def divided(c, by):
@@ -215,15 +212,15 @@ def walked(x, part, order, free, keep, cols):
 
 def walk(x, part, order, free, keep, cols=("t",)):
     """`walked` as a step of a plan."""
-    return x.map_batches(lambda df: walked(df, part, order, free, keep, cols), schema=x.collect_schema(), predicate_pushdown=False, projection_pushdown=False, streamable=False)
+    return frames.deferred(x, lambda df: walked(df, part, order, free, keep, cols))
 
 
 def covered(spans, windows):
     """(w, covered) of the windows (w, lo, hi): the length of the union of the spans (w, a, b) inside each; a window without a span has no row."""
-    x = (spans.join(windows.select("w", "lo", "hi"), on="w").sort("w", "a", "b").with_columns(end=pl.min_horizontal("b", "hi"))
-         .with_columns(at=pl.max_horizontal("lo", col("end").cum_max().shift(1).over("w"))).with_columns(begin=pl.max_horizontal("a", "at")))
+    x = (spans.join(windows.select("w", "lo", "hi"), on="w").with_columns(end=pl.min_horizontal("b", "hi"))
+         .with_columns(at=pl.max_horizontal("lo", col("end").cum_max().shift(1).over("w", order_by=["a", "b"]))).with_columns(begin=pl.max_horizontal("a", "at")))
     return (x.with_columns(part=when(col("end") > col("begin")).then(col("end") - col("begin")).otherwise(0.0))
-            .group_by("w", maintain_order=True).agg(covered=col("part").cum_sum().last()))
+            .group_by("w").agg(covered=col("part").sort_by("a", "b").cum_sum().last()))
 
 
 def near(rows, track, by, tol, names):
@@ -276,7 +273,7 @@ def log_side(selector, layout_path, cache_dir):
         casts = (table(r.events("Casts", "Friendlies"), place).filter(col("kind") == "cast", seen("member")).with_columns(t=second)
                  .join(made, on=["ts", "member", "spell"], how="left", nulls_equal=True, maintain_order="left").with_columns(col("made").fill_null(False)))
         track = (casts.filter(col("x").is_not_null(), col("actor").fill_null(1) == 1)
-                 .select("member", "t", x=divided(col("x"), 100), y=divided(col("y"), 100), h=when(col("top") != 0).then(100 * col("hp") / col("top"))))
+                 .select("seq", "member", "t", x=divided(col("x"), 100), y=divided(col("y"), 100), h=when(col("top") != 0).then(100 * col("hp") / col("top"))))
         freed = casts.filter("made").select("member", "t", "spell")
         raw = (casts.filter(~col("made"), ~col("spell").is_in([*MC.NOT_A_CAST, *MELEE]).fill_null(False))
                .select("member", "t", "spell", target=when(seen("target")).then("target"), source=lit("log"), grp=lit(0, int_), rank=lit(0, int_), nth=lit(0, int_), id="seq"))
@@ -294,9 +291,9 @@ def log_side(selector, layout_path, cache_dir):
     except places.Fail as e:
         raise MC.Fail(str(e))
     # the dead seconds and the phases are numbers the plan of the comparison is written with
-    deaths, placed = pl.collect_all([deaths, track.select("member", "t")])
-    dead = defaultdict(list)
-    for g, t in deaths.iter_rows():
+    got = frames.results(dict(deaths=deaths.sort("t", "member"), placed=track.select("member", "t", "seq").sort("seq")))
+    dead, placed = defaultdict(list), got["placed"]
+    for g, t in got["deaths"].iter_rows():
         later = placed.filter((col("member") == g) & (col("t") > t + 1))["t"]
         dead[g].append((t, later[0] if later.len() else fight.n))
     read, _, why = route_phases.of_log(layout, r, (damage, fight))
@@ -312,16 +309,8 @@ def log_side(selector, layout_path, cache_dir):
 
 # ---------------------------------------------------------------- reading a key
 
-class NoLog:
-    """What `sides.Sides` asks of a log when only our casts are read."""
-
-    def players(self):
-        return {}
-
-
-def key_side(db, ours, k, layout, label):
-    """One key: what `read_key` gives without its rows, which `key_frames` reads for all keys together."""
-    rows = db.read(k)
+def key_side(db, ours, k, rows, layout, label):
+    """One key of `archive.read_keys`: what `read_key` gives without its rows, which `key_frames` reads for all keys together."""
     P = MC.Party(ours, k.run, k.group, k.start_ms, k.level, k.instance)
     P.members = k.members
     fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
@@ -334,12 +323,12 @@ def key_side(db, ours, k, layout, label):
     return dict(label=label, log=False, route=k.route, level=k.level, end=rows.end, tank=k.role("tank"),
                 members={g: dict(spec=m["spec"], role=m["role"]) for g, m in k.members.items()}, dead={g: v for g, v in dead.items() if v}, phases=phases, events=events,
                 notes=route_phases.said(read, f"key {label}") + ([f"key {label} has no phases: {why}"] if why else []), party=P,
-                lo=k.start_ms, hi=k.start_ms + int(rows.end * 1000), taken=rows.taken)
+                lo=k.start_ms, hi=k.start_ms + int(rows.end * 1000), blows=rows.blows)
 
 
 def queried(parties, spans, make, shape):
     """The rows of a query of each party (`make(P, its members' rows)`) with the party's number, in the order of the query."""
-    return frames.joined(frames.of_parties(parties, spans, make), shape)
+    return frames.of_parties(parties, spans, shape, lambda P, _, mine: make(P, mine))
 
 
 def key_frames(keys):
@@ -355,7 +344,7 @@ def key_frames(keys):
     rows = lambda x, name: timed(x).select("k", *SIDE_ROWS[name])  # noqa: E731
     payload = lambda kinds, fields: frames.payload(parties, kinds, fields, spans)  # noqa: E731
 
-    sd = sides.Sides(NoLog(), parties)
+    sd = sides.Ours(parties)
     sd.whole = True
     wins = [(P, MC.Win(s["lo"], s["hi"])) for P, s in zip(parties, keys)]
     casts = sd.casts(wins, MC.ALL_SOURCES).filter(col("spell") != 0)
@@ -375,19 +364,19 @@ def key_frames(keys):
            .join(mine.select("party", aim="member", by_id="member"), on=["party", "aim"], how="left")
            .join(M.select("party", target="name", by_name="member").unique(["party", "target"], keep="last"), on=["party", "target"], how="left")
            .with_columns(target=pl.coalesce("by_id", "by_name")))
-    raw = timed(raw).select("k", *RAW).cache()
+    raw = timed(raw).select("k", *RAW).pipe(shared)
 
     def samples(P, where):
         if P.db.sampled:
             return f"select guid, t, x/100.0 as x, y/100.0 as y, hp, max_hp from member_sample where {where} order by t"
         return f"select guid, t, x * 1.0 as x, y * 1.0 as y, null as hp, null as max_hp from event where {where} and x is not null order by t"
-    got = queried(parties, spans, samples, dict(party=int_, guid=int_, t=int_, x=pl.Float64, y=pl.Float64, hp=int_, max_hp=int_))
-    got = timed(got).select("k", member="guid", t="t", x="x", y="y", h=when(col("max_hp") != 0).then(100 * col("hp") / col("max_hp")))
+    got = queried(parties, spans, samples, dict(guid=int_, t=int_, x=pl.Float64, y=pl.Float64, hp=int_, max_hp=int_)).with_row_index("seq")
+    got = timed(got).sort("t", "seq").select("k", member="guid", t="t", x="x", y="y", h=when(col("max_hp") != 0).then(100 * col("hp") / col("max_hp")))
     # the places of a member at the seconds of its casts alone
     track = (near(raw.select("k", "member", "t"), got, ["k", "member"], 1, dict(x="x", y="y", h="h")).filter("found")
              .select("k", "member", "t", "x", "y", "h"))
 
-    taken = pl.concat([pl.LazyFrame(s["taken"], schema=TAKEN, orient="row").with_columns(k=lit(i, int_)) for i, s in enumerate(keys)])
+    taken = pl.concat([s["blows"].lazy().with_columns(k=lit(i, int_)) for i, s in enumerate(keys)])
     hits = taken.filter(col("spell") != 0, col("entry") != 0, (col("original") != 0) | (col("absorbed") != 0)).select("k", "t", member="guid", spell="spell")
 
     def enemies(P, _):
@@ -395,7 +384,7 @@ def key_frames(keys):
         lo, hi = spans[parties.index(P)]
         return (f"select type, t, payload from {P.db.events_of('timeline', ENEMY_TYPES)} where subsystem='Combat' and feature='timeline' and type in ({types}) "
                 f"and run_id={int(P.run)} and t between {int(lo)} and {int(hi)} order by t")
-    enemy = (queried(parties, spans, enemies, dict(party=int_, type=str_, t=int_, payload=str_)).with_row_index("seq")
+    enemy = (queried(parties, spans, enemies, dict(type=str_, t=int_, payload=str_)).with_row_index("seq")
              .with_columns(col("payload").str.json_decode(pl.Struct(dict(instance_id=int_, spell=int_, cast_id=int_)))).unnest("payload")
              .join(K.select("party", "instance"), on="party", how="left", maintain_order="left").filter(col("instance_id") == col("instance"))
              .with_columns(begin=col("type") == "enemy_cast_begin", caster=col("cast_id").cast(str_), target=lit(None, int_), seq=col("seq").cast(int_)))
@@ -413,9 +402,12 @@ def key_frames(keys):
               .with_columns(member="guid", what=pl.format("{} {}", "kind", col("step").fill_null("")).str.strip_chars(),
                             why=when(col("reason").fill_null("") != "").then("reason").otherwise("state")))
 
+    # asked here: a query of a source is written on a thread of Polars, where the connection of `P.db` cannot be used
+    recorded = [P for P in parties if P.db.q("select 1 from sqlite_master where name='member_aura'")]
+
     def auras(P, where):
-        return f"select distinct guid, spell from member_aura where {where}" if P.db.q("select 1 from sqlite_master where name='member_aura'") else None
-    held = queried(parties, spans, auras, dict(party=int_, guid=int_, spell=int_)).select(k="party", member="guid", spell="spell")
+        return f"select distinct guid, spell from member_aura where {where}" if P in recorded else None
+    held = queried(parties, spans, auras, dict(guid=int_, spell=int_)).select(k="party", member="guid", spell="spell")
     said = payload({"consumable": ("used",), "encounter": ("move_ability",)}, dict(spell=int_, name=str_)).filter(col("spell") != 0, col("name") != "")
     return {"raw": raw, "track": track, "hits": hits, "enemy": rows(enemy, "enemy"), "stops": rows(stops, "stops"), "applied": rows(ordered(applied, "t", "guid", "id"), "applied"),
             "clicks": rows(ordered(used, "boon", "t", "guid", "id"), "clicks"), "asked": rows(ordered(orders, "t", "guid", "id"), "asked"), "auras": held,
@@ -457,7 +449,7 @@ def listed(side, rows):
 
 
 def plain(side, rows):
-    return listed(side, results({name: (x.sort(*ORDERS[name], maintain_order=True) if name in ORDERS else x) for name, x in rows.items()}))
+    return listed(side, frames.results({name: x.sort(*ORDERS[name], maintain_order=True) for name, x in rows.items()}))
 
 
 def read_log(selector, layout_path, cache_dir):
@@ -468,7 +460,7 @@ def read_log(selector, layout_path, cache_dir):
 def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     k = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    side = key_side(db, MC.Ours(str(path)), k, layout, label)
+    side = key_side(db, MC.Ours(str(path)), k, db.read(k), layout, label)
     return plain(side, {name: x.drop("k") for name, x in key_frames([side]).items()})
 
 
@@ -564,33 +556,33 @@ def rates(window, m, moves):
                         far=m["far"] if enough else None, health=m["health"]), moves
 
 
-def measured(windows, M, presses, shared, dead, track):
+def measured(windows, M, presses, cast_by_both, dead, track):
     """The plan's frames `measure` (a row a window) and `moves` (its movement abilities in the order first made)."""
     int_, float_ = pl.Int64, pl.Float64
     W = (pl.LazyFrame(windows, schema=dict(w=int_, s=int_, member=int_, lo=float_, hi=float_, living=float_), orient="row")
-         .join(M.select("s", "member", "spec", "tank"), on=["s", "member"], how="left", maintain_order="left").cache())
-    inside = W.join(presses, on=["s", "member"]).filter(col("t") >= col("lo"), col("t") < col("hi")).cache()
-    casts = inside.join(shared, on=["spec", "name"], how="semi")
+         .join(M.select("s", "member", "spec", "tank"), on=["s", "member"], how="left").pipe(shared))
+    inside = W.join(presses, on=["s", "member"]).filter(col("t") >= col("lo"), col("t") < col("hi")).pipe(shared)
+    casts = inside.join(cast_by_both, on=["spec", "name"], how="semi")
     # a cast begun before a window covers its first seconds
-    held = (W.join(presses.join(shared, on=["spec", "name"], how="semi").select("s", "member", a="t", b=col("t") + CAST_S), on=["s", "member"])
+    held = (W.join(presses.join(cast_by_both, on=["spec", "name"], how="semi").select("s", "member", a="t", b=col("t") + CAST_S), on=["s", "member"])
             .filter(col("a") < col("hi"), col("b") > col("lo")).select("w", "a", "b"))
     spans = pl.concat([held, W.join(dead, on=["s", "member"]).select("w", "a", "b")])
     moves = inside.filter(col("name").is_in(list(MOVES))).group_by("w", "name").agg(n=pl.len(), first=col("pidx").min()).sort("w", "first").select("w", "name", "n")
     # the yards: the places at every STEP_S seconds from the window's begin, added up as the clock would be
     grid = (W.select("w", "s", "member", "lo", "hi", k=pl.int_ranges(0, ((col("hi") - col("lo")) / STEP_S).floor().cast(int_) + 2)).explode("k")
-            .with_columns(t=when(col("k") == 0).then("lo").otherwise(float(STEP_S)).cum_sum().over("w")).filter(col("t") <= col("hi")).sort("t", maintain_order=True))
+            .with_columns(t=when(col("k") == 0).then("lo").otherwise(float(STEP_S)).cum_sum().over("w", order_by="k")).filter(col("t") <= col("hi")).sort("t", "w"))
     places_ = track.sort("t", maintain_order=True)
     at = (grid.join_asof(places_.select("s", "member", "t", t0="t", x0="x", y0="y"), on="t", by=["s", "member"], strategy="backward", allow_exact_matches=False, check_sortedness=False)
           .join_asof(places_.select("s", "member", "t", t1="t", x1="x", y1="y"), on="t", by=["s", "member"], strategy="forward", check_sortedness=False)
-          .filter(col("t0").is_not_null(), col("t1").is_not_null()).sort("w", "k")
+          .filter(col("t0").is_not_null(), col("t1").is_not_null())
           .with_columns(f=when(col("t1") > col("t0")).then((col("t") - col("t0")) / (col("t1") - col("t0"))).otherwise(0.0))
           .with_columns(px=col("x0") + col("f") * (col("x1") - col("x0")), py=col("y0") + col("f") * (col("y1") - col("y0"))))
-    step = power(power(col("px") - col("px").shift(1).over("w"), 2) + power(col("py") - col("py").shift(1).over("w"), 2), .5)
-    yards = at.with_columns(d=step).with_columns(d=when(col("d") <= JUMP_YD).then("d").otherwise(0.0)).group_by("w", maintain_order=True).agg(yards=col("d").cum_sum().last())
-    there = (W.select("w", "s", "member", "lo", "hi", "tank").join(track, on=["s", "member"]).filter(col("t") >= col("lo"), col("t") < col("hi")).cache())
+    step = power(power(col("px") - col("px").shift(1).over("w", order_by="k"), 2) + power(col("py") - col("py").shift(1).over("w", order_by="k"), 2), .5)
+    yards = at.with_columns(d=step).with_columns(d=when(col("d") <= JUMP_YD).then("d").otherwise(0.0)).group_by("w").agg(yards=col("d").sort_by("k").cum_sum().last())
+    there = (W.select("w", "s", "member", "lo", "hi", "tank").join(track, on=["s", "member"]).filter(col("t") >= col("lo"), col("t") < col("hi")).pipe(shared))
     tank = track.join(M.filter(col("member") == col("tank")).select("s", "member"), on=["s", "member"], how="semi").select("s", "t", tx="x", ty="y")
     apart = (near(there.filter(col("member") != col("tank")), tank, ["s"], TANK_S, dict(tx="tx", ty="ty")).filter("found")
-             .with_columns(d=power(power(col("x") - col("tx"), 2) + power(col("y") - col("ty"), 2), .5)).sort("w")
+             .with_columns(d=power(power(col("x") - col("tx"), 2) + power(col("y") - col("ty"), 2), .5))
              .group_by("w").agg(apart=pl.len(), distance=median(col("d")), far=(col("d") > FAR_YD).sum() / pl.len()))
     out = (W.select("w").join(covered(spans, W), on="w", how="left").join(casts.group_by("w").agg(casts=pl.len()), on="w", how="left").join(yards, on="w", how="left")
            .join(apart, on="w", how="left").join(there.group_by("w").agg(health=col("h").min()), on="w", how="left")
@@ -673,7 +665,7 @@ def plan(sides_, windows, played, spells, asked_spans):
     every = {}
     for name, shape in SIDE_ROWS.items():
         of_logs = [sides_[i]["rows"][name].with_columns(s=lit(i, int_)).select("s", *shape) for i in range(n_logs)]
-        every[name] = pl.concat([*of_logs, keys[name].with_columns(s=col("k") + n_logs).select("s", *shape)]).cache()
+        every[name] = pl.concat([*of_logs, keys[name].with_columns(s=col("k") + n_logs).select("s", *shape)]).pipe(shared)
     name_of = named(spells)
     M = pl.LazyFrame([(i, j, g, m["spec"], s["tank"], i < n_logs) for i, s in enumerate(sides_) for j, (g, m) in enumerate(s["members"].items())],
                      schema=dict(s=int_, midx=int_, member=int_, spec=str_, tank=int_, log=pl.Boolean), orient="row")
@@ -688,26 +680,28 @@ def plan(sides_, windows, played, spells, asked_spans):
     presses = walk(raw.select("s", "midx", "member", "spec", "log", "t", "name", "source", "grp", "rank", "nth", "id"), ["s", "midx", "name"], ["t", "grp", "rank", "nth", "id"],
                    lambda prev: col("t") - prev("t") >= ROWS_S,
                    lambda last: ~((col("t") - last("t") < SAME_S) | (col("source") != last("source")) & (col("t") - last("t") < ROWS_S)), ("t", "source"))
+    # `pidx`: a press's place among its member's; `g`: its place among all, side by side and member by member
     presses = (presses.sort("s", "midx", "t", "grp", "rank", "nth", "id").with_columns(pidx=pl.int_range(pl.len()).over("s", "midx"))
-               .select("s", "midx", "member", "spec", "log", "t", "name", "pidx").cache())
-    counts = presses.group_by("log", "spec", "name", maintain_order=True).agg(n=pl.len()).cache()
-    shared = counts.filter("log").join(counts.filter(~col("log")), on=["spec", "name"], how="semi").select("spec", "name")
-    track = every["track"].sort("s", "member", "t", maintain_order=True).cache()
-    out = {"counts": counts}
-    out["measure"], out["moves"] = measured(windows, M, presses, shared, dead, track)
+               .with_columns(g=col("s") * 1_000_000_000 + col("midx") * 10_000_000 + col("pidx"))
+               .select("s", "midx", "member", "spec", "log", "t", "name", "pidx", "g").pipe(shared))
+    counts = presses.group_by("log", "spec", "name").agg(n=pl.len(), g=col("g").min()).pipe(shared)
+    cast_by_both = counts.filter("log").join(counts.filter(~col("log")), on=["spec", "name"], how="semi").select("spec", "name").pipe(shared)
+    track = every["track"].sort("t", "s", "member").pipe(shared)
+    out = {"counts": counts.sort("g").select("log", "spec", "name", "n")}
+    out["measure"], out["moves"] = measured(windows, M, presses, cast_by_both, dead, track)
 
     # the logs' casts of a use are their clicks; ours take the name another use of the same creature gives
     clicked = presses.filter(col("log"), col("name").is_in(list(CLICKS))).select("s", "t", "member", what="name", kind=col("name").replace_strict(CLICKS, default=None, return_dtype=str_))
     used = every["clicks"]
-    called = used.filter(col("what").is_not_null()).sort("s", "seq").group_by("entry").agg(called=col("what").last())
+    called = used.filter(col("what").is_not_null()).group_by("entry").agg(called=col("what").sort_by("s", "seq").last())
     ours = (used.join(called, on="entry", how="left", nulls_equal=True).with_columns(what=pl.coalesce("called", pl.format("entry {}", col("entry").cast(str_).fill_null("None"))))
             .with_columns(kind=when("boon").then(lit("incense")).when(col("what").str.contains("Offering", literal=True)).then(lit("offering")).otherwise(lit("gather")))
             .select("s", "t", "member", "what", "kind"))
-    clicks = pl.concat([clicked, ours]).sort("s", "t", "member", "what", "kind").with_row_index("c").with_columns(col("c").cast(int_)).cache()
-    out["clicks"] = clicks
+    clicks = pl.concat([clicked, ours]).sort("s", "t", "member", "what", "kind").with_row_index("c").with_columns(col("c").cast(int_)).pipe(shared)
+    out["clicks"] = clicks.sort("c")
 
     # beside each click: whether another member is dead, its casts around the second and its place beside the tank's
-    others = clicks.select("c", "s", "t", by="member").join(M.select("s", "member", "midx", "tank"), on="s").filter(col("member") != col("by")).cache()
+    others = clicks.select("c", "s", "t", by="member").join(M.select("s", "member", "midx", "tank"), on="s").filter(col("member") != col("by")).pipe(shared)
     gone = others.join(dead, on=["s", "member"]).filter(col("a") <= col("t"), col("t") < col("b")).select("c", "member").unique().with_columns(dead=lit(True))
     done = (others.join(presses.select("s", "member", at="t"), on=["s", "member"]).filter((col("at") - col("t")).abs() <= BESIDE_S)
             .group_by("c", "member").agg(casts=pl.len()))
@@ -716,54 +710,54 @@ def plan(sides_, windows, played, spells, asked_spans):
     out["beside"] = (both.join(gone, on=["c", "member"], how="left").join(done, on=["c", "member"], how="left")
                      .with_columns(col("casts").fill_null(0), col("dead").fill_null(False), placed=col("has") & col("found") & (col("member") != col("tank")))
                      .sort("c", "midx").select("c", "member", "dead", "casts", "placed", "x", "y", "tx", "ty"))
-    out["asked"] = every["asked"].sort("s", "seq").group_by("s", "what", "why", maintain_order=True).agg(n=pl.len())
+    out["asked"] = every["asked"].group_by("s", "what", "why").agg(n=pl.len(), first=col("seq").min()).sort("s", "first").select("s", "what", "why", "n")
     out["held"] = (every["auras"].join(M.select("s", "member", "spec"), on=["s", "member"]).with_columns(name=name_of("spell")).select("s", "member", "spec", "name").unique()
                    .group_by("spec", "name").agg(n=pl.len()))
 
     # what a creature's abilities are
     strikes = pl.concat([every[n].select("spell") for n in ("hits", "enemy", "stops", "applied")]).unique()
-    ids = strikes.filter(col("spell") != 0, ~col("spell").is_in(list(MELEE))).with_columns(name=name_of("spell")).select("name", "spell").cache()
+    ids = strikes.filter(col("spell") != 0, ~col("spell").is_in(list(MELEE))).with_columns(name=name_of("spell")).select("name", "spell").pipe(shared)
     out["ids"] = ids
-    applied = every["applied"].filter(col("spell") != 0).sort("s", "seq").with_columns(name=name_of("spell"))
-    out["applied"] = applied.group_by("name", maintain_order=True).agg(dtype=col("dtype").last())
+    applied = every["applied"].filter(col("spell") != 0).with_columns(name=name_of("spell"))
+    out["applied"] = applied.group_by("name").agg(dtype=col("dtype").sort_by("s", "seq").last())
     out["stopped"] = every["stops"].filter(col("spell") != 0).select(name=name_of("spell")).unique()
     struck = pl.concat([every["hits"].select("spell"), every["applied"].filter(col("spell") != 0).select("spell"), every["enemy"].filter(col("target") != 0).select("spell")])
-    struck = struck.unique().select(name=name_of("spell")).unique().cache()
+    struck = struck.unique().select(name=name_of("spell")).unique().pipe(shared)
     out["struck"] = struck
 
     # landings: hits closer than STAY_S are one landing, which begins with the creature's cast up to CAST_LEAD_S before the first; an ability that deals
     # no damage lands with its aura or its cast on a member
     part = ["s", "name", "member"]
-    hits = every["hits"].join(ids, on="spell").sort(*part, "t")
-    hits = (hits.with_columns(new=(col("t") - col("t").shift(1).over(part) > STAY_S).fill_null(True)).with_columns(run=col("new").cum_sum().over(part))
-            .group_by(*part, "run", maintain_order=True).agg(a=col("t").first(), b=col("t").last()).cache())
-    enemy = every["enemy"].join(ids, on="spell").sort("s", "seq").cache()
-    cast = enemy.filter(~col("begin")).select("s", "name", cast="t", a="t").sort("a", maintain_order=True)
-    led = (hits.sort("a", maintain_order=True).join_asof(cast, on="a", by=["s", "name"], strategy="backward", check_sortedness=False)
+    hits = every["hits"].join(ids, on="spell")
+    hits = (hits.with_columns(new=(col("t") - col("t").shift(1).over(part, order_by="t") > STAY_S).fill_null(True)).with_columns(run=col("new").cum_sum().over(part, order_by="t"))
+            .group_by(*part, "run").agg(a=col("t").min(), b=col("t").max()).pipe(shared))
+    enemy = every["enemy"].join(ids, on="spell").pipe(shared)
+    cast = enemy.filter(~col("begin")).select("s", "name", cast="t", a="t").sort("a", "s", "name")
+    led = (hits.sort("a", "s", "name", "member").join_asof(cast, on="a", by=["s", "name"], strategy="backward", check_sortedness=False)
            .select("s", "name", "member", begin=when(col("a") - col("cast") <= CAST_LEAD_S).then("cast").otherwise("a"), end="b"))
     had = hits.select("s", "name").unique()
     aura = every["applied"].join(ids, on="spell").join(had, on=["s", "name"], how="anti").select("s", "name", "member", begin="t", end="t")
     aimed = (enemy.filter(~col("begin"), col("target") != 0).join(had, on=["s", "name"], how="anti").join(aura, on=["s", "name"], how="anti")
              .select("s", "name", member="target", begin="t", end="t"))
-    landed = pl.concat([led, aura, aimed]).sort("s", "name", "begin", "member").with_row_index("lid").cache()
+    landed = pl.concat([led, aura, aimed]).sort("s", "name", "begin", "member", "end").with_row_index("lid").pipe(shared)
     spans = pl.LazyFrame(asked_spans, schema=dict(q=int_, s=int_, a=float_, b=float_), orient="row")
-    of_q = landed.join(spans, on="s").filter(col("a") <= col("begin"), col("begin") < col("b")).unique(["q", "lid"], maintain_order=True)
+    of_q = landed.join(spans, on="s").filter(col("a") <= col("begin"), col("begin") < col("b")).unique(["q", "lid"])
     out["held_s"] = of_q.group_by("q", "name").agg(n=pl.len(), held=median(col("end") - col("begin")))
 
     # every begun cast of an ability, what interrupts it within STOP_S and before the caster's next, and whether it is completed
     who = ["s", "name", "caster"]
-    begun = (enemy.filter("begin").with_columns(following=col("t").shift(-1).over(who), first=col("seq").first().over(who))
-             .with_columns(until=pl.min_horizontal(col("following").fill_null(float("inf")), col("t") + STOP_S)).sort("t", maintain_order=True))
-    stops = every["stops"].join(ids, on="spell").sort("t", "kick", "who").select("s", "name", "caster", "t", stop="t", kick="kick", by="who")
-    ends = enemy.filter(~col("begin")).select("s", "name", "caster", "t", ended="t").sort("t", maintain_order=True)
+    begun = (enemy.filter("begin").with_columns(following=col("t").shift(-1).over(who, order_by="seq"), first=col("seq").min().over(who))
+             .with_columns(until=pl.min_horizontal(col("following").fill_null(float("inf")), col("t") + STOP_S)).sort("t", "s", "seq"))
+    stops = every["stops"].join(ids, on="spell").sort("t", "kick", "who", "s", "name", "caster").select("s", "name", "caster", "t", stop="t", kick="kick", by="who")
+    ends = enemy.filter(~col("begin")).select("s", "name", "caster", "t", ended="t").sort("t", "s", "name", "caster")
     begun = (begun.join_asof(stops, on="t", by=who, strategy="forward", check_sortedness=False)
              .join_asof(ends, on="t", by=who, strategy="forward", check_sortedness=False))
     stopped = (col("stop") < col("until")).fill_null(False)
     begun = (begun.join(M.select("s", by="member", who_spec="spec"), on=["s", "by"], how="left")
              .with_columns(stopped=stopped, secs=when(stopped).then(col("stop") - col("t")), completed=~stopped & (col("ended") < col("until")).fill_null(False),
                            answer=when(stopped).then(pl.format("{} ({})", name_of("kick").fill_null("None"), col("who_spec").fill_null("-")))))
-    of_q = (begun.join(spans, on="s").filter(col("a") <= col("t"), col("t") < col("b")).unique(["q", "s", "seq", "name"], maintain_order=True)
-            .sort("q", "s", "t", "first", "seq").with_row_index("pos").cache())
+    of_q = (begun.join(spans, on="s").filter(col("a") <= col("t"), col("t") < col("b")).unique(["q", "s", "seq", "name"])
+            .sort("q", "s", "t", "first", "seq", "name").with_row_index("pos").pipe(shared))
     out["casts_n"] = of_q.group_by("q", "name").agg(n=pl.len(), stopped=col("stopped").sum(), seconds=median(col("secs")), completed=col("completed").sum())
     out["answers"] = (of_q.filter("stopped").group_by("q", "name", "answer").agg(n=pl.len(), pos=col("pos").min())
                       .sort(["q", "name", "n", "pos"], descending=[False, False, True, False]))
@@ -774,23 +768,21 @@ def plan(sides_, windows, played, spells, asked_spans):
     flag = when(col("s") < n_logs).then(lit("log")).when(col("start") < col("died")).then(lit("ours")).otherwise(lit("after"))
     there = apart.join(fd, on="s").with_columns(flag=flag).join(M.select("s", "member", "spec"), on="s")
     down = there.join(dead, on=["s", "member"]).filter(col("a") <= col("start"), col("start") < col("b")).select("s", "name", "member", "start")
-    there = there.join(down, on=["s", "name", "member", "start"], how="anti").cache()
+    there = there.join(down, on=["s", "name", "member", "start"], how="anti").pipe(shared)
     out["windows"] = there.group_by("flag", "name", "spec").agg(windows=pl.len())
-    after = (there.join_where(presses.select(ps="s", pm="member", midx="midx", pidx="pidx", t="t", spell="name"), col("s") == col("ps"), col("member") == col("pm"),
+    after = (there.join_where(presses.select(ps="s", pm="member", midx="midx", pidx="pidx", g="g", t="t", spell="name"), col("s") == col("ps"), col("member") == col("pm"),
                               col("t") >= col("start"), col("t") <= col("start") + AFTER_S + 1)
              .with_columns(delta=col("t") - col("start")).filter(col("delta") <= AFTER_S)
-             .group_by("flag", "name", "s", "member", "pidx").agg(spec=col("spec").first(), spell=col("spell").first(), midx=col("midx").first(),
-                                                                  delta=col("delta").sort_by("start").last()))
-    out["after"] = (after.sort("s", "midx", "pidx").group_by("flag", "name", "spec", "spell", maintain_order=True)
-                    .agg(n=pl.len(), at=median(col("delta")), s=col("s").first(), midx=col("midx").first(), pidx=col("pidx").first()))
+             .group_by("flag", "name", "g").agg(spec=col("spec").min(), spell=col("spell").min(), delta=col("delta").sort_by("start").last()))
+    out["after"] = after.group_by("flag", "name", "spec", "spell").agg(n=pl.len(), at=median(col("delta")), g=col("g").min())
     out["usual"] = presses.filter(col("log"), col("t") >= 0).group_by("spec", "name").agg(n=pl.len())
 
     # every press of the logs: in the phases our keys played, and together with another of its member
-    near_one = lambda k: (col("t").shift(k).over("s", "midx") - col("t")).abs() <= WITH_S  # noqa: E731
+    near_one = lambda k: (col("t").shift(k).over("s", "midx", order_by="pidx") - col("t")).abs() <= WITH_S  # noqa: E731
     phased = pl.LazyFrame(played, schema=dict(s=int_, a=float_, b=float_), orient="row")
     of_logs = presses.filter("log").with_columns(together=(near_one(1).fill_null(False) | near_one(-1).fill_null(False)))
     in_spans = of_logs.join(phased, on="s").filter(col("a") <= col("t"), col("t") < col("b")).select("s", "midx", "pidx").unique().with_columns(played=lit(True))
-    of_logs = of_logs.join(in_spans, on=["s", "midx", "pidx"], how="left").cache()
+    of_logs = of_logs.join(in_spans, on=["s", "midx", "pidx"], how="left").pipe(shared)
     out["never"] = of_logs.group_by("spec", "name").agg(played=col("played").fill_null(False).sum(), together=col("together").sum())
     out["casters"] = of_logs.select("spec", "name").unique().group_by("name").agg(specs=pl.len())
     return out
@@ -846,7 +838,7 @@ def responses(logs, facts, got):
             order[r["name"]].append(r)
     out = []
     for name in sorted(facts.struck & set(facts.ids) - {"Melee"}):
-        for r in sorted(order.get(name, ()), key=lambda r: (r["s"], r["midx"], r["pidx"])):
+        for r in sorted(order.get(name, ()), key=lambda r: r["g"]):
             spec, spell, n, at = r["spec"], r["spell"], r["n"], r["at"]
             log_windows = windows.get(("log", name, spec), 0)
             due = usual.get((spec, spell), 0) * log_windows * AFTER_S
@@ -915,7 +907,7 @@ def analyse(pairs, notes=(), spells=None, dispel_types=None):
         q = ask(3 * i, [(log, spans)]), ask(3 * i + 1, clean), ask(3 * i + 2, dead) if dead else None
         tallied.append((route, log, ks, q, (sum(b - a for a, b in spans) / 60, sum(b - a for _, v in clean for a, b in v) / 60)))
 
-    got = results(plan(every, windows, played, spells, asked_spans))
+    got = frames.results(plan(every, windows, played, spells, asked_spans))
 
     measures = got["measure"].to_dicts()
     moves = defaultdict(dict)
@@ -1122,7 +1114,8 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, r
     else:
         read_logs(lambda run: deferred(log_side, run, str(layout), cache))
         route_layout, ours = places.Layout(Path(layout)), {}
-        sides_ = [key_side(db, ours.get(db.path) or ours.setdefault(db.path, MC.Ours(str(db.path))), k, route_layout, label(db, k)) for db, k in found]
+        sides_ = [key_side(db, ours.get(db.path) or ours.setdefault(db.path, MC.Ours(str(db.path))), k, rows, route_layout, label(db, k))
+                  for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found]))]
     pairs = [(s, logs[c]) for s, (_, k) in zip(sides_, found) if (c := chosen(k))]
     if not pairs:
         raise MC.Fail("no stored log to compare these keys with: " + "; ".join(notes or ["mplus-ref list"]))
