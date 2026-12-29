@@ -39,7 +39,7 @@ logs = [dun.log_beside(k.route, k.level, [m["spec"] for m in k.members.values()]
 lap("start")
 have = R.read_rows(dun, [(db, k, None, None) for k in keys])
 lap("read_rows")
-sums = R.key_sums(dun, [(db, k, rows) for k, (rows, _) in zip(keys, have)])
+sums = R.key_sums(dun, [(db, k, rows) for k, (rows, _) in zip(keys, have)], logs)
 lap("key_sums")
 p = cProfile.Profile()
 p.enable()

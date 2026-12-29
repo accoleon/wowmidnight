@@ -426,6 +426,17 @@ def struck(v):
 USE_CACHE = True     # `report --no-cache` turns it off
 
 
+@functools.cache
+def log_cache():
+    return mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")
+
+
+@functools.cache
+def stored_log(run):
+    """The Warcraft Logs fight of a stored run: one for the whole report, with everything read from it."""
+    return mpc.resolve_ref(run, log_cache())
+
+
 def log_pages(r):
     """The cached Warcraft Logs responses of a fight's report: the log's content."""
     return sorted(results.stamp(r.cache.dir / n) for n in getattr(r, "pages", ()))
@@ -437,7 +448,7 @@ def read_log(dun, ref):
     for f in (Path(__file__).resolve(), HERE / "archive.py", HERE / "places.py", HERE / "front.py", HERE / "behind.py", COMPARE, *sorted(COMPARE.parent.glob("*.py")), *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(repr(dun.settings()).encode())
-    fight = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    fight = stored_log(ref)
     state.update(json.dumps([fight.record, log_pages(fight)], sort_keys=True).encode())
     if not USE_CACHE:
         return tidy(compute_log(dun, ref)), time.monotonic() - t0
@@ -465,7 +476,7 @@ def route_logs(dun, route):
     runs = [r for r in dun.corridor_runs(route) if r in dun.records()]
     if not runs or not dun.corridor(route):
         return None
-    refs, state = [mpc.resolve_ref(r, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs")) for r in runs], hashlib.sha256()
+    refs, state = [stored_log(r) for r in runs], hashlib.sha256()
     for f in (Path(__file__).resolve(), HERE / "offroute.py", CORRIDOR, COMPARE, COMPARE.parent / "logevents.py", dun.path("guide"), *sorted(ROOT.glob("tools/lib/*.py"))):
         state.update(f.read_bytes())
     state.update(json.dumps([sorted(dun.creature.values()), [r.record for r in refs], [log_pages(r) for r in refs]], sort_keys=True).encode())
@@ -487,6 +498,28 @@ def route_logs(dun, route):
     return out
 
 
+@functools.cache
+def tank_log(run, bosses):
+    """(a stored log's tracks as `corridor.Log`, the spans of the boss fights and of the tank's deaths) for every route whose ways it is one of; None without a tank's place."""
+    import corridor as cor
+    ref, col = stored_log(run), tables.col
+    samples, tank = cor.tracks(ref), next(iter(ref.by_role("tank")), None)
+    if not samples.get(tank):
+        return None, []
+    mpc.ref_damage_events(ref, None, None)
+    side = mpc.sides.of(ref, ())
+    blows = mpc.frames.log_events(ref, *side.log_kind(None)).join(mpc.frames.log_actors(ref).select("entry", target="actor"), on="target").filter(col("entry").is_in(bosses), side.in_window(None))
+    met = {e: (a, b) for e, a, b in mpc.frames.results(dict(met=blows.group_by("entry").agg(a=col("ts").min(), b=col("ts").max())))["met"].rows()}
+    spans = [tuple(map(ref.fs, met[c])) for c in bosses if c in met]
+    track, died = samples.pop(tank), None
+    for t, _, _, health in track:
+        if health == 0 and died is None:
+            died = t
+        elif health and died is not None:
+            spans, died = [*spans, (died, t)], None
+    return cor.Log(run, [p[:3] for p in track], [], [], [[p[:3] for p in v] for v in samples.values()]), spans
+
+
 def compute_route_logs(dun, route, refs):
     """Each log's tank against the ways of the other logs, which are filled without it."""
     if str(CORRIDOR.parent) not in sys.path:
@@ -495,22 +528,9 @@ def compute_route_logs(dun, route, refs):
     number = r"(-?[\d.]+)"
     gates = [cor.Gate(*map(float, m)) for m in re.findall(rf"^use .*? from {number} {number} \S+ to {number} {number} ", dun.path("guide").read_text(encoding="utf-8"), re.M)]
     logs, left_out, reference = {}, {}, dun.corridor_runs(route)[0]
-    for run, ref in refs.items():
-        samples, tank = cor.tracks(ref), next(iter(ref.by_role("tank")), None)
-        if not samples.get(tank):
-            continue
-        actors, blows = ref.master()[0], defaultdict(list)
-        for e in mpc.ref_damage_events(ref, None, None):
-            blows[actors.get(e.get("targetID"), {}).get("gameID")].append(ref.fs(e["timestamp"]))
-        spans = [(min(blows[c]), max(blows[c])) for c in dun.creature.values() if c in blows]
-        track, died = samples.pop(tank), None
-        for t, _, _, health in track:
-            if health == 0 and died is None:
-                died = t
-            elif health and died is not None:
-                spans, died = [*spans, (died, t)], None
-        logs[run] = cor.Log(run, [p[:3] for p in track], [], [], [[p[:3] for p in v] for v in samples.values()])
-        left_out[run] = spans
+    for run in refs:
+        logs[run], left_out[run] = tank_log(run, tuple(dun.creature.values()))
+    logs = {run: log for run, log in logs.items() if log}
     corridor, walks, ways = dun.corridor(route), {}, cor.walked_without(list(logs.values()), [None, *logs], gates)
     for run, log in logs.items():
         others = offroute.Ways(ways[run], None if run == reference else corridor)
@@ -528,7 +548,7 @@ def run_deaths(record):
 
 
 def compute_log(dun, ref):
-    r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    r = stored_log(ref)
     players, (actors, abilities) = r.players(), r.master()
     entry = lambda i: actors.get(i, {}).get("gameID", 0)
     rows, side = places.log_rows(mpc, dun, r)
@@ -567,20 +587,33 @@ def compute_log(dun, ref):
     return tidy(out)
 
 
-def log_contacts(ref):
-    """[(entry, second, x, y)] of the creatures of a stored log the party struck: where each was at its first blow."""
-    r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
-    actors, _ = r.master()
-    positions, first = r.positions(), {}
-    for rows in mpc.ref_player_damage(r, None, None).values():
-        for t, *_, target in rows:
-            first[target] = min(t, first.get(target, t))
-    out = []
-    for target, t in sorted(first.items()):
-        entry = actors.get(int(target.split(".")[0]), {}).get("gameID")
-        at = mpc.near_sample(positions.get(target), t, math.inf)
-        if entry and at:
-            out.append((entry, t, at[2], -at[1]))
+def log_contacts(runs):
+    """({log: [(entry, second, x, y)] of the creatures of a stored log the party struck: where each was at its first blow}, [the logs that cannot be read])."""
+    plan, unread, out = {}, [], {}
+    for run in runs:
+        try:
+            r = stored_log(run)
+            mpc.ref_damage_events(r, None, None)
+            r.positions()
+        except mpc.Fail:
+            unread.append(run)
+            continue
+        plan[run] = mpc.sides.of(r, ()).log_blows(None).group_by("creature").agg(tables.col("entry").first(), t=tables.col("s").min())
+    for run, found in mpc.frames.results(plan).items() if plan else ():
+        positions = stored_log(run).positions()
+        rows = sorted((f"{creature // 1000}.{creature % 1000}", entry, t) for creature, entry, t in found.rows())
+        out[run] = [(entry, t, at[2], -at[1]) for key, entry, t in rows if entry and (at := mpc.near_sample(positions.get(key), t, math.inf))]
+    return out, unread
+
+
+def logged_swings(runs):
+    """{log: {player: [(second, creature)] of its auto attacks}}: a plan generator (tables.py)."""
+    col = tables.col
+    got = yield {run: mpc.sides.of(stored_log(run), ()).log_blows(None).filter(col("spell") == 0, col("pet") == 0).sort("id").select("actor", "s", "creature") for run in runs}
+    out = {run: defaultdict(list) for run in runs}
+    for run, rows in got.items():
+        for actor, t, creature in rows.rows():
+            out[run][actor].append((t, f"{creature // 1000}.{creature % 1000}"))
     return out
 
 
@@ -764,24 +797,25 @@ def reach_of(dun):
     return of_level
 
 
-def swing_rows(db, key, rows, log):
+def swing_rows(db, key, rows, log, logged_at):
     """Each member's target changes by its auto attack beside the player of its spec in `log`, from the key's start to its span or our
-    party's first wipe. ([{spec, role, ours, log, why}], [members without the measure])."""
+    party's first wipe; `logged_at`: the log's `logged_swings`. ([{spec, role, ours, log, why}], [members without the measure])."""
     out, without = [], []
     if not log:
         return out, without
-    ref = mpc.resolve_ref(log, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
+    ref = stored_log(log)
     players = ref.players()
     wipe = mpc.swings.first_wipe(rows.died, rows.revived, set(key.members), rows.end)
     end = mpc.swings.span_end(rows.end, wipe and wipe[0])
     q = lambda sql, *a: db.con.execute(sql, a).fetchall()  # noqa: E731
+    pressed = mpc.ref_player_casts(ref, 0, end)
     for g, m in sorted(key.members.items(), key=lambda x: x[1]["spec"]):
         logged = next((a for a, p in players.items() if p["spec"] == m["spec"]), None)
         if logged is None or m["role"] == "healer" or m["spec"] in mpc.swings.NO_MEASURE:
             without.append(m["spec"])
             continue
         ours, kicks, assist = mpc.swings.our_side(q, key.run, g, key.start_ms, end)
-        theirs = mpc.swings.measure(*mpc.swings.log_side(ref, logged, m["spec"], end))
+        theirs = mpc.swings.measure([x for x in logged_at[logged] if 0 <= x[0] <= end], mpc.swings.log_kicks(pressed.get(logged, ()), m["spec"]))
         mine = mpc.swings.measure(ours, kicks)
         if not theirs or not mine:
             without.append(f"{m['spec']} (no swing in {'the log' if not theirs else 'ours'})")
@@ -807,18 +841,22 @@ def read_rows(dun, asked):
     return list(zip(arc.read_keys(spans, dun) if spans else [], lost))
 
 
-def key_sums(dun, keys):
-    """[(`tables.summed`, `pressed_casts`)] of [(archive, key, `KeyRows`)], counted together."""
+def key_sums(dun, keys, logs):
+    """[(`tables.summed`, `pressed_casts`, `logged_swings` of its log)] of [(archive, key, `KeyRows`)], each with its log or None, counted together."""
     fights = []
     for _, key, rows in keys:
         to_us = rows.heals.lazy().filter(tables.col("target").is_in(list(key.members)))
         counted = SimpleNamespace(hits=rows.hits, blows=rows.blows, heals=to_us)
         fights.append((counted, rows.side, places.key_bounds(dun, rows, rows.side), [(e.start, e.end or rows.end) for e in rows.encounters]))
-    return list(zip(*mpc.frames.finished(summed(fights, {b["name"] for b in dun.bosses}), functools.partial(pressed_casts, keys)))) if keys else []
+    if not keys:
+        return []
+    sums, casts, swings = mpc.frames.finished(summed(fights, {b["name"] for b in dun.bosses}), functools.partial(pressed_casts, keys),
+                                              functools.partial(logged_swings, sorted({log for log in logs if log})))
+    return [(*x, swings.get(log)) for *x, log in zip(sums, casts, logs)]
 
 
-def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, kit):
-    """The tables of one key, everything counted from its rows; `sums`, `casts`: its `key_sums`."""
+def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, logged_at, kit):
+    """The tables of one key, everything counted from its rows; `sums`, `casts`, `logged_at`: its `key_sums`."""
     side, span_s = rows.side, lost or played_to
     way = dun.route(key.route)
     bounds = places.key_bounds(dun, rows, side)
@@ -890,7 +928,7 @@ def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, kit
     wipe = mpc.swings.first_wipe(rows.died, rows.revived, set(key.members), rows.end)
     out["first_wipe"] = list(wipe) if wipe else None
     try:
-        out["swings"], out["no_swings"] = swing_rows(db, key, rows, log)
+        out["swings"], out["no_swings"] = swing_rows(db, key, rows, log, logged_at)
     except mpc.Fail as e:
         out["swings"], out["no_swings"] = [], [f"all, {e}"]
     out["out_of_reach_s"] = lost if result == "given up" else None
@@ -2106,17 +2144,14 @@ def build_report(dun, main, against, out, span_s, compare=True, give_up=True, ca
                 log, asked = log_of(k), reach(k.level)
                 path = kept("key", archives.get(n), str(db.path), db.run, k.run, k.instance, k.label, span_s, asked and asked.args, log)
                 ask(what, path, db, k, span_s, asked, log)
-        unread = []
-        for r in dun.records():
-            if ("contacts", r) in wanted:
-                try:
-                    keep(("contacts", r), log_contacts(r))
-                except mpc.Fail:
-                    unread.append(r)
+        found, unread = log_contacts([r for r in dun.records() if ("contacts", r) in wanted])
+        for r, rows in found.items():
+            keep(("contacts", r), rows)
+        clock.part("read where the logs' creatures were met")
         todo = [what for whats in key_whats.values() for what in whats if what in wanted]
         have = dict(zip(todo, read_rows(dun, [wanted[what][1][:4] for what in todo])))
         clock.part("read the keys")
-        counted = dict(zip(todo, key_sums(dun, [(*wanted[what][1][:2], have[what][0]) for what in todo])))
+        counted = dict(zip(todo, key_sums(dun, [(*wanted[what][1][:2], have[what][0]) for what in todo], [wanted[what][1][4] for what in todo])))
         clock.part("counted their rows")
         for what in todo:
             keep(what, key_tables(dun, *wanted[what][1], *have[what], *counted[what], kit))

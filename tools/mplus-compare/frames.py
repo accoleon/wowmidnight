@@ -6,7 +6,6 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 import functools
 import inspect
 import math
-import os
 from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
@@ -83,9 +82,13 @@ def distances(frame, dx, dy, name):
             .drop("_x", "_y", "_top", "_exp", "_scale", "_a", "_b", "_total", "_lost", "_parts", "_h", "_last", "_rest"))
 
 
+# Polars' own merging of equal parts is off: it takes shared steps that differ in a filter alone for one. What is shared says so (`shared`).
+PLAN = pl.QueryOptFlags(comm_subplan_elim=False)
+
+
 def results(plan):
     """{name: DataFrame} of {name: LazyFrame}: the one place a plan is collected, all its frames together, so that what they share is read and computed once."""
-    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming"))) if plan else {}
+    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming", optimizations=PLAN))) if plan else {}
 
 
 def attempted(makes):
