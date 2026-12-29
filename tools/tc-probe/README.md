@@ -35,7 +35,7 @@ create path writes a temporary file into the working directory, which the non-ro
 `snapshot.py` cites the source lines.
 
 The compilers read the snapshot through `snapshot.MYSQL_CMD`
-(`docker exec tc-probe-db mysql -uroot -ptcprobe world -N -e`), the default of their `--db`.
+(`docker exec tc-probe-db mysql --default-character-set=utf8mb4 -uroot -ptcprobe world -N -e`), the default of their `--db`.
 
 ## Facts
 
