@@ -114,7 +114,7 @@ def read_log(selector, layout_path, cache_dir):
         damage, _, fight = places.log_side(MC, layout, r)
     except places.Fail as e:
         raise MC.Fail(str(e))
-    read, _, why = phases.of_log(layout, r, (damage, fight))
+    read, _, why = phases.of_log(layout, r, fight)
     if why:
         raise MC.Fail(f"log {selector} has no phases: {why}")
     tank = next(iter(r.by_role("tank")), None)
@@ -161,8 +161,8 @@ def read_log(selector, layout_path, cache_dir):
 def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    rows, ours = db.read(key), MC.Ours(str(path))
-    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    rows, ours = db.read(key, layout=layout), MC.Ours(str(path))
+    fight = rows.side
     read, _, why = phases.of_key(layout, path, key, rows, fight)
     if why:
         raise MC.Fail(f"key {label} has no phases: {why}")

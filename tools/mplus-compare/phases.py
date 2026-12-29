@@ -236,12 +236,9 @@ def log_track(r, member):
     return [[p[0], *world(p)] for p in r.positions().get(f"{member}.0", [])]
 
 
-def log_creatures(r, fight, damage, taken_from=None):
+def log_creatures(r, fight):
     """{creature: (entry, first blow, died, x, y, 0)} of one log. `fight`: places.Side; died: a killing blow or a Deaths event."""
-    first = {}
-    for x in damage:
-        first[x.target] = min(first.get(x.target, x.t), x.t)
-    killed = dict(fight.killed)
+    first, killed = fight.first, dict(fight.killed)
     for e in r.events("Deaths", "Enemies", check=False):
         if e["type"] == "death":
             killed.setdefault(f"{e['targetID']}.{e.get('targetInstance', 0)}", r.fs(e["timestamp"]))
@@ -253,18 +250,15 @@ def log_creatures(r, fight, damage, taken_from=None):
     return out
 
 
-def of_log(layout, r, side=None):
-    """(phases, creatures, why none) of one log. `side`: (damage, places.Side) already read."""
+def of_log(layout, r, fight=None):
+    """(phases, creatures, why none) of one log. `fight`: its places.Side, already read."""
     name = f"log-{r.record.get('run_id')}"
     way, why = route(layout, name)
     if way is None:
         return [], {}, why
-    if side is None:
-        damage, _, fight = places.log_side(MC, layout, r)
-    else:
-        damage, fight = side
+    fight = fight or places.log_rows(MC, layout, r)[1]
     bosses(way, layout)
-    creatures = log_creatures(r, fight, damage)
+    creatures = log_creatures(r, fight)
     tank = next(iter(r.by_role("tank")), None)
     track = log_track(r, tank)
     seen = lambda k, t: world(at) if (at := r.near(k, t, SEEN_S)) else None  # noqa: E731
@@ -285,10 +279,7 @@ def key_creatures(path, key, rows, fight):
     ours = MC.Ours(str(path))
     second = lambda t: (t - key.start_ms) / 1000  # noqa: E731
     hi = key.start_ms + int(rows.end * 1000)
-    first = {}
-    for x in rows.damage:
-        first[x.target] = min(first.get(x.target, x.t), x.t)
-    killed, sampled = dict(fight.killed), {}
+    first, killed, sampled = fight.first, dict(fight.killed), {}
     have = {n for n, in ours.q("select name from sqlite_master")}
     if "creature_combat" in have:
         for guid, b, how in ours.q("select u.guid, c.end_ms, c.end_by from creature_combat c join unit u on u.id=c.unit "
@@ -327,7 +318,7 @@ def of_key(layout, path, key, rows, fight=None):
     way, why = route(layout, key.route or "default")
     if way is None:
         return [], {}, why
-    fight = fight or places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    fight = fight or rows.side
     bosses(way, layout)
     creatures = key_creatures(path, key, rows, fight)
     out = read(way, creatures, rows.positions, rows.end, key_places(path, key, rows))
@@ -361,9 +352,9 @@ def propose_points(layout, name, r, every=False):
     way, why = route(layout, name)
     if way is None:
         raise MC.Fail(why)
-    damage, _, fight = places.log_side(MC, layout, r)
+    fight = places.log_rows(MC, layout, r)[1]
     bosses(way, layout)
-    creatures = log_creatures(r, fight, damage)
+    creatures = log_creatures(r, fight)
     spawn = identify(way, creatures)
     tank = next(iter(r.by_role("tank")), None)
     track = log_track(r, tank)
