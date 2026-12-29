@@ -139,19 +139,18 @@ def our_sides(parties, ends):
     party's rows read with one query. `ends`: {party: the second to read it to}."""
     spans = {i: (P.start, P.start + int(ends[P] * 1000)) for i, P in enumerate(parties)}
     white = {P.db.path: bool(P.db.q("select 1 from sqlite_master where name='damage_white'")) for P in parties}
-    swings = frames.of_parties(parties, spans, lambda P, mine: "select d.guid, d.t, d.id, u.low from (select * from damage_white where "
-                               f"{mine}) d join unit u on u.id=d.target" if white[P.db.path] else None)
-    rows = frames.of_parties(parties, spans, lambda P, mine: "select guid, t, id, feature, payload from event where "
-                             f"{mine} and subsystem='Combat' and ((feature='rotation' and type='interrupt') or (feature='target' and type='assist'))"
-                             if white[P.db.path] else None)
     shape = pl.Struct(dict(what=pl.String, victim_guid=pl.Int64, reason=pl.String))
     starts = pl.LazyFrame([(i, P.start) for i, P in enumerate(parties)], schema=dict(party=pl.Int64, start=pl.Int64), orient="row")
 
     def timed(x, *columns):
         return x.join(starts, on="party").sort("party", "guid", "t", "id").select("party", "guid", seconds(col("t") - col("start")).alias("s"), *columns)
-    low = frames.planned(swings, dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, low=pl.Int64))
-    told = frames.planned(rows, dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, feature=pl.String, what=pl.String, victim_guid=pl.Int64, reason=pl.String),
-                          lambda x: x.select("guid", "t", "id", "feature", col("payload").str.json_decode(shape)).unnest("payload"))
+    low = frames.of_parties(parties, spans, {**frames.ROW, "low": pl.Int64}, lambda P, columns, mine: (
+        f"select {', '.join(('u.' if c == 'low' else 'd.') + c for c in columns)} from (select * from damage_white where {mine}) d "
+        "join unit u on u.id=d.target") if white[P.db.path] else None)
+    told = (frames.of_parties(parties, spans, {**frames.ROW, "feature": pl.String, "payload": pl.String}, lambda P, columns, mine: (
+        f"select {', '.join(columns)} from event where {mine} and subsystem='Combat' and ((feature='rotation' and type='interrupt') "
+        "or (feature='target' and type='assist'))") if white[P.db.path] else None)
+        .with_columns(col("payload").str.json_decode(shape)).unnest("payload").pipe(frames.shared))
     return dict(swings=timed(low, "low"), kicks=timed(told.filter(col("feature") == "rotation", col("what") == "kick"), "victim_guid"),
                 assist=timed(told.filter(col("feature") == "target"), "what", col("reason").fill_null("")))
 

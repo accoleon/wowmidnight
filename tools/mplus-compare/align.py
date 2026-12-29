@@ -18,7 +18,7 @@ from collections import Counter
 
 import frames
 import polars as pl
-from frames import seconds, together, zero
+from frames import seconds, zero
 from polars import col, lit, when
 
 MC = None
@@ -90,26 +90,6 @@ def ref_side(S, ref, rw, on=None, casts_of=()):
                 of=[x.with_columns(side).select(list(OF)) for x in of])
 
 
-def member_hits(parties, spans):
-    """The hits of the parties' members on creatures (mplus-compare's `our_damage`), each with its creature's guid and whether it killed."""
-    def make(P, mine):
-        if P.db.typed and P.db.typed_damage:
-            return (f"select d.guid, d.t, d.id, iif(coalesce(d.flags, 0) & 4, {MC.SPELL_REFLECTION}, coalesce(d.spell, 0)) as spell, "
-                    "coalesce(d.amount, 0) + coalesce(d.absorbed, 0) as amount, coalesce(u.guid, '') as key, u.entry as entry, coalesce(d.flags, 0) & 1 as killed "
-                    f"from (select * from damage_done where {mine}) d join unit u on u.id=d.target where u.entry")
-        return f"select guid, t, id, payload from event where {mine} and feature = 'damage' and type = 'done'"
-    shape = dict(spell=pl.Int64, amount=pl.Int64, absorbed=pl.Int64, target_guid=pl.String, target_entry=pl.Int64, reflected=pl.Boolean, killed=pl.Boolean)
-
-    def decoded(x):
-        if "payload" not in x.collect_schema():
-            return x
-        return (x.select("guid", "t", "id", col("payload").str.json_decode(pl.Struct(shape))).unnest("payload").filter(zero("target_entry") != 0)
-                .select("guid", "t", "id", spell=when(col("reflected").fill_null(False)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")),
-                        amount=zero("amount") + zero("absorbed"), key=col("target_guid").fill_null(""), entry="target_entry", killed=col("killed").fill_null(False)))
-    return frames.planned(frames.of_parties(parties, spans, make), dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, amount=pl.Int64,
-                                                                        key=pl.String, entry=pl.Int64, killed=pl.Boolean), decoded)
-
-
 def creature_casts(parties, spans, casts_of, on):
     """The casts of `casts_of` in the timeline rows of the creature `on` in each party's instance, the creature by its guid."""
     low = {}
@@ -119,14 +99,14 @@ def creature_casts(parties, spans, casts_of, on):
     units = pl.LazyFrame([(i, lo_, guid) for i, P in enumerate(parties) for guid, lo_ in low[P.db.path]],
                          schema=dict(party=pl.Int64, caster_guid=pl.Int64, key=pl.String), orient="row").unique(["party", "caster_guid"], keep="last")
     types = ", ".join(map(repr, TIMELINE))
-    make = lambda P, mine: (f"select t, id, payload from {P.db.events_of('timeline', TIMELINE)} where subsystem='Combat' and feature='timeline' and "  # noqa: E731
-                            f"type in ({types}) and run_id={int(P.run)} and t between {spans[parties.index(P)][0]} and {spans[parties.index(P)][1]}")
-    shape = dict(spell=pl.Int64, caster_entry=pl.Int64, caster_guid=pl.Int64, instance_id=pl.Int64)
-    told = frames.planned(frames.of_parties(parties, spans, make), dict(party=pl.Int64, t=pl.Int64, payload=pl.String)).select(
-        "party", "t", col("payload").str.json_decode(pl.Struct(shape))).unnest("payload").join(
-        pl.LazyFrame([(i, P.instance) for i, P in enumerate(parties)], schema=dict(party=pl.Int64, instance_id=pl.Int64), orient="row"), on=["party", "instance_id"])
-    return (told.filter(col("spell").is_in(list(casts_of)), col("caster_entry") == on).join(units, on=["party", "caster_guid"], how="left")
-            .select("party", "t", "spell", key=col("key").fill_null("")))
+    span = {id(P): spans[i] for i, P in enumerate(parties)}
+    make = lambda P, columns, mine: (f"select {', '.join(columns)} from {P.db.events_of('timeline', TIMELINE)} where subsystem='Combat' and "  # noqa: E731
+                                     f"feature='timeline' and type in ({types}) and run_id={int(P.run)} and t between {span[id(P)][0]} and {span[id(P)][1]}")
+    shape = pl.Struct(dict(spell=pl.Int64, caster_entry=pl.Int64, caster_guid=pl.Int64, instance_id=pl.Int64))
+    instances = pl.LazyFrame([(i, P.instance) for i, P in enumerate(parties)], schema=dict(party=pl.Int64, instance_id=pl.Int64), orient="row")
+    return (frames.of_parties(parties, spans, dict(t=pl.Int64, payload=pl.String), make).select("party", "t", col("payload").str.json_decode(shape))
+            .unnest("payload").filter(col("spell").is_in(list(casts_of)), col("caster_entry") == on).join(instances, on=["party", "instance_id"])
+            .join(units, on=["party", "caster_guid"], how="left").select("party", "t", "spell", key=col("key").fill_null("")))
 
 
 def our_sides(S, parties, windows, on=None, casts_of=()):
@@ -141,7 +121,7 @@ def our_sides(S, parties, windows, on=None, casts_of=()):
     def sided(x, key):
         """`x` with the columns of `number`, joined on its party number `key`."""
         return x.join(number.select(col(key).alias("party"), "side", "start"), on="party")
-    got = member_hits(parties, spans)
+    got = frames.hits(parties, spans).with_columns(key=col("target").fill_null(""))
     hits = (sided(got, "own").join(place.join(number.select("party", "own"), on="party").select(party="own", guid="guid", place="place"), on=["party", "guid"]))
     hits = shaped(numbered(hits, "side", "t", "place", "id").with_columns(member="guid", t=second), HIT)
     cast = S.spaced(S.casts(wins, SOURCES), ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350)
@@ -162,7 +142,7 @@ def our_sides(S, parties, windows, on=None, casts_of=()):
 
 def lives_of(hits):
     """One row a side and creature key: its entry, first hit `a`, last hit `b` and damage, in the order of the first hits."""
-    return hits.group_by("side", "key", maintain_order=True).agg(entry=col("entry").first(), a=col("t").min(), b=col("t").max(), total=col("amount").sum())
+    return hits.group_by("side", "key", maintain_order=True).agg(entry=col("entry").first(), a=col("t").min(), b=col("t").max(), total=col("amount").sum(), at=col("seq").min())
 
 
 def follows(casts):
@@ -182,7 +162,7 @@ def follows(casts):
 def presses(left):
     """One row a press of the rows [side, seq, t, member, spell, target, name, hurting, run] (`one_press`): which row stands for a press depends on the
     presses before it in its run, so the runs are walked side by side, one press a turn; few casts lie this close together."""
-    key, out = ["side", "member", "name", "run"], []
+    key, out, left = ["side", "member", "name", "run"], [], left.sort("seq")
     columns = ["side", "seq", "t", "member", "spell", "target", "name"]
     while left.height:
         x = left.lazy().with_columns(head=col("seq").first().over(key), begun=col("t").first().over(key))
@@ -202,7 +182,7 @@ def one_press(casts, hurts):
             .with_columns(col("hurting").fill_null(False)).sort("seq")
             .with_columns(run=(col("t") - col("t").shift(1).over(part) > SAME_S).fill_null(True).cum_sum().over(part)))
     schema = casts.collect_schema()
-    return walk.map_batches(presses, schema=schema).sort("seq")
+    return frames.deferred(walk, presses, schema).sort("seq")
 
 
 def pairs_of(sides):
@@ -250,19 +230,19 @@ def plan(S, r, o, spells, wins, on, watched, before, after, step, first_s, casts
     both = lambda name: pl.concat([r[name], *([o[name]] if o["meta"] else [])])  # noqa: E731
     named = S.names(spells, wins).select("spell", name=when(col("spell").is_in([0, 1, 6603, 75])).then(lit("Auto Attack")).otherwise("name"))
     labels = pl.LazyFrame([(e, n) for e, n in meta["names"].items() if n], schema=dict(target=pl.Int64, label=pl.String), orient="row")
-    raw = both("hits").cache()
-    zeros = (lives_of(raw).filter(col("entry") == on).sort("a", "b", maintain_order=True).group_by("side", maintain_order=True).agg(col("a", "b").first())).cache()
+    raw = both("hits").pipe(frames.shared)
+    zeros = (lives_of(raw).filter(col("entry") == on).sort("side", "a", "b", "at").group_by("side", maintain_order=True).agg(col("a", "b").first())).pipe(frames.shared)
     moved = zeros.select("side", zero="a")
     dead = zeros.filter(col("side") == 0).select(dead=col("b") - col("a"))
 
     def shifted(x):
         """The rows of the sides that hit `on`, second 0 at their first hit on it."""
         return x.join(moved, on="side", maintain_order="left").with_columns(t=col("t") - col("zero")).drop("zero")
-    hits = shifted(raw).sort("side", "seq").cache()
-    casts = one_press(shifted(both("casts")).join(named, on="spell", how="left", maintain_order="left"), hits.select("side", "spell").unique()).cache()
-    lives = lives_of(hits).cache()
+    hits = shifted(raw).sort("side", "seq").pipe(frames.shared)
+    casts = one_press(shifted(both("casts")).join(named, on="spell", how="left", maintain_order="left"), hits.select("side", "spell").unique()).pipe(frames.shared)
+    lives = lives_of(hits).pipe(frames.shared)
     out = dict(zeros=zeros)
-    out["watched"] = lives.filter(col("entry").is_in(list(watched)), col("a") <= after).sort("side", "entry", "a", maintain_order=True)
+    out["watched"] = lives.filter(col("entry").is_in(list(watched)), col("a") <= after).sort("side", "entry", "a", "at")
 
     done = hits.filter(col("amount") > 0)
     tanks = pl.LazyFrame([(i, x["tank"]) for i, x in enumerate(metas) if x["tank"] is not None], schema=dict(side=pl.Int64, member=pl.Int64), orient="row")
@@ -270,7 +250,7 @@ def plan(S, r, o, spells, wins, on, watched, before, after, step, first_s, casts
     out["tags"] = done.group_by("side").agg(col("t").min())
     out["first"] = done.group_by(*WHO, maintain_order=True).agg(col("t", "entry", "key").first()).join(tank_first, on=["side", "key"], how="left")
 
-    keys = lives.filter(col("entry") == on).sort("a", maintain_order=True).group_by("side").agg(col("key").first())
+    keys = lives.filter(col("entry") == on).sort("side", "a", "at").group_by("side").agg(col("key").first())
     out["keys"] = keys
     out["opening"] = (hits.filter(col("t") >= 0, col("t") < first_s).join(keys.rename({"key": "target"}), on="side", how="left")
                       .group_by(*WHO).agg(total=col("amount").sum(), on_it=col("amount").filter(col("key") == col("target")).sum()))
@@ -282,12 +262,12 @@ def plan(S, r, o, spells, wins, on, watched, before, after, step, first_s, casts
     paired = pl.LazyFrame([(spec, i, m) for member, spec in members for i, m in
                            [(0, member), *((i, g) for i, x in enumerate(metas) if i for g, sp in x["members"].items() if sp == spec)]],
                           schema=dict(spec=pl.String, side=pl.Int64, member=pl.Int64), orient="row")
-    mine = hits.join(paired, on=WHO, maintain_order="left").with_columns(bucket=when(col("entry").is_in(list(watched))).then("entry")).cache()
+    mine = hits.join(paired, on=WHO, maintain_order="left").with_columns(bucket=when(col("entry").is_in(list(watched))).then("entry")).pipe(frames.shared)
     pressed = (casts.join(paired, on=WHO, maintain_order="left").join(labels, on="target", how="left", maintain_order="left")
-               .with_columns(label=pl.coalesce("label", col("target").cast(pl.String)))).cache()
+               .with_columns(label=pl.coalesce("label", col("target").cast(pl.String)))).pipe(frames.shared)
     bins = pl.LazyFrame(time_bins(before, after, step), schema=dict(bin=pl.Int64, lo=pl.Float64, hi=pl.Float64), orient="row")
     binned = lambda x: x.sort("t", maintain_order=True).join_asof(bins, left_on="t", right_on="lo", strategy="backward").filter(col("t") < col("hi"))  # noqa: E731
-    in_bin, struck = binned(pressed).sort("seq").cache(), binned(mine).cache()
+    in_bin, struck = binned(pressed).sort("seq").pipe(frames.shared), binned(mine).pipe(frames.shared)
     of_bin = ["spec", "side", "member", "bin"]
     out["aimed"], out["order"] = aim_text(in_bin, of_bin), in_order(in_bin, of_bin)
     out["on_entry"] = struck.group_by(*of_bin, "bucket").agg(col("amount").sum())
@@ -298,8 +278,8 @@ def plan(S, r, o, spells, wins, on, watched, before, after, step, first_s, casts
     until_dead = col("t").is_between(0, col("dead"))
     out["aims"] = (pressed.filter(opening, zero("target") != 0).group_by(*who, "label").agg(n=pl.len(), at=col("seq").min())
                    .sort("n", "at", descending=[True, False]))
-    fought = mine.join(dead, how="cross", maintain_order="left").filter(until_dead).cache()
-    used = pressed.join(dead, how="cross", maintain_order="left").filter(until_dead).cache()
+    fought = mine.join(dead, how="cross", maintain_order="left").filter(until_dead).pipe(frames.shared)
+    used = pressed.join(dead, how="cross", maintain_order="left").filter(until_dead).pipe(frames.shared)
     out["hurt"] = fought.group_by(who).agg(total=col("amount").sum(), on_it=col("amount").filter(col("entry") == on).sum())
     out["count"] = used.group_by(who).agg(n=pl.len())
     many = (mine.select("spec", "spell").unique().join(named, on="spell").group_by("spec", "name").agg(ids=pl.len())
@@ -326,7 +306,7 @@ def wipe_ends(parties, log_start, log_hi, until, ours_windows=None):
     wipe, else to the window's end; the log over as many seconds from `log_start`. These say which seconds the swings are read over, so they are a plan
     of their own."""
     revived = frames.payload(parties, {"death": ("revived",)}, {"why": pl.String}, {i: (P.start, P.start + int(1e8)) for i, P in enumerate(parties)})
-    raised, = pl.collect_all([revived.select("party", "guid", "t")])
+    raised = frames.results(dict(raised=revived.select("party", "guid", "t")))["raised"]
     raised, out = raised.rows(), {}
     for i, P in enumerate(parties):
         start, hi = (log_start, log_hi) if ours_windows is None else ours_windows[P]
@@ -338,34 +318,35 @@ def wipe_ends(parties, log_start, log_hi, until, ours_windows=None):
     return out
 
 
-def swing_tables(sec, S, ref, parties, log_start, log_hi, until, ours_windows=None):
-    """Each member's target changes beside its logged player over the seconds of `wipe_ends`. Without `ours_windows` a party's window is the log's."""
-    rows, why, without = [], [], []
-    held = [P for P in parties if ours_windows is None or P in ours_windows]
-    spans = wipe_ends(held, log_start, log_hi, until, ours_windows)
+def swing_plan(S, ref, parties, spans):
+    """(the frames of the swings of our members and of their logged players over `spans` (`wipe_ends`), what `swing_tables` needs beside them)."""
     players = ref.players()
-    ours = MC.swings.our_sides(held, {P: x[1] for P, x in spans.items()})
-    members, logs = [], {}
-    for i, P in enumerate(held):
+    ours = MC.swings.our_sides(parties, {P: x[1] for P, x in spans.items()})
+    plan = {(name,): frame for name, frame in ours.items()}
+    members = []
+    for i, P in enumerate(parties):
         for g, m in sorted(P.members.items(), key=lambda x: x[1]["spec"]):
             logged = next((a for a, p in players.items() if p["spec"] == m["spec"]), None)
             if logged is None or m["role"] == "healer" or m["spec"] in MC.swings.NO_MEASURE:
                 logged = None
-            elif (logged, spans[P][2]) not in logs:
-                logs[logged, spans[P][2]] = MC.swings.log_frames(S, logged, m["spec"], spans[P][2])
+            elif ("log", logged, spans[P][2], "swings") not in plan:
+                plan["log", logged, spans[P][2], "swings"], plan["log", logged, spans[P][2], "kicks"] = MC.swings.log_frames(S, logged, m["spec"], spans[P][2])
             members.append((i, P, g, m, logged))
-    plan = [*ours.values(), *(x for pair in logs.values() for x in pair)]
-    got = pl.collect_all(plan)
-    read = {name: {key: x.drop("party", "guid").rows() for key, x in frame.partition_by("party", "guid", as_dict=True).items()}
-            for name, frame in zip(ours, got)}
-    logs = {key: (got[len(ours) + 2 * n].rows(), got[len(ours) + 2 * n + 1].rows()) for n, key in enumerate(logs)}
+    return plan, members
+
+
+def swing_tables(sec, got, members, spans, log_start):
+    """Each member's target changes beside its logged player over the seconds of `wipe_ends`, of the results of `swing_plan`."""
+    rows, why, without = [], [], []
+    read = {name: {key: x.drop("party", "guid").rows() for key, x in got[name,].partition_by("party", "guid", as_dict=True).items()}
+            for name in ("swings", "kicks", "assist")}
     for i, P, g, m, logged in members:
         start, end, log_end = spans[P]
         if logged is None:
             without.append(m["spec"])
             continue
         mine, kicks, assist = (read[name].get((i, g), []) for name in ("swings", "kicks", "assist"))
-        log = logs[logged, log_end]
+        log = [got["log", logged, log_end, name].rows() for name in ("swings", "kicks")]
         a = MC.swings.measure([x for x in log[0] if x[0] >= log_start], [x for x in log[1] if x[0] >= log_start])
         b = MC.swings.measure([x for x in mine if x[0] >= start], [x for x in kicks if x[0] >= start])
         if not a or not b:
@@ -393,7 +374,10 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
     o = our_sides(S, have, ours_windows, on, casts_of) if have else dict(meta=[], died=[], of=[])
     wins = [(P, MC.Win(P.start + int(ours_windows[P][0] * 1000), P.start + int(ours_windows[P][1] * 1000))) for P in have]
     outputs = plan(S, r, o, spells, wins, on, watched, before, after, step, first_s, casts_of)
-    got = dict(zip(outputs, pl.collect_all(outputs.values())))
+    held = [P for P in parties if P in ours_windows]
+    spans = wipe_ends(held, lo, hi, until, ours_windows) if parties else {}
+    swung, swingers = swing_plan(S, ref, held, spans) if parties else ({}, [])
+    got = frames.results({**outputs, **swung})
 
     meta, metas = r["meta"][0], [r["meta"][0], *o["meta"]]
     label = lambda e: meta["names"].get(e) or str(e)  # noqa: E731
@@ -450,7 +434,7 @@ def section(ref, parties, spells, on, watched, before, after, step, key_window, 
     sec.table(f"{label(on)}: its death and casts, seconds after the first hit on it",
               ["side", "first hit, key s", "died", *[f"{name(s)} ({s})" for s in casts_of]], rows)
     if parties:
-        swing_tables(sec, S, ref, parties, lo, hi, until, ours_windows)
+        swing_tables(sec, got, swingers, spans, lo)
 
     members = sorted(meta["members"].items(), key=lambda x: x[1])
     pairs = {spec: [(0, member)] + [(i, g) for i, x in sides.items() if i for g, sp in x["members"].items() if sp == spec] for member, spec in members}
