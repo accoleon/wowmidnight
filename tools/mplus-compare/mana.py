@@ -124,7 +124,7 @@ def log_plan(ctx, rw, healer, st, wp):
                  .with_columns(part=when(col("rmax") != 0).then(col("gained") / col("rmax") * counted_times(s, st.ends)).otherwise(0.0)))
         given = gains.filter(col("rmax") != 0).select(side=lit(0, pl.Int64), sec=s, gain=col("gained") / col("rmax"))
         out["ref_gains"] = in_order_of(gains.group_by("ability").agg(first=col("id").min(), gained=col("part").sort_by("id").cum_sum().last()))
-    read = held.sort("s", "id", "nth").with_row_index("place").select("place", side=lit(0, pl.Int64), sec=(col("s") - rw.stand) + rw.stand, held=col("held") / col("most"),
+    read = held.sort("s", "id", "nth").select(place=pl.int_range(pl.len()), side=lit(0, pl.Int64), sec=(col("s") - rw.stand) + rw.stand, held=col("held") / col("most"),
                                                                        cost=zero("cost") / col("most"))
     out["ref_rate"] = regeneration(read, given, "side")
     return out, price
@@ -173,7 +173,7 @@ def our_plan(ctx, rw, wp, full, price):
     energize = (frames.payload(S.parties, {"metrics": ("energize", "periodic_energize")}, {"spell": pl.Int64, "power": pl.Int64, "change": pl.Int64}, spans)
                 .join(bounds, on=["party", "guid"]).filter(within).join(top, on="party", how="left").pipe(frames.shared))
     held = (cast.filter(col("source") == "rotation", zero("power") > 0).join(top, on="party").join(price.rename({"ability": "spell"}), on="spell", how="left")
-            .sort(CAST_ORDER).with_row_index("place").select("place", "n", sec=seconds(col("t")), held=col("power") / col("top"), cost="price"))
+            .sort(CAST_ORDER).select("n", place=pl.int_range(pl.len()), sec=seconds(col("t")), held=col("power") / col("top"), cost="price"))
     given = energize.filter(col("power") == 0, zero("top") != 0).select("n", sec=seconds(col("t")), gain=zero("change") / col("top"))
     return dict(
         our_rate=regeneration(held, given, "n"),
