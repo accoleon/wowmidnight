@@ -215,8 +215,11 @@ def pull_numbers(text):
     return sorted({int(float(x)) for x in str(text or "").split(",") if x not in ("", "-")})
 
 
-def read_keys(asked, layout=None):
-    """The `KeyRows` of [(archive, key, span_s)], their queries side by side, with a `places.Layout` the `side` of each too. A key is read up to the first of: its completion, `span_s`, one second after the run's
+KEY_FRAMES = "hits", "blows", "heals", "casts", "seconds"      # the fields of `KeyRows` a reader can leave out
+
+
+def read_keys(asked, layout=None, need=KEY_FRAMES):
+    """The `KeyRows` of [(archive, key, span_s)], their queries side by side, with a `places.Layout` the `side` of each too; of KEY_FRAMES those of `need`. A key is read up to the first of: its completion, `span_s`, one second after the run's
     end row, the party's last row."""
     if str(COMPARE) not in sys.path:
         sys.path.append(str(COMPARE))
@@ -229,26 +232,26 @@ def read_keys(asked, layout=None):
     spans = {i: (o.key.start_ms, o.key.start_ms + int(o.end * 1000)) for i, o in enumerate(out)}
     at = pl.LazyFrame([(i, a) for i, (a, _) in spans.items()], schema=dict(party=pl.Int64, start=pl.Int64), orient="row")
     typed = pl.LazyFrame([(i, db.typed) for i, (db, _, _) in enumerate(asked)], schema=dict(party=pl.Int64, typed=pl.Boolean), orient="row")
-    second = lambda rows: rows.join(at, on="party").sort("party", "t", "id").with_columns(ms="t", t=frames.seconds(col("t") - col("start")))  # noqa: E731
+    second = lambda rows: rows.join(at, on="party").with_columns(ms="t", t=frames.seconds(col("t") - col("start")))  # noqa: E731
+    ordered = lambda rows, **new: rows.select("party", "ms", "id", "t", "guid", **new).sort("party", "ms", "id").drop("ms", "id")  # noqa: E731
     low = col("target_guid").str.split("-").list.last().str.to_integer(base=16, strict=False).fill_null(0)
     # A hit the target's shields ate whole is a row of a typed archive alone: left out, as older sets have none.
     whole = col("typed") & (col("dealt") <= 0) & (col("amount") != col("dealt"))
     names = " or ".join(f"feature='{f}'" + (""" and type='order' and payload like '%"prep"%'""" if f == "controller" else "") for f in FEATURES)
     struck = second(frames.hits(parties, spans).join(typed, on="party").filter(~col("reflected") & ~whole)).pipe(frames.shared)
     taken = second(frames.taken(parties, spans).join(typed, on="party")).pipe(frames.shared)
-    plan = dict(hits=struck.select(
-            "party", "t", "guid", spell="own_spell", amount="dealt", target="target", entry="entry", killed="killed"),
-        blows=taken.select(
-            "party", "t", "guid", source="source_guid", entry=frames.zero("source_entry"), name=col("source").fill_null(""), spell=frames.zero("spell"), hp=frames.zero("hp"),
+    plan = dict(hits=ordered(struck, spell="own_spell", amount="dealt", target="target", entry="entry", killed="killed"),
+        blows=ordered(taken, source="source_guid", entry=frames.zero("source_entry"), name=col("source").fill_null(""), spell=frames.zero("spell"), hp=frames.zero("hp"),
             max_hp=pl.when(frames.zero("max_hp") == 0).then(1).otherwise("max_hp"), lost=frames.zero("health_removed"), killed=col("killed").fill_null(False),
             original=pl.when(~col("typed") & col("outcome").is_in(AVOIDED)).then(0).otherwise(frames.zero("original")), absorbed=frames.zero("absorbed")),
-        heals=second(frames.heals(parties, spans)).select("party", "t", target=low, effective=frames.zero("effective"), guid="guid", spell=frames.zero("spell")),
+        heals=ordered(second(frames.heals(parties, spans)), target=low, effective=frames.zero("effective"), spell=frames.zero("spell")).select("party", "t", "target", "effective", "guid", "spell"),
         casts=second(frames.payload(parties, CASTS, dict(spell=pl.String, result=pl.String, what=pl.String), spans)).with_columns(spell=col("spell").cast(pl.Int64, strict=False)).filter(
-            frames.zero("spell") != 0, col("result").ne_missing("refused"), col("what").ne_missing("refused")).group_by("party", "guid", "spell").agg("t"),
-        ran=frames.source(dict(party=pl.Int64, second=pl.Int64), lambda _: [(dict(party=i), P.db, " union ".join(
+            frames.zero("spell") != 0, col("result").ne_missing("refused"), col("what").ne_missing("refused")).group_by("party", "guid", "spell").agg(col("t").sort_by("ms", "id")),
+        seconds=frames.source(dict(party=pl.Int64, second=pl.Int64), lambda _: [(dict(party=i), P.db, " union ".join(
             f"select (t - {spans[i][0]}) / 1000 as second from {table} where {frames.members_of(P, spans[i])}" for table in P.db.tables)) for i, P in enumerate(parties) if P.members]),
         rows=frames.of_parties(parties, spans, {**frames.ROW, **dict.fromkeys(("feature", "type", "payload"), pl.String)},
                                lambda P, columns, mine: f"select {', '.join(columns)} from {P.db.tables[0]} where {mine} and ({names})"))
+    plan = {name: x for name, x in plan.items() if name in need or name not in KEY_FRAMES}
     if layout:
         plan.update(places.side_plan(layout, struck, taken.filter(frames.zero("source_entry") != 0).select("party", "t", source="source_guid")))
     got = frames.results(plan)
@@ -258,9 +261,11 @@ def read_keys(asked, layout=None):
     part = lambda rows, i: rows.filter(col("party") == i).drop("party")  # noqa: E731
     for i, o in enumerate(out):
         db, start = asked[i][0], o.key.start_ms
-        o.hits, o.blows, o.heals = (part(got[name], i) for name in ("hits", "blows", "heals"))
-        o.casts = {(g, spell): times for g, spell, times in part(got["casts"], i).select("guid", "spell", "t").rows()}
-        o.seconds = set(part(got["ran"], i)["second"])
+        o.hits, o.blows, o.heals = (part(got[name], i) if name in got else None for name in ("hits", "blows", "heals"))
+        if "casts" in got:
+            o.casts = {(g, spell): times for g, spell, times in part(got["casts"], i).select("guid", "spell", "t").rows()}
+        if "seconds" in got:
+            o.seconds = set(part(got["seconds"], i)["second"])
         o.positions = db._positions(o.key, o.end)
         orders, mine = {}, part(got["rows"], i).select("t", "id", "guid", "feature", "type", "payload").rows()
         mine += [(t, n, None, f, y, p) for t, n, f, y, p in db.con.execute(

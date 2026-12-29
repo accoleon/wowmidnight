@@ -9,7 +9,6 @@ from polars import col, lit, when
 
 MC = None
 LOG_KINDS = {"applybuff": "on", "removebuff": "off", "refreshbuff": "change", "applybuffstack": "change", "removebuffstack": "change"}
-OUR_SHAPE = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, what=pl.Int64, caster=pl.Int64)
 
 
 def named(x, spells):
@@ -35,8 +34,7 @@ def ours(wins, number=None):
         P.db.q("SELECT t, guid, spell, what, caster FROM member_aura limit 0")
     parties = [P for P, _ in wins]
     spans = {i: (0, w.hi) for i, (_, w) in enumerate(wins)}
-    make = lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine}"  # noqa: E731
-    found = frames.of_parties(parties, spans, {c: kind for c, kind in OUR_SHAPE.items() if c != "party"}, make)
+    found = frames.aura_rows(parties, spans)
     ends = pl.LazyFrame({"party": range(len(wins)), "hi": [float(w.hi) for _, w in wins]}, schema=dict(party=pl.Int64, hi=pl.Float64))
     aura, one = ["party", "guid", "spell"], ["party", "guid", "spell", "caster"]
     up = when(col("what") == 0).then(1).when(col("what") == 2).then(0).forward_fill().over(one).fill_null(0)

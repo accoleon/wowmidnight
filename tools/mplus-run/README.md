@@ -88,9 +88,9 @@ of each part go to stderr. A log's tables are computed once and kept under `$RUN
 file or the log changes. So are the tables of each key and every `mplus-compare` result (`cache/mplus-run/results`), by the archive's
 content, the options, the tools' files, the dungeon's data, the game data the names come from and the stored logs with their cached
 responses; `--no-cache` computes all of it again and keeps nothing there. What `mplus-compare` keeps of the logs, the routes and the
-game data (`cache/mplus-compare`, its README) is used with `--no-cache` too. A report is one process at niceness 10 that lays out Polars plans: the logs and
-the routes' ways, the keys, then the analyses of every level and log as one plan (`../mplus-compare/README.md`, "How it is counted").
-`POLARS_MAX_THREADS` (8) sets its threads.
+game data (`cache/mplus-compare`, its README) is used with `--no-cache` too. A report is one process at niceness 19, behind the game servers, that lays out Polars plans: the logs and
+the routes' ways, the keys, then the analyses of every level and log as one plan (`../mplus-compare/README.md`, "How it is counted")
+on as many threads as Polars takes.
 
 | table | what a row says |
 |---|---|

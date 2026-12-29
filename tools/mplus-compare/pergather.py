@@ -66,28 +66,43 @@ def stacked(frames_, shape):
 
 
 def log_frames(asked):
-    """The hits, health, casts of the tank and the buffs as the pack lands of the logs' gathers, a list of frames each."""
+    """The hits, health, casts of the tank and the buffs as the pack lands of the logs' gathers, a list of frames each: one a log, its gathers rows of its windows."""
     hits, low, casts, up = [], [], [], []
-    for g, x in asked:
-        r, tank, zero, stand, end = x["ref"], x["tank"], x["zero"], x["stand"], x["end"]
-        S = MC.sides.of(r, ())
-        hits.append(S.log_blows(MC.Win(zero - 1, end + 25)).filter(col("actor").is_in(list(r.players()))).select(
-            g=lit(g), t="s", tank=col("actor") == tank, key=pl.format("{}.{}", col("creature") // 1000, col("creature") % 1000), amount="amount"))
-        track = r.positions().get(f"{tank}.0", [])
-        if track:
-            place = pl.LazyFrame(track, schema=[f"c{i}" for i in range(len(track[0]))], orient="row", strict=False)
-            low.append(place.filter(col("c0").is_between(zero, end), col("c5").fill_null(0) != 0).select(g=lit(g), health=100 * col("c4") / col("c5")))
-        if stand is None:
+    for r in dict.fromkeys(x["ref"] for _, x in asked):
+        S, mine = MC.sides.of(r, ()), [(g, x) for g, x in asked if x["ref"] is r]
+        tank = mine[0][1]["tank"]
+
+        def rows(frame, at, windows, kind=pl.Int64):
+            """The rows of `frame` in each window [(g, zero, stand, from, to)], `at` within it."""
+            bounds = pl.LazyFrame(windows, schema=dict(g=pl.Int64, zero=pl.Float64, stand=pl.Float64, from_=kind, to=kind), orient="row")
+            return frame.join_where(bounds, col(at) >= col("from_"), col(at) <= col("to"))
+
+        def windows(lo, hi, held):
+            """`held` with the time stamps of the seconds lo(x) to hi(x)."""
+            return [(g, x["zero"], x["stand"], *S.bounds(MC.Win(lo(x), hi(x)))) for g, x in held]
+        kinds = {g: S.log_kind(MC.Win(x["zero"] - 1, x["end"] + 25)) for g, x in mine}
+        for kind in dict.fromkeys(kinds.values()):
+            found = rows(S.blows_of(kind).filter(col("actor").is_in(list(r.players()))), "ts", windows(lambda x: x["zero"] - 1, lambda x: x["end"] + 25, [(g, x) for g, x in mine if kinds[g] == kind]))
+            hits.append(found.select("g", t="s", tank=col("actor") == tank, key=pl.format("{}.{}", col("creature") // 1000, col("creature") % 1000), amount="amount"))
+        seconds_ = [(g, x["zero"], x["stand"], float(x["zero"]), float(x["end"])) for g, x in mine]
+        low.append(rows(frames.log_positions(r).filter(col("key") == f"{tank}.0", col("max_hp").fill_null(0) != 0), "t", seconds_, pl.Float64).select("g", health=100 * col("hp") / col("max_hp")))
+        stood = [(g, x) for g, x in mine if x["stand"] is not None]
+        if not stood:
             continue
-        casts.append(S.log_casts(MC.Win(zero - 1, end)).filter(col("actor") == tank).sort("t", "id").select(g=lit(g), n=pl.int_range(pl.len()), s=col("s") - stand, spell="spell"))
-        landed = stand + LANDING_S
-        events = MC.ref_damage_events(r, landed - BUFF_AGE_S, landed) + r.events("DamageTaken", "Friendlies", landed - BUFF_AGE_S, landed)
-        seen = pl.from_dicts(events, schema=dict(sourceID=pl.Int64, targetID=pl.Int64, timestamp=pl.Int64, buffs=pl.String), strict=False).lazy()
+        for _, x in stood:      # raises where no page covers the window
+            r.events("Casts", "Friendlies", x["zero"] - 1, x["end"])
+            r.events("DamageTaken", "Friendlies", x["stand"] + LANDING_S - BUFF_AGE_S, x["stand"] + LANDING_S)
+        casts.append(rows(S.log_casts(None, check=False).filter(col("actor") == tank), "t", windows(lambda x: x["zero"] - 1, lambda x: x["end"], stood)).sort("g", "t", "id").select(
+            "g", n=pl.int_range(pl.len()), s=col("s") - col("stand"), spell="spell"))
+        landed = {g: S.log_kind(MC.Win(x["stand"] + LANDING_S - BUFF_AGE_S, x["stand"] + LANDING_S)) for g, x in stood}
+        seen = []
+        for n, kind in enumerate([*dict.fromkeys(landed.values()), ("DamageTaken", "Friendlies")]):
+            now = windows(lambda x: x["stand"] + LANDING_S - BUFF_AGE_S, lambda x: x["stand"] + LANDING_S, [(g, x) for g, x in stood if landed[g] == kind or kind[1] == "Friendlies" and kind[0] == "DamageTaken"])
+            held = frames.log_events(r, *kind).filter((col("source") == tank) | (col("target") == tank)).join(frames.log_fields(r, *kind, dict(buffs=("buffs", pl.String))), on="id")
+            seen.append(rows(held.filter(col("buffs").is_not_null()), "ts", now).select("g", "ts", "id", "buffs", kind=lit(n), own=(col("source") == tank).fill_null(False)))
         # the buffs of the tank's last event as a source and as a target, the first of its moment
-        up.append(seen.filter(col("buffs").is_not_null(), (col("sourceID") == tank) | (col("targetID") == tank))
-                  .with_columns(source=(col("sourceID") == tank).fill_null(False)).sort("timestamp", descending=True, maintain_order=True)
-                  .group_by("source").agg(col("buffs").first())
-                  .select(g=lit(g), spell=col("buffs").str.split(".")).explode("spell").with_columns(col("spell").cast(pl.Int64, strict=False)))
+        up.append(pl.concat(seen).sort("ts", "kind", "id", descending=[True, False, False]).group_by("g", "own", maintain_order=True).agg(col("buffs").first())
+                  .select("g", spell=col("buffs").str.split(".")).explode("spell").with_columns(col("spell").cast(pl.Int64, strict=False)))
     return hits, low, casts, up
 
 
@@ -119,14 +134,11 @@ def our_frames(ref, asked, parties):
                    .filter(inside, col("max_hp").fill_null(0) != 0, col("hp").is_not_null()).select("g", health=health))
     S = MC.sides.Sides(ref, tuple(parties))
     S.whole = True
-    for k in dict.fromkeys(x["k"] for _, x in asked):
-        got = [(g, x) for g, x in asked if x["k"] == k and x["stand"] is not None]
-        if not got:
-            continue
-        cast = S.spaced(S.casts([(x["unit"], MC.Win(x["begin"] - 1000, x["end"])) for _, x in got], CAST_SOURCES),
-                        ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350)
-        casts.append(cast.join(wins.filter(col("g").is_in([g for g, _ in got])), left_on=["party", "guid"], right_on=["party", "tank"])
-                     .sort("g", "t", "rank", "nth", "id").select("g", n=pl.int_range(pl.len()), s=seconds(col("t") - col("stand")), spell="spell"))
+    if stood := [(g, x) for g, x in asked if x["stand"] is not None]:
+        around = [(x["unit"], MC.Win(x["begin"] - 1000, x["end"])) for _, x in stood]
+        stands = pl.LazyFrame([(n, x["tank"], g, x["stand"]) for n, (g, x) in zip(S.ids(around), stood)], schema=dict(party=pl.Int64, guid=pl.Int64, g=pl.Int64, stand=pl.Int64), orient="row")
+        cast = S.spaced(S.casts(around, CAST_SOURCES), ["party", "guid", "spell"], ["t", "rank", "nth", "id"], 350, 350)
+        casts.append(cast.join(stands, on=["party", "guid"]).sort("g", "t", "rank", "nth", "id").select("g", n=pl.int_range(pl.len()), s=seconds(col("t") - col("stand")), spell="spell"))
     return hits, low, casts
 
 

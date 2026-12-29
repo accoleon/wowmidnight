@@ -4,6 +4,7 @@ analysis that reads them.
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import functools
+from collections import Counter
 
 import frames
 import polars as pl
@@ -15,7 +16,8 @@ ORDER_ROWS = ("rotation.dispel_cast", "rotation.external_cast", "rotation.stop_c
 VERIFIED = ("rotation.cast_verified", "rotation.cast_unverified")
 WHO = ["party", "guid"]
 CAST = ["party", "place", "guid", "t", "spell", "rank", "nth", "id", "source", "target_entry", "target"]
-MEMBER = dict(party=pl.Int64, place=pl.Int64, guid=pl.Int64, spec=pl.String, role=pl.String, kick=pl.Int64, own=pl.List(pl.Int64), start=pl.Int64, lo=pl.Float64, hi=pl.Float64)
+MEMBER = dict(party=pl.Int64, of=pl.Int64, place=pl.Int64, guid=pl.Int64, spec=pl.String, role=pl.String, kick=pl.Int64, own=pl.List(pl.Int64), start=pl.Int64, lo=pl.Float64, hi=pl.Float64)
+_READ = {}              # `Ours.read`: (kind, the parties' players, spans) -> the lazy frame
 LONG_MS = 300_000       # a window from here on reads the whole run
 FULL = "DamageDone", "Friendlies"
 
@@ -23,6 +25,15 @@ FULL = "DamageDone", "Friendlies"
 def over(a, b):
     """a / b, null where b is null or 0."""
     return a / when(b != 0).then(b)
+
+
+def classed(rows, kinds):
+    """The rows that are of one of `kinds` [(whether a row is of it, `rank`, `source`, `spell`)], which exclude each other, with these three columns."""
+    which = pl.coalesce(*(when(is_one).then(n) for n, (is_one, *_) in enumerate(kinds)))
+    pick = lambda values: pl.coalesce(*(when(col("which") == n).then(v) for n, v in enumerate(values)))  # noqa: E731
+    _, rank, source, spell = zip(*kinds)
+    return (rows.with_columns(which=which).filter(col("which").is_not_null())
+            .with_columns(rank=pick([lit(n, pl.Int64) for n in rank]), source=pick(source), spell=pick(spell)))
 
 
 def count(x):
@@ -36,7 +47,7 @@ def of(ref, parties):
 
 
 class Ours:
-    """The members of parties: `wins` is [(party, its window)] in the milliseconds of the archive. `party` in a frame is the party's number among `parties`,
+    """The members of parties: `wins` is [(party, its window)] in the milliseconds of the archive. `party` in a frame is the party's number among `parties` (`ids`),
     `place` the member's in its party, `sp` the number of its specialization in `both`, null where that lacks it."""
     whole = False       # a report of many analyses: read each party once
 
@@ -56,16 +67,31 @@ class Ours:
         """The archive's rows of a kind (a reader of frames.py: `hits`, `events`, `auras`, `taken`, `heals`) that windows ask for: the parties' whole runs where `whole` says that others will ask too, or where
         the windows are long, else the rows around them."""
         pad = MC.VERIFY_MAX_MS + MC.ORDER_SAME_MS
-        spans = None if self.whole or any(w.hi - w.lo > LONG_MS for _, w in wins) else {self.number[P]: (w.lo - pad, w.hi + pad) for P, w in wins}
-        return self.once((kind, None if spans is None else tuple(spans.items())), lambda: getattr(frames, kind)(self.parties, spans))
+        spans = None
+        if not self.whole and all(w.hi - w.lo <= LONG_MS for _, w in wins):
+            spans = {self.number[P]: (min(w.lo for Q, w in wins if Q is P) - pad, max(w.hi for Q, w in wins if Q is P) + pad) for P, _ in wins}
+        # one frame for all who read these players' rows, whichever `Party` objects they hold: its `party` is a number
+        name = kind, tuple((str(P.db.path), P.run, tuple(P.members)) for P in self.parties), None if spans is None else tuple(spans.items())
+        if name not in _READ:
+            _READ[name] = getattr(frames, kind)(self.parties, spans)
+        return self.once(name, lambda: _READ[name])
 
     def asked(self, wins):
         return tuple((self.number[P], w.lo, w.hi) for P, w in wins)
 
+    def ids(self, wins):
+        """The `party` of each window in a frame of `members` or `casts`: the party's number, of its second window and the ones after it a number of their own."""
+        seen, out = Counter(), []
+        for P, _ in wins:
+            out.append(self.number[P] + seen[P] * len(self.parties))
+            seen[P] += 1
+        return out
+
     def members(self, wins):
+        """A row a member and window; `of` is the number of its party, whichever window it is."""
         def make():
-            rows = [(self.number[P], i, g, m["spec"], m["role"], MC.SPEC_KIT.get(m["spec_id"], {}).get("kick"), sorted(MC.own_defensives(m["spec_id"])), int(P.start), float(w.lo), float(w.hi))
-                    for P, w in wins for i, (g, m) in enumerate(P.members.items())]
+            rows = [(n, self.number[P], i, g, m["spec"], m["role"], MC.SPEC_KIT.get(m["spec_id"], {}).get("kick"), sorted(MC.own_defensives(m["spec_id"])), int(P.start), float(w.lo), float(w.hi))
+                    for n, (P, w) in zip(self.ids(wins), wins) for i, (g, m) in enumerate(P.members.items())]
             return pl.LazyFrame(rows, schema=MEMBER, orient="row").join(self.specs, on="spec", how="left", maintain_order="left").drop("spec")
         return self.once(("members", self.asked(wins)), make)
 
@@ -101,43 +127,44 @@ class Ours:
 
     def read_casts(self, wins, sources):
         members, near = self.members(wins), MC.ORDER_SAME_MS
+        each = lambda rows, *drop: rows.rename({"party": "of"}).join(members.drop(drop), on=["of", "guid"]).drop("of")  # noqa: E731  (the rows once for every window)
         kind, asked = col("kind_of"), set(sources)
-        e = (self.read("events", wins).join(members.drop("own", "sp", "role"), on=WHO).filter(col("t").is_between(col("lo") - near, col("hi") + near + MC.VERIFY_MAX_MS))
+        e = (each(self.read("events", wins), "own", "sp", "role").filter(col("t").is_between(col("lo") - near, col("hi") + near + MC.VERIFY_MAX_MS))
              .with_columns(first=col("lo") - near, last=col("hi") + near, begun=col("t") - zero("read_ms"), lost=col("why").is_in(MC.NOT_CAST).fill_null(False), nth=col("t"),
                            within=col("t") <= col("hi") + near)).pipe(shared)
         inside, verified = e.filter("within"), e.filter(kind.is_in(VERIFIED))
         override = inside.filter(kind == "rotation.cast", col("what") == "override", zero("cast_id") != 0).select(*WHO, "t", "id", "spell", "cast_id").sort("t", "id").pipe(shared)
 
-        def part(frame, rank, source, **new):
-            return frame.with_columns(rank=lit(rank, pl.Int64), source=lit(source) if isinstance(source, str) else source, **new).select(CAST)
-        parts = [part(verified.filter(~col("lost"), col("begun").is_between("first", "last")), 0, "rotation", t=col("begun")),
-                 part(inside.filter(kind.is_in(["rotation.interrupt", "rotation.lust_order"]), col("what").is_null() | (col("what") == "kick") & col("kick").is_not_null()), 4,
-                      when(col("what") == "kick").then(lit("kick")).otherwise(lit("lust")), spell=when(col("what") == "kick").then("kick").otherwise("spell")),
-                 part(inside.filter(kind.is_in(["trinket.used", "consumable.used"])), 5, "item", spell=when(zero("spell") != 0).then("spell").otherwise("item"))
-                 .with_columns(rank=lit(5, pl.Int64))]
+        spell, given = zero("spell") != 0, lambda name, other: when(zero(name) != 0).then(name).otherwise(other)
+        made = [(kind.is_in(VERIFIED) & ~col("lost") & col("begun").is_between("first", "last"), 0, lit("rotation"), col("spell")),
+                (col("within") & kind.is_in(["rotation.interrupt", "rotation.lust_order"]) & (col("what").is_null() | (col("what") == "kick") & col("kick").is_not_null()), 4,
+                 when(col("what") == "kick").then(lit("kick")).otherwise(lit("lust")), when(col("what") == "kick").then("kick").otherwise("spell")),
+                (col("within") & kind.is_in(["trinket.used", "consumable.used"]), 5, lit("item"), given("spell", "item"))]
+        if "heal" in asked:
+            made.append((col("within") & (kind == "rotation.blow_heal") & col("what").is_in(["cast", "own_cast"]), 2, lit("heal"), col("spell")))
+        if "cooldown" in asked:
+            made.append((col("within") & (kind == "cooldown.cast"), 3, lit("cooldown"), col("spell")))
+        if "chain" in asked:
+            made.append((col("within") & (kind == "pull.chain") & (col("t") >= col("start")) & col("result").is_in(["draw", "tag_cast", "ring"]) & (zero("cast_result") == 0), 7, lit("chain"),
+                         when(spell).then("spell").when(col("result") == "ring").then(116844)))
+        if "walk" in asked:
+            made.append((col("within") & (kind == "encounter.move_ability") & (col("result") == "ok"), 8, lit("walk"), col("spell")))
+        parts = [classed(e, made).with_columns(t=when(col("source") == "rotation").then("begun").otherwise("t")).select(CAST)]
         if "heal" in asked:
             renamed = override.group_by(*WHO, "t", "spell").agg(as_=col("cast_id").last())
-            parts += [part(inside.filter(kind == "heal.cast").join(renamed, on=[*WHO, "t", "spell"], how="left").with_columns(spell=pl.coalesce("as_", "spell"))
-                           .join(verified.select(*WHO, "spell").unique(), on=[*WHO, "spell"], how="anti"), 1, "heal"),
-                      part(inside.filter(kind == "rotation.blow_heal", col("what").is_in(["cast", "own_cast"])), 2, "heal")]
-        if "cooldown" in asked:
-            parts.append(part(inside.filter(kind == "cooldown.cast"), 3, "cooldown"))
-        if "chain" in asked:
-            parts.append(part(inside.filter(kind == "pull.chain", col("t") >= col("start"), col("result").is_in(["draw", "tag_cast", "ring"]), zero("cast_result") == 0), 7, "chain",
-                              spell=when(zero("spell") != 0).then("spell").when(col("result") == "ring").then(116844)))
-        if "walk" in asked:
-            parts.append(part(inside.filter(kind == "encounter.move_ability", col("result") == "ok"), 8, "walk"))
+            parts.append(inside.filter(kind == "heal.cast").join(renamed, on=[*WHO, "t", "spell"], how="left").with_columns(spell=pl.coalesce("as_", "spell"), rank=lit(1, pl.Int64), source=lit("heal"))
+                         .join(verified.select(*WHO, "spell").unique(), on=[*WHO, "spell"], how="anti").select(CAST))
         # the casts ordered for a member, in the order their records are taken
-        order = inside.filter(kind == "controller.order", zero("spell") != 0, col("kind").is_in(MC.ORDER_KINDS))
+        order = inside.filter(kind == "controller.order", spell, col("kind").is_in(MC.ORDER_KINDS))
         own = pl.concat([members.select(*WHO, spell="own").explode("spell"),
                          order.filter(col("kind").is_in(["defensive", "guard"]), (col("cover") == "self") | (col("target_guid") == col("guid"))).select(*WHO, "spell")]).unique()
-        aura = (self.read("auras", wins).join(members, on=WHO).filter(col("t").is_between(col("lo") - near, col("hi") + near)).join(own, on=[*WHO, "spell"], how="semi")
-                .with_columns(target_entry=lit(None, pl.Int64), target=lit(None, pl.String), nth=col("t")))
-        ordered = (pl.concat([part(inside.filter(kind.is_in(ORDER_ROWS), col("result").fill_null("ok") == "ok"), 0, "order"),
-                              part(inside.filter(kind == "rotation.defensive_order", col("what").is_null()), 1, "order", spell=when(zero("cast") != 0).then("cast").otherwise("spell")),
-                              part(order.filter(col("state") == "fired"), 2, "order"), part(aura, 3, "aura")])
-                   .filter(zero("spell") != 0).sort(*WHO, "rank", "t", "id").with_columns(n=pl.int_range(pl.len()).over(WHO)))
-        base, ordered = pl.concat(parts).filter(zero("spell") != 0).pipe(shared), ordered.pipe(shared)
+        aura = (each(self.read("auras", wins)).filter(col("t").is_between(col("lo") - near, col("hi") + near)).join(own, on=[*WHO, "spell"], how="semi")
+                .with_columns(target_entry=lit(None, pl.Int64), target=lit(None, pl.String), nth=col("t"), rank=lit(3, pl.Int64), source=lit("aura")))
+        orders = classed(inside, [(kind.is_in(ORDER_ROWS) & (col("result").fill_null("ok") == "ok"), 0, lit("order"), col("spell")),
+                                  ((kind == "rotation.defensive_order") & col("what").is_null(), 1, lit("order"), given("cast", "spell")),
+                                  ((kind == "controller.order") & spell & col("kind").is_in(MC.ORDER_KINDS) & (col("state") == "fired"), 2, lit("order"), col("spell"))])
+        ordered = pl.concat([orders.select(CAST), aura.select(CAST)]).filter(spell).sort(*WHO, "rank", "t", "id").with_columns(n=pl.int_range(pl.len()).over(WHO))
+        base, ordered = pl.concat(parts).filter(spell).pipe(shared), ordered.pipe(shared)
         other = pl.concat([override.select(*WHO, "spell", also="cast_id"), override.select(*WHO, spell="cast_id", also="spell")]).unique()
         called = pl.concat([ordered.select(*WHO, "n", "t", also="spell"), ordered.join(other, on=[*WHO, "spell"]).select(*WHO, "n", "t", "also")]).unique()
         seen = pl.concat([base.select(*WHO, "t", also="spell"), verified.filter("lost").select(*WHO, t="begun", also="spell")]).drop_nulls().sort("t")
@@ -254,12 +281,14 @@ class Sides(Ours):
 
     # ---------------------------------------------------------------- the log
 
-    def in_window(self, rw):
-        """Whether an event is in the log's window; `rw` None: in the fight."""
+    def bounds(self, rw):
+        """The first and the last time stamp of the log's window; `rw` None: of the fight."""
         r = self.ref
-        if rw is None:
-            return col("ts").is_between(r.start_ms, r.end_ms or 10 ** 15)
-        return col("ts").is_between(r.zero_ms + int(round(rw.lo * 1000)), r.zero_ms + int(round(rw.hi * 1000)))
+        return (r.start_ms, r.end_ms or 10 ** 15) if rw is None else (r.zero_ms + int(round(rw.lo * 1000)), r.zero_ms + int(round(rw.hi * 1000)))
+
+    def in_window(self, rw, at="ts"):
+        """Whether an event is in the log's window; `rw` None: in the fight."""
+        return col(at).is_between(*self.bounds(rw))
 
     def log_kind(self, rw):
         """The pages the party's damage in the window is read from."""
@@ -272,9 +301,12 @@ class Sides(Ours):
 
     def log_blows(self, rw):
         """The hits of the log's players and their pets on creatures in the window. Raises as `ref_damage_events` does where no page covers it."""
-        lo, hi = (None, None) if rw is None else (rw.lo, rw.hi)
-        kind, a = self.log_kind(rw), self.actors
-        return self.once(("log_blows", kind, lo, hi), lambda: frames.log_events(self.ref, *kind).filter(col("type") == "damage", self.in_window(rw))
+        return self.blows_of(self.log_kind(rw)).filter(self.in_window(rw))
+
+    def blows_of(self, kind):
+        """The hits of `log_blows` that the pages of a kind hold, of every window."""
+        a = self.actors
+        return self.once(("log_blows", kind), lambda: frames.log_events(self.ref, *kind).filter(col("type") == "damage")
                          .join(a.filter(col("owner").is_not_null()).select(source="actor", actor="owner", source_entry="entry"), on="source")
                          .join(a.select("actor", "spec"), on="actor").join(a.filter(~col("friend"), ~col("player")).select("entry", "name", target="actor"), on="target")
                          .join(self.specs, on="spec", how="left")
@@ -286,7 +318,10 @@ class Sides(Ours):
         """The casts the log's players pressed in the window."""
         lo, hi = (None, None) if rw is None else (rw.lo, rw.hi)
         self.ref.events("Casts", "Friendlies", lo, hi, check=check)
-        return self.once(("log_casts", lo, hi), lambda: frames.log_made(self.ref).filter(~col("made"), ~col("ability").is_in(list(MC.NOT_A_CAST)), self.in_window(rw))
+        return self.once("log_casts", self.read_log_casts).filter(self.in_window(rw, "t"))
+
+    def read_log_casts(self):
+        return (frames.log_made(self.ref).filter(~col("made"), ~col("ability").is_in(list(MC.NOT_A_CAST)))
                          .join(self.actors.filter("member").select("spec", "role", source="actor"), on="source").join(self.specs, on="spec", how="left")
                          .select("id", "sp", "role", "target", t="ts", actor="source", spell="ability", s=seconds(col("ts") - self.ref.zero_ms)))
 

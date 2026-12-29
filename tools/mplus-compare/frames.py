@@ -5,6 +5,7 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 """
 import functools
 import inspect
+import itertools
 import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +16,8 @@ from polars import col, lit, when
 from polars.io.plugins import register_io_source
 
 MC = None
-THREADS = 10         # of the readers: SQLite answers a query with one thread
+READERS = 8          # threads that read archives: more of them wait for each other in the memory they map
+BATCH = 50_000       # rows a source hands on at once: a batch is decoded and filtered by one thread
 # the payload fields the analyses read, by type; some payloads write the numbers of MIXED as text
 NUMBERS = ("spell", "read_ms", "cast_id", "cast", "target_guid", "cast_result", "item", "target_entry")
 TEXTS = ("why", "what", "result", "kind", "cover", "state", "target")
@@ -165,44 +167,100 @@ def fetched(con, sql):
 @functools.cache
 def readers():
     """The threads that read archives, the same for every source of a plan: a pool a source would be hundreds of them."""
-    return ThreadPoolExecutor(THREADS)
+    return ThreadPoolExecutor(READERS)
+
+
+_KEPT, _LOCK = {}, threading.Lock()       # (archive, SQL) -> the Future of its frame
+
+
+def answer(db, sql, keep):
+    """The Future of a query's frame; `keep`: the same for every plan of the process that asks it of a finished archive."""
+    live = getattr(db, "live", False)
+    if live or not keep:
+        return readers().submit(query, db.path, sql, live)
+    with _LOCK:
+        if (str(db.path), sql) not in _KEPT:
+            _KEPT[str(db.path), sql] = readers().submit(query, db.path, sql)
+        return _KEPT[str(db.path), sql]
+
+
+def shaped(x, want, fixed, span):
+    """The columns `want` {name: type} of a query's frame, one value for all rows from `fixed`, with `span` only the rows of that time. Made of its columns: a `select` for each of a
+    thousand small frames would wake every thread of Polars a thousand times."""
+    if span:
+        t = x.get_column("t")
+        if t.is_sorted():       # a member's rows come in the order of the index
+            a = t.search_sorted(math.floor(span[0]), "left")
+            x = x.slice(a, t.search_sorted(math.ceil(span[1]), "right") - a)
+        else:
+            x = x.filter(t.is_between(math.floor(span[0]), math.ceil(span[1])))
+    return pl.DataFrame([pl.Series(c, [fixed[c]], kind).new_from_index(0, x.height) if c in fixed else x.get_column(c).cast(kind) for c, kind in want.items()])
+
+
+def handed(parts, shape, predicate, n_rows):
+    """The frames `parts` as a source of Polars hands them on: about BATCH rows at once, filtered, at most `n_rows` in all."""
+    left, held, size = math.inf if n_rows is None else n_rows, [pl.DataFrame(schema=shape)], 0
+
+    def passed():
+        for x in pl.concat(held).iter_slices(BATCH) if size else held[:1]:
+            yield x if predicate is None else x.filter(predicate)
+    for part in itertools.chain(parts, [None]):
+        if part is not None:
+            held.append(part)
+            size += part.height
+            if size < BATCH:
+                continue
+        for x in passed():
+            yield x.head(left) if left < x.height else x
+            left -= x.height
+            if left <= 0:
+                return
+        held, size = held[:1], 0
 
 
 def source(shape, asked):
     """The rows of queries as a lazy frame with the columns `shape`, read when a plan that needs them is collected: once for all its frames, and only the columns
-    they use. `asked(columns)`: [({column: value} of every row of the query, archive, SQL)]. The queries run side by side."""
+    they use. `asked(columns)`: [({column: value} of every row of the query, archive, SQL, and of a query that is kept (`answer`) the span of time (from, to) in ms wanted of
+    it)]. The queries run side by side, their rows go on in the order asked."""
     def read(columns, predicate, n_rows, _):
-        want = columns or list(shape)
-        todo = asked(want)
-        got = list(readers().map(lambda x: query(x[1].path, x[2], getattr(x[1], "live", False)), todo))
-        rows = [x.with_columns(lit(v).alias(k) for k, v in fixed.items()).select(col(c).cast(shape[c]) for c in want) for (fixed, _, _), x in zip(todo, got) if x.height]
-        out = pl.concat(rows) if rows else pl.DataFrame(schema={c: shape[c] for c in want})
-        out = out if predicate is None else out.filter(predicate)
-        yield out if n_rows is None else out.head(n_rows)
+        want = {c: shape[c] for c in columns or shape}
+        todo = [(fixed, answer(db, sql, bool(kept)), kept and kept[0]) for fixed, db, sql, *kept in asked(list(want))]
+        return handed((shaped(got.result(), want, fixed, span or None) for fixed, got, span in todo), want, predicate, n_rows)
     return shared(register_io_source(read, schema=shape, is_pure=True))
 
 
 def asked(db, shape, sql):
     """The rows of one query as a lazy frame, `row` their place in its order."""
+    whole = dict(row=pl.Int64, **shape)
+
     def read(columns, predicate, n_rows, _):
-        out = readers().submit(query, db.path, sql, getattr(db, "live", False)).result().with_row_index("row").select(
-            col(c).cast(kind) for c, kind in dict(row=pl.Int64, **shape).items() if not columns or c in columns)
-        out = out if predicate is None else out.filter(predicate)
-        yield out if n_rows is None else out.head(n_rows)
-    return shared(register_io_source(read, schema=dict(row=pl.Int64, **shape), is_pure=True))
+        want = {c: whole[c] for c in columns or whole}
+        return handed([shaped(answer(db, sql, False).result().with_row_index("row"), want, {}, None)], want, predicate, n_rows)
+    return shared(register_io_source(read, schema=whole, is_pure=True))
 
 
-def of_parties(parties, spans, shape, make):
-    """`source` of `make(party, columns, its rows)`'s query for each party that has one. `spans`: {party number: the time to read of it}, None for the whole run of
-    every party."""
-    return source(dict(party=pl.Int64, **shape), lambda columns: [
-        (dict(party=i), P.db, sql) for i, P in enumerate(parties) if P.members and (spans is None or i in spans)
-        and (sql := make(P, [c for c in columns if c != "party"] or ["t"], members_of(P, spans and spans[i])))])
+def of_parties(parties, spans, shape, make, keep=False, fixed=None):
+    """`source` of `make(party, columns, its rows)`'s query for each party that has one, a query a member where it asks for `its rows`. `spans`: {party number:
+    the time to read of it}, None for the whole run of every party. `keep`: a large table, read once a process with every column and the whole run. `fixed(party)`: further
+    {column: value}."""
+    whole = [c for c in shape if fixed is None or c not in fixed(parties[0])] if parties else []
+
+    def queries(columns):
+        for i, P in enumerate(parties):
+            if not P.members or spans is not None and i not in spans:
+                continue
+            own, kept = dict(party=i) | (fixed(P) if fixed else {}), keep and not getattr(P.db, "live", False)
+            span = spans and spans[i]
+            mine = members_of(P, None if kept else span)
+            if sql := make(P, whole if kept else [c for c in columns if c not in own] or ["t"], mine):
+                for one in [members_of(P, None if kept else span, [guid]) for guid in sorted(P.members)] if mine in sql else [mine]:
+                    yield own, P.db, sql.replace(mine, one), *([span] if kept else [])
+    return source(dict(party=pl.Int64, **shape), lambda columns: list(queries(columns)))
 
 
-def members_of(P, span):
-    """The rows of a party's members in its run; `span` (from, to) in ms, None for the whole run."""
-    return (f"guid in ({', '.join(str(int(g)) for g in P.members)}) and run_id = {int(P.run)}"
+def members_of(P, span, guids=None):
+    """The rows of a party's members, or of `guids`, in its run; `span` (from, to) in ms, None for the whole run."""
+    return (f"guid in ({', '.join(str(int(g)) for g in guids or P.members)}) and run_id = {int(P.run)}"
             + (f" and t between {math.floor(span[0])} and {math.ceil(span[1])}" if span else ""))
 
 
@@ -218,12 +276,11 @@ def hits(parties, spans=None):
         paths = list({str(P.db.path): P.db for P in parties if typed(P)}.items())
         number = {path: n for n, (path, _) in enumerate(paths)}
         unit = source(dict(db=pl.Int64, id=pl.Int64, name=pl.String, entry=pl.Int64), lambda _: [(dict(db=n), db, "select id, guid as name, entry from unit") for n, (_, db) in enumerate(paths)])
-        db = pl.LazyFrame([(i, number[str(P.db.path)]) for i, P in enumerate(parties) if typed(P)], schema=dict(party=pl.Int64, db=pl.Int64), orient="row")
         target = unit.with_columns(creature=col("id").min().over("db", "name")).filter(col("entry") != 0).select("db", "creature", "entry", "name", target="id")
         flag = lambda bit: (zero("flags") & bit) != 0  # noqa: E731
-        rows = of_parties(parties, spans, {**ROW, **dict.fromkeys(("spell", "amount", "absorbed", "flags", "target", "source"), pl.Int64)},
-                          lambda P, columns, mine: f"select {', '.join(columns)} from damage_done where {mine}" if typed(P) else None)
-        out.append(rows.join(db, on="party").join(target, on=["db", "target"]).join(unit.select("db", source="id", pet="entry"), on=["db", "source"], how="left").select(
+        rows = of_parties(parties, spans, {**ROW, **dict.fromkeys(("spell", "amount", "absorbed", "flags", "target", "source", "db"), pl.Int64)},
+                          lambda P, columns, mine: f"select {', '.join(columns)} from damage_done where {mine}" if typed(P) else None, True, lambda P: dict(db=number.get(str(P.db.path))))
+        out.append(rows.join(target, on=["db", "target"]).join(unit.select("db", source="id", pet="entry"), on=["db", "source"], how="left").select(
             "party", *ROW, spell=when(flag(4)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"), pet=zero("pet"), crit=flag(2),
             creature="creature", entry="entry", own_spell=zero("spell"), reflected=flag(4), by_pet=col("source").is_not_null(), dealt=zero("amount"), killed=flag(1), target="name"))
     if not all(map(typed, parties)):
@@ -253,10 +310,9 @@ def events(parties, spans=None):
 def held(parties, until):
     """The spans (a, b) in ms in which each member holds each aura, whoever cast it: up while any caster's stands. An aura whose first row is no application was up
     from before (`a` null), one that does not end stays up (`b` null). `until`: {party number: the last ms that is read}."""
-    who, named = ["party", "guid", "spell"], [P for P in parties if MC.aura_casters(P.db)]
+    who = ["party", "guid", "spell"]
     last = pl.LazyFrame({"party": list(until), "until": list(until.values())}, schema=dict(party=pl.Int64, until=pl.Int64))
-    x = (of_parties(parties, None, {**ROW, **dict.fromkeys(("spell", "what", "caster"), pl.Int64)},
-                    lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine}" if P in named else None)
+    x = (aura_rows(parties, None)
          .join(last, on="party").filter(col("t") <= col("until")).sort(*who, "id"))
     one = [*who, "caster"]
     # whether the caster's own aura stood before the row, then how many casters' stand after it
@@ -286,7 +342,7 @@ def typed_rows(parties, table, feature, kind, columns, spans=None):
     if any(P.db.typed for P in parties):
         out.append(of_parties(parties, spans, {**ROW, **shape}, lambda P, want, mine: (
             f"select {', '.join(f'{columns[c][0]} as {c}' if c in columns else f'd.{c}' for c in want)} from (select * from {table} where {mine}) d "
-            f"left join unit u on {unit}{more}") if P.db.typed else None))
+            f"left join unit u on {unit}{more}") if P.db.typed else None, True))
     if not all(P.db.typed for P in parties):
         rows = of_parties(parties, spans, {**ROW, "payload": pl.String}, lambda P, want, mine: None if P.db.typed else
                           f"select {', '.join(want)} from event where {mine} and feature = '{feature}' and type = '{kind}'")
@@ -314,11 +370,16 @@ def heals(parties, spans=None):
     return typed_rows(parties, "heal_done", "heal", "done", HEALS, spans)
 
 
+def aura_rows(parties, spans):
+    """The rows of `member_aura`, of the parties whose archive names the casters."""
+    named = [P for P in parties if MC.aura_casters(P.db)]
+    return of_parties(parties, spans, {**ROW, **dict.fromkeys(("spell", "what", "caster"), pl.Int64)},
+                      lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine}" if P in named else None, True)
+
+
 def auras(parties, spans=None):
     """The applications of auras the members put on themselves."""
-    named = [P for P in parties if MC.aura_casters(P.db)]
-    return of_parties(parties, spans, {**ROW, "spell": pl.Int64}, lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine} and what = 0 "
-                      "and coalesce(caster, guid) = guid" if P in named else None)
+    return aura_rows(parties, spans).filter(col("what") == 0, pl.coalesce("caster", "guid") == col("guid")).select("party", *ROW, "spell")
 
 
 # ---------------------------------------------------------------- the log

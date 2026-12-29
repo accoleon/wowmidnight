@@ -134,10 +134,11 @@ def key_sides(layout, keys, labels=None):
     struck = blows.filter(~col("by_pet")).join(ours.members(wins).select("party", "guid", "start"), on=["party", "guid"]).select("party", "guid", "t", second=second).sort("t").pipe(frames.shared)
     held = frames.held(parties, {i: int(w.hi) for i, (_, w) in enumerate(wins)}).with_columns(a=col("a").fill_null(0), b=col("b").fill_null(1 << 60))
     who = ["party", "guid"]
-    # the seconds of the first and the last blow under an aura, and every second with a blow between
+    # the seconds of the first and the last blow under an aura, and every second with a blow between, one of two spans in the first alone
     under = (held.sort("a").join_asof(struck.select(*who, "t", first="second", since="t").rename({"t": "a"}), on="a", by=who, strategy="forward", check_sortedness=False).sort("b")
              .join_asof(struck.select(*who, "t", last="second", until="t").rename({"t": "b"}), on="b", by=who, strategy="backward", check_sortedness=False).filter(col("since") <= col("until"))
-             .select(*who, "spell", second=pl.int_ranges("first", col("last") + 1)).explode("second").unique())
+             .sort(*who, "spell", "a", "b").with_columns(first=pl.max_horizontal("first", col("last").shift(1).over(*who, "spell") + 1)).filter(col("first") <= col("last"))
+             .select(*who, "spell", second=pl.int_ranges("first", col("last") + 1)).explode("second"))
     potion = frames.payload(parties, {"consumable": ("used",)}, dict(spell=pl.Int64, category=pl.String), {i: (w.lo, w.hi) for i, (_, w) in enumerate(wins)}).filter(
         col("category") == "damage_potion", zero("spell") != 0)
     seen = struck.select(*who, "second").unique().pipe(frames.shared)
@@ -185,7 +186,7 @@ def read_parties(layout, parties):
                 _READ[name] = None
             else:
                 asked[name] = db, key, None
-    for (name, (db, key, _)), rows in zip(asked.items(), arc.read_keys(list(asked.values()), layout) if asked else ()):
+    for (name, (db, key, _)), rows in zip(asked.items(), arc.read_keys(list(asked.values()), layout, ()) if asked else ()):
         _READ[name] = str(db.path), key, rows, phases.of_key(layout, db.path, key, rows)
     return [_READ[name] for name in names.values()]
 
@@ -389,13 +390,16 @@ def uptime(logs, keys, length=LENGTH_S):
     # one buff for the potions and one for the raid haste: the sides drink and cast different ones
     one = lambda n: POTION if n in POTIONS else HASTE if n in HASTES else n  # noqa: E731
     book = Book(sides)
-    up = table(sides, "active").join(book.frame("active", one), on="spell").pipe(frames.shared)
+    named = book.frame("active", one).with_columns(twin=pl.len().over("name") > 1)
+    up = table(sides, "active").join(named, on="spell").pipe(frames.shared)
+    second = ["side", "member", "second", "name"]
+    once = pl.concat([up.filter(~col("twin")).select(second), up.filter("twin").select(second).unique()])     # only a name of several spells is up twice in a second
     specs = both_specs(logs, keys)
     found, windows = compared(logs, keys, length, specs)
     windows = windows.with_columns(a=col("a").floor())
     got = yield dict(
         blows=inside(windows, table(sides, "struck"), "second").group_by("place", "spec", "i").agg(col("pairs").sum()),
-        under=inside(windows, up.select("side", "member", "second", "name").unique(), "second").group_by("place", "spec", "i", "name").agg(col("pairs").sum()),
+        under=inside(windows, once, "second").group_by("place", "spec", "i", "name").agg(col("pairs").sum()),
         recorded=up.filter(col("side") < len(logs)).select("name").unique(),
         ever=up.filter(col("side") >= len(logs)).select("name").unique())
     recorded = set(got["recorded"]["name"])

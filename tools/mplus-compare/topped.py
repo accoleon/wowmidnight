@@ -83,38 +83,38 @@ def log_rows(side):
     healer = side["healer"] = next(iter(r.by_role("healer")), None)
     seen = lambda c: col(c).is_in(list(players)).fill_null(False)  # noqa: E731
     second = frames.seconds(col("ts") - r.zero_ms)
-    names = dict(t=("timestamp", INT), ts=("timestamp", INT), kind=("type", pl.String), source=("sourceID", INT), target=("targetID", INT), spell=("abilityGameID", INT),
+    names = dict(ts=("timestamp", INT), kind=("type", pl.String), source=("sourceID", INT), target=("targetID", INT), spell=("abilityGameID", INT),
                  amount=("amount", INT), overkill=("overkill", INT), overheal=("overheal", INT))
-    events = lambda found, *fields: timeline.table(found, {n: names[n] for n in ("ts", "kind", *fields)})  # noqa: E731
+    events = lambda *kind, fields: timeline.table(r, *kind, {n: names[n] for n in ("ts", "kind", *fields)})  # noqa: E731
     owners = pl.LazyFrame({"source": list(owner), "owner": list(owner.values())}, schema=dict(source=INT, owner=INT))
-    places_ = {g: pl.DataFrame(r.positions().get(f"{g}.0", []) or None, schema=dict(t=FLOAT, x=FLOAT, y=FLOAT, facing=FLOAT, hp=FLOAT, top=FLOAT), orient="row", strict=False).lazy()
-               for g in players}
-    placed = pl.concat([x.with_columns(member=lit(g, INT)) for g, x in places_.items()]).filter(col("top") != 0)
+    places_ = (frames.log_positions(r).join(pl.LazyFrame({"key": [f"{g}.0" for g in players], "member": list(players)}, schema=dict(key=pl.String, member=INT)), on="key", maintain_order="left")
+               .select("member", "t", "x", "y", "n", col("hp").cast(FLOAT), top=col("max_hp").cast(FLOAT)))
+    placed = places_.filter(col("top") != 0)
     members = pl.LazyFrame({"member": list(players), "midx": range(len(players))}, schema=dict(member=INT, midx=INT))
     most = (members.join(placed.group_by("member").agg(most=timeline.median(col("top"))), on="member", how="left")
             .select("member", most=when(col("most") != 0).then("most").otherwise(1.0).fill_null(1.0))).pipe(shared)
     health = placed.select("member", "t", v=100 * col("hp") / col("top")).join(members, on="member").sort("midx", "t", "v")
     health = health.with_row_index("seq").select("member", "t", "v", src=lit(0, INT), seq=col("seq").cast(INT))
 
-    hit = events(r.events("DamageTaken", "Friendlies"), "source", "target", "amount", "overkill", "spell").filter(col("kind") == "damage", seen("target")).with_columns(t=second).pipe(shared)
+    hit = events("DamageTaken", "Friendlies", fields=("source", "target", "amount", "overkill", "spell")).filter(col("kind") == "damage", seen("target")).with_columns(t=second).pipe(shared)
     taken = (hit.filter(col("amount") != 0).join(most, left_on="target", right_on="member")
              .select("t", member="target", amount=100 * (col("amount") + col("overkill").fill_null(0)) / col("most"), spell=col("spell").fill_null(0)))
-    healed = (events(r.events("Healing", "Friendlies"), "source", "target", "amount", "overheal", "spell").filter(col("kind") == "heal", seen("target"))
+    healed = (events("Healing", "Friendlies", fields=("source", "target", "amount", "overheal", "spell")).filter(col("kind") == "heal", seen("target"))
               .join(owners, on="source", how="left").with_columns(own=when(seen("source")).then("source").otherwise("owner")).filter(col("own").is_not_null())
               .join(most, left_on="target", right_on="member")
               .select(t=second, own="own", member="target", spell="spell", eff=100 * col("amount").fill_null(0) / col("most"), over=100 * col("overheal").fill_null(0) / col("most")))
-    struck = (events(MC.ref_damage_events(r, None, None), "source", "target", "spell").filter(col("kind") == "damage", ~seen("target")).join(owners, on="source", how="left")
+    struck = (events(*sides.of(r, ()).log_kind(None), fields=("source", "target", "spell")).filter(col("kind") == "damage", ~seen("target")).join(owners, on="source", how="left")
               .with_columns(t=second).pipe(shared))
     hurts = struck.filter((col("source") == healer) | (col("owner") == healer)).select("spell").unique()
     times = pl.concat([hit.filter(~seen("source")).select("t"), struck.select("t")])
 
     made = pl.LazyFrame(sorted(timeline.made_of(r)), schema=dict(ts=INT, source=INT, spell=INT), orient="row").unique().with_columns(made=lit(True))
-    cast = (events(r.events("Casts", "Friendlies"), "source", "target", "spell")
+    cast = (events("Casts", "Friendlies", fields=("source", "target", "spell"))
             .filter(col("source") == healer, col("kind").is_in(["begincast", "cast"]), ~col("spell").is_in([*MC.NOT_A_CAST, *timeline.MELEE]).fill_null(False))
             .join(made, on=["ts", "source", "spell"], how="left", nulls_equal=True, maintain_order="left").sort("seq")
             .select("kind", t=second, spell="spell", target=when(seen("target")).then("target"), made=col("made").fill_null(False)))
     casts = frames.deferred(cast, cast_pairs(abilities), pl.Schema(ROWS["casts"]))
-    at = places_.get(healer, pl.LazyFrame(schema=dict(t=FLOAT, x=FLOAT, y=FLOAT))).select("t", "x", "y").with_row_index("n")
+    at = places_.filter(col("member") == healer).sort("n").select("t", "x", "y")
     moving = (at.with_columns(dt=col("t").shift(-1, fill_value=None) - col("t"), dx=col("x").shift(-1) - col("x"), dy=col("y").shift(-1) - col("y"), next=col("t").shift(-1))
               .filter(col("dt").is_between(0.2, 3))
               .select(t=(col("t") + col("next")) / 2, moves=(col("dx") * col("dx") + col("dy") * col("dy")).sqrt() / col("dt") > 2))
@@ -260,6 +260,13 @@ def clamped(changes, key):
     return frames.deferred(changes, walk, pl.Schema(schema))
 
 
+def segments(phases):
+    """[(from, to, part)] of a side's phases without an overlap: where two hold a second, the first of them."""
+    edges = sorted({float(p[end]) for p in phases for end in "ab"})
+    of = [(a, b, next((f"{p['place']}: {p['part']}" for p in phases if p["a"] <= a < p["b"]), None)) for a, b in zip(edges, edges[1:])]
+    return [x for x in of if x[2]]
+
+
 def plan(sides_, rows, spells, groups):
     """{name: LazyFrame} of every figure of the keys and logs, by part of the route (`all` holds the whole). `rows`: `rows_of` the sides; `groups`
     [(log, its keys)] as places among `sides_`."""
@@ -268,20 +275,21 @@ def plan(sides_, rows, spells, groups):
     M = pl.LazyFrame([(i, g, "healer" if g == s["healer"] else m["role"]) for i, s in enumerate(sides_) for g, m in s["members"].items()],
                      schema=dict(s=INT, member=INT, role=pl.String), orient="row")
     dead = pl.LazyFrame([(i, g, float(a), float(b)) for i, s in enumerate(sides_) for g, v in s["dead"].items() for a, b in v], schema=dict(s=INT, member=INT, a=FLOAT, b=FLOAT), orient="row")
-    phases = pl.LazyFrame([(i, j, float(p["a"]), float(p["b"]), f"{p['place']}: {p['part']}") for i, s in enumerate(sides_) for j, p in enumerate(s["phases"])],
-                          schema=dict(s=INT, pi=INT, a=FLOAT, b=FLOAT, part=pl.String), orient="row")
+    parts = pl.LazyFrame([(i, *x) for i, s in enumerate(sides_) for x in segments(s["phases"])], schema=dict(s=INT, a=FLOAT, b=FLOAT, part=pl.String), orient="row")
 
-    def parted(x, t, key):
-        """`x` (a row a `key`) with `part`, the phase of its second `t`, `-` outside every phase."""
-        found = x.join_where(phases.rename({"s": "ps"}), col("s") == col("ps"), col("a") <= col(t), col(t) < col("b")).group_by(key).agg(part=col("part").sort_by("pi").first())
-        return x.join(found, on=key, how="left").with_columns(col("part").fill_null("-"))
+    def within(x, spans, t):
+        """`x` with the columns of the span (a, b) of its side its second `t` lies in, null outside each. No two spans of a side overlap."""
+        spans = spans.sort("a").rename({"a": "_a", "b": "_b"})
+        return (x.with_columns(_a=col(t).cast(FLOAT)).sort("_a").join_asof(spans, on="_a", by="s", strategy="backward", coalesce=True, check_sortedness=False)
+                .with_columns(_in=(col(t) < col("_b")).fill_null(False)))
 
-    def inside(x, spans, t, key):
-        """The `key` of the rows of `x` whose second `t` lies in one of the spans (a, b) of their side."""
-        return x.join_where(spans.rename({"s": "ps", "a": "from", "b": "to"}), col("s") == col("ps"), col("from") <= col(t), col(t) < col("to")).select(key).unique()
+    def parted(x, t):
+        """`x` with `part`, the phase of its second `t`, `-` outside every phase."""
+        return within(x, parts, t).with_columns(part=when("_in").then("part").otherwise(lit("-"))).drop("_a", "_b", "_in")
 
     def in_fights(x, t, key):
-        return inside(x, fights, t, key)
+        """The `key` of the rows of `x` whose second `t` lies in a fight."""
+        return within(x, fights, t).filter("_in").select(key)
 
     def of_dead(x, t, key):
         found = x.join(dead, on=["s", "member"]).filter(col("a") <= col(t), col(t) < col("b"))
@@ -302,7 +310,7 @@ def plan(sides_, rows, spells, groups):
 
     grid = (fights.with_columns(n=pl.int_ranges(0, ((col("b") - col("a")) / STEP_S).cast(INT))).explode("n").drop_nulls("n")
             .select("s", t=col("a") + col("n") * STEP_S).with_row_index("g").with_columns(col("g").cast(INT)).pipe(shared))
-    grid = parted(grid, "t", "g").pipe(shared)
+    grid = parted(grid, "t").pipe(shared)
     now = alive(grid, "t", "g").pipe(shared)
     out = {}
     both = lambda x: pl.concat([x.with_columns(where=lit("all")), x.with_columns(where=col("part"))])  # noqa: E731
@@ -362,7 +370,7 @@ def plan(sides_, rows, spells, groups):
           .with_columns(by=when((col("own") == col("healer")) & (col("member") != col("healer"))).then(lit("healer")).when(col("own") == col("member")).then(lit("itself"))
                         .otherwise(lit("others"))).group_by("e")
           .agg(**{w: col("eff").filter(col("by") == w).sort_by(col("idx").filter(col("by") == w)).cum_sum().last() for w in ("healer", "itself", "others")}))
-    out["back"] = (parted(episodes, "begun", "e").join(by, on="e", how="left").join(M, on=["s", "member"])
+    out["back"] = (parted(episodes, "begun").join(by, on="e", how="left").join(M, on=["s", "member"])
                    .with_columns(col("healer", "itself", "others").fill_null(0.0), span=col("end") - col("begun"), whole=col("v") >= WHOLE)
                    .sort("s", "gi", "begun").select("s", "role", "part", "span", "whole", "healer", "itself", "others"))
 
@@ -373,7 +381,7 @@ def plan(sides_, rows, spells, groups):
     coming = (there.filter(col("v") < 90).join(begun.select("c", "s", "a"), on=["c", "s"]).join(taken.select("s", "member", "amount", "idx", ht="t"), on=["s", "member"])
               .filter(col("ht") > col("a"), col("ht") <= col("a") + AHEAD_S).group_by("c", "member").agg(sum=col("amount").sort_by("idx").cum_sum().last())
               .group_by("c").agg(coming=col("sum").max()))
-    begun = (parted(begun, "a", "c").join(there.group_by("c").agg(low=col("v").min()), on="c").join(there.select("c", target="member", aim="v"), on=["c", "target"], how="left")
+    begun = (parted(begun, "a").join(there.group_by("c").agg(low=col("v").min()), on="c").join(there.select("c", target="member", aim="v"), on=["c", "target"], how="left")
              .join(coming, on="c", how="left").with_columns(col("coming").fill_null(0.0), spell_name=col("name")))
     doc = pl.LazyFrame([(i, g, n) for g, (log, keys) in enumerate(groups) for n, i in enumerate((log, *keys))], schema=dict(s=INT, group=INT, doc=INT), orient="row")
     begun = begun.join(doc, on="s").with_columns(ours=col("doc") > 0, rank=col("doc") * 1_000_000 + col("ci"))
@@ -382,9 +390,9 @@ def plan(sides_, rows, spells, groups):
         n=pl.len(), rank=col("rank").min(), low=timeline.median(col("low")), u90=(col("low") < 90).sum(), u70=(col("low") < 70).sum(), hit=(col("coming") >= 20).sum(),
         aim=timeline.median(col("aim")), aimed=col("aim").count(), whole=(col("aim") >= 90).sum()).sort("group", "kind", "rank", "name", "ours"))
 
-    hurt = parted(taken.with_row_index("r").with_columns(col("r").cast(INT)), "t", "r")
+    hurt = parted(taken, "t")
     out["taken"] = both(hurt).group_by("s", "where").agg(taken=col("amount").sort_by("idx").cum_sum().last())
-    given = parted(healed.with_row_index("r").with_columns(col("r").cast(INT)), "t", "r")
+    given = parted(healed, "t")
     own = col("own") == col("healer")
     out["given"] = both(given).group_by("s", "where").agg(
         healer=col("eff").filter(own).sort_by(col("idx").filter(own)).cum_sum().last(), others=col("eff").filter(~own).sort_by(col("idx").filter(~own)).cum_sum().last(),
@@ -400,7 +408,12 @@ def plan(sides_, rows, spells, groups):
     ends = pl.concat([died, under]).filter(col("died") | (col("t") + SERIES_S >= SERIES_S))
     falls = timeline.walk(ends, ["s", "member"], ["t", "died"], lambda prev: col("died") | (col("t") - prev("t") >= SERIES_S), lambda last: col("died") | (col("t") - last("t") >= SERIES_S))
     falls = falls.sort("s", "t", "gi", "died").with_row_index("f").with_columns(col("f").cast(INT)).pipe(shared)
-    hits = falls.join(taken.select("s", "member", "amount", "spell", "idx", ht="t"), on=["s", "member"]).filter(col("ht") <= col("t") + 0.05).pipe(shared)
+    reach = max(SERIES_S, *BEFORE_S)      # nothing further before a fall is asked for: its rows are found by the stretch of this length they are in
+    stretch = lambda t: (t / reach).floor().cast(INT)  # noqa: E731
+    near = falls.with_columns(stretch=pl.int_ranges(stretch(col("t") - reach) - 1, stretch(col("t") + 0.05) + 1)).explode("stretch").pipe(shared)
+    before = lambda rows, *fields: (near.join(rows.select("s", "member", *fields, ht="t", stretch=stretch(col("t"))), on=["s", "member", "stretch"])  # noqa: E731
+                                    .filter(col("ht") <= col("t") + 0.05).drop("stretch"))
+    hits = before(taken, "amount", "spell", "idx").pipe(shared)
     # the series of blows that ends at the fall
     series = (hits.filter(col("ht") >= col("t") - SERIES_S).with_columns(gap=(col("ht") - col("ht").shift(1).over("f", order_by="idx") > GAP_S).fill_null(True))
               .with_columns(run=col("gap").cum_sum().over("f", order_by="idx")))
@@ -409,7 +422,7 @@ def plan(sides_, rows, spells, groups):
     had = (opened.with_columns(at=col("t0") - 0.001).sort("at", "s", "member")
            .join_asof(track.select("s", "member", "v", at="at"), on="at", by=["s", "member"], strategy="backward", allow_exact_matches=False, check_sortedness=False)
            .select("f", health="v"))
-    gets = falls.join(healed.select("s", "member", "eff", "over", ht="t"), on=["s", "member"]).filter(col("ht") <= col("t")).pipe(shared)
+    gets = before(healed, "eff", "over").filter(col("ht") <= col("t")).pipe(shared)
     changes = pl.concat([series.select("f", t="ht", change=-col("amount")),
                          gets.join(opened.select("f", "t0"), on="f").filter(col("ht") > col("t0")).select("f", t="ht", change=col("eff") + col("over"))])
     full = clamped(changes, ["f"])
@@ -426,7 +439,7 @@ def plan(sides_, rows, spells, groups):
            .select("f", "ci", ago=col("a") - col("t"), what=when("broken").then(lit("broken cast")).otherwise("name"),
                    on=when(col("to") == col("member")).then(lit("it")).when(col("to").is_not_null()).then(lit("another")).otherwise(lit("")))
            .group_by("f").agg(ago=col("ago").sort_by("ci"), what=col("what").sort_by("ci"), on=col("on").sort_by("ci")))
-    out["falls"] = (parted(falls, "t", "f").join(opened.select("f", "t0", "blows"), on="f").join(had, on="f").join(full, on="f").join(saved, on="f", how="left")
+    out["falls"] = (parted(falls, "t").join(opened.select("f", "t0", "blows"), on="f").join(had, on="f").join(full, on="f").join(saved, on="f", how="left")
                     .join(by, on="f", how="left").join(did, on="f", how="left").sort("f")
                     .select("s", "member", "t", "died", "part", "blows", "health", "low", "saved", "t0", "by", "lost", "ago", "what", "on"))
     return out

@@ -25,7 +25,7 @@ import phases
 import polars as pl
 import sides as readers
 import timeline
-from frames import shared
+from frames import shared, zero
 from polars import col, lit
 
 arc, places = byplace.arc, byplace.places
@@ -119,22 +119,21 @@ def read_log(selector, layout_path, cache_dir):
         rows, fight = yield from places.read_log_rows(MC, layout, r)
     except places.Fail as e:
         raise MC.Fail(str(e))
-    entry = lambda i: (actors.get(i) or {}).get("gameID", 0)  # noqa: E731
-    key = lambda e, who: f"{e.get(who + 'ID')}.{e.get(who + 'Instance', 0)}"  # noqa: E731
-    npc = lambda i: i in actors and i not in players and entry(i)  # noqa: E731
-    begun, casts, killed = [], [], dict(fight.killed)
-    for e in r.events("Casts", "Enemies"):
-        if e["type"] in ("begincast", "cast") and e.get("abilityGameID") not in MELEE and npc(e.get("sourceID")):
-            (begun if e["type"] == "begincast" else casts).append((r.fs(e["timestamp"]), entry(e["sourceID"]), e["abilityGameID"]))
-    for e in r.events("Deaths", "Enemies", check=False):
-        if e["type"] == "death":
-            killed.setdefault(key(e, "target"), r.fs(e["timestamp"]))
+    killed = dict(fight.killed)
+    second, creatures = frames.seconds(col("ts") - r.zero_ms), {i: a["gameID"] for i, a in actors.items() if i not in players and a.get("gameID")}
+    npcs = pl.LazyFrame({"source": list(creatures), "entry": list(creatures.values())}, schema=dict(source=pl.Int64, entry=pl.Int64))
+    event = dict(kind=("type", pl.String), ts=("timestamp", pl.Int64), target=("targetID", pl.Int64))
+    enemy = (timeline.table(r, "Casts", "Enemies", event | dict(source=("sourceID", pl.Int64), spell=("abilityGameID", pl.Int64)))
+             .filter(col("kind").is_in(["begincast", "cast"]), ~col("spell").is_in(list(MELEE)).fill_null(False)).join(npcs, on="source").sort("seq").select("kind", second, "entry", "spell"))
+    died = [timeline.table(r, "Deaths", side, event | dict(instance=("targetInstance", pl.Int64)), check=False).filter(col("kind") == "death").sort("seq").select("target", zero("instance"), t=second)
+            for side in ("Enemies", "Friendlies")]
     r.events("Casts", "Friendlies")      # raises where no page covers the fight
-    creatures = {i: entry(i) for i in actors if npc(i)}
-    aimed = (yield dict(aimed=frames.log_made(r).filter(
+    got = yield dict(enemy=enemy, fell=died[0], deaths=died[1].filter(col("target").is_in(list(players))), aimed=frames.log_made(r).filter(
         ~col("made"), col("ts").is_between(r.start_ms, r.end_ms or 10 ** 15), col("source").is_in(list(players)), ~col("ability").is_in([*MC.NOT_A_CAST, *MELEE]).fill_null(False),
-        col("target").is_in(list(creatures))).select(entry=col("target").replace_strict(creatures, return_dtype=pl.Int64, default=None))))["aimed"].get_column("entry")
-    deaths = [r.fs(e["timestamp"]) for e in r.events("Deaths", "Friendlies", check=False) if e["type"] == "death" and e.get("targetID") in players]
+        col("target").is_in(list(creatures))).select(entry=col("target").replace_strict(creatures, return_dtype=pl.Int64, default=None)))
+    begun, casts = (got["enemy"].filter(col("kind") == kind).drop("kind").rows() for kind in ("begincast", "cast"))
+    for target, instance, t in got["fell"].rows():
+        killed.setdefault(f"{target}.{instance}", t)
     ended = {b["encounter"] for b in layout.bosses}
     name = str(r.record.get("run_id") or r.selector)
     notes = []
@@ -147,9 +146,9 @@ def read_log(selector, layout_path, cache_dir):
     hits = rows.hits.select("t", member="guid", creature="target", amount="amount")
     return dict(label=name, log=True, level=r.record.get("mythic_level"), members={m: dict(spec=p["spec"], role=p["role"]) for m, p in players.items()},
                 twin=(sorted(str(p["name"]) for p in players.values()), (r.end_ms or 0) - r.start_ms), life=lived(layout, fight, killed, ended),
-                damage=hits.select("t", "creature"), hits=hits, begun=begun, casts=casts, summons={k: v[:2] for k, v in summons_of(r).items()}, combat={}, aimed=aimed,
+                damage=hits.select("t", "creature"), hits=hits, begun=begun, casts=casts, summons={k: v[:2] for k, v in summons_of(r).items()}, combat={}, aimed=got["aimed"]["entry"],
                 taken=rows.blows.select("entry", "spell", "original"), read=read, fight=list(fight.fight),
-                end=fight.n, deaths=deaths, notes=notes, spells={i: n for i, n in abilities.items() if n},
+                end=fight.n, deaths=got["deaths"]["t"].to_list(), notes=notes, spells={i: n for i, n in abilities.items() if n},
                 names={a["gameID"]: a.get("name") for a in actors.values() if a.get("gameID") and a.get("type") != "Player"})
 
 
@@ -564,7 +563,7 @@ def collect(specs, refs=None, dungeon=None, party=None, level=None, around=AROUN
     many = len({db.label for db, _ in found}) > 1
     ours = {str(db.path): MC.Ours(str(db.path)) for db, _ in found}
     reads = [partial(read_key, db, ours[str(db.path)], k, rows, layout, f"{db.label} {k.label}" if many else k.label)
-             for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found], layout))]
+             for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found], layout, ("hits", "blows")))]
     read = frames.attempted([*reads, *(partial(read_log, run, str(path), cache) for run in wanted)])
     keys, logs, known = read[:len(reads)], [], defaultdict(set)
     for run, log in zip([None] * len(keys) + wanted, read):

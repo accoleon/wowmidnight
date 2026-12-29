@@ -37,7 +37,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
 | `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
 | `kills` | whole key, every stored log of about the keys' level beside every key: how long each creature lives, when each role first damages it, the damage on it by specialization, its finished casts, the kill order of each gather, and the creatures that live longer with us ranked ([Kills](#kills)) | DamageDone, DamageTaken and Casts/Friendlies, Casts/Enemies of the whole fight; Deaths and summon events where cached |
-| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It is one process at nice 10 and one plan ([How it is counted](#how-it-is-counted)); `POLARS_MAX_THREADS` (8) sets its threads | all of the above |
+| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It is one process and one plan ([How it is counted](#how-it-is-counted)) | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, which of our chains hold the creatures of each, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
 
@@ -57,15 +57,18 @@ to its span or its party's first wipe.
 
 ## How it is counted
 
-Every analysis is one Polars plan over lazy frames; Python lays out the plan and prints its results.
+Every analysis is one Polars plan over lazy frames; Python lays out the plan and prints its results. Every command runs at niceness 19 (`tools/lib/background.py`), behind the game
+servers, on as many threads as Polars takes; `POLARS_MAX_THREADS` is Polars' own variable to give it fewer.
 
-- `frames.py` holds the sources and the one collect. A source of an archive is one SQLite query a party over ADBC, each read by a thread of
-  its own from the file mapped into memory; one of a log is the Arrow file beside its merged events (`logtables.py`).
+- `frames.py` holds the sources and the one collect. A source of an archive is a SQLite query a member over ADBC, read side by side by READERS
+  threads from the file mapped into memory; the rows of a large table are kept, so that the next plan of the process does not read them again; one of a log is the Arrow file beside its merged events (`logtables.py`).
 - `sides.py` holds what several analyses read of a log and of our parties in the same words: hits, casts, windows.
 - An analysis is a generator: it yields `{name: LazyFrame}`, is sent the collected frames and returns its section. `frames.attempted` collects the
   plans of all the analyses that run together at once, so that a source two of them read is read once.
 - `frames.shared` marks a step several branches start from. Polars merges only the branches that stay equal once it has pushed each one's
   columns and filters down; without the mark every branch reads the archive again.
+- Every step of a plan costs each thread some work, however few rows it has: rows of a hundred windows, keys or kinds go through one step with a column that tells them apart, not through a
+  step each. A span that overlaps no other is found by an as-of join, not by a join of every row with every span.
 - The streaming engine keeps no order: a frame whose order counts is sorted last, by a full key.
 
 ## Inputs

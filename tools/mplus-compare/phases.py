@@ -82,25 +82,24 @@ def _code():
 @functools.cache
 def _kept_route(path, table, name):
     """`_read_route` of a guide, kept under $RUNTIME_ROOT/cache/mplus-compare until the guide, its spawns or the code that reads them changes: a
-    guide takes a second to parse. A route without phases is not kept."""
+    guide takes a second to parse."""
     state = hashlib.sha256(_code() + str(path).encode())
     for f in filter(None, (path, table)):
         state.update(hashlib.sha256(f.read_bytes()).digest())
     kept = MC.runtime_root() / "cache" / "mplus-compare" / f"route-{path.stem}-{name.replace('/', '-')}-{state.hexdigest()[:24]}.pickle"
     try:
-        return pickle.loads(kept.read_bytes()), None
+        return pickle.loads(kept.read_bytes())
     except Exception:       # no entry, or one that cannot be read
         pass
-    way, why = _read_route(path, table, name)
-    if way:
-        try:
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            part = kept.with_suffix(f".{os.getpid()}")
-            part.write_bytes(pickle.dumps(way))
-            part.replace(kept)
-        except OSError:
-            pass
-    return way, why
+    got = _read_route(path, table, name)
+    try:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_suffix(f".{os.getpid()}")
+        part.write_bytes(pickle.dumps(got))
+        part.replace(kept)
+    except OSError:
+        pass
+    return got
 
 
 def route(layout, name):
