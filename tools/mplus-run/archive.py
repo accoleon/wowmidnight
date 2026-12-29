@@ -249,8 +249,8 @@ def read_keys(asked, layout=None):
         heals=second(frames.heals(parties, spans)).select("party", "t", target=low, effective=frames.zero("effective"), guid="guid", spell=frames.zero("spell")),
         casts=second(frames.payload(parties, CASTS, dict(spell=pl.String, result=pl.String, what=pl.String), spans)).with_columns(spell=col("spell").cast(pl.Int64, strict=False)).filter(
             frames.zero("spell") != 0, col("result").ne_missing("refused"), col("what").ne_missing("refused")).group_by("party", "guid", "spell").agg("t"),
-        ran=frames.of_parties(parties, spans, dict(t=pl.Int64), lambda P, _, mine: " union ".join(f"select t from {table} where {mine}" for table in P.db.tables))
-        .join(at, on="party").select("party", second=(col("t") - col("start")) // 1000).unique(),
+        ran=frames.source(dict(party=pl.Int64, second=pl.Int64), lambda _: [(dict(party=i), P.db, " union ".join(
+            f"select (t - {spans[i][0]}) / 1000 as second from {table} where {frames.members_of(P, spans[i])}" for table in P.db.tables)) for i, P in enumerate(parties) if P.members]),
         rows=frames.of_parties(parties, spans, {**frames.ROW, **dict.fromkeys(("feature", "type", "payload"), pl.String)},
                                lambda P, columns, mine: f"select {', '.join(columns)} from {P.db.tables[0]} where {mine} and ({names})"))
     if layout:

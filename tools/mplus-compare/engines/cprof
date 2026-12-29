@@ -23,4 +23,4 @@ try:
 finally:
     s = pstats.Stats(p, stream=sys.stderr).strip_dirs()
     s.sort_stats("tottime").print_stats(22)
-    s.sort_stats("cumtime").print_stats(70)
+    s.sort_stats("cumtime").print_stats(70); s.print_callers("of .sqlite3.Connection")
