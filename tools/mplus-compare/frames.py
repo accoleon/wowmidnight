@@ -288,29 +288,17 @@ def auras(parties, spans=None):
 @functools.cache
 def log_events(ref, data_type, hostility):
     """Every cached event of a kind in the columns of LOG, `id` its place among them. Whether the pages cover a window is `RefFight.events`' to say."""
-    shape = {"id": pl.Int64, **{name: pl.String if name == "type" else pl.Int64 for name in LOG}}
-
-    def read(columns, predicate, n_rows, _):
-        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
-        want = columns or list(shape)
-        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(LOG[name]) for e in merged] for name in want}, schema={name: shape[name] for name in want})
-        out = out if predicate is None else out.filter(predicate)
-        yield out if n_rows is None else out.head(n_rows)
-    return shared(register_io_source(read, schema=shape, is_pure=True))
+    return pl.scan_ipc(ref.table(data_type, hostility, {name: (key, pl.String if name == "type" else pl.Int64) for name, key in LOG.items()}))
 
 
 def log_fields(ref, data_type, hostility, fields):
     """Further fields of the events of `log_events` by its `id`: `fields` {column: (the event's key, its type)}."""
-    shape = {"id": pl.Int64, **{name: kind for name, (_, kind) in fields.items()}}
+    return pl.scan_ipc(ref.table(data_type, hostility, fields))
 
-    def read(columns, predicate, n_rows, _):
-        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
-        want = columns or list(shape)
-        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(fields[name][0]) for e in merged] for name in want},
-                           schema={name: shape[name] for name in want}, strict=False)
-        out = out if predicate is None else out.filter(predicate)
-        yield out if n_rows is None else out.head(n_rows)
-    return shared(register_io_source(read, schema=shape, is_pure=True))
+
+def log_positions(ref):
+    """Every place a log gives of its actors: `key` "actor.instance", `t` in the log's seconds, x, y, facing, hp, max_hp, `n` in the order of each actor's time."""
+    return pl.scan_ipc(ref.position_table())
 
 
 @functools.cache

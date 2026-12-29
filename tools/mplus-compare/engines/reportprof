@@ -1,0 +1,26 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""reportprof ARGS...: `mplus-run ARGS` under cProfile: the functions with the most time of their own and the most in all."""
+import cProfile
+import importlib.machinery
+import importlib.util
+import pstats
+import sys
+from pathlib import Path
+
+RUN = Path(__file__).resolve().parents[2] / "mplus-run"
+sys.path.insert(0, str(RUN))
+loader = importlib.machinery.SourceFileLoader("mplus_run", str(RUN / "mplus-run"))
+R = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_run", loader))
+sys.modules["mplus_run"] = R
+loader.exec_module(R)
+p = cProfile.Profile()
+try:
+    p.runcall(R.cli, sys.argv[1:], standalone_mode=False)
+finally:
+    s = pstats.Stats(p, stream=sys.stderr).strip_dirs()
+    s.sort_stats("tottime").print_stats(30)
+    s.sort_stats("cumtime").print_stats(90)

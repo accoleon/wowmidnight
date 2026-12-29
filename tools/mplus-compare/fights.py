@@ -6,7 +6,6 @@ of `order`, fighting from `a` to `b`; times are seconds, places yards.
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import itertools
 import math
 from collections import Counter
 
@@ -37,13 +36,7 @@ def empty(shape):
 
 def positions(ref):
     """(key "actor.instance", t, x, y, n) of every sample of the log, `n` in the order of each actor's time."""
-    pos = ref.positions()
-    lengths = [len(samples) for samples in pos.values()]
-    # the samples turned into columns by the iterators, without a step of Python's own a sample
-    columns = list(zip(*itertools.chain.from_iterable(pos.values()))) or [(), (), ()]
-    keys = list(itertools.chain.from_iterable(map(itertools.repeat, pos, lengths)))
-    return pl.LazyFrame([pl.Series("key", keys, pl.String), *(pl.Series(name, values, pl.Float64, strict=False) for name, values in zip("txy", columns)),
-                         pl.Series("n", range(len(keys)), pl.Int64)])
+    return frames.log_positions(ref).select("key", "t", "x", "y", "n")
 
 
 def places_of(places, ids):
