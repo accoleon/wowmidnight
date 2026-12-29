@@ -64,6 +64,7 @@ CORRIDOR = ROOT / "tools" / "mplus-ref" / "corridor.py"
 IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
+GATHER_MIN = 4       # the creatures a gather of a log begins with
 NICE = 10            # the niceness a report runs at
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
 REPEAT_S = 5         # a chain that begins again this soon after its last row is the same gather
@@ -547,6 +548,20 @@ def run_deaths(record):
     return round((paid or 0) / each)
 
 
+def log_gathers(r):
+    """How many times the party of a log strikes GATHER_MIN creatures or more for the first time without a pause over the gap of a gather, as our parties' chains are counted: a plan
+    generator (tables.py)."""
+    col, pl, actors = tables.col, tables.pl, mpc.frames.log_actors(r)
+    creature = actors.filter(~col("friend")).join(pl.LazyFrame({"target": [i for i, a in r.master()[0].items() if a.get("type") == "NPC" and i > 0]}, schema=dict(target=pl.Int64)),
+                                                  left_on="actor", right_on="target", how="semi").select(target="actor")
+    struck = pl.concat([mpc.frames.log_events(r, *kind) for kind in (("DamageDone", "Friendlies"), ("DamageTaken", "Enemies"))]).filter(col("type") == "damage")
+    first = (struck.join(actors.filter("friend").select(source="actor"), on="source", how="semi").join(creature, on="target", how="semi")
+             .filter(col("ts") >= r.start_ms, col("ts") <= (r.end_ms or 10 ** 15)).group_by("target", mpc.frames.zero("target_instance")).agg(t=col("ts").min()).sort("t"))
+    groups = first.with_columns(g=(mpc.frames.seconds(col("t") - col("t").shift(1)) > mpc.CLUSTER_GAP_S).fill_null(True).cum_sum()).group_by("g").len()
+    got = yield dict(gathers=groups.filter(col("len") >= GATHER_MIN).select(pl.len()))
+    return got["gathers"].item()
+
+
 def compute_log(dun, ref):
     r = stored_log(ref)
     players, (actors, abilities) = r.players(), r.master()
@@ -558,9 +573,8 @@ def compute_log(dun, ref):
     if why:
         raise mpc.Fail(f"no start for {places.why_said(why)}")
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
-    gathers = mpc.ref_gathers(r, 4)
     healed, spec_of = rows.heals is not None, lambda g: players[g]["spec"]
-    (sums,), timeline, seconds_hit = mpc.frames.finished(summed([(rows, side, bounds, list(side.boss.values()))], {b["name"] for b in dun.bosses}), functools.partial(behind.log_timeline, rows.hits, spec_of),
+    (sums,), gathers, timeline, seconds_hit = mpc.frames.finished(summed([(rows, side, bounds, list(side.boss.values()))], {b["name"] for b in dun.bosses}), functools.partial(log_gathers, r), functools.partial(behind.log_timeline, rows.hits, spec_of),
                                                          functools.partial(taken_seconds, rows.blows, lambda g: players[g]["role"]))
     phases = phase_rows(bounds, side, sums, spec_of, {b["name"] for b in dun.bosses}, forces=forces, need=need)
     idle = defaultdict(list)
@@ -582,28 +596,30 @@ def compute_log(dun, ref):
                heals=heal_rows(bounds, sums, lambda g: players.get(g, {}).get("role")) if healed else [], lives=life_rows(bounds, side, sums), lead=dict(seconds=r.lead_s, clock=r.clock()), taken=taken_rows(bounds, sums, lambda g: players[g]["role"], side.n), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
                spells={str(i): abilities.get(i, "") for i in {*rows.blows["spell"], *(rows.heals["spell"] if healed else ())}}, specs=sorted(p["spec"] for p in players.values()), bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
                places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, sums.seconds),
-               struck=struck(sums.windows), gathers=len(gathers), fight=sum(side.fight),
+               struck=struck(sums.windows), gathers=gathers, fight=sum(side.fight),
                out_of_combat=side.n - sum(side.fight))
     return tidy(out)
 
 
 def log_contacts(runs):
     """({log: [(entry, second, x, y)] of the creatures of a stored log the party struck: where each was at its first blow}, [the logs that cannot be read])."""
-    plan, unread, out = {}, [], {}
+    plan, unread, col = {}, [], tables.col
     for run in runs:
         try:
             r = stored_log(run)
             mpc.ref_damage_events(r, None, None)
-            r.positions()
+            at = mpc.frames.log_positions(r).select("key", "t", "x", "y", "n").sort("t", "n")
         except mpc.Fail:
             unread.append(run)
             continue
-        plan[run] = mpc.sides.of(r, ()).log_blows(None).group_by("creature").agg(tables.col("entry").first(), t=tables.col("s").min())
-    for run, found in mpc.frames.results(plan).items() if plan else ():
-        positions = stored_log(run).positions()
-        rows = sorted((f"{creature // 1000}.{creature % 1000}", entry, t) for creature, entry, t in found.rows())
-        out[run] = [(entry, t, at[2], -at[1]) for key, entry, t in rows if entry and (at := mpc.near_sample(positions.get(key), t, math.inf))]
-    return out, unread
+        met = (mpc.sides.of(r, ()).log_blows(None).group_by("creature").agg(col("entry").first(), s=col("s").min()).filter(col("entry") != 0)
+               .with_columns(key=tables.pl.format("{}.{}", col("creature") // 1000, col("creature") % 1000)).sort("s"))
+        near = lambda x, side: x.join_asof(at.select("key", **{f"{side}_t": "t", f"{side}_x": "x", f"{side}_y": "y"}), left_on="s", right_on=f"{side}_t", by="key", strategy=side,  # noqa: B023, E731
+                                           allow_exact_matches=side == "forward", check_sortedness=False)
+        later = (col("backward_t").is_null() | (col("forward_t") - col("s") < col("s") - col("backward_t"))).fill_null(False)
+        place = lambda c: tables.pl.when(later).then(f"forward_{c}").otherwise(f"backward_{c}")  # noqa: B023, E731
+        plan[run] = near(near(met, "backward"), "forward").select("key", "entry", "s", x=place("y"), y=-place("x")).drop_nulls().sort("key").drop("key")
+    return {run: found.rows() for run, found in mpc.frames.results(plan).items()} if plan else {}, unread
 
 
 def logged_swings(runs):
@@ -726,12 +742,12 @@ def dead_for(spans_, guid, t):
 def deaths_table(rows, side, dead, place_at, way, kit, bosses):
     key, out = rows.key, []
     tank, healer = key.role("tank"), key.role("healer")
-    names = {e.entry: e.name for e in rows.engaged} | {x.entry: x.name for x in rows.taken if x.name}
+    names = {e.entry: e.name for e in rows.engaged} | dict(rows.blows.filter(tables.col("name") != "").group_by("entry", maintain_order=True).agg(tables.col("name").last()).rows())
     engaged = {e.creature: e for e in reversed(rows.engaged)}
     stands = [g["stand"] for g in tank_chains(rows) if g["stand"] is not None]
     for t, guid in rows.died:
         m = key.members[guid]
-        own = [x for x in rows.taken if x.guid == guid and t - 8 <= x.t <= t + .3]
+        own = [arc.Taken(*x) for x in rows.blows.filter(tables.col("guid") == guid, tables.col("t") >= t - 8, tables.col("t") <= t + .3).rows()]
         kill = next((x for x in reversed(own) if x.killed), own[-1] if own else None)
         lost, hits = Counter(), Counter()
         for x in own:
@@ -772,7 +788,7 @@ def deaths_table(rows, side, dead, place_at, way, kit, bosses):
             killer=kill.name if kill else None, killer_entry=kill.entry if kill else None, spell=kill.spell if kill else None, killer_pull=whose,
             blow_pct=100 * kill.lost / kill.max_hp if kill else None,
             lost=[dict(source=s, spell=x, hits=hits[s, x], pct=100 * v / full) for (s, x), v in top(lost, 4)],
-            healed_pct=100 * sum(h for u, g, h, *_ in rows.healed if g == guid and t - 8 <= u <= t) / full,
+            healed_pct=100 * rows.heals.filter(tables.col("target") == guid, tables.col("t") >= t - 8, tables.col("t") <= t)["effective"].sum() / full,
             tank_dead_s=dead_for(dead, tank, t), healer_dead_s=dead_for(dead, healer, t),
             ready=ready, pressed=pressed, external_ready=external))
     return out
@@ -842,7 +858,7 @@ def read_rows(dun, asked):
 
 
 def key_sums(dun, keys, logs):
-    """[(`tables.summed`, `pressed_casts`, `logged_swings` of its log)] of [(archive, key, `KeyRows`)], each with its log or None, counted together."""
+    """[(`tables.summed`, `pressed_casts`, `archive.silences`, `logged_swings` of its log)] of [(archive, key, `KeyRows`)], each with its log or None, counted together."""
     fights = []
     for _, key, rows in keys:
         to_us = rows.heals.lazy().filter(tables.col("target").is_in(list(key.members)))
@@ -850,13 +866,13 @@ def key_sums(dun, keys, logs):
         fights.append((counted, rows.side, places.key_bounds(dun, rows, rows.side), [(e.start, e.end or rows.end) for e in rows.encounters]))
     if not keys:
         return []
-    sums, casts, swings = mpc.frames.finished(summed(fights, {b["name"] for b in dun.bosses}), functools.partial(pressed_casts, keys),
+    sums, casts, silent, swings = mpc.frames.finished(summed(fights, {b["name"] for b in dun.bosses}), functools.partial(pressed_casts, keys), functools.partial(arc.silences, [(db, key, rows.end) for db, key, rows in keys]),
                                               functools.partial(logged_swings, sorted({log for log in logs if log})))
-    return [(*x, swings.get(log)) for *x, log in zip(sums, casts, logs)]
+    return [(*x, swings.get(log)) for *x, log in zip(sums, casts, silent, logs)]
 
 
-def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, logged_at, kit):
-    """The tables of one key, everything counted from its rows; `sums`, `casts`, `logged_at`: its `key_sums`."""
+def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, silent, logged_at, kit):
+    """The tables of one key, everything counted from its rows; `sums`, `casts`, `silent`, `logged_at`: its `key_sums`."""
     side, span_s = rows.side, lost or played_to
     way = dun.route(key.route)
     bounds = places.key_bounds(dun, rows, side)
@@ -868,8 +884,8 @@ def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, log
     for i, c in enumerate(classes):
         if c == "wait":
             k = bisect.bisect_right(seconds, i)
-            silent = 0 < k < len(seconds) and seconds[k] - seconds[k - 1] > 3
-            c = "server stall" if silent else next((w for a, b, w in rows.holds if a <= i + 1 and b >= i), "wait, no cause named")
+            stalled = 0 < k < len(seconds) and seconds[k] - seconds[k - 1] > 3
+            c = "server stall" if stalled else next((w for a, b, w in rows.holds if a <= i + 1 and b >= i), "wait, no cause named")
         by_place[place_at(i)][c] += 1
         if c != "fight":
             causes[c] += 1
@@ -911,7 +927,7 @@ def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, log
         result = "server stopped"
     out = dict(server_restart_ms=again,
         pace=pace_rows([(t, n) for t, _, n, _ in rows.forces], rows.forces_need, [b["killed"] for b in bosses if b["killed"]], rows.end),
-        heals=heal_rows(bounds, sums, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, sums), taken=taken_rows(bounds, sums, lambda g: key.members.get(g, {}).get("role"), side.n), names={str(e): n for e, n in rows.blows.filter(rows.blows["entry"] != 0).unique("entry", keep="last", maintain_order=True).select("entry", "name").rows()},
+        heals=heal_rows(bounds, sums, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, sums), taken=taken_rows(bounds, sums, lambda g: key.members.get(g, {}).get("role"), side.n), names={str(e): n for e, n in rows.blows.filter(rows.blows["entry"] != 0).group_by("entry", maintain_order=True).agg(tables.col("name").last()).rows()},
         phases=phases, curve=curve_rows(bounds, sums), bands=band_rows(side, sums), clock=dict(seconds=side.n, damage=sum(sums.seconds.values())), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
         time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
         why_ended=rows.run_end["why"] if rows.run_end and not done else None,
@@ -932,7 +948,7 @@ def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, log
     except mpc.Fail as e:
         out["swings"], out["no_swings"] = [], [f"all, {e}"]
     out["out_of_reach_s"] = lost if result == "given up" else None
-    stalls = db.key_stalls(key, rows.end)
+    stalls = db.key_stalls(key, rows.end, silent)
     out["stalls"] = None if stalls is None else [dict(start=a, s=s) for a, s in stalls]
     for d, (t, _) in zip(deaths, rows.died):
         before = arc.stall_before(stalls or [], t)
@@ -955,7 +971,7 @@ def off_route(dun, db, key, rows, way, dead, boss_spans, place_at):
     foreign = [e for e in rows.engaged if e.spawn and e.spawn not in way and e.entry not in bosses] if way else []
     woken = [offroute.Woken(e.t, e.spawn, e.entry, e.name, e.creature, e.x, e.y) for e in db.fight_begins(key, foreign) if e.x is not None]
     names = Counter(m["spec"] for m in key.members.values())
-    return dict(walk=walk, wakes=offroute.wake_rows(woken, functools.partial(db.places, key), rows.damage, rows.area_hits, rows.patrols, rows.chosen),
+    return dict(walk=walk, wakes=offroute.wake_rows(woken, functools.partial(db.places, key), rows.hits, rows.area_hits, rows.patrols, rows.chosen),
                 members={g: m["spec"] if names[m["spec"]] == 1 else m["name"] for g, m in key.members.items()})
 
 
@@ -2219,7 +2235,7 @@ def build_report(dun, main, against, out, span_s, compare=True, give_up=True, ca
             doc["sets"][name] = dict(archive=str(db.source), runs=runs, build=db.build(runs[0]), levels=by, keys=rows)
         if unread:
             notes.append(f"logs {', '.join(unread)} cannot be read: their creatures do not count for *Pulls no log makes*")
-        doc["unlogged"] = sorted(unlogged) if unlogged else None
+        doc["unlogged"] = sorted(unlogged) if unlogged is not None else None
         running = [(name, part, done["accept", name, part]) for name, parts in groups.items() for _, part, _ in parts]
         doc["compare"] = dict(accept=finish_accept(running, out), gaps=gaps) if running else None
     finally:

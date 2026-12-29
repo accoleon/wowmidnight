@@ -71,7 +71,8 @@ import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
 import forks  # noqa: E402  (jobs in processes that inherit what is read)
-import logevents  # noqa: E402  (a stored log's events, merged once and kept)
+import logevents  # noqa: E402
+import logtables  # noqa: E402  (a stored log's events, merged once and kept)
 import align  # noqa: E402  (one stretch, member beside member)
 import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
@@ -518,13 +519,22 @@ class RefFight:
         unfiltered cached pages do not cover the window."""
         lo = self.zero_ms + int(round(lo_s * 1000)) if lo_s is not None else self.start_ms
         hi = self.zero_ms + int(round(hi_s * 1000)) if hi_s is not None else (self.end_ms or 10 ** 15)
-        merged, stamps, spans = self._merged(self._event_pages(data_type, hostility, extra_ok))
+        pages = self._event_pages(data_type, hostility, extra_ok)
         if check:
+            spans = logtables.spans_of(self._entry(pages), lambda: self._merged(pages))
             if not self._covered(spans, lo, hi):
                 have = ", ".join(f"{self.fs(s):.1f}-{self.fs(e):.1f}" for s, e in sorted(spans)[:6]) or "none"
                 raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} from "
                            f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, s: {have})")
-        return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
+        def rows():
+            merged, stamps, _ = self._merged(pages)
+            return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
+        return logtables.Events(rows)
+
+    def table(self, data_type, hostility, columns):
+        """The Arrow file of every cached event of a kind (`logtables.table`)."""
+        pages = self._event_pages(data_type, hostility, False)
+        return logtables.table(self._entry(pages), columns, lambda: self._merged(pages))
 
     def _covered(self, spans, lo, hi):
         cur = lo
@@ -614,7 +624,7 @@ class RefFight:
                         sp = (p.get("specs") or [{}])[0].get("spec") or ""
                         specs[p["id"]] = f"{p.get('type')}-{sp}".replace(" ", "")
                 break
-        casters = {e.get("sourceID") for e in self.events("Casts", "Friendlies", check=False)}
+        casters = set() if specs else {e.get("sourceID") for e in self.events("Casts", "Friendlies", check=False)}
         roster = defaultdict(list)
         for r in self.record.get("roster", []):
             roster[r["class"].replace(" ", "")].append(r["class"].replace(" ", "") + "-" + r["spec"].replace(" ", ""))
@@ -637,14 +647,22 @@ class RefFight:
         pl = self.players()
         return {aid: a["petOwner"] for aid, a in actors.items() if a.get("petOwner") in pl}
 
+    def _position_pages(self):
+        """(the pages positions are read from, the file they are kept in)."""
+        names = sorted(n for n, q in self.pages.items() if "events(" in q)
+        key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
+        return names, runtime_root() / "cache" / "mplus-compare" / f"pos3-{self.code}-{self.fight}-{self.zero_ms}-{key}.json"
+
+    def position_table(self):
+        """The Arrow file of `positions`: a row a sample, `n` in the order of each actor's time."""
+        return logtables.positions(self._position_pages()[1], self.positions)
+
     def positions(self):
         """{"id.instance": [[t, x, y, facing, hp, maxhp], ...]} from every cached page of the report that carries resources
         (Warcraft Logs x, y / 100 = yards; its facing turns clockwise: heading = -facing / 100 radians); cached as JSON by the set of pages read."""
         if self._pos is not None:
             return self._pos
-        names = sorted(n for n, q in self.pages.items() if "events(" in q)
-        key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
-        path = runtime_root() / "cache" / "mplus-compare" / f"pos3-{self.code}-{self.fight}-{self.zero_ms}-{key}.json"
+        names, path = self._position_pages()
         if path in _POSITIONS:
             self._pos = _POSITIONS[path]
             return self._pos
@@ -1011,25 +1029,6 @@ class Win:
 
     def __init__(self, lo, hi, begin=None, stand=None, label="", chain=None):
         self.lo, self.hi, self.begin, self.stand, self.label, self.chain = lo, hi, begin, stand, label, chain
-
-
-def ref_gathers(ref, gather_min):
-    """The first blows of the party on creatures, split at pauses over CLUSTER_GAP_S, the groups of `gather_min` creatures or more: what
-    `mplus-run report` counts in a log beside its parties' chains. No command reads a phase or a stand from it (phases.py)."""
-    friends = set(ref.players()) | set(ref.owner())
-    actors, _ = ref.master()
-    first = {}
-    for e in ref.events("DamageDone", "Friendlies", check=False) + ref.events("DamageTaken", "Enemies", check=False):
-        target = e.get("targetID", -1)
-        if e["type"] == "damage" and target not in friends and e.get("sourceID") in friends and target > 0 and actors.get(target, {}).get("type") == "NPC":
-            key = f'{target}.{e.get("targetInstance", 0)}'
-            first[key] = min(first.get(key, math.inf), ref.fs(e["timestamp"]))
-    out = []
-    for t in sorted(first.values()):
-        if not out or t - out[-1][-1] > CLUSTER_GAP_S:
-            out.append([])
-        out[-1].append(t)
-    return [c for c in out if len(c) >= gather_min]
 
 
 class Windows:
