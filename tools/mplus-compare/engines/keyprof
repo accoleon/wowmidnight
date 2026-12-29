@@ -1,0 +1,47 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""keyprof ARCHIVE DUNGEON: mplus-run's `read_key` of one key and `compute_log`, `route_logs` of its log under the profiler, inclusive seconds by function."""
+import cProfile
+import importlib.machinery
+import importlib.util
+import pstats
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+RUN = Path(__file__).resolve().parents[2] / "mplus-run"
+sys.path.insert(0, str(RUN))
+loader = importlib.machinery.SourceFileLoader("mplus_run", str(RUN / "mplus-run"))
+R = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_run", loader))
+sys.modules["mplus_run"] = R
+loader.exec_module(R)
+if hasattr(R, "load_compare") and not getattr(R, "mpc", None):
+    R.mpc = R.load_compare()
+R.USE_CACHE = False
+dun = R.dungeon(sys.argv[2])
+db = R.arc.Archive(sys.argv[1], R.mpc.runtime_root())
+keys = db.keys(R.mpc.SPEC_NAMES, dun.mode)
+kit = tomllib.loads((RUN / "defensives.toml").read_text())
+kit = {part: kit.get(part, {}) for part in ("own", "party", "race")}
+k = keys[0]
+log = dun.log_beside(k.route, k.level, [m["spec"] for m in k.members.values()], {})["log"]
+for name, call in (("route_logs", lambda: R.route_logs(dun, k.route)), ("compute_log", lambda: R.compute_log(dun, log)),
+                   ("read_key", lambda: R.read_key(dun, db.spec, R.mpc.runtime_root(), keys[1], None, kit, None, True, log))):
+    a = time.perf_counter()
+    try:
+        call()
+    except Exception as e:
+        print(name, type(e).__name__, e)
+    print(f"== {name}: {time.perf_counter() - a:.2f} s")
+    p = cProfile.Profile()
+    p.enable()
+    try:
+        call()
+    except Exception:
+        pass
+    p.disable()
+    pstats.Stats(p).strip_dirs().sort_stats("cumtime").print_stats(26)

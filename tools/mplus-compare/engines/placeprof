@@ -1,0 +1,41 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""placeprof ARCHIVE LOG DUNGEON.toml: wall and CPU seconds of each step of the by-place sides."""
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import window  # noqa: E402
+
+M = window.load_tool()
+B = M.byplace
+last = [time.perf_counter(), time.process_time()]
+
+
+def lap(name):
+    now = time.perf_counter(), time.process_time()
+    print(f"{name:14} wall {now[0] - last[0]:6.2f}  cpu {now[1] - last[1]:6.2f}")
+    last[:] = time.perf_counter(), time.process_time()
+
+
+layout = B.places.Layout(Path(sys.argv[3]))
+db = B.arc.Archive(sys.argv[1], M.runtime_root())
+keys = db.keys(M.SPEC_NAMES, layout.mode)
+lap("keys")
+rows = [db.read(k) for k in keys]
+lap("read")
+sides = [B.places.Side(layout, r.damage, [x for x in r.taken if x.entry], r.end) for r in rows]
+lap("Side")
+got = [B.phases.of_key(layout, db.path, k, r, s) for k, r, s in zip(keys, rows, sides)]
+lap("phases")
+ours = B.key_sides(layout, [(db.path, *x) for x in zip(keys, rows, sides, got)])
+lap("key_sides")
+logs = B.log_sides([sys.argv[2]], str(layout.file), str(M.runtime_root() / "cache" / "warcraftlogs"))
+lap("log_sides")
+for name in B.NAMES:
+    B.sections(name, logs, ours)
+    lap(name)

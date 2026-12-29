@@ -25,8 +25,9 @@ KINDS = {"rotation": ("cast_verified", "cast_unverified", "cast", "interrupt", "
          "controller": ("order",), "heal": ("cast",), "cooldown": ("cast",), "trinket": ("used",), "consumable": ("used",),
          "encounter": ("move_ability",), "pull": ("chain",)}
 SHAPE = pl.Struct({**{f: pl.String if f in MIXED else pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS}})
-BLOW = pl.Struct(dict(spell=pl.Int64, amount=pl.Int64, absorbed=pl.Int64, source_entry=pl.Int64, target_guid=pl.String, target_entry=pl.Int64, reflected=pl.Boolean))
-HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, amount=pl.Int64, pet=pl.Int64, crit=pl.Boolean, creature=pl.Int64, entry=pl.Int64)
+BLOW = pl.Struct(dict(spell=pl.Int64, amount=pl.Int64, absorbed=pl.Int64, source_entry=pl.Int64, target_guid=pl.String, target_entry=pl.Int64, reflected=pl.Boolean, crit=pl.Boolean, killed=pl.Boolean))
+HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, amount=pl.Int64, pet=pl.Int64, crit=pl.Boolean, creature=pl.Int64, entry=pl.Int64,
+            own_spell=pl.Int64, reflected=pl.Boolean, by_pet=pl.Boolean, dealt=pl.Int64, killed=pl.Boolean, target=pl.String)
 EVENTS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String, **{f: pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS})
 AURAS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64)
 LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sourceInstance", target="targetID", target_instance="targetInstance", ability="abilityGameID",
@@ -75,7 +76,8 @@ def members_of(P, span):
 
 
 def hits(parties, spans=None):
-    """Every hit of the members on a creature, a reflected spell as Spell Reflection; `crit` is null where the archive does not write it."""
+    """Every hit of the members on a creature. `spell`: a reflected one as Spell Reflection, `own_spell`: as written; `amount`: with what shields took, `dealt`:
+    without; `crit` is null in an archive without typed hits, `target`: the creature's guid, `creature` a number for it."""
     typed = lambda P: P.db.typed and P.db.typed_damage  # noqa: E731
     rows = of_parties(parties, spans, lambda P, mine: "select guid, t, id, spell, amount, absorbed, flags, target, source from damage_done where " + mine if typed(P) else
                       f"select guid, t, id, payload from event where {mine} and feature = 'damage' and type = 'done'")
@@ -86,17 +88,18 @@ def hits(parties, spans=None):
         if not typed(parties[i]):
             x = (x.lazy().select("guid", "t", "id", col("payload").str.json_decode(BLOW)).unnest("payload").filter(zero("target_entry") != 0)
                  .select("guid", "t", "id", spell=when(col("reflected").fill_null(False)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"),
-                         pet=zero("source_entry"), crit=lit(None, pl.Boolean), creature=col("target_guid").rank("dense"), entry="target_entry"))
+                         pet=zero("source_entry"), crit=lit(None, pl.Boolean), creature=col("target_guid").rank("dense"), entry="target_entry", own_spell=zero("spell"),
+                         reflected=col("reflected").fill_null(False), by_pet=zero("source_entry") != 0, dealt=zero("amount"), killed=col("killed").fill_null(False), target="target_guid"))
         else:
             path = parties[i].db.path
             if path not in units:
                 units[path] = query(path, "select id, guid, entry from unit")
             unit = units[path].lazy()
-            target = unit.with_columns(creature=col("id").min().over("guid")).filter(col("entry") != 0).select("creature", "entry", target="id")
+            target = unit.with_columns(creature=col("id").min().over("guid")).filter(col("entry") != 0).select("creature", "entry", name="guid", target="id")
             flag = lambda bit: (zero("flags") & bit) != 0  # noqa: E731
             x = (x.lazy().join(target, on="target").join(unit.select(source="id", pet="entry"), on="source", how="left")
                  .select("guid", "t", "id", "creature", "entry", spell=when(flag(4)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"),
-                         pet=zero("pet"), crit=flag(2)))
+                         pet=zero("pet"), crit=flag(2), own_spell=zero("spell"), reflected=flag(4), by_pet=col("source").is_not_null(), dealt=zero("amount"), killed=flag(1), target="name"))
         out.append((i, x))
     return joined([(i, f) for i, f in zip([i for i, _ in out], pl.collect_all([x for _, x in out]))], HITS).collect().lazy()
 
@@ -108,6 +111,27 @@ def events(parties, spans=None):
     read = [(i, x.lazy().select("guid", "t", "id", "kind_of", col("payload").str.json_decode(SHAPE)).unnest("payload").with_columns(col(f).cast(pl.Int64, strict=False) for f in MIXED))
             for i, x in found if x.height]
     return joined([(i, f) for (i, _), f in zip(read, pl.collect_all([x for _, x in read]))], EVENTS).collect().lazy()
+
+
+def held(parties, until):
+    """The spans (a, b) in ms in which each member holds each aura, whoever cast it: up while any caster's stands. An aura whose first row is no application was up
+    from before (`a` null), one that does not end stays up (`b` null). `until`: {party number: the last ms that is read}."""
+    found = of_parties(parties, None, lambda P, mine: f"select guid, t, id, spell, what, caster from member_aura where {mine}" if MC.aura_casters(P.db) else None)
+    shape = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, what=pl.Int64, caster=pl.Int64)
+    who = ["party", "guid", "spell"]
+    last = pl.LazyFrame({"party": list(until), "until": list(until.values())}, schema=dict(party=pl.Int64, until=pl.Int64))
+    x = joined(found, shape).join(last, on="party").filter(col("t") <= col("until")).sort(*who, "id")
+    one = [*who, "caster"]
+    # whether the caster's own aura stood before the row, then how many casters' stand after it
+    stood = when(col("what") != 1).then(col("what")).otherwise(None).forward_fill().over(one).shift(1).over(one) == 0
+    x = (x.with_columns(stood=stood.fill_null(False))
+         .with_columns(up=(when(col("what") == 0).then((~col("stood")).cast(pl.Int64)).when(col("what") == 2).then(-col("stood").cast(pl.Int64)).otherwise(0)).cum_sum().over(who))
+         .filter((col("what") != 2) | (col("up") == 0)).with_columns(off=col("what") == 2))
+    x = x.filter(~(col("off") & ~col("stood") & col("off").shift(1).over(who).fill_null(False)))
+    first = pl.int_range(pl.len()).over(who) == 0
+    x = x.with_columns(before=first & ~((col("what") == 0) & (col("up") == 1) & ~col("stood")), stretch=col("off").cast(pl.Int64).cum_sum().over(who) - col("off").cast(pl.Int64))
+    return (x.group_by(*who, "stretch").agg(before=col("before").any(), a=col("t").filter(~col("off")).min(), b=col("t").filter("off").max())
+            .filter(col("before") | col("a").is_not_null()).select(*who, a=when(~col("before")).then("a"), b="b").collect().lazy())
 
 
 def payload(parties, kinds, fields, spans=None):

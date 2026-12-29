@@ -894,7 +894,8 @@ class Ours:
             self.label = Path(path).parent.name
         self.runs = {int(x) for x in runs.split(",") if x} if runs else None
         self.connection = None, None    # (process, connection)
-        self.sampled = bool(self.q("select 1 from sqlite_master where name='member_sample'"))
+        self.names = {n for n, in self.q("select name from sqlite_master")}
+        self.sampled = "member_sample" in self.names
         # a typed archive's `event` is a view that writes the typed tables' rows as JSON: a feature and type none of them holds is read from
         # event_row, and damage done from its own table
         view = self.q("select sql from sqlite_master where type='view' and name='event'")

@@ -35,17 +35,15 @@ def of(ref, parties):
     return Sides(ref, parties)
 
 
-class Sides:
-    """`wins` is [(party, its window)] in the milliseconds of the archive, `rw` the log's window in seconds. `party` in a frame is the party's number
-    among `parties`, `place` the member's in its party, `sp` the number of a specialization among those both sides have."""
-
+class Ours:
+    """The members of parties: `wins` is [(party, its window)] in the milliseconds of the archive. `party` in a frame is the party's number among `parties`,
+    `place` the member's in its party, `sp` the number of its specialization in `both`, null where that lacks it."""
     whole = False       # a report of many analyses: read each party once
 
-    def __init__(self, ref, parties):
-        self.ref, self.parties, self.kept = ref, parties, {}
+    def __init__(self, parties, both=None):
+        self.parties, self.kept = parties, {}
         self.number = {P: i for i, P in enumerate(parties)}
-        theirs, ours = {p["spec"]: p["role"] for p in ref.players().values()}, {m["spec"] for P in parties for m in P.members.values()}
-        self.both = sorted((s for s in theirs if s in ours or not parties), key=lambda s: (MC.ROLE_ORDER[theirs[s]], s))
+        self.both = sorted({m["spec"] for P in parties for m in P.members.values()}) if both is None else both
         self.specs = pl.LazyFrame({"sp": range(len(self.both)), "spec": self.both}, schema=dict(sp=pl.Int64, spec=pl.String))
 
     def once(self, key, make):
@@ -72,17 +70,6 @@ class Sides:
                     for P, w in wins for i, (g, m) in enumerate(P.members.items())]
             return pl.LazyFrame(rows, schema=MEMBER, orient="row").join(self.specs, on="spec", how="left", maintain_order="left").drop("spec")
         return self.once(("members", self.asked(wins)), make)
-
-    def names(self, spells, wins):
-        """The names of every spell either side casts or strikes with."""
-        def make():
-            hits, events, auras = (self.read(kind, wins) for kind in ("hits", "events", "auras"))
-            ids = [(hits, "spell"), *((events, c) for c in ("spell", "cast", "cast_id", "item")), (auras, "spell"),
-                   *((frames.log_events(self.ref, *kind), "ability") for kind in (FULL, ("DamageTaken", "Enemies"), ("Casts", "Friendlies")))]
-            found = pl.concat([f.select(col(c).alias("spell")).unique() for f, c in ids]).unique().drop_nulls().collect().to_series().to_list()
-            kicks = {k for P in self.parties for m in P.members.values() if (k := MC.SPEC_KIT.get(m["spec_id"], {}).get("kick"))}
-            return frames.names(spells, {*found, 116844, *kicks})
-        return self.once(("names", None if self.whole else self.asked(wins)), make)
 
     @staticmethod
     def spaced(x, part, order, same, other):
@@ -186,6 +173,28 @@ class Sides:
                 if m["spec"] in self.both:
                     out[self.both.index(m["spec"])] = out.get(self.both.index(m["spec"]), 0.0) + (w.hi - w.lo) / 60000
         return pl.LazyFrame({"sp": list(out), "ours_min": list(out.values())}, schema=dict(sp=pl.Int64, ours_min=pl.Float64))
+
+
+class Sides(Ours):
+    """A log beside our parties. `rw` is the log's window in seconds; `both`: the specializations both sides have."""
+
+    def __init__(self, ref, parties):
+        theirs, ours = {p["spec"]: p["role"] for p in ref.players().values()}, {m["spec"] for P in parties for m in P.members.values()}
+        super().__init__(parties, sorted((s for s in theirs if s in ours or not parties), key=lambda s: (MC.ROLE_ORDER[theirs[s]], s)))
+        self.ref = ref
+
+    actors = functools.cached_property(lambda self: frames.log_actors(self.ref))
+
+    def names(self, spells, wins):
+        """The names of every spell either side casts or strikes with."""
+        def make():
+            hits, events, auras = (self.read(kind, wins) for kind in ("hits", "events", "auras"))
+            ids = [(hits, "spell"), *((events, c) for c in ("spell", "cast", "cast_id", "item")), (auras, "spell"),
+                   *((frames.log_events(self.ref, *kind), "ability") for kind in (FULL, ("DamageTaken", "Enemies"), ("Casts", "Friendlies")))]
+            found = pl.concat([f.select(col(c).alias("spell")).unique() for f, c in ids]).unique().drop_nulls().collect().to_series().to_list()
+            kicks = {k for P in self.parties for m in P.members.values() if (k := MC.SPEC_KIT.get(m["spec_id"], {}).get("kick"))}
+            return frames.names(spells, {*found, 116844, *kicks})
+        return self.once(("names", None if self.whole else self.asked(wins)), make)
 
     # ---------------------------------------------------------------- the log
 
