@@ -69,3 +69,8 @@ Read the bot's stalls from its recorded events (`tools/telemetry/telemetry`, `to
 lands or a run reports, not on a timer. For each stall, find the cause in the code and the data, start its fix run,
 and move the bot past the quest by GM command (`.bots quest`, `.bots guide stage`) while the fix runs; rewind after the landing only when a later quest needs it. A long unattended watch runs from a terminal as
 `tools/bot-watch/bot-watch run <bot>`.
+
+Compare leveling speed with `tools/bot-race/bot-race live <bot>...` (its README), never with quest XP, quests per hour
+or a reader of the run's own. Pair one bot of each class per guide source, created together. Quote the same-levels
+section, and beside it the XP per online hour and the stalls. Start a new window with `--since` after a change to the XP
+rate. Run it before choosing which guides bots use and after a landing that changes a route.

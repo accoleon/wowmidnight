@@ -75,6 +75,8 @@ defect**, research it (`third-party-cores/`, the questing addons, Questie, Trini
   HAVING h >= 0.5 ORDER BY xp_per_h DESC;
   ```
   The `HAVING` floor matters: a route with seconds of `active_ms` divides into millions of xp/h.
+  Which of two routes levels faster is measured with `tools/bot-race/bot-race`; a route's own XP and time are its
+  `bot_route_history` rows.
 
 ### Dungeon guides
 
