@@ -1,0 +1,35 @@
+1798518453.838021 LAUNCH
+1798518454.013660 
+1798518454.013742 === no client running in wow-i2155-client (nothing to close) ===
+1798518454.060084 
+1798518454.060165 === Launching the game client -> 127.0.0.1 ===
+1798518454.060191   starting: wine 'Burralis Game Launcher.exe' --portal 127.0.0.1 --mods Interface   (uid CLIENT_UID, display: sway, harness: on)
+1798518454.204306 
+1798518454.204388 === addons: parked 226 addon(s) -> Interface/AddOns.disabled (harness=on) ===
+1798518454.245210 started
+1798518456.247923 
+1798518456.248005 === Waiting up to 60s for the character screen ===
+1798518457.326148   the launcher refused the prefix's Windows build - stamping /home/accoleon/wowmidnight/stacks/active/i2155/client-prefix/pfx/system.reg
+1798518457.467635 started
+1798518459.470107 
+1798518459.470206 === Waiting up to 60s for the character screen (after the build stamp) ===
+1798518475.267967   logged in - the client holds a world socket (:8185), i.e. it is at the character list
+1798518475.310590   sockets: 1119 8181 8185 
+1798518475.310682   next: ./client.sh i2155 enter-world   (or shot / addon dump)
+1798518475.311135 ENTER
+1798518475.325243 
+1798518475.325335 === Enter World ===
+1798518475.424166 injected
+1798518496.264380   Return did not enter the world yet - sending it again (keyinject, compositor-scoped)
+1798518496.353966 injected
+1798518502.675719   in world: Andra is online
+1798518502.676834   screenshot: ./client.sh i2155 shot --name in-world
+1798518502.677189 SETTLE
+1798518506.677698 CLOSE
+1798518506.736520 
+1798518506.736608 === closing the client already running in wow-i2155-client: ===
+1798518506.737113     pid 1424 Z:/game/_retail_/Wow.exe -config Config.wtf
+1798518507.182721 
+1798518507.182811 === client closed ===
+1798518507.191912   note: this container's client world is used - the next launch restarts the container (item 366)
+1798518507.192105 END
