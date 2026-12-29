@@ -110,6 +110,53 @@ def events(parties, spans=None):
     return joined([(i, f) for (i, _), f in zip(read, pl.collect_all([x for _, x in read]))], EVENTS).collect().lazy()
 
 
+def payload(parties, kinds, fields, spans=None):
+    """The JSON rows of `kinds` {feature: types} of the members, in the order of the archive, with `fields` {payload field: type} as columns and `kind_of`
+    "feature.type". A number some payloads write as text is asked for as text. The kinds of a typed archive's own tables are not among them."""
+    where = " or ".join(f"feature = '{f}' and type in ({', '.join(repr(t) for t in types)})" for f, types in kinds.items())
+    found = of_parties(parties, spans, lambda P, mine: f"select guid, t, id, feature || '.' || type as kind_of, payload from {P.db.tables[0]} where {mine} and ({where})")
+    shape = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String)
+    read = [(i, x.lazy().select("guid", "t", "id", "kind_of", col("payload").str.json_decode(pl.Struct(fields))).unnest("payload")) for i, x in found if x.height]
+    return (joined([(i, f) for (i, _), f in zip(read, pl.collect_all([x for _, x in read]))], {**shape, **fields})
+            .sort("party", "guid", "t", "id").collect().lazy())
+
+
+def typed_rows(parties, table, feature, kind, columns, spans=None):
+    """The rows of a typed table with the columns {name: (SQL over the row `d`, its unit `u` and its source `s`, the type)}; in an archive without the table
+    the fields of these names of the payloads of (feature, kind)."""
+    unit = "u.id = d.source" if table == "damage_taken" else "u.id = d.target"
+    source = "" if table == "damage_taken" else " left join unit s on s.id = d.source"
+    shape = {name: dtype for name, (_, dtype) in columns.items()}
+    asked = ", ".join(f"{sql} as {name}" for name, (sql, _) in columns.items())
+
+    def make(P, mine):
+        if P.db.typed:
+            return f"select d.guid, d.t, d.id, {asked} from (select * from {table} where {mine}) d left join unit u on {unit}{source}"
+        return f"select guid, t, id, payload from event where {mine} and feature = '{feature}' and type = '{kind}'"
+    found = [(i, x.lazy().select("guid", "t", "id", col("payload").str.json_decode(pl.Struct(shape))).unnest("payload").collect() if "payload" in x.columns else x)
+             for i, x in of_parties(parties, spans, make) if x.height]
+    return joined(found, dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, **shape)).sort("party", "guid", "t", "id").collect().lazy()
+
+
+# a hit on a member: `original` after armor and damage-taken modifiers and before absorbs; `front` is null where the row has no defence of the member
+TAKEN = {**{f: (f"d.{f}", pl.Int64) for f in ("spell", "original", "damage", "health_removed", "overkill", "absorbed", "blocked", "resisted", "staggered", "own_absorbed", "hp", "max_hp")},
+         **{f: (f"coalesce(d.{f}, '')", pl.String) for f in ("outcome", "absorbs")}, "source": ("coalesce(u.name, '')", pl.String), "source_guid": ("coalesce(u.guid, '')", pl.String),
+         "source_entry": ("coalesce(u.entry, 0)", pl.Int64), "killed": ("d.killed", pl.Boolean), "front": ("iif(d.clean is null, null, d.front)", pl.Boolean)}
+HEALS = {**{f: (f"d.{f}", pl.Int64) for f in ("spell", "amount", "effective", "absorbed", "target_hp", "target_max_hp")}, "target": ("coalesce(u.name, '')", pl.String),
+         "target_guid": ("coalesce(u.guid, '')", pl.String), "crit": ("(d.flags & 1) != 0", pl.Boolean), "periodic": ("(d.flags & 2) != 0", pl.Boolean),
+         "overheal": ("max(0, max(0, d.amount - d.absorbed) - d.effective)", pl.Int64), "source_entry": ("s.entry", pl.Int64)}
+
+
+def taken(parties, spans=None):
+    """Every hit on a member, avoided ones too (Combat.damage.taken), with the columns of TAKEN."""
+    return typed_rows(parties, "damage_taken", "damage", "taken", TAKEN, spans)
+
+
+def heals(parties, spans=None):
+    """Every heal a member gave (Combat.heal.done), with the columns of HEALS."""
+    return typed_rows(parties, "heal_done", "heal", "done", HEALS, spans)
+
+
 def auras(parties, spans=None):
     """The applications of auras the members put on themselves."""
     return joined(of_parties(parties, spans, lambda P, mine: f"select guid, t, id, spell from member_aura where {mine} and what = 0 and coalesce(caster, guid) = guid"

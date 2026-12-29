@@ -1,0 +1,24 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""checkframes ARCHIVE...: `frames.taken` and `frames.heals` of two parties hold the rows and values `Ours.rows` gives."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import window  # noqa: E402
+
+M = window.load_tool()
+for path in sys.argv[1:]:
+    o = M.Ours(path)
+    parties = o.parties()[:2]
+    for feature, kind, read, columns in (("damage", "taken", M.frames.taken, M.frames.TAKEN), ("heal", "done", M.frames.heals, M.frames.HEALS)):
+        got = read(parties).collect().to_dicts()
+        want = [(i, g, t, d) for i, P in enumerate(parties) for g in sorted(P.members) for t, g, d in o.rows([g], feature, kind, 0, M.FOREVER, P.run)]
+        key = lambda x: (x["party"], x["guid"], x["t"], *(str(x[c]) for c in columns))  # noqa: E731
+        want = [dict(party=i, guid=g, t=t, **{c: d.get(c) for c in columns}) for i, g, t, d in want]
+        got.sort(key=key), want.sort(key=key)
+        off = {c for a, b in zip(got, want) for c in columns if a[c] != b[c]}
+        print(o.label, feature, kind, len(got), len(want), "same" if len(got) == len(want) and not off else f"differ in {sorted(off)}")

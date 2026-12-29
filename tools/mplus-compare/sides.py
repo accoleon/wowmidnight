@@ -55,7 +55,7 @@ class Sides:
         return self.kept[key]
 
     def read(self, kind, wins):
-        """The archive's `hits`, `events` or `auras` that windows ask for: the parties' whole runs where `whole` says that others will ask too, or where
+        """The archive's rows of a kind (a reader of frames.py: `hits`, `events`, `auras`, `taken`, `heals`) that windows ask for: the parties' whole runs where `whole` says that others will ask too, or where
         the windows are long, else the rows around them."""
         pad = MC.VERIFY_MAX_MS + MC.ORDER_SAME_MS
         spans = None if self.whole or any(w.hi - w.lo > LONG_MS for _, w in wins) else {self.number[P]: (w.lo - pad, w.hi + pad) for P, w in wins}
