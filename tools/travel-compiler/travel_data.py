@@ -511,7 +511,7 @@ def parse_flightcost(path):
     return out
 
 
-# --- item 701: the walk graph (borders, floor crossings, regions, green borders, walls, zone meta, inns) ---------
+# --- item 701: the walk graph (borders, floor crossings, regions, green borders, walls, zone meta) ---------
 
 WALK_FILES = {"data_borders.lua": 12, "data_floorcrossings.lua": 13, "data_indoors.lua": 13,
               "data_advanced.lua": 12}          # file -> bot_travel_edge kind of its `-x-` rows
@@ -657,7 +657,7 @@ def parse_walk_file(path, aliases, errors):
     return pairs, seen
 
 
-# --- a small Lua table reader (regions, inns, zone meta) ---------------------------------------------------------
+# --- a small Lua table reader (regions, zone meta) ---------------------------------------------------------
 
 class LuaTable:
     def __init__(self):
@@ -887,39 +887,10 @@ def parse_zonemeta(path, errors):
     return out
 
 
-@dataclass
-class InnRow:
-    line: int
-    zone: str
-    fields: dict
-    text: str
-
-
-def parse_inns(path, errors):
-    out, zone = [], None
-    for n, code in code_lines(path):
-        s = code.strip()
-        m = re.match(r'^\[\s*"((?:[^"\\]|\\.)+)"\s*\]\s*=\s*\{', s)
-        if m:
-            zone = unescape(m.group(1))
-            continue
-        k = s.find("{name=")
-        if k < 0 or zone is None:
-            continue
-        end = find_close(s, k)
-        try:
-            t, _ = lua_value(s[k:end + 1], 0)
-        except ValueError as exc:
-            errors.append(f"data_inns.lua:{n}: {exc}: {s[:60]!r}")
-            continue
-        out.append(InnRow(n, zone, dict(t.named), s[k:end + 1]))
-    return out
-
-
 def parse_mapids(path, errors):
     """`data.MapIDsByName` -> {name: {floor: uimap, "default": floor, "c": .., "instance": ..}} (every row, including the
-    ones with `c=`/`instance=` fields), with the first line each name appears on: ({name: floors}, {name: line})."""
-    out, lines = {}, {}
+    ones with `c=`/`instance=` fields)."""
+    out = {}
     for n, code in _table_rows(path, r"^\s*data\.MapIDsByName\s*="):
         m = re.match(r'^\s*\[\s*"([^"]+)"\s*\]\s*=\s*(\{.*\})\s*,?\s*$', code)
         if not m:
@@ -933,8 +904,7 @@ def parse_mapids(path, errors):
         if "default" in t.named:
             floors["default"] = t.named["default"]
         out[m.group(1)] = floors
-        lines.setdefault(m.group(1), n)
-    return out, lines
+    return out
 
 
 def parse_instance_maps(path, errors):

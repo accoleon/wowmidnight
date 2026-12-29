@@ -10,7 +10,7 @@
 #   an older-named pending file         -> exit 0: the updater applies any name it has not seen
 #   ... that writes a later applied file's row -> exit 1 (order); a fork file never loses to upstream's
 #   missing --upstream-file               -> exit 2
-#   duplicate basename tree<->local       -> exit 1, both paths named
+#   duplicate basename in two folders      -> exit 1, both paths named
 #   duplicate basename tree<->archived    -> exit 1
 #   drift (hash changed)                  -> WARNING, exit 0; --strict -> exit 1
 #   orphan (applied row, no file)         -> WARNING, exit 0
@@ -40,7 +40,6 @@ trap 'rm -rf "$TMP"' EXIT
 
 export RUNTIME_ROOT="$TMP/runtime"      # the store of parsed files
 TREE="$TMP/tree"
-LOCAL="$TMP/local"
 LEDGER="$TMP/ledger.tsv"
 
 # check/contains/absent/exit_is and the FAILED counter: tools/tests/harness.sh. `run` below is
@@ -66,11 +65,11 @@ sqlfile() { # path content...
     printf '%s\n' "$2" > "$1"
 }
 fixture() { # a fresh empty fixture for world + characters + one archive
-    rm -rf "$TREE" "$LOCAL"
+    rm -rf "$TREE"
     mkdir -p "$TREE/sql/updates/world/master" "$TREE/sql/updates/characters/master" \
-             "$TREE/sql/old/3.3.5a/world" "$LOCAL/world" "$LOCAL/characters"
+             "$TREE/sql/old/3.3.5a/world" "$TREE/sql/updates/world/other" "$TREE/sql/updates/characters/other"
 }
-CHK=(check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER")
+CHK=(check --tree "$TREE" --ledger-file "$LEDGER")
 
 
 # --- the store of parsed files -----------------------------------------------
@@ -154,7 +153,7 @@ ledger "$W/2025_12_31_00_world_old.sql"
 run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
 check "3b pending upstream file over a fork row -> exit 1" 1 "$RC"
 contains "3b named" "BLOCKER order 2026_01_01_00_world_base.sql -> 2025_12_31_00_world_old.sql" "$OUT"
-run restamp --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --upstream-file "$TMP/upstream.txt"
+run restamp --tree "$TREE" --ledger-file "$LEDGER" --db world --upstream-file "$TMP/upstream.txt"
 check "3b a dated fork file that sorts before upstream's cannot win -> exit 2" 2 "$RC"
 contains "3b says so" "move its rows to a subject file" "$ERR"
 
@@ -171,16 +170,16 @@ run "${CHK[@]}" --db world --upstream-file "$TMP/no-such-upstream.txt"
 check "3d missing upstream file -> exit 2" 2 "$RC"
 contains "3d missing upstream file explained" "upstream file" "$ERR"
 
-# --- 4. duplicate basename tree <-> local, both paths named -----------------
+# --- 4. duplicate basename in two folders of the tree, both paths named -----------------
 fixture
 sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_dup.sql" "SELECT 1;"
-sqlfile "$LOCAL/world/2026_01_01_00_world_dup.sql" "SELECT 2;"
+sqlfile "$TREE/sql/updates/world/other/2026_01_01_00_world_dup.sql" "SELECT 2;"
 printf '# nothing applied yet\n\n' > "$LEDGER"
 run "${CHK[@]}" --db world
-check "4 tree/local duplicate -> exit 1" 1 "$RC"
+check "4 duplicate in two folders -> exit 1" 1 "$RC"
 contains "4 duplicate is a blocker" "BLOCKER duplicate 2026_01_01_00_world_dup.sql" "$OUT"
-contains "4 names the tree path" "$TREE/sql/updates/world/master/2026_01_01_00_world_dup.sql" "$OUT"
-contains "4 names the local path" "$LOCAL/world/2026_01_01_00_world_dup.sql" "$OUT"
+contains "4 names the first path" "$TREE/sql/updates/world/master/2026_01_01_00_world_dup.sql" "$OUT"
+contains "4 names the second path" "$TREE/sql/updates/world/other/2026_01_01_00_world_dup.sql" "$OUT"
 
 # --- 5. duplicate basename tree <-> archived --------------------------------
 fixture
@@ -236,7 +235,7 @@ contains "7 orphan is a warning" "WARNING orphan 2026_01_01_09_world_gone.sql" "
 # --- 8. rename-collision: a pending file carries an applied file's hash -----
 fixture
 sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_a.sql" "SELECT renamed;"
-sqlfile "$LOCAL/world/2026_01_01_01_world_b.sql" "SELECT renamed;"
+sqlfile "$TREE/sql/updates/world/other/2026_01_01_01_world_b.sql" "SELECT renamed;"
 printf '%s\t%s\tA\n' "2026_01_01_00_world_a.sql" \
     "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_a.sql")" > "$LEDGER"
 run "${CHK[@]}" --db world
@@ -261,8 +260,8 @@ run_ok "12 json check parses" 'import json,sys;json.load(sys.stdin)'
 contains "12 json verdict" '"verdict": "ok"' "$OUT"
 absent "12 json stdout is not human text" "verdict: ok" "$OUT"
 
-sqlfile "$LOCAL/world/2026_01_01_00_world_base.sql" "SELECT 1;"
-run check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --json
+sqlfile "$TREE/sql/updates/world/other/2026_01_01_00_world_base.sql" "SELECT 1;"
+run check --tree "$TREE" --ledger-file "$LEDGER" --db world --json
 check "12 json blocked -> exit 1" 1 "$RC"
 run_ok "12 json blocked names the duplicate and both paths" \
 'import json,sys
@@ -273,19 +272,19 @@ dup = d["dbs"][0]["duplicates"]
 assert len(dup) == 1 and dup[0]["name"] == "2026_01_01_00_world_base.sql", dup
 assert len(dup[0]["paths"]) == 2, dup'
 
-run ledger --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --json
+run ledger --tree "$TREE" --ledger-file "$LEDGER" --db world --json
 check "12 json ledger -> exit 0" 0 "$RC"
 run_ok "12 json ledger parses" 'import json,sys;json.load(sys.stdin)'
 
 # --- 13. missing ledger file -> exit 2 with a clear message -----------------
-run check --tree "$TREE" --local "$LOCAL" --ledger-file "$TMP/absent.tsv" --db world
+run check --tree "$TREE" --ledger-file "$TMP/absent.tsv" --db world
 check "13 missing ledger -> exit 2" 2 "$RC"
 contains "13 missing ledger is explained" "ledger file" "$ERR"
 
 # --- 14. usage errors -> exit 2 ---------------------------------------------
-run check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db ""
+run check --tree "$TREE" --ledger-file "$LEDGER" --db ""
 check "14 empty --db -> exit 2" 2 "$RC"
-run check --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world --stack "bad/name"
+run check --tree "$TREE" --ledger-file "$LEDGER" --db world --stack "bad/name"
 check "14 bad --stack -> exit 2" 2 "$RC"
 
 # --- 15. ledger -------------------------------------------------------------
@@ -295,7 +294,7 @@ sqlfile "$TREE/sql/updates/world/master/2026_01_01_01_world_more.sql" "SELECT 2;
 printf '%s\t%s\tA\n%s\t%s\tARCHIVED\n' \
     "2026_01_01_00_world_base.sql" "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" \
     "2025_01_01_00_world_old.sql" "3333333333333333333333333333333333333333" > "$LEDGER"
-run ledger --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world
+run ledger --tree "$TREE" --ledger-file "$LEDGER" --db world
 check "15 ledger -> exit 0" 0 "$RC"
 contains "15 ledger newest" "newest=2026_01_01_00_world_base.sql" "$OUT"
 contains "15 ledger rows and states" "rows=2 states=A=1,ARCHIVED=1" "$OUT"
@@ -304,7 +303,7 @@ contains "15 ledger pending" "pending=1" "$OUT"
 # --- 16. several databases at once, and the default database set ------------
 fixture
 sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
-sqlfile "$LOCAL/characters/2026_01_01_00_characters_base.sql" "SELECT 2;"
+sqlfile "$TREE/sql/updates/characters/other/2026_01_01_00_characters_base.sql" "SELECT 2;"
 printf '\n' > "$LEDGER"
 run "${CHK[@]}" --db world,characters
 check "16 comma-separated dbs -> exit 0" 0 "$RC"
@@ -377,7 +376,7 @@ run "${CHK[@]}" --db world
 check "18 the later file changed -> exit 0" 0 "$RC"
 
 # --- 19. restamp ------------------------------------------------------------
-RS=(restamp --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER" --db world)
+RS=(restamp --tree "$TREE" --ledger-file "$LEDGER" --db world)
 order "restamp fixture" 1 'UPDATE t SET a = 2 WHERE id = 5;' 'UPDATE t SET a = 1 WHERE id = 5;'
 # the chain: base must win over old, and next over base
 sqlfile "$W/2026_01_02_00_world_next.sql" 'UPDATE t SET a = 1 WHERE id = 6; UPDATE t SET a = 3 WHERE id = 5;'
@@ -462,9 +461,9 @@ run subject t --schema --tree "$TREE" --db characters
 contains "21 schema path" "sql/updates/characters/bots/bots_1_schema_t.sql" "$OUT"
 run subject "Bad-Slug" --tree "$TREE"
 check "21 bad subject -> exit 2" 2 "$RC"
-run owner t id=2 --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER"
+run owner t id=2 --tree "$TREE" --ledger-file "$LEDGER"
 contains "21 owner" "bots_2_data_one.sql (DELETE)" "$OUT"
-run owner t id=3 --tree "$TREE" --local "$LOCAL" --ledger-file "$LEDGER"
+run owner t id=3 --tree "$TREE" --ledger-file "$LEDGER"
 contains "21 no owner" "no file writes that row" "$OUT"
 
 # --- 22. the generated rotation SQL -----------------------------------------

@@ -20,8 +20,7 @@
  *     otherwise) refuses it and names the `git rebase --onto` that moves it back onto `bots`;
  *   * **a leaked live-surface write** - the outer repo's `git status --porcelain` split into the two
  *     classes that matter: `configs/*.conf` (bind-mounted into the live worldserver; the 2026-09-29
- *     `Bot.Dungeon.Wipe*` leak), `docker-compose.yml`, `trinitycore/` and `local_sql_fixes/{world,characters}/`
- *     (mounted as `sql/custom/<db>`) refuse; everything else - a new tool file, a doc edit, a scratch file,
+ *     `Bot.Dungeon.Wipe*` leak), `docker-compose.yml` and `trinitycore/` refuse; everything else - a new tool file, a doc edit, a scratch file,
  *     the bundle `publish` rewrote - is warned, because a refusal on a routinely-true condition gets
  *     worked around;
  *   * **a framework bundle that does not replay onto origin/master** - the cheap integrity + ancestry check
@@ -83,7 +82,7 @@ const factory: CustomToolFactory = (pi) => {
       "bots, from `git cherry -v bots <branch>` - `stale` is a base cut before a rebase of `bots`, so a " +
       "replay would re-apply the old lineage), prints the commits an integrate would replay, the outer " +
       "repo's `git status --porcelain` (live-surface strays - `configs/*.conf`, `docker-compose.yml`, " +
-      "`trinitycore/`, `local_sql_fixes/{world,characters}/` - block; other strays are warned) and the " +
+      "`trinitycore/` - block; other strays are warned) and the " +
       "framework state (`bots` vs origin/master, and whether it contains it). `check` is the same with a " +
       "verdict. `integrate` replays the ready branches - or the named ones - prints exactly which, then " +
       "verifies the new commits and that `bots` still contains upstream; a " +

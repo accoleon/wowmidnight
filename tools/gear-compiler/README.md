@@ -6,7 +6,7 @@ and imports. The design is in `docs/bot-autogearing.md`.
 
 The compiled data is derived from licensed addon content and must never be
 committed; only the schema and the two key -> core-data map tables live in
-`local_sql_fixes/characters/`.
+`trinitycore/sql/updates/characters/bots/`.
 
 ```bash
 tools/gear-compiler/import-gear.sh            # compile + import

@@ -16,7 +16,6 @@ database, every `.sql` under the mounted include dirs, recursively, **ordered by
 | stream | path | state |
 |---|---|---|
 | tree | `<tree>/sql/updates/<db>/**` (`master/` upstream's and dated files, `bots/` subject files) | RELEASED |
-| local | `local_sql_fixes/<db>/**` (mounts as `sql/custom/<db>`) | RELEASED |
 | archived | `<tree>/sql/old/*/<db>/**` | ARCHIVED |
 
 * A basename that occurs twice aborts the whole update and the worldserver crash-loops.
@@ -39,8 +38,7 @@ The fork's SQL lives in `sql/updates/<db>/bots/`, one file per subject, **edited
 | `bots_2_data_<subject>.sql` | the rows of one quest, zone, creature, spell or feature |
 
 `bots_` sorts after every upstream name (they start with a digit) and the scan is recursive, so the files
-need no `updates_include` row and run after upstream's. A subject file no branch carries lives in
-`local_sql_fixes/<db>/`. A dated fork file under `master/` is edited in place the same way; `check` warns about a new one. `check` holds them to four rules: the name; safe to
+need no `updates_include` row and run after upstream's. A dated fork file under `master/` is edited in place the same way; `check` warns about a new one. `check` holds them to four rules: the name; safe to
 run twice; each row in one file; an edit keeps touching the rows it wrote before (a row the file stops
 writing stays in every database, so it needs a `DELETE`, or an `UPDATE` back to upstream's value).
 
@@ -59,7 +57,6 @@ Common flags:
 | flag | default | meaning |
 |---|---|---|
 | `--tree PATH` | `trinitycore` | tree stream root |
-| `--local PATH` | `local_sql_fixes` | local stream root |
 | `--db-container NAME` | `wowmidnight-db` | db container for the applied rows |
 | `--ledger-file PATH` | – | offline ledger TSV; **no docker at all** |
 | `--stack live\|NAME` | – | container sugar: `live` → `wowmidnight-db`, `NAME` → `wow-<NAME>-db` |

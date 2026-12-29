@@ -5066,7 +5066,7 @@ def derive_guide_classes(records):
 # here from the guide's own positioned steps, each named boss's spawn on the map
 # (`world.creature`) and the map's entrance (`world_safe_locs`), so the rows leave
 # the licensed guide and enter the table the run reads
-# (`local_sql_fixes/characters/bots_1_schema_bot_instance_route.sql`).
+# (`trinitycore/sql/updates/characters/bots/bots_1_schema_bot_instance_route.sql`).
 #
 # `source` is that DDL's own vocabulary: `compiled` for the guide's own steps,
 # `boss` for a boss spawn, `entrance` for the leading safe-loc anchor.
@@ -10601,7 +10601,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
 #
 # The compiler owns EVERY `bot_guide_map` row whose guide starts `Leveling Guides\Starter Guides\`: the
 # routes.sql DELETEs them and INSERTs them from the table below. The bands generator
-# (local_sql_fixes/characters/2026_09_25_05_..._bands.sql) skips the starter guides and its race-0
+# (trinitycore/sql/updates/characters/bots/2026_09_25_05_..._bands.sql) skips the starter guides and its race-0
 # DELETE spares their prefix, so the race-0 starters (Death Knight, Demon Hunter, Exile's Reach) survive
 # it; the bands file also locks Earthen Exploration to races 85/84 itself.
 #

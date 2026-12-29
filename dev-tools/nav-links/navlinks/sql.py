@@ -8,7 +8,7 @@ mesh, so a file it produces exists exactly because the set was fully validated.
 
 What it emits is a **data** migration for `characters.bot_nav_link`; the table
 itself is the schema migration
-`local_sql_fixes/characters/bots_1_schema_bot_nav_link.sql`, so a
+`trinitycore/sql/updates/characters/bots/bots_1_schema_bot_nav_link.sql`, so a
 re-emit can never redefine the table (one definition, in the stream). The row
 shape mirrors the reference's `playerbot_nav_links` (the Voidspark findings
 §4/§7 #7), whose runtime keys a link on its coordinates.
@@ -29,7 +29,7 @@ from __future__ import annotations
 from typing import Dict, Mapping, Sequence
 
 TABLE = "bot_nav_link"
-SCHEMA_MIGRATION = "local_sql_fixes/characters/bots_1_schema_bot_nav_link.sql"
+SCHEMA_MIGRATION = "trinitycore/sql/updates/characters/bots/bots_1_schema_bot_nav_link.sql"
 DEFAULT_AUTHOR = "nav-links"
 
 # The INSERT's column list: the table's authored columns, in table order.

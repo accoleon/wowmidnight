@@ -137,7 +137,7 @@ def parse_result(text, item):
 CONSTRAINTS = """\
 ## Constraints
 - Never create memory files. No edits to CLAUDE.md, AGENTS.md, `.claude/`, skills or docs/*.md.
-- No edits to configs/*.conf, docker-compose.yml or local_sql_fixes/, and no new conf keys (use code constants).
+- No edits to configs/*.conf, docker-compose.yml, and no new conf keys (use code constants).
 - Never run `docker compose`, `./build-trinitycore.sh`, `framework/work.sh integrate|promote` or
   `tools/framework/framework integration integrate|promotion promote`: in this headless session a command the
   settings ask about is refused, not asked.

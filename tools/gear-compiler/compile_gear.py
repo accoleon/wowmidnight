@@ -19,7 +19,7 @@ docs/bot-autogearing.md). It resolves Zygor's ruleset index to a
 also the id `BotRotationMgr` uses for the class baseline rotation).
 
 Emitted tables (characters DB, schema committed in
-local_sql_fixes/characters/bots_1_schema_bot_gear_*.sql):
+trinitycore/sql/updates/characters/bots/bots_1_schema_bot_gear_*.sql):
 
   bot_gear_ruleset(spec_id, class, spec_index, spec_name, primary_stat,
                    white_score_weight, enabled)
@@ -51,7 +51,7 @@ _REPO = str(repo_root())
 add_wowdb2()
 from wowdb2 import open_table  # noqa: E402
 
-# --- constants mirrored by local_sql_fixes/characters/bots_*_bot_gear_*.sql --------
+# --- constants mirrored by trinitycore/sql/updates/characters/bots/bots_*_bot_gear_*.sql --------
 
 PRE_SPEC_SPEC_BASE = 100000
 

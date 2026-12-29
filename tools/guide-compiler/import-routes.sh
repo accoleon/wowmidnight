@@ -5,7 +5,7 @@
 # The compiled route data is derived from the licensed Zygor / RestedXP guide
 # addons and must never be committed. This script imports it into the live
 # `characters` database (and can recompile it first). The schema
-# (local_sql_fixes/characters/bots_1_schema_bot_*.sql) and the corrections the
+# (trinitycore/sql/updates/characters/bots/bots_1_schema_bot_*.sql) and the corrections the
 # import applies are the committed parts.
 #
 # Usage:
@@ -60,7 +60,7 @@ if [ "$do_check" = 1 ]; then
 fi
 
 # 1. Apply the guide schemas (idempotent; also applied by the worldserver updater).
-for guideSchema in "$repo"/local_sql_fixes/characters/bots_1_schema_bot_{condition,dungeon_guide,guide_*,instance_route}.sql; do
+for guideSchema in "$repo"/trinitycore/sql/updates/characters/bots/bots_1_schema_bot_{condition,dungeon_guide,guide_*,instance_route}.sql; do
     echo "applying schema $(basename "$guideSchema")..."
     dbq -i "$container" "$db" < "$guideSchema"
 done
@@ -216,7 +216,7 @@ fi
 #    compiled guide, with the band, faction and kind its own steps and key carry, and the max-level `daily` rows.
 #    Both files can run any number of times, and the worldserver's updater runs them when they change.
 corrections="$repo/trinitycore/sql/updates/characters/bots/bots_2_data_guide_step_corrections.sql"
-guideMap="$repo/local_sql_fixes/characters/bots_2_data_guide_map.sql"
+guideMap="$repo/trinitycore/sql/updates/characters/bots/bots_2_data_guide_map.sql"
 for derived in "$corrections" "$guideMap"; do
     if [ -s "$derived" ]; then
         echo "applying $(basename "$derived")..."

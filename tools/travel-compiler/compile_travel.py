@@ -22,7 +22,8 @@ cannot type stays an `unparsed` row and is listed in unparsed.tsv), cross-checks
     <out>/defects.tsv                        tc-probe's findings per edge (an event-only db_ref is gated, not listed)
     <out>/characters_bot_guide_step_defect.sql   the dead-target rows (owner 'travel')
 
-The output is derived from licensed addon data: it goes to the git-ignored build/ tree, never into the repo.
+The output is derived from licensed addon data: it goes to the git-ignored build/ tree; README.md
+names the landed files.
 """
 
 from __future__ import annotations
@@ -102,7 +103,7 @@ class Resolver:
         if not self.librover:
             raise click.ClickException(f"LibRover data.lua zone table not found under {client_dir}")
         # the guide compiler's reader misses rows that carry extra fields (`c=`, `instance=`: Player House): add them
-        own, self.map_lines = D.parse_mapids(os.path.join(client_dir, cg.LIBROVER_REL), [])
+        own = D.parse_mapids(os.path.join(client_dir, cg.LIBROVER_REL), [])
         for nm, floors in own.items():
             have = self.librover.setdefault(nm, {})
             for k, v in floors.items():
@@ -982,13 +983,12 @@ def zone_name_floor(text):
     return (m.group(1), int(m.group(2))) if m else (text.strip(), None)
 
 
-def compile_side_tables(libdir, addon_libdir, resolver, green_rows, wall_rows, gate_of, radii, facts, no_db,
-                        parse_errors):
-    """The six side tables.  Returns ({table: [row dict]}, drops, stats, zone_meta_errors).  A row dict carries
+def compile_side_tables(libdir, addon_libdir, resolver, green_rows, wall_rows, gate_of, parse_errors):
+    """The four side tables.  Returns ({table: [row dict]}, drops, stats, zone_meta_errors).  A row dict carries
     `src_line`, `key_text`, `ref` (db ref type, id) and the table's columns."""
     from collections import OrderedDict
     T = OrderedDict((t, []) for t in ("bot_travel_region", "bot_travel_greenborder", "bot_travel_wall",
-                                      "bot_travel_zone_meta", "bot_travel_floor", "bot_travel_inn"))
+                                      "bot_travel_zone_meta"))
     drops, stats, zm_errors = [], Counter(), []
     data_lua = str(addon_libdir / "data.lua")
 
@@ -1164,44 +1164,6 @@ def compile_side_tables(libdir, addon_libdir, resolver, green_rows, wall_rows, g
         T["bot_travel_zone_meta"].append(row)
         stats["side_emitted:zone_meta"] += 1
 
-    # --- floors (data.MapIDsByName / FloorByID)
-    names = {nm: (ln, "") for nm, ln in resolver.map_lines.items()}
-    for nm, floors in resolver.librover.items():
-        real = {fl: ui for fl, ui in floors.items() if fl != "default"}
-        default = floors.get("default", min(real) if real else None)
-        for fl, ui in sorted(real.items()):
-            stats["side_parsed:floor"] += 1
-            ln, txt = names.get(nm, (0, ""))
-            T["bot_travel_floor"].append(dict(src_line=f"data.lua:{ln}", key_text=f"{nm}/{fl}={ui}|{txt}", ref=(0, 0),
-                                              uimap=ui, name=nm, floor=fl, is_default=int(fl == default)))
-            stats["side_emitted:floor"] += 1
-
-    # --- inns
-    for ir in D.parse_inns(str(libdir / "data_inns.lua"), parse_errors):
-        stats["side_parsed:inn"] += 1
-        line = f"data_inns.lua:{ir.line}"
-        f = ir.fields
-        zn, zf = zone_name_floor(ir.zone)
-        try:
-            node = D.Node(zn, zf, None, float(f["x"]), float(f["y"]))
-        except (KeyError, TypeError, ValueError):
-            drop("inn", "inn row lacks x/y", "walk-inn", line, str(f.get("name", "")), ir.zone)
-            continue
-        npcid = f.get("npcid") if isinstance(f.get("npcid"), int) else 0       # 0 = "no innkeeper npc" in the source
-        got = resolver.resolve_ui(node, lua=True)
-        if isinstance(got, str):
-            drop("inn", got, "walk-zone", line, str(f.get("name", "")), ir.zone)
-            continue
-        wx, wy = round(got[1], 3), round(got[2], 3)
-        spawn = None
-        if not no_db:
-            spawn = int(npcid > 0 and any(m == got[0] and dist(x, y, got[1], got[2]) <= radii.src
-                            for m, x, y in facts.taxi_spawns.get(npcid, ())))
-        T["bot_travel_inn"].append(dict(
-            src_line=line, key_text=f"{ir.text}|{ir.zone}", ref=(0, 0), uimap=got[3],
-            floor=resolver.floor_of(got[3]), map=got[0], x=wx, y=wy, faction=D.FAC.get(str(f.get("faction", "B"))[:1], 0),
-            npcid=npcid, name=str(f.get("name", ""))[:128], npc=str(f.get("npc", ""))[:128], spawn_found=spawn))
-        stats["side_emitted:inn"] += 1
     return T, drops, stats, zm_errors
 
 
@@ -1238,8 +1200,6 @@ SIDE_COLS = {
     "bot_travel_greenborder": ("uimap_a", "uimap_b", "two_way", "gate_id"),
     "bot_travel_wall": ("uimap", "map", "points", "is_loop", "gate_id"),
     "bot_travel_zone_meta": ("scope", "uimap", "dark", "flyable", "hostile", "ms", "runspeed", "flyspeed", "raw"),
-    "bot_travel_floor": ("uimap", "name", "floor", "is_default"),
-    "bot_travel_inn": ("uimap", "floor", "map", "x", "y", "faction", "npcid", "name", "npc", "spawn_found"),
 }
 WALK_EDGE_COLS = ("src_uimap", "src_floor", "dst_uimap", "dst_floor", "title_btoa", "src_radius", "dst_radius",
                   "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode", "region_tag",
@@ -1418,19 +1378,6 @@ CREATE TABLE IF NOT EXISTS `bot_travel_zone_meta` (
   `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
   PRIMARY KEY (`id`), KEY `idx_content_key` (`content_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
--- data.FloorByID / MapIDsByName: UiMap id -> LibRover `name/floor`; is_default = the name's default floor.
-CREATE TABLE IF NOT EXISTS `bot_travel_floor` (
-  `id` INT NOT NULL, `uimap` INT NOT NULL, `name` VARCHAR(128) NOT NULL, `floor` SMALLINT NOT NULL, `is_default` TINYINT NOT NULL,
-  `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
-  PRIMARY KEY (`id`), KEY `idx_uimap` (`uimap`), KEY `idx_content_key` (`content_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
--- data_inns.lua: spawn_found = an innkeeper `creature` spawn of npcid within the source radius of the world point.
-CREATE TABLE IF NOT EXISTS `bot_travel_inn` (
-  `id` INT NOT NULL, `uimap` INT NOT NULL, `floor` SMALLINT NULL, `map` INT NOT NULL, `x` FLOAT NOT NULL, `y` FLOAT NOT NULL,
-  `faction` TINYINT NOT NULL, `npcid` INT NOT NULL, `name` VARCHAR(128) NOT NULL, `npc` VARCHAR(128) NOT NULL,
-  `spawn_found` TINYINT NULL, `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
-  PRIMARY KEY (`id`), KEY `idx_uimap` (`uimap`), KEY `idx_content_key` (`content_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- Item 745: every compiled condition (travel gates and guide steps' only/complete), one table; a gate_id is a cond_id.
 -- Each compiler replaces only its own `owner` rows ('travel' / 'guide'). Replaces bot_travel_gate and bot_guide_step_condition.
 CREATE TABLE IF NOT EXISTS `bot_condition` (
@@ -1449,10 +1396,10 @@ CREATE TABLE IF NOT EXISTS `bot_condition` (
 """
 
 
-WALK_CLASSES = ("border", "floorcrossing", "indoorzones", "region", "greenborder", "wall", "zone_meta", "floor", "inn")
+WALK_CLASSES = ("border", "floorcrossing", "indoorzones", "region", "greenborder", "wall", "zone_meta")
 
 
-def walk_summary(stats, rows, side, no_db):
+def walk_summary(stats, rows):
     """Counts for the report's `## Walk graph` section."""
     cls = {}
     for c in WALK_CLASSES:
@@ -1474,8 +1421,6 @@ def walk_summary(stats, rows, side, no_db):
         "taxi": len(taxi), "taxi_pos": len(pos), "taxi_src_z": sum(1 for r in taxi if r.src_z is not None),
         "taxi_pos_src_z": sum(1 for r in pos if r.src_z is not None),
         "taxi_neg_null": sum(1 for r in taxi if r.taxi_src is not None and r.taxi_src < 0),
-        "inn_no_spawn": sum(1 for r in side["bot_travel_inn"] if r.get("spawn_found") == 0),
-        "inn_checked": (not no_db),
         "greenborder_dup": stats["side_dup:greenborder"],
     }
 
@@ -1507,8 +1452,6 @@ def report_text(summary):
     out.append(f"- taxi rows with src_z set: {w['taxi_src_z']} of {w['taxi']} (positive-node taxi rows: "
                f"{w['taxi_pos']}, of which src_z set: {w['taxi_pos_src_z']}; negative-node rows keeping NULL: "
                f"{w['taxi_neg_null']})")
-    out.append("- inns without an innkeeper spawn in the world DB: " +
-               (str(w["inn_no_spawn"]) if w["inn_checked"] else "n/a (--no-db)"))
     out.append("")
     out.append("## Match basis (emitted)")
     for b, n in s["basis"].most_common():
@@ -1668,10 +1611,7 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
     if no_db:
         facts = DB.Facts()
     else:
-        inn_path = Path(libdir) / "data_inns.lua"
-        inn_ids = {int(r.fields["npcid"]) for r in D.parse_inns(str(inn_path), []) if isinstance(r.fields.get("npcid"), int)} \
-            if inn_path.exists() else set()
-        tables = DB.load_tables(db, taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")} | inn_ids)
+        tables = DB.load_tables(db, taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")})
         facts = DB.build_facts(tables, db2)
         world = tcworld.World.load(db, tcworld.Db2Facts(tcworld.load_group_phases(dbc_dir)))
         _check_events(facts, cg)
@@ -1681,8 +1621,7 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
     walk_rows, walk_drops, walk_stats = compile_walk(walk_pairs, gates, used, base, resolver, const_hits)
     side_gate = {it.src_line: gates[base + len(walk_pairs) + k] for k, it in enumerate(cond_items)}
     side, side_drops, side_stats, zm_errors = compile_side_tables(
-        Path(libdir), Path(libdir), resolver, green_rows, wall_rows, lambda line: side_gate[line], radii, facts, no_db,
-        parse_errors)
+        Path(libdir), Path(libdir), resolver, green_rows, wall_rows, lambda line: side_gate[line], parse_errors)
     if zm_errors:
         click.echo(f"compile_travel: {len(zm_errors)} wrong zone name(s) in LibRover data.ZoneMeta:", err=True)
         for e in zm_errors:
@@ -1771,7 +1710,7 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
         "gap_classes": Counter(d[6] for d in drops), "overlay_applied": applied,
         "pin_line": pin_line, "collisions": collisions, "shared_keys": shared,
         "const_hits": const_hits,
-        "walk": walk_summary(stats, rows, side, no_db),
+        "walk": walk_summary(stats, rows),
         "taxi_subs": sorted({(r.taxi_src, r.taxi_sub[0], r.ref_id, r.taxi_sub[1]) for r in rows
                              if r.kind == 11 and r.taxi_sub}, key=lambda t: (t[0], t[1] or 0, t[2])),
         "no_spawn_sections": no_spawn_by_section(drops, transit_sections(Path(libdir) / "data_transit.lua")),
@@ -1794,7 +1733,7 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
     click.echo(f"wrote {outdir}/" + ("" if no_db else "characters_bot_travel_edges.sql, content_keys.tsv, ") +
                "report.md, dropped.tsv")
     if check_routes_dir:
-        ok, known, total, lines = check_routes(check_routes_dir, rows, side, drops)
+        ok, known, total, lines = check_routes(check_routes_dir, rows, drops)
         click.echo(f"check-routes: {ok}/{total} walk endpoints within {ROUTE_RADIUS:.0f} yd"
                    + (f", {known} at a classified world-DB gap" if known else ""))
         for ln in lines:
@@ -1816,10 +1755,10 @@ ROUTE_WALK_KINDS = ("walk", "fly")
 ROUTE_RADIUS = 25.0
 
 
-def check_routes(route_dir, rows, side, drops=(), radius=ROUTE_RADIUS):
+def check_routes(route_dir, rows, drops=(), radius=ROUTE_RADIUS):
     """--check-routes (item 701): every `*.json` harness route in `route_dir`; each walk/fly hop endpoint that is not the
     case's own start (first hop src) or end (last hop dst) must lie within `radius` yd of an emitted node on its map (any
-    emitted edge endpoint of kinds 1-13 and every inn; region centers are not nodes).  A miss within `radius` of a dropped
+    emitted edge endpoint of kinds 1-13; region centers are not nodes).  A miss within `radius` of a dropped
     edge's source whose gap class is not `unclassified` is a known gap (item 703: filed as its own item), not a failure.
     Returns (resolved, known, total, lines)."""
     gaps = defaultdict(list)
@@ -1831,8 +1770,6 @@ def check_routes(route_dir, rows, side, drops=(), radius=ROUTE_RADIUS):
         for pt in (r.src, r.dst):
             if pt is not None and pt[0] is not None:
                 by_map[pt[0]].append((pt[1], pt[2]))
-    for inn in side.get("bot_travel_inn", ()):
-        by_map[inn["map"]].append((inn["x"], inn["y"]))
     resolved, known, total, lines = 0, 0, 0, []
     for path in sorted(Path(route_dir).glob("*.json")):
         try:

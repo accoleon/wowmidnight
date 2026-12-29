@@ -751,7 +751,7 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
 ## Constraints
 - Never create memory files.
 - No edits to CLAUDE.md, AGENTS.md, skills or docs/*.md.
-- No edits to configs/*.conf, docker-compose.yml or local_sql_fixes/, and no new conf keys (use code constants).
+- No edits to configs/*.conf, docker-compose.yml, and no new conf keys (use code constants).
 - Code and SQL comments state the rule only, with no item, quest, creature or spell ids.
 - Roadmap records use neutral words.
 - LoreWalker (`docker exec lw1215-mysql`) is read-only, and only the main session (you) may read it: export TSVs
@@ -772,7 +772,7 @@ item's Done-when; else end with `forward` and name the undone part in `partial`.
 one final `BOT_WATCH_RESULT ` line (queued with item {item}, restage_only, forward or give_up), same JSON format as
 before.
 Constraints: never create memory files; no edits to CLAUDE.md, AGENTS.md, skills, docs/*.md, configs/*.conf,
-docker-compose.yml or local_sql_fixes/; roadmap records use neutral words; do not `git fetch` in trinitycore/.
+docker-compose.yml; roadmap records use neutral words; do not `git fetch` in trinitycore/.
 """
 
 

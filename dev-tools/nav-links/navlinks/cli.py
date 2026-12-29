@@ -67,10 +67,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "auxiliary/0005_nav_links_data.sql --report\n"
             "  nav-links --routes build/guide-routes/world-points.jsonl "
             "--map 0 --limit 200 --validate\n"
-            "  NAME=$(tools/sql-migration/wow-sql-migration next --db characters "
-            "--stream local --slug bot_nav_link | head -1)\n"
             "  nav-links --links authored.json --write "
-            "local_sql_fixes/characters/$NAME\n"
+            "trinitycore/sql/updates/characters/bots/bots_2_data_bot_nav_link.sql\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

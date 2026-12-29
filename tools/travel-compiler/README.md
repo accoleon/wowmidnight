@@ -3,8 +3,8 @@
 Compiles Zygor LibRover's instant-travel data into the `characters` migration for `bot_travel_edge` + its gates'
 `bot_condition` rows (owner `travel`; contract: `docs/librover-port.md` section 2, "Compiled tables"; the walk-graph
 columns and side tables are below). Output is derived from licensed addon data: it goes to the git-ignored
-`build/travel-edges/` and never into the TrinityCore tree (the `bots` branch); landing it as a
-`local_sql_fixes/characters/` migration is the orchestrator's step.
+`build/travel-edges/`; landing it as a
+`trinitycore/sql/updates/characters/bots/` migration is the orchestrator's step.
 
     tools/tc-probe/tc-probe snapshot build                    # the world-DB snapshot (tools/tc-probe/README.md)
     tools/travel-compiler/compile_travel.py --out build/travel-edges    # world facts from the snapshot
@@ -72,7 +72,7 @@ finding. Findings go to `defects.tsv`, the "Defects" section of `report.md`, and
 
 The LibRover **walk graph** (what BotRouter needs to link walk legs like `Node:CanWalkTo` / `AddNode`). Run it as above;
 the tables are in the same `characters_bot_travel_edges.sql` (data) and `characters_bot_travel_schema.sql` (DDL).
-The data file is committed as `local_sql_fixes/characters/bots_2_data_bot_travel_edges.sql`. Its DELETEs cover the compiled ids only
+The data file is committed as `trinitycore/sql/updates/characters/bots/bots_2_data_bot_travel_edges.sql`. Its DELETEs cover the compiled ids only
 (`EDGE_IDS`, `GREENBORDER_IDS`, `GATE_IDS` in `compile_travel.py`), so rows written by hand with ids outside them stay: the portals, zone
 borders and gates of `sql/updates/characters/bots/bots_2_data_travel_midnight.sql` in the framework tree. `REF_GATES` gives a compiled
 portal such a gate.
@@ -96,9 +96,7 @@ portal such a gate.
   `extra` JSON for every other key), `bot_travel_greenborder` (`uimap_a -> uimap_b` always, `b -> a` when `two_way`; N-way
   rows expand to all pairs; `gate_id`), `bot_travel_wall` (one polyline per row: `points` JSON `[[zone% x, y, world x, y]..]`,
   `is_loop`, `gate_id` - the wall blocks while the gate passes), `bot_travel_zone_meta` (`scope` `zone`|`all_micros` (uimap 0),
-  dark/flyable/hostile, `ms` JSON, run/flyspeed, `raw`), `bot_travel_floor` (`uimap name floor is_default`),
-  `bot_travel_inn` (uimap, floor, map, world x/y, faction, npcid, name, `spawn_found` = an innkeeper spawn within `--radius-src`;
-  emitted regardless). Runtime-derived regions (auto-indoor, `selfregion_*`) are not materialised.
+  dark/flyable/hostile, `ms` JSON, run/flyspeed, `raw`). Runtime-derived regions (auto-indoor, `selfregion_*`) are not materialised.
 - A ZoneMeta `Name/floor` key LibRover cannot place exits 1 listing it (the Lua `error`s); a plain-name key (LibRover never
   converts those) that is not a map is counted as dropped.
 - **Vocabulary**: `GetPlayerAuraBySpellID` (`C_UnitAuras.` prefix) -> evaluated `has_aura` (player has aura `<spell>`); the K'aresh
@@ -106,11 +104,10 @@ portal such a gate.
 - **`content_keys.tsv`** gains a last column `table` (`bot_travel_edge` or the side table; side rows have kind `0`). Two different
   `src_line`s with one key are a collision (exit 1).
 - **`report.md`** has `## Walk graph`: parsed / emitted / dropped for border, floorcrossing, indoorzones, region, greenborder
-  (parsed = source rows, emitted = uimap pairs), wall, zone_meta, floor, inn; endpoints with NULL uimap; taxi rows with `src_z`;
-  inns without a spawn. The by-kind table covers kinds 1..13.
+  (parsed = source rows, emitted = uimap pairs), wall, zone_meta; endpoints with NULL uimap; taxi rows with `src_z`. The by-kind table covers kinds 1..13.
 - **`--check-routes DIR`**: reads every `*.json` harness route in DIR; every walk/fly hop endpoint except the case's own start
-  (first hop src) and end (last hop dst) must be within 25 yd of an emitted node on the same map (edge endpoints of kinds 1-13 and
-  inns; region centres excluded). Prints `check-routes: N/M walk endpoints within 25 yd` and one
+  (first hop src) and end (last hop dst) must be within 25 yd of an emitted node on the same map (edge endpoints of kinds 1-13;
+  region centres excluded). Prints `check-routes: N/M walk endpoints within 25 yd` and one
   `UNRESOLVED <case_id> hop<i> <src|dst> map x y nearest=<d>yd` per miss; exit 1 on any miss. A miss at a portal's source is
   usually that portal edge having been dropped for want of a world-DB fact (see `dropped.tsv`). A miss within 25 yd of a dropped
   edge's source whose `gap_class` is not `unclassified` prints `KNOWN-GAP <case_id> hop<i> <side> map x y <class> <src_line>`
@@ -119,7 +116,7 @@ portal such a gate.
   the Deeprun Tram's 369) backs the edge when another trigger of that map is the destination (its target near Dst, or Dst on
   that map near the trigger itself); the ref is the source trigger, basis `areatrigger chain`. A continent is never crossed,
   so the tram's reverse is demoted to one-way.
-- The Zygor pin also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.
+- The Zygor pin also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_advanced.lua`.
 
 ## UiMap continents
 
@@ -131,7 +128,7 @@ and `InstanceMapsRev` (data.lua's `instance=` rows become a Dungeon whose parent
 `fix` names the corrections applied, `src_line` their line. A live `phasedmappairs` row (handlephases :132, a
 phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out). The output is
 its own re-runnable file, `characters_bot_travel_uimap.sql` (DDL + data), landed as
-`local_sql_fixes/characters/bots_2_data_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.
+`trinitycore/sql/updates/characters/bots/bots_2_data_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.
 
 ## Portal, click and gossip candidates
 

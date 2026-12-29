@@ -101,8 +101,8 @@ const factory: CustomToolFactory = (pi) => {
       "print: the drift triple (branch tip, the image's `worldserver --version` banner, the live stack's), " +
       "the branch/bundle state and whether the bundle is based on origin/master (integrity + ancestry), the " +
       "live ports/bots/RestartCount, the running slice stacks, the outer repo's strays split into " +
-      "live-surface (`configs/*.conf`, `docker-compose.yml`, `trinitycore/`, " +
-      "`local_sql_fixes/{world,characters}/` - these block) and other (warned), the `sql/` mount, the " +
+      "live-surface (`configs/*.conf`, `docker-compose.yml`, `trinitycore/` " +
+      "- these block) and other (warned), the `sql/` mount, the " +
       "`Missing name …` scan (every config key the code reads that the conf does not set, with its default, " +
       "its read site and the lines to add - never edited silently) and the migration classes (a file " +
       "that would run after a later-named applied file and overwrite its rows, the subject-file rules, duplicate " +

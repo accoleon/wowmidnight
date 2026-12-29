@@ -4,7 +4,7 @@
 The source DB is a third-party "TDB RetailCore" dump (release asset `LoreWalkerTDB.rar` of
 coreretail6/TrinityCore, tag `RetailCoreTDP1207`) whose spawn layer is a machine-imported pack in a
 collision-free guid space (every imported `creature.guid` is >= 100000000).  The pilot
-(`local_sql_fixes/world/bots_2_data_dragon_isles_spawn_pack.sql`) ported one zone and this tool is that pipeline,
+(`trinitycore/sql/updates/world/bots/bots_2_data_dragon_isles_spawn_pack.sql`) ported one zone and this tool is that pipeline,
 generalised.
 
 What a port is, and is not
@@ -39,7 +39,7 @@ Usage
 
 Live data is read with SELECT only; the tool never writes the live stack.  The emitted file is
 installed by the caller (`tools/sql-migration next` for a free, newer id, then the file into
-`local_sql_fixes/world/`); acceptance belongs to a `wow_slice` stack, never to this tool.
+`trinitycore/sql/updates/world/bots/`); acceptance belongs to a `wow_slice` stack, never to this tool.
 
 Options:  --mine CONTAINER (default $TDB_PORT_MINE or lorewalker-mysql)
           --volume NAME     (default $TDB_PORT_VOLUME, else tdb-port-mine, else the 2026-10-03 mine)
@@ -793,7 +793,7 @@ def split_dump(dump: str, table_map: dict[str, str] | None = None) -> dict[str, 
 # normalisations, but (a) the template filter is the staged template file (those entries are not in
 # our DB yet when the slice emits) and (b) only rows whose entry is in that file are considered, so the
 # applied packs and their guids stay untouched; the delta takes a fresh block above every block that
-# exists in our DB or in local_sql_fixes/world.  Several maps share one file and one block range.
+# exists in our DB or in trinitycore/sql/updates/world/bots.  Several maps share one file and one block range.
 
 # the maps whose applied pack used guid scope `hi+low` (item 335 decision 2026-10-08); 2444 and 2601
 # were the `hi` pilot.  A delta must use the scope its map's pack used, or it would add rows the pack
@@ -904,7 +904,8 @@ def delta_maps(args) -> list[int]:
 
 def local_sql_blocks() -> list[tuple[int, int]]:
     """Every creature guid block the repo's own world migrations declare."""
-    root = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "local_sql_fixes", "world")
+    root = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..",
+                        "trinitycore", "sql", "updates", "world", "bots")
     blocks: list[tuple[int, int]] = []
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
@@ -1015,7 +1016,7 @@ def delta_text(args, out: dict, maps: list[int]) -> str:
     L += [
         "--",
         f"-- Guid block: {first}..{last} (picked above the live maximum {out['live_max']} and the"
-        f" {out['declared_blocks']} blocks declared in local_sql_fixes/world; the maps in order:",
+        f" {out['declared_blocks']} blocks declared in trinitycore/sql/updates/world/bots; the maps in order:",
         "--   " + ", ".join(f"{p.map}={p.base}..{p.base + p.report['rows_ported'] - 1}"
                             for p in ports if p.report["rows_ported"]) + ").",
         "-- The block is reserved to this file and the DELETEs below are exactly the block.",

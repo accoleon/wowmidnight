@@ -107,7 +107,7 @@ runtime reads: the controller refuses the walk mode for a `|noway` hop and *skip
 the step's `|travelcfg <field>,<value>` / `|nohearth` become `travelcfg` on every row of the
 step (`use_hearth=0,use_taxi=0`; none in the shipped guides today), and the UiMap a row's
 `|goto` resolved through is kept as `loc_uimap` (inherited rows take the donor's) - the
-router's destination UiMap. Schema: `local_sql_fixes/characters/bots_1_schema_bot_guide_step.sql`.
+router's destination UiMap. Schema: `trinitycore/sql/updates/characters/bots/bots_1_schema_bot_guide_step.sql`.
 The compile prints `|notravel: N line(s) in parsed steps, M kept on a row`; a line no row keeps
 is a prose line with no `|goto` (inline `[x,y]` coordinates), dropped like any other.
 
@@ -466,11 +466,11 @@ NULL for a zygor point (the runtime takes the ground height) and the spawn centr
 
 The compiled route is loaded into the live `characters` database, where the runtime
 `BotQuestMgr` reads it. The schema is committed
-(`local_sql_fixes/characters/bots_1_schema_bot_*.sql`, also applied by the worldserver
+(`trinitycore/sql/updates/characters/bots/bots_1_schema_bot_*.sql`, also applied by the worldserver
 auto-updater); the **data is not**. After the rows, `import-routes.sh` applies two
 committed files: `sql/updates/characters/bots/bots_2_data_guide_step_corrections.sql`
 (framework tree), the corrections the addons' data needs, and
-`local_sql_fixes/characters/bots_2_data_guide_map.sql`, which derives the selection rows
+`trinitycore/sql/updates/characters/bots/bots_2_data_guide_map.sql`, which derives the selection rows
 (`bot_guide_map`) from the steps.
 
 ```bash
@@ -852,7 +852,7 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
 'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (pinned by a test: allied races, Earthen, Haranir, Dracthyr, the
 Death Knight / Demon Hunter starters, Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
 lets `bot_guide_class` win over the column an import rewrites). The selection file
-(`local_sql_fixes/characters/bots_2_data_guide_map.sql`, re-applied whole and
+(`trinitycore/sql/updates/characters/bots/bots_2_data_guide_map.sql`, re-applied whole and
 idempotent) spares that prefix in its race-0 DELETE, writes `Earthen Exploration Leveling (10-71)` for races
 85 and 84 instead of race 0, and keeps each generated row's `kind` across its DELETE + INSERT.
 

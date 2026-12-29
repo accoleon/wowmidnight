@@ -4,9 +4,9 @@
 # `characters.bot_talent_build`.
 #
 # The compiled rows are derived from licensed addon content and must never be
-# committed. Only the schema lives in local_sql_fixes/characters/. See
+# committed. Only the schema lives in trinitycore/sql/updates/characters/bots/. See
 # tools/talent-compiler/compile_talents.py and
-# local_sql_fixes/characters/bots_1_schema_bot_talent_build.sql.
+# trinitycore/sql/updates/characters/bots/bots_1_schema_bot_talent_build.sql.
 #
 # Usage:
 #   tools/talent-compiler/import-talents.sh            # compile + import
@@ -44,7 +44,7 @@ if [ "$do_check" = 1 ]; then
 fi
 
 # 1. Apply the schema (idempotent; the worldserver auto-updater applies it too).
-schema="$repo/local_sql_fixes/characters/bots_1_schema_bot_talent_build.sql"
+schema="$repo/trinitycore/sql/updates/characters/bots/bots_1_schema_bot_talent_build.sql"
 echo "applying schema $(basename "$schema")..."
 dbq -i "$container" "$db" < "$schema"
 

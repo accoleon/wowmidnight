@@ -276,11 +276,11 @@ echo "--- 10. pure decisions (the fixture-testable half) ---"
 "$BUN" --input-type=module -e '
 import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect, isRawWindow, topLevelStrays } from "'"$GUARDS"'";
 const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };
-const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M local_sql_fixes/world/x.sql", " M local_sql_fixes/auth/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });
+const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M trinitycore/sql/updates/world/bots/x.sql", " M notes/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });
 assert(s.length === 5, "stacks/ active scratch is filtered, got " + s.length);
-assert(s.filter(x => x.live).map(x => x.path).join(",") === "configs/worldserver.conf,local_sql_fixes/world/x.sql", "live classes: " + JSON.stringify(s.filter(x=>x.live).map(x=>x.path)));
+assert(s.filter(x => x.live).map(x => x.path).join(",") === "configs/worldserver.conf,trinitycore/sql/updates/world/bots/x.sql", "live classes: " + JSON.stringify(s.filter(x=>x.live).map(x=>x.path)));
 assert(s.find(x => x.path === "framework/bots.bundle").series, "the bundle is flagged as the publish output");
-assert(!s.find(x => x.path === "local_sql_fixes/auth/y.sql").live, "auth/ is not live surface");
+assert(!s.find(x => x.path === "notes/y.sql").live, "a tracked note is not live surface");
 const c = confScanVerdict(new Map([["Bot.A", { key: "Bot.A" }], ["Bot.B", { key: "Bot.B" }]]), ["Bot.A", "Other"]);
 assert(c.missing.length === 1 && c.missing[0].key === "Bot.B", "conf scan: " + JSON.stringify(c));
 assert(stackRowsFrom("name branch state\nsl1 slice/x running\ntemplate: db-template\n").length === 1, "stack rows");

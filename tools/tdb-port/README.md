@@ -25,7 +25,7 @@ byte-identical to upstream TrinityCore, so the DB is the whole product.
   (225 268 vs 87 228 on the six maps of the pilot) and every guid the two DBs share on those maps
   is the identical row, but the low-guid half is the mine's own TDB *snapshot*, older than ours.
   Either way a port is carved by map and dropped into an exact, self-deleting guid block
-  (`local_sql_fixes/world/`'s usual stream, one file, named `bots_2_data_<zone>_spawn_pack.sql`).
+  (one file in `trinitycore/sql/updates/world/bots/`, named `bots_2_data_<zone>_spawn_pack.sql`).
 * **Never entry-level in the spawn half.**  `smart_scripts`, `creature_loot_template`, `npc_vendor`,
   `creature_queststarter` are keyed by creature *entry*, so importing "a zone's" rows would also change
   every existing spawn of every entry we already have (~96 % of a zone's entries).  Those tables are
@@ -86,7 +86,7 @@ tools/tdb-port/tdb-port emit --map 2601 --out /tmp/2601.sql --label "Khaz Algar"
   --source other/fork --source-ref SomeTag
 
 # install: one undated file per subject
-cp /tmp/2601.sql local_sql_fixes/world/bots_2_data_khaz_algar_spawn_pack.sql
+cp /tmp/2601.sql trinitycore/sql/updates/world/bots/bots_2_data_khaz_algar_spawn_pack.sql
 
 # the entry-level half, for the entries a spawn port placed (live-stack reads are fine)
 tools/tdb-port/tdb-port entries plan --maps 2444,2601
@@ -182,7 +182,7 @@ other rows (an equal key is replaced), so the currency verdicts join the ItemTyp
 loot-reconcile fetch --item-type 2 --sql A.sql --sql B.sql [--pace 8]
 loot-reconcile reconcile --item-type 2 --merge-tsv --sql A.sql --sql B.sql \
     --out-tsv tools/tdb-port/loot_chance_reconciled.tsv \
-    --out-sql local_sql_fixes/world/bots_2_data_lorewalker_port_currency_chance_100.sql [--names]
+    --out-sql trinitycore/sql/updates/world/bots/bots_2_data_lorewalker_port_currency_chance_100.sql [--names]
 ```
 
 `entries` looks currency rows up in the same table; while the table holds no ItemType 2 row, a currency row
@@ -191,7 +191,7 @@ absent from it is kept, so the filter stays inert until the verdicts are merged.
 Every statement is idempotent: each `INSERT` is preceded by an exact-key `DELETE` of exactly the rows
 it inserts, and each `UPDATE … JOIN` is a no-op on a second apply.  `entries plan` prints the counts and
 the drop reasons *without writing anything*; `entries emit` refuses to write under
-`local_sql_fixes/` unless every assertion holds (block membership, no key both dropped and inserted,
+`trinitycore/sql/updates/` unless every assertion holds (block membership, no key both dropped and inserted,
 every inserted row counted, no `DELETE` outside the inserted key set).
 
 ### Creature templates for entries we have no template for (`--template-spawns`)
@@ -285,7 +285,7 @@ The applied spawn packs dropped every mine row whose entry had no `creature_temp
 * **one file for all maps**: consecutive per-map blocks inside one range, `DELETE`s that name exactly that range
   (`creature`, and `creature_addon` when there are addon rows), `creature_addon` rows included.
 * **fresh block**: base = 1 + max(live `creature` guid >= 99 000 000, every `creature` block any
-  `local_sql_fixes/world/*.sql` declares).  `--base` overrides it; the run refuses a block that overlaps a declared
+  `trinitycore/sql/updates/world/bots/*.sql` declares).  `--base` overrides it; the run refuses a block that overlaps a declared
   block or any live row.  Plan the delta **before** applying it (a later plan sees its own spawns as "already spawned").
 * **guid scope per map**: `hi+low` for the six packs that used it (1642 1643 1220 1116 2222 870), `hi` for the pilot
   maps (2444 2601); `--low-maps` overrides.  A delta must use its map's pack scope.
@@ -375,7 +375,7 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
   i.e. all 28 `creature` columns × 37 262 rows and all 15 `creature_addon` columns × 4 341 rows
   identical, and the same derivation counts (115/139/408/324 → 37 262).  Also expects that
   `emit`'s output loads to the same rows as the shipped
-  `local_sql_fixes/world/bots_2_data_dragon_isles_spawn_pack.sql`.
+  `trinitycore/sql/updates/world/bots/bots_2_data_dragon_isles_spawn_pack.sql`.
 
 ## Traps this encodes
 
