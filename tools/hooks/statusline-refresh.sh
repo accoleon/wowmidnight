@@ -2,14 +2,14 @@
 #
 # statusline-refresh.sh - compute the status-line facts and cache them (the status line itself only
 # reads the cache: it redraws often and `docker exec` costs ~0.5 s). Facts: the live worldserver's rev
-# vs the `bots` tip (image == live == branch tip), the active slice stacks, the
-# open roadmap items, and what the last session sweep left to act on (`session-report`, each cause
+# when it is not the `bots` tip (image == live == branch tip), the item the merge queue is landing, the active slice
+# stacks, the open roadmap items, and what the last session sweep left to act on (`session-report`, each cause
 # named with its action by sweep-attn.sh; the informational lines go to `session-info` and never raise it).
 #
-# Live restart facts (item 491): `r<RestartCount>` for the live commit and `up@<StartedAt epoch>` (the
+# Live restart facts: `r<RestartCount>` when it is not 0 and `up@<StartedAt epoch>` (the
 # status line renders it as a coloured uptime at print time). `promote` recreates the container, so
 # Created == the promote and RestartCount starts at 0; a start later than Created is a known event only
-# when it was acknowledged (`--ack`, which dev-loop.sh runs after it restarts the live worldserver).
+# when it was acknowledged (`--ack`, which `stack.sh template` runs after it restarts the live worldserver).
 # A crash restart (RestartCount > 0) or an unacknowledged start adds `!restart`.
 #
 #   statusline-refresh.sh            refresh the cache now, waiting up to 10 s for a refresh already
@@ -39,7 +39,7 @@ tip=$(git -C trinitycore rev-parse --short=12 refs/heads/bots 2>/dev/null || tru
 if [ -z "$live" ]; then
   drift="live:down"
 elif [ -n "$tip" ] && [ "${tip:0:${#live}}" = "$live" ]; then
-  drift="live=bots ${live:0:8}"
+  drift="live"
 else
   drift="DRIFT live ${live:0:8} != bots ${tip:0:8}"
 fi
@@ -49,13 +49,19 @@ if [ -n "$live" ]; then
   c_s=$(date -d "${created:-}" +%s 2>/dev/null || echo 0)
   s_s=$(date -d "${started:-}" +%s 2>/dev/null || echo 0)
   if [ "$s_s" -gt 0 ]; then
-    drift="$drift r${rcount:-?} up@$s_s"
+    [ "${rcount:-0}" = 0 ] || drift="$drift r$rcount"
+    drift="$drift up@$s_s"
     # 60 s: the Created->Start gap of a promote's --force-recreate (RESTART_SLACK_SEC in framework/lib/live-health.mjs)
     known=0
     if [ $(( s_s - c_s )) -le 60 ] || [ "$started" = "$(cat "$ack_file" 2>/dev/null)" ]; then known=1; fi
     if [ "${rcount:-0}" != 0 ] || [ "$known" = 0 ]; then drift="$drift !restart"; fi
   fi
 fi
+
+# the items the merge queue is landing: landing #12,#34
+landing=$(tools/roadmap/roadmap queue status --json 2>/dev/null |
+  jq -r '[.[] | select(.state == "landing") | "#\(.num)"] | unique | join(",")' 2>/dev/null)
+[ -n "$landing" ] && drift="$drift | landing $landing"
 
 # a slice stack has a .env; the stage files' directory and a removed stack's leftover build/ do not
 stacks=$(find stacks/active/ -mindepth 2 -maxdepth 2 -name .env 2>/dev/null | wc -l)

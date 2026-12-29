@@ -142,16 +142,23 @@ if [[ $line =~ up@([0-9]+) ]]; then
   fi
   line=${line/up@${BASH_REMATCH[1]}/up $ut}
 fi
+# the compile service's jobs while files compile: read at print time, a build is shorter than the cache's life
+build=$(timeout 1 "${WOW_COMPILER_CMD:-$ROOT/tools/build/compiler}" status --json 2>/dev/null |
+  jq -r 'select((.running // 0) > 0) | "build \(.running)/\(.jobs)"' 2>/dev/null)
+if [ -n "$build" ]; then
+  if [[ $line == *" | slices:"* ]]; then line="${line/ | slices:/ | $build | slices:}"; else line="$line | $build"; fi
+fi
 # colour the cached drift/slices/open facts at print time (the cache stays plain text)
 if [ "$nc" = 0 ]; then
   d=$'\033[2m'; r=$'\033[0m'
   line=$(printf '%s' "$line" | sed -E \
-    -e "s/^(live=bots) ([0-9a-f]+)/\x1b[32m\1${r} \x1b[36m\2${r}/" \
+    -e "s/^(live) /\x1b[32m\1${r} /" \
     -e "s/^(DRIFT) (live) ([0-9a-f]+) (!=) (bots) ([0-9a-f]+)/\x1b[1;31m\1${r} ${d}\2${r} \x1b[31m\3${r} ${d}\4 \5${r} \x1b[36m\6${r}/" \
-    -e "s/ (r0) / \x1b[2m\1${r} /" \
     -e "s/ (r[1-9][0-9]*) / \x1b[1;31m\1${r} /" \
     -e "s/ (!restart)/ \x1b[1;31m\1${r}/" \
     -e "s/^(live:down)/\x1b[1;31m\1${r}/" \
+    -e "s/\| (landing) ([#0-9,]+)/${d}|${r} ${d}\1${r} \x1b[33m\2${r}/" \
+    -e "s/\| (build) ([0-9]+)(\/[0-9]+)/${d}|${r} ${d}\1${r} \x1b[36m\2${r}${d}\3${r}/" \
     -e "s/\| (slices):([0-9]+)/${d}|${r} ${d}\1:${r}\x1b[36m\2${r}/" \
     -e "s/\| (open):([0-9?]+)/${d}|${r} ${d}\1:${r}\x1b[35m\2${r}/" \
     -e "s/(⚠ [^|]*)/\x1b[1;33m\1${r}/g")
