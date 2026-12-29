@@ -33,7 +33,8 @@ HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int
 EVENTS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String, **{f: pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS})
 AURAS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64)
 LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sourceInstance", target="targetID", target_instance="targetInstance", ability="abilityGameID",
-           amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill")
+           amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill", unmitigated="unmitigatedAmount", blocked="blocked", resource_actor="resourceActor",
+           hp="hitPoints", max_hp="maxHitPoints", tick="tick", stack="stack")
 
 
 def shared(x):
@@ -326,3 +327,26 @@ def names(spells, ids):
         name = [spells.name(i) for i in every]
         return pl.DataFrame({"spell": every, "name": name, "lname": [n.lower() for n in name]}, schema=shape)
     return deferred(ids.select("spell").unique(), named, shape)
+
+
+@functools.cache
+def log_resources(ref):
+    """The power readings (classResources) of the casts of a log, `id` the cast's place among log_events' casts, `nth` the reading's among its cast's."""
+    merged = ref._merged(ref._event_pages("Casts", "Friendlies", False))[0]
+    rows = [(i, n, r.get("type"), r.get("amount"), r.get("max"), r.get("cost")) for i, e in enumerate(merged) for n, r in enumerate(e.get("classResources") or [])]
+    return pl.LazyFrame(rows, schema=dict(id=pl.Int64, nth=pl.Int64, rtype=pl.Int64, held=pl.Float64, most=pl.Float64, cost=pl.Float64), orient="row").pipe(shared)
+
+
+PLACES = {**ROW, "x": pl.Float64, "y": pl.Float64}
+
+
+def samples(parties, spans=None):
+    """The position samples of the members (member_sample), x and y in yards; `id` is the sample's time."""
+    sql = {"id": "t as id", "x": "x / 100.0 as x", "y": "y / 100.0 as y"}
+    return of_parties(parties, spans, PLACES, lambda P, columns, mine: f"select {', '.join(sql.get(c, c) for c in columns)} from member_sample where {mine}"
+                      if P.db.sampled else None)
+
+
+def event_places(parties, spans=None):
+    """The places the members' events were written at."""
+    return of_parties(parties, spans, PLACES, lambda P, columns, mine: f"select {', '.join(columns)} from event where {mine} and x is not null")
