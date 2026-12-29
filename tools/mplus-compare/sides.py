@@ -7,7 +7,7 @@ import functools
 
 import frames
 import polars as pl
-from frames import seconds, together, zero
+from frames import deferred, seconds, shared, zero
 from polars import col, lit, when
 
 MC = None
@@ -47,9 +47,9 @@ class Ours:
         self.specs = pl.LazyFrame({"sp": range(len(self.both)), "spec": self.both}, schema=dict(sp=pl.Int64, spec=pl.String))
 
     def once(self, key, make):
-        """The frame, computed at its first use."""
+        """The lazy frame, one for all who ask: a plan with several of its users computes it once."""
         if key not in self.kept:
-            self.kept[key] = make().collect().lazy()
+            self.kept[key] = make().pipe(shared)
         return self.kept[key]
 
     def read(self, kind, wins):
@@ -58,8 +58,6 @@ class Ours:
         pad = MC.VERIFY_MAX_MS + MC.ORDER_SAME_MS
         spans = None if self.whole or any(w.hi - w.lo > LONG_MS for _, w in wins) else {self.number[P]: (w.lo - pad, w.hi + pad) for P, w in wins}
         return self.once((kind, None if spans is None else tuple(spans.items())), lambda: getattr(frames, kind)(self.parties, spans))
-
-    actors = functools.cached_property(lambda self: frames.log_actors(self.ref))
 
     def asked(self, wins):
         return tuple((self.number[P], w.lo, w.hi) for P, w in wins)
@@ -79,16 +77,19 @@ class Ours:
         walk = (x.sort(*part, *order).with_columns(n=pl.int_range(pl.len()).over(part), t0=t0, s0=s0)
                 .with_columns(t1=when(col("s0") != col("spell")).then("t0").otherwise(None).forward_fill().over(part))
                 .with_columns(free=col("t0").is_null() | (col("t") - col("t0") >= same) & (col("t1").is_null() | (col("t") - col("t1") >= other)))
-                .with_columns(stretch=col("free").cum_sum().over(part)).drop("t0", "s0", "t1").collect())
+                .with_columns(stretch=col("free").cum_sum().over(part)).drop("t0", "s0", "t1"))
         key = [*part, "stretch"]
-        found = [walk.filter("free")]
-        last, rest = found[0], walk.filter(~col("free")).lazy()
-        while last.height:
-            last = (rest.join(last.lazy().select(*key, n0="n", at="t", by="spell"), on=key)
-                    .filter(col("n") > col("n0"), col("t") - col("at") >= when(col("spell") == col("by")).then(same).otherwise(other))
-                    .filter(col("n") == col("n").min().over(key)).select(walk.columns).collect())
-            found.append(last)
-        return pl.concat(found).drop("n", "stretch", "free").lazy()
+
+        def kept(walk):
+            found = [walk.filter("free")]
+            last, rest = found[0], walk.filter(~col("free"))
+            while last.height:
+                last = (rest.join(last.select(*key, n0="n", at="t", by="spell"), on=key)
+                        .filter(col("n") > col("n0"), col("t") - col("at") >= when(col("spell") == col("by")).then(same).otherwise(other))
+                        .filter(col("n") == col("n").min().over(key)).select(walk.columns))
+                found.append(last)
+            return pl.concat(found)
+        return deferred(walk, kept).drop("n", "stretch", "free")
 
     # ---------------------------------------------------------------- ours
 
@@ -96,18 +97,16 @@ class Ours:
         """Every cast of our members in their windows, whoever ordered it (mplus-compare's `our_casts`): the rows of `sources`, and each ordered cast
         without a row of its spell near it."""
         key = "casts", self.asked(wins), sources
-        if key not in self.kept:
-            self.kept[key] = self.read_casts(wins, sources)
-        return self.kept[key]
+        return self.once(key, lambda: self.read_casts(wins, sources))
 
     def read_casts(self, wins, sources):
         members, near = self.members(wins), MC.ORDER_SAME_MS
         kind, asked = col("kind_of"), set(sources)
         e = (self.read("events", wins).join(members.drop("own", "sp", "role"), on=WHO).filter(col("t").is_between(col("lo") - near, col("hi") + near + MC.VERIFY_MAX_MS))
              .with_columns(first=col("lo") - near, last=col("hi") + near, begun=col("t") - zero("read_ms"), lost=col("why").is_in(MC.NOT_CAST).fill_null(False), nth=col("t"),
-                           within=col("t") <= col("hi") + near)).collect().lazy()
+                           within=col("t") <= col("hi") + near)).pipe(shared)
         inside, verified = e.filter("within"), e.filter(kind.is_in(VERIFIED))
-        override = inside.filter(kind == "rotation.cast", col("what") == "override", zero("cast_id") != 0).select(*WHO, "t", "id", "spell", "cast_id").sort("t", "id").collect().lazy()
+        override = inside.filter(kind == "rotation.cast", col("what") == "override", zero("cast_id") != 0).select(*WHO, "t", "id", "spell", "cast_id").sort("t", "id").pipe(shared)
 
         def part(frame, rank, source, **new):
             return frame.with_columns(rank=lit(rank, pl.Int64), source=lit(source) if isinstance(source, str) else source, **new).select(CAST)
@@ -138,7 +137,7 @@ class Ours:
                               part(inside.filter(kind == "rotation.defensive_order", col("what").is_null()), 1, "order", spell=when(zero("cast") != 0).then("cast").otherwise("spell")),
                               part(order.filter(col("state") == "fired"), 2, "order"), part(aura, 3, "aura")])
                    .filter(zero("spell") != 0).sort(*WHO, "rank", "t", "id").with_columns(n=pl.int_range(pl.len()).over(WHO)))
-        base, ordered = together([pl.concat(parts).filter(zero("spell") != 0), ordered])
+        base, ordered = pl.concat(parts).filter(zero("spell") != 0).pipe(shared), ordered.pipe(shared)
         other = pl.concat([override.select(*WHO, "spell", also="cast_id"), override.select(*WHO, spell="cast_id", also="spell")]).unique()
         called = pl.concat([ordered.select(*WHO, "n", "t", also="spell"), ordered.join(other, on=[*WHO, "spell"]).select(*WHO, "n", "t", "also")]).unique()
         seen = pl.concat([base.select(*WHO, "t", also="spell"), verified.filter("lost").select(*WHO, t="begun", also="spell")]).drop_nulls().sort("t")
@@ -146,19 +145,22 @@ class Ours:
                  .filter(col("found").is_not_null()).select(*WHO, "n").unique())
         mapped = (ordered.join(override.select(*WHO, "spell", "cast_id", at="t"), on=[*WHO, "spell"]).filter((col("at") - col("t")).abs() <= near)
                   .group_by(*WHO, "n").agg(as_=col("cast_id").sort_by("at", maintain_order=True).first()))
-        left = ordered.join(taken, on=[*WHO, "n"], how="anti").join(mapped, on=[*WHO, "n"], how="left").with_columns(spell=pl.coalesce("as_", "spell")).drop("as_").collect()
-        clash = (called.join(left.lazy().select(*WHO, by="n", at="t", also="spell"), on=[*WHO, "also"]).filter(col("by") < col("n"), (col("at") - col("t")).abs() <= near)
-                 .select(*WHO, "n", "by").unique().collect())
-        kept = []
-        while left.height:      # an order counts when none before it that counts is of the same cast
-            waits = clash.join(left.select(*WHO, by="n"), on=[*WHO, "by"], how="semi")
-            now = left.join(waits, on=[*WHO, "n"], how="anti")
-            kept.append(now)
-            out = clash.join(now.select(*WHO, by="n"), on=[*WHO, "by"], how="semi")
-            left = left.join(now, on=[*WHO, "n"], how="anti").join(out, on=[*WHO, "n"], how="anti")
-        extra = [pl.concat(kept).lazy().with_columns(rank=lit(9, pl.Int64), nth="n", id="n").select(CAST)] if kept else []
-        return (pl.concat([base.filter(col("source").is_in(sources)), *extra]).join(members.select(*WHO, "sp", "role", "lo", "hi"), on=WHO)
-                .filter(col("t").is_between("lo", "hi")).with_columns(s=seconds(col("t") - col("lo"))).collect().lazy())
+        left = ordered.join(taken, on=[*WHO, "n"], how="anti").join(mapped, on=[*WHO, "n"], how="left").with_columns(spell=pl.coalesce("as_", "spell")).drop("as_").pipe(shared)
+        clash = (called.join(left.select(*WHO, by="n", at="t", also="spell"), on=[*WHO, "also"]).filter(col("by") < col("n"), (col("at") - col("t")).abs() <= near)
+                 .group_by(*WHO, "n").agg(waits=col("by").unique()))
+
+        def counted(left):      # an order counts when none before it that counts is of the same cast
+            kept, clash = [], left.select(*WHO, "n", by="waits").explode("by").drop_nulls()
+            while left.height:
+                waits = clash.join(left.select(*WHO, by="n"), on=[*WHO, "by"], how="semi")
+                now = left.join(waits, on=[*WHO, "n"], how="anti")
+                kept.append(now)
+                out = clash.join(now.select(*WHO, by="n"), on=[*WHO, "by"], how="semi")
+                left = left.join(now, on=[*WHO, "n"], how="anti").join(out, on=[*WHO, "n"], how="anti")
+            return pl.concat(kept) if kept else left
+        extra = deferred(left.join(clash, on=[*WHO, "n"], how="left"), counted).with_columns(rank=lit(9, pl.Int64), nth="n", id="n").select(CAST)
+        return (pl.concat([base.filter(col("source").is_in(sources)), extra]).join(members.select(*WHO, "sp", "role", "lo", "hi"), on=WHO)
+                .filter(col("t").is_between("lo", "hi")).with_columns(s=seconds(col("t") - col("lo"))))
 
     def our_hits(self, wins):
         """The hits of our members in their windows, `s` seconds from the window's begin."""
@@ -191,9 +193,8 @@ class Sides(Ours):
             hits, events, auras = (self.read(kind, wins) for kind in ("hits", "events", "auras"))
             ids = [(hits, "spell"), *((events, c) for c in ("spell", "cast", "cast_id", "item")), (auras, "spell"),
                    *((frames.log_events(self.ref, *kind), "ability") for kind in (FULL, ("DamageTaken", "Enemies"), ("Casts", "Friendlies")))]
-            found = pl.concat([f.select(col(c).alias("spell")).unique() for f, c in ids]).unique().drop_nulls().collect().to_series().to_list()
             kicks = {k for P in self.parties for m in P.members.values() if (k := MC.SPEC_KIT.get(m["spec_id"], {}).get("kick"))}
-            return frames.names(spells, {*found, 116844, *kicks})
+            return frames.names(spells, pl.concat([*(f.select(col(c).alias("spell")).unique() for f, c in ids), pl.LazyFrame({"spell": [116844, *kicks]}, schema=dict(spell=pl.Int64))]))
         return self.once(("names", None if self.whole else self.asked(wins)), make)
 
     # ---------------------------------------------------------------- the log
@@ -248,8 +249,8 @@ class Sides(Ours):
                     .with_columns(side=lit(1), player="guid", s=seconds(col("t"))).select(shape))
             log = (self.spaced(self.log_casts(rw), ["actor", "spell"], ["t", "id"], 250, 250).filter(col("sp").is_not_null()).join(names, on="spell")
                    .with_columns(side=lit(0), party=lit(-1, pl.Int64), place=lit(0, pl.Int64), player="actor", t="s", rank=lit(0, pl.Int64), nth="id").select(shape))
-            ours, log = together([ours, log])
+            ours, log = ours.pipe(shared), log.pipe(shared)
             part = ["party", "player", "lname"]
             one = pl.concat([self.spaced(ours, part, ["t", "spell"], 250, 1500).drop("t"), self.spaced(log, part, ["t", "spell"], .25, 1.5).drop("t")])
-            self.kept[key] = one, pl.concat([ours.drop("t"), log.drop("t")])
+            self.kept[key] = one.pipe(shared), pl.concat([ours.drop("t"), log.drop("t")]).pipe(shared)
         return self.kept[key]

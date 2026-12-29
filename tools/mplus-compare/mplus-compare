@@ -3414,6 +3414,14 @@ def follow(ctx):
 
 ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
             "census": census.section, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets.section, "idle": idle, "leaves": leaves, "follow": follow}
+
+
+def analysed(name, ctx):
+    """The Section of one analysis. One that calculates in Polars is a generator: it yields its plan, a lazy frame a table, and is sent the results."""
+    got = ANALYSES[name](ctx)
+    return frames.finished([got])[0] if inspect.isgenerator(got) else got
+
+
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
                   "targets": "run", "idle": "run", "leaves": "run", "follow": "run"}
@@ -4022,7 +4030,7 @@ def make_command(name):
     @common
     def cmd(**kw):
         ctx = build_ctx(kw, name)
-        emit([with_gathers(ANALYSES[name](ctx), ctx)], kw, ctx)
+        emit([with_gathers(analysed(name, ctx), ctx)], kw, ctx)
     return cmd
 
 
@@ -4369,7 +4377,7 @@ def run_analysis(name):
         c = build_ctx(kw, name, loaded)
         if name == "tank-position" and not ref.positions():
             return None, None, ref.fallbacks   # no cached page carries positions
-        return with_gathers(ANALYSES[name](c), c), None, ref.fallbacks
+        return with_gathers(analysed(name, c), c), None, ref.fallbacks
     except Fail as e:
         sec = Section(name, f"{name}: not run")
         sec.notes.append(str(e))

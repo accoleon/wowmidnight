@@ -11,7 +11,7 @@ MC = None
 
 
 def rows_of(side, wins, rw, spells, blows):
-    """([(specialization, minutes of ours)], the ability rows with their gap values, in the order they are printed). `blows`: the log's hits."""
+    """The plan: `minutes` of ours a specialization, and `rows`, the ability rows with their gap values in the order they are printed. `blows`: the log's hits."""
     (pressed, once), names, log_min = side.pressed(wins, rw, spells), side.names(spells, wins), (rw.hi - rw.lo) / 60
     listed = lambda x: x.filter(col("sp").is_not_null(), col("spell") != 0, col("pet") == 0).join(names, on="spell").group_by("sp", "lname").agg(n=pl.len())  # noqa: E731
     # without the log's hits none of ours is counted beside them
@@ -33,7 +33,7 @@ def rows_of(side, wins, rw, spells, blows):
             .select("sp", "spell", "name", "rcpm", "ocpm", over(ocpm, rcpm).alias("ratio"), "rhits", "ohits",
                     flag=when("made").then(lit("triggered")).when(col("log") > 0, col("ours") == 0).then(lit("never cast")).when(col("log") == 0).then(lit("ours-only")).otherwise(lit("")),
                     a=when("made").then("rhits").otherwise("rcpm"), b=when("made").then("ohits").otherwise("ocpm")))
-    return tuple(x.rows() for x in pl.collect_all([side.our_minutes(wins), rows]))
+    return dict(minutes=side.our_minutes(wins), rows=rows)
 
 
 def section(ctx):
@@ -51,8 +51,8 @@ def section(ctx):
         blows = side.log_blows(rw)
     except MC.Fail as e:
         sec.notes.append(f"no damage events of the reference, casts alone compared: {e}")
-    minutes, found = rows_of(side, wp, rw, ctx.spells, blows)
-    never, minutes = 0, dict(minutes)
+    got = yield rows_of(side, wp, rw, ctx.spells, blows)
+    never, minutes, found = 0, dict(got["minutes"].rows()), got["rows"].rows()
     for i, spec in enumerate(both):
         rows = [r for r in found if r[0] == i]
         for _, _, name, *_, flag, log, ours in rows if ctx.ours else ():

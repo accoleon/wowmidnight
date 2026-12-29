@@ -13,6 +13,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC d
 import adbc_driver_sqlite.dbapi as adbc  # noqa: E402
 import polars as pl  # noqa: E402
 from polars import col, lit, when  # noqa: E402
+from polars.io.plugins import register_io_source  # noqa: E402
 
 MC = None
 THREADS = 6
@@ -34,6 +35,12 @@ LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sour
            amount="amount", absorbed="absorbed", hit_type="hitType")
 
 
+def shared(x):
+    """A step of a plan that several of its branches start from, computed once. Polars merges only the branches that stay equal after it has pushed each one's
+    columns and filters down, so without this every branch reads the archive and computes the step for itself."""
+    return x.cache()
+
+
 def zero(name):
     return col(name).fill_null(0)
 
@@ -43,30 +50,59 @@ def seconds(ms):
     return ms / (ms * 0 + 1000)
 
 
-def together(frames):
-    """The frames, computed together: what they share is computed once."""
-    return [f.lazy() for f in pl.collect_all(frames)]
+def results(plan):
+    """{name: DataFrame} of {name: LazyFrame}: the one place a plan is collected, all its frames together, so that what they share is read and computed once."""
+    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming")))
+
+
+def finished(sections):
+    """What the generators `sections` return. Each yields its plan once and is sent its results; the plans of all of them are collected together."""
+    plans = [next(s) for s in sections]
+    got = results({(i, name): frame for i, plan in enumerate(plans) for name, frame in plan.items()})
+    out = []
+    for i, s in enumerate(sections):
+        try:
+            s.send({name: got[i, name] for name in plans[i]})
+        except StopIteration as end:
+            out.append(end.value)
+    return out
+
+
+def deferred(frame, function, schema=None):
+    """`function(DataFrame) -> DataFrame` as a step of a plan, for a rule each row of which depends on the row kept before it, or for what only Python knows. `schema`:
+    that of its result, None where it is its input's."""
+    return frame.map_batches(function, schema=schema, predicate_pushdown=False, projection_pushdown=False, slice_pushdown=False)
 
 
 # ---------------------------------------------------------------- the archive
 
-def query(path, sql):
-    with adbc.connect(f"file:{path}?mode=ro&immutable=1") as con:
+def query(path, sql, live=False):
+    """`live`: a database the server still writes."""
+    with adbc.connect(f"file:{path}?mode=ro{'' if live else '&immutable=1'}") as con:
         return pl.read_database(sql, con)
 
 
-def of_parties(parties, spans, make):
-    """[(party number, frame)] of `make(party, its rows)`'s query for each party that has one, the queries side by side. `spans`: {party number: the
-    time to read of it}, None for the whole run of every party."""
-    asked = [(i, P.db.path, sql) for i, P in enumerate(parties) if P.members and (spans is None or i in spans) and (sql := make(P, members_of(P, spans and spans[i])))]
-    with ThreadPoolExecutor(THREADS) as pool:
-        return [(i, got) for (i, _, _), got in zip(asked, pool.map(lambda x: query(*x[1:]), asked))]
+def source(shape, asked):
+    """The rows of queries as a lazy frame with the columns `shape`, read when a plan that needs them is collected: once for all its frames, and only the columns
+    they use. `asked(columns)`: [({column: value} of every row of the query, archive, SQL)]. The queries run side by side."""
+    def read(columns, predicate, n_rows, _):
+        want = columns or list(shape)
+        todo = asked(want)
+        with ThreadPoolExecutor(THREADS) as pool:
+            got = list(pool.map(lambda x: query(x[1].path, x[2], getattr(x[1], "live", False)), todo))
+        rows = [x.with_columns(lit(v).alias(k) for k, v in fixed.items()).select(col(c).cast(shape[c]) for c in want) for (fixed, _, _), x in zip(todo, got) if x.height]
+        out = pl.concat(rows) if rows else pl.DataFrame(schema={c: shape[c] for c in want})
+        out = out if predicate is None else out.filter(predicate)
+        yield out if n_rows is None else out.head(n_rows)
+    return shared(register_io_source(read, schema=shape, is_pure=True))
 
 
-def joined(found, shape):
-    """The frames of `of_parties` with their party, as one of the columns `shape`."""
-    rows = [f.lazy().with_columns(party=lit(i, pl.Int64)).select([col(c).cast(kind) for c, kind in shape.items()]) for i, f in found if f.height]
-    return pl.concat(rows) if rows else pl.LazyFrame(schema=shape)
+def of_parties(parties, spans, shape, make):
+    """`source` of `make(party, columns, its rows)`'s query for each party that has one. `spans`: {party number: the time to read of it}, None for the whole run of
+    every party."""
+    return source(dict(party=pl.Int64, **shape), lambda columns: [
+        (dict(party=i), P.db, sql) for i, P in enumerate(parties) if P.members and (spans is None or i in spans)
+        and (sql := make(P, [c for c in columns if c != "party"] or ["t"], members_of(P, spans and spans[i])))])
 
 
 def members_of(P, span):
@@ -75,52 +111,58 @@ def members_of(P, span):
             + (f" and t between {math.floor(span[0])} and {math.ceil(span[1])}" if span else ""))
 
 
+ROW = dict(guid=pl.Int64, t=pl.Int64, id=pl.Int64)
+
+
 def hits(parties, spans=None):
     """Every hit of the members on a creature. `spell`: a reflected one as Spell Reflection, `own_spell`: as written; `amount`: with what shields took, `dealt`:
     without; `crit` is null in an archive without typed hits, `target`: the creature's guid, `creature` a number for it."""
-    typed = lambda P: P.db.typed and P.db.typed_damage  # noqa: E731
-    rows = of_parties(parties, spans, lambda P, mine: "select guid, t, id, spell, amount, absorbed, flags, target, source from damage_done where " + mine if typed(P) else
-                      f"select guid, t, id, payload from event where {mine} and feature = 'damage' and type = 'done'")
-    units, out = {}, []
-    for i, x in rows:
-        if not x.height:
-            continue
-        if not typed(parties[i]):
-            x = (x.lazy().select("guid", "t", "id", col("payload").str.json_decode(BLOW)).unnest("payload").filter(zero("target_entry") != 0)
-                 .select("guid", "t", "id", spell=when(col("reflected").fill_null(False)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"),
-                         pet=zero("source_entry"), crit=lit(None, pl.Boolean), creature=col("target_guid").rank("dense"), entry="target_entry", own_spell=zero("spell"),
-                         reflected=col("reflected").fill_null(False), by_pet=zero("source_entry") != 0, dealt=zero("amount"), killed=col("killed").fill_null(False), target="target_guid"))
-        else:
-            path = parties[i].db.path
-            if path not in units:
-                units[path] = query(path, "select id, guid, entry from unit")
-            unit = units[path].lazy()
-            target = unit.with_columns(creature=col("id").min().over("guid")).filter(col("entry") != 0).select("creature", "entry", name="guid", target="id")
-            flag = lambda bit: (zero("flags") & bit) != 0  # noqa: E731
-            x = (x.lazy().join(target, on="target").join(unit.select(source="id", pet="entry"), on="source", how="left")
-                 .select("guid", "t", "id", "creature", "entry", spell=when(flag(4)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"),
-                         pet=zero("pet"), crit=flag(2), own_spell=zero("spell"), reflected=flag(4), by_pet=col("source").is_not_null(), dealt=zero("amount"), killed=flag(1), target="name"))
-        out.append((i, x))
-    return joined([(i, f) for i, f in zip([i for i, _ in out], pl.collect_all([x for _, x in out]))], HITS).collect().lazy()
+    typed = lambda P: bool(P.db.typed and P.db.typed_damage)  # noqa: E731
+    out = []
+    if any(map(typed, parties)):
+        paths = list({str(P.db.path): P.db for P in parties if typed(P)}.items())
+        number = {path: n for n, (path, _) in enumerate(paths)}
+        unit = source(dict(db=pl.Int64, id=pl.Int64, name=pl.String, entry=pl.Int64), lambda _: [(dict(db=n), db, "select id, guid as name, entry from unit") for n, (_, db) in enumerate(paths)])
+        db = pl.LazyFrame([(i, number[str(P.db.path)]) for i, P in enumerate(parties) if typed(P)], schema=dict(party=pl.Int64, db=pl.Int64), orient="row")
+        target = unit.with_columns(creature=col("id").min().over("db", "name")).filter(col("entry") != 0).select("db", "creature", "entry", "name", target="id")
+        flag = lambda bit: (zero("flags") & bit) != 0  # noqa: E731
+        rows = of_parties(parties, spans, {**ROW, **dict.fromkeys(("spell", "amount", "absorbed", "flags", "target", "source"), pl.Int64)},
+                          lambda P, columns, mine: f"select {', '.join(columns)} from damage_done where {mine}" if typed(P) else None)
+        out.append(rows.join(db, on="party").join(target, on=["db", "target"]).join(unit.select("db", source="id", pet="entry"), on=["db", "source"], how="left").select(
+            "party", *ROW, spell=when(flag(4)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"), pet=zero("pet"), crit=flag(2),
+            creature="creature", entry="entry", own_spell=zero("spell"), reflected=flag(4), by_pet=col("source").is_not_null(), dealt=zero("amount"), killed=flag(1), target="name"))
+    if not all(map(typed, parties)):
+        rows = of_parties(parties, spans, {**ROW, "payload": pl.String}, lambda P, columns, mine: None if typed(P) else
+                          f"select {', '.join(columns)} from event where {mine} and feature = 'damage' and type = 'done'")
+        out.append(rows.with_columns(col("payload").str.json_decode(BLOW)).unnest("payload").filter(zero("target_entry") != 0).select(
+            "party", *ROW, spell=when(col("reflected").fill_null(False)).then(MC.SPELL_REFLECTION).otherwise(zero("spell")), amount=zero("amount") + zero("absorbed"),
+            pet=zero("source_entry"), crit=lit(None, pl.Boolean), creature=col("target_guid").rank("dense").over("party").cast(pl.Int64), entry="target_entry", own_spell=zero("spell"),
+            reflected=col("reflected").fill_null(False), by_pet=zero("source_entry") != 0, dealt=zero("amount"), killed=col("killed").fill_null(False), target="target_guid"))
+    return pl.concat([x.select(col(c).cast(kind) for c, kind in HITS.items()) for x in out]).pipe(shared) if out else pl.LazyFrame(schema=HITS)
+
+
+def json_rows(parties, kinds, spans):
+    """The JSON rows of `kinds` {feature: types} of the members, `kind_of` "feature.type". The kinds of a typed archive's own tables are not among them."""
+    where = " or ".join(f"feature = '{f}' and type in ({', '.join(repr(t) for t in types)})" for f, types in kinds.items())
+    sql = {"kind_of": "feature || '.' || type as kind_of"}
+    return of_parties(parties, spans, {**ROW, "kind_of": pl.String, "payload": pl.String},
+                      lambda P, columns, mine: f"select {', '.join(sql.get(c, c) for c in columns)} from {P.db.tables[0]} where {mine} and ({where})")
 
 
 def events(parties, spans=None):
     """The rows of KINDS of the members with the payload fields as columns."""
-    kinds = " or ".join(f"feature = '{f}' and type in ({', '.join(repr(t) for t in types)})" for f, types in KINDS.items())
-    found = of_parties(parties, spans, lambda P, mine: f"select guid, t, id, feature || '.' || type as kind_of, payload from {P.db.tables[0]} where {mine} and ({kinds})")
-    read = [(i, x.lazy().select("guid", "t", "id", "kind_of", col("payload").str.json_decode(SHAPE)).unnest("payload").with_columns(col(f).cast(pl.Int64, strict=False) for f in MIXED))
-            for i, x in found if x.height]
-    return joined([(i, f) for (i, _), f in zip(read, pl.collect_all([x for _, x in read]))], EVENTS).collect().lazy()
+    return (json_rows(parties, KINDS, spans).with_columns(col("payload").str.json_decode(SHAPE)).unnest("payload")
+            .with_columns(col(f).cast(pl.Int64, strict=False) for f in MIXED).select(col(c).cast(kind) for c, kind in EVENTS.items()).pipe(shared))
 
 
 def held(parties, until):
     """The spans (a, b) in ms in which each member holds each aura, whoever cast it: up while any caster's stands. An aura whose first row is no application was up
     from before (`a` null), one that does not end stays up (`b` null). `until`: {party number: the last ms that is read}."""
-    found = of_parties(parties, None, lambda P, mine: f"select guid, t, id, spell, what, caster from member_aura where {mine}" if MC.aura_casters(P.db) else None)
-    shape = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, what=pl.Int64, caster=pl.Int64)
-    who = ["party", "guid", "spell"]
+    who, named = ["party", "guid", "spell"], [P for P in parties if MC.aura_casters(P.db)]
     last = pl.LazyFrame({"party": list(until), "until": list(until.values())}, schema=dict(party=pl.Int64, until=pl.Int64))
-    x = joined(found, shape).join(last, on="party").filter(col("t") <= col("until")).sort(*who, "id")
+    x = (of_parties(parties, None, {**ROW, **dict.fromkeys(("spell", "what", "caster"), pl.Int64)},
+                    lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine}" if P in named else None)
+         .join(last, on="party").filter(col("t") <= col("until")).sort(*who, "id"))
     one = [*who, "caster"]
     # whether the caster's own aura stood before the row, then how many casters' stand after it
     stood = when(col("what") != 1).then(col("what")).otherwise(None).forward_fill().over(one).shift(1).over(one) == 0
@@ -131,35 +173,31 @@ def held(parties, until):
     first = pl.int_range(pl.len()).over(who) == 0
     x = x.with_columns(before=first & ~((col("what") == 0) & (col("up") == 1) & ~col("stood")), stretch=col("off").cast(pl.Int64).cum_sum().over(who) - col("off").cast(pl.Int64))
     return (x.group_by(*who, "stretch").agg(before=col("before").any(), a=col("t").filter(~col("off")).min(), b=col("t").filter("off").max())
-            .filter(col("before") | col("a").is_not_null()).select(*who, a=when(~col("before")).then("a"), b="b").collect().lazy())
+            .filter(col("before") | col("a").is_not_null()).select(*who, a=when(~col("before")).then("a"), b="b").pipe(shared))
 
 
 def payload(parties, kinds, fields, spans=None):
-    """The JSON rows of `kinds` {feature: types} of the members, in the order of the archive, with `fields` {payload field: type} as columns and `kind_of`
-    "feature.type". A number some payloads write as text is asked for as text. The kinds of a typed archive's own tables are not among them."""
-    where = " or ".join(f"feature = '{f}' and type in ({', '.join(repr(t) for t in types)})" for f, types in kinds.items())
-    found = of_parties(parties, spans, lambda P, mine: f"select guid, t, id, feature || '.' || type as kind_of, payload from {P.db.tables[0]} where {mine} and ({where})")
-    shape = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String)
-    read = [(i, x.lazy().select("guid", "t", "id", "kind_of", col("payload").str.json_decode(pl.Struct(fields))).unnest("payload")) for i, x in found if x.height]
-    return (joined([(i, f) for (i, _), f in zip(read, pl.collect_all([x for _, x in read]))], {**shape, **fields})
-            .sort("party", "guid", "t", "id").collect().lazy())
+    """`json_rows` in the order of the archive, with `fields` {payload field: type} as columns. A number some payloads write as text is asked for as text."""
+    return (json_rows(parties, kinds, spans).with_columns(col("payload").str.json_decode(pl.Struct(fields))).unnest("payload")
+            .select("party", *ROW, "kind_of", *fields).sort("party", "guid", "t", "id").pipe(shared))
 
 
 def typed_rows(parties, table, feature, kind, columns, spans=None):
     """The rows of a typed table with the columns {name: (SQL over the row `d`, its unit `u` and its source `s`, the type)}; in an archive without the table
     the fields of these names of the payloads of (feature, kind)."""
     unit = "u.id = d.source" if table == "damage_taken" else "u.id = d.target"
-    source = "" if table == "damage_taken" else " left join unit s on s.id = d.source"
-    shape = {name: dtype for name, (_, dtype) in columns.items()}
-    asked = ", ".join(f"{sql} as {name}" for name, (sql, _) in columns.items())
-
-    def make(P, mine):
-        if P.db.typed:
-            return f"select d.guid, d.t, d.id, {asked} from (select * from {table} where {mine}) d left join unit u on {unit}{source}"
-        return f"select guid, t, id, payload from event where {mine} and feature = '{feature}' and type = '{kind}'"
-    found = [(i, x.lazy().select("guid", "t", "id", col("payload").str.json_decode(pl.Struct(shape))).unnest("payload").collect() if "payload" in x.columns else x)
-             for i, x in of_parties(parties, spans, make) if x.height]
-    return joined(found, dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, **shape)).sort("party", "guid", "t", "id").collect().lazy()
+    more = "" if table == "damage_taken" else " left join unit s on s.id = d.source"
+    shape, out = {name: dtype for name, (_, dtype) in columns.items()}, []
+    if any(P.db.typed for P in parties):
+        out.append(of_parties(parties, spans, {**ROW, **shape}, lambda P, want, mine: (
+            f"select {', '.join(f'{columns[c][0]} as {c}' if c in columns else f'd.{c}' for c in want)} from (select * from {table} where {mine}) d "
+            f"left join unit u on {unit}{more}") if P.db.typed else None))
+    if not all(P.db.typed for P in parties):
+        rows = of_parties(parties, spans, {**ROW, "payload": pl.String}, lambda P, want, mine: None if P.db.typed else
+                          f"select {', '.join(want)} from event where {mine} and feature = '{feature}' and type = '{kind}'")
+        out.append(rows.with_columns(col("payload").str.json_decode(pl.Struct(shape))).unnest("payload").select("party", *ROW, *shape))
+    whole = dict(party=pl.Int64, **ROW, **shape)
+    return pl.concat([x.select(list(whole)) for x in out]).sort("party", "guid", "t", "id").pipe(shared) if out else pl.LazyFrame(schema=whole)
 
 
 # a hit on a member: `original` after armor and damage-taken modifiers and before absorbs; `front` is null where the row has no defence of the member
@@ -183,8 +221,9 @@ def heals(parties, spans=None):
 
 def auras(parties, spans=None):
     """The applications of auras the members put on themselves."""
-    return joined(of_parties(parties, spans, lambda P, mine: f"select guid, t, id, spell from member_aura where {mine} and what = 0 and coalesce(caster, guid) = guid"
-                             if MC.aura_casters(P.db) else None), AURAS).collect().lazy()
+    named = [P for P in parties if MC.aura_casters(P.db)]
+    return of_parties(parties, spans, {**ROW, "spell": pl.Int64}, lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine} and what = 0 "
+                      "and coalesce(caster, guid) = guid" if P in named else None)
 
 
 # ---------------------------------------------------------------- the log
@@ -192,10 +231,15 @@ def auras(parties, spans=None):
 @functools.cache
 def log_events(ref, data_type, hostility):
     """Every cached event of a kind in the columns of LOG, `id` its place among them. Whether the pages cover a window is `RefFight.events`' to say."""
-    merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
-    text = lambda name: pl.String if name == "type" else pl.Int64  # noqa: E731
-    return pl.DataFrame({name: [e.get(f) for e in merged] for name, f in LOG.items()}, schema={name: text(name) for name in LOG}).with_row_index("id").with_columns(
-        col("id").cast(pl.Int64)).lazy()
+    shape = {"id": pl.Int64, **{name: pl.String if name == "type" else pl.Int64 for name in LOG}}
+
+    def read(columns, predicate, n_rows, _):
+        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
+        want = columns or list(shape)
+        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(LOG[name]) for e in merged] for name in want}, schema={name: shape[name] for name in want})
+        out = out if predicate is None else out.filter(predicate)
+        yield out if n_rows is None else out.head(n_rows)
+    return shared(register_io_source(read, schema=shape, is_pure=True))
 
 
 @functools.cache
@@ -203,7 +247,7 @@ def log_made(ref):
     """The casts of a log, `made`: another ability or the dungeon made it, no player pressed it."""
     made = pl.LazyFrame(sorted(MC.timeline.made_of(ref)), schema=dict(ts=pl.Int64, source=pl.Int64, ability=pl.Int64), orient="row").unique().with_columns(made=lit(True))
     return (log_events(ref, "Casts", "Friendlies").filter(col("type") == "cast").join(made, on=["ts", "source", "ability"], how="left", nulls_equal=True)
-            .with_columns(col("made").fill_null(False)).collect().lazy())
+            .with_columns(col("made").fill_null(False)).pipe(shared))
 
 
 @functools.cache
@@ -216,7 +260,11 @@ def log_actors(ref):
 
 
 def names(spells, ids):
-    """The name of every spell of `ids`, as printed and in small letters."""
-    ids = sorted({0, *ids})
-    found = [spells.name(i) for i in ids]
-    return pl.LazyFrame({"spell": ids, "name": found, "lname": [n.lower() for n in found]}, schema=dict(spell=pl.Int64, name=pl.String, lname=pl.String))
+    """The name of every spell of the frame `ids`, as printed and in small letters."""
+    shape = dict(spell=pl.Int64, name=pl.String, lname=pl.String)
+
+    def named(found):
+        every = sorted({0, *found.to_series().drop_nulls()})
+        name = [spells.name(i) for i in every]
+        return pl.DataFrame({"spell": every, "name": name, "lname": [n.lower() for n in name]}, schema=shape)
+    return deferred(ids.select("spell").unique(), named, shape)
