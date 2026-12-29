@@ -107,10 +107,13 @@ def first_wipe(deaths, revived, members, end):
 def log_side(ref, member, spec, end):
     """A log's swings and interrupts of one player to second `end`: ([(second, creature)], [(second, creature)])."""
     swings = [(t, key) for t, spell, _, pet, _, key in MC.ref_player_damage(ref, 0, end).get(member, []) if spell == 0 and not pet]
+    return swings, log_kicks(MC.ref_player_casts(ref, 0, end).get(member, []), spec)
+
+
+def log_kicks(casts, spec):
+    """The interrupts [(second, creature)] among a player's casts, as `ref_player_casts` lists them."""
     kick = MC.SPEC_KIT.get(MC.SPEC_ID.get(spec), {}).get("kick")
-    kicks = [(t, f'{e.get("targetID")}.{e.get("targetInstance", 0)}') for t, spell, _, e in MC.ref_player_casts(ref, 0, end).get(member, [])
-             if spell == kick]
-    return swings, kicks
+    return [(t, f'{e.get("targetID")}.{e.get("targetInstance", 0)}') for t, spell, _, e in casts if spell == kick]
 
 
 def our_side(q, run, guid, start_ms, end):

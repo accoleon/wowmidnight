@@ -162,6 +162,61 @@ class Ours:
         return (pl.concat([base.filter(col("source").is_in(sources)), extra]).join(members.select(*WHO, "sp", "role", "lo", "hi"), on=WHO)
                 .filter(col("t").is_between("lo", "hi")).with_columns(s=seconds(col("t") - col("lo"))))
 
+    def landed(self, wins, sources):
+        """The casts of `casts` that landed in the windows, each once and at its landing (mplus-compare's `landed_casts`), in the order of `t`."""
+        return self.once(("landed", self.asked(wins), sources), lambda: self.read_landed(wins, sources))
+
+    def read_landed(self, wins, sources):
+        late = MC.VERIFY_MAX_MS
+        wide = [(P, MC.Win(w.lo - late, w.hi)) for P, w in wins]
+        spans = {self.number[P]: (w.lo - late, w.hi + late) for P, w in wins}
+        cuts = pl.LazyFrame([(self.number[P], float(w.lo), float(w.hi)) for P, w in wins], schema=dict(party=pl.Int64, lo=pl.Float64, hi=pl.Float64), orient="row")
+        spell, far = [*WHO, "spell"], 1 << 62
+        near = lambda x: x.join(cuts, on="party").filter(col("t").is_between(col("lo") - late, col("hi") + late)).drop("lo", "hi")  # noqa: E731
+        rows = near(self.read("events", wide).filter(col("kind_of").is_in(VERIFIED))).pipe(shared)
+        lost = rows.filter(col("why").is_in(list(MC.LOST_CAST)).fill_null(False)).select(*spell, x="t")
+        begun = rows.filter(~col("why").is_in(list(MC.LOST_CAST)).fill_null(False)).select(*spell, b=col("t") - zero("read_ms"))
+        held = near(frames.payload(self.parties, {"rotation": ("cast",)}, dict(spell=pl.String, what=pl.String, outcome=pl.String), spans)
+                    .with_columns(col("spell").cast(pl.Int64, strict=False)).filter(col("what").is_in(["face_hold", "face_hold_end"]))).pipe(shared)
+        holds = held.filter(col("what") == "face_hold").select(*spell, h="t")
+        ends = held.filter(col("what") == "face_hold_end").select(*spell, "outcome", "id", end="t")
+        casting = lambda P, columns, mine: (f"select {', '.join(columns)} from member_sample where {mine} and flags & {MC.SAMPLE_CASTING} and spell is not null"  # noqa: E731
+                                            if P.db.sampled else None)
+        bars = near(frames.of_parties(self.parties, spans, dict(guid=pl.Int64, t=pl.Int64, spell=pl.Int64), casting))
+        bars = (bars.sort(*spell, "t").with_columns(run=(col("t") - col("t").shift(1).over(spell) > 1.2 * MC.SAMPLE_MS).fill_null(True).cum_sum().over(spell).cast(pl.Int64))
+                .select(*spell, "run", x="t")).pipe(shared)
+        order = ["t", "rank", "nth", "id"]
+        made = (self.spaced(self.casts(wide, sources), spell, order, 350, 350).sort(*WHO, *order)
+                .with_columns(again=col("t").shift(-1).over(spell), row=pl.int_range(pl.len())).pipe(shared))
+        asof = dict(by=spell, check_sortedness=False)
+        # a cooldown row without a cast begun near it takes the first lost cast after it that no earlier row took
+        alone = (made.filter(col("source") == "cooldown").sort("t").join_asof(begun.sort("b"), left_on="t", right_on="b", strategy="nearest", **asof)
+                 .filter(~((col("t") - col("b")).abs() < 350).fill_null(False)))
+        pairs = (alone.join(lost.with_row_index("lost"), on=spell).filter(col("x") > col("t"), col("x") <= col("t") + late)
+                 .sort("row", "x", "lost").select("row", "lost"))
+
+        def claim(found):
+            gone, taken = set(), set()
+            for row, x in found.iter_rows():
+                if row not in gone and x not in taken:
+                    gone.add(row)
+                    taken.add(x)
+            return pl.DataFrame({"row": list(gone)}, schema=dict(row=pl.Int64))
+        gone = deferred(pairs, claim, dict(row=pl.Int64))
+        x = (made.join(gone.with_columns(gone=lit(True)), on="row", how="left").with_columns(col("gone").fill_null(False), from_=col("t") - MC.HOLD_NEAR_MS)
+             .sort("from_").join_asof(holds.sort("h"), left_on="from_", right_on="h", strategy="forward", **asof)
+             .with_columns(h=when(col("h") <= col("t") + MC.HOLD_NEAR_MS).then("h"))
+             .with_columns(at=col("h").fill_null(far)).sort("at").join_asof(ends.sort("end", "id"), left_on="at", right_on="end", strategy="forward", **asof)
+             .filter(~col("outcome").is_in(["cancelled", "refused"]).fill_null(False), ~col("gone") | col("outcome").eq_missing("landed"))
+             .sort("t").join_asof(bars.rename({"x": "first"}).sort("first"), left_on="t", right_on="first", strategy="forward", **asof)
+             .with_columns(run=when((col("first") - col("t") <= 1.2 * MC.SAMPLE_MS) & (col("first") < col("again").fill_null(far))).then("run").otherwise(-1),
+                           before=col("again").fill_null(far) - 1)
+             .sort("before").join_asof(bars.sort("x"), left_on="before", right_on="x", strategy="backward", by=[*spell, "run"], check_sortedness=False))
+        landed = (when(col("outcome").eq_missing("landed")).then("end").when(col("x").is_not_null())
+                  .then(pl.min_horizontal(col("x") + MC.SAMPLE_MS // 2, col("again").fill_null(far))).otherwise("t"))
+        return (x.drop("lo", "hi").with_columns(at=landed).join(cuts, on="party").filter(col("at").is_between("lo", "hi"))
+                .sort("party", "place", "at", *order).select("party", "place", "guid", "sp", "spell", "source", t="at"))
+
     def our_hits(self, wins):
         """The hits of our members in their windows, `s` seconds from the window's begin."""
         return self.once(("our_hits", self.asked(wins)), lambda: self.read("hits", wins).join(self.members(wins).select(*WHO, "place", "sp", "lo", "hi"), on=WHO)

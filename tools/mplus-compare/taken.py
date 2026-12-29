@@ -129,19 +129,21 @@ def read_log(selector, layout_path, cache_dir):
     taken = (of_fight("DamageTaken", "Friendlies")
              .filter(col("type") == "damage", col("target").is_in(list(players)), ~col("source").is_in([*players, *owner]).fill_null(False),
                      ~spell.is_in(list(MC.REDIRECTS)))
-             .join(frames.log_actors(r).select(source="actor", entry="entry", name="name"), on="source", how="left", maintain_order="left")
+             .join(frames.log_actors(r).select(source="actor", entry="entry", name="name"), on="source", how="left")
              .with_columns(t=s, size=zero("amount") + zero("overkill") + zero("absorbed") + zero("blocked"), entry=zero("entry")))
     hits = taken.filter(col("entry") != 0).select(
-        "t", member="target", unit=creature_key, name=col("name").fill_null(""), spell=when(spell.is_in(list(timeline.MELEE))).then(SWING).otherwise(spell),
+        "id", "t", member="target", unit=creature_key, name=col("name").fill_null(""), spell=when(spell.is_in(list(timeline.MELEE))).then(SWING).otherwise(spell),
         how=when(col("hit_type").is_in(list(LANDS_WCL))).then(lit("hit")).otherwise(avoided), size="size",
         whole=when(zero("unmitigated") != 0).then("unmitigated").cast(pl.Float64), entry="entry", tick=zero("tick") != 0)
     kind = col("type")
     stacks = (of_fight("Buffs", "Friendlies").filter(col("ability") == BRAWLER, col("target").eq_missing(tank), kind.is_in(STACKS))
-              .select(t=s, n=when(kind.str.ends_with("stack")).then("stack").otherwise((kind == "applybuff").cast(pl.Int64))))
+              .select("id", t=s, n=when(kind.str.ends_with("stack")).then("stack").otherwise((kind == "applybuff").cast(pl.Int64))))
     casts = (of_fight("Casts", "Enemies").filter(kind.is_in(["begincast", "cast"]), ~col("ability").is_in(list(timeline.MELEE)).fill_null(False))
-             .select(s, creature_key, "ability", kind == "begincast"))
-    direct = hits.filter(col("spell") != SWING, ~col("tick")).select("t", "unit", "spell")
-    hits, loose, stacks, casts, direct = pl.collect_all([hits, taken.filter(col("entry") == 0).select("t", "size"), stacks, casts, direct])
+             .select("id", s, creature_key, "ability", kind == "begincast"))
+    direct = hits.filter(col("spell") != SWING, ~col("tick")).select("id", "t", "unit", "spell").sort("id").drop("id")
+    got = frames.results(dict(hits=hits.sort("id").drop("id"), loose=taken.filter(col("entry") == 0).select("t", "size"), stacks=stacks.sort("id").drop("id"),
+                              casts=casts.sort("id").drop("id"), direct=direct))
+    hits, loose, stacks, casts, direct = got.values()
     swung = (col("member") == tank) & (col("spell") == SWING) if tank is not None else lit(False)
     behind = hits.with_row_index("row").filter(swung).select("row", "t", "unit").with_columns(tank=lit(f"{tank}.0"))
     keys = {f"{tank}.0", *behind.get_column("unit").unique().to_list()} if behind.height else ()
@@ -151,7 +153,8 @@ def read_log(selector, layout_path, cache_dir):
     found = near(samples, near(samples, behind.lazy(), "tank", BEHIND_S).rename({"x": "tank_x", "y": "tank_y", "facing": "heading"}), "unit", BEHIND_S)
     angle = pl.arctan2(col("y") - col("tank_y"), col("x") - col("tank_x"))
     found = found.select("row", behind=when(col("tank_x").is_not_null() & col("x").is_not_null()).then((angle - col("heading")).cos() < 0))
-    hits = hits.lazy().with_row_index("row").join(found, on="row", how="left", maintain_order="left").select(list(HITS)).collect()
+    placed = hits.lazy().with_row_index("row").join(found, on="row", how="left").sort("row").select(list(HITS))
+    hits = frames.results(dict(hits=placed))["hits"]
     actor = lambda g: actors.get(int(g.split(".")[0])) or {}  # noqa: E731
     creature = {g: actor(g).get("name") for g in fight.life}
     return a_side(str(selector), True, tank, {g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()}, read, fight, hits, creature, stacks, loose,
@@ -176,16 +179,16 @@ def read_key(path, run, instance, layout_path, label):
                        "coalesce(d.taken_auras, '') as auras from damage_taken d left join unit u on u.id=d.source "
                        f"where d.{held} order by d.t")
     s = seconds(col("t") - lo)
-    got = got.lazy().filter(~col("spell").is_in(list(MC.REDIRECTS))).with_columns(t=s).pipe(frames.shared)
+    got = got.with_row_index("row").lazy().filter(~col("spell").is_in(list(MC.REDIRECTS))).with_columns(t=s).pipe(frames.shared)
     landed = ~col("outcome").is_in(list(MC.NO_HIT_OURS))
     hits = got.filter(col("unit") != "", col("entry") != 0).with_columns(how=when(landed).then(lit("hit")).otherwise("outcome"))
     # a critical swing is left out: `clean` is what armor took ahead of its doubling
     swing = (col("how") == "hit") & (col("outcome") != "crit") & (col("clean") != -1)
     behind = when((col("front").cast(pl.Int64) != -1) & (col("member").eq_missing(tank)) & (col("spell") == SWING)).then(col("front").cast(pl.Int64) == 0)
-    direct = hits.filter(col("spell") != SWING, col("kind") == "spell").select("t", "unit", "spell")
-    hits = hits.select("t", "member", "unit", "name", "spell", "how", size=when(col("how") == "hit").then("original").otherwise(0), behind=behind,
+    direct = hits.filter(col("spell") != SWING, col("kind") == "spell").sort("row").select("t", "unit", "spell")
+    hits = hits.sort("row").select("t", "member", "unit", "name", "spell", "how", size=when(col("how") == "hit").then("original").otherwise(0), behind=behind,
                        whole=when(swing).then(unreduced(col("original"), col("clean"), col("versatility").cast(pl.Float64), col("auras"))), entry="entry")
-    hits, loose, direct = pl.collect_all([hits, got.filter(col("unit") == "").select("t", size="original"), direct])
+    hits, loose, direct = frames.results(dict(hits=hits, loose=got.filter(col("unit") == "").select("t", size="original"), direct=direct)).values()
     stacks = [((t - lo) / 1000, 0 if what == 2 else n or 1) for t, what, n in ours.q(
         "select t, what, stacks from member_aura where guid=? and run_id=? and spell=? and t between ? and ? order by id", tank, run, BRAWLER, lo, hi)] \
         if ours.q("select 1 from sqlite_master where name='member_aura'") else []
@@ -199,9 +202,10 @@ def read_key(path, run, instance, layout_path, label):
     casts = frames.query(ours.path, f"select t, type, payload from {ours.events_of('timeline', types)} where subsystem='Combat' and feature='timeline' "
                          f"and type in ({', '.join(map(repr, types))}) and run_id = {int(run)} and t between {int(lo)} and {int(hi)} order by t")
     if casts.height:
-        units = pl.LazyFrame(low, schema=dict(caster_entry=pl.Int64, caster_guid=pl.Int64, unit=pl.String), orient="row").unique(["caster_entry", "caster_guid"], keep="last")
-        casts = (casts.lazy().with_columns(payload=col("payload").str.json_decode(fields)).unnest("payload").filter(col("instance_id") == instance)
-                 .join(units, on=["caster_entry", "caster_guid"], maintain_order="left").select(s, "unit", "spell", col("type") == "enemy_cast_begin").collect())
+        units = pl.LazyFrame(low, schema=dict(caster_entry=pl.Int64, caster_guid=pl.Int64, unit=pl.String), orient="row").unique(["caster_entry", "caster_guid"], keep="last", maintain_order=True)
+        casts = (casts.with_row_index("row").lazy().with_columns(payload=col("payload").str.json_decode(fields)).unnest("payload").filter(col("instance_id") == instance)
+                 .join(units, on=["caster_entry", "caster_guid"], how="left").sort("row").select(s, "unit", "spell", col("type") == "enemy_cast_begin"))
+        casts = frames.results(dict(casts=casts))["casts"]
     return a_side(label, False, tank, {g: dict(spec=m["spec"], role=m["role"]) for g, m in key.members.items()}, read, fight, hits, creature,
                   pl.DataFrame(stacks, schema=STACKED, orient="row"), loose, {}, None, casts.rows(), direct.rows(), rows.wipes)
 

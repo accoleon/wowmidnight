@@ -1,0 +1,33 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# ///
+"""wayprof DUNGEON ways|contacts ROUTE|COUNT: where the time of a route's logs' ways, or of the contacts of the first COUNT logs, goes."""
+import cProfile
+import importlib.machinery
+import importlib.util
+import pstats
+import sys
+import time
+from pathlib import Path
+
+RUN = Path(__file__).resolve().parents[2] / "mplus-run"
+sys.path.insert(0, str(RUN))
+loader = importlib.machinery.SourceFileLoader("mplus_run", str(RUN / "mplus-run"))
+R = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_run", loader))
+sys.modules["mplus_run"] = R
+loader.exec_module(R)
+dun = R.dungeon(sys.argv[1])
+
+
+def contacts():
+    R.log_contacts(dun.records()[:int(sys.argv[3])])
+
+
+R.USE_CACHE = False
+call = contacts if sys.argv[2] == "contacts" else lambda: R.route_logs(dun, sys.argv[3])
+p, start = cProfile.Profile(), time.perf_counter()
+p.runcall(call)
+print(sys.argv[2], round(time.perf_counter() - start, 1), "s", flush=True)
+pstats.Stats(p).strip_dirs().sort_stats("tottime").print_stats(16)

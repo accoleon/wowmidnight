@@ -3,6 +3,7 @@
 # text, the exit code and the files of an `--out OUT` agree, with both times. MAIN's answer to the same ARGS is kept in $SAME (default a directory in $TMPDIR).
 main=$1 name=$2; shift 2
 here=$(cd "$(dirname "$0")/../../.." && pwd); T=${SAME:-${TMPDIR:-/tmp}/mplus-same-$USER}; mkdir -p "$T"
+export MPLUS_COMPARE_STORE=${MPLUS_COMPARE_STORE:-$main/docs/reference/mplus}   # logs not yet committed lie only in MAIN
 run(){ local d=$T/$name.$2.out s; rm -rf "$d"; s=$(date +%s%N); (cd "$1" && "tools/$3/$3" "${@:4}" ) > "$T/$name.$2" 2> "$T/$name.$2.err"; echo "exit $?" >> "$T/$name.$2"; echo $((($(date +%s%N) - s) / 1000000)) > "$T/$name.$2.ms"; }
 args(){ local a; for a in "${@:2}"; do [ "$a" = OUT ] && echo "$T/$name.$1.out" || echo "$a"; done; }
 if ! [ -s "$T/$name.main.ms" ] || [ "$(cat "$T/$name.args" 2>/dev/null)" != "$*" ]; then mapfile -t A < <(args main "$@"); run "$main" main "${A[@]}"; echo "$*" > "$T/$name.args"; fi
