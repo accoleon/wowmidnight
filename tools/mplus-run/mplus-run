@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8"]
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
 # ///
 """mplus-run - play a set of full Mythic+ keys on a slice and report it (tools/mplus-run/README.md).
 
@@ -24,11 +24,11 @@ import functools
 import hashlib
 import importlib.machinery
 import importlib.util
+import inspect
 import io
 import itertools
 import json
 import math
-import multiprocessing
 import os
 import re
 import sqlite3
@@ -38,8 +38,8 @@ import tempfile
 import time
 import tomllib
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import click
 
@@ -53,6 +53,7 @@ import front  # noqa: E402
 import offroute  # noqa: E402
 import places  # noqa: E402
 import results  # noqa: E402
+import tables  # noqa: E402
 from places import GAP_S, MELEE, Side, place_bounds, reached, spans  # noqa: E402,F401
 
 TOOL = "mplus-run"
@@ -63,8 +64,6 @@ CORRIDOR = ROOT / "tools" / "mplus-ref" / "corridor.py"
 IDLE_GAP_S = 3       # a member that deals nothing for longer is idle
 RECOVER_S = 60       # the seconds after a member stood up that still count as recovery
 WALK_YD_S = 2        # the tank walks above this speed
-FIRST, KEYS = 200, 50     # weights of a report's jobs: what the keys wait for, the keys; an analysis has `mpc.weight_of`
-JOBS = 6             # the most processes a report runs at once
 NICE = 10            # the niceness a report runs at
 FIRST_DEATH_S = 30   # a death with none of its key in this many seconds before it starts a group of deaths
 REPEAT_S = 5         # a chain that begins again this soon after its last row is the same gather
@@ -259,41 +258,47 @@ def place_rows(bounds, side, forces):
     return out
 
 
-def idle_seconds(side, damage, lo, hi):
-    """{guid: the fight seconds from lo to hi in which the member deals nothing, gaps up to IDLE_GAP_S closed}."""
-    hits = defaultdict(list)
-    for x in damage:
-        if x.amount:
-            hits[x.guid].append(x.t)
+def summed(fights, bosses):
+    """`tables.summed` of [(rows, side, bounds, boss spans)]: over their places and the phases of these."""
+    asked = []
+    for rows, side, bounds, spans_ in fights:
+        parts = [(a, b) for _, a, b, _ in reached(bounds, side.n) if b > a]
+        asked.append((rows, list(dict.fromkeys([*parts, *(p[1:] for name, a, b, _ in reached(bounds, side.n) if b > a for p in phase_parts(name, a, b, side, bosses))])), spans_))
+    return functools.partial(tables.summed, asked, IDLE_GAP_S, SHARES)
+
+
+def idle_seconds(side, sums):
+    """{guid: the fight seconds in which the member deals nothing, gaps up to IDLE_GAP_S closed}."""
     out = {}
-    for g, times in hits.items():
-        strikes = {i for a, b in spans(times, IDLE_GAP_S) for i in range(int(a), int(b) + 1)}
-        out[g] = [i for i in range(int(lo), min(side.n, int(hi))) if side.fight[i] and i not in strikes]
+    for g, times in sums.strikes.items():
+        strikes = {i for a, b in times for i in range(int(a), int(b) + 1)}
+        out[g] = [i for i in range(side.n) if side.fight[i] and i not in strikes]
     return out
 
 
-def phase_rows(bounds, side, damage, spec_of, bosses, dead=(), forces=(), need=0):
+def phase_parts(name, a, b, side, bosses):
+    """[(phase, from, to)] of a place from `a` to `b`: a boss is one part, else the gather and the stack."""
+    alive = [len(side.alive[i]) for i in range(int(a), min(side.n, int(b)))]
+    peak = max(alive, default=0)
+    cut = b if name in bosses or not peak else a + next(i for i, n in enumerate(alive) if n >= PEAK_SHARE * peak)
+    return [p for p in ((("boss", a, b),) if name in bosses else (("gather", a, cut), ("stack", cut, b))) if p[2] > p[1]]
+
+
+def phase_rows(bounds, side, sums, spec_of, bosses, dead=(), forces=(), need=0):
     """The party's damage in every place a side has entered: `gather` from the place's first blow to the second PEAK_SHARE of its most
     creatures stand in the fight at once, `stack` from there to the next place; a boss is one part. A place not finished is read to the
     end of the side, its last part `running`. `offset`: the seconds of the place before the part. `alive`: the creatures in the fight on
     average. `forces`: (t, enemy forces of a kill), as a share of the `need` of the key. `idle`: `idle_seconds` by spec; `dead`: those of
     them in one of its deaths (guid, from, to). The same rule reads ours and the log."""
     out = []
-    dt = [x.t for x in damage]
-    still = idle_seconds(side, damage, 0, side.n)
+    still = idle_seconds(side, sums)
     for name, a, b, done in reached(bounds, side.n):
         if b <= a:
             continue
-        alive = [len(side.alive[i]) for i in range(int(a), min(side.n, int(b)))]
-        peak = max(alive, default=0)
-        cut = b if name in bosses or not peak else a + next(i for i, n in enumerate(alive) if n >= PEAK_SHARE * peak)
-        parts = [p for p in ((("boss", a, b),) if name in bosses else (("gather", a, cut), ("stack", cut, b))) if p[2] > p[1]]
-        for phase, lo, hi in parts:
-            by, struck_now = Counter(), set()
-            for x in damage[bisect.bisect_left(dt, lo):bisect.bisect_left(dt, hi)]:
-                by[spec_of(x.guid)] += x.amount
-                if x.amount:
-                    struck_now.add((int(x.t), x.target))
+        for phase, lo, hi in phase_parts(name, a, b, side, bosses):
+            by = Counter()
+            for g, amount in sums.dealt[lo, hi]:
+                by[spec_of(g)] += amount
             idle, down = Counter(), Counter()
             for g, seconds in still.items():
                 there = seconds[bisect.bisect_left(seconds, int(lo)):bisect.bisect_left(seconds, int(hi))]
@@ -301,50 +306,41 @@ def phase_rows(bounds, side, damage, spec_of, bosses, dead=(), forces=(), need=0
                 down[spec_of(g)] += sum(dead_for(dead, g, i) is not None for i in there)
             fought = [len(side.alive[i]) for i in range(int(lo), min(side.n, max(int(lo) + 1, int(hi))))]
             out.append(dict(place=name, phase=phase, start=lo, offset=lo - a, seconds=hi - lo, finished=done, running=not done and hi == b,
-                            damage=sum(by.values()), struck_s=len(struck_now) / (hi - lo), specs=dict(by), idle=dict(idle), dead=dict(down),
+                            damage=sum(by.values()), struck_s=sums.struck.get((lo, hi), 0) / (hi - lo), specs=dict(by), idle=dict(idle), dead=dict(down),
                             alive=sum(fought) / max(1, len(fought)), killed=sum(lo <= t < hi for t in side.killed.values()),
                             forces_pct=100 * sum(n for t, n in forces if lo <= t < hi) / need if need else None))
     return out
 
 
-def curve_rows(bounds, damage):
+def curve_rows(bounds, sums):
     """Per finished place: the seconds from its start by which each of SHARES of its damage is dealt, and those of its last blow."""
-    dt, out = [x.t for x in damage], []
+    out = []
     for name, a, b in bounds:
         if a is None or b is None or b <= a:
             continue
-        hits = damage[bisect.bisect_left(dt, a):bisect.bisect_left(dt, b)]
-        total, run, at = sum(x.amount for x in hits), 0, {}
-        if total < 1e6:
-            continue
-        for x in hits:
-            run += x.amount
-            for q in SHARES:
-                if run >= q * total:
-                    at.setdefault(str(q), x.t - a)
-        out.append(dict(place=name, seconds=b - a, last_blow=hits[-1].t - a, at=at))
+        total, last, at = sums.curve.get((a, b), (0, 0, ()))
+        if total >= 1e6:
+            out.append(dict(place=name, seconds=b - a, last_blow=last - a, at={str(q): t - a for q, t in zip(SHARES, at)}))
     return out
 
 
-def life_rows(bounds, side, damage):
+def life_rows(bounds, side, sums):
     """The creatures killed in each finished place, by entry: the seconds they stood in the fight, the damage they took and the others
     still in the fight as they died, which tells the kill order. A creature belongs to the place its first blow fell in."""
-    took, out = Counter(), []
-    for x in damage:
-        took[x.target] += x.amount
+    out = []
     for name, a, b in bounds:
         if a is None or b is None or b <= a:
             continue
         by = defaultdict(list)
         for g, t in side.killed.items():
             if side.life[g] and a <= side.life[g][0][0] < b:
-                by[side.entry[g]].append((sum(y - x for x, y in side.life[g]), took[g], len(side.alive[min(int(t), side.n - 1)] - {g})))
+                by[side.entry[g]].append((sum(y - x for x, y in side.life[g]), sums.took.get(g, 0), len(side.alive[min(int(t), side.n - 1)] - {g})))
         out.append(dict(place=name, rows=[dict(entry=e, killed=len(v), seconds=sum(x[0] for x in v), damage=sum(x[1] for x in v), left=sum(x[2] for x in v))
                                           for e, v in by.items()]))
     return out
 
 
-def taken_rows(bounds, taken, role_of, end):
+def taken_rows(bounds, sums, role_of, end):
     """What the party took in every place a side has entered, by who took it (`tank` or `others`), creature and spell: the hits that
     landed and their damage before absorbs. A place not finished is read to second `end`."""
     out = []
@@ -352,42 +348,39 @@ def taken_rows(bounds, taken, role_of, end):
         if b <= a:
             continue
         by = defaultdict(lambda: [0, 0])
-        for x in taken:
-            if a <= x.t < b and x.original > 0 and x.entry:
-                row = by["tank" if role_of(x.guid) == "tank" else "others", x.entry, x.spell]
-                row[0] += 1
-                row[1] += x.original
+        for g, entry, spell, hits, original in sums.taken[a, b]:
+            row = by["tank" if role_of(g) == "tank" else "others", entry, spell]
+            row[0] += hits
+            row[1] += original
         out.append(dict(place=name, start=a, seconds=b - a, finished=done,
                         rows=[dict(to=k[0], entry=k[1], spell=k[2], hits=h, damage=n) for k, (h, n) in by.items()]))
     return out
 
 
 def taken_seconds(taken, role_of):
-    """A log's hits by second: [second, to, entry, spell, hits, damage before absorbs], read over any seconds as `taken_rows` reads a place."""
+    """A log's hits by second: [second, to, entry, spell, hits, damage before absorbs], read over any seconds as `taken_rows` reads a place: a plan generator (tables.py)."""
+    got = yield dict(hits=taken.lazy().filter(tables.col("original") > 0, tables.col("entry") != 0).group_by(tables.col("t").cast(int), "guid", "entry", "spell").agg(
+        hits=tables.pl.len(), original=tables.col("original").sum()))
     by = defaultdict(lambda: [0, 0])
-    for x in taken:
-        if x.original > 0 and x.entry:
-            row = by[int(x.t), "tank" if role_of(x.guid) == "tank" else "others", x.entry, x.spell]
-            row[0] += 1
-            row[1] += x.original
+    for t, g, entry, spell, hits, original in got["hits"].rows():
+        row = by[t, "tank" if role_of(g) == "tank" else "others", entry, spell]
+        row[0] += hits
+        row[1] += original
     return [[*k, *v] for k, v in sorted(by.items())]
 
 
-def heal_rows(bounds, taken, healed, role_of):
+def heal_rows(bounds, sums, role_of):
     """What keeps the party alive in each finished place: the damage before absorbs, the part absorbed, and the effective healing by who
-    heals (`healer`, `tank`, `others`) and spell. None for a log without healing."""
-    if healed is None:
-        return []
+    heals (`healer`, `tank`, `others`) and spell."""
     out, side_of = [], lambda g: {"healer": "healer", "tank": "tank"}.get(role_of(g), "others")
     for name, a, b in bounds:
         if a is None or b is None or b <= a:
             continue
         by = Counter()
-        for t, g, n, spell in healed:
-            if a <= t < b and n:
-                by[side_of(g), spell] += n
-        hits = [x for x in taken if a <= x.t < b and x.original > 0]
-        out.append(dict(place=name, seconds=b - a, taken=sum(x.original for x in hits), absorbed=sum(x.absorbed for x in hits),
+        for g, spell, n in sums.healed[a, b]:
+            by[side_of(g), spell] += n
+        original, absorbed = sums.lost.get((a, b), (0, 0))
+        out.append(dict(place=name, seconds=b - a, taken=original, absorbed=absorbed,
                         rows=[dict(by=k[0], spell=k[1], healed=n) for k, n in by.items()]))
     return out
 
@@ -398,11 +391,9 @@ def pace_rows(forces, need, bosses, end):
             for at in PACE_S}
 
 
-def band_rows(side, damage):
+def band_rows(side, sums):
     """Seconds outside boss fights and the damage in them, by the creatures that stand in the fight."""
-    per, bosses = Counter(), [(int(a), int(b)) for a, b in side.boss.values()]
-    for x in damage:
-        per[int(x.t)] += x.amount
+    bosses = [(int(a), int(b)) for a, b in side.boss.values()]
     out = {n: dict(seconds=0, damage=0) for n in CREATURE_BANDS}
     for i in range(side.n):
         if any(a <= i <= b for a, b in bosses):
@@ -410,7 +401,7 @@ def band_rows(side, damage):
         n = len(side.alive[i])
         row = out[next(k for k, (lo, hi) in CREATURE_BANDS.items() if lo <= n <= hi)]
         row["seconds"] += 1
-        row["damage"] += per[i]
+        row["damage"] += sums.seconds.get(i, 0)
     return out
 
 
@@ -426,18 +417,13 @@ def small_rows(side, leftover, place_at):
     return {p: dict(top(c)) for p, c in out.items()}
 
 
-def struck(damage, boss_spans):
+def struck(v):
     """Creatures struck per 5 s window outside boss fights."""
-    w = defaultdict(set)
-    for x in damage:
-        if not any(a <= x.t <= b for a, b in boss_spans):
-            w[int(x.t // 5)].add(x.target)
-    v = [len(x) for x in w.values()]
     share = lambda n: sum(x >= n for x in v) / max(1, len(v))
     return dict(windows=len(v), median=median(v), share_4=share(4), share_8=share(8), share_12=share(12))
 
 
-USE_CACHE = True     # `report --no-cache` turns it off; the forked processes inherit it
+USE_CACHE = True     # `report --no-cache` turns it off
 
 
 def log_pages(r):
@@ -470,7 +456,7 @@ def read_log(dun, ref):
     return json.loads(json.dumps(out)), time.monotonic() - t0
 
 
-ROUTE_LOGS = {}      # route -> (offroute.Ways of every log, the logs' own walks); read before the keys' processes start, which inherit it
+ROUTE_LOGS = {}      # route -> (offroute.Ways of every log, the logs' own walks)
 
 
 def route_logs(dun, route):
@@ -543,9 +529,9 @@ def run_deaths(record):
 
 def compute_log(dun, ref):
     r = mpc.resolve_ref(ref, mpc.WclCache(mpc.runtime_root() / "cache" / "warcraftlogs"))
-    players, owner, (actors, abilities) = r.players(), r.owner(), r.master()
+    players, (actors, abilities) = r.players(), r.master()
     entry = lambda i: actors.get(i, {}).get("gameID", 0)
-    damage, taken, side = places.log_side(mpc, dun, r)
+    rows, side = places.log_rows(mpc, dun, r)
     value, need = mpc.ref_forces(r)
     killed = {b["encounter"] for b in dun.bosses}
     bounds, why = places.log_bounds(dun, r, side)
@@ -553,16 +539,12 @@ def compute_log(dun, ref):
         raise mpc.Fail(f"no start for {places.why_said(why)}")
     forces = [(t, value.get(side.entry[g], 0)) for g, t in side.killed.items()]
     gathers = mpc.ref_gathers(r, 4)
-    try:
-        healed = sorted((r.fs(e["timestamp"]), owner.get(e.get("sourceID"), e.get("sourceID")), e.get("amount", 0), e.get("abilityGameID", 0))
-                        for e in r.events("Healing") if e["type"] == "heal" and e.get("targetID") in players)
-    except mpc.Fail:
-        healed = None
-    damage.sort(key=lambda x: x.t)
-    spec_of = lambda g: players[g]["spec"]
-    phases = phase_rows(bounds, side, damage, spec_of, {b["name"] for b in dun.bosses}, forces=forces, need=need)
+    healed, spec_of = rows.heals is not None, lambda g: players[g]["spec"]
+    (sums,), timeline, seconds_hit = mpc.frames.finished(summed([(rows, side, bounds, list(side.boss.values()))], {b["name"] for b in dun.bosses}), functools.partial(behind.log_timeline, rows.hits, spec_of),
+                                                         functools.partial(taken_seconds, rows.blows, lambda g: players[g]["role"]))
+    phases = phase_rows(bounds, side, sums, spec_of, {b["name"] for b in dun.bosses}, forces=forces, need=need)
     idle = defaultdict(list)
-    for g, seconds in idle_seconds(side, damage, 0, side.n).items():
+    for g, seconds in idle_seconds(side, sums).items():
         idle[spec_of(g)] += seconds
     total, clock = 0, []
     for t, n in sorted(forces):
@@ -576,11 +558,11 @@ def compute_log(dun, ref):
         presses = [(a, p["spec"], behind.pressed(p["spec"], casts[a])) for a, p in sorted(players.items())]
     except mpc.Fail:
         presses = []
-    out = dict(run=ref, timeline=behind.log_timeline(damage, spec_of), idle={s: sorted(v) for s, v in idle.items()}, alive=[len(x) for x in side.alive], killed=sorted(side.killed.values()), hits=taken_seconds(taken, lambda g: players[g]["role"]), presses=presses, blows=side.blows, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, damage), phases=phases, bands=band_rows(side, damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in damage)), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=run_deaths(r.record),
-               heals=heal_rows(bounds, taken, healed, lambda g: players.get(g, {}).get("role")), lives=life_rows(bounds, side, damage), lead=dict(seconds=r.lead_s, clock=r.clock()), taken=taken_rows(bounds, taken, lambda g: players[g]["role"], side.n), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
-               spells={str(i): abilities.get(i, "") for i in {x.spell for x in taken} | {x[3] for x in healed or []}}, specs=sorted(p["spec"] for p in players.values()), bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
-               places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, damage),
-               struck=struck(damage, list(side.boss.values())), gathers=len(gathers), fight=sum(side.fight),
+    out = dict(run=ref, timeline=timeline, idle={s: sorted(v) for s, v in idle.items()}, alive=[len(x) for x in side.alive], killed=sorted(side.killed.values()), hits=seconds_hit, presses=presses, blows=side.blows, reach=dict(time=r.record["clear_time_ms"] / 1000, forces=clock, bosses=sorted(b for _, b in side.boss.values())), forces_need=need, pace=pace_rows(forces, need, [b for _, b in side.boss.values()], side.n), curve=curve_rows(bounds, sums), phases=phases, bands=band_rows(side, sums), clock=dict(seconds=side.n, damage=sum(sums.seconds.values())), level=r.record["mythic_level"], time=r.record["clear_time_ms"] / 1000, deaths=run_deaths(r.record),
+               heals=heal_rows(bounds, sums, lambda g: players.get(g, {}).get("role")) if healed else [], lives=life_rows(bounds, side, sums), lead=dict(seconds=r.lead_s, clock=r.clock()), taken=taken_rows(bounds, sums, lambda g: players[g]["role"], side.n), names={str(entry(i)): a.get("name", "") for i, a in actors.items() if entry(i)},
+               spells={str(i): abilities.get(i, "") for i in {*rows.blows["spell"], *(rows.heals["spell"] if healed else ())}}, specs=sorted(p["spec"] for p in players.values()), bosses={str(e): dict(start=a, end=b, name=next((x["name"] for x in dun.bosses if x["encounter"] == e), ""), beside=front.beside(side, a, dun.creature.get(e))) for e, (a, b) in side.boss.items()},
+               places=place_rows(bounds, side, forces), split=front.split_rows(bounds, side, sums.seconds),
+               struck=struck(sums.windows), gathers=len(gathers), fight=sum(side.fight),
                out_of_combat=side.n - sum(side.fight))
     return tidy(out)
 
@@ -625,14 +607,27 @@ def fought_rows(dun, db, key, rows, side):
     return out
 
 
-def our_presses(db, key, rows, side, dead):
-    P = mpc.Party(mpc.Ours(str(db.path)), key.run, key.group, key.start_ms, key.level, key.instance)
-    P.members = key.members
-    lo, hi = key.start_ms, key.start_ms + int(rows.end * 1000)
-    casts = lambda g: mpc.dedupe_casts(mpc.our_casts(P, g, lo, hi, ("rotation", "heal", "cooldown", "item", "lust", "kick")))
-    members = [(g, m["spec"], behind.pressed(m["spec"], [((t - lo) / 1000, s, False) for t, s, _, _ in casts(g) if isinstance(s, int)]))
-               for g, m in sorted(key.members.items())]
+def pressed_casts(keys):
+    """For each of [(archive, key, `KeyRows`)] {member: [(second, spell)] of its casts}, a cooldown or item row that repeats a cast left out: a plan generator (tables.py)."""
+    opened, parties = {}, []
+    for db, key, _ in keys:
+        P = mpc.Party(opened.get(db.path) or opened.setdefault(db.path, mpc.Ours(str(db.path))), key.run, key.group, key.start_ms, key.level, key.instance)
+        P.members = key.members
+        parties.append(P)
+    ours = mpc.sides.Ours(parties)
+    wins = [(P, mpc.Win(key.start_ms, key.start_ms + int(rows.end * 1000))) for P, (_, key, rows) in zip(parties, keys)]
+    casts = ours.casts(wins, ("rotation", "heal", "cooldown", "item", "lust", "kick"))
+    got = yield dict(casts=ours.spaced(casts, [*mpc.sides.WHO, "spell"], ["t", "rank", "nth", "id"], 350, 350).select("party", "guid", "t", "spell").sort("party", "guid", "t", "spell"))
+    out = [defaultdict(list) for _ in keys]
+    for i, g, t, spell in got["casts"].rows():
+        out[i][g].append(((t - keys[i][1].start_ms) / 1000, spell))
+    return out
+
+
+def our_presses(key, side, dead, casts):
+    members = [(g, m["spec"], behind.pressed(m["spec"], [(t, s, False) for t, s in casts[g]])) for g, m in sorted(key.members.items())]
     return behind.press_rows(members, side.blows, dead)
+
 
 def second_classes(rows, side, dead):
     """One of CLASSES per second. Fight; else recover: a member dead, or RECOVER_S after the last one stood up; else draw: the
@@ -797,20 +792,34 @@ def swing_rows(db, key, rows, log):
     return out, without
 
 
-def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, log=None):
-    """The tables of one key: one read of its rows, everything counted from them. With `reach` it is read to the second from which it
-    could not be timed. `with_side`: with mplus-compare's side of the key, under `byplace`."""
-    t0 = time.monotonic()
-    db = arc.Archive(spec, runtime)
-    lost, played_to = None, span_s
-    if reach:
-        done, end = db.milestones(key, span_s)
-        lost = reach(**done)
-        lost = lost if lost is not None and lost < min(end, span_s or math.inf) else None
-        span_s = lost or span_s
-    rows = db.read(key, span_s, dun)
-    t1 = time.monotonic()
-    side = rows.side
+def read_rows(dun, asked):
+    """[(`KeyRows` with their `side`, the second from which the key could not be timed)] of [(archive, key, span_s, reach)], all read together. With `reach` a key is read
+    to the second from which it could not be timed."""
+    spans, lost = [], []
+    for db, key, span_s, reach in asked:
+        out = None
+        if reach:
+            done, end = db.milestones(key, span_s)
+            out = reach(**done)
+            out = out if out is not None and out < min(end, span_s or math.inf) else None
+        lost.append(out)
+        spans.append((db, key, out or span_s))
+    return list(zip(arc.read_keys(spans, dun) if spans else [], lost))
+
+
+def key_sums(dun, keys):
+    """[(`tables.summed`, `pressed_casts`)] of [(archive, key, `KeyRows`)], counted together."""
+    fights = []
+    for _, key, rows in keys:
+        to_us = rows.heals.lazy().filter(tables.col("target").is_in(list(key.members)))
+        counted = SimpleNamespace(hits=rows.hits, blows=rows.blows, heals=to_us)
+        fights.append((counted, rows.side, places.key_bounds(dun, rows, rows.side), [(e.start, e.end or rows.end) for e in rows.encounters]))
+    return list(zip(*mpc.frames.finished(summed(fights, {b["name"] for b in dun.bosses}), functools.partial(pressed_casts, keys)))) if keys else []
+
+
+def key_tables(dun, db, key, played_to, reach, log, rows, lost, sums, casts, kit):
+    """The tables of one key, everything counted from its rows; `sums`, `casts`: its `key_sums`."""
+    side, span_s = rows.side, lost or played_to
     way = dun.route(key.route)
     bounds = places.key_bounds(dun, rows, side)
     place_at = places.place_namer(bounds)
@@ -854,31 +863,30 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
                            seconds=kill.end - kill.start if kill else None, least_health_pct=None if kill or not left else min(left)))
     boss_spans = [(e.start, e.end or rows.end) for e in rows.encounters]
     pulls = [n for t, n in rows.route_pulls]
-    healed = [(t, g, n, spell) for t, target, n, g, spell in rows.healed if target in key.members]
-    phases = phase_rows(bounds, side, rows.damage, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses}, dead,
+    phases = phase_rows(bounds, side, sums, lambda g: key.members[g]["spec"], {b["name"] for b in dun.bosses}, dead,
                         [(t, n) for t, _, n, _ in rows.forces], rows.forces_need)
     spawn_of = {e.creature: e.spawn for e in rows.engaged}
     for p in phases:
-        p |= behind.walked(rows.damage, rows.positions, spawn_of, p["start"], p["start"] + p["seconds"])
+        p |= behind.walked(sums.on, rows.positions, spawn_of, p["start"], p["start"] + p["seconds"])
     again = db.restart_ms(key.run) if result == "archive ends" else None
     if again:
         result = "server stopped"
     out = dict(server_restart_ms=again,
         pace=pace_rows([(t, n) for t, _, n, _ in rows.forces], rows.forces_need, [b["killed"] for b in bosses if b["killed"]], rows.end),
-        heals=heal_rows(bounds, rows.taken, healed, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, rows.damage), taken=taken_rows(bounds, rows.taken, lambda g: key.members.get(g, {}).get("role"), side.n), names={str(x.entry): x.name for x in rows.taken if x.entry},
-        phases=phases, curve=curve_rows(bounds, rows.damage), bands=band_rows(side, rows.damage), clock=dict(seconds=side.n, damage=sum(x.amount for x in rows.damage)), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
+        heals=heal_rows(bounds, sums, lambda g: key.members.get(g, {}).get("role")), lives=life_rows(bounds, side, sums), taken=taken_rows(bounds, sums, lambda g: key.members.get(g, {}).get("role"), side.n), names={str(e): n for e, n in rows.blows.filter(rows.blows["entry"] != 0).unique("entry", keep="last", maintain_order=True).select("entry", "name").rows()},
+        phases=phases, curve=curve_rows(bounds, sums), bands=band_rows(side, sums), clock=dict(seconds=side.n, damage=sum(sums.seconds.values())), key=key.label, level=key.level, route=key.route, instance=key.instance, result=result, end=rows.end,
         time=done["elapsed_s"] if done else None, in_time=done["in_time"] if done else False,
         why_ended=rows.run_end["why"] if rows.run_end and not done else None,
-        deaths=len(rows.died), wipes=wipes, split=front.split_rows(bounds, side, rows.damage, wipes),
+        deaths=len(rows.died), wipes=wipes, split=front.split_rows(bounds, side, sums.seconds, wipes),
         forces=max((n for _, n, _, _ in rows.forces), default=0), forces_need=rows.forces_need, bosses=bosses,
         bosses_killed=sum(b["killed"] is not None for b in bosses), place=place_at(rows.end), last_pull=pulls[-1] if pulls else None,
         members=[m["spec"] for m in key.members.values()], classes={c: classes.count(c) for c in CLASSES}, causes=dict(top(causes)),
         places=place_rows(bounds, side, [(t, n) for t, _, n, _ in rows.forces]), out_by_place={p: dict(top(c)) for p, c in by_place.items()},
-        waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(rows.damage, boss_spans), small=small_rows(side, rows.leftover, place_at))
+        waits=waits, deaths_list=deaths, gathers=gathers, struck=struck(sums.windows), small=small_rows(side, rows.leftover, place_at))
     out["off_route"] = off_route(dun, db, key, rows, way, dead, boss_spans, place_at)
     out["holdups"] = behind.holdups(rows, rows.approaches, rows.end)
     out["fought"] = fought_rows(dun, db, key, rows, side)
-    out["presses"] = our_presses(db, key, rows, side, dead)
+    out["presses"] = our_presses(key, side, dead, casts)
     wipe = mpc.swings.first_wipe(rows.died, rows.revived, set(key.members), rows.end)
     out["first_wipe"] = list(wipe) if wipe else None
     try:
@@ -895,10 +903,7 @@ def read_key(dun, spec, runtime, key, span_s, kit, reach=None, with_side=False, 
     if quiet := db.no_fight(key, min(x for x in (rows.last, played_to, db.progress(key)["ended"]) if x)):
         quiet["place"] = places.stood_at(db, key, place_at(quiet["from_s"]), quiet["to_s"])
     out["no_fight"] = quiet
-    out = tidy(out)
-    if with_side:
-        out["byplace"] = mpc.byplace.key_side(dun, db.path, key, rows, side)
-    return out, t1 - t0, time.monotonic() - t1
+    return tidy(out)
 
 
 def off_route(dun, db, key, rows, way, dead, boss_spans, place_at):
@@ -1849,13 +1854,13 @@ def compare_groups(keys, log_of):
     return out
 
 
-def read_logs(dun, pool, wanted, notes, clock):
+def read_logs(dun, wanted, notes, clock):
     """({log: its tables}, {log that cannot be read: why}) of what `wanted(unread)` names: a log that cannot be read is replaced by the next choice."""
     logs, unread = {}, {}
     while left := [r for r in wanted(unread) if r not in logs]:
-        for run, job in [(r, pool.submit(read_log, dun, r, weight=FIRST)) for r in left]:
+        for run in left:
             try:
-                logs[run], took = job.result()
+                logs[run], took = read_log(dun, run)
                 clock.part(f"  log {run}", took)
             except mpc.Fail as e:
                 unread[run] = str(e)
@@ -1864,9 +1869,8 @@ def read_logs(dun, pool, wanted, notes, clock):
 
 
 def run_accept(args, ours, limit_s):
-    """(exit code, printed text, the points as JSON text or None) of `mplus-compare accept` of one set, level and log. Runs in a process of its
-    own, which begins with what the report has read: it takes the program's arguments and its output over."""
-    printed = io.StringIO()
+    """(exit code, printed text, the points as JSON text or None) of `mplus-compare accept` of one set, level and log."""
+    printed, called = io.StringIO(), sys.argv
     with tempfile.TemporaryDirectory() as tmp:
         points = Path(tmp) / "points.json"
         sys.argv = [str(COMPARE), "accept", *args, "--ours", ours, "--limit-sec", str(limit_s), "--json", str(points)]
@@ -1875,51 +1879,60 @@ def run_accept(args, ours, limit_s):
                 code = mpc.main() or 0
             except SystemExit as e:
                 code = e.code or 0
+            finally:
+                sys.argv = called
         got = points.read_text() if points.is_file() else None
     if code not in (0, 1):   # 1: a failed point
         raise Fail(f"mplus-compare accept {' '.join(args)} exited {code}: {printed.getvalue().strip()[-400:]}")
     return code, printed.getvalue(), got
 
 
-LOADED = {}          # arguments of a level's part -> (its options, `mpc.load` of them); read before the analyses' processes start, which inherit it
-
-
 def compare_options(args):
     return mpc.cli.commands["all"].make_context("all", list(args)).params
 
 
-def load_shared(pool, bundles):
-    """Reads what the analyses of these [arguments] have in common. One that cannot be read is left to its analyses, which say why."""
-    LOADED.clear()
-    ctxs = []
-    for args in bundles:
-        kw = compare_options(args)
-        try:
-            loaded = mpc.load(kw)
-            ctxs.append(mpc.build_ctx(kw, next(iter(mpc.ANALYSES)), loaded))
-        except mpc.Fail:
-            continue
-        LOADED[tuple(args)] = kw, loaded
-    if ctxs:
-        mpc.share(pool, ctxs)
+def compare_analyses(wanted):
+    """[(section, the parties read)] of the analyses [(arguments, name)] of `mplus-compare all`, their plans collected together: a `not run` section when the cache does
+    not cover one, None for the parties then."""
+    loaded = {}
+    mpc.sides.Ours.whole = True
 
+    def load(args):
+        if args not in loaded:
+            kw = compare_options(args)
+            try:
+                loaded[args] = kw, mpc.load(kw)
+            except mpc.Fail as e:
+                loaded[args] = kw, e
+        kw, got = loaded[args]
+        if isinstance(got, mpc.Fail):
+            raise got
+        return kw, got
 
-def compare_analysis(args, name):
-    """One analysis of `mplus-compare all`: its section (a `not run` one when the cache does not cover it) and the parties read."""
-    kw, loaded = LOADED.get(tuple(args)) or (compare_options(args), None)
-    try:
-        if loaded:
-            loaded[0].fallbacks = set()
-        ctx = mpc.build_ctx(kw, name, loaded)
+    def one(args, name):
+        kw, got = load(tuple(args))
+        met = got[0].fallbacks = set()
+        ctx = mpc.build_ctx(kw, name, got)
         if name == "tank-position" and not ctx.ref.positions():
             return None, None
-        sec = mpc.analysed(name, ctx)
-    except mpc.Fail as e:
-        sec = mpc.Section(name, f"{name}: not run")
-        sec.notes.append(str(e))
-        return sec, None
-    sec.sources += sorted(f"reference: {f}" for f in ctx.ref.fallbacks)
-    return sec, dict(ref=ctx.ref.label, ours=[o.label for o in ctx.ours], parties=[p.label for p in ctx.parties], level=ctx.level, clock=ctx.clocks())
+        sec = mpc.ANALYSES[name](ctx)
+        if inspect.isgenerator(sec):
+            tables = yield next(sec)
+            got[0].fallbacks = met
+            try:
+                sec.send(tables)
+            except StopIteration as end:
+                sec = end.value
+        sec.sources += sorted(f"reference: {f}" for f in met)
+        return sec, dict(ref=ctx.ref.label, ours=[o.label for o in ctx.ours], parties=[p.label for p in ctx.parties], level=ctx.level, clock=ctx.clocks())
+
+    out = mpc.frames.attempted([functools.partial(one, *x) for x in wanted])
+    for i, (_, name) in enumerate(wanted):
+        if isinstance(out[i], mpc.Fail):
+            sec = mpc.Section(name, f"{name}: not run")
+            sec.notes.append(str(out[i]))
+            out[i] = sec, None
+    return out
 
 
 def write_all(args, parts, where):
@@ -1990,13 +2003,8 @@ def bots_checked(archive):
     return json.loads(path.read_text()).get("bots_checked", True) if path.is_file() else True
 
 
-def build_report(dun, main, against, out, span_s, compare=True, jobs=None, give_up=True, cache=True):
+def build_report(dun, main, against, out, span_s, compare=True, give_up=True, cache=True):
     """report.json as a dict, and the seconds of each part on stderr."""
-    with mpc.forks.Forks(jobs or min(JOBS, os.cpu_count() or 1)) as pool:
-        return build_with(pool, dun, main, against, out, span_s, compare, give_up, cache)
-
-
-def build_with(pool, dun, main, against, out, span_s, compare, give_up, cache):
     global USE_CACHE
     USE_CACHE = cache
     clock, runtime = Clock(), mpc.runtime_root()
@@ -2023,11 +2031,10 @@ def build_with(pool, dun, main, against, out, span_s, compare, give_up, cache):
     ROUTE_LOGS.clear()
     walks = {}
     routes = sorted({k.route for _, keys in opened.values() for k in keys})
-    way_jobs = {route: pool.submit(route_logs, dun, route, weight=FIRST) for route in routes}
-    logs, unreadable = read_logs(dun, pool, lambda unread: list(dict.fromkeys(choices(unread))), notes, clock)
+    logs, unreadable = read_logs(dun, lambda unread: list(dict.fromkeys(choices(unread))), notes, clock)
     for route in routes:
         try:
-            found = way_jobs[route].result()
+            found = route_logs(dun, route)
         except mpc.Fail as e:
             found = None
             notes.append(f"route {route}: the logs of its corridor cannot be read, a step is off the route by the corridor alone: {e}")
@@ -2046,22 +2053,18 @@ def build_with(pool, dun, main, against, out, span_s, compare, give_up, cache):
     archives = {name: results.file_hash(db.source) for name, (db, _) in opened.items()} if cache else {}
     kept = lambda kind, *parts: runtime / "cache" / TOOL / "results" / f"{kind}-{results.digest(state, parts)}.pickle" if cache else None  # noqa: E731
     clock.part("hashed what the results come from")
-    done, wanted = {}, {}        # the kept results found; what else is computed: what -> (its kept path, a function, its arguments)
+    done, wanted = {}, {}        # the kept results found; what else is computed: what -> (its kept path, its arguments)
 
-    def ask(what, path, compute, *args):
+    def ask(what, path, *args):
         found, out = results.load(path)
         if found:
             done[what] = out
         else:
-            wanted[what] = path, compute, args
+            wanted[what] = path, args
 
-    def start(what, weight):
-        path, compute, args = wanted[what]
-        started[what] = pool.submit(results.through, path, compute, *args, weight=weight)
+    def keep(what, out):
+        done[what] = results.through(wanted[what][0], lambda: out)
 
-    def result(what):
-        return done[what] if what in done else started[what].result()
-    started = {}
     try:
         groups, specs, ids = {}, {}, {}
         if compare and logs:
@@ -2074,11 +2077,11 @@ def build_with(pool, dun, main, against, out, span_s, compare, give_up, cache):
                 ids[name] = (archives.get(name), runs, span_s if cut else str(db.path), name)
             for name in opened:
                 for _, part, args in groups[name]:
-                    ask(("accept", name, part), kept("accept", ids[name], args, dun.limit_s), run_accept, args, specs[name], dun.limit_s)
+                    ask(("accept", name, part), kept("accept", ids[name], args, dun.limit_s), args, specs[name], dun.limit_s)
             bundles = {part: [*args, "--ours", specs[main_name]] for _, part, args in groups[main_name]}
             for _, part, args in groups[main_name]:
                 for a in mpc.ANALYSES:
-                    ask(("all", part, a), kept("analysis", ids[main_name], args, a), compare_analysis, bundles[part], a)
+                    ask(("all", part, a), kept("analysis", ids[main_name], args, a), bundles[part], a)
             # A copy is cut only for a set that has something left to compute.
             todo = {x if kind == "accept" else main_name for kind, x, _ in wanted}
             for name, (db, keys) in opened.items():
@@ -2094,80 +2097,96 @@ def build_with(pool, dun, main, against, out, span_s, compare, give_up, cache):
         # Uptime and presses read every log of the level, abilities the logs the keys are compared with.
         beside_level = {lv: list(dict.fromkeys([*(r for k in opened[next(iter(opened))][1] if k.level == lv and (r := log_of(k))), *dun.level_logs(lv, unreadable)])) for lv in levels}
         side_refs = list(dict.fromkeys(r for refs in beside_level.values() for r in refs)) if bundles and dun.places else []
-        compare_what, main_name = list(wanted), next(iter(opened))
+        main_name = next(iter(opened))
         for r in dun.records():
-            ask(("contacts", r), kept("contacts", r), log_contacts, r)
-        responses = str(runtime / "cache" / "warcraftlogs")
-        side_jobs = {r: pool.submit(mpc.byplace.ref_side, str(dun.file), r, responses, weight=KEYS) for r in side_refs}
+            ask(("contacts", r), kept("contacts", r), r)
         key_whats = {n: [("key", n, i) for i in range(len(keys))] for n, (_, keys) in opened.items()}
         for n, (db, keys) in opened.items():
-            with_side = bool(side_refs) and n == main_name
             for what, k in zip(key_whats[n], keys):
                 log, asked = log_of(k), reach(k.level)
-                path = kept("key", archives.get(n), str(db.path), db.run, k.run, k.instance, k.label, span_s, asked and asked.args, with_side, log)
-                ask(what, path, read_key, dun, db.spec, runtime, k, span_s, kit, asked, with_side, log)
-        for what in wanted:
-            if what not in compare_what:
-                start(what, KEYS)
-        load_shared(pool, [args for lv, args in bundles.items() if any(("all", lv, a) in wanted for a in mpc.ANALYSES)])
-        for what in compare_what:
-            start(what, KEYS + 1 if what[0] == "accept" else mpc.weight_of(what[2]))
-        read = {n: [result(what) for what in whats] for n, whats in key_whats.items()}
-        clock.part("read the keys and built their tables")
-        for n, rows in read.items():
-            clock.part(f"  {n}: slowest key, rows", max(a for _, a, _ in rows))
-            clock.part(f"  {n}: slowest key, tables", max(b for _, _, b in rows))
-        sides = [r.pop("byplace", None) for r, _, _ in read[main_name]]
-        contacts, unread = [], []
+                path = kept("key", archives.get(n), str(db.path), db.run, k.run, k.instance, k.label, span_s, asked and asked.args, log)
+                ask(what, path, db, k, span_s, asked, log)
+        unread = []
         for r in dun.records():
+            if ("contacts", r) in wanted:
+                try:
+                    keep(("contacts", r), log_contacts(r))
+                except mpc.Fail:
+                    unread.append(r)
+        todo = [what for whats in key_whats.values() for what in whats if what in wanted]
+        have = dict(zip(todo, read_rows(dun, [wanted[what][1][:4] for what in todo])))
+        clock.part("read the keys")
+        counted = dict(zip(todo, key_sums(dun, [(*wanted[what][1][:2], have[what][0]) for what in todo])))
+        clock.part("counted their rows")
+        for what in todo:
+            keep(what, key_tables(dun, *wanted[what][1], *have[what], *counted[what], kit))
+        clock.part("built their tables")
+        analyses = [what for what in wanted if what[0] == "all"]
+        for what, got in zip(analyses, compare_analyses([wanted[what][1] for what in analyses])):
+            keep(what, got)
+        clock.part("ran mplus-compare's analyses")
+        for what in [what for what in wanted if what[0] == "accept"]:
+            keep(what, run_accept(*wanted[what][1]))
+        clock.part("ran mplus-compare accept")
+        read = {n: [done[what] for what in whats] for n, whats in key_whats.items()}
+        contacts = [done["contacts", r] for r in dun.records() if r not in unread]
+        fought = [dict(fought=r["fought"]) for rows in read.values() for r in rows]
+        unlogged = behind.unlogged(fought, [c for c in contacts if c], cor.match_spawns) if any(contacts) else None
+        clock.part("matched the logs' creatures to the spawns")
+        log_sides = {}
+        for r in side_refs:
             try:
-                contacts.append(result(("contacts", r)))
-            except mpc.Fail:
-                unread.append(r)
-        fought = [dict(fought=r["fought"]) for rows in read.values() for r, _, _ in rows]
-        unlogged = pool.submit(behind.unlogged, fought, [c for c in contacts if c], cor.match_spawns, weight=KEYS) if any(contacts) else None
-        log_sides = []
-        for r, j in side_jobs.items():
-            try:
-                log_sides.append(j.result())
+                log_sides[r], = mpc.byplace.log_sides([r], str(dun.file), str(runtime / "cache" / "warcraftlogs"))
             except mpc.Fail as e:
                 notes.append(f"log {r} is left out of abilities, uptime and presses: {e}")
-        by_place, gaps, place_jobs = {}, {}, {}
-        for lv in bundles:
+        by_place, gaps, steps, main_keys = {}, {}, {}, opened[main_name][1]
+        for lv in bundles if side_refs else ():
             level, _, own = lv.partition("-")    # `compare_groups`' part: the level, and its log when the level has more than one
-            mine = [s | {"log": log} for s, (r, _, _) in zip(sides, read[main_name]) if s and str(r["level"]) == level
-                    and (log := chosen(r["route"], r["level"], r["members"])["log"]) and own in ("", log)]
-            beside = {s["log"] for s in mine}
-            theirs = [s for s in log_sides if s["label"] in beside_level[int(level)]]
+            mine = {i: log for i, r in enumerate(read[main_name]) if str(r["level"]) == level and (log := chosen(r["route"], r["level"], r["members"])["log"]) and own in ("", log)}
+            theirs = [s for r, s in log_sides.items() if r in beside_level[int(level)]]
+            beside = set(mine.values())
             if mine and any(s["label"] in beside for s in theirs):   # none when the log of a key is left out
-                place_jobs[lv] = [pool.submit(f, logs_, mine, weight=KEYS) for f, logs_ in (
-                    (mpc.byplace.abilities, [s for s in theirs if s["label"] in beside]), (mpc.byplace.uptime, theirs), (mpc.byplace.presses, theirs))]
                 by_place[lv] = dict(log=", ".join(sorted(beside)), logs=", ".join(s["label"] for s in theirs))
+                steps[lv] = mine, theirs, beside
+                for name in mpc.byplace.NAMES:
+                    ask(("place", lv, name), kept("place", archives.get(main_name), str(opened[main_name][0].path), span_s, give_up, [s["label"] for s in theirs], sorted(mine.items()),
+                                                  [k.label for k in main_keys], name))
+        if any(what[0] == "place" for what in wanted):
+            db = opened[main_name][0]
+            again = [i for i in range(len(main_keys)) if ("key", main_name, i) not in have]
+            have.update(zip([("key", main_name, i) for i in again], read_rows(dun, [(db, main_keys[i], span_s, reach(main_keys[i].level)) for i in again])))
+            keys_read = [have["key", main_name, i][0] for i in range(len(main_keys))]
+            sides = mpc.byplace.key_sides(dun, [(db.path, k, rows, rows.side, None) for k, rows in zip(main_keys, keys_read)])
+            makes = {}
+            for what in [what for what in wanted if what[0] == "place"]:
+                mine, theirs, beside = steps[what[1]]
+                there = [s for s in theirs if s["label"] in beside] if what[2] == "abilities" else theirs
+                makes[what] = functools.partial(mpc.byplace.section, what[2], there, [sides[i] | {"log": log} for i, log in mine.items()])
+            for what, got in zip(makes, mpc.frames.attempted(makes.values())):
+                if isinstance(got, mpc.Fail):
+                    raise got
+                keep(what, got)
+        clock.part("ran the analyses by place")
         for lv, args in bundles.items():
-            parts = [result(("all", lv, a)) for a in mpc.ANALYSES]
-            if lv in place_jobs:
-                (abilities, ratios), (uptime, _), (presses, flags) = [j.result() for j in place_jobs[lv]]
+            parts = [done["all", lv, a] for a in mpc.ANALYSES]
+            if lv in steps:
+                (abilities, ratios), (uptime, _), (presses, flags) = [done["place", lv, name] for name in mpc.byplace.NAMES]
                 parts += [(s, None) for s in (abilities, uptime, presses)]
                 by_place[lv] = dict(ratios=ratios, flags=flags) | by_place[lv]
             gaps[str(lv)] = write_all(args, parts, out / f"compare-{lv}")
-        if bundles:
-            clock.part("waited for mplus-compare's analyses")
         doc = dict(dungeon=dun.key, name=dun.name, gives_up=dict(spare_s=dun.spare_s, death_s=dun.death_s) if any(map(reach, levels)) else None, limit_s=dun.limit_s, span_s=span_s, main=next(iter(opened)), sets={}, logs=logs, route_logs=walks, notes=notes, byplace=by_place,
                    unchecked=[n for n, (db, _) in opened.items() if bots_checked(db.source) is False],
                    bots_differ={n: found for n, (db, _) in opened.items() if isinstance(found := bots_checked(db.source), dict)})
         for name, (db, keys) in opened.items():
-            rows = [r | dict(log=c["log"], log_own=c["own"], log_shares=c["shared"]) for r, _, _ in read[name] for c in [chosen(r["route"], r["level"], r["members"])]]
+            rows = [r | dict(log=c["log"], log_own=c["own"], log_shares=c["shared"]) for r in read[name] for c in [chosen(r["route"], r["level"], r["members"])]]
             by = {str(lv): level_summary([k for k in rows if k["level"] == lv]) for lv in sorted({k["level"] for k in rows})}
             runs = sorted({k.run for k in keys})
             doc["sets"][name] = dict(archive=str(db.source), runs=runs, build=db.build(runs[0]), levels=by, keys=rows)
         if unread:
             notes.append(f"logs {', '.join(unread)} cannot be read: their creatures do not count for *Pulls no log makes*")
-        doc["unlogged"] = sorted(unlogged.result()) if unlogged else None
-        clock.part("matched the logs' creatures to the spawns")
-        running = [(name, part, result(("accept", name, part))) for name, parts in groups.items() for _, part, _ in parts]
+        doc["unlogged"] = sorted(unlogged) if unlogged else None
+        running = [(name, part, done["accept", name, part]) for name, parts in groups.items() for _, part, _ in parts]
         doc["compare"] = dict(accept=finish_accept(running, out), gaps=gaps) if running else None
-        if running:
-            clock.part("waited for mplus-compare accept")
     finally:
         if cut_dir.is_dir():
             for f in cut_dir.iterdir():
@@ -2318,13 +2337,13 @@ def span_of(dun, span):
 @click.option("--span", type=click.FloatRange(min=0), help="cut every key at this second (default: the dungeon's give-up time; 0: read whole keys)")
 @click.option("--compare/--no-compare", default=True, help="run mplus-compare accept and all (the longest part)")
 @click.option("--give-up/--no-give-up", default=True, help="read a key only to the second from which it cannot be timed")
-@click.option("--jobs", type=click.IntRange(min=1, max=JOBS), help=f"processes (default: up to {JOBS})")
+@click.option("--jobs", type=click.IntRange(min=1), help="has no effect: the report is one process", hidden=True)
 @click.option("--cache/--no-cache", default=True, help="keep each result by what it was computed from, and reuse it (default)")
 def report(archive, dungeon_key, against, out, span, compare, give_up, jobs, cache):
     """Every table for one set beside older sets and the reference logs, all counted over the same span."""
     os.nice(max(0, NICE - os.nice(0)))
     dun = dungeon(dungeon_key)
-    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, jobs, give_up, cache)
+    doc = build_report(dun, archive, against, out, span_of(dun, span), compare, give_up, cache)
     (out / "report.json").write_text(json.dumps(written(doc), indent=1) + "\n")
     text = render(doc, dun)
     (out / "report.md").write_text(text)
@@ -2353,9 +2372,7 @@ def changes(archive, against, feature, kind, where, by, value, within, then, mer
     dun = dungeon(dungeon_key) if dungeon_key else None
     sets = [named(s) for s in (archive, *against)]
     args = (mpc.runtime_root(), feature, kind, where, by, value, within, merge, then, level, span)
-    with ProcessPoolExecutor(min(8, len(sets)), mp_context=multiprocessing.get_context("fork")) as pool:
-        jobs = [pool.submit(change_rows, dun, spec, *args, i == 0) for i, (_, spec) in enumerate(sets)]
-        done = [j.result() for j in jobs]
+    done = [change_rows(dun, spec, *args, i == 0) for i, (_, spec) in enumerate(sets)]
     print(f"{feature}.{kind}" + "".join(f" {w}" for w in where))
     for line in change_stall_lines([n for n, _ in sets], [stalls for _, _, stalls in done]):
         print(line)
@@ -2482,4 +2499,4 @@ def main():
 
 
 if __name__ == "__main__":
-    mpc.forks.leave(main)
+    main()

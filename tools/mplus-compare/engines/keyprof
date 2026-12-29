@@ -1,12 +1,13 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.5,<9", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
+# dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
 # ///
-"""keyprof ARCHIVE DUNGEON: mplus-run's `read_key` of one key and `compute_log`, `route_logs` of its log under the profiler, inclusive seconds by function."""
+"""keyprof ARCHIVE DUNGEON [MAIN]: the steps of `mplus-run report` over all keys with their seconds; the tables of every key and its log are compared with those of the checkout MAIN."""
 import cProfile
 import importlib.machinery
 import importlib.util
+import json
 import pstats
 import sys
 import time
@@ -19,29 +20,34 @@ loader = importlib.machinery.SourceFileLoader("mplus_run", str(RUN / "mplus-run"
 R = importlib.util.module_from_spec(importlib.util.spec_from_loader("mplus_run", loader))
 sys.modules["mplus_run"] = R
 loader.exec_module(R)
-if hasattr(R, "load_compare") and not getattr(R, "mpc", None):
-    R.mpc = R.load_compare()
 R.USE_CACHE = False
+last = time.perf_counter()
+
+
+def lap(name):
+    global last
+    print(f"{name:22} {time.perf_counter() - last:6.2f} s", flush=True)
+    last = time.perf_counter()
+
+
 dun = R.dungeon(sys.argv[2])
 db = R.arc.Archive(sys.argv[1], R.mpc.runtime_root())
 keys = db.keys(R.mpc.SPEC_NAMES, dun.mode)
 kit = tomllib.loads((RUN / "defensives.toml").read_text())
 kit = {part: kit.get(part, {}) for part in ("own", "party", "race")}
-k = keys[0]
-log = dun.log_beside(k.route, k.level, [m["spec"] for m in k.members.values()], {})["log"]
-for name, call in (("route_logs", lambda: R.route_logs(dun, k.route)), ("compute_log", lambda: R.compute_log(dun, log)),
-                   ("read_key", lambda: R.read_key(dun, db.spec, R.mpc.runtime_root(), keys[1], None, kit, None, True, log))):
-    a = time.perf_counter()
-    try:
-        call()
-    except Exception as e:
-        print(name, type(e).__name__, e)
-    print(f"== {name}: {time.perf_counter() - a:.2f} s")
-    p = cProfile.Profile()
-    p.enable()
-    try:
-        call()
-    except Exception:
-        pass
-    p.disable()
-    pstats.Stats(p).strip_dirs().sort_stats("cumtime").print_stats(26)
+logs = [dun.log_beside(k.route, k.level, [m["spec"] for m in k.members.values()], {})["log"] for k in keys]
+lap("start")
+have = R.read_rows(dun, [(db, k, None, None) for k in keys])
+lap("read_rows")
+sums = R.key_sums(dun, [(db, k, rows) for k, (rows, _) in zip(keys, have)])
+lap("key_sums")
+p = cProfile.Profile()
+p.enable()
+out = [R.key_tables(dun, db, k, None, None, log, *h, *s, kit) for k, log, h, s in zip(keys, logs, have, sums)]
+p.disable()
+lap("key_tables")
+pstats.Stats(p).strip_dirs().sort_stats("cumtime").print_stats(14)
+last = time.perf_counter()
+theirs = R.compute_log(dun, logs[0])
+lap("compute_log")
+json.dump(dict(keys=out, log=theirs), open(Path(sys.argv[3]) / "new.json", "w"), default=str)

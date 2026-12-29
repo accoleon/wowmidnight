@@ -3418,7 +3418,7 @@ ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "hea
 
 def analysed(name, ctx):
     """The Section of one analysis. One that calculates in Polars is a generator: it yields its plan, a lazy frame a table, and is sent the results."""
-    return frames.finished(functools.partial(ANALYSES[name], ctx))
+    return frames.finished(functools.partial(ANALYSES[name], ctx))[0]
 
 
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
@@ -4282,7 +4282,7 @@ def place_options(f):
 def run_places(names, kw, ctx):
     """The sections of byplace.NAMES asked for, from one read of the logs and keys."""
     logs, keys = byplace.collect(ctx, kw["dungeon"])
-    return [frames.finished(functools.partial(byplace.section, n, logs, keys, kw["length"]))[0] for n in names]
+    return [sec for sec, _ in frames.finished(*(functools.partial(byplace.section, n, logs, keys, kw["length"]) for n in names))]
 
 
 def make_place_command(name):

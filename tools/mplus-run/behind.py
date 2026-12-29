@@ -78,15 +78,19 @@ def press_rows(members, blows, dead=(), end=math.inf):
 # ---------------------------------------------------------------- damage over the clock
 
 def log_timeline(damage, spec_of):
-    """{second: [creatures struck, {entry: damage}, {spec: damage}]} of a log's hits."""
-    by, specs, hit = defaultdict(Counter), defaultdict(Counter), defaultdict(set)
-    for x in damage:
-        if x.amount:
-            s = max(0, int(x.t))
-            by[s][str(x.entry)] += x.amount
-            specs[s][spec_of(x.guid)] += x.amount
-            hit[s].add(x.target)
-    return {str(s): [len(hit[s]), dict(by[s]), dict(specs[s])] for s in by}
+    """{second: [creatures struck, {entry: damage}, {spec: damage}]} of the frame of a log's hits: a plan generator (tables.py)."""
+    from polars import col
+    x = damage.lazy().filter(col("amount") != 0).with_columns(s=col("t").cast(int).clip(0)).with_row_index("n")
+    got = yield dict(
+        count=x.group_by("s").agg(col("target").n_unique(), n=col("n").min()).sort("n").select("s", "target"),
+        entries=x.group_by("s", "entry").agg(col("amount").sum(), n=col("n").min()).sort("n").select("s", "entry", "amount"),
+        guids=x.group_by("s", "guid").agg(col("amount").sum(), n=col("n").min()).sort("n").select("s", "guid", "amount"))
+    by, specs = defaultdict(dict), defaultdict(Counter)
+    for s, entry, amount in got["entries"].rows():
+        by[s][str(entry)] = amount
+    for s, g, amount in got["guids"].rows():
+        specs[s][spec_of(g)] += amount
+    return {str(s): [n, by[s], dict(specs[s])] for s, n in got["count"].rows()}
 
 
 def log_window(log, start, seconds):
@@ -120,12 +124,11 @@ def log_clock(timeline, ours, end):
     return theirs, None if at is None else end - at
 
 
-def walked(damage, positions, spawn_of, lo, hi):
+def walked(on, positions, spawn_of, lo, hi):
     """Seconds lo to hi of a key: the damage by "spawn|entry", the tank's yards and its first and last place."""
     by, yd, start, stop, previous = Counter(), 0.0, None, None, None
-    for x in damage:
-        if x.amount and lo <= x.t < hi:
-            by[f"{spawn_of.get(x.target, 0)}|{x.entry}"] += x.amount
+    for target, entry, amount in on[lo, hi]:
+        by[f"{spawn_of.get(target, 0)}|{entry}"] += amount
     for t, x, y in positions:
         if lo <= t < hi:
             start, stop = start or (x, y), (x, y)

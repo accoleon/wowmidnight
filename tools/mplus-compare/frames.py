@@ -80,11 +80,11 @@ def attempted(makes):
     return out
 
 
-def finished(make):
-    """`attempted` of one function; it raises its failure."""
-    out, = attempted([make])
-    if isinstance(out, MC.Fail):
-        raise out
+def finished(*makes):
+    """`attempted` of these functions; it raises the first failure."""
+    out = attempted(makes)
+    if failed := next((x for x in out if isinstance(x, MC.Fail)), None):
+        raise failed
     return out
 
 
