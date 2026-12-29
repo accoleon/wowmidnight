@@ -128,6 +128,8 @@ for d in framework roadmap locks reference/media reference/pages reference/cores
     fi
 done
 
+[ -x "$RR/bin/roadmap" ] || info "bin/roadmap: missing - build the roadmap tool with tools/roadmap/build.sh"
+
 echo
 echo "Next (README.md): ./update-client.sh <retail client dir>, ./build-trinitycore.sh,"
 echo "./extract-client-data.sh, ./update-tdb.sh, then start the stack."

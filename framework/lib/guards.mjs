@@ -1321,7 +1321,7 @@ export function itemOfBranch(name, cfg = DEFAULTS) {
 export function roadmapLifecycles(runner) {
   const cfg = runner.cfg;
   const override = process.env.WOW_ROADMAP_CMD;
-  const r = override ? runner.run(override, ["ids"]) : runner.run(cfg.python, [cfg.roadmap, "ids"]);
+  const r = override ? runner.run(override, ["ids"]) : runner.run(`${runner.root}/${cfg.roadmap}`, ["ids"]);
   if (r.code !== 0) return { map: new Map(), error: `roadmap ids failed (${r.err || r.code})` };
   const map = new Map();
   for (const l of lines(r.out)) {
@@ -1342,7 +1342,7 @@ export function queuedBranches(runner) {
   const cfg = runner.cfg;
   const override = process.env.WOW_ROADMAP_CMD;
   const args = ["queue", "status", "--json"];
-  const r = override ? runner.run(override, args) : runner.run(cfg.python, [cfg.roadmap, ...args]);
+  const r = override ? runner.run(override, args) : runner.run(`${runner.root}/${cfg.roadmap}`, args);
   const none = (error) => ({ names: new Set(), landed: new Map(), error });
   if (r.code !== 0) return none(`roadmap queue status failed (${r.err || r.code})`);
   try {
@@ -1794,13 +1794,13 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
   if (existsSync(`${runner.root}/${cfg.roadmap}`)) {
     if (existsSync(`${runner.root}/${cfg.roadmapMaster}`)) rmArgs = ["check", "--json", "--root", runner.root];
     else {
-      const where = run(cfg.python, [cfg.roadmap, "where"]).out.trim();
+      const where = run(`${runner.root}/${cfg.roadmap}`, ["where"]).out.trim();
       if (where && where.startsWith("/") && existsSync(where)) rmArgs = ["check", "--json"];
     }
   }
   if (rmArgs) {
     roadmap.applicable = true;
-    const rmRun = run(cfg.python, [cfg.roadmap, ...rmArgs]);
+    const rmRun = run(`${runner.root}/${cfg.roadmap}`, rmArgs);
     // Parse first, gate on the document, not on the exit code: `check` exits 1 on findings *with* its
     // full document on stdout, and the findings it printed are the whole verdict.
     try {

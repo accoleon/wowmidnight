@@ -2,7 +2,7 @@
 #
 # run-all.sh - runs this repository's test suites.
 #
-#   ./check.sh            every suite
+#   ./check.sh            every suite, except those that run only when their own tool changes (`+` in the list)
 #   ./check.sh --staged   the suites of the tools the staged paths belong to (the pre-commit hook)
 #   ./check.sh --list     print the suites and the paths that select them, and exit
 #   ./check.sh -j N       run N suites at once (default: min(nproc/2, 8))
@@ -13,7 +13,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 1
 
-# suite | the paths (bash patterns, `*` crosses `/`) whose commit runs it. A suite without paths runs only in the full check.
+# suite | the paths (bash patterns, `*` crosses `/`) whose commit runs it. A suite without paths runs only in the full check;
+# one whose paths start with `+` runs only for a commit that touches them.
 SUITES=(
     "framework/tests/guard-memo.sh | framework/lib/guards.mjs"
     "framework/tests/guards-fixes.sh | framework/*"
@@ -30,7 +31,7 @@ SUITES=(
     "tools/isolate/tests/isolate.test.ts | tools/isolate/*"
     "tools/publish/tests/selftest.sh | tools/publish/*"
     "tools/queue/tests/selftest.py | tools/queue/*"
-    "uv run --quiet --with pytest --with hypothesis --with pytest-xdist python -m pytest -q -n 4 -p no:cacheprovider tools/roadmap/tests | tools/roadmap/*"
+    "tools/roadmap/build.sh --test | +tools/roadmap/*"
     "tools/selfupdate/tests/full.sh | tools/selfupdate/*"
     "tools/selfupdate/tests/rebase.sh | tools/selfupdate/* update-trinitycore.sh extract-client-data.sh"
     "tools/selfupdate/tests/stopswap.sh | tools/selfupdate/* update-client.sh extract-client-data.sh"
@@ -77,13 +78,13 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OB
       GIT_COMMON_DIR GIT_PREFIX GIT_CEILING_DIRECTORIES
 
 selected() { # selected <suite> <pattern>...
-    [ "$staged" = 1 ] || return 0
+    if [ "$staged" = 0 ]; then [[ ${2:-} != +* ]]; return; fi
     local suite="$1" path pattern; shift
     for path in "${paths[@]}"; do
         [ "$path" != "$suite" ] || return 0
         for pattern in "$@"; do
             # shellcheck disable=SC2053  # the right side is a pattern
-            [[ $path == $pattern ]] && return 0
+            [[ $path == ${pattern#+} ]] && return 0
         done
     done
     return 1

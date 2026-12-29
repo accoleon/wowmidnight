@@ -1,8 +1,1 @@
-#!/usr/bin/env python3
-"""roadmap - this repo's roadmap CLI; the program is roadmap_cli.py, a module so that Python keeps it compiled."""
-import sys
-
-import roadmap_cli
-
-if __name__ == "__main__":
-    sys.exit(roadmap_cli.main())
+/home/accoleon/wowmidnight-runtime/bin/roadmap

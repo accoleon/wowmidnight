@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# post-merge - rebuild and install the roadmap tool when a merge into the main checkout changed its source, so that the
+# landing's own roadmap write already runs the merged version. A failed build keeps the installed one.
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ "$top" = "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")" ] || exit 0
+git diff --quiet ORIG_HEAD HEAD -- tools/roadmap/src tools/roadmap/Cargo.toml tools/roadmap/Cargo.lock \
+    tools/roadmap/build.sh tools/roadmap/systemd && exit 0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+"$top/tools/roadmap/build.sh" >&2 || echo "post-merge: tools/roadmap/build.sh failed; the installed roadmap tool is unchanged" >&2

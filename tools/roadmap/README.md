@@ -38,7 +38,6 @@ tools/roadmap/roadmap stats                # counts per region/lifecycle
 tools/roadmap/roadmap vocab                # the closed enums, record fields and table columns, as data
 tools/roadmap/roadmap dump                 # the master as canonical JSONL
 tools/roadmap/roadmap import file.jsonl    # rebuild the master from canonical JSONL (migration/recovery)
-tools/roadmap/roadmap setup-git            # install the git driver that diffs the master as JSONL
 ```
 
 `--root <dir>` (or `$ROADMAP_ROOT`) selects the repo root; the default is the root resolved from the script. The
@@ -55,7 +54,7 @@ newest 14 UTC days; `backup --install|--uninstall|--status` drives the hourly `w
 (`tools/roadmap/systemd/`, copied with the main checkout's path). `roadmap restore <stamp> [--dry-run]` backs up
 the current master first and carries the later events over. From a linked
 worktree only `run add` and `run acceptance` may write (exit 2 otherwise);
-an explicit fixture master bypasses the gate. `roadmap relocate` moves a tracked master and `bots.bundle` from the main checkout into the runtime dir.
+an explicit fixture master bypasses the gate.
 
 ## Item notes
 
@@ -70,9 +69,7 @@ oldest first, as `#id YYYY-MM-DD HH:MM author[ session]: text` with `(superseded
 entry's text (what `--fields note` and the `list` column print). `dump` writes `{"kind":"note",...}` lines after the
 items and `import` reads them (an older dump whose item lines carry `note` becomes one entry each); `check` flags a note
 whose item or retiring entry is missing; `log N` records each append and retirement. `tools/queue/drain` writes its
-status lines with `--note-by queue`. `items.note` remains as an unused blank column; the schema-19 upgrade (any
-write, or `migrate`) turns each old non-empty note into the item's first entry, stamped with the item's last logged
-note write.
+status lines with `--note-by queue`. `items.note` remains as an unused blank column.
 
 ## Reading output: `--fields`, `--brief`, `--width`, `--json`
 
@@ -113,7 +110,7 @@ pointer, or a terminal lifecycle with no `delivered` excerpt. A lifecycle change
 The master is binary, so none of it is hand-editable. `dump` prints the **canonical JSONL** (one record
 per line in `vocab`'s field order, sorted by num, so a mutation's diff is that one line), and `import`
 reads that text back. That is how the fixtures are built and how to recover. `import` refuses a stream
-with findings, or one carrying a schema-1 field (`key`, `id`, `rank`).
+with findings, one with an unknown field, and a target master of another schema version.
 
 ## The `L` cell: `L<n>` / `D<n>`
 
@@ -127,9 +124,22 @@ validates the token's shape; it resolves the line only where the archive file is
 | `$RUNTIME_ROOT/roadmap/items.sqlite` | the master — the only artifact, tool-only (never hand-edit), outside git |
 | `$RUNTIME_ROOT/roadmap/backups/` | the hourly online backups (`roadmap backup`, `restore`) |
 | `tools/roadmap/systemd/` | `wow-roadmap-backup.{service,timer}` (`roadmap backup --install`) |
-| `tools/roadmap/roadmap` | this CLI (Python 3, stdlib only — `sqlite3` is stdlib) |
-| `tools/roadmap/sqlite-textconv` | the git textconv that renders the master as canonical JSONL |
-| `tools/roadmap/tests/` | pytest unit tests of the CLI module, offline (`uv run --with pytest --with hypothesis python -m pytest -q tools/roadmap/tests`) |
+| `tools/roadmap/roadmap` | this CLI: a link to the built program, `/home/accoleon/wowmidnight-runtime/bin/roadmap` |
+| `tools/roadmap/src/` | its Rust source; `schema.sql` is the whole schema |
+| `tools/roadmap/tests/cli.rs` | the tests: one process per call on a master of their own |
+| `tools/roadmap/build.sh` | builds and installs the program; `--test` runs the tests |
+
+## Building
+
+`tools/roadmap/build.sh` builds with the Rust version it names (through mise) and replaces the installed program in one
+rename, so every checkout uses the new one at once. The post-merge hook runs it in the main checkout when a merge changes
+`tools/roadmap/`; run it by hand on a fresh clone or after a commit made directly on main. `./check.sh --staged` runs the
+tests when a commit touches `tools/roadmap/`; the full `./check.sh` does not. A checkout elsewhere points the link at its
+own `$RUNTIME_ROOT/bin/roadmap`.
+
+A changed table is a change to `schema.sql`, `SCHEMA_VERSION` and an upgrade step for the existing master: the program
+refuses a master of any other version. The verification plan's steps are parsed by `tools/lib/vplan_steps.py` (Python,
+shared with the queue drainer), which `vplan set`, `vplan check` and `queue add` call.
 
 ## Where `check` runs by itself
 
@@ -156,7 +166,6 @@ tools/roadmap/roadmap run status 423       # run count + the newest acceptance r
 tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, $/h
 tools/roadmap/roadmap cost --by-route      # route_cost per route+phase (add a number for one item)
 tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase
-tools/roadmap/roadmap migrate              # an older schema -> the current one, in one transaction (any write does this itself)
 ```
 
 ## Claims, acceptance, transit
@@ -191,4 +200,4 @@ it; a failed promote or live watch reverts those merges on main with a `git reve
 servers. A held schema batch keeps the conf merged with the binary. A `repo` head whose diff touches `configs/` is
 merged, the servers restart, the live watch runs, and a failed watch reverts the merge, restarts again and fails the head;
 a repo head that leaves `configs/` alone lands without a restart. The queue table is operational state: `dump` and
-`import` leave it alone, and the schema-20 upgrade adds the two conf columns in place.
+`import` leave it alone.
