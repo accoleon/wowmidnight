@@ -52,7 +52,7 @@ def seconds(ms):
 
 def results(plan):
     """{name: DataFrame} of {name: LazyFrame}: the one place a plan is collected, all its frames together, so that what they share is read and computed once."""
-    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming")))
+    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming"))) if plan else {}
 
 
 def finished(sections):
