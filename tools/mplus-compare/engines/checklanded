@@ -25,7 +25,7 @@ for path in sys.argv[3:]:
     ref, _, parties, _, _ = loaded = M.load(kw)
     ctx = M.build_ctx(kw, "cooldowns", loaded)
     wins = M.window_parties(ctx)
-    found = M.sides.of(ref, tuple(parties)).landed(wins, M.ALL_SOURCES).collect()
+    found = M.frames.results(dict(landed=M.sides.of(ref, tuple(parties)).landed(wins, M.ALL_SOURCES)))["landed"]
     rows = off = 0
     for P, w in wins:
         for g in P.members:
