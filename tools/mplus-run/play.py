@@ -37,6 +37,7 @@ PREP_S = 300       # after the staging every party is through its preparation fo
 CHECK_POLL_S = 1   # the check of the bots looks for a party that is prepared: its key starts some 15 s later
 ROTATION_SCRIPT = "contrib/bots/rotation-dsl/compile_dsl.py"
 RECHECK_S, RECHECK_PAUSE_S = 60, 5   # a party with a bot that differs is compared again for this long after its first comparison, with this pause before each time
+HEAL_POTION, HEAL_POTIONS = 271884, 5   # what each member of a reference party carries: enough for its cooldown over a key
 EXIT_BOTS = 3      # the set is whole and saved, but a staged bot differs from its logged player or the check gave no answer
 
 
@@ -169,6 +170,22 @@ def settings(paths):
     return out
 
 
+def carry_potions(text):
+    """The stage text with HEAL_POTIONS healing potions for each bot. A log holds what its player drank, not what it carried."""
+    gives = re.compile(rf"\s+\.bots give \S+ {HEAL_POTION} \d+\s*(#.*)?")
+    out, bot = [], None
+    for line in [*(line for line in text.splitlines() if not gives.fullmatch(line)), None]:
+        if bot and (line is None or not line[:1].isspace()):
+            out.append(f"  .bots give {bot} {HEAL_POTION} {HEAL_POTIONS}")
+            bot = None
+        if line is None:
+            break
+        if m := re.match(r"bot[ \t]+(\S+)", line):
+            bot = m[1]
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
 def reference_stages(shell, runs):
     """The stage text of each stored raider.io run, through the reference store `stack.sh --ref run:RUN` stages from; a run that is not stored yet is
     fetched first, and one without a stage gets it."""
@@ -186,7 +203,7 @@ def reference_stages(shell, runs):
                 code, text = find()
         if code:
             raise PlayError(f"run {run} has no party to stage: {text.strip()[-400:]}")
-        texts.append(Path(text.strip().splitlines()[-1]).read_text(encoding="utf-8"))
+        texts.append(carry_potions(Path(text.strip().splitlines()[-1]).read_text(encoding="utf-8")))
         if not route_of(texts[-1]):
             print(f"run {run}: the dungeon's guide has no route of it, so its party takes the default one (tools/mplus-ref/mplus-ref route {run} --write)", flush=True)
     return texts
