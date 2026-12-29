@@ -2,7 +2,7 @@
 #
 # statusline-posttool.sh - Claude Code PostToolUse hook (Bash): after a command that can change the
 # live or slice state, refresh the status-line cache synchronously (~0.7 s), so the redraw that
-# follows the tool result already shows it (item 539: a `docker stop` of live left `live=bots … up`
+# follows the tool result already shows it (item 539: a `docker stop` of live left `live up …`
 # on the bar until a later redraw). Every other command costs one jq + one regex.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

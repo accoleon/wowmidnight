@@ -18,6 +18,7 @@ NOW="$(date +%s)"
 # is computed against exactly NOW, however slow the run or wherever a minute boundary falls.
 export WOW_NOW="$NOW"
 ESC=$'\033'
+export WOW_COMPILER_CMD=false   # no compile service
 WK=604800  # seven_day window, seconds
 
 # A fresh cache (mtime now) keeps statusline.sh from launching statusline-refresh.sh detached.
@@ -129,7 +130,7 @@ absent "no pace cache: no api segment" "api " "$OUT"
 printf '#!/bin/sh\ntouch "%s/refreshed"\n' "$TMP" >"$TMP/refresh-stub"; chmod +x "$TMP/refresh-stub"
 export WOW_REFRESH_CMD="$TMP/refresh-stub"
 stale() { # age_seconds -> $OUT
-    printf 'live=bots abcdef12 | slices:0 | open:1' >"$CACHE"
+    printf 'live up@1 | slices:0 | open:1' >"$CACHE"
     touch -d "@$((NOW - $1))" "$CACHE"; rm -f "$TMP/refreshed"
     OUT="$(printf '{}' | NO_COLOR=1 "$TOOL" 2>&1)"
 }
@@ -143,7 +144,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$TMP/refreshed" ] && break; sleep 0.1; d
 contains "a stale cache launches the refresh" "yes" "$([ -f "$TMP/refreshed" ] && echo yes)"
 stale 7300
 contains "2 h cache is marked in hours" "(2h ago)" "$OUT"
-printf 'live=bots abcdef12' >"$CACHE"; touch -d "@$((NOW - 300))" "$CACHE"
+printf 'live up@1' >"$CACHE"; touch -d "@$((NOW - 300))" "$CACHE"
 OUT="$(printf '{}' | "$TOOL" 2>&1)"
 contains "colour mode dims the marker" "${ESC}[2m(5m ago)${ESC}[0m" "$OUT"
 
@@ -161,6 +162,55 @@ contains "extract --stop-live refreshes" "yes" "$(posttool './extract-client-dat
 contains "git status does not" "no" "$(posttool 'git status --short')"
 exit_is "hook exits 0 on an empty stdin" 0 "$(: | "$HOOK"; echo $?)"
 unset WOW_REFRESH_CMD
+
+# ---- the live, landing and build segments
+bar() { # cached line -> $OUT
+    printf '%s' "$1" >"$CACHE"
+    OUT="$(printf '{}' | "$TOOL" 2>&1)"
+}
+# shellcheck disable=SC2016  # the stand-in expands it
+printf '#!/bin/sh\necho "{\\"jobs\\": 32, \\"running\\": $JOBS_NOW}"\n' >"$TMP/compiler-stub"; chmod +x "$TMP/compiler-stub"
+export WOW_COMPILER_CMD="$TMP/compiler-stub" JOBS_NOW=12 NO_COLOR=1
+bar "live up@$((NOW - 11520)) | landing #1903 | slices:2 | open:140"
+check "live, landing, build" "live up 3h12m | landing #1903 | build 12/32 | slices:2 | open:140" "$OUT"
+JOBS_NOW=0; bar "live up@$((NOW - 11520)) | slices:2 | open:140"
+check "nothing lands or compiles" "live up 3h12m | slices:2 | open:140" "$OUT"
+unset NO_COLOR
+bar "live r3 up@$((NOW - 60)) !restart | slices:2 | open:140"
+contains "the restart count is red" "${ESC}[1;31mr3${ESC}[0m" "$OUT"
+contains "the restart warning is red" "${ESC}[1;31m!restart${ESC}[0m" "$OUT"
+export WOW_COMPILER_CMD=false
+
+# ---- the refresh: docker, git and the roadmap are stand-ins in a copy of the tree
+FIX="$TMP/fix"; mkdir -p "$FIX/tools/hooks" "$FIX/tools/roadmap" "$FIX/tools/usage" "$FIX/stacks/active" "$FIX/bin"
+cp "$HERE/../statusline-refresh.sh" "$FIX/tools/hooks/"
+printf '#!/bin/sh\nexit 0\n' | tee "$FIX/tools/usage/usage" >"$FIX/tools/hooks/sweep-attn.sh"
+cat >"$FIX/bin/docker" <<'E'
+#!/bin/sh
+case "$1" in
+  exec) echo "TrinityCore rev. 533418109322 2026-01-01 (bots branch)" ;;
+  inspect) echo "$RESTARTS|2026-01-01T00:00:00Z|2026-01-01T00:00:01Z" ;;
+esac
+E
+# shellcheck disable=SC2016  # the stand-in expands it
+printf '#!/bin/sh\necho "$TIP"\n' >"$FIX/bin/git"
+cat >"$FIX/tools/roadmap/roadmap" <<'E'
+#!/bin/sh
+case "$1 $2" in
+  "stats ") echo "by region : open=140 done=1" ;;
+  "queue status") echo "$QUEUE" ;;
+esac
+E
+chmod +x "$FIX"/bin/* "$FIX"/tools/*/*
+refresh() { # restarts tip queue -> the cached line
+    PATH="$FIX/bin:$PATH" WOW_STATE_DIR="$TMP/fixstate" RESTARTS="$1" TIP="$2" QUEUE="$3" "$FIX/tools/hooks/statusline-refresh.sh"
+    cat "$TMP/fixstate/statusline"
+}
+S="$(date -d 2026-01-01T00:00:01Z +%s)"
+check "refresh: a healthy live has no SHA and no r0" "live up@$S | slices:0 | open:140" "$(refresh 0 533418109322 '[]')"
+check "refresh: restarts are counted" "live r3 up@$S !restart | slices:0 | open:140" "$(refresh 3 533418109322 '[]')"
+check "refresh: another revision and a landing" "DRIFT live 53341810 != bots aaaaaaaa up@$S | landing #7 | slices:0 | open:140" \
+  "$(refresh 0 aaaaaaaaaaaa '[{"num":7,"state":"landing"},{"num":8,"state":"landed"}]')"
 
 # ---- API session ledger: a session under ~/.claude-api adds only the cost since its last ledger row; a plan
 # session (any other config dir) writes none
