@@ -5,23 +5,16 @@ the phase of its own route with that name.
 
 `Book` binds one reference and the parties of a context; `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
 import math
-import multiprocessing
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from itertools import combinations
-from pathlib import Path
 
 import byplace
 import phases
-import stretch
 
 MC = None
 EXACT_P = 20_000    # arrangements up to which a rank test counts every one
-WORKERS = 4         # keys read at once
 
-_KEYS = {}          # (archive, run, instance, data file) -> `read_key`
 _LOGS = {}          # (report, fight, data file) -> (`read_log`, the reference fallbacks it met)
 
 
@@ -116,46 +109,12 @@ def read_log(ref, layout):
 def log_boss(ref, layout, entry):
     """(first blow, end) of the fight with the boss `entry` in the log, None without a blow on it. The end is its death; a boss that yields
     has none in a log, and its fight ends with the last blow on it."""
-    side = byplace.places.log_side(MC, layout, ref)
-    read, creatures, _ = phases.of_log(layout, ref, (side[0], side[2]))
+    side = byplace.places.log_rows(MC, layout, ref)[1]
+    read, creatures, _ = phases.of_log(layout, ref, side)
     for x in read:
         if x["kind"] == "boss" and x["begin"] is not None and creatures[x["keys"][0]][0] == entry:
-            return x["begin"], x["end"] if x["died"] else max(h.t for h in side[0] if h.target in x["keys"])
+            return x["begin"], x["end"] if x["died"] else max(side.last[k] for k in x["keys"])
     return None
-
-
-def read_key(path, run, instance, layout_path, runtime):
-    """(phases, creatures, why none, the key's start ms) of one key of ours, None without such a key."""
-    layout = byplace.places.Layout(Path(layout_path))
-    db = byplace.arc.Archive(f"{path}:{run}", runtime)
-    key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance), None)
-    if key is None:
-        return None
-    return (*phases.of_key(layout, path, key, db.read(key)), key.start_ms)
-
-
-def read_party(P, wanted, label=None):
-    """What one read of a party's key gives: {gathers: `read_key`, ahead: `Ours.fetch` of its members, side: with a `label` its
-    `byplace.read_key`, or the failure of that}."""
-    path, run, instance, layout_path = wanted
-    P.db.ahead.update(ahead := P.db.fetch(run, P.members) or {})
-    layout = byplace.places.Layout(Path(layout_path))
-    db = byplace.arc.Archive(f"{path}:{run}", MC.runtime_root())
-    key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance), None)
-    if key is None:
-        return dict(gathers=None, ahead=ahead, side=MC.Fail(f"{path} run {run} holds no keystone of instance {instance} in {layout.name}"))
-    rows = db.read(key)
-    fight = byplace.places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
-    read, side = phases.of_key(layout, path, key, rows, fight), None
-    if label is not None:
-        side = byplace.key_side(layout, path, key, rows, fight, read, P.db)
-        side["label"] = label or side["label"]
-    return dict(gathers=(*read, key.start_ms), ahead=ahead, side=side)
-
-
-def take_party(P, key, got):
-    _KEYS[key] = got["gathers"]
-    P.db.ahead.update(got["ahead"])
 
 
 class Book:
@@ -163,7 +122,7 @@ class Book:
 
     def __init__(self, ref, parties):
         self.ref, self.parties = ref, list(parties)
-        self.layout, self.why, self._log, self._ours, self.none = None, None, None, {}, {}
+        self.layout, self.why, self._log, self._keys, self._ours, self.none = None, None, None, None, {}, {}
         try:
             self.layout = byplace.places.Layout(byplace.dungeon_file(ref))
         except (MC.Fail, AttributeError, KeyError) as e:
@@ -179,35 +138,15 @@ class Book:
         actors, _ = self.ref.master()
         return {a.get("gameID"): a.get("name") for a in actors.values() if a.get("gameID")}
 
-    def _wanted(self):
-        return {P: (str(P.db.path), P.run, P.instance, str(self.layout.file)) for P in self.parties}
-
-    def preload(self, pool, refs, labels, weight=0):
-        """(the jobs that read the gathers of the logs, {party: its `read_party` job}) in `pool` (forks.Forks), for the processes it starts after
-        them. What fails is left to the analysis that needs it to read again and report. `labels` {party: name} asks for the parties' sides too."""
-        if self.layout is None:
-            return [], {}
-        logs = [(cache, log_key(r, self.layout), fetch, (r, self.layout)) for r in refs for cache, fetch in ((_LOGS, fetch_log), (stretch._ENDS, stretch.fetch_ends))]
-        keys = self._wanted()
-        return ([pool.submit(fetch, *args, weight=weight, then=functools.partial(cache.__setitem__, key)) for cache, key, fetch, args in logs if key not in cache],
-                {P: pool.submit(read_party, P, key, labels.get(P), weight=weight, then=functools.partial(take_party, P, key)) for P, key in keys.items()
-                 if P in labels or key not in _KEYS})
-
-    def _read_keys(self):
-        want = self._wanted()
-        missing = [k for k in dict.fromkeys(want.values()) if k not in _KEYS]
-        runtime = MC.runtime_root()
-        if len(missing) > 1:
-            with ProcessPoolExecutor(min(WORKERS, len(missing)), mp_context=multiprocessing.get_context("fork")) as pool:
-                for k, got in zip(missing, pool.map(read_key, *zip(*missing), [runtime] * len(missing))):
-                    _KEYS[k] = got
-        elif missing:
-            _KEYS[missing[0]] = read_key(*missing[0], runtime)
-        return want
+    def key(self, P):
+        """(phases, creatures, why none, the key's start ms) of a party, None without its key; the keys of all parties are read at once."""
+        if self._keys is None:
+            self._keys = {Q: got and (*got[3], got[1].start_ms) for Q, got in zip(self.parties, byplace.read_parties(self.layout, self.parties))}
+        return self._keys[P]
 
     def bosses(self, P):
         """[(entry, first blow ms, death ms or None)] of the bosses one party struck."""
-        got = _KEYS[self._read_keys()[P]]
+        got = self.key(P)
         if got is None or got[2]:
             return []
         read, creatures, _, start = got
@@ -224,11 +163,11 @@ class Book:
         log = self.log()
         if log is None:
             return {}
-        for Q, key in self._read_keys().items():
+        for Q in self.parties:
             self._ours[Q] = {}
-            if _KEYS[key] is None:
+            if self.key(Q) is None:
                 continue
-            read, creatures, why, start = _KEYS[key]
+            read, creatures, why, start = self.key(Q)
             if why:
                 self.none[Q] = why
             ms = lambda t: None if t is None else start + int(round(t * 1000))  # noqa: E731

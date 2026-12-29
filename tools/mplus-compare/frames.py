@@ -4,8 +4,9 @@ SQLite answers one query with one thread; the log from its merged events. Every 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import functools
-import math
 import os
+import inspect
+import math
 from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # numpy, which the ADBC driver loads, starts a thread a core
@@ -32,7 +33,7 @@ HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int
 EVENTS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String, **{f: pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS})
 AURAS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64)
 LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sourceInstance", target="targetID", target_instance="targetInstance", ability="abilityGameID",
-           amount="amount", absorbed="absorbed", hit_type="hitType")
+           amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill")
 
 
 def shared(x):
@@ -50,21 +51,76 @@ def seconds(ms):
     return ms / (ms * 0 + 1000)
 
 
+def distances(frame, dx, dy, name):
+    """`frame` with `name`, the length of (dx, dy) as `math.dist` gives it to the last bit: CPython's norm, scaled by a power of two and summed in
+    double-length arithmetic. Null where a difference is."""
+    x, y, top, scale, h = (col(f"_{n}") for n in ("x", "y", "top", "scale", "h"))
+
+    def square(v):      # v * v as (the rounded product, what rounding lost)
+        big = v * 134217729.0
+        high = big - (big - v)
+        low, hi = v - high, v * v
+        return hi, high * high - hi + 2.0 * high * low + low * low
+
+    def add(total, lost, part):     # total + part, and `lost` with what rounding lost
+        out = total + part
+        return out, lost + (total - out + part)
+    (xx, xlost), (yy, ylost) = square(col("_a")), square(col("_b"))
+    first, lost = add(lit(1.0), lit(0.0), xx)
+    total, lost = add(first, lost, yy)
+    hh, hlost = square(h)
+    last, rest = add(col("_total"), col("_lost"), -hh)
+    return (frame.with_columns(_x=dx.abs(), _y=dy.abs()).with_columns(_top=pl.max_horizontal(x, y))
+            .with_columns(_exp=when(top > 0).then(top.log(2).floor() + 1).otherwise(0.0))
+            .with_columns(_scale=lit(2.0).pow(-col("_exp")))
+            .with_columns(_scale=when(top * scale >= 1).then(scale * 0.5).when((top > 0) & (top * scale < 0.5)).then(scale * 2.0).otherwise(scale))
+            .with_columns(_a=x * scale, _b=y * scale)
+            .with_columns(_total=total, _lost=lost, _parts=xlost + ylost)
+            .with_columns(_h=(col("_total") - 1.0 + (col("_parts") + col("_lost"))).sqrt())
+            .with_columns(_last=last, _rest=rest, _parts=col("_parts") - hlost)
+            .with_columns((when(x.is_null() | y.is_null()).then(None).when(top == 0).then(0.0)
+                           .otherwise((h + (col("_last") - 1.0 + (col("_parts") + col("_rest"))) / (2.0 * h)) / scale)).alias(name))
+            .drop("_x", "_y", "_top", "_exp", "_scale", "_a", "_b", "_total", "_lost", "_parts", "_h", "_last", "_rest"))
+
+
+# Polars' own merging of equal parts is off: it takes shared steps that differ in a filter alone for one. What is shared says so (`shared`).
+PLAN = pl.QueryOptFlags(comm_subplan_elim=False)
+
+
 def results(plan):
     """{name: DataFrame} of {name: LazyFrame}: the one place a plan is collected, all its frames together, so that what they share is read and computed once."""
-    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming")))
+    return dict(zip(plan, pl.collect_all(list(plan.values()), engine="streaming", optimizations=PLAN))) if plan else {}
 
 
-def finished(sections):
-    """What the generators `sections` return. Each yields its plan once and is sent its results; the plans of all of them are collected together."""
-    plans = [next(s) for s in sections]
-    got = results({(i, name): frame for i, plan in enumerate(plans) for name, frame in plan.items()})
-    out = []
-    for i, s in enumerate(sections):
+def attempted(makes):
+    """What the functions `makes` return, the MC.Fail one raises in its place. One may return, or be, a generator, which yields its plan once, is sent its results and returns
+    its value: the plans of all of them are collected together."""
+    def of(step):
         try:
-            s.send({name: got[i, name] for name in plans[i]})
+            return step()
         except StopIteration as end:
-            out.append(end.value)
+            return end.value
+        except MC.Fail as e:
+            return e
+
+    out, running = [], {}
+    for i, make in enumerate(makes):
+        made = make if inspect.isgenerator(make) else of(make)
+        out.append(made)
+        if inspect.isgenerator(made):
+            plan = of(lambda: next(made))       # noqa: B023  (called at once)
+            running, out[i] = (running | {i: (made, plan)}, None) if isinstance(plan, dict) else (running, plan)
+    got = results({(i, name): frame for i, (_, plan) in running.items() for name, frame in plan.items()})
+    for i, (made, plan) in running.items():
+        out[i] = of(lambda: made.send({name: got[i, name] for name in plan}))       # noqa: B023
+    return out
+
+
+def finished(*makes):
+    """`attempted` of these functions; it raises the first failure."""
+    out = attempted(makes)
+    if failed := next((x for x in out if isinstance(x, MC.Fail)), None):
+        raise failed
     return out
 
 
@@ -237,6 +293,20 @@ def log_events(ref, data_type, hostility):
         merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
         want = columns or list(shape)
         out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(LOG[name]) for e in merged] for name in want}, schema={name: shape[name] for name in want})
+        out = out if predicate is None else out.filter(predicate)
+        yield out if n_rows is None else out.head(n_rows)
+    return shared(register_io_source(read, schema=shape, is_pure=True))
+
+
+def log_fields(ref, data_type, hostility, fields):
+    """Further fields of the events of `log_events` by its `id`: `fields` {column: (the event's key, its type)}."""
+    shape = {"id": pl.Int64, **{name: kind for name, (_, kind) in fields.items()}}
+
+    def read(columns, predicate, n_rows, _):
+        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
+        want = columns or list(shape)
+        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(fields[name][0]) for e in merged] for name in want},
+                           schema={name: shape[name] for name in want}, strict=False)
         out = out if predicate is None else out.filter(predicate)
         yield out if n_rows is None else out.head(n_rows)
     return shared(register_io_source(read, schema=shape, is_pure=True))

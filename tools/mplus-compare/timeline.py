@@ -250,7 +250,7 @@ def read_log(selector, layout_path, cache_dir):
                 dead[e["targetID"]].append((t, next((p[0] for p in track[e["targetID"]] if p[0] > t + 1), fight.n)))
     except places.Fail as e:
         raise MC.Fail(str(e))
-    read, _, why = route_phases.of_log(layout, r, (damage, fight))
+    read, _, why = route_phases.of_log(layout, r, fight)
     if why:
         raise MC.Fail(f"log {selector} has no phases: {why}")
     phases, events = cut_phases(read, fight.n)
@@ -316,14 +316,14 @@ def name_clicks(keys):
 def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    rows = db.read(key)
+    rows = db.read(key, layout=layout)
     ours = MC.Ours(str(path))
     P = MC.Party(ours, key.run, key.group, key.start_ms, key.level, key.instance)
     P.members = key.members
     lo, hi = key.start_ms, key.start_ms + int(rows.end * 1000)
     P.chain = [(t, g, json.loads(p)) for g in key.members for t, p in ours.q(
         "select t, payload from event where guid=? and run_id=? and feature='pull' and type='chain' and t between ? and ? order by t", g, run, lo, hi)]
-    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    fight = rows.side
     by_name, tank = {m["name"]: g for g, m in key.members.items()}, key.role("tank")
     raw = {g: our_presses(P, g, lo, hi, by_name) for g in key.members}
     track = {g: our_track(P, g, lo, hi, [r[0] for r in v]) for g, v in raw.items()}

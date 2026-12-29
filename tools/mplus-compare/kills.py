@@ -48,7 +48,6 @@ AIMED = ("rotation", "heal", "cooldown", "kick", "item")      # the sources of t
 HIT = dict(t=pl.Float64, member=pl.Int64, creature=pl.String, amount=pl.Int64)
 UNIT = dict(side=pl.Int64, creature=pl.String, first=pl.Float64, died=pl.Float64)
 CAST = dict(entry=pl.Int64, spell=pl.Int64)
-TAKEN = dict(entry=pl.Int64, spell=pl.Int64, original=pl.Int64)
 PLACE = dict(side=pl.Int64, n=pl.Int64, a=pl.Float64, b=pl.Float64)
 
 
@@ -111,7 +110,7 @@ def read_log(selector, layout_path, cache_dir):
     layout, r = places.Layout(Path(layout_path)), MC.resolve_ref(selector, MC.WclCache(cache_dir))
     players, (actors, abilities) = r.players(), r.master()
     try:
-        damage, taken, fight = places.log_side(MC, layout, r)
+        rows, fight = places.log_rows(MC, layout, r)
     except places.Fail as e:
         raise MC.Fail(str(e))
     entry = lambda i: (actors.get(i) or {}).get("gameID", 0)  # noqa: E731
@@ -130,17 +129,17 @@ def read_log(selector, layout_path, cache_dir):
     ended = {b["encounter"] for b in layout.bosses}
     name = str(r.record.get("run_id") or r.selector)
     notes = []
-    read, _, why = phases.of_log(layout, r, (damage, fight))
+    read, _, why = phases.of_log(layout, r, fight)
     if why:
         notes.append(f"log {name} is in no table by phase: {why}")
         read = []
     else:
         notes += phases.said(read, f"log {name}")
-    hits = pl.DataFrame([[x.t for x in damage], [x.guid for x in damage], [x.target for x in damage], [x.amount for x in damage]], schema=HIT)
+    hits = rows.hits.select("t", member="guid", creature="target", amount="amount")
     return dict(label=name, log=True, level=r.record.get("mythic_level"), members={m: dict(spec=p["spec"], role=p["role"]) for m, p in players.items()},
                 twin=(sorted(str(p["name"]) for p in players.values()), (r.end_ms or 0) - r.start_ms), life=lived(layout, fight, killed, ended),
                 damage=hits.select("t", "creature"), hits=hits, begun=begun, casts=casts, summons={k: v[:2] for k, v in summons_of(r).items()}, combat={}, aimed=aimed,
-                taken=pl.DataFrame([[x.entry for x in taken], [x.spell for x in taken], [x.original for x in taken]], schema=TAKEN), read=read, fight=list(fight.fight),
+                taken=rows.blows.select("entry", "spell", "original"), read=read, fight=list(fight.fight),
                 end=fight.n, deaths=deaths, notes=notes, spells={i: n for i, n in abilities.items() if n},
                 names={a["gameID"]: a.get("name") for a in actors.values() if a.get("gameID") and a.get("type") != "Player"})
 
@@ -159,9 +158,9 @@ def our_hits(db, key, rows):
 def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    rows, ours = db.read(key), MC.Ours(str(path))
+    rows, ours = db.read(key, layout=layout), MC.Ours(str(path))
     lo, hi, second = key.start_ms, key.start_ms + int(rows.end * 1000), lambda t: (t - key.start_ms) / 1000
-    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    fight = rows.side
     killed, combat = dict(fight.killed), {}
     if ours.q("select 1 from sqlite_master where name='creature_combat'"):
         for guid, a, b, how in ours.q("select u.guid, c.begin_ms, c.end_ms, c.end_by from creature_combat c join unit u on u.id=c.unit "

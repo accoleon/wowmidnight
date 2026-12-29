@@ -91,6 +91,18 @@ import sides  # noqa: E402  (casts and hits of both sides over windows)
 import audit  # noqa: E402
 import census  # noqa: E402
 import targets  # noqa: E402
+import cooldowns  # noqa: E402
+import idle  # noqa: E402
+import fights  # noqa: E402
+import tankposition  # noqa: E402
+import accept as acceptance  # noqa: E402
+import auras  # noqa: E402
+import buffs  # noqa: E402
+import healing  # noqa: E402
+import hitsizes  # noqa: E402
+import kicks  # noqa: E402
+import power  # noqa: E402
+import uses  # noqa: E402
 
 
 class _Self:
@@ -100,7 +112,9 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = waves.MC = taken.MC = castclock.MC = frames.MC = sides.MC = audit.MC = census.MC = targets.MC = _Self()
+for _module in (byplace, align, swings, timeline, gathers, phases, pergather, kills, stretch, heals, topped, waves, taken, castclock, frames, sides, audit, census, targets, cooldowns, idle, fights, tankposition,
+                acceptance, auras, buffs, healing, hitsizes, kicks, power, uses):
+    _module.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -111,12 +125,7 @@ SPELL_REFLECTION = 23920
 NO_HIT_OURS = (*AVOID_OURS, "immune", "evade", "deflect", "reflect")
 GAP_S = 5.0            # in-combat seconds: events at most this far apart join one interval
 CLUSTER_GAP_S = 6.0    # first contacts further apart than this start a new cluster
-TP_STEP_S = 0.5        # tank-position: one row per this many seconds
-TP_TOL_S = 0.6         # the nearest creature or tank sample for a row must lie within this many seconds
-TP_MAX_SPAN_S = 2.0    # a speed needs two tank samples at most this far apart; a wider span is a gap
 JUMP_YD_S = 30.0       # a speed above this is a teleport, a sample jump or a Roll, never walking: a gap
-MOVE_YD_S = 1.0        # a tank under this speed is standing: no direction
-PACK_YD, MELEE_YD = 30.0, 8.0
 CREATURE_CLASSES = ((1, 1, "1"), (2, 4, "2-4"), (5, 8, "5-8"), (9, math.inf, "9+"))   # creatures struck in a second
 CREATURE_ABILITIES = 10    # audit: the abilities of a specialization listed by creatures struck
 CATEGORIES = ("tag/damage", "mobility", "mitigation/control", "other")
@@ -766,34 +775,6 @@ def resolve_ref(selector, cache):
 
 
 # ---------------------------------------------------------------- our telemetry
-
-class OurPositions:
-    """The samples of one party's instance in [lo, hi] ms, read as RefFight's positions are: seconds from the party's start, a
-    member under its guid, a creature under minus its `unit` row."""
-
-    def __init__(self, P, lo, hi):
-        self._pos, self._actors, self._players = defaultdict(list), {}, dict(P.members)
-        cols = "(t-?)/1000.0, x/100.0, y/100.0, o/1000.0, hp, max_hp"
-        for g in P.members:
-            self._pos[f"{g}.0"] = [list(r) for r in P.db.q(f"select {cols} from member_sample where guid=? and run_id=? and t between ? and ? "
-                                                           "order by t", P.start, g, P.run, lo, hi)]
-        for unit, entry, *at in P.db.q(f"select s.unit, u.entry, {cols} from creature_sample s join unit u on u.id=s.unit "
-                                       "where s.instance_id=? and s.run_id=? and s.t between ? and ? order by s.t", P.start, P.instance, P.run, lo, hi):
-            self._pos[f"{-unit}.0"].append(at)
-            self._actors[-unit] = {"type": "NPC", "gameID": entry}
-
-    def positions(self):
-        return self._pos
-
-    def master(self):
-        return self._actors, {}
-
-    def players(self):
-        return self._players
-
-    def near(self, key, t, tol=1.0):
-        return near_sample(self._pos.get(key), t, tol)
-
 
 class Party:
     def __init__(self, db, run, group, start, level, instance):
@@ -1462,51 +1443,6 @@ def dedupe_casts(rows):
 # SAMPLE_MS and has the flag SAMPLE_CASTING while the member's cast bar runs
 LOST_CAST = ("cancelled_by_core", "failed_cast_end")
 HOLD_NEAR_MS, SAMPLE_MS, SAMPLE_CASTING = 120, 500, 8
-
-
-def landed_casts(P, guid, lo, hi, sources):
-    """[(t ms, spell, source, payload)] of the casts of `our_casts` that landed in [lo, hi], each once and at its landing, where a log has its cast
-    event. A cast on an enemy ends with its `face_hold_end` row; the cast bar of another ends between the last sample that shows it and the next one;
-    a cast with neither is an instant or a channel, which the log has at its begin. A cooldown row stands for a cast that was begun: one whose cast
-    was cancelled or refused at its end is left out."""
-    o, first, last = P.db, lo - VERIFY_MAX_MS, hi + VERIFY_MAX_MS
-    begun, lost, holds, ends, bars_ = (defaultdict(list) for _ in range(5))
-    for t, _, d in o.rows([guid], "rotation", ("cast_verified", "cast_unverified"), first, last, P.run):
-        if d.get("why") in LOST_CAST:
-            lost[d.get("spell")].append(t)
-        else:
-            begun[d.get("spell")].append(t - (d.get("read_ms") or 0))
-    for t, _, d in o.rows([guid], "rotation", "cast", first, last, P.run):
-        if d.get("what") == "face_hold":
-            holds[d.get("spell")].append(t)
-        elif d.get("what") == "face_hold_end":
-            ends[d.get("spell")].append((t, d.get("outcome")))
-    if o.sampled:
-        for t, spell in o.q("select t, spell from member_sample where guid=? and run_id=? and t between ? and ? and flags & ? and spell is not null order by t",
-                            guid, P.run, first, last, SAMPLE_CASTING):
-            bars_[spell].append(t)
-    rows, out = dedupe_casts(our_casts(P, guid, first, hi, sources)), []
-    for i, (t, spell, source, d) in enumerate(rows):
-        gone = None
-        if source == "cooldown" and not any(abs(t - b) < 350 for b in begun[spell]):
-            gone = next((x for x in lost[spell] if t < x <= t + VERIFY_MAX_MS), None)
-            if gone:
-                lost[spell].remove(gone)
-        hold = next((h for h in holds[spell] if abs(h - t) <= HOLD_NEAR_MS), None)
-        end, outcome = next((e for e in ends[spell] if hold is not None and e[0] >= hold), (None, None))
-        if outcome in ("cancelled", "refused") or gone and outcome != "landed":
-            continue
-        if outcome == "landed":
-            t = end
-        else:
-            again, bar = next((x[0] for x in rows[i + 1:] if x[1] == spell), math.inf), None
-            for x in bars_[spell]:
-                if x >= t and x < again and x - (t if bar is None else bar) <= 1.2 * SAMPLE_MS:
-                    bar = x
-            t = t if bar is None else min(bar + SAMPLE_MS // 2, again)
-        if lo <= t <= hi:
-            out.append((t, spell, source, d))
-    return sorted(out, key=lambda r: r[0])
 
 
 def damage_rows(db, guid, run, lo, hi):
@@ -2519,229 +2455,7 @@ def gather_span(w):
     return (w.begin, w.stand) if w.stand > w.begin else (w.lo, w.hi)
 
 
-# ---------------------------------------------------------------- tank-position
-
-def rel_deg(rad):
-    """An angle in radians as degrees in (-180, 180]."""
-    return (math.degrees(rad) + 180) % 360 - 180
-
-
-def tank_motion(ref, key, t):
-    """(speed yd/s, direction deg off facing) of one actor at second t, from the samples around t-0.5 and t+0.5. A span
-    under 0.3 s or over TP_MAX_SPAN_S, a speed over JUMP_YD_S, or no facing sample is a gap: (None, None). A speed under MOVE_YD_S
-    is standing: (speed, None). Direction is 0 forward, about +-90 a strafe, about 180 a backpedal."""
-    a, b, f = ref.near(key, t - TP_STEP_S, 1.0), ref.near(key, t + TP_STEP_S, 1.0), ref.near(key, t, TP_TOL_S)
-    if not a or not b or not f or not 0.3 <= b[0] - a[0] <= TP_MAX_SPAN_S:
-        return None, None
-    d = math.hypot(b[1] - a[1], b[2] - a[2])
-    v = d / (b[0] - a[0])
-    if v > JUMP_YD_S:
-        return None, None
-    if v < MOVE_YD_S:
-        return v, None
-    return v, rel_deg(math.atan2(b[2] - a[2], b[1] - a[1]) - f[3])
-
-
-def pack_around(ref, tank, keys, t):
-    """The creatures alive within PACK_YD of the tank at t (positions within TP_TOL_S): (count, within MELEE_YD, behind within
-    MELEE_YD, spread, centroid distance, centroid angle off facing); the tank's position and facing are tank = a near() row."""
-    near = []
-    for k in keys:
-        m = ref.near(k, t, TP_TOL_S)
-        if m and m[4] > 0 and math.dist(m[1:3], tank[1:3]) <= PACK_YD:
-            near.append(m)
-    if not near:
-        return 0, 0, 0, None, None, None
-    cx, cy = sum(m[1] for m in near) / len(near), sum(m[2] for m in near) / len(near)
-    w8 = [m for m in near if math.dist(m[1:3], tank[1:3]) <= MELEE_YD]
-    behind = sum(1 for m in w8 if abs(rel_deg(math.atan2(m[2] - tank[2], m[1] - tank[1]) - tank[3])) > 90)
-    return (len(near), len(w8), behind, sum(math.dist(m[1:3], (cx, cy)) for m in near) / len(near),
-            math.dist((cx, cy), tank[1:3]), rel_deg(math.atan2(cy - tank[2], cx - tank[1]) - tank[3]))
-
-
-def tank_position_rows(ref, tank_id, lo, hi):
-    """One dict per TP_STEP_S from lo to hi (s) at which the tank has a position sample: speed, dir, n30, w8, behind,
-    spread, cdist, cang (None where unknown)."""
-    pos, (actors, _), pl = ref.positions(), ref.master(), ref.players()
-    key = f"{tank_id}.0"
-    hostile = [k for k in pos if int(k.split(".")[0]) not in pl and actors.get(int(k.split(".")[0]), {}).get("type") == "NPC"]
-    rows = []
-    for i in range(int(round((hi - lo) / TP_STEP_S)) + 1):
-        t = lo + i * TP_STEP_S
-        tp = ref.near(key, t, TP_TOL_S)
-        if not tp:
-            continue
-        v, d = tank_motion(ref, key, t)
-        n30, w8, behind, spread, cd, ca = pack_around(ref, tp, hostile, t)
-        rows.append({"t": t, "speed": v, "dir": d, "n30": n30, "w8": w8, "behind": behind, "spread": spread, "cdist": cd, "cang": ca})
-    return rows
-
-
-def direction_class(d):
-    return "forward" if abs(d) < 45 else "back" if abs(d) > 135 else "strafe"
-
-
-def phase_summary(rows, stand):
-    """Per phase (walk: before the stand, stand: from it): the median speed, the share of moving samples that are forward,
-    strafe or back, the seconds from the stand to 90% of the pack within MELEE_YD (the pack = the most creatures within PACK_YD
-    in the stand phase), the spread at stand +0/+4/+8 s, the mean count behind."""
-    out = {}
-    for name, rs in (("walk", [r for r in rows if r["t"] < stand]), ("stand", [r for r in rows if r["t"] >= stand])):
-        mv = [direction_class(r["dir"]) for r in rs if r["dir"] is not None]
-        s = {"samples": len(rs), "speed": med([r["speed"] for r in rs if r["speed"] is not None]), "moving": len(mv),
-             "forward": mv.count("forward") / len(mv) if mv else None, "strafe": mv.count("strafe") / len(mv) if mv else None,
-             "back": mv.count("back") / len(mv) if mv else None,
-             "behind": sum(r["behind"] for r in rs) / len(rs) if rs else None, "pack": None, "t90": None, "spread": {}}
-        if name == "stand":
-            s["pack"] = max([r["n30"] for r in rs], default=0)
-            s["t90"] = next((r["t"] - stand for r in rs if s["pack"] and r["w8"] >= 0.9 * s["pack"]), None)
-            for off in (0, 4, 8):
-                s["spread"][off] = next((r["spread"] for r in rs if abs(r["t"] - (stand + off)) < TP_STEP_S / 2), None)
-        out[name] = s
-    return out
-
-
-def ours_position_probe(P, w):
-    """What the party's telemetry holds for the tank in the window: (rows with x/y, rows carrying a facing, creature rows)."""
-    o, tank = P.db, P.tank()
-    xy = o.q("select count(*) from event where guid=? and run_id=? and t between ? and ? and x is not null", tank, P.run, w.lo, w.hi)[0][0]
-    face = o.q("select count(*) from event where guid=? and run_id=? and t between ? and ? and feature='spacing' and type='posture' "
-               "and payload like '%\"what\":\"geometry\"%'", tank, P.run, w.lo, w.hi)[0][0]
-    return xy, face
-
-
-def ours_tank_position(ctx, sec, parties, after_s):
-    """The per-phase table of each party of ours, from its samples: from the gather's begin to after_s past its stand."""
-    pct = lambda x: None if x is None else round(100 * x)
-    walk, close, spreads, rows = [], [], defaultdict(list), []
-    for P, w in parties:
-        first = min(w.begin, w.lo)     # as the reference's samples: from the gather's begin, or `--before` ahead of the stand
-        lo, end = (first - P.start) / 1000, (w.stand - P.start) / 1000
-        at = OurPositions(P, first - 2000, w.stand + int(after_s * 1000) + 2000)
-        ph = phase_summary(tank_position_rows(at, P.tank(), lo, end + after_s), end)
-        walk.append(ph["walk"]["speed"])
-        close.append(ph["stand"]["t90"])
-        for off, yards in ph["stand"]["spread"].items():
-            spreads[off].append(yards)
-        rows += [[P.label, n, s["samples"], s["speed"], s["moving"], pct(s["forward"]), pct(s["strafe"]), pct(s["back"]), s["behind"], s["pack"], s["t90"]]
-                 for n, s in ph.items()]
-    sec.sources.append(f"ours {ctx.ours_label()}: member_sample (the tank) and creature_sample (each creature in combat with the party); "
-                       f"{len(parties)} parties")
-    sec.table("Ours per phase", ["party", "phase", "samples", "median yd/s", "moving", "forward %", "strafe %", "back %", "mean behind",
-                                 "pack within 30", "s to 90% within 8"], rows)
-    mid = lambda v: med([x for x in v if x is not None])
-    sec.table("Ours: pack spread (yd) after the stand, median of the parties", ["+0 s", "+4 s", "+8 s"], [[mid(spreads[o]) for o in (0, 4, 8)]])
-    sec.headline |= {"ours: walk median yd/s": mid(walk), "ours: s to 90% within 8": mid(close),
-                     "ours: spread +0/+4/+8 s": "/".join(cell(mid(spreads[o])) for o in (0, 4, 8))}
-
-
-def tank_position(ctx):
-    sec = Section("tank-position", "The tank's movement against its facing, and the pack around it, per 0.5 s")
-    ctx.win = ctx.win.stand_kind()
-    tanks = ctx.ref.by_role("tank")
-    if not tanks:
-        sec.notes.append("the reference has no tank")
-        return sec
-    if not ctx.ref.positions():
-        raise Fail(f"no cached event page of {ctx.ref.label} carries positions (resources); fetch one with tools/wcl-ref/wcl-ref")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    lo, hi, stand = min(rw.begin, rw.stand - ctx.win.before), rw.stand + ctx.win.after, rw.stand
-    T = tanks[0]
-    rows = tank_position_rows(ctx.ref, T, lo, hi)
-    sec.sources += [f"reference {ctx.ref.label} {ctx.ref.players()[T]['spec']}: positions (x, y yards; facing radians) of the tank and of every NPC "
-                    f"actor, nearest sample within {TP_TOL_S:g} s; {rw.label}",
-                    f"speed and direction from the tank's samples at t-0.5 and t+0.5 (span 0.3-{TP_MAX_SPAN_S:g} s); a dash is a gap: a span "
-                    f"outside that, a speed over {JUMP_YD_S:g} yd/s (a Roll or a jump between samples), no facing; direction (0 forward, "
-                    f"+-90 strafe, 180 back) only above {MOVE_YD_S:g} yd/s; forward under 45 deg, back over 135; creatures alive within "
-                    f"{PACK_YD:g} yd; close = within {MELEE_YD:g} yd; behind = close and over 90 deg off facing; spread = mean distance to the "
-                    "centroid; centroid angle off facing"]
-    sec.table("Tank and pack per 0.5 s (seconds of the log's clock; - = no sample or a jump)",
-              ["t", "phase", "yd/s", "dir deg", "within 30", "within 8", "behind", "spread", "centroid yd", "centroid deg"],
-              [[r["t"], "walk" if r["t"] < stand else "stand", r["speed"], None if r["dir"] is None else round(r["dir"]), r["n30"], r["w8"],
-                r["behind"], r["spread"], r["cdist"], None if r["cang"] is None else round(r["cang"])] for r in rows])
-    ph = phase_summary(rows, stand)
-    pct = lambda x: None if x is None else round(100 * x)
-    sec.table(f"Per phase (the stand at {stand:g} s)", ["phase", "samples", "median yd/s", "moving", "forward %", "strafe %", "back %",
-                                                        "mean behind", "pack within 30", "s to 90% within 8"],
-              [[n, s["samples"], s["speed"], s["moving"], pct(s["forward"]), pct(s["strafe"]), pct(s["back"]), s["behind"], s["pack"], s["t90"]]
-               for n, s in ph.items()])
-    sp = ph["stand"]["spread"]
-    sec.table("Pack spread (yd) after the stand", ["+0 s", "+4 s", "+8 s"], [[sp.get(0), sp.get(4), sp.get(8)]])
-    sec.headline = {"walk median yd/s": ph["walk"]["speed"], "stand: s to 90% within 8": ph["stand"]["t90"],
-                    "spread +0/+4/+8 s": "/".join(cell(sp.get(o)) for o in (0, 4, 8))}
-    if ctx.ours:
-        wp = [(P, w) for P, w in window_parties(ctx) if P.tank()]
-        sampled = [(P, w) for P, w in wp if P.db.sampled]
-        if sampled:
-            ours_tank_position(ctx, sec, sampled, hi - stand)
-            return sec
-        probes = [ours_position_probe(P, w) for P, w in wp]
-        sec.sources.append(f"ours {ctx.ours_label()}: the tank's rows with x/y, Combat.spacing.posture geometry rows (x, y, facing, one target); "
-                           f"{len(wp)} parties")
-        sec.notes.append("ours: no positions in telemetry (needs a facing for the tank at each sample, and x, y and health for every creature "
-                         "around it: Combat.spacing.posture geometry carries the bot's facing and one target's position only; no row carries "
-                         "the pack). In the window: "
-                         + (f"{sum(p[0] for p in probes)} tank rows with x/y, {sum(p[1] for p in probes)} with a facing, 0 creature positions "
-                            f"over {len(wp)} parties" if wp else "no party has the window"))
-    return sec
-
-
 # ---------------------------------------------------------------- kicks
-
-def kicks(ctx):
-    sec = Section("kicks", "Enemy casts begun, interrupted, stopped and completed per caster")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = window_parties(ctx)
-    sec.sources += [f"reference {ctx.ref.label}: Casts/Enemies (begincast, cast) and Interrupts/Friendlies, {rw.label}",
-                    f"ours {ctx.ours_label()}: Combat.timeline.enemy_cast_begin / enemy_cast of the party's instance, the members' "
-                    f"Combat.rotation.interrupt_outcome; {len(wp)} parties, {ctx.win.describe()}",
-                    "completed = a cast with a begincast of the same unit within 15 s before; stopped = begun - interrupted - completed"]
-    actors, _ = ctx.ref.master()
-    R, began = defaultdict(Counter), {}
-    for e in ctx.ref.events("Casts", "Enemies", rw.lo, rw.hi):
-        ent = actors.get(e.get("sourceID"), {}).get("gameID")
-        if not ent:
-            continue
-        k = (e.get("sourceID"), e.get("sourceInstance", 0))
-        if e["type"] == "begincast":
-            R[ent]["begun"] += 1
-            began[k] = e["timestamp"]
-        elif e["type"] == "cast" and k in began and e["timestamp"] - began.pop(k) <= 15000:
-            R[ent]["completed"] += 1
-    for e in ctx.ref.events("Interrupts", "Friendlies", rw.lo, rw.hi):
-        ent = actors.get(e.get("targetID"), {}).get("gameID")
-        if e["type"] == "interrupt" and ent:
-            R[ent]["interrupted"] += 1
-    names = {a.get("gameID"): a.get("name") for a in actors.values()}
-    O = defaultdict(Counter)
-    for P, w in wp:
-        for t, g, ty, d in P.db.kind_rows("Combat", "timeline", ("enemy_cast_begin", "enemy_cast"), w.lo, w.hi, P.run):
-            if P.instance is not None and d.get("instance_id") not in (None, P.instance):
-                continue
-            O[d.get("caster_entry")]["begun" if ty == "enemy_cast_begin" else "completed"] += 1
-        for t, g, d in P.db.rows(list(P.members), "rotation", "interrupt_outcome", w.lo, w.hi, P.run):
-            O[d.get("victim_entry")]["interrupted" if d.get("result") == "interrupted" else "no_cast"] += 1
-    n = max(1, len(wp))
-    rows = []
-    for ent in sorted(by_name(set(R) | set(O)), key=lambda e: -(R.get(e, Counter())["begun"] + O.get(e, Counter())["begun"] / n)):
-        r, ob = R.get(ent, Counter()), O.get(ent, Counter())
-        if not (r["begun"] or ob["begun"] or r["interrupted"] or ob["interrupted"]):
-            continue
-        rows.append([f"{names.get(ent) or ent} ({ent})", r["begun"], r["interrupted"], r["completed"],
-                     max(0, r["begun"] - r["interrupted"] - r["completed"]), ratio(r["interrupted"], r["begun"])]
-                    + ([ob["begun"] / n, ob["interrupted"] / n, ob["completed"] / n,
-                        max(0, ob["begun"] - ob["interrupted"] - ob["completed"]) / n, ratio(ob["interrupted"], ob["begun"]),
-                        ob["no_cast"] / n] if ctx.ours else [None] * 6))
-        if ctx.ours:
-            sec.gap(f"{names.get(ent) or ent} interrupted share", ratio(r["interrupted"], r["begun"]),
-                    ratio(ob["interrupted"], ob["begun"]) or 0.0, "kick share", "kicks table")
-    sec.table("Per caster: reference counts, ours per party", ["caster (entry)", "ref begun", "ref interrupted", "ref completed",
-              "ref stopped", "ref int share", "ours begun", "ours interrupted", "ours completed", "ours stopped", "ours int share",
-              "ours kicks on no cast"], rows)
-    sec.headline = {"interrupted share ref": ratio(sum(r[2] for r in rows), sum(r[1] for r in rows)),
-                    "interrupted share ours": ratio(sum(r[7] or 0 for r in rows), sum(r[6] or 0 for r in rows))}
-    return sec
-
 
 # ---------------------------------------------------------------- census
 
@@ -2772,34 +2486,6 @@ def cast_gap(rcpm, ocpm, rhits, ohits):
     return rcpm, ocpm
 
 
-def aura_spans(rows, lo, hi):
-    """(applications, seconds up) of [(t, kind)] in the order of t, kind `on`, `change` or `off`, within lo..hi: an aura whose first row is a
-    change or an end was up from `lo` on, one that never ends is up to `hi`; a row before `lo` only says what stands at `lo`."""
-    n, up, since = 0, 0.0, None
-    for i, (t, kind) in enumerate(rows):
-        if i == 0 and kind != "on":
-            since = lo
-        if kind == "off":
-            if since is not None:
-                up, since = up + max(0.0, t - max(since, lo)), None
-        elif since is None:
-            since = t
-            n += kind == "on" and t >= lo
-    return n, up + (hi - max(since, lo) if since is not None else 0.0)
-
-
-def ref_auras(ref, lo, hi):
-    """{player: {spell: [(s, on|change|off, caster is a player or its pet)]}} of the players' buffs."""
-    kinds = {"applybuff": "on", "removebuff": "off", "refreshbuff": "change", "applybuffstack": "change", "removebuffstack": "change"}
-    pl, owner = ref.players(), ref.owner()
-    out = defaultdict(lambda: defaultdict(list))
-    for e in ref.events("Buffs", "Friendlies", lo, hi):
-        if e.get("targetID") in pl and e["type"] in kinds:
-            src = e.get("sourceID")
-            out[e["targetID"]][e["abilityGameID"]].append((ref.fs(e["timestamp"]), kinds[e["type"]], src in pl or src in owner))
-    return out
-
-
 def our_auras(P, hi):
     """{guid: {spell: [(s, on|change|off)]}} of `member_aura`, the aura of every caster by itself merged: up while any stands."""
     out = defaultdict(lambda: defaultdict(list))
@@ -2823,205 +2509,6 @@ def our_auras(P, hi):
         out[g][spell].append((t / 1000, kind))
     return out
 
-
-def buffs(ctx):
-    sec = Section("buffs", "Every buff each player holds: applications a minute and time up, reference against ours")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = window_parties(ctx)
-    both, ref_only, ours_only = ctx.specs()
-    name = ctx.spells.name
-    sec.sources += [f"reference {ctx.ref.label}: Buffs/Friendlies on the players, {rw.label}",
-                    f"ours {ctx.ours_label()}: member_aura; {len(wp)} parties, {ctx.win.describe()}",
-                    "the log names a buff that stands from before the fight only when it changes; up = share of the window; buffs of one name merge (the longest up counts); missing = the reference holds it and ours never does; "
-                    "ours-only = the other way round; passive auras are in neither log"]
-    ra = ref_auras(ctx.ref, rw.lo, rw.hi)
-    rsec = rw.hi - rw.lo
-    ours, osec = defaultdict(lambda: defaultdict(list)), defaultdict(float)
-    for P, w in wp:
-        got = our_auras(P, w.hi)
-        for g, m in P.members.items():
-            osec[m["spec"]] += (w.hi - w.lo) / 1000
-            best = {}
-            for s, rows in got[g].items():
-                v = aura_spans(rows, w.lo / 1000, w.hi / 1000)
-                k = name(s).lower()
-                if k not in best or v[1] > best[k][1]:
-                    best[k] = (*v, s)
-            for k, v in best.items():
-                ours[m["spec"]][k].append(v)
-    held, lacks = defaultdict(list), 0
-    for spec in both:
-        refs = {}
-        for a in ctx.ref_spec(spec)[:1]:
-            for s, rows in ra[a].items():
-                v = aura_spans([r[:2] for r in rows], rw.lo, rw.hi)
-                k = name(s).lower()
-                if k not in refs or v[1] > refs[k][1]:
-                    refs[k] = (*v, s)
-        rows = []
-        for k in by_name(set(refs) | set(ours[spec])):
-            rn, rup, rs = refs.get(k, (0, 0.0, None))
-            on = sum(v[0] for v in ours[spec].get(k, []))
-            oup = sum(v[1] for v in ours[spec].get(k, []))
-            s = rs or ours[spec][k][0][2]
-            r, o = rup / rsec, oup / osec[spec] if osec[spec] else None
-            flag = "" if not ctx.ours else "missing" if k in refs and k not in ours[spec] else "ours-only" if k not in refs else ""
-            lacks += flag == "missing"
-            if flag:
-                held[(flag, k)].append((spec, s, r if flag == "missing" else o))
-            if ctx.ours and k in refs:
-                sec.gap(f"{spec} buff {name(s)} up", r, o, f"{spec} buffs", "buffs")
-            rows.append([s, name(s)[:40], rn / rsec * 60, on / osec[spec] * 60 if osec[spec] else None, r, o, ratio(o, r) if r else None, flag])
-        rows.sort(key=lambda r: -max(r[4], r[5] or 0))
-        sec.table(f"{spec}: buffs held", ["spell", "buff", "ref a min", "ours a min", "ref up", "ours up", "ratio", "flag"], rows)
-    if ctx.ours:
-        for flag, title in (("missing", "Buffs the reference holds and ours never does"), ("ours-only", "Buffs only ours holds")):
-            sec.table(title, ["spell", "buff", "players", "longest up", "who"],
-                      sorted([[v[0][1], name(v[0][1])[:40], len(v), max(x[2] for x in v), " ".join(x[0].split("-")[1] for x in v)]
-                              for (f, _), v in held.items() if f == flag], key=lambda r: (-r[2], -r[3])))
-        sec.headline = {"buffs the reference holds and ours never does": lacks}
-    if ref_only or ours_only:
-        sec.notes.append(f"unmatched specs: reference only {ref_only or '-'}, ours only {ours_only or '-'}")
-    return sec
-
-
-def healing(ctx):
-    sec = Section("healing", "Healing and absorbs by the player that gives them and the spell, reference against ours")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    wp = st.parties
-    both, _, _ = ctx.specs()
-    name = ctx.spells.name
-    sec.sources += [f"reference {ctx.ref.label}: Healing/Friendlies (heal and absorbed, pets on their owner), {rw.label}",
-                    f"ours {ctx.ours_label()}: heal_done (effective) and damage_taken.absorbs; {len(wp)} parties, {ctx.win.describe()}",
-                    "per second of the window, on players only; abilities of one name merge"]
-    pl, owner = ctx.ref.players(), ctx.ref.owner()
-    R, ids = defaultdict(Counter), {}
-    A, B = defaultdict(Counter), defaultdict(Counter)
-    for e in ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi):
-        src = e.get("sourceID")
-        src = src if src in pl else owner.get(src)
-        if src in pl and e.get("targetID") in pl and e["type"] in ("heal", "absorbed"):
-            k = name(e["abilityGameID"]).lower()
-            ids.setdefault(k, e["abilityGameID"])
-            times = st.times(ctx.ref.fs(e["timestamp"]))
-            (R[pl[src]["spec"]] if e["type"] == "heal" else A[pl[e["targetID"]]["spec"]])[k] += e.get("amount", 0) * times
-    O, osec = defaultdict(Counter), 0.0
-    for P, w in wp:
-        osec += (w.hi - w.lo) / 1000
-        spec_of = {g: m["spec"] for g, m in P.members.items()}
-        by_name = {m["name"] for m in P.members.values()}
-        for t, g, d in P.db.rows(list(P.members), "heal", "done", w.lo, w.hi, P.run):
-            if d.get("spell") and d.get("target") in by_name:
-                k = name(d["spell"]).lower()
-                ids.setdefault(k, d["spell"])
-                O[spec_of[g]][k] += d.get("effective") or 0
-        for t, g, d in P.db.rows(list(P.members), "damage", "taken", w.lo, w.hi, P.run):
-            for part in (d.get("absorbs") or "").split(","):
-                spell, _, amount = part.partition(":")
-                if spell.isdigit() and amount.isdigit():
-                    k = name(int(spell)).lower()
-                    ids.setdefault(k, int(spell))
-                    B[spec_of[g]][k] += int(amount)
-    for title, ref_by, our_by in (("heals given", R, O), ("absorbs that stopped damage on it", A, B)):
-        for spec in both:
-            rows = []
-            for k in sorted(set(ref_by[spec]) | set(our_by[spec]), key=str):
-                r, o = ref_by[spec][k] / st.seconds(rw), our_by[spec][k] / osec if osec else None
-                sec.gap(f"{spec} {title}: {name(ids[k])} /s", r, o, title, "healing")
-                rows.append([ids[k], name(ids[k])[:40], r, o, ratio(o, r) if r else None])
-            rows.sort(key=lambda x: -max(x[2], x[3] or 0))
-            total = [sum(x[i] or 0 for x in rows) for i in (2, 3)]
-            sec.table(f"{spec}: {title}, per second", ["spell", "ability", "reference", "ours", "ratio"],
-                      [["", "all", total[0], total[1] if osec else None, ratio(total[1], total[0])]] + rows[:40])
-    return sec
-
-
-
-# a cooldown: cast this often a minute at most, and at least so many times in the window; a partner stands within so many seconds of a
-# cast of it in this share of the reference's casts
-COOLDOWN_CPM, COOLDOWN_CASTS, PARTNER_S, PARTNER_SHARE = 1.25, 6, 3.0, 0.6
-
-
-def beside(at, times, before, after):
-    """Share of the casts `at` with one of `times` from `before` s ahead of it to `after` s behind it."""
-    times = sorted(times)
-    hit = 0
-    for t in at:
-        i = bisect.bisect_left(times, t - before)
-        hit += i < len(times) and times[i] <= t + after
-    return hit / len(at) if at else None
-
-
-def cooldowns(ctx):
-    sec = Section("cooldowns", "The cooldowns the reference casts together, and how often ours does; the damage they give on a pack")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = window_parties(ctx)
-    both, _, _ = ctx.specs()
-    name = ctx.spells.name
-    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast that landed, at its "
-                    f"landing, and Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
-                    f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute and {COOLDOWN_CASTS} times or more by the reference over its whole fight, "
-                    f"listed when it casts it in the window; partner = an ability within {PARTNER_S:g} s of {PARTNER_SHARE:.0%} or more of its casts and no more than four times as often cast; damage = of the 12 s "
-                    "after a cast that strike 5 creatures or more"]
-    rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    # a window as short as a boss holds too few casts to say what a cooldown is
-    whole = ref_player_casts(ctx.ref, None, None, dedupe_ms=250, check=False)
-    minutes = ctx.ref.fs(ctx.ref.end_ms) / 60
-
-    def sort_casts(casts, second):
-        out, last = defaultdict(list), {}
-        for t, s in sorted(casts):
-            n = name(s).lower()
-            if n not in last or t - last[n] >= 1.5 * second:
-                out[n].append(t / second)
-            last[n] = t
-        return out
-
-    def pack_damage(at, hits):
-        got = []
-        for t in at:
-            window = between(hits, t, t + 12)
-            if len({h[2] for h in window}) >= 5:
-                got.append(sum(h[1] for h in window))
-        return got
-    for spec in both:
-        a = ctx.ref_spec(spec)[0]
-        ref = sort_casts([(t, s) for t, s, _, _ in rc.get(a, [])], 1)
-        label = {name(s).lower(): name(s) for _, s, _, _ in rc.get(a, [])}
-        ref_hits = [(d[0], d[2], d[5]) for d in rd.get(a, [])]
-        every = sort_casts([(t, s) for t, s, _, _ in whole.get(a, [])], 1)
-        ours = []
-        for P, w in wp:
-            for g, m in P.members.items():
-                if m["spec"] == spec:
-                    ours.append((sort_casts([(t, s) for t, s, _, _ in landed_casts(P, g, w.lo, w.hi, ALL_SOURCES)], 1000),
-                                 [(d[0] / 1000, d[2], d[4]) for d in our_damage(P, g, w.lo, w.hi)]))
-        rows, burst = [], []
-        for cd, at in ref.items():
-            if len(every.get(cd, [])) < COOLDOWN_CASTS or len(every[cd]) / minutes > COOLDOWN_CPM:
-                continue
-            o_at = [x[0].get(cd, []) for x in ours]
-            r_dmg, o_dmg = pack_damage(at, ref_hits), [v for x, c in zip(ours, o_at) for v in pack_damage(c, x[1])]
-            if len(r_dmg) >= 3:
-                rv, ov = sum(r_dmg) / len(r_dmg), sum(o_dmg) / len(o_dmg) if o_dmg else None
-                burst.append([label[cd], len(r_dmg), len(o_dmg), rv, ov, ratio(ov, rv)])
-            for other, times in ref.items():
-                if other == cd or len(times) > 4 * len(at):
-                    continue
-                r = beside(at, times, PARTNER_S, PARTNER_S)
-                if r < PARTNER_SHARE:
-                    continue
-                n = sum(len(c) for c in o_at)
-                o = sum((beside(c, x[0].get(other, []), PARTNER_S, PARTNER_S) or 0) * len(c) for x, c in zip(ours, o_at)) / n if n else None
-                rows.append([label[cd], label[other], len(at), r, beside(at, times, PARTNER_S, 0), n, o])
-                if ctx.ours:
-                    sec.gap(f"{spec} {label[cd]} with {label[other]}", r, o, f"{spec} pairs", "cooldowns")
-        rows.sort(key=lambda r: ((r[6] or 0) - r[3], r[0]))
-        sec.table(f"{spec}: cast together", ["cooldown", "partner", "ref casts", "ref share", "partner ahead", "ours casts", "ours share"], rows)
-        sec.table(f"{spec}: damage of the 12 s after a cast into 5 creatures or more", ["cooldown", "ref casts", "ours casts", "reference", "ours", "ratio"],
-                  sorted(burst, key=lambda r: r[5] or 0))
-    return sec
 
 
 
@@ -3062,11 +2549,8 @@ def agrees(values):
     return len(values) >= AIM_LOGS and (min(values) >= 0.5 + AIM_MARGIN or max(values) <= 0.5 - AIM_MARGIN)
 
 
-# idle: a member in neither a global cooldown nor a cast bar; the party's combat is the seconds anybody strikes, gaps up to
-# COMBAT_GAP_S bridged, stretches of COMBAT_MIN_S or more. A hit within HIT_NEAR_S of a cast is that cast's; an ability whose reference hits
-# are its casts' in OWN_HITS of the cases strikes at the cast; when our log has under ROWS_LACK of its casts a minute, a hit of ours without
-# a cast row is a cast our log leaves out.
-IDLE_GCD_S, COMBAT_GAP_S, COMBAT_MIN_S, HIT_NEAR_S, OWN_HITS, ROWS_LACK, IDLE_WINDOW_S, BAR_MAX_S = 1.2, 6, 8, 0.6, 0.9, 0.6, 20.0, 3.0
+# the party's combat is the seconds anybody strikes, gaps up to COMBAT_GAP_S bridged, stretches of COMBAT_MIN_S or more
+COMBAT_GAP_S, COMBAT_MIN_S = 6, 8
 
 
 def combat_stretches(times):
@@ -3079,347 +2563,21 @@ def combat_stretches(times):
     return [(a, b) for a, b in out if b - a >= COMBAT_MIN_S]
 
 
-def idle_gaps(actions, stretches):
-    """[(start, seconds)] inside `stretches` in which none of `actions` [(begin, end)] runs: an action holds the member for the global
-    cooldown from its begin, or for its cast bar when that is longer."""
-    out, busy = [], sorted((a, max(b, a + IDLE_GCD_S)) for a, b in actions)
-    for a, b in stretches:
-        free = a
-        for begin, end in busy[max(0, bisect.bisect_left(busy, (a - BAR_MAX_S,)) - 1):]:
-            if begin >= b:
-                break
-            if begin > free:
-                out.append((free, begin - free))
-            free = max(free, end)
-        if b > free:
-            out.append((free, b - free))
-    return out
-
-
-def bars(begins, ends):
-    """[(begin, end)]: each of `begins` with the first of `ends` within BAR_MAX_S after it (none: an instant)."""
-    ends, out = sorted(ends), []
-    for t in sorted(begins):
-        i = bisect.bisect_left(ends, t - 0.05)
-        out.append((t, ends[i] if i < len(ends) and ends[i] <= t + BAR_MAX_S else t))
-    return out
-
-
-def uncast_hits(hits, casts):
-    """The distinct times of `hits` with none of `casts` within HIT_NEAR_S."""
-    casts, out = sorted(casts), []
-    for t in sorted(hits):
-        i = bisect.bisect_left(casts, t - HIT_NEAR_S)
-        if (i == len(casts) or casts[i] > t + HIT_NEAR_S) and (not out or t - out[-1] > HIT_NEAR_S):
-            out.append(t)
-    return out
-
-
-def idle(ctx):
-    sec = Section("idle", "Combat time without an action, over the fight and inside each cooldown, and the casts our log leaves out")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = window_parties(ctx)
-    both, _, _ = ctx.specs()
-    name = ctx.spells.name
-    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
-                    f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
-                    f"idle = combat seconds outside the {IDLE_GCD_S:g} s, or the cast bar, of an action; action = a cast, but no cooldown or defensive cast between "
-                    f"two actions of the reference (it shares no global cooldown); inside = the {IDLE_WINDOW_S:g} s after the cooldown's cast; no cast "
-                    f"row = hits of ours without a cast within {HIT_NEAR_S:g} s, of an ability that strikes at its cast in {OWN_HITS:.0%} of the reference's hits "
-                    f"and has under {ROWS_LACK:.0%} of its casts a minute in our log: "
-                    "counted as actions"]
-    rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    ref_combat = combat_stretches([d[0] for hits in rd.values() for d in hits])
-    every_cast = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250, with_made=True)
-
-    def grouped(rows):
-        out = defaultdict(list)
-        for t, n in rows:
-            out[n].append(t)
-        return out
-    rows, inside, left_out = [], [], []
-    for spec in both:
-        a = ctx.ref_spec(spec)[0]
-        ref_at, ref_hits = grouped((t, name(s)) for t, s, _, _ in rc.get(a, [])), grouped((d[0], name(d[1])) for d in rd.get(a, []))
-        every = sorted((t, n) for n, ts in ref_at.items() for t in ts)
-        # an ability cast within half a second of the cast before it, as a rule, waits for no global cooldown
-        near = Counter(n for (t, _), (u, n) in zip(every, every[1:]) if u - t < 0.5)
-        free = {n for n, ts in ref_at.items() if near[n] >= 0.4 * len(ts)}
-        cast_at = grouped((t, name(s)) for t, s, _, _ in every_cast.get(a, []))     # a made cast strikes at its cast like a pressed one
-        strikes = {n for n, ts in ref_hits.items() if n in ref_at and len(uncast_hits(ts, cast_at[n])) <= (1 - OWN_HITS) * len(ts)}
-        # the logs write a cast bar's begin and its end (begincast, cast); our row has its begin, and its hit or heal is its end
-        begun = grouped((ctx.ref.fs(e["timestamp"]), name(e["abilityGameID"])) for e in ctx.ref.events("Casts", "Friendlies", rw.lo, rw.hi)
-                        if e["type"] == "begincast" and e.get("sourceID") == a)
-        barred = {n for n, ts in begun.items() if len(ts) >= 0.5 * len(ref_at.get(n, ())) and n not in free}
-        ref_times = [x for n, ts in ref_at.items() if n not in free
-                     for x in ([(max((b for b in begun[n] if t - BAR_MAX_S <= b <= t), default=t), t) for t in ts] if n in barred else [(t, t) for t in ts])]
-        total = lambda gaps: sum(g for _, g in gaps)
-        length = lambda stretches: sum(b - x for x, b in stretches)
-        cross = lambda one, two: [(max(x, u), min(y, v)) for x, y in one for u, v in two if min(y, v) > max(x, u)]
-        mine = [(P, w, g, grouped((t / 1000, name(s)) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))))
-                for P, w in wp for g, m in P.members.items() if m["spec"] == spec]
-        ours_min, ref_min = sum(w.hi - w.lo for _, w, _, _ in mine) / 60000, (rw.hi - rw.lo) / 60
-        # ticks and echoes strike without a cast on both sides: only an ability our log has clearly fewer casts of lacks rows
-        strikes = {n for n in strikes if ours_min and sum(len(at.get(n, [])) for *_, at in mine) / ours_min < ROWS_LACK * len(ref_at[n]) / ref_min}
-        ours, missing = [], Counter()
-        for P, w, g, at in mine:
-            combat = combat_stretches([d[0] / 1000 for k in P.members for d in our_damage(P, k, w.lo, w.hi)])
-            hits = grouped((d[0] / 1000, name(d[1])) for d in our_damage(P, g, w.lo, w.hi) if name(d[1]) in strikes)
-            extra = {n: uncast_hits(ts, at.get(n, [])) for n, ts in hits.items()}
-            for n, ts in extra.items():
-                missing[n] += len(ts)
-            lands = grouped((d[0] / 1000, name(d[1])) for d in our_damage(P, g, w.lo, w.hi) if name(d[1]) in barred)
-            for t, _, d in P.db.rows([g], "heal", "done", w.lo, w.hi, P.run):
-                if name(d.get("spell") or 0) in barred:
-                    lands[name(d["spell"])].append(t / 1000)
-            ours.append((at, [x for n, ts in at.items() if n not in free for x in (bars(ts, lands[n]) if n in barred else [(t, t) for t in ts])]
-                         + [(t, t) for ts in extra.values() for t in ts], combat))
-        r = total(idle_gaps(ref_times, ref_combat)) / length(ref_combat)
-        span = sum(length(c) for _, _, c in ours)
-        o = sum(total(idle_gaps(t, c)) for _, t, c in ours) / span if span else None
-        rows.append([spec, r, o, ratio(o, r)])
-        if ctx.ours:
-            sec.gap(f"{spec} idle share of combat", r, o, f"{spec} idle", "idle")
-        minutes = (rw.hi - rw.lo) / 60
-        for n, ts in ref_at.items():
-            if len(ts) < COOLDOWN_CASTS or len(ts) / minutes > COOLDOWN_CPM:
-                continue
-            spans = cross([(t, t + IDLE_WINDOW_S) for t in ts], ref_combat)
-            spells = [(t, cross([(x, x + IDLE_WINDOW_S) for x in at.get(n, [])], c)) for at, t, c in ours]
-            seconds = sum(length(c) for _, c in spells)
-            if spans and seconds:
-                inside.append([spec, n, total(idle_gaps(ref_times, spans)) / length(spans), sum(total(idle_gaps(t, c)) for t, c in spells) / seconds])
-        left_out += [[spec, n, c, sum(len(at.get(n, [])) for at, _, _ in ours)] for n, c in missing.most_common() if c >= 5]
-    sec.table("idle share of combat", ["spec", "reference", "ours", "ratio"], rows)
-    sec.table("idle share of the seconds after a cooldown", ["spec", "cooldown", "reference", "ours"], sorted(inside, key=lambda r: r[2] - r[3]))
-    sec.table("our hits with no cast row (counted as actions)", ["spec", "ability", "hits without a cast", "cast rows"], left_out)
-    return sec
-
-
-# leaves: a pull is the creatures whose fights begin within PULL_GAP_S of each other; the tank left for it when it was last within a tenth of the
-# way of where it came from, in the LEAVE_BACK_S before. A creature in the fight for FOUGHT_S or more is fought, a younger one is of the gather
-# still being drawn. A creature stays behind when, from the leave to LEAVE_BACK_S past the pull's begin, it lives through BEHIND_S in a row over
-# LEAVE_YD from every member and moves less than BEHIND_YD in them: one that follows, catches up or is still fought from afar does not.
-LEAVE_YD, LEAVE_BACK_S, PULL_GAP_S, FOUGHT_S, LEAVE_MIN_HP, BEHIND_S, BEHIND_YD = 40.0, 25.0, 6.0, 25.0, 3e6, 8, 10.0
-
-
-def departures(begins, track):
-    """[(leave s, yards, begin s)] of the pulls among the fight begins `begins` that the tank of `track` [(t, x, y), ...] walked more than
-    LEAVE_YD to."""
-    out, last = [], None
-    at = [r[0] for r in track]
-    for t in sorted(begins):
-        new, last = last is None or t - last > PULL_GAP_S, t
-        way = track[bisect.bisect_left(at, t - LEAVE_BACK_S):bisect.bisect_right(at, t + 1.5)] if new else []
-        if len(way) < 3:
-            continue
-        far = [math.dist(r[1:3], way[-1][1:3]) for r in way]
-        if max(far) > LEAVE_YD:
-            out.append((max(r[0] for r, d in zip(way, far) if d >= 0.9 * max(far)), max(far), t))
-    return out
-
-
-def place_at(track, t):
-    """(x, y) at t of the `track` [(s, x, y, ...)], on the line between the samples around it: a log has a sample of a creature only when
-    something strikes it or it strikes. None ahead of the first and past the last."""
-    i = bisect.bisect_left(track, t, key=lambda r: r[0])
-    if i == len(track) or not i and track[0][0] > t:
-        return None
-    a, b = track[max(i - 1, 0)], track[i]
-    w = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 1.0
-    return a[1] + w * (b[1] - a[1]), a[2] + w * (b[2] - a[2])
-
-
-def stays_behind(track, end, members, leave, until):
-    """Whether the creature of `track`, in the fight until `end`, stays behind a party of `members` [track, ...] between two seconds."""
-    alone = []      # its places in the seconds in a row in which nobody is near
-    for i in range(int(min(until, end) - leave) + 1):
-        at = place_at(track, leave + i)
-        near = [p for m in members if (p := place_at(m, leave + i))]
-        alone = [*alone, at] if at and near and min(math.dist(at, p) for p in near) > LEAVE_YD else []
-        if len(alone) > BEHIND_S and math.dist(alone[-1 - BEHIND_S], at) < BEHIND_YD:
-            return True
-    return False
-
-
-def left_alive(creatures, members, t, begin):
-    """[(name, health share, seconds in the fight, whether it stays behind)] of `creatures` [(name, begin, end, health(t), track)] fighting at t,
-    when the tank leaves for the pull that begins at `begin`."""
-    return [(n, h, t - a, stays_behind(track, b, members, t, begin + LEAVE_BACK_S))
-            for n, a, b, health, track in creatures if a < t - 2 and b > t + 0.5 for h in (health(t),) if h > 0]
-
-
-def ref_fighters(ref, lo, hi):
-    """[(name, begin, end, health(t), track)] of the creatures the party killed: what is left is the damage still to come."""
-    actors, _ = ref.master()
-    pl, hits, begin = ref.players(), defaultdict(list), {}
-    for rows in ref_player_damage(ref, lo, hi).values():
-        for t, _, amount, _, _, key in rows:
-            hits[key].append((t, amount))
-    try:
-        taken = ref.events("DamageTaken", "Friendlies", lo, hi)
-    except Fail:
-        taken = []
-    for e in taken:
-        if e.get("targetID") in pl:
-            begin.setdefault(f'{e.get("sourceID")}.{e.get("sourceInstance", 0)}', ref.fs(e["timestamp"]))
-    out = []
-    for key, rows in hits.items():
-        rows.sort()
-        total = sum(a for _, a in rows)
-        if total < LEAVE_MIN_HP:
-            continue
-        out.append((actors[int(key.split(".")[0])].get("name", "?"), min(rows[0][0], begin.get(key, rows[0][0])), rows[-1][0],
-                    lambda t, rows=rows, total=total: sum(a for u, a in rows if u > t) / total, ref.positions().get(key, [])))
-    return out
-
-
-def our_fighters(P, lo, hi):
-    """The same of our party, from its creatures' combat spans and health samples; seconds of the server clock."""
-    out = []
-    for unit, name, a, b in P.db.q("select c.unit, u.name, c.begin_ms, c.end_ms from creature_combat c join unit u on u.id=c.unit where c.run_id=? "
-                                   "and c.instance_id=? and c.begin_ms between ? and ?", P.run, P.instance, lo, hi):
-        hp = P.db.q("select t/1000.0, x/100.0, y/100.0, hp, max_hp from creature_sample where run_id=? and instance_id=? and unit=? and t between ? and ? order by t",
-                    P.run, P.instance, unit, a, b or hi)
-        if hp and hp[0][4] and hp[0][4] >= LEAVE_MIN_HP:
-            out.append((name, a / 1000, (b or hi) / 1000, lambda t, hp=hp: next((h / m for u, _, _, h, m in reversed(hp) if u <= t + 0.3), 1.0), hp))
-    return out
-
-
 def quantile(xs, p):
     xs = sorted(xs)
     return xs[min(len(xs) - 1, int(p * len(xs)))] if xs else None
 
 
-def leaves(ctx):
-    sec = Section("leaves", "What is alive in the fight when the tank leaves it for a pull far away")
-    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
-    sec.sources += [f"reference {ctx.ref.label}: DamageDone and DamageTaken/Friendlies, the tank's places, {rw.label}", f"ours {ctx.ours_label()}: "
-                    f"creature_combat, creature_sample, the members' samples; {len(wp)} parties, {ctx.win.describe()}",
-                    f"a pull whose begin is over {LEAVE_YD:g} yd from where the tank stood in the {LEAVE_BACK_S:g} s before; fought = in the fight for "
-                    f"{FOUGHT_S:g} s or more; creatures of {LEAVE_MIN_HP / 1e6:g}M health or more; health left = the sum of their health shares",
-                    f"stays behind = from the leave to {LEAVE_BACK_S:g} s past the pull's begin it lives {BEHIND_S} s in a row over {LEAVE_YD:g} yd from every member and moves "
-                    f"under {BEHIND_YD:g} yd in them, a place between two samples read on the line between them; the health, the kinds and the list below hold only those"]
-    ref_tanks = ctx.ref.by_role("tank")
-    sides = {"reference": [], "ours": []}
-    if ref_tanks:
-        foes = ref_fighters(ctx.ref, rw.lo, rw.hi)
-        track = [r[:3] for r in ctx.ref.positions().get(f"{ref_tanks[0]}.0", [])]
-        members = [ctx.ref.positions().get(f"{k}.0", []) for k in ctx.ref.players()]
-        sides["reference"] = [("reference", 0, t, yd, left_alive(foes, members, t, begin)) for t, yd, begin in departures([f[1] for f in foes], track)]
-    for P, w in wp:
-        if P.db.q("select 1 from sqlite_master where name='creature_combat'"):
-            foes = our_fighters(P, w.lo, w.hi)
-            tracks = {g: [(t / 1000, x, y) for t, x, y in P.db.track(g, P.run, w.lo, w.hi)] for g in P.members}
-            sides["ours"] += [(P.label, P.start / 1000, t, yd, left_alive(foes, list(tracks.values()), t, begin))
-                              for t, yd, begin in departures([f[1] for f in foes], tracks[P.tank()])]
-    rows, names, over = {}, defaultdict(lambda: {"reference": [], "ours": []}), []
-    for side, got in sides.items():
-        left = [(who, start, t, yd, [c for c in alive if c[2] >= FOUGHT_S and c[3]], len(alive)) for who, start, t, yd, alive in got if alive]
-        some = [f for *_, f, _ in left if f]
-        health = [sum(c[1] for c in f) for f in some]
-        rows[side] = [len(got), len(left), sum(any(c[2] >= FOUGHT_S for c in alive) for *_, alive in got), len(some), med([len(f) for f in some]) if some else None,
-                      med([max(c[1] for c in f) for f in some]) if some else None,
-                      med(health) if health else None, quantile(health, 0.9)]
-        for who, start, t, yd, f, n in left:
-            for name, h, *_ in f:
-                names[name][side].append(h)
-            if side == "ours" and f:
-                over.append([who, round(t - start), yd, n, len(f), sum(c[1] for c in f),
-                             ", ".join(f"{k} {c}" for k, c in Counter(x[0] for x in f).most_common(4))])
-    what = ["pulls far away", "with a living fight behind", "with fought creatures in it", "with fought creatures that stay behind", "of those: creatures (median)", "healthiest of them (median)",
-            "fought health left, whole creatures (median)", "the same (nine in ten below)"]
-    sec.table("the tank leaves for a pull far away", ["", "reference", "ours"], [[k, a, b] for k, a, b in zip(what, rows["reference"], rows["ours"])])
-    if rows["reference"][7] is not None and rows["ours"][7] is not None:
-        sec.gap("fought health left behind", rows["reference"][7], rows["ours"][7], "leaves", "leaves", higher_is_better=False)
-    count = {side: max(1, rows[side][1]) for side in sides}
-    kinds = [[n] + [x for side in sides for x in (len(d[side]) / count[side], med(d[side]) if d[side] else None)]
-             for n, d in names.items() if len(d["reference"]) + len(d["ours"]) >= 3]
-    sec.table("fought creatures left behind, by kind", ["creature", "ref a pull", "ref health", "ours a pull", "ours health"], sorted(kinds, key=lambda r: -r[3]))
-    sec.table("our pulls with the most fought health left behind", ["party", "at s", "yd", "alive", "stay behind", "health left", "those that stay behind"],
-              sorted(over, key=lambda r: -r[5])[:15])
-    return sec
+# a cooldown: cast this often a minute at most, and at least so many times in the window
+COOLDOWN_CPM, COOLDOWN_CASTS = 1.25, 6
 
-
-# follow: the seconds the tank walks at FOLLOW_YD_S or more, FOLLOW_FOES or more creatures in the fight, in stretches of FOLLOW_MIN_S or longer
-FOLLOW_YD_S, FOLLOW_FOES, FOLLOW_MIN_S, FOLLOW_TOL_S, FOLLOW_FAR_YD = 3.0, 3, 5, 1.2, 40.0
-
-
-def walks_with_fight(track, fights, lo, hi):
-    """[[second, ...], ...] of the tank's `track` [(t, x, y), ...] among `fights` [(begin, end), ...]."""
-    out = []
-    for t in range(math.ceil(lo), int(hi) + 1):
-        a, b = near_sample(track, t - 1, FOLLOW_TOL_S), near_sample(track, t + 1, FOLLOW_TOL_S)
-        if not a or not b or b[0] - a[0] < 0.8 or not FOLLOW_YD_S < math.dist(a[1:3], b[1:3]) / (b[0] - a[0]) < JUMP_YD_S:
-            continue
-        if sum(1 for x, y in fights if x < t < y) < FOLLOW_FOES:
-            continue
-        if out and t - out[-1][-1] <= 2:
-            out[-1].append(t)
-        else:
-            out.append([t])
-    return [w for w in out if w[-1] - w[0] >= FOLLOW_MIN_S]
-
-
-def follow(ctx):
-    sec = Section("follow", "How far each member is from the tank while it walks with a living fight")
-    rw, wp = ctx.win.ref(ctx.ref, ctx.parties), window_parties(ctx)
-    sec.sources += [f"reference {ctx.ref.label}: places, DamageDone and DamageTaken/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: member_sample, "
-                    f"creature_combat; {len(wp)} parties, {ctx.win.describe()}",
-                    f"the seconds the tank walks at {FOLLOW_YD_S:g} yd/s or more with {FOLLOW_FOES} or more creatures in the fight, in stretches of "
-                    f"{FOLLOW_MIN_S} s or longer; far = over {FOLLOW_FAR_YD:g} yd; a member away for a task of its own (an offering, an incense) counts too"]
-    yards = {"reference": defaultdict(list), "ours": defaultdict(list)}
-    stretches = []
-
-    def read(side, tracks, tank, spec_of, fights, lo, hi):
-        got = []
-        for walk in walks_with_fight(tracks.get(tank, []), fights, lo, hi):
-            each = defaultdict(list)
-            for t in walk:
-                at = near_sample(tracks[tank], t, FOLLOW_TOL_S)
-                for k, spec in spec_of.items():
-                    m = near_sample(tracks.get(k), t, FOLLOW_TOL_S) if k != tank else None
-                    if at and m:
-                        each[spec].append(math.dist(at[1:3], m[1:3]))
-            for spec, d in each.items():
-                yards[side][spec] += d
-            if each:
-                got.append((walk[0], walk[-1] - walk[0], {spec: med(d) for spec, d in each.items()}))
-        return got
-    tanks = ctx.ref.by_role("tank")
-    if tanks:
-        pos, pl = ctx.ref.positions(), ctx.ref.players()
-        read("reference", {k: pos.get(f"{k}.0", []) for k in pl}, tanks[0], {k: x["spec"] for k, x in pl.items()},
-             [f[1:3] for f in ref_fighters(ctx.ref, rw.lo, rw.hi)], rw.lo, rw.hi)
-    for P, w in wp:
-        if P.db.sampled and P.db.q("select 1 from sqlite_master where name='creature_combat'"):
-            tracks = {g: [[t / 1000, x, y] for t, x, y in P.db.track(g, P.run, w.lo, w.hi)] for g in P.members}
-            for t, length, each in read("ours", tracks, P.tank(), {g: m["spec"] for g, m in P.members.items()},
-                                        [f[1:3] for f in our_fighters(P, w.lo, w.hi)], w.lo / 1000, w.hi / 1000):
-                stretches.append([P.label, round(t - P.start / 1000), length, med(list(each.values())),
-                                  ", ".join(f"{s.split('-')[-1]} {d:.0f}" for s, d in sorted(each.items(), key=lambda x: -x[1]))])
-    rows = []
-    for spec in [*sorted({*yards["reference"], *yards["ours"]}), None]:
-        row = [spec or "party"]
-        for side in ("reference", "ours"):
-            d = yards[side].get(spec, []) if spec else [y for v in yards[side].values() for y in v]
-            row += [len(d), med(d), quantile(d, 0.9), sum(y > FOLLOW_FAR_YD for y in d) / len(d)] if d else [0, None, None, None]
-        rows.append([f"{x:.2f}" if i in (4, 8) and x is not None else x for i, x in enumerate(row)])
-    sec.table("yards to the tank", ["member", "ref s", "ref median", "ref nine in ten", "ref far", "ours s", "ours median", "ours nine in ten", "ours far"], rows)
-    if rows[-1][2] and rows[-1][6]:
-        sec.gap("party's yards to the walking tank", rows[-1][2], rows[-1][6], "follow", "follow", higher_is_better=False)
-    sec.table("our walks with the party farthest off", ["party", "at s", "seconds", "median yd", "members"], sorted(stretches, key=lambda r: -r[2] * r[3])[:15])
-    return sec
-
-
-ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census.section, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets.section, "idle": idle, "leaves": leaves, "follow": follow}
+ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tankposition.section, "kicks": kicks.section,
+            "census": census.section, "buffs": buffs.section, "healing": healing.section, "cooldowns": cooldowns.section, "targets": targets.section, "idle": idle.section, "leaves": fights.leaves, "follow": fights.follow}
 
 
 def analysed(name, ctx):
     """The Section of one analysis. One that calculates in Polars is a generator: it yields its plan, a lazy frame a table, and is sent the results."""
-    got = ANALYSES[name](ctx)
-    return frames.finished([got])[0] if inspect.isgenerator(got) else got
+    return frames.finished(functools.partial(ANALYSES[name], ctx))[0]
 
 
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
@@ -3429,83 +2587,7 @@ DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", 
 
 # ---------------------------------------------------------------- accept
 
-BAND = (0.75, 1.33)
 ACCEPT_LIMIT_SEC = 1921
-# seconds a death adds: MythicPlus.DeathPenalty, and DeathPenaltyFinalAffix under Xal'atath's Guile, which never takes the time
-# left below the final minute
-DEATH_PENALTY_S, GUILE_PENALTY_S, GUILE_FLOOR_S = 5, 15, 60
-PASS, FAILED, UNMEASURED = "pass", "fail", "not measured"
-SERVER_ROWS, KILL_ROWS = "server rows", "kill estimate"   # how a party's keystone was read
-
-
-def band(r):
-    return UNMEASURED if r is None else PASS if BAND[0] <= r <= BAND[1] else FAILED
-
-
-def parse_plan(path):
-    """[(line number, name, sql, low, high)] of `name | SELECT ... | LOW..HIGH` (or >=X, <=X, =X) lines; `#` starts a comment line."""
-    out = []
-    try:
-        lines = Path(path).read_text().splitlines()
-    except (OSError, UnicodeDecodeError) as e:
-        raise Fail(f"plan {path}: {e}")
-    for n, line in enumerate(lines, 1):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        where = f"plan {path} line {n}"
-        name, sep, rest = line.partition("|")
-        sql, sep2, rng = rest.rpartition("|")
-        name, sql, rng = name.strip(), sql.strip(), rng.strip()
-        if not (sep and sep2 and name and sql and rng):
-            raise Fail(f"{where}: expected `name | SELECT ... | LOW..HIGH`")
-        if not re.match(r"(select|with)\b", sql, re.I):
-            raise Fail(f"{where} ({name}): the query is not a SELECT")
-        try:
-            if ".." in rng:
-                low, high = (float(x) for x in rng.split("..", 1))
-            else:
-                op, num = re.fullmatch(r"(>=|<=|=)\s*(\S+)", rng).groups()
-                low = float(num) if op != "<=" else -math.inf
-                high = float(num) if op != ">=" else math.inf
-        except (AttributeError, ValueError):
-            raise Fail(f"{where} ({name}): range {rng!r} is not LOW..HIGH, >=X, <=X or =X")
-        out.append((n, name, sql, low, high))
-    if not out:
-        raise Fail(f"plan {path} holds no check")
-    return out
-
-
-def _select_only(action, *_):
-    ok = (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE)
-    return sqlite3.SQLITE_OK if action in ok else sqlite3.SQLITE_DENY
-
-
-def run_plan(checks, o, path):
-    """One point per check against one database, opened read-only; only reads are authorized. `:run` is the selected run id."""
-    con = sqlite3.connect(f"file:{o.path}?mode=ro&immutable=1", uri=True)
-    con.set_authorizer(_select_only)
-    params = {"run": min(o.runs)} if o.runs and len(o.runs) == 1 else {}
-    out = []
-    for n, name, sql, low, high in checks:
-        where = f"plan {path} line {n} ({name}) on {o.label}"
-        try:
-            cur = con.execute(sql, params)
-            rows = cur.fetchmany(2)
-        except (sqlite3.Error, sqlite3.Warning) as e:
-            raise Fail(f"{where}: {e}")
-        if not rows:
-            raise Fail(f"{where}: the query returned no row")
-        if len(rows) > 1 or len(cur.description) != 1:
-            raise Fail(f"{where}: the query must return one row of one number")
-        v = rows[0][0]
-        if v is not None and not isinstance(v, (int, float)):
-            raise Fail(f"{where}: the query returned {v!r}, not a number")
-        verdict = UNMEASURED if v is None else PASS if low <= v <= high else FAILED
-        out.append({"db": o.label, "name": name, "value": v, "low": None if low == -math.inf else low,
-                    "high": None if high == math.inf else high, "verdict": verdict})
-    con.close()
-    return out
 
 
 def by_name(names):
@@ -3530,411 +2612,8 @@ def ref_forces(ref):
     return {n: total[n] / count[n] for n in total}, max(need, default=0)
 
 
-# Two spells of one place in a boss's cycle: The Hoardmonger's Earthshatter Slam is Bonespike Slam once he has eaten at the Bone Pile.
-SAME_SLOT = {1234021: 1235129}
 # A player's damage redirect that the log and our archive write with the boss as its source: Blessing of Sacrifice.
 REDIRECTS = {6940}
-
-
-def slot_name(spells, spell_id):
-    return spells.name(SAME_SLOT.get(spell_id, spell_id))
-
-
-def cast_gaps(t):
-    """The gaps of an ability's casts, each as half the time over two gaps: one with two places in the cycle (25 s, 40 s, 25 s ...)
-    has two gaps, and their median is one or the other by the number of casts."""
-    return [(b - a) / 2 for a, b in zip(t, t[2:])] or [b - a for a, b in zip(t, t[1:])]
-
-
-def ref_boss_data(ref, spells, pull, trash):
-    """One reference boss pull, times in seconds from its start: casts {name: [t]} of cast bars begun, instant {name} of casts
-    with no cast bar, damage {name: {spec: [(t, amount + absorbed)]}} on the players. Trash creatures' casts and hits are out."""
-    lo, hi = ref.of_fight(pull["fight_start_s"]), ref.of_fight(pull["fight_end_s"])
-    actors, _ = ref.master()
-    pl = ref.players()
-    casts, instant, damage = defaultdict(list), set(), defaultdict(lambda: defaultdict(list))
-    casters = defaultdict(set)
-    for e in ref.events("Casts", "Enemies", lo, hi):
-        src = e.get("sourceID")
-        if src in pl or actors.get(src, {}).get("gameID") in trash:
-            continue
-        name = slot_name(spells, e["abilityGameID"])
-        if e["type"] == "begincast":
-            casts[name].append(ref.fs(e["timestamp"]) - lo)
-            casters[name].add(actors.get(src, {}).get("gameID"))
-        elif e["type"] == "cast":
-            instant.add(name)
-    for e in ref.events("DamageTaken", "Friendlies", lo, hi):
-        tgt, src = e.get("targetID"), e.get("sourceID")
-        if e["type"] != "damage" or tgt not in pl or src in pl or actors.get(src, {}).get("gameID") in trash:
-            continue
-        if e["abilityGameID"] in REDIRECTS:
-            continue
-        amount = e.get("amount", 0) + e.get("absorbed", 0)
-        if amount:
-            name = "Melee" if e["abilityGameID"] == 1 else spells.name(e["abilityGameID"])
-            damage[name][pl[tgt]["spec"]].append((ref.fs(e["timestamp"]) - lo, amount))
-    return {"casters": dict(casters), "level": ref.record["mythic_level"], "name": pull["boss"], "id": pull["wow_encounter_id"], "duration": hi - lo, "casts": dict(casts),
-            "instant": instant - set(casts), "damage": {k: dict(v) for k, v in damage.items()}}
-
-
-def expected(events, length, duration, value=lambda e: 1):
-    """What the reference shows in a fight of `length` s: its events up to then; past its own kill, its rate over the rest."""
-    if length <= duration:
-        return sum(value(e) for e in events if (e if isinstance(e, float) else e[0]) <= length)
-    return at_rate(events, length, duration, value)
-
-
-def at_rate(events, length, duration, value=lambda e: 1):
-    """The reference's whole-kill rate over `length` s: what we are held against when we did an ability before it did."""
-    return sum(value(e) for e in events) * length / duration
-
-
-def cast_points(boss, name, pulls):
-    """Count, first cast and interval of one ability over our pulls of its boss."""
-    ref_t = sorted(boss["casts"].get(name, []))
-    got = [(p["length"], p["casts"].get(name, [])) for p in pulls]
-    ours_n = sum(len(t) for _, t in got)
-    exp_n = sum(expected(ref_t, L, boss["duration"]) for L, _ in got)
-    if ours_n and not exp_n:
-        exp_n = at_rate(ref_t, sum(L for L, _ in got), boss["duration"])
-    count_r = ratio(ours_n, exp_n)
-    out = {"ability": name, "boss": boss["name"], "ref_casts": len(ref_t), "ours_casts": ours_n, "expected_casts": exp_n,
-           "count_ratio": count_r, "count": band(count_r) if exp_n else FAILED if ours_n else UNMEASURED}
-    # a pull that lasted past the band's upper end of the reference's time and never cast counts as never (inf)
-    first = [t[0] if t else math.inf for L, t in got if t or (ref_t and L >= ref_t[0] * BAND[1])]
-    f_ref, f_ours = ref_t[0] if ref_t else None, med(first)
-    f_r = None if f_ours is None or f_ref is None else max(f_ours, 1.0) / max(f_ref, 1.0)
-    out.update(ref_first=f_ref, ours_first=f_ours, first_ratio=f_r, first=band(f_r) if ref_t else None)
-    gaps = cast_gaps(ref_t)
-    if not gaps:
-        out.update(ref_interval=None, ours_interval=None, interval_ratio=None, interval=None)
-        return out
-    ours_gaps = []
-    for L, t in got:
-        ours_gaps += cast_gaps(sorted(t))
-        if len(t) < 2 and L >= ref_t[1] * BAND[1]:
-            ours_gaps.append(math.inf)
-    i_ref, i_ours = med(gaps), med(ours_gaps)
-    i_r = ratio(i_ours, i_ref)
-    out.update(ref_interval=i_ref, ours_interval=i_ours, interval_ratio=i_r, interval=band(i_r))
-    return out
-
-
-# One keystone level's step of enemy damage (levels 10 and up): a pull of another level than the reference's is expected at its own level's size.
-LEVEL_STEP = 1.1
-
-
-def damage_points(boss, name, pulls, specs):
-    """Damage taken per member of each spec from one ability: ours over the pulls against the reference over the same lengths."""
-    out = {}
-    for spec in specs:
-        ref_ev = boss["damage"].get(name, {}).get(spec, [])
-        ours = exp = length = 0.0
-        for p in pulls:
-            members = p["specs"].get(spec)
-            if not members:
-                continue
-            length += p["length"]
-            ours += sum(p["damage"].get(name, {}).get(spec, ())) / members
-            exp += expected(ref_ev, p["length"], boss["duration"], lambda e: e[1]) * LEVEL_STEP ** (p["level"] - boss["level"])
-        if not (ref_ev or ours):
-            continue
-        if ours and not exp:
-            exp = at_rate(ref_ev, length, boss["duration"], lambda e: e[1])
-        r = ratio(ours, exp)
-        out[spec] = {"ref_full_fight": sum(a for _, a in ref_ev), "ours": ours, "expected": exp, "ratio": r,
-                     "verdict": band(r) if exp else FAILED if ours else UNMEASURED}
-    return out
-
-
-def party_bosses(P, bosses, map_id, end, trash, spells, begins):
-    """{encounter id: [pull]} of one party's recorded boss pulls: length (s), result, casts, damage taken by ability and spec."""
-    gl = ",".join(str(int(g)) for g in P.members)
-    rows = P.db.q(f"select encounter_id, opened_ms, ended_ms, result from encounter e where run_id=? and instance_id=? and map=? "
-                  f"and opened_ms between ? and ? and exists (select 1 from encounter_player where encounter=e.id and guid in ({gl})) "
-                  "order by opened_ms", P.run, P.instance, map_id, P.start, end)
-    out = defaultdict(list)
-    wanted = {b["id"] for b in bosses}
-    casters = {b["id"]: b["casters"] for b in bosses}
-    for enc, lo, hi, result in rows:
-        if enc not in wanted:
-            continue
-        casts, damage = defaultdict(list), defaultdict(lambda: defaultdict(list))
-        for t, d in begins:
-            if lo <= t <= hi and d.get("instance_id") == P.instance and d.get("caster_entry") not in trash:
-                # a cast bar the log writes for one creature only (an Echo's own Echoing Maul has none there)
-                name = slot_name(spells, d["spell"])
-                if d.get("caster_entry") in casters[enc].get(name, {d.get("caster_entry")}):
-                    casts[name].append((t - lo) / 1000)
-        for t, g, d in P.db.rows(list(P.members), "damage", "taken", lo, hi, P.run):
-            src, amount = d.get("source_entry"), d.get("original") or 0
-            if src and src not in trash and amount and d.get("spell") not in REDIRECTS:
-                damage[spells.name(d.get("spell") or 0)][P.members[g]["spec"]].append(amount)
-        out[enc].append({"party": P.label, "level": P.level, "length": (hi - lo) / 1000, "ended": hi, "result": result, "casts": casts, "damage": damage,
-                         "specs": Counter(m["spec"] for m in P.members.values())})
-    return out
-
-
-def estimated_penalty(P, deaths, limit, guile):
-    """The death penalty (s) of the deaths at these times, for a party whose archive has no keystone rows."""
-    penalty = 0.0
-    for t in deaths:
-        add = GUILE_PENALTY_S if guile else DEATH_PENALTY_S
-        if guile:
-            add = min(add, max(0.0, limit - (t - P.start) / 1000 - penalty - GUILE_FLOOR_S))
-        penalty += add
-    return penalty
-
-
-def server_keystone(P, limit):
-    """The party's keystone as the server's Group.run.keystone_* rows state it, or None when it has no forces and no completion
-    row. The completion row's elapsed_ms holds the death penalties."""
-    last = {}
-    for t, kind, p in P.db.q("select t, type, payload from event where subsystem='Group' and feature='run' and type in "
-                             "('keystone_complete','keystone_forces','keystone_penalty') and run_id=? and "
-                             "json_extract(payload,'$.group')=? and json_extract(payload,'$.instance_id')=? and t>=? order by t, id",
-                             P.run, P.group, P.instance, P.start):
-        last[kind] = (t, json.loads(p))
-    done = last.get("keystone_complete")
-    total = done or last.get("keystone_forces")
-    if not total:
-        return None
-    pen = done[1] if done else last.get("keystone_penalty", (None, {}))[1]
-    out = {"finished": done is not None, "time": done[1]["elapsed_ms"] / 1000 if done else None,
-           "forces": total[1]["forces"], "forces_need": total[1]["forces_need"], "penalty": pen.get("penalty_s", 0.0),
-           "deaths": pen.get("deaths", 0), "done_ms": done[0] if done else None, "note": None}
-    if done:
-        limit_ms, in_time = done[1]["limit_ms"], bool(done[1]["in_time"])
-        if limit_ms != round(limit * 1000) or in_time != (out["time"] <= limit):
-            out["note"] = (f"the server's completion row says limit {limit_ms / 1000:g} s, {'in' if in_time else 'not in'} time; "
-                           f"judged against {limit:g} s")
-    return out
-
-
-def party_keystone(P, end, pulls, bosses, forces, need, limit, guile):
-    """One party's keystone, by the server's keystone rows when the archive has them. Without them: finished = every reference
-    boss killed and the party's kills reach the forces the key needs; its time is from the key start to the later of the two,
-    plus the death penalties."""
-    kills = []
-    for b in bosses:
-        k = [p for p in pulls.get(b["id"], []) if p["result"] == "kill"]
-        kills.append(k[0]["ended"] if k else None)
-    row = server_keystone(P, limit)
-    if row:
-        done, reading, unknown = row.pop("done_ms"), SERVER_ROWS, set()
-    else:
-        reading = KILL_ROWS
-        seen, have, forces_at, unknown = set(), 0.0, None, set()
-        for t, p in P.db.q("select t, payload from event where subsystem='Group' and feature='pull' and type='kill' and run_id=? "
-                           "and json_extract(payload,'$.group')=? and t between ? and ? order by t", P.run, P.group, P.start, end):
-            d = json.loads(p)
-            if d.get("guid") in seen:
-                continue
-            seen.add(d.get("guid"))
-            if d.get("entry") not in forces:
-                unknown.add(d.get("entry"))
-            have += forces.get(d.get("entry"), 0)
-            if forces_at is None and need and have >= need:
-                forces_at = t
-        done = max(kills + [forces_at]) if all(kills) and forces_at else None
-        deaths = sorted(t for ts in P.deaths.values() for t in ts if t <= (done or end))
-        penalty = estimated_penalty(P, deaths, limit, guile)
-        row = {"finished": done is not None, "time": (done - P.start) / 1000 + penalty if done else None, "forces": have,
-               "forces_need": need, "penalty": penalty, "deaths": len(deaths), "note": None}
-    return {**row, "party": P.label, "reading": reading,
-            "verdict": PASS if row["finished"] and row["time"] <= limit else FAILED,
-            "bosses_killed": sum(1 for k in kills if k), "wipes": sum(1 for w in P.wipes if w <= (done or end)),
-            "end_ms": done or end, "unknown_entries": sorted(x for x in unknown if x)}
-
-
-def our_combat_share(P, end):
-    gl = ",".join(str(int(g)) for g in P.members)
-    times = [t / 1000 for (t,) in P.db.q(
-        f"select t from event where guid in ({gl}) and t between ? and ? and run_id=? and feature='damage' and "
-        "((type='done' and json_extract(payload,'$.target_entry')>0) or (type='taken' and json_extract(payload,'$.source_entry')>0))",
-        P.start, end, P.run)]
-    return ratio(combat_seconds(times), (end - P.start) / 1000)
-
-
-def ref_combat_share(ref):
-    pl = ref.players()
-    own = set(pl) | set(ref.owner())
-    dur = ref.fs(ref.end_ms)
-    times = [ref.fs(e["timestamp"]) for e in ref.events("DamageDone", "Friendlies")
-             if e["type"] == "damage" and e.get("sourceID") in own and e.get("targetID") not in own]
-    times += [ref.fs(e["timestamp"]) for e in ref.events("DamageTaken", "Friendlies")
-              if e["type"] == "damage" and e.get("targetID") in pl and e.get("sourceID") not in pl]
-    return ratio(combat_seconds(times), dur)
-
-
-def accept_report(ref, ours, parties, spells, limit, checks, plan_path):
-    """Every acceptance point of the parties against the reference, and the information rows beside them."""
-    pulls_ref = [p for p in ref.record.get("pulls") or [] if p.get("fight_start_s") is not None and p.get("is_success")]
-    if not pulls_ref or not ref.end_ms:
-        raise Fail("accept needs a stored mplus-ref run with its boss pulls")
-    forces, need = ref_forces(ref)
-    if not need:
-        raise Fail("the stored run names no Enemy Forces total")
-    trash = {n for n, v in forces.items() if v > 0}
-    bosses = [ref_boss_data(ref, spells, p, trash) for p in pulls_ref]
-    map_id = (ref.record.get("dungeon") or {}).get("wow_instance_id")
-    guile = "Xal'atath's Guile" in (ref.record.get("affixes") or [])
-    share_ref = ref_combat_share(ref)
-    begins, keys, pulls = {}, [], defaultdict(list)
-    for P in parties:
-        k = (P.db.path, P.run)
-        if k not in begins:
-            try:
-                P.db.q("select 1 from encounter limit 1")
-            except sqlite3.OperationalError:
-                raise Fail(f"{P.db.label} has no encounter tables (a telemetry schema before 5)")
-            begins[k] = [(t, json.loads(p)) for t, p in P.db.q(
-                "select t, payload from event where subsystem='Combat' and feature='timeline' and type='enemy_cast_begin' "
-                "and run_id=? order by t", P.run)]
-        ended = P.db.q("select min(t) from event where subsystem='Group' and feature='run' and type='end' and run_id=? and "
-                       "json_extract(payload,'$.group')=? and t>=?", P.run, P.group, P.start)[0][0]
-        end = ended or P.last
-        mine = party_bosses(P, bosses, map_id, end, trash, spells, begins[k])
-        row = party_keystone(P, end, mine, bosses, forces, need, limit, guile)
-        row["combat_share"] = our_combat_share(P, row.pop("end_ms"))
-        row["combat_ratio"] = ratio(row["combat_share"], share_ref)
-        row["ended"] = "finished" if row["finished"] else "run ended" if ended else "no run end"
-        row["bosses"] = {}
-        for b in bosses:
-            lst = mine.get(b["id"], [])
-            pulls[b["id"]] += lst
-            kill = next((p["length"] for p in lst if p["result"] == "kill"), None)
-            r = ratio(kill, b["duration"])
-            row["bosses"][b["name"]] = {"pulls": len(lst), "reached": bool(lst), "killed": (PASS if kill else FAILED) if lst else None,
-                                        "kill_time": kill, "kill_ratio": r, "kill_verdict": band(r) if kill else None}
-        keys.append(row)
-    specs = [p["spec"] for _, p in sorted(ref.players().items(), key=lambda kv: (ROLE_ORDER[kv[1]["role"]], kv[1]["spec"]))]
-    points, casts, damage, summary = [], [], [], []
-
-    def point(what, verdict):
-        points.append({"point": what, "verdict": verdict})
-
-    for row in keys:
-        point(f"{row['party']}: keystone finished in {limit:g} s", row["verdict"])
-    for b in bosses:
-        of = [r["bosses"][b["name"]] for r in keys]
-        for r, x in zip(keys, of):
-            if x["reached"]:
-                point(f"{r['party']}: {b['name']} killed", x["killed"])
-                if x["kill_time"] is not None:
-                    point(f"{r['party']}: {b['name']} kill time", x["kill_verdict"])
-        reached, killed = sum(x["reached"] for x in of), [x["kill_time"] for x in of if x["kill_time"] is not None]
-        if not reached:
-            point(f"{b['name']} killed", UNMEASURED)
-        if not killed:
-            point(f"{b['name']} kill time", UNMEASURED)
-        summary.append({"boss": b["name"], "parties": len(keys), "reached": reached, "killed": len(killed),
-                        "pulls": len(pulls[b["id"]]), "median_pull": med([p["length"] for p in pulls[b["id"]]]),
-                        "ref_time": b["duration"], "kill_time": med(killed), "kill_ratio": ratio(med(killed), b["duration"])})
-        mine = pulls[b["id"]]
-        for name in sorted(set(b["casts"]) | {n for p in mine for n in p["casts"]}, key=lambda n: (min(b["casts"].get(n, [1e9])), n)):
-            c = cast_points(b, name, mine)
-            casts.append(c)
-            for metric, label in (("count", "casts"), ("first", "first cast"), ("interval", "interval")):
-                if c[metric]:
-                    point(f"{b['name']}: {name} {label}", c[metric])
-        for name in sorted(set(b["damage"]) | {n for p in mine for n in p["damage"]}):
-            cells = damage_points(b, name, mine, specs)
-            if not cells:
-                continue
-            damage.append({"boss": b["name"], "ability": name, "specs": cells})
-            for spec, c in cells.items():
-                point(f"{b['name']}: {name} damage on {spec}", c["verdict"])
-    plan = [x for o in ours for x in run_plan(checks, o, plan_path)] if checks else []
-    for x in plan:
-        point(f"plan {x['name']} ({x['db']})", x["verdict"])
-    count = Counter(p["verdict"] for p in points)
-    return {"limit_sec": limit, "combat_share_ref": share_ref, "specs": specs, "keystone": keys, "bosses": summary, "casts": casts,
-            "damage": damage, "plan": plan, "points": points, "count": {v: count[v] for v in (PASS, FAILED, UNMEASURED)},
-            "instant_only": {b["name"]: sorted(b["instant"]) for b in bosses}, "exit": 0 if count[PASS] == len(points) else 1}
-
-
-def accept_sections(rep):
-    def num(x, d=1):
-        return "-" if x is None else "never" if x == math.inf else f"{x:.{d}f}"
-
-    def mark(value, verdict):
-        if verdict is None:
-            return "-"
-        return "n/m" if verdict == UNMEASURED else f"{value} {'ok' if verdict == PASS else 'FAIL'}".strip()
-
-    keys, n = rep["keystone"], len(rep["keystone"])
-    ks = Section("keystone", "Keystone per party")
-    ks.sources.append(f"Group.run.keystone / end, Group.wipe.wipe, Combat.damage.done and taken; limit {rep['limit_sec']:g} s; "
-                      f"reading '{SERVER_ROWS}': Group.run.keystone_complete / keystone_forces / keystone_penalty, time = the "
-                      f"completion row's elapsed_ms (penalties in it); reading '{KILL_ROWS}': Group.pull.kill and Combat.death.died, "
-                      "time = key start to the last boss kill or the needed forces, plus death penalties")
-    rows = [[k["party"], mark("yes" if k["finished"] else "no", k["verdict"]), num(k["time"]), f"{k['bosses_killed']}",
-             f"{k['forces']:.0f}/{k['forces_need']}", k["wipes"], k["deaths"], num(k["combat_share"], 2), num(k["combat_ratio"], 2),
-             k["ended"], k["reading"]] for k in keys]
-    rows.append(["all parties", f"{sum(k['finished'] for k in keys)}/{n} finished", num(med([k["time"] for k in keys])),
-                 f"{sum(k['bosses_killed'] for k in keys)}", "-", sum(k["wipes"] for k in keys), sum(k["deaths"] for k in keys),
-                 num(med([k["combat_share"] for k in keys]), 2), num(med([k["combat_ratio"] for k in keys]), 2), "medians", "-"])
-    ks.table("Finished in time (judged); wipes, deaths and the share of time in combat (information)",
-             ["party", "finished", "time s", "bosses", "forces", "wipes", "deaths", "combat", "of ref", "end", "reading"], rows)
-    ks.notes.append(f"reference share of its fight in combat {num(rep['combat_share_ref'], 2)}; forces per creature in reading "
-                    f"'{KILL_ROWS}' are the reference run's values")
-    ks.notes += [f"{k['party']}: {k['note']}" for k in keys if k["note"]]
-    unknown = sorted({e for k in keys for e in k["unknown_entries"]})
-    if unknown:
-        ks.notes.append(f"killed creature entries the reference run has no forces value for (counted 0): {unknown}")
-    bs = Section("bosses", "Bosses")
-    bs.sources.append("the encounter and encounter_player tables; kill time against the reference pull's duration, band "
-                      f"{BAND[0]}-{BAND[1]}")
-    bs.table("Summed up", ["boss", "parties", "reached", "killed", "pulls", "median pull s", "ref kill s", "median kill s", "ratio"],
-             [[s["boss"], s["parties"], s["reached"], s["killed"], s["pulls"], num(s["median_pull"]), num(s["ref_time"]),
-               num(s["kill_time"]), num(s["kill_ratio"], 2)] for s in rep["bosses"]])
-    bs.table("Per party", ["party", "boss", "pulls", "killed", "kill s", "ratio"],
-             [[k["party"], name, x["pulls"], mark("yes" if x["killed"] == PASS else "no", x["killed"]) if x["reached"] else "not reached",
-               num(x["kill_time"]), mark(num(x["kill_ratio"], 2), x["kill_verdict"])] for k in keys for name, x in k["bosses"].items()])
-    ca = Section("casts", "Boss ability casts")
-    ca.sources.append("Casts/Enemies begincast against Combat.timeline.enemy_cast_begin; expected = the reference's casts inside "
-                      "each of our pulls' lengths, summed (its whole-kill rate when it had none that early); first cast and interval are "
-                      "medians, s from the pull")
-    ca.table("Per ability, pooled over the pulls",
-             ["boss", "ability", "casts", "expected", "ratio", "ref first", "our first", "ratio", "ref int", "our int", "ratio"],
-             [[c["boss"], c["ability"], c["ours_casts"], num(c["expected_casts"]),
-               mark(num(c["count_ratio"], 2), c["count"]), num(c["ref_first"]), num(c["ours_first"]),
-               mark(num(c["first_ratio"], 2), c["first"]), num(c["ref_interval"]), num(c["ours_interval"]),
-               mark(num(c["interval_ratio"], 2), c["interval"])] for c in rep["casts"]])
-    for boss, names in rep["instant_only"].items():
-        if names:
-            ca.notes.append(f"{boss}: casts with no cast bar, which the event log does not record (not judged): {', '.join(names)}")
-    dm = Section("damage", "Boss ability damage taken per member")
-    dm.sources.append("DamageTaken/Friendlies amount + absorbed against Combat.damage.taken original; ratio = ours per member over "
-                      "the reference's inside the same pull lengths (its whole-kill rate when it had none that early); ref 0 = the reference takes "
-                      "none; creatures with forces (trash) are left out")
-
-    def cell_(c):
-        if not c:
-            return "-"
-        return mark("ref 0" if c["ratio"] is None else f"{c['ratio']:.2f}", c["verdict"])
-
-    def per_member(d, key):
-        v = [c[key] for c in d["specs"].values()]
-        return sum(v) / len(rep["specs"]) if v else None
-
-    dm.table("Per ability (ref k = the reference's mean per member over its whole kill; ours/exp k = our summed pulls and the "
-             "reference over the same lengths, mean per member)",
-             ["boss", "ability", "ref k", "ours k", "exp k"] + [s.split("-")[1] for s in rep["specs"]],
-             [[d["boss"], d["ability"][:28], num(per_member(d, "ref_full_fight") / 1e3, 0), num(per_member(d, "ours") / 1e3, 0),
-               num(per_member(d, "expected") / 1e3, 0)] + [cell_(d["specs"].get(s)) for s in rep["specs"]] for d in rep["damage"]])
-    out = [ks, bs, ca, dm]
-    if rep["plan"]:
-        pl = Section("plan", "Plan checks")
-        pl.table("Per line", ["check", "database", "value", "low", "high", "verdict"],
-                 [[x["name"], x["db"], x["value"], x["low"], x["high"], x["verdict"]] for x in rep["plan"]])
-        out.append(pl)
-    res = Section("result", "Result")
-    res.headline = {**{k: str(v) for k, v in rep["count"].items()}, "exit": str(rep["exit"])}
-    out.append(res)
-    return out
 
 
 # ---------------------------------------------------------------- CLI
@@ -4042,96 +2721,6 @@ STRIKE_S = 0.05     # the hits of one ability on several creatures lie this clos
 HIT_TENTHS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 
 
-def aura_up(rows, t):
-    """Whether the aura of [(t, on|change|off)] stands at `t`."""
-    before = [kind for at, kind, *_ in rows if at <= t]
-    return before[-1] != "off" if before else bool(rows) and rows[0][1] != "on"
-
-
-def strikes(hits):
-    """{(t, kind, creature): creatures struck} of one player's hits [(t s, kind, creature)], kind an ability of it or of its pet: the hits
-    at most STRIKE_S after the first of them are one strike."""
-    out, open_ = {}, {}
-    for t, kind, target in sorted(hits, key=lambda h: h[0]):
-        if kind not in open_ or t - open_[kind][0] > STRIKE_S:
-            open_[kind] = t, set()
-        open_[kind][1].add(target)
-        out[t, kind, target] = open_[kind][1]
-    return {k: len(v) for k, v in out.items()}
-
-
-def hit_sizes(ctx, spells, aura=None, target_aura=None, by_struck=False):
-    """The spread of the plain hits of `spells` per spec: equal lower and middle hits and a smaller mean are a buff that stands for less time,
-    a spread that is smaller throughout is the hit itself. Apart by an aura on the player, by one of the player's own on the creature it hits (the
-    log alone) and by the creatures one strike hits."""
-    sec = Section("hits", "The spread of the hits that are not critical, reference against ours")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    wp = st.parties
-    sec.sources += [f"reference {ctx.ref.label} DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: damage_done without the critical flag, "
-                    f"{len(wp)} parties, {ctx.win.describe()}; pets apart"]
-    rdmg = ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    stands = ref_auras(ctx.ref, 0, rw.hi) if aura else {}
-    on_creature = ctx.ref.creature_aura(target_aura, rw.hi) if target_aura else {}
-    if aura:
-        sec.sources.append(f"up / down: {ctx.spells.name(aura)} {aura} stands on the player at the hit")
-    if target_aura:
-        sec.sources.append(f"on / not on the target: the player's own {ctx.spells.name(target_aura)} {target_aura} stands on the creature at the hit")
-        if wp:
-            sec.notes.append("ours is not split by the aura on the target: the archive holds the auras of members alone")
-    if by_struck:
-        sec.sources.append(f"N struck: the creatures the strike hits, critical hits among them; a strike = the hits of one ability of one player at most {STRIKE_S * 1000:g} ms after its first")
-    shares, owner = defaultdict(list), ctx.ref.owner()
-
-    def parts(pet, spell, held, own, struck, t, target):
-        """The row a hit counts in: `held` the player's rows of `aura`, `own` those of `target_aura` on the creature (None: not known)."""
-        return (bool(pet), spell, bool(aura) and aura_up(held, t), None if own is None else aura_up(own, t),
-                target_group(struck[t, (bool(pet), spell), target]) if by_struck else 0)
-
-    def label(key):
-        pet, spell, up, on, struck = key
-        said = [("down", "up")[up]] if aura else []
-        said += [("not on the target", "on the target")[on]] if on is not None else []
-        said += [f"{TARGET_GROUPS[struck][1]} struck"] if by_struck else []
-        return ", ".join([("[pet] " if pet else "") + ctx.spells.name(spell), *said])
-    ref_struck = {a: strikes([(t, (bool(pet), spell), target) for t, spell, _, pet, _, target in rows if spell in spells]) for a, rows in rdmg.items()} if by_struck else {}
-    ref_parts = lambda a, pet, spell, t, target: parts(pet, spell, stands[a][aura] if aura else (), on_creature.get((a, target), []) if target_aura else None,  # noqa: E731
-                                                       ref_struck.get(a), t, target)
-    creatures = {(a, h[0], h[5]) for a, rows in rdmg.items() for h in rows if h[1] in spells}
-    for e in ref_damage_events(ctx.ref, rw.lo, rw.hi):
-        if e["type"] == "damage" and e.get("unmitigatedAmount") and e.get("hitType") != 2 and e.get("abilityGameID") in {s or 1 for s in spells}:
-            src, t, target = e.get("sourceID"), ctx.ref.fs(e["timestamp"]), f'{e["targetID"]}.{e.get("targetInstance", 0)}'
-            a, spell = owner.get(src, src), 0 if e["abilityGameID"] == 1 else e["abilityGameID"]
-            if (a, t, target) in creatures:
-                shares[a, ref_parts(a, src in owner, spell, t, target)] += [(e.get("amount", 0) + e.get("absorbed", 0)) / e["unmitigatedAmount"]] * st.times(t)
-    sec.sources.append("after mitigation: the median share of a plain hit's unmitigated amount that lands (armor, the creature's own reductions), the log alone")
-    for spec in ctx.specs()[0]:
-        ref, ours = defaultdict(list), defaultdict(list)
-        for a in ctx.ref_spec(spec):
-            for t, spell, amount, pet, crit, target in rdmg.get(a, []):
-                if spell in spells and not crit:
-                    ref[ref_parts(a, pet, spell, t, target)] += [amount] * st.times(t)
-        for P, w in wp:
-            held = our_auras(P, w.hi) if aura else {}
-            for g in (g for g, m in P.members.items() if m["spec"] == spec):
-                hits = our_damage(P, g, w.lo, w.hi)
-                struck = strikes([(t / 1000, (bool(pet), spell), target) for t, spell, _, pet, target, _ in hits if spell in spells]) if by_struck else None
-                for (t, spell, amount, pet, target, _), crit in zip(hits, our_crits(P, g, w.lo, w.hi) or [False] * len(hits)):
-                    if spell in spells and not crit:
-                        ours[parts(pet, spell, held[g][aura] if aura else (), None, struck, t / 1000, target)].append(amount)
-        rows = []
-        for key in sorted(set(ref) | set(ours), key=lambda k: (k[0], k[1], k[2], k[4], k[3] is None, k[3] or False)):
-            share = [x for a in ctx.ref_spec(spec) for x in shares.get((a, key), [])]
-            for side, got in (("reference", sorted(ref[key])), ("ours", sorted(ours[key]))):
-                if target_aura and not got:
-                    continue
-                rows.append([key[1], label(key), side, len(got)]
-                            + [got[min(int(q * len(got)), len(got) - 1)] if got else None for q in HIT_TENTHS] + [med(share) if side == "reference" else None])
-        if rows:
-            sec.table(spec, ["spell", "ability", "side", "hits"] + [f"{q:.0%} below" for q in HIT_TENTHS] + ["after mitigation"], rows)
-    return sec
-
-
 @cli.command("hits", help="the spread of the plain hits of --spell on each side, per spec")
 @common
 @click.option("--spell", "hit_spells", type=int, multiple=True, required=True, help="a spell id, 0 for the swings (repeatable)")
@@ -4141,7 +2730,8 @@ def hit_sizes(ctx, spells, aura=None, target_aura=None, by_struck=False):
 @click.option("--by-struck", is_flag=True, help="count the hits apart by the creatures one strike of the ability hits")
 def hits_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    emit([with_gathers(hit_sizes(ctx, set(kw["hit_spells"]), kw["aura"], kw["target_aura"], kw["by_struck"]), ctx)], kw, ctx)
+    sec, = frames.finished(hitsizes.section(ctx, set(kw["hit_spells"]), kw["aura"], kw["target_aura"], kw["by_struck"]))
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("heal-hits", help="every heal's plain amount and every shield's, per spec; --spell adds the spread")
@@ -4155,113 +2745,17 @@ def hits_cmd(**kw):
 @click.option("--list", "show", type=int, default=0, help="also the first N heals of --spell one by one, with the auras that change beside them")
 def heal_hits_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    emit([with_gathers(heals.heal_hits(ctx, set(kw["heal_spells"]), kw["by_struck"], kw["least"], kw["aura"], kw["show"], kw["copy"], kw["elsewhere"]), ctx)], kw, ctx)
-
-
-# a druid's `power_before` is the power of the form it stands in: Cat Form's energy, Bear Form's rage, else mana
-FORM_OF_SPEC = {"Druid-Feral": 768, "Druid-Guardian": 5487}
-# a cast that shifts into the form is written with what it read before the shift, a few milliseconds after the form's row
-FORM_SETTLE_MS = 50
-# a reading this large is mana: no form's power comes to it, and some casts read mana while the form's row says it stands
-MANA_LEAST = 10_000
-
-
-def own_power(casts, form):
-    """A druid's casts [(t ms, spell, source, payload)] that read its spec's power: made while `form`, the rows of `our_auras` of the form of
-    its spec, stood, and no mana reading."""
-    return [c for c in casts if c[3]["power_before"] < MANA_LEAST and (not form or all(aura_up(form, (c[0] - ms) / 1000) for ms in (FORM_SETTLE_MS, 1)))]
-
-
-def cast_power(ctx):
-    """The share of its full power each spec holds as it casts: what stands unused at the limit, and the casts that go out there."""
-    sec = Section("power", "Power held at each cast, % of the most")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    wp = st.parties
-    sec.sources += [f"reference {ctx.ref.label}: classResources of Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: `power_before` of the verified casts, "
-                    f"{len(wp)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held, "
-                    "of a druid only the casts read in its spec's form (member_aura)"]
-    pl, held, healers = ctx.ref.players(), defaultdict(lambda: defaultdict(list)), ctx.ref.by_role("healer")
-    for e in (x[3] for rows in ref_player_casts(ctx.ref, rw.lo, rw.hi).values() for x in rows):
-        # 0 is mana, which only the healer runs short of; 4 is combo points.
-        got = [r for r in e.get("classResources") or [] if r.get("max") and r.get("type") != 4 and (r.get("type") != 0 or e["sourceID"] in healers)]
-        if got:
-            r = next((r for r in got if r.get("cost")), got[0])
-            held[pl[e["sourceID"]]["spec"]][e["abilityGameID"]] += [(100 * r["amount"] / r["max"], r.get("cost") or 0)] * st.times(ctx.ref.fs(e["timestamp"]))
-    for spec in ctx.specs()[0]:
-        mine = defaultdict(list)
-        for P, w in wp:
-            auras = our_auras(P, w.hi) if spec in FORM_OF_SPEC and aura_casters(P.db) else {}
-            for g, m in P.members.items():
-                if m["spec"] == spec:
-                    casts = with_mana(our_casts(P, g, w.lo, w.hi))
-                    if spec in FORM_OF_SPEC:
-                        casts = own_power(casts, auras[g][FORM_OF_SPEC[spec]] if auras else None)
-                    top = max((d["power_before"] for _, _, _, d in casts), default=0)
-                    for _, s, _, d in casts:
-                        mine[s].append(100 * d["power_before"] / top)
-        full = lambda xs: 100 * sum(x >= 97 for x in xs) / len(xs) if xs else None  # noqa: E731
-        ref = {s: [x for x, _ in xs] for s, xs in held[spec].items()}
-        paid = {s: any(c for _, c in xs) for s, xs in held[spec].items()}
-        rows = [["all casts", None, None, len(a := sum(ref.values(), [])), med(a) if a else None, full(a), len(b := sum(mine.values(), [])), med(b) if b else None, full(b)]]
-        rows += [[ctx.spells.name(s), s, "yes" if paid.get(s) else "", len(ref.get(s, [])), med(ref[s]) if s in ref else None, full(ref.get(s, [])),
-                  len(mine.get(s, [])), med(mine[s]) if s in mine else None, full(mine.get(s, []))]
-                 for s in sorted(set(ref) | set(mine), key=lambda s: -len(ref.get(s, [])) - len(mine.get(s, [])) / max(1, len(wp)))
-                 if len(ref.get(s, [])) >= 5 or len(mine.get(s, [])) >= 5 * max(1, len(wp))]
-        sec.table(spec, ["spell", "id", "costs", "ref casts", "ref held %", "ref at full %", "ours casts", "ours held %", "ours at full %"], rows)
-    return sec
+    found = heals.section(ctx, set(kw["heal_spells"]), kw["by_struck"], kw["least"], kw["aura"], kw["show"], kw["copy"], kw["elsewhere"])
+    sec, = frames.finished(found)
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("power", help="the energy, rage, Maelstrom … each spec holds at its casts, and the casts that go out at the limit")
 @common
 def power_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    emit([with_gathers(cast_power(ctx), ctx)], kw, ctx)
-
-
-def cooldown_uses(ctx, before):
-    """When each side uses its cooldowns in the window: the seconds from its begin, and the last use in the `before` seconds ahead of it."""
-    sec = Section("uses", "The uses of each cooldown on the clock of the window")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    wp = st.parties
-    sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: every cast that landed, {len(wp)} parties",
-                    f"cooldown = cast at most {COOLDOWN_CPM:g} times a minute by the reference over its fight; negative = seconds before the window, from "
-                    f"{before:g} s on; ours: the median second of the first, second, … use and the uses a party in the window"]
-    whole = ref_player_casts(ctx.ref, 0, ctx.ref.fs(ctx.ref.end_ms), dedupe_ms=250)
-    name, minutes = ctx.spells.name, ctx.ref.fs(ctx.ref.end_ms) / 60
-
-    def uses(casts, begin, unit):
-        out = defaultdict(list)
-        for t, s in sorted(casts):
-            at = (t - begin) / unit
-            if not out[name(s)] or at - out[name(s)][-1] >= 1.5:
-                out[name(s)].append(at)
-        return out
-    for spec in ctx.specs()[0]:
-        a = ctx.ref_spec(spec)[0]
-        ref = uses([(t, s) for t, s, _, _ in whole.get(a, []) if t <= rw.hi], rw.lo, 1)
-        per_key = Counter(name(s) for _, s, _, _ in whole.get(a, []))
-        ours = [uses([(t, s) for t, s, _, _ in landed_casts(P, g, w.lo - before * 1000, w.hi, ALL_SOURCES)], w.lo, 1000)
-                for P, w in wp for g, m in P.members.items() if m["spec"] == spec]
-        rows = []
-        for n in sorted(set(ref) | {n for u in ours for n in u}):
-            count = lambda u: sum(x >= 0 for x in u.get(n, []))  # noqa: E731
-            mean = sum(count(u) for u in ours) / len(ours) if ours else 0
-            if per_key[n] / minutes > COOLDOWN_CPM or not per_key[n] and mean > 4 or not count(ref) and not mean:
-                continue
-            inside = [[x for x in u.get(n, []) if x >= 0] for u in ours]
-            nth = [med([x[i] for x in inside if len(x) > i]) for i in range(max(map(len, inside), default=0)) if sum(len(x) > i for x in inside) * 2 >= len(ours)]
-            last = [x[-1] for u in ours if (x := [x for x in u.get(n, []) if x < 0])]
-            rows.append([n, per_key[n], " ".join(f"{x:.0f}" for x in ref.get(n, []) if x >= 0), next((round(x) for x in reversed(ref.get(n, [])) if -before <= x < 0), None),
-                         mean, " ".join(f"{x:.0f}" for x in nth), round(med(last)) if last else None, len(last)])
-        cols = ["cooldown", "ref uses, key", "ref uses at", "ref last before", "ours uses a party", "ours uses at", "ours last before", "parties"]
-        if st.ends is not None:   # beside ours a party: the log's uses in the windows compared, a window
-            cols.insert(4, "ref uses a window")
-            for row in rows:
-                row.insert(4, sum(st.times(rw.lo + x) for x in ref.get(row[0], []) if x >= 0) / st.copies)
-        sec.table(spec, cols, rows)
-    return sec
+    sec, = frames.finished(power.section(ctx))
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("uses", help="when each cooldown is used in the window, and last before it, on each side's own clock")
@@ -4269,7 +2763,8 @@ def cooldown_uses(ctx, before):
 @click.option("--lead", type=click.FloatRange(min=0), default=120, show_default=True, help="seconds before the window read for the last use")
 def uses_cmd(**kw):
     ctx = build_ctx(kw, "cooldowns")
-    emit([with_gathers(cooldown_uses(ctx, kw["lead"]), ctx)], kw, ctx)
+    sec, = frames.finished(uses.section(ctx, kw["lead"]))
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 def place_options(f):
@@ -4283,7 +2778,7 @@ def place_options(f):
 def run_places(names, kw, ctx):
     """The sections of byplace.NAMES asked for, from one read of the logs and keys."""
     logs, keys = byplace.collect(ctx, kw["dungeon"])
-    return [byplace.sections(n, logs, keys, kw["length"]) for n in names]
+    return [sec for sec, _ in frames.finished(*(functools.partial(byplace.section, n, logs, keys, kw["length"]) for n in names))]
 
 
 def make_place_command(name):
@@ -4300,137 +2795,67 @@ for _n in byplace.NAMES:
     make_place_command(_n)
 
 
-# `all` runs its reads and analyses in forked processes: the longest analyses start first
-ALL_WORKERS, ALL_NICE = 8, 10
-SLOWEST = ("targets", "idle", "tank-gather", "census", "audit", "cooldowns", "survival", "gather")
-_REPORT = None   # (options, `load` of them) of the report being made, inherited by the processes that make it
-
-
-# the events of a log that more than one analysis reads
-SHARED_EVENTS = (("DamageDone", "Friendlies"), ("DamageTaken", "Friendlies"), ("Healing", "Friendlies"), ("Buffs", "Friendlies"), ("Casts", "Friendlies"),
-                 ("Casts", "Enemies"), ("Interrupts", "Friendlies"), ("Deaths", "Friendlies"), ("Deaths", "Enemies"))
-
-
-class SideJob:
-    """The side of a key (`byplace.read_key`) of a `gathers.read_party` job."""
-
-    def __init__(self, job):
-        self.job = job
-
-    def result(self):
-        side = self.job.result()["side"]
-        if isinstance(side, Exception):
-            raise side
-        return side
-
-
-def start_worker():
-    """A process of `all`: low priority."""
-    os.nice(max(0, ALL_NICE - os.nice(0)))
-
-
-def keep_events(ref, *kind):
-    """Has the merged events of one kind kept, for the parent to load."""
-    ref.events(*kind, check=False)
-
-
-def share(pool, ctxs, places=None):
-    """Reads what the analyses of these contexts have in common, once, for the processes that `pool` (forks.Forks) starts afterwards: the
-    logs' events, the gathers of the logs and keys, and our rows of the kinds in AHEAD. A log that lacks something is left to the analysis that
-    needs it to report. `places`: the data file to read the sides of the first context by, whose jobs are returned as (logs, keys)."""
-    refs = list({(r.code, r.fight): r for c in ctxs for r in (c.ref, *c.more_refs)}.values())
-    kinds = [(r, kind) for r in refs for kind in SHARED_EVENTS]
-    jobs = [pool.submit(keep_events, r, *kind, weight=100) for r, kind in kinds if not r.kept(*kind)]
-    for j in jobs:
-        j.result()
-    logs = byplace.submit_logs(pool, ctxs[0], places, weight=90) if places else []
-    jobs, keys = [], []
-    for c in ctxs:
-        mine = places if c is ctxs[0] else None
-        both = mine and c.win.book.layout and Path(mine) == c.win.book.layout.file      # one read of a key serves its gathers and its side
-        read, parties = c.win.book.preload(pool, [c.ref, *c.more_refs], byplace.labels(c) if both else {}, weight=95)
-        jobs += read + list(parties.values())
-        if mine:
-            keys = [SideJob(parties[P]) for P in c.parties] if both else byplace.submit_keys(pool, c, mine)
-    for r, kind in kinds:
-        r.events(*kind, check=False)
-        pool.step(0)
-    stretch.preload(ctxs)
-    pool.step(0)
-    ctxs[0].spells._db2()
-    for j in jobs:
-        j.wait()
-    return logs, keys
-
-
-def weight_of(name):
-    return len(SLOWEST) - SLOWEST.index(name) if name in SLOWEST else 0
-
-
-def run_analysis(name):
-    """(section, its failure, the reference fallbacks it met) of one analysis of the report; the section is None where there is nothing to
-    print."""
-    kw, loaded = _REPORT
+def report_part(name, kw, loaded, met):
+    """The Section of one analysis of the report, None where there is nothing to print; `met` takes the reference fallbacks it meets."""
     ref = loaded[0]
-    ref.fallbacks = set()
-    try:
-        c = build_ctx(kw, name, loaded)
-        if name == "tank-position" and not ref.positions():
-            return None, None, ref.fallbacks   # no cached page carries positions
-        return with_gathers(analysed(name, c), c), None, ref.fallbacks
-    except Fail as e:
-        sec = Section(name, f"{name}: not run")
-        sec.notes.append(str(e))
-        return sec, str(e), ref.fallbacks
+    ref.fallbacks = met
+    c = build_ctx(kw, name, loaded)
+    if name == "tank-position" and not ref.positions():
+        return None   # no cached page carries positions
+    got = ANALYSES[name](c)
+    if inspect.isgenerator(got):
+        plan = next(got)
+        tables = yield plan
+        ref.fallbacks = met
+        try:
+            got.send(tables)
+        except StopIteration as end:
+            got = end.value
+    return with_gathers(got, c)
 
 
 @cli.command("all", help="every analysis with its default window (or --window for all); --out writes the bundle")
 @common
 @place_options
 def all_(**kw):
-    global _REPORT
     loaded = load(kw)
     ctx = build_ctx(kw, next(iter(ANALYSES)), loaded)
-    _REPORT = kw, loaded
-    places = None
+    secs, failed, met = [], 0, {name: set() for name in ANALYSES}
+    parts, left_out, broken = {n: functools.partial(report_part, n, kw, loaded, met[n]) for n in ANALYSES}, None, None
+    sides.Ours.whole = True
     try:
-        places = byplace.dungeon_file(ctx.ref, kw["dungeon"])
+        byplace.dungeon_file(ctx.ref, kw["dungeon"])
     except Fail as e:
         if kw["dungeon"]:
             raise
         left_out = str(e)
-    secs, failed, met = [], 0, set()
-    with forks.Forks(forks.limit(ALL_WORKERS), start_worker) as pool:
-        reads, sections, broken = share(pool, [ctx], places), [], None
-        if places:
-            try:
-                logs, keys = [[j.result() for j in side] for side in reads]
-                sections = [pool.submit(byplace.sections, n, logs, keys, kw["length"], weight=len(SLOWEST)) for n in byplace.NAMES]
-            except Fail as e:
-                broken = e
-        jobs = {n: pool.submit(run_analysis, n, weight=weight_of(n)) for n in ANALYSES}
-        for name in ANALYSES:
-            sec, why, fallbacks = jobs[name].result()
-            if name == next(iter(ANALYSES)):
-                met = fallbacks
-            if why:
-                failed += 1
-                print(f"{TOOL}: {name}: {why}", file=sys.stderr)
-            if sec:
-                secs.append(sec)
-        ctx.ref.fallbacks = set(met)
-        if not places:
-            print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {left_out}", file=sys.stderr)
-        else:
-            try:
-                if broken:
-                    raise broken
-                secs += [j.result() for j in sections]
-            except Fail as e:
-                failed += 1
-                secs.append(Section("abilities", "abilities, uptime, presses: not run"))
-                secs[-1].notes.append(str(e))
-                print(f"{TOOL}: {', '.join(byplace.NAMES)}: {e}", file=sys.stderr)
+    if not left_out:
+        try:
+            logs, keys = byplace.collect(ctx, kw["dungeon"])
+            parts |= {n: functools.partial(byplace.section, n, logs, keys, kw["length"]) for n in byplace.NAMES}
+        except Fail as e:
+            broken = e
+    got = dict(zip(parts, frames.attempted(parts.values())))
+    for name in ANALYSES:
+        sec = got[name]
+        if isinstance(sec, Fail):
+            failed += 1
+            print(f"{TOOL}: {name}: {sec}", file=sys.stderr)
+            why, sec = str(sec), Section(name, f"{name}: not run")
+            sec.notes.append(why)
+        if sec:
+            secs.append(sec)
+    ctx.ref.fallbacks = met[next(iter(ANALYSES))]
+    broken = broken or next((got[n] for n in byplace.NAMES if isinstance(got.get(n), Fail)), None)
+    if left_out:
+        print(f"{TOOL}: {', '.join(byplace.NAMES)} left out: {left_out}", file=sys.stderr)
+    elif broken:
+        failed += 1
+        secs.append(Section("abilities", "abilities, uptime, presses: not run"))
+        secs[-1].notes.append(str(broken))
+        print(f"{TOOL}: {', '.join(byplace.NAMES)}: {broken}", file=sys.stderr)
+    else:
+        secs += [got[n][0] for n in byplace.NAMES]
     emit(secs, kw, ctx)
     if failed:
         sys.exit(1)
@@ -4663,10 +3088,10 @@ def anchors(**kw):
 @click.option("--cache", type=click.Path(file_okay=False), help="the Warcraft Logs cache (default $RUNTIME_ROOT/cache/warcraftlogs)")
 @click.option("--json", "json_out", type=click.Path(dir_okay=False), help="write the report as JSON here")
 def accept(plan, limit_sec, json_out, **kw):
-    checks = parse_plan(plan) if plan else []
+    checks = acceptance.parse_plan(plan) if plan else []
     ctx = build_ctx({**kw, "window": "run", "before": 0, "after": 0, "pulls": None, "ref_end": None, "ref_begin": None,
                      "ref_stand": None}, "accept")
-    rep = accept_report(ctx.ref, ctx.ours, ctx.parties, ctx.spells, limit_sec, checks, plan)
+    rep, = frames.finished(acceptance.report(ctx, limit_sec, checks, plan))
     rep["ref"], rep["ours"] = ctx.ref.label, [o.label for o in ctx.ours]
     if json_out:   # a time never reached is inf: written as the string "never"
         def clean(v):
@@ -4677,7 +3102,7 @@ def accept(plan, limit_sec, json_out, **kw):
             return "never" if v == math.inf else v
         Path(json_out).write_text(json.dumps(clean(rep), indent=1, allow_nan=False))
     print("".join(f"{line}\n" for line in ctx.clocks()), end="")
-    render_text(accept_sections(rep), sys.stdout)
+    render_text(acceptance.accept_sections(rep), sys.stdout)
     sys.exit(rep["exit"])
 
 

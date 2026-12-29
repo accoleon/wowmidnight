@@ -35,7 +35,7 @@ STALL_MS = 1000                    # a party without a row for this long stood i
 STALL_BEFORE_S, STALL_AFTER_S = 6, .3   # a death follows a stall that ended this long before it; its row can be stamped just before the stall's last one
 OTHERS_PAD_MS = 10_000             # how far around a stall the rows of the other parties are read
 
-Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
+Damage = namedtuple("Damage", "t guid spell amount target entry killed")
 Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original absorbed", defaults=(0, 0))   # original: before absorbs, 0 when avoided
 Engaged = namedtuple("Engaged", "t creature spawn entry name x y", defaults=(None, None))
 Chain = namedtuple("Chain", "t guid result chain pack alive")
@@ -126,7 +126,7 @@ class Key:
 
 @dataclass
 class KeyRows:
-    key: Key
+    key: Key | None                  # None for a log
     end: float = 0.0                 # the second the key is read to
     last: float = 0.0                # the last row of the party in the archive
     complete: dict = None            # {t, elapsed_s, in_time, limit_s}
@@ -135,6 +135,7 @@ class KeyRows:
     forces_need: int = 0
     hits: object = None              # the frame of `Damage` rows on creatures, reflected damage left out
     blows: object = None             # the frame of `Taken` rows
+    side: object = None              # its places.Side, where it was read for a dungeon
     heals: object = None             # the frame of heals: t, target guid, effective, guid (the healer), spell
     died: list = field(default_factory=list)        # (t, guid)
     revived: list = field(default_factory=list)     # (t, guid)
@@ -202,12 +203,13 @@ def guid_low(text):
     return int(text.rsplit("-", 1)[1], 16) if text and "-" in text else 0
 
 
-def read_keys(asked):
-    """The `KeyRows` of [(archive, key, span_s)], their queries side by side. A key is read up to the first of: its completion, `span_s`, one second after the run's
+def read_keys(asked, layout=None):
+    """The `KeyRows` of [(archive, key, span_s)], their queries side by side, with a `places.Layout` the `side` of each too. A key is read up to the first of: its completion, `span_s`, one second after the run's
     end row, the party's last row."""
     if str(COMPARE) not in sys.path:
         sys.path.append(str(COMPARE))
     import frames
+    import places
     import polars as pl
     from polars import col
     out = [db._ends(key, span_s) for db, key, span_s in asked]
@@ -220,9 +222,11 @@ def read_keys(asked):
     # A hit the target's shields ate whole is a row of a typed archive alone: left out, as older sets have none.
     whole = col("typed") & (col("dealt") <= 0) & (col("amount") != col("dealt"))
     names = " or ".join(f"feature='{f}'" + (""" and type='order' and payload like '%"prep"%'""" if f == "controller" else "") for f in FEATURES)
-    plan = dict(hits=second(frames.hits(parties, spans).join(typed, on="party").filter(~col("reflected") & ~whole)).select(
-            "party", "t", "guid", spell="own_spell", amount="dealt", crit=col("crit").fill_null(False), target="target", entry="entry", killed="killed"),
-        blows=second(frames.taken(parties, spans).join(typed, on="party")).select(
+    struck = second(frames.hits(parties, spans).join(typed, on="party").filter(~col("reflected") & ~whole)).pipe(frames.shared)
+    taken = second(frames.taken(parties, spans).join(typed, on="party")).pipe(frames.shared)
+    plan = dict(hits=struck.select(
+            "party", "t", "guid", spell="own_spell", amount="dealt", target="target", entry="entry", killed="killed"),
+        blows=taken.select(
             "party", "t", "guid", source="source_guid", entry=frames.zero("source_entry"), name=col("source").fill_null(""), spell=frames.zero("spell"), hp=frames.zero("hp"),
             max_hp=pl.when(frames.zero("max_hp") == 0).then(1).otherwise("max_hp"), lost=frames.zero("health_removed"), killed=col("killed").fill_null(False),
             original=pl.when(~col("typed") & col("outcome").is_in(AVOIDED)).then(0).otherwise(frames.zero("original")), absorbed=frames.zero("absorbed")),
@@ -233,7 +237,12 @@ def read_keys(asked):
         .join(at, on="party").select("party", second=(col("t") - col("start")) // 1000).unique(),
         rows=frames.of_parties(parties, spans, {**frames.ROW, **dict.fromkeys(("feature", "type", "payload"), pl.String)},
                                lambda P, columns, mine: f"select {', '.join(columns)} from {P.db.tables[0]} where {mine} and ({names})"))
+    if layout:
+        plan.update(places.side_plan(layout, struck, taken.filter(frames.zero("source_entry") != 0).select("party", "t", source="source_guid")))
     got = frames.results(plan)
+    if layout:
+        for o, side in zip(out, places.sides_of(layout, got, [o.end for o in out])):
+            o.side = side
     part = lambda rows, i: rows.filter(col("party") == i).drop("party")  # noqa: E731
     for i, o in enumerate(out):
         db, start = asked[i][0], o.key.start_ms
@@ -461,9 +470,9 @@ class Archive:
             if d.get("instance_id") == key.instance:
                 yield (t - key.start_ms) / 1000, i, g, f, y, d, px, py
 
-    def read(self, key, span_s=None):
+    def read(self, key, span_s=None, layout=None):
         """`read_keys` of one key."""
-        return read_keys([(self, key, span_s)])[0]
+        return read_keys([(self, key, span_s)], layout)[0]
 
     def _ends(self, key, span_s):
         """The key's `KeyRows` with the second it ends at."""
