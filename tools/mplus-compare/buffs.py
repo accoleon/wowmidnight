@@ -2,11 +2,11 @@
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
 from collections import defaultdict
 
 import auras
 import polars as pl
+from frames import shared
 from polars import col, lit
 
 MC = None
@@ -15,15 +15,15 @@ MC = None
 def longest(spells, held, keys):
     """Of the auras of each `keys` with one name, the one longest up (the first of them in a tie): `keys`, lname, n, up, spell, `first` the order of
     the name's first aura."""
-    return (auras.named(held, spells).sort(*keys, "first").sort(*keys, "lname", "up", "first", descending=[False] * (len(keys) + 1) + [True, False])
-            .group_by(*keys, "lname", maintain_order=True).agg(col("n").first(), col("up").first(), col("spell").first(), first=col("first").min())
-            .sort(*keys, "first"))
+    def top(name):
+        return col(name).sort_by("up", "first", descending=[True, False]).first()
+    return auras.named(held, spells).group_by(*keys, "lname").agg(n=top("n"), up=top("up"), spell=top("spell"), first=col("first").min())
 
 
 def log_held(ref, spells, rw, actors):
     """(actor, buff name, applications, seconds up, spell) of the log's players `actors`."""
     by = ["actor", "spell"]
-    marks = auras.log(ref, rw.lo, rw.hi).filter(col("actor").is_in(actors)).with_columns(lo=lit(float(rw.lo)), hi=lit(float(rw.hi))).cache()
+    marks = auras.log(ref, rw.lo, rw.hi).filter(col("actor").is_in(actors)).with_columns(lo=lit(float(rw.lo)), hi=lit(float(rw.hi))).pipe(shared)
     held = auras.spans(marks, by).join(auras.firsts(marks, by), on=by)
     return longest(spells, held, ["actor"]).select("actor", "lname", "n", "up", "spell")
 
@@ -33,15 +33,13 @@ def our_held(spells, wins):
     by = ["party", "guid", "spell"]
     members = pl.LazyFrame([(i, place, g, m["spec"], w.lo / 1000, w.hi / 1000) for i, (P, w) in enumerate(wins) for place, (g, m) in enumerate(P.members.items())],
                            schema=dict(party=pl.Int64, place=pl.Int64, guid=pl.Int64, spec=pl.String, lo=pl.Float64, hi=pl.Float64), orient="row")
-    marks = auras.ours(wins).join(members, on=["party", "guid"]).cache()
+    marks = auras.ours(wins).join(members, on=["party", "guid"]).pipe(shared)
     held = auras.spans(marks, by).join(auras.firsts(marks, by), on=by)
     return (longest(spells, held, ["party", "guid"]).join(members.select("party", "guid", "place", "spec"), on=["party", "guid"])
-            .sort("party", "place", "first").group_by("spec", "lname", maintain_order=True).agg(col("n").sum(), col("up"), col("spell").first()))
+            .group_by("spec", "lname").agg(col("n").sum(), col("up").sort_by("party", "place", "first"), col("spell").sort_by("party", "place", "first").first()))
 
 
-@functools.cache
-def head(ctx):
-    """(the section, the log's window, our parties and theirs, {specialization: the logged player compared})."""
+def section(ctx):
     sec = MC.Section("buffs", "Every buff each player holds: applications a minute and time up, reference against ours")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     wp = MC.window_parties(ctx)
@@ -49,18 +47,12 @@ def head(ctx):
                     f"ours {ctx.ours_label()}: member_aura; {len(wp)} parties, {ctx.win.describe()}",
                     "the log names a buff that stands from before the fight only when it changes; up = share of the window; buffs of one name merge (the longest up counts); missing = the reference holds it and ours never does; "
                     "ours-only = the other way round; passive auras are in neither log"]
-    return sec, rw, wp, {spec: ctx.ref_spec(spec)[:1] for spec in ctx.specs()[0]}
-
-
-def plan(ctx):
-    _, rw, wp, firsts = head(ctx)
-    log = log_held(ctx.ref, ctx.spells, rw, [a for x in firsts.values() for a in x])
-    return {"log": log, **({"ours": our_held(ctx.spells, wp)} if wp else {})}
-
-
-def section(ctx, got):
-    sec, rw, wp, firsts = head(ctx)
     both, ref_only, ours_only = ctx.specs()
+    firsts = {spec: ctx.ref_spec(spec)[:1] for spec in both}
+    plan = {"log": log_held(ctx.ref, ctx.spells, rw, [a for x in firsts.values() for a in x])}
+    if wp:
+        plan["ours"] = our_held(ctx.spells, wp)
+    got = yield plan
     name = ctx.spells.name
     ra = defaultdict(dict)
     for a, k, n, up, spell in got["log"].iter_rows():

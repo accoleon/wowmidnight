@@ -2,7 +2,6 @@
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
 import math
 from collections import Counter
 
@@ -51,7 +50,7 @@ def our_counts(wins):
     for (path, run), of in runs.items():
         sql = (f"select type, t, payload from {of[0][1].db.events_of('timeline', TIMELINE)} where subsystem = 'Combat' and feature = 'timeline' and type in {TIMELINE} "
                f"and run_id = {int(run)} and t between {math.floor(min(w.lo for *_, w in of))} and {math.ceil(max(w.hi for *_, w in of))}")
-        got = pl.defer(lambda path=path, sql=sql: frames.query(path, sql).cast(ROW), schema=ROW).cache()
+        got = frames.source(ROW, lambda columns, db=of[0][1].db, sql=sql: [({}, db, f"select {', '.join(columns)} from ({sql})")])
         rows = got.select("type", "t", col("payload").str.json_decode(pl.Struct(CAST))).unnest("payload")
         for _, P, w in of:
             there = lit(True) if P.instance is None else col("instance_id").is_null() | (col("instance_id") == P.instance)
@@ -65,9 +64,7 @@ def our_counts(wins):
     return pl.concat(found).group_by("entry", "what").len()
 
 
-@functools.cache
-def head(ctx):
-    """(the section, the log's window, our parties and theirs)."""
+def section(ctx):
     sec = MC.Section("kicks", "Enemy casts begun, interrupted, stopped and completed per caster")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     wp = MC.window_parties(ctx)
@@ -75,16 +72,7 @@ def head(ctx):
                     f"ours {ctx.ours_label()}: Combat.timeline.enemy_cast_begin / enemy_cast of the party's instance, the members' "
                     f"Combat.rotation.interrupt_outcome; {len(wp)} parties, {ctx.win.describe()}",
                     "completed = a cast with a begincast of the same unit within 15 s before; stopped = begun - interrupted - completed"]
-    return sec, rw, wp
-
-
-def plan(ctx):
-    _, rw, wp = head(ctx)
-    return {"log": log_counts(ctx.ref, rw), **({"ours": our_counts(wp)} if wp else {})}
-
-
-def section(ctx, got):
-    sec, _, wp = head(ctx)
+    got = yield {"log": log_counts(ctx.ref, rw), **({"ours": our_counts(wp)} if wp else {})}
     actors, _ = ctx.ref.master()
     R = counted(got["log"])
     names = {a.get("gameID"): a.get("name") for a in actors.values()}

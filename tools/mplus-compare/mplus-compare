@@ -904,7 +904,8 @@ class Ours:
             self.label = Path(path).parent.name
         self.runs = {int(x) for x in runs.split(",") if x} if runs else None
         self.connection = None, None    # (process, connection)
-        self.sampled = bool(self.q("select 1 from sqlite_master where name='member_sample'"))
+        self.names = {n for n, in self.q("select name from sqlite_master")}
+        self.sampled = "member_sample" in self.names
         # a typed archive's `event` is a view that writes the typed tables' rows as JSON: a feature and type none of them holds is read from
         # event_row, and damage done from its own table
         view = self.q("select sql from sqlite_master where type='view' and name='event'")
@@ -3224,13 +3225,16 @@ def follow(ctx):
     return sec
 
 
-def planned(module):
-    """The analysis of a module: its plan, collected once, and the section of what it finds."""
-    return lambda ctx: module.section(ctx, frames.results(module.plan(ctx)))
+ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks.section,
+            "census": census.section, "buffs": buffs.section, "healing": healing.section, "cooldowns": cooldowns, "targets": targets.section, "idle": idle, "leaves": leaves, "follow": follow}
 
 
-ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": planned(kicks),
-            "census": census.section, "buffs": planned(buffs), "healing": planned(healing), "cooldowns": cooldowns, "targets": targets.section, "idle": idle, "leaves": leaves, "follow": follow}
+def analysed(name, ctx):
+    """The Section of one analysis. One that calculates in Polars is a generator: it yields its plan, a lazy frame a table, and is sent the results."""
+    got = ANALYSES[name](ctx)
+    return frames.finished([got])[0] if inspect.isgenerator(got) else got
+
+
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
                   "targets": "run", "idle": "run", "leaves": "run", "follow": "run"}
@@ -3360,7 +3364,7 @@ def make_command(name):
     @common
     def cmd(**kw):
         ctx = build_ctx(kw, name)
-        emit([with_gathers(ANALYSES[name](ctx), ctx)], kw, ctx)
+        emit([with_gathers(analysed(name, ctx), ctx)], kw, ctx)
     return cmd
 
 
@@ -3381,9 +3385,8 @@ HIT_TENTHS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 @click.option("--by-struck", is_flag=True, help="count the hits apart by the creatures one strike of the ability hits")
 def hits_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    by = kw["aura"], kw["target_aura"], kw["by_struck"]
-    got = frames.results(hitsizes.plan(ctx, set(kw["hit_spells"]), *by))
-    emit([with_gathers(hitsizes.section(ctx, got, *by), ctx)], kw, ctx)
+    sec, = frames.finished([hitsizes.section(ctx, set(kw["hit_spells"]), kw["aura"], kw["target_aura"], kw["by_struck"])])
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("heal-hits", help="every heal's plain amount and every shield's, per spec; --spell adds the spread")
@@ -3397,16 +3400,17 @@ def hits_cmd(**kw):
 @click.option("--list", "show", type=int, default=0, help="also the first N heals of --spell one by one, with the auras that change beside them")
 def heal_hits_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    spells = set(kw["heal_spells"])
-    got = frames.results(heals.plan(ctx, spells, kw["by_struck"], kw["aura"], kw["show"], kw["copy"], kw["elsewhere"]))
-    emit([with_gathers(heals.section(ctx, got, spells, kw["by_struck"], kw["least"], kw["show"], kw["copy"]), ctx)], kw, ctx)
+    found = heals.section(ctx, set(kw["heal_spells"]), kw["by_struck"], kw["least"], kw["aura"], kw["show"], kw["copy"], kw["elsewhere"])
+    sec, = frames.finished([found])
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("power", help="the energy, rage, Maelstrom … each spec holds at its casts, and the casts that go out at the limit")
 @common
 def power_cmd(**kw):
     ctx = build_ctx(kw, "audit")
-    emit([with_gathers(planned(power)(ctx), ctx)], kw, ctx)
+    sec, = frames.finished([power.section(ctx)])
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 @cli.command("uses", help="when each cooldown is used in the window, and last before it, on each side's own clock")
@@ -3414,8 +3418,8 @@ def power_cmd(**kw):
 @click.option("--lead", type=click.FloatRange(min=0), default=120, show_default=True, help="seconds before the window read for the last use")
 def uses_cmd(**kw):
     ctx = build_ctx(kw, "cooldowns")
-    got = frames.results(uses.plan(ctx, kw["lead"]))
-    emit([with_gathers(uses.section(ctx, got, kw["lead"]), ctx)], kw, ctx)
+    sec, = frames.finished([uses.section(ctx, kw["lead"])])
+    emit([with_gathers(sec, ctx)], kw, ctx)
 
 
 def place_options(f):
@@ -3523,7 +3527,7 @@ def run_analysis(name):
         c = build_ctx(kw, name, loaded)
         if name == "tank-position" and not ref.positions():
             return None, None, ref.fallbacks   # no cached page carries positions
-        return with_gathers(ANALYSES[name](c), c), None, ref.fallbacks
+        return with_gathers(analysed(name, c), c), None, ref.fallbacks
     except Fail as e:
         sec = Section(name, f"{name}: not run")
         sec.notes.append(str(e))
@@ -3812,7 +3816,7 @@ def accept(plan, limit_sec, json_out, **kw):
     checks = acceptance.parse_plan(plan) if plan else []
     ctx = build_ctx({**kw, "window": "run", "before": 0, "after": 0, "pulls": None, "ref_end": None, "ref_begin": None,
                      "ref_stand": None}, "accept")
-    rep = acceptance.accept_report(ctx, frames.results(acceptance.plan(ctx)), limit_sec, checks, plan)
+    rep, = frames.finished([acceptance.report(ctx, limit_sec, checks, plan)])
     rep["ref"], rep["ours"] = ctx.ref.label, [o.label for o in ctx.ours]
     if json_out:   # a time never reached is inf: written as the string "never"
         def clean(v):

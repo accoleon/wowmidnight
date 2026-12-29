@@ -4,7 +4,7 @@
 """
 import frames
 import polars as pl
-from frames import seconds
+from frames import seconds, shared
 from polars import col, lit, when
 
 MC = None
@@ -12,17 +12,10 @@ LOG_KINDS = {"applybuff": "on", "removebuff": "off", "refreshbuff": "change", "a
 OUR_SHAPE = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64, what=pl.Int64, caster=pl.Int64)
 
 
-def step(x, function, schema):
-    """`function` of the finished frame of `x`, as a step of its plan; nothing is pushed past it."""
-    return x.map_batches(function, schema=pl.Schema(schema), predicate_pushdown=False, projection_pushdown=False, slice_pushdown=False)
-
-
-def named(x, spells, column="spell"):
-    """`x` with `name` and `lname` of the spell `column`."""
-    def add(df):
-        found = frames.names(spells, df[column].drop_nulls().unique().to_list()).collect().rename({"spell": column})
-        return df.join(found, on=column, how="left", maintain_order="left")
-    return step(x, add, {**x.collect_schema(), "name": pl.String, "lname": pl.String})
+def named(x, spells):
+    """`x` with `name` and `lname` of its `spell`."""
+    x = x.pipe(shared)
+    return x.join(frames.names(spells, x), on="spell", how="left")
 
 
 def log(ref, lo, hi):
@@ -32,7 +25,7 @@ def log(ref, lo, hi):
     inside = col("ts").is_between(ref.zero_ms + int(round(lo * 1000)), ref.zero_ms + int(round(hi * 1000)))
     return (frames.log_events(ref, "Buffs", "Friendlies").filter(inside, col("type").is_in(list(LOG_KINDS)))
             .join(members, left_on="target", right_on="actor", how="semi")
-            .select(actor="target", spell="ability", t=seconds(col("ts") - ref.zero_ms), kind=col("type").replace_strict(LOG_KINDS), order="id").cache())
+            .select(actor="target", spell="ability", t=seconds(col("ts") - ref.zero_ms), kind=col("type").replace_strict(LOG_KINDS), order="id").pipe(shared))
 
 
 def ours(wins, number=None):
@@ -42,12 +35,12 @@ def ours(wins, number=None):
         P.db.q("SELECT t, guid, spell, what, caster FROM member_aura limit 0")
     parties = [P for P, _ in wins]
     spans = {i: (0, w.hi) for i, (_, w) in enumerate(wins)}
-    make = lambda P, mine: f"select guid, t, id, spell, what, caster from member_aura where {mine}"  # noqa: E731
-    found = pl.defer(lambda: frames.joined(frames.of_parties(parties, spans, make), OUR_SHAPE).collect(), schema=OUR_SHAPE)
+    make = lambda P, columns, mine: f"select {', '.join(columns)} from member_aura where {mine}"  # noqa: E731
+    found = frames.of_parties(parties, spans, {c: kind for c, kind in OUR_SHAPE.items() if c != "party"}, make)
     ends = pl.LazyFrame({"party": range(len(wins)), "hi": [float(w.hi) for _, w in wins]}, schema=dict(party=pl.Int64, hi=pl.Float64))
     aura, one = ["party", "guid", "spell"], ["party", "guid", "spell", "caster"]
     up = when(col("what") == 0).then(1).when(col("what") == 2).then(0).forward_fill().over(one).fill_null(0)
-    x = (found.join(ends, on="party").filter(col("t") <= col("hi")).sort("id")
+    x = (found.join(ends, on="party").filter(col("t") <= col("hi")).sort("party", "id")
          .with_columns(up=up.cast(pl.Int64)).with_columns(was=col("up").shift(1).over(one).fill_null(0))
          .with_columns(held=(col("up") - col("was")).cum_sum().over(aura)).with_columns(before=col("held") - col("up") + col("was"))
          .filter((col("what") != 2) | (col("held") == 0))
@@ -57,7 +50,7 @@ def ours(wins, number=None):
     out = x.filter(~again).select(*aura, t=seconds(col("t")), kind="kind", order="id")
     if number is not None:
         out = out.with_columns(party=col("party").replace_strict(dict(enumerate(number[P] for P in parties)), return_dtype=pl.Int64))
-    return out.cache()
+    return out.pipe(shared)
 
 
 def firsts(marks, by):
@@ -78,11 +71,11 @@ def spans(marks, by):
     one that never ends is up to `hi`; a change before `lo` only says what stands at `lo`."""
     part = [*by, "run"]
     runs = (marks.sort(*by, "order").with_columns(run=(col("kind").shift(1).over(by) == "off").fill_null(False).cum_sum().over(by))
-            .group_by(part, maintain_order=True).agg(kind=col("kind").first(), at=col("t").first(), last=col("kind").last(), end=col("t").last(), lo=col("lo").first(),
-                                                    hi=col("hi").first()))
+            .group_by(part).agg(kind=col("kind").sort_by("order").first(), at=col("t").sort_by("order").first(), last=col("kind").sort_by("order").last(),
+                                end=col("t").sort_by("order").last(), lo=col("lo").first(), hi=col("hi").first()))
     since = when(col("run") == 0, col("kind") != "on").then("lo").when(col("kind") != "off").then("at")
     closed = col("last") == "off"
     return (runs.with_columns(since=since)
             .with_columns(add=when(col("since").is_null()).then(0.0).when(closed).then(pl.max_horizontal(lit(0.0), col("end") - pl.max_horizontal("since", "lo")))
                           .otherwise(col("hi") - pl.max_horizontal("since", "lo")), began=(col("kind") == "on") & (col("at") >= col("lo")))
-            .group_by(by, maintain_order=True).agg(n=col("began").sum().cast(pl.Int64), up=col("add").cum_sum().last()))
+            .group_by(by).agg(n=col("began").sum().cast(pl.Int64), up=col("add").sort_by("run").cum_sum().last()))

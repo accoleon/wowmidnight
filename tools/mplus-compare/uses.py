@@ -3,14 +3,12 @@
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
 
-import functools
-
 import auras
 import frames
 import polars as pl
 import sides
 import stretch
-from frames import seconds, zero
+from frames import seconds, shared, zero
 from polars import col, lit, when
 
 MC = None
@@ -39,8 +37,8 @@ def bar_rows(wins, span):
     for P, _ in wins:
         if P.db.sampled:
             P.db.q("select t, spell from member_sample limit 0")
-    make = lambda P, mine: f"select guid, t, spell from member_sample where {mine} and flags & {SAMPLE_CASTING} and spell is not null" if P.db.sampled else None  # noqa: E731
-    return pl.defer(lambda: frames.joined(frames.of_parties([P for P, _ in wins], span, make), BAR).collect(), schema=BAR)
+    make = lambda P, columns, mine: f"select {', '.join(columns)} from member_sample where {mine} and flags & {SAMPLE_CASTING} and spell is not null" if P.db.sampled else None  # noqa: E731
+    return frames.of_parties([P for P, _ in wins], span, {c: kind for c, kind in BAR.items() if c != "party"}, make)
 
 
 def landed(side, wins, before):
@@ -53,7 +51,7 @@ def landed(side, wins, before):
     casts = side.casts(asked, MC.ALL_SOURCES)
     # the same spell of a member within 0.35 s counts once
     casts = (side.spaced(casts, CAST, ["t", "rank", "nth", "id"], 350, 350).sort(*MEMBER, "t", "rank", "nth", "id")
-             .with_row_index("i").with_columns(col("i").cast(pl.Int64)).cache())
+             .with_row_index("i").with_columns(col("i").cast(pl.Int64)).pipe(shared))
     parties = [P for P, _ in wins]
     number = [side.number[P] for P in parties]
     renumber = col("party").replace_strict(dict(enumerate(number)), return_dtype=pl.Int64)
@@ -64,26 +62,26 @@ def landed(side, wins, before):
     def inside(rows):
         return rows.join(window, on="party").filter(col("t").cast(pl.Float64).is_between("lo", "hi")).with_columns(party=renumber)
     ran = (inside(frames.payload(parties, {"rotation": ("cast_verified", "cast_unverified", "cast")}, CAST_END, spans))
-           .with_columns(col("spell").cast(pl.Int64, strict=False)).cache())
+           .with_columns(col("spell").cast(pl.Int64, strict=False)).pipe(shared))
     verified = ran.filter(col("kind_of") != "rotation.cast")
     lost_row = col("why").is_in(LOST_CAST).fill_null(False)
     begun = verified.filter(~lost_row).select(*CAST, begun=col("t") - zero("read_ms"))
-    lost = verified.filter(lost_row).select(*CAST, "t").sort(*CAST, "t", maintain_order=True).with_row_index("n")
+    lost = verified.filter(lost_row).select(*CAST, "t", "id").sort(*CAST, "t", "id").drop("id").with_row_index("n")
     holds = ran.filter(col("kind_of") == "rotation.cast", col("what") == "face_hold").select(*CAST, hold="t").sort("hold")
     ends = (ran.filter(col("kind_of") == "rotation.cast", col("what") == "face_hold_end").sort(*CAST, "t", "id")
             .select(*CAST, end="t", outcome="outcome", order=pl.int_range(pl.len()).over(CAST)).sort("end", "order", descending=[False, False]))
     near = casts.filter(col("source") == "cooldown").join(begun, on=CAST).filter((col("t") - col("begun")).abs() < 350).select("i").unique()
     casts = casts.with_columns(unbegun=col("source") == "cooldown").join(near.with_columns(found=lit(True)), on="i", how="left").with_columns(
-        unbegun=col("unbegun") & col("found").is_null()).drop("found").cache()
+        unbegun=col("unbegun") & col("found").is_null()).drop("found").pipe(shared)
     pairs = (casts.filter("unbegun").select("i", *CAST, "t").join(lost.rename({"t": "lost"}), on=CAST)
              .filter(col("lost") > col("t"), col("lost") <= col("t") + MC.VERIFY_MAX_MS).select("i", "n", "lost"))
-    x = casts.join(auras.step(pairs, lost_ends, dict(i=pl.Int64, gone=pl.Int64)), on="i", how="left")
+    x = casts.join(frames.deferred(pairs, lost_ends, dict(i=pl.Int64, gone=pl.Int64)), on="i", how="left")
     x = (x.with_columns(again=col("t").shift(-1).over(CAST, order_by="i"), early=col("t") - HOLD_NEAR_MS).sort("early")
          .join_asof(holds, left_on="early", right_on="hold", by=CAST, strategy="forward", check_sortedness=False)
          .with_columns(hold=when(col("hold") <= col("t") + HOLD_NEAR_MS).then("hold")).sort("hold", nulls_last=True)
          .join_asof(ends.unique([*CAST, "end"], keep="first", maintain_order=True), left_on="hold", right_on="end", by=CAST, strategy="forward", check_sortedness=False)
          .filter(~col("outcome").is_in(["cancelled", "refused"]).fill_null(False), col("gone").is_null() | (col("outcome") == "landed").fill_null(False)))
-    bars = inside(bar_rows(wins, spans)).sort(*CAST, "t").with_columns(run=(col("t") - col("t").shift(1).over(CAST) > 1.2 * SAMPLE_MS).fill_null(True).cum_sum()).cache()
+    bars = inside(bar_rows(wins, spans)).sort(*CAST, "t").with_columns(run=(col("t") - col("t").shift(1).over(CAST) > 1.2 * SAMPLE_MS).fill_null(True).cum_sum()).pipe(shared)
     first = bars.select(*CAST, "run", seen="t").sort("seen")
     last = bars.select(*CAST, "run", bar="t").sort("bar")
     x = (x.sort("t").join_asof(first, left_on="t", right_on="seen", by=CAST, strategy="forward", check_sortedness=False)
@@ -99,53 +97,49 @@ def landed(side, wins, before):
 
 def spaced_uses(uses, part):
     """The uses (`at` s) of each cooldown of `part`, one at most 1.5 s apart."""
-    x = uses.with_columns(t=col("at"), spell=lit(0))
-    return sides.Sides.spaced(x, part, ["t"], 1.5, 1.5).drop("t", "spell")
-
-
-@functools.cache
-def head(ctx, before):
-    """(the section, the log's window, the keys compared, {specialization: the logged player compared})."""
-    sec = MC.Section("uses", "The uses of each cooldown on the clock of the window")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: every cast that landed, {len(st.parties)} parties",
-                    f"cooldown = cast at most {MC.COOLDOWN_CPM:g} times a minute by the reference over its fight; negative = seconds before the window, from "
-                    f"{before:g} s on; ours: the median second of the first, second, … use and the uses a party in the window"]
-    return sec, rw, st, {spec: ctx.ref_spec(spec)[0] for spec in ctx.specs()[0]}
+    x = uses.rename({"at": "t"}).with_columns(spell=lit(0))   # `spaced` names a column of its own `at`
+    return sides.Sides.spaced(x, part, ["t"], 1.5, 1.5).drop("spell").rename({"t": "at"})
 
 
 def members_of(ctx, wins):
     return [(ctx.sides().number[P], g, m["spec"], float(w.lo)) for P, w in wins for g, m in P.members.items()]
 
 
-def plan(ctx, before):
-    _, rw, st, firsts = head(ctx, before)
-    wp = st.parties
-    side = ctx.sides()
-    pressed = side.spaced(side.log_casts(MC.Win(0, ctx.ref.fs(ctx.ref.end_ms))), ["actor", "spell"], ["t", "id"], 250, 250)
-    theirs = auras.named(pressed.filter(col("actor").is_in(list(firsts.values()))), ctx.spells).rename({"name": "cooldown"}).cache()
-    ref_uses = spaced_uses(theirs.filter(col("s") <= rw.hi).select("actor", "cooldown", at=(col("s") - rw.lo) / lit(1)).sort("actor", "cooldown", "at"), ["actor", "cooldown"])
+def our_uses(ctx, side, wp, before):
     held = col("at") >= 0
-    in_window = lit(1) if st.ends is None else pl.sum_horizontal([(lit(rw.lo) + col("at") <= end).cast(pl.Int64) for end in st.ends])
-    out = {"made": theirs.group_by("actor", "cooldown").len(),
-           "ref": ref_uses.sort("actor", "cooldown", "at").group_by("actor", "cooldown", maintain_order=True).agg(
-               at=col("at").filter(held), last=col("at").filter(col("at") >= -before, col("at") < 0).last(), inside=in_window.filter(held).sum())}
-    if not wp:
-        return out
     members = pl.LazyFrame(members_of(ctx, wp), schema=dict(party=pl.Int64, guid=pl.Int64, spec=pl.String, lo=pl.Float64), orient="row").with_row_index("member")
     ours = (auras.named(landed(side, wp, before), ctx.spells).rename({"name": "cooldown"}).join(members, on=MEMBER)
             .select("member", "spec", "cooldown", "t", at=seconds(col("t") - col("lo"))).sort("member", "cooldown", "at", "t"))
-    ours = spaced_uses(ours.drop("t"), ["member", "cooldown"]).sort("member", "cooldown", "at").cache()
-    out["per"] = ours.group_by("spec", "cooldown", "member").agg(count=held.sum(), last=col("at").filter(~held).last()).sort("spec", "cooldown", "member")
+    ours = spaced_uses(ours.drop("t"), ["member", "cooldown"]).pipe(shared)
+    out = {}
+    out["per"] = ours.group_by("spec", "cooldown", "member").agg(count=held.sum(), last=col("at").filter(~held).max()).sort("spec", "cooldown", "member")
     nth = (ours.filter(held).with_columns(nth=pl.int_range(pl.len()).over("member", "cooldown", order_by="at")).group_by("spec", "cooldown", "nth")
            .agg(n=pl.len(), at=col("at").sort()))
     out["nth"] = nth.select("spec", "cooldown", "nth", "n", mid=(col("at").list.get((col("n") - 1) // 2) + col("at").list.get(col("n") // 2)) / 2).sort("spec", "cooldown", "nth")
     return out
 
 
-def section(ctx, got, before):
-    sec, _, st, firsts = head(ctx, before)
+def section(ctx, before):
+    sec = MC.Section("uses", "The uses of each cooldown on the clock of the window")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    st = stretch.compared(ctx, sec, rw)
+    sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: every cast that landed, {len(st.parties)} parties",
+                    f"cooldown = cast at most {MC.COOLDOWN_CPM:g} times a minute by the reference over its fight; negative = seconds before the window, from "
+                    f"{before:g} s on; ours: the median second of the first, second, … use and the uses a party in the window"]
+    firsts = {spec: ctx.ref_spec(spec)[0] for spec in ctx.specs()[0]}
+    wp = st.parties
+    side = ctx.sides()
+    pressed = side.spaced(side.log_casts(MC.Win(0, ctx.ref.fs(ctx.ref.end_ms))), ["actor", "spell"], ["t", "id"], 250, 250)
+    theirs = auras.named(pressed.filter(col("actor").is_in(list(firsts.values()))), ctx.spells).rename({"name": "cooldown"}).pipe(shared)
+    ref_uses = spaced_uses(theirs.filter(col("s") <= rw.hi).select("actor", "cooldown", at=(col("s") - rw.lo) / lit(1)).sort("actor", "cooldown", "at"), ["actor", "cooldown"])
+    held = col("at") >= 0
+    in_window = lit(1) if st.ends is None else pl.sum_horizontal([(lit(rw.lo) + col("at") <= end).cast(pl.Int64) for end in st.ends])
+    out = {"made": theirs.group_by("actor", "cooldown").len(),
+           "ref": ref_uses.group_by("actor", "cooldown").agg(at=col("at").filter(held).sort(), last=col("at").filter(col("at") >= -before, col("at") < 0).max(),
+                                                           inside=in_window.filter(held).sum())}
+    if wp:
+        out.update(our_uses(ctx, side, wp, before))
+    got = yield out
     minutes = ctx.ref.fs(ctx.ref.end_ms) / 60
     per_key = {(a, n): k for a, n, k in got["made"].iter_rows()}
     ref = {(r["actor"], r["cooldown"]): r for r in got["ref"].iter_rows(named=True)}

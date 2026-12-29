@@ -5,14 +5,12 @@ what it absorbed from one application to its removal: its full size only where t
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
-
 import auras
 import frames
 import hitsizes
 import polars as pl
 import stretch
-from frames import seconds, zero
+from frames import seconds, shared, zero
 from polars import col, lit, when
 
 MC = None
@@ -32,7 +30,7 @@ WHO = ["party", "healer"]
 
 
 def numbered(rows):
-    return rows.select([col(c).cast(kind) for c, kind in ROW.items()]).with_row_index("i").with_columns(col("i").cast(pl.Int64)).cache()
+    return rows.select([col(c).cast(kind) for c, kind in ROW.items()]).with_row_index("i").with_columns(col("i").cast(pl.Int64)).pipe(shared)
 
 
 def ref_heals(ref, rw):
@@ -87,14 +85,14 @@ def at(values, q):
 
 def listed(rows, marks, spells, spec, count, near):
     """The first `count` heals of `spells` one by one, with the auras of the healer and the target that change near it."""
-    out = rows.filter(col("spec") == spec, col("spell").is_in(list(spells))).head(count).cache()
+    out = rows.filter(col("spec") == spec, col("spell").is_in(list(spells))).sort("i").head(count).pipe(shared)
     held = marks.join(auras.firsts(marks, ["party", "actor", "spell"]), on=["party", "actor", "spell"])
     sign = col("kind").replace_strict({"on": "+", "off": "-", "change": "~"})
     for who in ("healer", "target"):
         changed = (out.select("i", "party", "s", actor=who).join(held, on=["party", "actor"]).filter((col("t") - col("s")).abs() <= near)
-                   .sort("i", "first", "order").group_by("i", maintain_order=True).agg((sign + col("spell").cast(pl.String)).str.join(" ").alias(f"{who}_auras")))
-        out = out.join(changed, on="i", how="left", maintain_order="left").with_columns(col(f"{who}_auras").fill_null(""))
-    return out
+                   .group_by("i").agg((sign + col("spell").cast(pl.String)).sort_by("first", "order").str.join(" ").alias(f"{who}_auras")))
+        out = out.join(changed, on="i", how="left").with_columns(col(f"{who}_auras").fill_null(""))
+    return out.sort("i")
 
 
 def listed_table(sec, title, spec, found):
@@ -109,7 +107,7 @@ def copies(rows, copy, elsewhere=False):
     x = rows.select("i", "spell", "pet", "periodic", "amount", "over", "target", "s", group=lit(0, pl.Int64) if elsewhere else col("target")).with_columns(
         first=col("i").min().over("group"), second=col("s").floor().cast(pl.Int64))
     made, others = x.filter(col("spell") == copy), x.filter(col("spell") != copy)
-    others = others.join(made.select("group").unique(), on="group", how="semi").cache()
+    others = others.join(made.select("group").unique(), on="group", how="semi").pipe(shared)
 
     def beside(of):
         """The pairs of a heal of `others` and one of `of` in its group a second apart at most."""
@@ -141,7 +139,7 @@ def copies_table(sec, title, spells, found):
 def shields(pieces, marks, spec_of):
     """(spec of the holder, shield, [the sums absorbed between the ends of the aura]) of `pieces` (party, actor, spell, t s, amount)."""
     by = ["party", "actor", "spell"]
-    ends = (marks.filter(col("kind") == "off").sort("order", maintain_order=True).with_columns(end=col("t") + LINGER_S, n=pl.int_range(1, pl.len() + 1).over(by))
+    ends = (marks.filter(col("kind") == "off").sort(*by, "order").with_columns(end=col("t") + LINGER_S, n=pl.int_range(1, pl.len() + 1).over(by))
             .select(*by, "end", "n").sort("end", maintain_order=True))
     sums = (pieces.sort("t").join_asof(ends, left_on="t", right_on="end", by=by, strategy="backward", allow_exact_matches=False, check_sortedness=False)
             .group_by(*by, zero("n").alias("n")).agg(value=col("amount").sum()).filter(col("value") != 0)
@@ -187,17 +185,6 @@ def our_marks(wins):
 KEYS = ["spec", "spell", "pet", "periodic", "struck", "up"]
 
 
-@functools.cache
-def head(ctx):
-    """(the section, the log's window, the keys compared)."""
-    sec = MC.Section("heal-hits", "The single heals that are not critical and the shields by application, reference against ours")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    sec.sources += [f"reference {ctx.ref.label} Healing/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: heal_done, damage_taken.absorbs, {len(st.parties)} parties",
-                    "a heal = restored + overheal + absorbed by a heal absorb; a minute = of the window; % of health = the median heal of the target's maximum health"]
-    return sec, rw, st
-
-
 def keyed(rows, times, marks, spells, by_struck, aura):
     """The heals of `spells`, repeated as their seconds are counted, with the key they are counted under."""
     if by_struck:
@@ -215,11 +202,15 @@ def keyed(rows, times, marks, spells, by_struck, aura):
     return rows.with_columns(times=times).filter(col("times") > 0).with_columns(copy=pl.int_ranges(0, col("times"))).explode("copy")
 
 
-def plan(ctx, spells=(), by_struck=False, aura=None, show=0, copy=None, elsewhere=False):
-    sec, rw, st = head(ctx)
+def section(ctx, spells=(), by_struck=False, least=5, aura=None, show=0, copy=None, elsewhere=False):
+    sec = MC.Section("heal-hits", "The single heals that are not critical and the shields by application, reference against ours")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    st = stretch.compared(ctx, sec, rw)
+    sec.sources += [f"reference {ctx.ref.label} Healing/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: heal_done, damage_taken.absorbs, {len(st.parties)} parties",
+                    "a heal = restored + overheal + absorbed by a heal absorb; a minute = of the window; % of health = the median heal of the target's maximum health"]
     wp = st.parties
     out = {}
-    log_times = lit(1) if st.ends is None else pl.sum_horizontal([(col("s") <= end).cast(pl.Int64) for end in st.ends])
+    log_times = lit(1, pl.Int64) if st.ends is None else pl.sum_horizontal([(col("s") <= end).cast(pl.Int64) for end in st.ends])
     log = ref_heals(ctx.ref, rw)
     held = None
     if aura:
@@ -251,12 +242,7 @@ def plan(ctx, spells=(), by_struck=False, aura=None, show=0, copy=None, elsewher
     both = pl.concat([ref.select(*columns, side=lit(0)), *([] if ours is None else [ours.select(*columns, side=lit(1))])])
     out["cells"] = both.group_by(*KEYS, "side").agg(n=pl.len(), mid=at(plain, 0.5), share=at(of_health, 0.5), crits=col("crit").sum(), over=col("over").sum(),
                                                     total=col("amount").sum(), heals=plain.len(), **{f"q{i}": at(plain, q) for i, q in enumerate(TENTHS)})
-    return out
-
-
-def section(ctx, got, spells=(), by_struck=False, least=5, show=0, copy=None):
-    sec, rw, st = head(ctx)
-    wp = st.parties
+    got = yield out
     if copy:
         copies_table(sec, f"heals followed by {ctx.spells.name(copy)} {copy}: the log", ctx.spells, got["copies_log"])
         copies_table(sec, f"heals followed by {ctx.spells.name(copy)} {copy}: ours", ctx.spells, got["copies_ours"])

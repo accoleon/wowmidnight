@@ -2,13 +2,11 @@
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
-
 import auras
 import frames
 import polars as pl
 import stretch
-from frames import seconds, zero
+from frames import seconds, shared, zero
 from polars import col, lit
 
 MC = None
@@ -31,10 +29,10 @@ def held_readings(ref, rw, st, healers, side):
     got = (casts.join(found, on="id").explode("found").with_row_index("at").unnest("found")
            # 0 is mana, which only the healer runs short of; 4 is combo points.
            .filter(zero("max") != 0, col("type").fill_null(-1) != 4, ~mana | col("actor").is_in(healers)))
-    ends = lit(1) if st.ends is None else pl.sum_horizontal([(col("s") <= end).cast(pl.Int64) for end in st.ends])
-    return (got.sort("id", "at").group_by("id", maintain_order=True)
-            .agg(col("spec", "spell", "first", "s").first(), row=pl.struct("amount", "max", "cost").sort_by(zero("cost") == 0, maintain_order=True).first())
-            .unnest("row").sort("first", "id").select("spec", "spell", held=100 * col("amount") / col("max"), paid=zero("cost") != 0, times=ends)
+    ends = lit(1, pl.Int64) if st.ends is None else pl.sum_horizontal([(col("s") <= end).cast(pl.Int64) for end in st.ends])
+    return (got.group_by("id")
+            .agg(col("spec", "spell", "first", "s").first(), row=pl.struct("amount", "max", "cost").sort_by(zero("cost") == 0, col("at")).first())
+            .unnest("row").sort("first", "id").with_row_index("o").select("o", "spec", "spell", held=100 * col("amount") / col("max"), paid=zero("cost") != 0, times=ends)
             .filter(col("times") > 0).with_columns(copy=pl.int_ranges(0, col("times"))).explode("copy").drop("times", "copy"))
 
 
@@ -63,19 +61,7 @@ def our_readings(ctx, wins):
                      .with_columns(stood=col("known").is_null() | col("up")).drop("at", "up", "known").rename({"stood": f"stood{ms}"}))
         casts = casts.filter(col("form").is_null() | (col("power_before") < MANA_LEAST) & col(f"stood{FORM_SETTLE_MS}") & col("stood1"))
     top = col("power_before").max().over("party", "guid")
-    return casts.sort("party", "place", "begun", "t", "id").select("spec", "spell", held=100 * col("power_before") / top)
-
-
-@functools.cache
-def head(ctx):
-    """(the section, the log's window, the keys compared)."""
-    sec = MC.Section("power", "Power held at each cast, % of the most")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    sec.sources += [f"reference {ctx.ref.label}: classResources of Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: `power_before` of the verified casts, "
-                    f"{len(st.parties)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held, "
-                    "of a druid only the casts read in its spec's form (member_aura)"]
-    return sec, rw, st
+    return casts.with_columns(top=top).sort("party", "place", "begun", "t", "id").with_row_index("o").select("o", "spec", "spell", held=100 * col("power_before") / col("top"))
 
 
 def stats(rows, *extra):
@@ -83,18 +69,9 @@ def stats(rows, *extra):
     full = 100 * (col("held") >= 97).sum() / pl.len()
     middle = col("held").sort()
     median = (middle.get((pl.len() - 1) // 2) + middle.get(pl.len() // 2)) / 2
-    rows = rows.cache()
-    return (rows.group_by("spec", "spell", maintain_order=True).agg(pl.len(), mid=median, full=full, *extra),
+    rows = rows.pipe(shared)
+    return (rows.group_by("spec", "spell").agg(pl.len(), col("o").min(), mid=median, full=full, *extra).sort("o"),
             rows.group_by("spec").agg(pl.len(), mid=median, full=full))
-
-
-def plan(ctx):
-    _, rw, st = head(ctx)
-    out = {}
-    out["ref_spell"], out["ref_spec"] = stats(held_readings(ctx.ref, rw, st, ctx.ref.by_role("healer"), ctx.sides()), col("paid").any())
-    if st.parties:
-        out["my_spell"], out["my_spec"] = stats(our_readings(ctx, st.parties))
-    return out
 
 
 def by_spell(got, side):
@@ -108,9 +85,19 @@ def by_spell(got, side):
     return out, spells
 
 
-def section(ctx, got):
-    sec, _, st = head(ctx)
+def section(ctx):
+    sec = MC.Section("power", "Power held at each cast, % of the most")
+    rw = ctx.win.ref(ctx.ref, ctx.parties)
+    st = stretch.compared(ctx, sec, rw)
+    sec.sources += [f"reference {ctx.ref.label}: classResources of Casts/Friendlies, {rw.label}; ours {ctx.ours_label()}: `power_before` of the verified casts, "
+                    f"{len(st.parties)} parties", "the power is the one a spell costs or the first the log names; full = 97 % of the most or more; ours: the most is the most the member held, "
+                    "of a druid only the casts read in its spec's form (member_aura)"]
     wp = st.parties
+    out = {}
+    out["ref_spell"], out["ref_spec"] = stats(held_readings(ctx.ref, rw, st, ctx.ref.by_role("healer"), ctx.sides()), col("paid").any())
+    if st.parties:
+        out["my_spell"], out["my_spec"] = stats(our_readings(ctx, st.parties))
+    got = yield out
     ref, ref_spells = by_spell(got, "ref")
     mine, my_spells = by_spell(got, "my")
     none = dict(len=0, mid=None, full=None, paid=False)

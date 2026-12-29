@@ -4,7 +4,6 @@
 """
 import bisect
 import contextlib
-import functools
 import json
 import math
 import re
@@ -12,10 +11,9 @@ import sqlite3
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import auras
 import frames
 import polars as pl
-from frames import seconds, zero
+from frames import seconds, shared, zero
 from polars import col, lit, when
 
 MC = None
@@ -123,48 +121,54 @@ def window(ref, lo, hi):
 
 
 def mapped(x, column, name_of):
-    """`x` with `name`, `name_of` of its `column`."""
+    """`x` with `name`, `name_of` of its `column`, which only Python knows."""
     def add(df):
         found = df[column].unique(maintain_order=True).to_list()
         named = pl.DataFrame([(i, name_of(i)) for i in found], schema={column: pl.Int64, "name": pl.String}, orient="row")
         return df.join(named, on=column, how="left", nulls_equal=True, maintain_order="left")
-    return auras.step(x, add, {**x.collect_schema(), "name": pl.String})
+    return frames.deferred(x, add, {**x.collect_schema(), "name": pl.String})
 
 
-def ref_boss_plan(ref, spells, pull, trash):
-    """One reference boss pull, times in seconds from its start: `begun` (name, the times of its cast bars begun, their casters' entries), `done`
-    (name of the casts landed) and `hits` (name, spec, times, the sum of amount + absorbed up to each) on the players. Trash creatures' casts and
-    hits are out."""
-    lo, hi = ref.of_fight(pull["fight_start_s"]), ref.of_fight(pull["fight_end_s"])
+def ref_boss_plan(ref, spells, pulls, trash):
+    """The reference boss pulls, `boss` the pull's place in `pulls`, times in seconds from its start: `begun` (name, the times of its cast bars begun, their
+    casters' entries), `done` (name of the casts landed) and `hits` (name, spec, times, the sum of amount + absorbed up to each) on the players. Trash
+    creatures' casts and hits are out."""
+    spans = [(ref.of_fight(p["fight_start_s"]), ref.of_fight(p["fight_end_s"])) for p in pulls]
+    bounds = pl.LazyFrame([(i, lo, int(round(lo * 1000)), int(round(hi * 1000))) for i, (lo, hi) in enumerate(spans)],
+                          schema=dict(boss=pl.Int64, lo=pl.Float64, first=pl.Int64, last=pl.Int64), orient="row")
     actors, _ = ref.master()
     players = ref.players()
     game = pl.LazyFrame([(a, x.get("gameID")) for a, x in actors.items()], schema=dict(source=pl.Int64, game=pl.Int64), orient="row")
     theirs = ~col("source").is_in(list(players)).fill_null(False) & ~col("game").is_in(list(trash)).fill_null(False)
 
     def events(data_type, hostility):
-        ref.events(data_type, hostility, lo, hi)
-        return frames.log_events(ref, data_type, hostility).filter(window(ref, lo, hi)).join(game, on="source", how="left").filter(theirs).sort("id")
+        for lo, hi in spans:
+            ref.events(data_type, hostility, lo, hi)
+        inside = col("ts").is_between(ref.zero_ms + col("first"), ref.zero_ms + col("last"))
+        return (frames.log_events(ref, data_type, hostility).join(bounds, how="cross").filter(inside)
+                .join(game, on="source", how="left").filter(theirs))
 
-    casts = mapped(events("Casts", "Enemies"), "ability", lambda i: slot_name(spells, i)).cache()
-    begun = (casts.filter(col("type") == "begincast").select("name", "game", t=seconds(col("ts") - ref.zero_ms) - lo)
-             .group_by("name", maintain_order=True).agg("t", col("game").unique()))
+    since = seconds(col("ts") - ref.zero_ms) - col("lo")
+    casts = mapped(events("Casts", "Enemies"), "ability", lambda i: slot_name(spells, i)).pipe(shared)
+    begun = casts.filter(col("type") == "begincast").select("boss", "name", "game", t=since).group_by("boss", "name").agg("t", col("game").unique())
     hits = (events("DamageTaken", "Friendlies").filter(col("type") == "damage", col("target").is_in(list(players)), ~col("ability").is_in(list(MC.REDIRECTS)).fill_null(False))
             .with_columns(amount=zero("amount") + zero("absorbed")).filter(col("amount") != 0))
     spec_of = pl.LazyFrame([(a, p["spec"]) for a, p in players.items()], schema=dict(target=pl.Int64, spec=pl.String), orient="row")
-    hits = (mapped(hits, "ability", lambda i: "Melee" if i == 1 else spells.name(i)).join(spec_of, on="target", maintain_order="left").sort("id")
-            .select("name", "spec", t=seconds(col("ts") - ref.zero_ms) - lo, total=col("amount").cum_sum().over("name", "spec", order_by="id"))
-            .group_by("name", "spec", maintain_order=True).agg("t", "total"))
-    meta = {"level": ref.record["mythic_level"], "name": pull["boss"], "id": pull["wow_encounter_id"], "duration": hi - lo}
-    return meta, {"begun": begun, "done": casts.filter(col("type") == "cast").select("name").unique(), "hits": hits}
+    hits = (mapped(hits, "ability", lambda i: "Melee" if i == 1 else spells.name(i)).join(spec_of, on="target")
+            .select("boss", "name", "spec", t=since, total=col("amount").cum_sum().over("boss", "name", "spec", order_by="id"), id="id")
+            .group_by("boss", "name", "spec").agg(col("t", "total").sort_by("id")))
+    metas = [{"level": ref.record["mythic_level"], "name": p["boss"], "id": p["wow_encounter_id"], "duration": hi - lo} for p, (lo, hi) in zip(pulls, spans)]
+    return metas, {"begun": begun, "done": casts.filter(col("type") == "cast").select("boss", "name").unique(), "hits": hits}
 
 
-def ref_boss_data(meta, got, i):
-    """The pull `meta` with casts {name: [t]}, instant {name} of casts with no cast bar, damage {name: {spec: (times, sums)}}."""
-    cast_times = {name: t for name, t, _ in got[f"begun{i}"].iter_rows()}
-    damage = defaultdict(dict)
-    for name, spec, t, total in got[f"hits{i}"].iter_rows():
-        damage[name][spec] = t, total
-    return {**meta, "casts": cast_times, "instant": set(got[f"done{i}"]["name"]) - set(cast_times), "damage": dict(damage)}
+def ref_boss_data(metas, got):
+    """Each pull of `metas` with casts {name: [t]}, instant {name} of casts with no cast bar, damage {name: {spec: (times, sums)}}."""
+    casts, damage = [{} for _ in metas], [defaultdict(dict) for _ in metas]
+    for boss, name, t, _ in got["begun"].iter_rows():
+        casts[boss][name] = t
+    for boss, name, spec, t, total in got["hits"].iter_rows():
+        damage[boss][name][spec] = t, total
+    return [{**meta, "casts": casts[i], "instant": set(got["done"].filter(col("boss") == i)["name"]) - set(casts[i]), "damage": dict(damage[i])} for i, meta in enumerate(metas)]
 
 
 def expected(events, length, duration, value=lambda e: 1):
@@ -254,7 +258,7 @@ class Run:
             raise MC.Fail(f"{self.db.label} has no encounter tables (a telemetry schema before 5)")
         self.begins = pl.defer(lambda: pl.DataFrame(self.rows("timeline", ("enemy_cast_begin",), "Combat", "t, json_extract(payload,'$.instance_id'), "
                                                               "json_extract(payload,'$.caster_entry'), json_extract(payload,'$.spell')"), schema=BEGIN, orient="row")
-                               .with_row_index("n"), schema={"n": pl.get_index_type(), **BEGIN}).cache()
+                               .with_row_index("n"), schema={"n": pl.get_index_type(), **BEGIN}).pipe(shared)
         self.ends = self.rows("run", ("end",), "Group", "json_extract(payload,'$.group'), t")
         self.keystones = self.rows("run", ("keystone_complete", "keystone_forces", "keystone_penalty"), "Group",
                                    "json_extract(payload,'$.group'), json_extract(payload,'$.instance_id'), t, type, payload")
@@ -262,7 +266,7 @@ class Run:
         for i, *row, guid in self.db.q("select e.id, e.encounter_id, e.opened_ms, e.ended_ms, e.result, e.instance_id, e.map, p.guid from encounter e "
                                        "join encounter_player p on p.encounter=e.id where e.run_id=? order by e.opened_ms, e.id", self.run):
             self.encounters.setdefault(i, (row, set()))[1].add(guid)
-        self.kills = pl.defer(self.read_kills, schema=KILL).cache()
+        self.kills = pl.defer(self.read_kills, schema=KILL).pipe(shared)
 
     def rows(self, feature, types, subsystem, columns, order="t, id"):
         # a connection of its own: a step of a plan runs on a thread of Polars
@@ -299,8 +303,8 @@ def pulls_plan(mine, pulls, casters, trash, spells, taken):
     casts = (mapped(pl.concat(begun), "spell", lambda i: slot_name(spells, i))
              .join(casters.select("enc", "name").unique().with_columns(barred=lit(True)), on=["enc", "name"], how="left")
              .join(casters.with_columns(there=lit(True)), on=["enc", "name", "caster"], how="left", nulls_equal=True)
-             .filter(col("barred").is_null() | col("there").is_not_null()).sort("pull", "t", "n")
-             .group_by("pull", "name", maintain_order=True).agg(at=seconds(col("t") - col("lo"))))
+             .filter(col("barred").is_null() | col("there").is_not_null())
+             .group_by("pull", "name").agg(at=seconds(col("t") - col("lo")).sort_by("t", "n")))
 
     specs = pl.LazyFrame([(i, g, m["spec"]) for i, (P, *_) in enumerate(mine) for g, m in P.members.items()], schema=dict(party=pl.Int64, guid=pl.Int64, spec=pl.String),
                          orient="row")
@@ -360,10 +364,10 @@ def server_keystone(P, run):
 
 def estimate_plan(P, run, end, forces, need):
     """One row for a party without keystone rows: the Enemy Forces its kills `have`, when they reached what the key needs, the entries without a value."""
-    killed = (run.kills.filter(col("group") == str(P.group), col("t").is_between(P.start, end)).unique("guid", keep="first", maintain_order=True)
-              .with_columns(worth=col("entry").replace_strict(forces, default=0.0, return_dtype=pl.Float64)).with_columns(have=col("worth").cum_sum()))
+    killed = (run.kills.filter(col("group") == str(P.group), col("t").is_between(P.start, end)).sort("t", "guid").unique("guid", keep="first", maintain_order=True)
+              .sort("t", "guid").with_columns(worth=col("entry").replace_strict(forces, default=0.0, return_dtype=pl.Float64)).with_columns(have=col("worth").cum_sum()))
     reached = col("have") >= need if need else lit(False)
-    return killed.select(have=col("have").last().fill_null(0.0), forces_at=col("t").filter(reached).first(),
+    return killed.select(have=col("have").last().fill_null(0.0), forces_at=col("t").filter(reached).min(),
                          unknown=col("entry").filter(~col("entry").is_in(list(forces)).fill_null(False)).unique().implode())
 
 
@@ -401,19 +405,22 @@ def read_hits(parties):
     """Of each party's whole run: the times of its members' hits on creatures (`done`), and every hit they took with its source's entry."""
     typed = lambda P, kind: ("damage", kind) in (P.db.typed or ())  # noqa: E731
 
-    def done(P, mine):
+    def done(P, columns, mine):
         if typed(P, "done"):
-            return f"select d.guid, d.t from (select guid, t, target from damage_done where {mine}) d join unit u on u.id=d.target where u.entry>0"
-        return f"select guid, t from event where {mine} and feature='damage' and type='done' and json_extract(payload,'$.target_entry')>0"
+            rows = f"select d.guid, d.t from (select guid, t, target from damage_done where {mine}) d join unit u on u.id=d.target where u.entry>0"
+        else:
+            rows = f"select guid, t from event where {mine} and feature='damage' and type='done' and json_extract(payload,'$.target_entry')>0"
+        return f"select {', '.join(columns)} from ({rows})"
 
-    def taken(P, mine):
+    def taken(P, columns, mine):
         if typed(P, "taken"):
-            return ("select d.guid, d.t, coalesce(u.entry, 0) as source, coalesce(d.original, 0) as original, coalesce(d.spell, 0) as spell from "
+            rows = ("select d.guid, d.t, coalesce(u.entry, 0) as source, coalesce(d.original, 0) as original, coalesce(d.spell, 0) as spell from "
                     f"(select guid, t, source, original, spell from damage_taken where {mine}) d left join unit u on u.id=d.source")
-        return ("select guid, t, coalesce(json_extract(payload,'$.source_entry'), 0) as source, coalesce(json_extract(payload,'$.original'), 0) as original, "
-                f"coalesce(json_extract(payload,'$.spell'), 0) as spell from event where {mine} and feature='damage' and type='taken'")
-    return [pl.defer(lambda make=make, shape=shape: frames.joined(frames.of_parties(parties, None, make), shape).collect(), schema=shape).cache()
-            for make, shape in ((done, DONE), (taken, TAKEN))]
+        else:
+            rows = ("select guid, t, coalesce(json_extract(payload,'$.source_entry'), 0) as source, coalesce(json_extract(payload,'$.original'), 0) as original, "
+                    f"coalesce(json_extract(payload,'$.spell'), 0) as spell from event where {mine} and feature='damage' and type='taken'")
+        return f"select {', '.join(columns)} from ({rows})"
+    return [frames.of_parties(parties, None, {c: kind for c, kind in shape.items() if c != "party"}, make) for make, shape in ((done, DONE), (taken, TAKEN))]
 
 
 def combat_total(intervals):
@@ -459,7 +466,6 @@ def ref_combat_plan(ref):
     return intervals(times.select("party", s=seconds(col("ts") - ref.zero_ms)), "party")
 
 
-@functools.cache
 def head(ctx):
     """What the plan is written from: the log's boss pulls and forces, and of our parties their runs, ends, keystone rows and boss pulls."""
     ref = ctx.ref
@@ -470,7 +476,7 @@ def head(ctx):
     if not need:
         raise MC.Fail("the stored run names no Enemy Forces total")
     trash = {n for n, v in forces.items() if v > 0}
-    bosses = [ref_boss_plan(ref, ctx.spells, p, trash) for p in pulls_ref]
+    bosses, theirs = ref_boss_plan(ref, ctx.spells, pulls_ref, trash)
     share = ref_combat_plan(ref)
     runs, mine, ended = {}, [], []
     for P in ctx.parties:
@@ -480,41 +486,46 @@ def head(ctx):
         end = min((t for group, t in runs[k].ends if group == P.group and group is not None and t >= P.start), default=None)
         ended.append(bool(end))
         mine.append((P, runs[k], end or P.last))
-    pulls = recorded_pulls(mine, {b["id"] for b, _ in bosses}, (ref.record.get("dungeon") or {}).get("wow_instance_id"))
-    return {"forces": forces, "need": need, "trash": trash, "bosses": bosses, "share": share, "mine": mine, "ended": ended, "pulls": pulls,
+    pulls = recorded_pulls(mine, {b["id"] for b in bosses}, (ref.record.get("dungeon") or {}).get("wow_instance_id"))
+    return {"forces": forces, "need": need, "trash": trash, "bosses": bosses, "ref": theirs, "share": share, "mine": mine, "ended": ended, "pulls": pulls,
             "server": [server_keystone(P, run) for P, run, _ in mine]}
 
 
-def plan(ctx):
-    h = head(ctx)
-    out = {"ref_combat": h["share"]}
-    for i, (_, parts) in enumerate(h["bosses"]):
-        out.update({f"{name}{i}": frame for name, frame in parts.items()})
+def plan(ctx, h):
+    out = {"ref_combat": h["share"], **h["ref"]}
     done, taken = read_hits(ctx.parties)
     windows = []
     for i, ((P, run, end), row) in enumerate(zip(h["mine"], h["server"])):
         if row:
             hi = lit(row["done_ms"] or end, pl.Int64)
         else:
-            estimate = out[f"estimate{i}"] = estimate_plan(P, run, end, h["forces"], h["need"]).cache()
+            estimate = out[f"estimate{i}"] = estimate_plan(P, run, end, h["forces"], h["need"]).pipe(shared)
             # the time of the last boss kill or of the needed forces, once both are there
-            kills = [next((p[4] for p in h["pulls"] if p[1] == i and p[2] == b["id"] and p[5] == "kill"), None) for b, _ in h["bosses"]]
+            kills = [next((p[4] for p in h["pulls"] if p[1] == i and p[2] == b["id"] and p[5] == "kill"), None) for b in h["bosses"]]
             last = max(kills) if kills and all(kills) else None
             hi = lit(end, pl.Int64) if last is None else when(col("forces_at") != 0).then(pl.max_horizontal(lit(last), "forces_at")).otherwise(end)
         windows.append((estimate if not row else pl.LazyFrame({"one": [0]})).select(party=lit(i, pl.Int64), lo=lit(P.start, pl.Int64), hi=hi.cast(pl.Int64)))
     out["combat"] = our_combat_plan(pl.concat(windows), done, taken)
     if h["pulls"]:
-        casters = pl.concat([parts["begun"].select(enc=lit(b["id"], pl.Int64), name="name", caster="game").explode("caster") for b, parts in h["bosses"]])
+        ids = pl.LazyFrame([(i, b["id"]) for i, b in enumerate(h["bosses"])], schema=dict(boss=pl.Int64, enc=pl.Int64), orient="row")
+        casters = h["ref"]["begun"].join(ids, on="boss").select("enc", "name", caster="game").explode("caster")
         out.update(pulls_plan(h["mine"], h["pulls"], casters, h["trash"], ctx.spells, taken))
     return out
 
 
-def accept_report(ctx, got, limit, checks, plan_path):
-    """Every acceptance point of the parties against the reference, and the information rows beside them."""
-    h, ref, ours = head(ctx), ctx.ref, ctx.ours
+def report(ctx, limit, checks, plan_path):
+    """Every acceptance point of the parties against the reference, and the information rows beside them, as a generator of its plan."""
+    h = head(ctx)
+    got = yield plan(ctx, h)
+    return accept_report(ctx, h, got, limit, checks, plan_path)
+
+
+def accept_report(ctx, h, got, limit, checks, plan_path):
+    """The report of what the plan found."""
+    ref, ours = ctx.ref, ctx.ours
     need, mine = h["need"], h["mine"]
     guile = "Xal'atath's Guile" in (ref.record.get("affixes") or [])
-    bosses = [ref_boss_data(meta, got, i) for i, (meta, _) in enumerate(h["bosses"])]
+    bosses = ref_boss_data(h["bosses"], got)
     share_ref = MC.ratio(combat_total(by_party(got["ref_combat"]).get(0, [])), ref.fs(ref.end_ms))
     bosses_of = party_pulls(mine, h["pulls"], got)
     combat = by_party(got["combat"])

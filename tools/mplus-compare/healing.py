@@ -2,25 +2,24 @@
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
 from collections import defaultdict
 
 import auras
 import frames
 import polars as pl
 import stretch
-from frames import zero
+from frames import shared, zero
 from polars import col, lit, when
 
 MC = None
-ROWS = dict(kind=pl.Int64, phase=pl.Int64, side=pl.Int64, party=pl.Int64, t=pl.Int64, guid=pl.Int64, id=pl.Int64, spec=pl.String, spell=pl.Int64, amount=pl.Int64)
+ROWS = dict(kind=pl.Int64, phase=pl.Int64, part=pl.Int64, side=pl.Int64, party=pl.Int64, t=pl.Int64, guid=pl.Int64, id=pl.Int64, spec=pl.String, spell=pl.Int64, amount=pl.Int64)
 # the order a name's first spell is taken in: the log's events as they come, then each of our parties' heals ahead of its absorbs
-ORDER = ["side", "party", "phase", "t", "guid", "id"]
+ORDER = ["side", "party", "phase", "t", "guid", "id", "part"]
 
 
 def times(st, s):
     """`Stretch.times` of the column of log seconds `s`."""
-    return lit(1) if st.ends is None else pl.sum_horizontal([(s <= end).cast(pl.Int64) for end in st.ends])
+    return lit(1, pl.Int64) if st.ends is None else pl.sum_horizontal([(s <= end).cast(pl.Int64) for end in st.ends])
 
 
 def log_rows(ref, rw, st):
@@ -31,7 +30,7 @@ def log_rows(ref, rw, st):
     return (frames.log_events(ref, "Healing", "Friendlies").filter(inside, col("type").is_in(["heal", "absorbed"]))
             .join(actors.filter(col("owner").is_not_null()).select("owner", source="actor"), on="source")
             .join(actors.filter("member").select(owner="actor", giver="spec"), on="owner").join(actors.filter("member").select(target="actor", holder="spec"), on="target")
-            .select(kind=when(col("type") == "heal").then(0).otherwise(1), phase=lit(0), side=lit(0), party=lit(0), t="id", guid=lit(0), id="id",
+            .select(kind=when(col("type") == "heal").then(0).otherwise(1), phase=lit(0), part=lit(0), side=lit(0), party=lit(0), t="id", guid=lit(0), id="id",
                     spec=when(col("type") == "heal").then("giver").otherwise("holder"), spell="ability",
                     amount=zero("amount") * times(st, frames.seconds(col("ts") - ref.zero_ms))))
 
@@ -48,36 +47,25 @@ def our_rows(wins):
     def inside(rows):
         return rows.join(window, on="party").filter(col("t").cast(pl.Float64).is_between("lo", "hi")).join(members, on=["party", "guid"])
     given = (inside(frames.heals(parties, spans)).filter(zero("spell") != 0).join(names, on=["party", "target"], how="semi")
-             .select(kind=lit(0), phase=lit(0), side=lit(1), party="party", t="t", guid="guid", id="id", spec="spec", spell="spell", amount=zero("effective")))
-    part = col("absorbs").str.split(",")
-    absorbed = (inside(frames.taken(parties, spans)).with_columns(part=part).explode("part").with_columns(found=col("part").str.extract_groups(r"^(\d+):(\d+)$"))
-                .select(kind=lit(1), phase=lit(1), side=lit(1), party="party", t="t", guid="guid", id="id", spec="spec",
+             .select(kind=lit(0), phase=lit(0), part=lit(0), side=lit(1), party="party", t="t", guid="guid", id="id", spec="spec", spell="spell", amount=zero("effective")))
+    absorbed = (inside(frames.taken(parties, spans)).with_columns(text=col("absorbs").str.split(",")).with_columns(part=pl.int_ranges(0, col("text").list.len()))
+                .explode("text", "part").with_columns(found=col("text").str.extract_groups(r"^(\d+):(\d+)$"))
+                .select(kind=lit(1), phase=lit(1), part="part", side=lit(1), party="party", t="t", guid="guid", id="id", spec="spec",
                         spell=col("found").struct.field("1").cast(pl.Int64), amount=col("found").struct.field("2").cast(pl.Int64)).drop_nulls("spell"))
     return [given, absorbed]
 
 
-@functools.cache
-def head(ctx):
-    """(the section, the log's window, the keys compared)."""
+def section(ctx):
     sec = MC.Section("healing", "Healing and absorbs by the player that gives them and the spell, reference against ours")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     st = stretch.compared(ctx, sec, rw)
     sec.sources += [f"reference {ctx.ref.label}: Healing/Friendlies (heal and absorbed, pets on their owner), {rw.label}",
                     f"ours {ctx.ours_label()}: heal_done (effective) and damage_taken.absorbs; {len(st.parties)} parties, {ctx.win.describe()}",
                     "per second of the window, on players only; abilities of one name merge"]
-    return sec, rw, st
-
-
-def plan(ctx):
-    _, rw, st = head(ctx)
     found = [log_rows(ctx.ref, rw, st), *(our_rows(st.parties) if st.parties else [])]
-    rows = auras.named(pl.concat([f.select([col(c).cast(kind) for c, kind in ROWS.items()]) for f in found]), ctx.spells).cache()
-    return {"ids": rows.sort(ORDER).group_by("lname").agg(col("spell").first()),
-            "sums": rows.group_by("kind", "side", "spec", "lname").agg(col("amount").sum())}
-
-
-def section(ctx, got):
-    sec, rw, st = head(ctx)
+    rows = auras.named(pl.concat([f.select([col(c).cast(kind) for c, kind in ROWS.items()]) for f in found]), ctx.spells).pipe(shared)
+    got = yield {"ids": rows.group_by("lname").agg(col("spell").sort_by(ORDER).first()),
+                 "sums": rows.group_by("kind", "side", "spec", "lname").agg(col("amount").sum())}
     wp = st.parties
     both, _, _ = ctx.specs()
     name = ctx.spells.name

@@ -2,14 +2,13 @@
 
 `MC` is the mplus-compare module, set by whoever loads this one.
 """
-import functools
 from collections import defaultdict
 
 import auras
 import frames
 import polars as pl
 import stretch
-from frames import seconds, zero
+from frames import seconds, shared, zero
 from polars import col, lit, when
 
 MC = None
@@ -36,7 +35,7 @@ def walk(x, part, reach):
 def struck(x, part, target):
     """`x` with `struck`, the targets of the strike each row is in."""
     reach = MC.STRIKE_S
-    x = auras.step(x, lambda df: walk(df, part, reach), {**x.collect_schema(), "strike": pl.Int64}).cache()
+    x = frames.deferred(x, lambda df: walk(df, part, reach), {**x.collect_schema(), "strike": pl.Int64}).pipe(shared)
     return x.join(x.group_by(*part, "strike").agg(struck=col(target).n_unique()), on=[*part, "strike"], nulls_equal=True, maintain_order="left").drop("strike")
 
 
@@ -53,9 +52,10 @@ def on_creature_marks(on_creature):
 KEY = ["pet", "spell", "up", "on", "struck"]
 
 
-@functools.cache
-def head(ctx, aura, target_aura, by_struck):
-    """(the section, the log's window, the keys compared)."""
+def section(ctx, spells, aura=None, target_aura=None, by_struck=False):
+    """The spread of the plain hits of `spells` per spec: equal lower and middle hits and a smaller mean are a buff that stands for less time,
+    a spread that is smaller throughout is the hit itself. Apart by an aura on the player, by one of the player's own on the creature it hits (the
+    log alone) and by the creatures one strike hits."""
     sec = MC.Section("hits", "The spread of the hits that are not critical, reference against ours")
     rw = ctx.win.ref(ctx.ref, ctx.parties)
     st = stretch.compared(ctx, sec, rw)
@@ -71,11 +71,6 @@ def head(ctx, aura, target_aura, by_struck):
     if by_struck:
         sec.sources.append(f"N struck: the creatures the strike hits, critical hits among them; a strike = the hits of one ability of one player at most {MC.STRIKE_S * 1000:g} ms after its first")
     sec.sources.append("after mitigation: the median share of a plain hit's unmitigated amount that lands (armor, the creature's own reductions), the log alone")
-    return sec, rw, st
-
-
-def plan(ctx, spells, aura=None, target_aura=None, by_struck=False):
-    _, rw, st = head(ctx, aura, target_aura, by_struck)
     wp = st.parties
     side = ctx.sides()
     blows, kind = side.log_blows(rw), side.blows_kind(rw)
@@ -99,9 +94,9 @@ def plan(ctx, spells, aura=None, target_aura=None, by_struck=False):
     chosen = col("spell").is_in(list(spells))
     raw = frames.log_events(ctx.ref, *kind).select("id", "ability", "hit_type", "absorbed", landed="amount", source="source", unit="target", instance="target_instance")
     target = col("unit").cast(pl.String) + "." + zero("instance").cast(pl.String)
-    log = blows.join(raw.select("id", "unit", "instance"), on="id").with_columns(pet=col("pet") != 0, at=col("s"), target=target).filter(chosen).cache()
+    log = blows.join(raw.select("id", "unit", "instance"), on="id").with_columns(pet=col("pet") != 0, at=col("s"), target=target).filter(chosen).pipe(shared)
     log_strikes = strikes_of(log, ["actor"])
-    ref_times = lit(1) if st.ends is None else pl.sum_horizontal([(col("at") <= end).cast(pl.Int64) for end in st.ends])
+    ref_times = lit(1, pl.Int64) if st.ends is None else pl.sum_horizontal([(col("at") <= end).cast(pl.Int64) for end in st.ends])
     plain = keyed(log.filter(~col("crit")), ["actor"], log_strikes, held, on_marks).select("sp", *KEY, "amount", times=ref_times, side=lit(0))
 
     # a share lands on a creature the player hit at that moment with one of the abilities
@@ -119,7 +114,7 @@ def plan(ctx, spells, aura=None, target_aura=None, by_struck=False):
     ours = []
     if wp:
         mine = side.our_hits(wp).filter(chosen).with_columns(pet=col("pet") != 0, at=seconds(col("t")), target=col("creature").cast(pl.String))
-        mine = mine.cache()
+        mine = mine.pipe(shared)
         marks = auras.ours(wp, side.number).filter(col("spell") == aura) if aura else None
         ours = [keyed(mine.filter(~col("crit").fill_null(False)), ["party", "guid"], strikes_of(mine, ["party", "guid"]), marks, None)
                 .select("sp", *KEY, "amount", times=lit(1, pl.Int64), side=lit(1))]
@@ -136,14 +131,10 @@ def plan(ctx, spells, aura=None, target_aura=None, by_struck=False):
            .agg(hits=pl.len(), **{f"q{i}": at(col("amount"), q) for i, q in enumerate(MC.HIT_TENTHS)}))
     part = col("share").sort()
     landed = repeated(shares).group_by(by).agg(share=(part.get((pl.len() - 1) // 2) + part.get(pl.len() // 2)) / 2)
-    return {"hits": got, "landed": landed}
-
-
-def section(ctx, got, aura=None, target_aura=None, by_struck=False):
-    sec, _, _ = head(ctx, aura, target_aura, by_struck)
+    found = yield {"hits": got, "landed": landed}
     both = ctx.sides().both
-    cells = {(r[0], r[1:6], r[6]): r[7:] for r in got["hits"].iter_rows()}
-    median = {(r[0], r[1:6]): r[6] for r in got["landed"].iter_rows()}
+    cells = {(r[0], r[1:6], r[6]): r[7:] for r in found["hits"].iter_rows()}
+    median = {(r[0], r[1:6]): r[6] for r in found["landed"].iter_rows()}
     keys = defaultdict(set)
     for sp, key, _ in cells:
         keys[sp].add(key)
