@@ -332,9 +332,10 @@ def names(spells, ids):
 @functools.cache
 def log_resources(ref):
     """The power readings (classResources) of the casts of a log, `id` the cast's place among log_events' casts, `nth` the reading's among its cast's."""
-    merged = ref._merged(ref._event_pages("Casts", "Friendlies", False))[0]
-    rows = [(i, n, r.get("type"), r.get("amount"), r.get("max"), r.get("cost")) for i, e in enumerate(merged) for n, r in enumerate(e.get("classResources") or [])]
-    return pl.LazyFrame(rows, schema=dict(id=pl.Int64, nth=pl.Int64, rtype=pl.Int64, held=pl.Float64, most=pl.Float64, cost=pl.Float64), orient="row").pipe(shared)
+    found = pl.List(pl.Struct(dict(type=pl.Int64, amount=pl.Float64, max=pl.Float64, cost=pl.Float64)))
+    return (log_fields(ref, "Casts", "Friendlies", dict(found=("classResources", found))).filter(col("found").list.len() > 0)
+            .with_columns(nth=pl.int_ranges(0, col("found").list.len())).explode("found", "nth")
+            .select("id", "nth", **{name: col("found").struct.field(field) for name, field in (("rtype", "type"), ("held", "amount"), ("most", "max"), ("cost", "cost"))}).pipe(shared))
 
 
 PLACES = {**ROW, "x": pl.Float64, "y": pl.Float64}
