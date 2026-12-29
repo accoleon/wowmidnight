@@ -42,6 +42,38 @@ def seconds(ms):
     return ms / (ms * 0 + 1000)
 
 
+def distances(frame, dx, dy, name):
+    """`frame` with `name`, the length of (dx, dy) as `math.dist` gives it to the last bit: CPython's norm, scaled by a power of two and summed in
+    double-length arithmetic. Null where a difference is."""
+    x, y, top, scale, h = (col(f"_{n}") for n in ("x", "y", "top", "scale", "h"))
+
+    def square(v):      # v * v as (the rounded product, what rounding lost)
+        big = v * 134217729.0
+        high = big - (big - v)
+        low, hi = v - high, v * v
+        return hi, high * high - hi + 2.0 * high * low + low * low
+
+    def add(total, lost, part):     # total + part, and `lost` with what rounding lost
+        out = total + part
+        return out, lost + (total - out + part)
+    (xx, xlost), (yy, ylost) = square(col("_a")), square(col("_b"))
+    first, lost = add(lit(1.0), lit(0.0), xx)
+    total, lost = add(first, lost, yy)
+    hh, hlost = square(h)
+    last, rest = add(col("_total"), col("_lost"), -hh)
+    return (frame.with_columns(_x=dx.abs(), _y=dy.abs()).with_columns(_top=pl.max_horizontal(x, y))
+            .with_columns(_exp=when(top > 0).then(top.log(2).floor() + 1).otherwise(0.0))
+            .with_columns(_scale=lit(2.0).pow(-col("_exp")))
+            .with_columns(_scale=when(top * scale >= 1).then(scale * 0.5).when((top > 0) & (top * scale < 0.5)).then(scale * 2.0).otherwise(scale))
+            .with_columns(_a=x * scale, _b=y * scale)
+            .with_columns(_total=total, _lost=lost, _parts=xlost + ylost)
+            .with_columns(_h=(col("_total") - 1.0 + (col("_parts") + col("_lost"))).sqrt())
+            .with_columns(_last=last, _rest=rest, _parts=col("_parts") - hlost)
+            .with_columns((when(x.is_null() | y.is_null()).then(None).when(top == 0).then(0.0)
+                           .otherwise((h + (col("_last") - 1.0 + (col("_parts") + col("_rest"))) / (2.0 * h)) / scale)).alias(name))
+            .drop("_x", "_y", "_top", "_exp", "_scale", "_a", "_b", "_total", "_lost", "_parts", "_h", "_last", "_rest"))
+
+
 def together(frames):
     """The frames, computed together: what they share is computed once."""
     return [f.lazy() for f in pl.collect_all(frames)]
