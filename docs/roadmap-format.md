@@ -256,12 +256,8 @@ A slice run's brief names `vplan show N`, so the slice proves the same expected 
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
 `user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.
 
-**Migration.** An older-schema master still reads; its first write (or `roadmap migrate`) upgrades it in
-place, in one transaction (a failure leaves the master unchanged). A stored lifecycle outside the closed set maps onto
-the stage it is now: `ready-for-dispatch` → `open`; `running`, `ready-for-review` and `reviewing` → `in-progress` (an
-`item_transit` row's `prev` maps the same way). The `items` table is rebuilt with the current `CHECK`, and its
-triggers are re-created unchanged. An upgraded master upgrades no further, so a repeated `migrate` changes nothing. 18 recreates the cost views `item_cost`, `route_cost` and `agent_cost` without the quota
-percent and amortized dollars; the table columns are untouched.
+**Schema version.** The tool reads and writes one schema version (`tools/roadmap/src/schema.sql`) and refuses a master of any
+other. A change to a table ships with the upgrade step for the existing master.
 
 **Capture.** Every `usage` mark is a main mark; there is no per-run mark. The UserPromptSubmit hook
 (`usage on-prompt`) opens or resumes a segment when a prompt names exactly one open item and closes the session's
