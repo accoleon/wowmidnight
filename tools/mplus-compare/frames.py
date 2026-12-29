@@ -33,7 +33,8 @@ HITS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int
 EVENTS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, kind_of=pl.String, **{f: pl.Int64 for f in NUMBERS}, **{f: pl.String for f in TEXTS})
 AURAS = dict(party=pl.Int64, guid=pl.Int64, t=pl.Int64, id=pl.Int64, spell=pl.Int64)
 LOG = dict(ts="timestamp", type="type", source="sourceID", source_instance="sourceInstance", target="targetID", target_instance="targetInstance", ability="abilityGameID",
-           amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill")
+           amount="amount", absorbed="absorbed", hit_type="hitType", overkill="overkill", unmitigated="unmitigatedAmount", blocked="blocked", resource_actor="resourceActor",
+           hp="hitPoints", max_hp="maxHitPoints", tick="tick", stack="stack")
 
 
 def shared(x):
@@ -287,29 +288,17 @@ def auras(parties, spans=None):
 @functools.cache
 def log_events(ref, data_type, hostility):
     """Every cached event of a kind in the columns of LOG, `id` its place among them. Whether the pages cover a window is `RefFight.events`' to say."""
-    shape = {"id": pl.Int64, **{name: pl.String if name == "type" else pl.Int64 for name in LOG}}
-
-    def read(columns, predicate, n_rows, _):
-        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
-        want = columns or list(shape)
-        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(LOG[name]) for e in merged] for name in want}, schema={name: shape[name] for name in want})
-        out = out if predicate is None else out.filter(predicate)
-        yield out if n_rows is None else out.head(n_rows)
-    return shared(register_io_source(read, schema=shape, is_pure=True))
+    return pl.scan_ipc(ref.table(data_type, hostility, {name: (key, pl.String if name == "type" else pl.Int64) for name, key in LOG.items()}))
 
 
 def log_fields(ref, data_type, hostility, fields):
     """Further fields of the events of `log_events` by its `id`: `fields` {column: (the event's key, its type)}."""
-    shape = {"id": pl.Int64, **{name: kind for name, (_, kind) in fields.items()}}
+    return pl.scan_ipc(ref.table(data_type, hostility, fields))
 
-    def read(columns, predicate, n_rows, _):
-        merged = ref._merged(ref._event_pages(data_type, hostility, False))[0]
-        want = columns or list(shape)
-        out = pl.DataFrame({name: range(len(merged)) if name == "id" else [e.get(fields[name][0]) for e in merged] for name in want},
-                           schema={name: shape[name] for name in want}, strict=False)
-        out = out if predicate is None else out.filter(predicate)
-        yield out if n_rows is None else out.head(n_rows)
-    return shared(register_io_source(read, schema=shape, is_pure=True))
+
+def log_positions(ref):
+    """Every place a log gives of its actors: `key` "actor.instance", `t` in the log's seconds, x, y, facing, hp, max_hp, `n` in the order of each actor's time."""
+    return pl.scan_ipc(ref.position_table())
 
 
 @functools.cache
@@ -338,3 +327,27 @@ def names(spells, ids):
         name = [spells.name(i) for i in every]
         return pl.DataFrame({"spell": every, "name": name, "lname": [n.lower() for n in name]}, schema=shape)
     return deferred(ids.select("spell").unique(), named, shape)
+
+
+@functools.cache
+def log_resources(ref):
+    """The power readings (classResources) of the casts of a log, `id` the cast's place among log_events' casts, `nth` the reading's among its cast's."""
+    found = pl.List(pl.Struct(dict(type=pl.Int64, amount=pl.Float64, max=pl.Float64, cost=pl.Float64)))
+    return (log_fields(ref, "Casts", "Friendlies", dict(found=("classResources", found))).filter(col("found").list.len() > 0)
+            .with_columns(nth=pl.int_ranges(0, col("found").list.len())).explode("found", "nth")
+            .select("id", "nth", **{name: col("found").struct.field(field) for name, field in (("rtype", "type"), ("held", "amount"), ("most", "max"), ("cost", "cost"))}).pipe(shared))
+
+
+PLACES = {**ROW, "x": pl.Float64, "y": pl.Float64}
+
+
+def samples(parties, spans=None):
+    """The position samples of the members (member_sample), x and y in yards; `id` is the sample's time."""
+    sql = {"id": "t as id", "x": "x / 100.0 as x", "y": "y / 100.0 as y"}
+    return of_parties(parties, spans, PLACES, lambda P, columns, mine: f"select {', '.join(sql.get(c, c) for c in columns)} from member_sample where {mine}"
+                      if P.db.sampled else None)
+
+
+def event_places(parties, spans=None):
+    """The places the members' events were written at."""
+    return of_parties(parties, spans, PLACES, lambda P, columns, mine: f"select {', '.join(columns)} from event where {mine} and x is not null")

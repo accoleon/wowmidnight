@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["click>=8.5,<9", "psutil>=7.2,<8", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
 # ///
-"""wayprof DUNGEON ways|contacts ROUTE|COUNT: where the time of a route's logs' ways, or of the contacts of the first COUNT logs, goes."""
+"""wayprof DUNGEON ways|contacts|sides ROUTE|COUNT|LOG,LOG: where the time of a route's logs' ways, of the contacts of the first COUNT logs, or of the by-place sides of logs goes."""
 import cProfile
 import importlib.machinery
 import importlib.util
@@ -26,8 +26,9 @@ def contacts():
 
 
 R.USE_CACHE = False
-call = contacts if sys.argv[2] == "contacts" else lambda: R.route_logs(dun, sys.argv[3])
+call = contacts if sys.argv[2] == "contacts" else (lambda: [R.mpc.byplace.log_sides(dun, [R.stored_log(r)]) for r in sys.argv[3].split(",")]) if sys.argv[2] == "sides" else lambda: R.route_logs(dun, sys.argv[3])
 p, start = cProfile.Profile(), time.perf_counter()
 p.runcall(call)
 print(sys.argv[2], round(time.perf_counter() - start, 1), "s", flush=True)
 pstats.Stats(p).strip_dirs().sort_stats("tottime").print_stats(16)
+pstats.Stats(p).strip_dirs().sort_stats("cumtime").print_stats(40)

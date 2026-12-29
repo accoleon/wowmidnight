@@ -170,6 +170,22 @@ class KeyRows:
         return self.heals.rows()
 
 
+def silences(asked):
+    """[[(from, to)] in ms of the STALL_MS or more without a row of the party] of [(archive, key, end second)], None where they cannot be told: a plan generator (tables.py)."""
+    import frames
+    import polars as pl
+    from polars import col
+    spans = [db.stall_span(key, key.start_ms + round(end_s * 1000)) for db, key, end_s in asked]
+    queries = [(dict(key=i), db, f"select t from {table} where guid in ({', '.join(str(int(g)) for g in key.members)}) and t between {span[0]} and {span[1]} and run_id = {int(key.run)}")
+               for i, ((db, key, _), span) in enumerate(zip(asked, spans)) if span for table in STALL_ROWS]
+    rows = frames.source(dict(key=pl.Int64, t=pl.Int64), lambda columns: queries)
+    got = yield dict(silent=rows.unique().sort("key", "t").with_columns(before=col("t").shift(1).over("key")).filter(col("t") - col("before") >= STALL_MS).select("key", "before", "t"))
+    out = [[] if span else None for span in spans]
+    for i, x, y in got["silent"].rows():
+        out[i].append((x, y))
+    return out
+
+
 def stall_before(stalls, second):
     """The longest of a key's `stalls` ((start, length) in seconds) that a death at `second` follows, as (start, length); None without one."""
     near = [(a, s) for a, s in stalls if second - STALL_BEFORE_S <= a + s <= second + STALL_AFTER_S]
@@ -328,9 +344,8 @@ class Archive:
                 silences.append(max((y - x for x, y in zip(times, times[1:]) if x < b and y > a), default=0))
         return not silences or max(silences) >= (b - a) / 2
 
-    def stalls(self, key, until_ms, since_ms=None):
-        """([(start ms, length ms)], the time of the last row read) of the server stalls a key's party stood in, from `since_ms` (default:
-        the key's start) to `until_ms`. None where the archive does not sample the members, whose rows alone are too sparse to tell."""
+    def stall_span(self, key, until_ms, since_ms=None):
+        """(from, to) in ms of the part of a key whose stalls can be told; None where the archive does not sample its members."""
         if not self.typed or not self.con.execute("select 1 from sqlite_master where name='member_sample'").fetchone():
             return None
         marks = ",".join(str(g) for g in key.members)
@@ -338,14 +353,23 @@ class Archive:
             return None
         over = self.con.execute("select ended_ms from keystone_run where run_id=? and instance_id=? and started_ms=?",
                                 (key.run, key.instance, key.start_ms)).fetchone()
-        until_ms = min(until_ms, over[0]) if over and over[0] else until_ms   # after its key a party is moved and logs out
-        since = max(key.start_ms, since_ms or 0)
+        return max(key.start_ms, since_ms or 0), min(until_ms, over[0]) if over and over[0] else until_ms   # after its key a party is moved and logs out
+
+    def stalls(self, key, until_ms, since_ms=None):
+        """([(start ms, length ms)], the time of the last row read) of the server stalls a key's party stood in, from `since_ms` (default:
+        the key's start) to `until_ms`. None where the archive does not sample the members, whose rows alone are too sparse to tell."""
+        if (span := self.stall_span(key, until_ms, since_ms)) is None:
+            return None
+        since, until_ms = span
         times = sorted({t for got in self._times(key.run, key.members, since, until_ms).values() for t in got})
         found = [(x, y - x) for x, y in zip(times, times[1:]) if y - x >= STALL_MS and self._shared(key, x, y)]
         return found, times[-1] if times else since
 
-    def key_stalls(self, key, end_s):
-        """[(start, length)] in seconds of the key's clock of the stalls up to second `end_s`; None where they cannot be told."""
+    def key_stalls(self, key, end_s, silent=None):
+        """[(start, length)] in seconds of the key's clock of the stalls up to second `end_s`; None where they cannot be told. `silent`: the key's
+        `silences`, when they are read."""
+        if silent is not None:
+            return [((x - key.start_ms) / 1000, (y - x) / 1000) for x, y in silent if self._shared(key, x, y)]
         got = self.stalls(key, key.start_ms + round(end_s * 1000))
         return None if got is None else [((x - key.start_ms) / 1000, ms / 1000) for x, ms in got[0]]
 

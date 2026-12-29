@@ -71,7 +71,8 @@ import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client: spec roles
 import zstcache  # noqa: E402
 sys.path.insert(0, str(HERE))
 import forks  # noqa: E402  (jobs in processes that inherit what is read)
-import logevents  # noqa: E402  (a stored log's events, merged once and kept)
+import logevents  # noqa: E402
+import logtables  # noqa: E402  (a stored log's events, merged once and kept)
 import align  # noqa: E402  (one stretch, member beside member)
 import swings  # noqa: E402  (target changes by the auto attack)
 import byplace  # noqa: E402  (the analyses by place of a dungeon)
@@ -91,6 +92,11 @@ import sides  # noqa: E402  (casts and hits of both sides over windows)
 import audit  # noqa: E402
 import census  # noqa: E402
 import targets  # noqa: E402
+import survival  # noqa: E402
+import gather  # noqa: E402
+import healer  # noqa: E402
+import mana  # noqa: E402
+import tankgather  # noqa: E402
 import cooldowns  # noqa: E402
 import idle  # noqa: E402
 import fights  # noqa: E402
@@ -112,7 +118,7 @@ class _Self:
         return globals()[name]
 
 
-for _module in (byplace, align, swings, timeline, gathers, phases, pergather, kills, stretch, heals, topped, waves, taken, castclock, frames, sides, audit, census, targets, cooldowns, idle, fights, tankposition,
+for _module in (survival, gather, healer, mana, tankgather, byplace, align, swings, timeline, gathers, phases, pergather, kills, stretch, heals, topped, waves, taken, castclock, frames, sides, audit, census, targets, cooldowns, idle, fights, tankposition,
                 acceptance, auras, buffs, healing, hitsizes, kicks, power, uses):
     _module.MC = _Self()
 
@@ -518,13 +524,22 @@ class RefFight:
         unfiltered cached pages do not cover the window."""
         lo = self.zero_ms + int(round(lo_s * 1000)) if lo_s is not None else self.start_ms
         hi = self.zero_ms + int(round(hi_s * 1000)) if hi_s is not None else (self.end_ms or 10 ** 15)
-        merged, stamps, spans = self._merged(self._event_pages(data_type, hostility, extra_ok))
+        pages = self._event_pages(data_type, hostility, extra_ok)
         if check:
+            spans = logtables.spans_of(self._entry(pages), lambda: self._merged(pages))
             if not self._covered(spans, lo, hi):
                 have = ", ".join(f"{self.fs(s):.1f}-{self.fs(e):.1f}" for s, e in sorted(spans)[:6]) or "none"
                 raise Fail(f"the Warcraft Logs cache does not cover {data_type}/{hostility} of {self.label} from "
                            f"{self.fs(lo):.1f}-{self.fs(hi):.1f} s (cached unfiltered pages, s: {have})")
-        return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
+        def rows():
+            merged, stamps, _ = self._merged(pages)
+            return merged[bisect.bisect_left(stamps, lo):bisect.bisect_right(stamps, hi)]
+        return logtables.Events(rows)
+
+    def table(self, data_type, hostility, columns):
+        """The Arrow file of every cached event of a kind (`logtables.table`)."""
+        pages = self._event_pages(data_type, hostility, False)
+        return logtables.table(self._entry(pages), columns, lambda: self._merged(pages))
 
     def _covered(self, spans, lo, hi):
         cur = lo
@@ -614,7 +629,7 @@ class RefFight:
                         sp = (p.get("specs") or [{}])[0].get("spec") or ""
                         specs[p["id"]] = f"{p.get('type')}-{sp}".replace(" ", "")
                 break
-        casters = {e.get("sourceID") for e in self.events("Casts", "Friendlies", check=False)}
+        casters = set() if specs else {e.get("sourceID") for e in self.events("Casts", "Friendlies", check=False)}
         roster = defaultdict(list)
         for r in self.record.get("roster", []):
             roster[r["class"].replace(" ", "")].append(r["class"].replace(" ", "") + "-" + r["spec"].replace(" ", ""))
@@ -637,14 +652,22 @@ class RefFight:
         pl = self.players()
         return {aid: a["petOwner"] for aid, a in actors.items() if a.get("petOwner") in pl}
 
+    def _position_pages(self):
+        """(the pages positions are read from, the file they are kept in)."""
+        names = sorted(n for n, q in self.pages.items() if "events(" in q)
+        key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
+        return names, runtime_root() / "cache" / "mplus-compare" / f"pos3-{self.code}-{self.fight}-{self.zero_ms}-{key}.json"
+
+    def position_table(self):
+        """The Arrow file of `positions`: a row a sample, `n` in the order of each actor's time."""
+        return logtables.positions(self._position_pages()[1], self.positions)
+
     def positions(self):
         """{"id.instance": [[t, x, y, facing, hp, maxhp], ...]} from every cached page of the report that carries resources
         (Warcraft Logs x, y / 100 = yards; its facing turns clockwise: heading = -facing / 100 radians); cached as JSON by the set of pages read."""
         if self._pos is not None:
             return self._pos
-        names = sorted(n for n, q in self.pages.items() if "events(" in q)
-        key = hashlib.sha1("\0".join(names).encode()).hexdigest()[:12]
-        path = runtime_root() / "cache" / "mplus-compare" / f"pos3-{self.code}-{self.fight}-{self.zero_ms}-{key}.json"
+        names, path = self._position_pages()
         if path in _POSITIONS:
             self._pos = _POSITIONS[path]
             return self._pos
@@ -1011,25 +1034,6 @@ class Win:
 
     def __init__(self, lo, hi, begin=None, stand=None, label="", chain=None):
         self.lo, self.hi, self.begin, self.stand, self.label, self.chain = lo, hi, begin, stand, label, chain
-
-
-def ref_gathers(ref, gather_min):
-    """The first blows of the party on creatures, split at pauses over CLUSTER_GAP_S, the groups of `gather_min` creatures or more: what
-    `mplus-run report` counts in a log beside its parties' chains. No command reads a phase or a stand from it (phases.py)."""
-    friends = set(ref.players()) | set(ref.owner())
-    actors, _ = ref.master()
-    first = {}
-    for e in ref.events("DamageDone", "Friendlies", check=False) + ref.events("DamageTaken", "Enemies", check=False):
-        target = e.get("targetID", -1)
-        if e["type"] == "damage" and target not in friends and e.get("sourceID") in friends and target > 0 and actors.get(target, {}).get("type") == "NPC":
-            key = f'{target}.{e.get("targetInstance", 0)}'
-            first[key] = min(first.get(key, math.inf), ref.fs(e["timestamp"]))
-    out = []
-    for t in sorted(first.values()):
-        if not out or t - out[-1][-1] > CLUSTER_GAP_S:
-            out.append([])
-        out[-1].append(t)
-    return [c for c in out if len(c) >= gather_min]
 
 
 class Windows:
@@ -1741,720 +1745,6 @@ def creature_table(spells, ref_players, ours_players):
     return rows
 
 
-# ---------------------------------------------------------------- survival
-
-def ref_taken(ref, spells, events):
-    """{(spec, ability): [hits, unmitigated, before absorbs, absorbed, taken]} a player, of DamageTaken events on the members from
-    what is no member or pet of theirs."""
-    players, own = ref.players(), ref.owner()
-    count = Counter(p["spec"] for p in players.values())
-    abilities = ref.master()[1]
-    out = defaultdict(lambda: [0, 0, 0, 0, 0])
-    for e in events:
-        target, source = e.get("targetID"), e.get("sourceID")
-        if e["type"] != "damage" or target not in players or source in players or source in own or e.get("hitType") in AVOID_WCL or e.get("abilityGameID") in REDIRECTS:
-            continue
-        spell, spec = e.get("abilityGameID"), players[target]["spec"]
-        row = out[spec, "Melee" if spell == 1 else abilities.get(spell) or spells.name(spell)]
-        absorbed = e.get("absorbed", 0)
-        for i, v in enumerate((1, e.get("unmitigatedAmount", 0), e.get("amount", 0) + absorbed + e.get("blocked", 0), absorbed, e.get("amount", 0))):
-            row[i] += v / count[spec]
-    return out
-
-
-def our_taken(spells, parties):
-    """{(spec, ability): [hits, before absorbs, absorbed, taken]} a member of the specialization, of the rows with a creature as their
-    source in each party's window."""
-    count = Counter(m["spec"] for P, _ in parties for m in P.members.values())
-    out = defaultdict(lambda: [0, 0, 0, 0])
-    for P, w in parties:
-        for t, g, d in P.db.rows(list(P.members), "damage", "taken", w.lo, w.hi, P.run):
-            if not d.get("source_entry") or d.get("outcome") in NO_HIT_OURS or d.get("spell") in REDIRECTS:
-                continue
-            spec = P.members[g]["spec"]
-            row = out[spec, spells.name(d.get("spell") or 0)]
-            for i, v in enumerate((1, d.get("original") or 0, d.get("absorbed") or 0, d.get("health_removed") or 0)):
-                row[i] += v / count[spec]
-    return out
-
-
-def taken_table(ctx, sec, rw, events, wp):
-    """The damage each member takes from each enemy ability in the window."""
-    ref, ours = ref_taken(ctx.ref, ctx.spells, events), our_taken(ctx.spells, wp)
-    roles = {p["spec"]: p["role"] for p in ctx.ref.players().values()}
-    roles.update({m["spec"]: m["role"] for P, _ in wp for m in P.members.values()})
-    rows = []
-    for spec in sorted(roles, key=lambda s: (ROLE_ORDER[roles[s]], s)):
-        held = any(m["spec"] == spec for P, _ in wp for m in P.members.values())
-        keys = sorted(by_name({k for k in set(ref) | set(ours) if k[0] == spec}), key=lambda k: -(ref.get(k, [0] * 5)[2] + ours.get(k, [0] * 4)[1]))
-        for k in [None, *keys] if keys else []:
-            a = [sum(ref[x][i] for x in keys if x in ref) for i in range(5)] if k is None else ref.get(k, [0] * 5)
-            b = [sum(ours[x][i] for x in keys if x in ours) for i in range(4)] if k is None else ours.get(k, [0] * 4)
-            rows.append([spec, "all" if k is None else k[1][:40], *a, *(b if held else [None] * 4)])
-    ours_s = med([(w.hi - w.lo) / 1000 for _, w in wp])
-    sec.table(f"Damage taken in the window by member and enemy ability, a member (reference {rw.hi - rw.lo:g} s; ours {cell(ours_s)} s, "
-              f"{len(wp)} parties)",
-              ["member", "ability", "ref hits", "ref unmitigated", "ref before absorbs", "ref absorbed", "ref taken",
-               "ours hits", "ours before absorbs", "ours absorbed", "ours taken"], rows,
-              "hits = the hits that land (no miss, dodge, parry or immune); unmitigated = the log's amount ahead of armor and every reduction, "
-              "which ours does not record; before absorbs = after armor and damage-taken modifiers (log amount + absorbed + blocked, ours "
-              "`original`); taken = health removed; absorbed holds what Stagger takes; a death does not cut the window; damage redirected from an ally (Blessing of Sacrifice) is left out")
-
-
-
-def survival(ctx):
-    sec = Section("survival", "Tank survival: damage taken, avoidance, absorbs, the deferred-damage pool, healing received")
-    ctx.win = ctx.win.stand_kind()
-    tanks = ctx.ref.by_role("tank")
-    if not tanks:
-        sec.notes.append("the reference has no tank")
-        return sec
-    T = tanks[0]
-    spec = ctx.ref.players()[T]["spec"]
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    pool = SPEC_KIT.get(SPEC_ID.get(spec), {}).get("pool")
-    counted = stretch.compared(ctx, sec, rw).parties
-    wp = [(P, w) for P, w in counted if P.tank() and P.members[P.tank()]["spec"] == spec]
-    sec.sources += [f"reference {ctx.ref.label} {spec} (actor {T}): DamageTaken/Friendlies and Healing/Friendlies events, {rw.label}",
-                    f"ours {ctx.ours_label()}: the {spec} tank's Combat.damage.taken and Combat.damage.stagger_cleared, the members' "
-                    f"Combat.heal.done on the tank; {len(wp)} parties, {ctx.win.describe()}, cut at the tank's death; rates per alive "
-                    "second pooled over the parties",
-                    "units: after armor and damage-taken modifiers, before absorbs (Warcraft Logs amount + absorbed, ours `original`); "
-                    + (f"pool = {pool['name']} (absorb {pool['absorb']}, tick {pool['tick']}); the reference's cleared amount = absorbed "
-                       "into the pool - ticks - the pool's change (pool = tick x " + str(pool["tick_share"]) + "), ours the "
-                       "stagger_cleared rows of a spell" if pool else "no deferred-damage pool for this spec")]
-    dur = rw.hi - rw.lo
-    dt = ctx.ref.events("DamageTaken", "Friendlies", rw.lo, rw.hi)
-    heal = ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi)
-    actors, abil = ctx.ref.master()
-    nm = lambda aid: actors.get(aid, {}).get("name", f"actor {aid}")
-    an = lambda s: "Melee" if s == 1 else abil.get(s) or ctx.spells.name(s)
-    R, src_rows, heal_by, absorb_by = Counter(), Counter(), Counter(), Counter()
-    for e in dt:
-        if e.get("targetID") != T or e["type"] != "damage":
-            continue
-        if e.get("hitType") in AVOID_WCL:
-            if e.get("abilityGameID") == 1:
-                R["swings"] += 1
-                R["swings_avoided"] += 1
-            continue
-        amt = e.get("amount", 0) + e.get("overkill", 0)
-        R["taken"] += amt
-        if e.get("sourceID") == T or (pool and e.get("abilityGameID") == pool["tick"]):
-            R["tick"] += amt
-            R["tick_full"] += e.get("amount", 0) + e.get("absorbed", 0)
-            continue
-        R["incoming"] += e.get("amount", 0) + e.get("absorbed", 0)
-        src_rows[(nm(e.get("sourceID")), an(e.get("abilityGameID")))] += e.get("amount", 0) + e.get("absorbed", 0)
-        if e.get("abilityGameID") == 1:
-            R["swings"] += 1
-    for e in heal:
-        if e.get("targetID") != T:
-            continue
-        if e["type"] == "absorbed":
-            if pool and e.get("abilityGameID") == pool["absorb"]:
-                R["pool_in"] += e.get("amount", 0)
-            else:
-                absorb_by[an(e.get("abilityGameID"))] += e.get("amount", 0)
-        elif e["type"] == "heal":
-            R["heal"] += e.get("amount", 0)
-            heal_by[an(e.get("abilityGameID"))] += e.get("amount", 0)
-    ref_v = {"taken": R["taken"] / dur, "incoming": R["incoming"] / dur, "heal": R["heal"] / dur, "swings_s": R["swings"] / dur,
-             "avoided_share": ratio(R["swings_avoided"], R["swings"]), "absorbs_other": sum(absorb_by.values()) / dur}
-    if pool:
-        ticks = [e for e in dt if e.get("targetID") == T and e.get("abilityGameID") == pool["tick"] and e["type"] == "damage"]
-        p0 = ticks[0].get("amount", 0) * pool["tick_share"] if ticks else 0
-        p1 = ticks[-1].get("amount", 0) * pool["tick_share"] if ticks else 0
-        cleared = R["pool_in"] - R["tick_full"] - (p1 - p0)
-        ref_v.update({"tick": R["tick"] / dur, "pool_in": R["pool_in"] / dur, "cleared": cleared / dur,
-                      "cleared_share": ratio(cleared, R["pool_in"])})
-        ref_v["eff_loss"] = (R["taken"] - R["tick"] + R["pool_in"] - cleared - R["heal"]) / dur
-    else:
-        ref_v["eff_loss"] = (R["taken"] - R["heal"]) / dur
-    O, o_heal_by, o_absorb_by, o_src = Counter(), Counter(), Counter(), Counter()
-    secs, deaths = 0.0, []
-    for P, w in wp:
-        o, tank = P.db, P.tank()
-        death = P.first_death(tank, w.lo)
-        end = death if death and death <= w.hi else w.hi
-        if death and death <= w.hi:
-            deaths.append((death - w.stand) / 1000)
-        alive = (end - w.lo) / 1000
-        if alive <= 0:
-            continue
-        secs += alive
-        for t, g, d in o.rows([tank], "damage", "taken", w.lo, end, P.run):
-            if d.get("outcome") in AVOID_OURS:
-                if d.get("spell") == 0:
-                    O["swings"] += 1
-                    O["swings_avoided"] += 1
-                continue
-            O["taken"] += d.get("health_removed") or 0
-            for part in (d.get("absorbs") or "").split(","):   # a tick of the pool is absorbed too
-                if ":" in part:
-                    s, a = part.split(":")[:2]
-                    if not pool or int(s) != pool["absorb"]:
-                        o_absorb_by[ctx.spells.name(int(s))] += int(a)
-            if pool and d.get("spell") == pool["tick"] and not d.get("source_entry"):
-                O["tick"] += d.get("health_removed") or 0
-                continue
-            O["incoming"] += d.get("original") or 0
-            if not (death and t >= death):   # the death clears the pool: the killing blow's staggered share never ticks
-                O["pool_in"] += d.get("staggered") or 0
-            o_src[(d.get("source") or "?", ctx.spells.name(d.get("spell") or 0))] += d.get("original") or 0
-            if d.get("spell") == 0:
-                O["swings"] += 1
-                O["landed"] += 1
-                O["behind"] += d.get("front") is False
-        if pool:
-            for t, g, d in o.rows([tank], "damage", "stagger_cleared", w.lo, end, P.run):
-                if d.get("spell"):   # spell 0 is the pool reset at death
-                    O["cleared"] += d.get("amount") or 0
-        tname = P.name_of(tank)
-        for t, g, d in o.rows(list(P.members), "heal", "done", w.lo, end, P.run):
-            if d.get("target") == tname:
-                O["heal"] += d.get("effective") or 0
-                o_heal_by[ctx.spells.name(d.get("spell") or 0)] += d.get("effective") or 0
-    ours_v = {}
-    if secs:
-        ours_v = {"taken": O["taken"] / secs, "incoming": O["incoming"] / secs, "heal": O["heal"] / secs,
-                  "swings_s": O["swings"] / secs, "avoided_share": ratio(O["swings_avoided"], O["swings"]),
-                  "absorbs_other": sum(o_absorb_by.values()) / secs}
-        if pool:
-            ours_v.update({"tick": O["tick"] / secs, "pool_in": O["pool_in"] / secs, "cleared": O["cleared"] / secs,
-                           "cleared_share": ratio(O["cleared"], O["pool_in"])})
-            ours_v["eff_loss"] = (O["taken"] - O["tick"] + O["pool_in"] - O["cleared"] - O["heal"]) / secs
-        else:
-            ours_v["eff_loss"] = (O["taken"] - O["heal"]) / secs
-    labels = [("eff_loss", "effective health loss /s (health lost + pool growth - healing)", False),
-              ("taken", "health removed /s (pool ticks included)", False), ("incoming", "incoming after mitigation /s", False),
-              ("heal", "healing received /s (effective)", True), ("absorbs_other", "absorbs other than the pool /s", True),
-              ("swings_s", "melee swings per s", False), ("avoided_share", "share of swings avoided", True)]
-    if pool:
-        labels[2:2] = [("tick", f"{pool['name']} ticks /s", False), ("pool_in", f"absorbed into {pool['name']} /s", False),
-                       ("cleared", f"{pool['name']} cleared /s", True), ("cleared_share", f"{pool['name']} cleared share", True)]
-    sec.table(f"{spec}: per second of the window (reference {dur:g} s; ours {secs:.0f} tank-alive s over {len(wp)} parties)",
-              ["term", "reference", "ours", "ratio"], [[lab, ref_v.get(k), ours_v.get(k), ratio(ours_v.get(k), ref_v.get(k))]
-                                                       for k, lab, _ in labels])
-    for k, lab, hib in labels:
-        sec.gap(f"tank {lab}", ref_v.get(k), ours_v.get(k), "survival rate", f"survival: {rw.label}", hib)
-    sec.headline = {"effective loss ref /s": ref_v["eff_loss"], "effective loss ours /s": ours_v.get("eff_loss")}
-    if pool:
-        sec.headline.update({"cleared share ref": ref_v["cleared_share"], "cleared share ours": ours_v.get("cleared_share")})
-    if O["landed"]:
-        sec.notes.append(f"ours: {O['behind']} of {O['landed']} landed swings came from behind the tank (`front` false)")
-    if deaths:
-        sec.notes.append(f"ours: the tank dies in {len(deaths)} of {len(wp)} windows, {min(deaths):.1f}-{max(deaths):.1f} s after the stand")
-    sd = secs or 1
-    sec.table("Healing received by spell, per second", ["spell", "reference", "ours"],
-              [[k, heal_by.get(k, 0) / dur, o_heal_by.get(k, 0) / sd] for k in sorted(by_name(set(heal_by) | set(o_heal_by)),
-               key=lambda k: -(heal_by.get(k, 0) / dur + o_heal_by.get(k, 0) / sd))][:15])
-    sec.table("Absorbs other than the pool, per second", ["spell", "reference", "ours"],
-              [[k, absorb_by.get(k, 0) / dur, o_absorb_by.get(k, 0) / sd] for k in sorted(by_name(set(absorb_by) | set(o_absorb_by)),
-               key=lambda k: -(absorb_by.get(k, 0) / dur + o_absorb_by.get(k, 0) / sd))][:10])
-    taken_table(ctx, sec, rw, dt, counted)
-    sec.table("Incoming damage by source creature and ability, per second", ["source | ability", "reference", "ours"],
-              [[f"{a} | {b}", src_rows.get((a, b), 0) / dur, o_src.get((a, b), 0) / sd]
-               for a, b in sorted(by_name(set(src_rows) | set(o_src)), key=lambda k: -(src_rows.get(k, 0) / dur + o_src.get(k, 0) / sd))][:15])
-    return sec
-
-
-# ---------------------------------------------------------------- gather
-
-def gather(ctx):
-    sec = Section("gather", "Gather to stack: first damage from the stand, burst casts and their targets, compaction")
-    ctx.win = ctx.win.stand_kind()
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st, beg = rw.stand, rw.begin
-    lo, hi = beg - 6, st + 30
-    wp = window_parties(ctx)
-    both, _, _ = ctx.specs()
-    sec.sources += [f"reference {ctx.ref.label}: DamageDone/Friendlies and Casts/Friendlies events {lo:g}-{hi:g} s; {rw.label}",
-                    f"ours {ctx.ours_label()}: Combat.damage.done and every cast row (rotation, heal, cooldown, kick, item, lust, the "
-                    f"chain's draw / tag_cast / ring), each party's gather window ({ctx.win.spec}); {len(wp)} parties, "
-                    "each from the gather's begin - 6 s to the party's next wipe or stand + 30 s",
-                    "creatures = distinct creatures the player damages in the 3 s after the cast; the new pack = creatures first hit "
-                    "from begin - 1 s that took no damage before the window, on both sides"]
-    rdmg = ref_player_damage(ctx.ref, lo, hi)
-    seen_before = {d[5] for v in ref_player_damage(ctx.ref, 0, lo).values() for d in v}
-    rcast = ref_player_casts(ctx.ref, lo, hi)
-    first_hit = {}
-    for v in rdmg.values():
-        for d in v:
-            first_hit[d[5]] = min(first_hit.get(d[5], 1e9), d[0])
-    newpack = {k for k, t in first_hit.items() if t >= beg - 1 and k not in seen_before}
-    our_first, our_g, our_s = defaultdict(list), defaultdict(list), defaultdict(list)
-    our_burst = defaultdict(lambda: {"before": [], "after": [], "first": []})
-    for P, w in wp:
-        b, s = w.begin, w.stand
-        end = min([x for x in P.wipes if x > b] + [s + 30000])
-        struck = {}
-        for g in P.members:
-            for r in our_damage(P, g, b - 6000, end + 3000):
-                struck[r[4]] = min(struck.get(r[4], r[0]), r[0])
-        old = {r[4] for g in P.members for r in our_damage(P, g, P.start, b - 6000)}
-        new = {k for k, t in struck.items() if t >= b - 1000 and k not in old}
-        for g, m in P.members.items():
-            if m["spec"] not in both:
-                continue
-            dmg_all = our_damage(P, g, b - 6000, end + 3000)
-            dmg = [r for r in dmg_all if r[0] <= end]
-            first = next((r[0] for r in dmg if r[4] in new), None)
-            if first is not None:
-                our_first[m["spec"]].append((first - s) / 1000)
-            our_g[m["spec"]].append(sum(r[2] for r in dmg if r[4] in new and b <= r[0] < s) / max(0.001, (s - b) / 1000))
-            our_s[m["spec"]].append(sum(r[2] for r in dmg if r[4] in new and s <= r[0] < s + 30000) / max(0.001, (min(end, s + 30000) - s) / 1000))
-            kit = SPEC_KIT.get(m["spec_id"], {}).get("burst", [])
-            firsts = defaultdict(list)
-            for t, sp, src, d in our_casts(P, g, b - 6000, end, ALL_SOURCES):
-                if sp in kit:
-                    n = len({r[4] for r in dmg_all if t <= r[0] < t + 3000})
-                    rel = (t - s) / 1000
-                    our_burst[(m["spec"], sp)]["before" if rel < 0 else "after"].append(n)
-                    if rel >= 0:
-                        firsts[sp].append(rel)
-            for sp, v in firsts.items():
-                our_burst[(m["spec"], sp)]["first"].append(min(v))
-    fd_rows, burst_rows = [], []
-    for spec in both:
-        for a in ctx.ref_spec(spec):
-            v = rdmg.get(a, [])
-            fr = next((d[0] for d in v if d[5] in newpack), None)
-            gd = sum(d[2] for d in v if d[5] in newpack and beg <= d[0] < st) / max(0.001, st - beg)
-            sd = sum(d[2] for d in v if d[5] in newpack and st <= d[0] < st + 30) / 30
-            fd_rows.append([spec, None if fr is None else round(fr - st, 1), gd, sd, med(our_first[spec]),
-                            min(our_first[spec]) if our_first[spec] else None, med(our_g[spec]), med(our_s[spec])])
-            sec.gap(f"{spec} stack damage /s", sd, med(our_s[spec]), "gather stack /s", f"gather: {rw.label}")
-            for sp in SPEC_KIT.get(SPEC_ID.get(spec), {}).get("burst", []):
-                rr = [(round(t - st, 1), len({d[5] for d in v if t <= d[0] < t + 3})) for t, s_, _, _ in rcast.get(a, []) if s_ == sp]
-                ob = our_burst.get((spec, sp))
-                if not rr and not ob:
-                    continue
-                ob = ob or {"before": [], "after": [], "first": []}
-                rf = next(((x, n) for x, n in rr if x >= 0), (None, None))
-                burst_rows.append([spec, ctx.spells.name(sp), " ".join(f"{x:+g}/{n}" for x, n in rr) or "-", rf[0], rf[1],
-                                   len(ob["before"]), med(ob["before"]), len(ob["after"]), med(ob["after"]), med(ob["first"])])
-                if rf[1]:
-                    sec.gap(f"{spec} {ctx.spells.name(sp)} creatures in the 3 s after the cast", rf[1], med(ob["after"]),
-                            "burst targets", "gather burst table")
-    sec.table("First damage on the new pack (s from the stand) and damage per second in the gather and the stack",
-              ["spec", "ref first", "ref gather /s", "ref stack /s", "ours first (median)", "ours earliest", "ours gather /s (median)",
-               "ours stack /s (median)"], fd_rows)
-    sec.table("Burst and area casts around the stand: reference time/creatures, ours pooled",
-              ["spec", "cast", "ref (s from stand / creatures)", "ref first after", "ref creatures", "ours before n", "ours before creatures",
-               "ours after n", "ours after creatures", "ours first after (median per party)"], burst_rows)
-    sg = lambda v: "-" if v is None else f"{v:+.1f}"
-    sec.headline = {f"{r[0].split('-')[1]} {r[1]} first after the stand / creatures": f"ref {sg(r[3])} s/{cell(r[4])}, ours {sg(r[9])} s/{cell(r[8])}"
-                    for r in burst_rows if r[3] is not None}
-    tanks = ctx.ref.by_role("tank")
-    if tanks and newpack:
-        deaths = {f'{e["targetID"]}.{e.get("targetInstance", 0)}': ctx.ref.fs(e["timestamp"])
-                  for e in ctx.ref.events("Deaths", "Enemies", None, hi, check=False)}
-        comp = []
-        for k in range(0, 30, 2):
-            t = st + k + 1
-            tk = ctx.ref.near(f"{tanks[0]}.0", t)
-            pts = [ctx.ref.near(u, t) for u in newpack if deaths.get(u, 1e9) >= t]
-            pts = [(p[1], p[2]) for p in pts if p and p[4] > 0]
-            if not pts:
-                continue
-            cx, cy = sum(x for x, y in pts) / len(pts), sum(y for x, y in pts) / len(pts)
-            comp.append([f"+{k}", len(pts), sum(math.hypot(x - cx, y - cy) for x, y in pts) / len(pts),
-                         sum(math.hypot(x - tk[1], y - tk[2]) <= 8 for x, y in pts) if tk else None])
-        if comp:
-            sec.table("Reference pack compaction around the tank (new-pack creatures with a position)",
-                      ["s from stand", "creatures", "spread yd (mean to centroid)", "within 8 yd of the tank"], comp,
-                      "positions: every cached page of the report with resources")
-    cb = []
-    for P, w in wp:
-        row = next((d for t, g, d in P.chain if d.get("result") == "collapse_bound" and d.get("chain") == w.chain and g == P.tank()), None)
-        if row:
-            cb.append([P.label, row.get("fighting"), row.get("near"), row.get("far_yd")])
-    if cb:
-        sec.table("Ours: the chain's collapse_bound row", ["party", "fighting", "near", "farthest yd"], cb,
-                  "Group.pull.chain result=collapse_bound")
-    return sec
-
-
-# ---------------------------------------------------------------- healer
-
-def healer(ctx):
-    sec = Section("healer", "Healer: per-second timeline, heal targets, proactive casts, the projection against actual damage")
-    ctx.win = ctx.win.stand_kind()
-    hs = ctx.ref.by_role("healer")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = rw.stand
-    pl = ctx.ref.players()
-    wp = [(P, w) for P, w in window_parties(ctx) if P.by_role("healer")]
-    tick_ids = {k["pool"]["tick"] for k in SPEC_KIT.values() if k.get("pool")}
-    sec.sources += [f"reference {ctx.ref.label} healer {pl[hs[0]]['spec'] if hs else '-'}: DamageTaken/Friendlies, Healing/Friendlies, "
-                    f"Casts/Friendlies {rw.begin - 2:g}-{st + 31:g} s ({rw.label})",
-                    f"ours {ctx.ours_label()}: the healer's Combat.heal.cast (the projection the heal pick read), Combat.heal.done, "
-                    f"Combat.rotation.cast_verified, the members' Combat.damage.taken; {len(wp)} parties, gather begin - 2 s to stand + 31 s",
-                    "projection check: the pick's numbers against the target's damage in the next 2.5 s (`original`, pool ticks out) "
-                    "and the health removed (pool ticks in), % of max health; taken = amount + absorbed, pool ticks out"]
-    ref_rows, rcasts = None, []
-    if hs:
-        H = hs[0]
-        lo, hi = rw.begin - 2, st + 31
-        dt = ctx.ref.events("DamageTaken", "Friendlies", lo, hi)
-        hl = ctx.ref.events("Healing", "Friendlies", lo, hi)
-        cs = ctx.ref.events("Casts", "Friendlies", lo, hi)
-        hp = defaultdict(list)
-        for ev in dt + hl + cs:
-            ra = ev.get("resourceActor")
-            who = ev.get("targetID") if ra == 2 else ev.get("sourceID") if ra == 1 else None
-            if who in pl and ev.get("maxHitPoints"):
-                hp[who].append((ctx.ref.fs(ev["timestamp"]), 100.0 * ev["hitPoints"] / ev["maxHitPoints"]))
-        for k in hp:
-            hp[k].sort()
-        ref_rows = {"taken": Counter(), "heal": Counter(), "tgt": Counter()}
-        for ev in dt:
-            if ev["type"] == "damage" and ev.get("targetID") in pl and ev.get("abilityGameID") not in tick_ids:
-                ref_rows["taken"][int((ctx.ref.fs(ev["timestamp"]) - st) // 1)] += ev.get("amount", 0) + ev.get("absorbed", 0)
-        for ev in hl:
-            if ev.get("sourceID") == H and ev["type"] in ("heal", "absorbed"):
-                s = int((ctx.ref.fs(ev["timestamp"]) - st) // 1)
-                ref_rows["heal"][s] += ev.get("amount", 0)
-                if ev.get("targetID") in pl and 0 <= s < 30:
-                    ref_rows["tgt"][pl[ev["targetID"]]["role"]] += ev.get("amount", 0)
-        for t, spell, tg, _ in ref_player_casts(ctx.ref, lo, hi).get(H, []):
-            h = None
-            for row in hp.get(tg, []):
-                if row[0] > t - 0.001:
-                    break
-                h = row[1]
-            rcasts.append((t - st, spell, pl[tg]["role"] if tg in pl else "-", h))
-    O = {"taken": defaultdict(list), "heal": defaultdict(list)}
-    o_tgt, o_casts, proj = Counter(), [], defaultdict(list)
-    for P, w in wp:
-        o, H = P.db, P.by_role("healer")[0]
-        t0, t1 = (w.begin or w.stand - 20000) - 2000, w.stand + 31000
-        role_of = {m["name"]: m["role"] + " " + m["spec"] for m in P.members.values()}
-        maxhp, dmg, taken = {}, [], Counter()
-        for t, g, d in o.rows(list(P.members), "damage", "taken", t0, t1, P.run):
-            r = role_of[P.name_of(g)]
-            if d.get("max_hp"):
-                maxhp[r] = d["max_hp"]
-            if d.get("spell") in tick_ids:
-                dmg.append((t, r, 0, d.get("health_removed") or 0))
-                continue
-            a = d.get("original") or d.get("damage") or 0
-            taken[int(((t - w.stand) / 1000) // 1)] += a
-            dmg.append((t, r, a, d.get("health_removed") or 0))
-        he = Counter()
-        for t, g, d in o.rows([H], "heal", "done", t0, t1, P.run):
-            s = int(((t - w.stand) / 1000) // 1)
-            he[s] += d.get("effective") or 0
-            r = role_of.get(d.get("target"))
-            if d.get("target_max_hp") and r:
-                maxhp.setdefault(r, d["target_max_hp"])
-            if r and 0 <= s < 30:
-                o_tgt[r.split()[0]] += d.get("effective") or 0
-        for s in range(-25, 32):
-            O["taken"][s].append(taken.get(s, 0))
-            O["heal"][s].append(he.get(s, 0))
-        for t, g, d in o.rows([H], "rotation", "cast_verified", t0, t1, P.run):
-            r = role_of.get(d.get("target"))
-            m = maxhp.get(r)
-            o_casts.append(((t - w.stand) / 1000, d.get("spell"), r.split()[0] if r else "-",
-                            100.0 * d["hp_from"] / m if m and d.get("hp_from") is not None else None))
-        for t, g, d in o.rows([H], "heal", "cast", t0, t1, P.run):
-            r = role_of.get(d.get("target"))
-            rel = (t - w.stand) / 1000
-            if not r or rel > 30:
-                continue
-            m = maxhp.get(r, 1)
-            proj[(r, "gather" if rel < 0 else "stand")].append({
-                "now": d.get("now_pct"), "projected": d.get("projected_pct"), "loss": d.get("loss_pct"), "rate": d.get("rate_loss_pct"),
-                "actual": 100 * sum(a for (u, rr, a, h) in dmg if rr == r and t <= u < t + 2500) / m,
-                "removed": 100 * sum(h for (u, rr, a, h) in dmg if rr == r and t <= u < t + 2500) / m,
-                "swing": "swing" in (d.get("incoming") or "")})
-    tl = []
-    for s in range(-6, 30, 2):
-        rt = (ref_rows["taken"].get(s, 0) + ref_rows["taken"].get(s + 1, 0)) / 2 if ref_rows else None
-        rh = (ref_rows["heal"].get(s, 0) + ref_rows["heal"].get(s + 1, 0)) / 2 if ref_rows else None
-        tl.append([f"{s:+d}..{s + 2:+d}", rt, rh, med([(a + b) / 2 for a, b in zip(O["taken"][s], O["taken"][s + 1])]),
-                   med([(a + b) / 2 for a, b in zip(O["heal"][s], O["heal"][s + 1])])])
-    sec.table("Per-second timeline from the stand (2-s means; ours median over the parties)",
-              ["s from stand", "ref party taken /s", "ref healer effective /s", "ours party taken /s", "ours healer effective /s"], tl)
-    rt_ = sum(ref_rows["tgt"].values()) if ref_rows else 0
-    ot_ = sum(o_tgt.values())
-    sec.table("Heal targets, stand 0-30 s: share of the healer's effective healing by target role", ["role", "reference", "ours"],
-              [[r, ratio(ref_rows["tgt"].get(r, 0), rt_) if ref_rows else None, ratio(o_tgt.get(r, 0), ot_)] for r in ("tank", "healer", "dps")])
-
-    def proactive(rows):
-        rr = [r for r in rows if 0 <= r[0] <= 30 and r[3] is not None]
-        return sum(r[3] >= 90 for r in rr), len(rr)
-    rp, op = proactive(rcasts), proactive(o_casts)
-    sec.table("Casts on a target at 90% health or more (proactive), stand 0-30 s", ["side", "proactive", "casts with a known target health",
-              "share"], [["reference", rp[0], rp[1], ratio(rp[0], rp[1])], ["ours", op[0], op[1], ratio(op[0], op[1])]])
-    prow = [[r, ph, len(xs), med([x["now"] for x in xs]), med([x["projected"] for x in xs]), med([x["loss"] for x in xs]),
-             med([x["rate"] for x in xs]), med([x["actual"] for x in xs]), med([x["removed"] for x in xs]),
-             sum((x["projected"] or 0) < 1 for x in xs), sum(x["swing"] for x in xs)] for (r, ph), xs in sorted(proj.items())]
-    if prow:
-        sec.table("Ours: projection at the heal pick against the damage that arrived (medians, % of max health)",
-                  ["target", "phase", "picks", "now %", "projected %", "predicted loss %", "rate loss %", "actual original %",
-                   "actual removed %", "projected 0", "swing term"], prow, "Combat.heal.cast against Combat.damage.taken in the next 2.5 s")
-    tank_stand = next((r for r in prow if r[0].startswith("tank") and r[1] == "stand"), None)
-    if tank_stand:
-        sec.headline = {"tank picks at the stand": tank_stand[2], "predicted loss %": tank_stand[5], "actual original %": tank_stand[7],
-                        "actual removed %": tank_stand[8], "projected 0": tank_stand[9]}
-    sec.headline.update({"proactive share ref": ratio(rp[0], rp[1]), "proactive share ours": ratio(op[0], op[1])})
-    return sec
-
-
-# ---------------------------------------------------------------- the healer's mana
-
-MANA_STEP_S = 10
-
-
-def mana_series(rows, lo, hi):
-    """{step: the last mana share read by its end} of [(second, share)], one reading held until the next."""
-    out, last, i = {}, None, 0
-    for s in range(int(lo), math.ceil(hi), MANA_STEP_S):
-        while i < len(rows) and rows[i][0] < min(s + MANA_STEP_S, hi):
-            last = rows[i][1]
-            i += 1
-        out[s] = last
-    return out
-
-
-FREE_PAIR_S = (0.5, 4.0)   # a cast's cost is read from the next cast's reading this long after it
-NEAR_FULL = 0.995          # a reading this near the most held has lost regeneration to the cap
-
-
-def cost_readings(casts, price, top):
-    """(spell -> casts whose cost the next reading shows, spell -> those of them that spent under half the price) of one healer's casts
-    [(t ms, spell, source, payload)]. A cast's `power_before`, the next cast's and the regeneration between them give what it spent; the
-    regeneration is the median over the member's pairs with each priced cast paid. A spell is read only where a paid cast shows the bar
-    falling, and where the member's faster regeneration (nine pairs of ten are under it) cannot pass for half the price."""
-    pairs = []
-    for a, b in zip(casts, casts[1:]):
-        x, y = a[3].get("power_before"), b[3].get("power_before")
-        dt = (b[0] - a[0]) / 1000
-        if x and y and y < NEAR_FULL * top and FREE_PAIR_S[0] <= dt <= FREE_PAIR_S[1]:
-            pairs.append((a[1], dt, y - x, price.get(a[1], 0) * top))
-    rates = sorted((rise + cost) / dt for _, dt, rise, cost in pairs)
-    read, free = Counter(), Counter()
-    if not rates:
-        return read, free
-    rate, fast = med(rates), rates[int(0.9 * (len(rates) - 1))]
-    for spell, dt, rise, cost in pairs:
-        if cost > rate * dt and (fast - rate) * dt < cost / 2:
-            read[spell] += 1
-            free[spell] += rate * dt - rise < cost / 2
-    return read, free
-
-
-def ref_gains(ref, actor, lo, hi):
-    """[(log second, spell, mana gained net of waste)] of the Resources pages of one player; None when none is cached."""
-    pages = [x for x in ref._event_pages("Resources", "Friendlies", True) if re.search(rf"sourceID: ?{actor}\b", ref.pages[x[0]])]
-    merged = ref._merged(pages)[0]
-    # filtered pages, so their spans are read here: the merge counts only unfiltered ones as coverage
-    if not pages or not ref._covered([(start, end) for _, _, start, end in pages], ref.zero_ms + int(lo * 1000), ref.zero_ms + int(hi * 1000)):
-        return None
-    return [(ref.fs(e["timestamp"]), e.get("abilityGameID"), e.get("resourceChange", 0) - e.get("waste", 0)) for e in merged
-            if e["type"] == "resourcechange" and e.get("resourceChangeType") == 0 and e.get("sourceID") == actor
-            and lo <= ref.fs(e["timestamp"]) <= hi]
-
-
-def mana(ctx):
-    """The healer's mana beside the logged healer's, what each spent it on and what gave it back."""
-    sec = Section("mana", "Healer's mana: the reading every 10 s, the casts it went to and the gains")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    hs = ctx.ref.by_role("healer")
-    st = stretch.compared(ctx, sec, rw)
-    wp = [(P, w) for P, w in st.parties if P.by_role("healer")]
-    full = dict(window_parties(ctx))
-    sec.sources += [f"reference {ctx.ref.label}: the mana (classResources) of Casts/Friendlies, {rw.lo:g}-{rw.hi:g} s; a cast costs what its event says",
-                    f"ours {ctx.ours_label()}: `power_before` of the healer's verified casts, its Combat.heal.done; {len(wp)} parties",
-                    "ours spends the reference's median paid cost a cast, less the share of casts seen to spend under half of it: the next cast's "
-                    "`power_before` within 4 s, the member's regeneration taken off. A cost that is lowered but not below half is priced as paid"]
-    if not hs:
-        sec.notes.append("the reference has no healer")
-        return sec
-    rmana, cost, rcasts, rheal, rspent, rfree, rmax = [], defaultdict(list), Counter(), Counter(), Counter(), Counter(), 0
-    pressed = {timeline.cast_key(e) for *_, e in ref_player_casts(ctx.ref, rw.lo, rw.hi).get(hs[0], [])}
-    for t, spell, _, e in ref_player_casts(ctx.ref, rw.lo, rw.hi, with_made=True).get(hs[0], []):
-        times, paid = st.times(t), 0
-        for r in e.get("classResources") or []:
-            if r.get("type") == 0 and r.get("max"):
-                rmana.append((t - rw.stand, r["amount"] / r["max"]))     # a cast nobody pressed reads the mana all the same
-                rmax = max(rmax, r["max"])
-                if r.get("cost"):
-                    paid = r["cost"] / r["max"]
-                    cost[spell].append(paid)
-        if timeline.cast_key(e) in pressed:
-            rcasts[spell] += times
-            rspent[spell] += paid * times
-            rfree[spell] += times * (not paid)
-    for e in ctx.ref.events("Healing", "Friendlies", rw.lo, rw.hi):
-        if e.get("sourceID") == hs[0] and e["type"] in ("heal", "absorbed"):
-            rheal[e["abilityGameID"]] += e.get("amount", 0) * st.times(ctx.ref.fs(e["timestamp"]))
-    price = {s: med(xs) for s, xs in cost.items()}
-    lo, hi = rw.lo - rw.stand, rw.hi - rw.stand
-    rs, ours, ocasts, oheal, lived = mana_series(rmana, lo, hi), [], Counter(), Counter(), 0.0
-    read, free, ogain, gain_rows = Counter(), Counter(), Counter(), 0
-    for P, w in wp:
-        H = P.by_role("healer")[0]
-        death = P.first_death(H, w.lo)
-        end = min(x for x in (w.hi, death) if x)
-        lived += (end - w.lo) / 1000
-        # the series runs on the party's own clock, to the end of its window; every rate ends with the compared stretch
-        series_end = min(x for x in (full[P].hi, death) if x)
-        series = our_casts(P, H, w.lo, series_end)
-        top = max((d["power_before"] for t, s, src, d in with_mana(series)), default=0)
-        ours.append((P, mana_series([((t - w.stand) / 1000, d["power_before"] / top) for t, s, src, d in with_mana(series)], lo,
-                                    (series_end - w.stand) / 1000)))
-        casts = [c for c in series if c[0] <= end]
-        ocasts.update(s for t, s, src, d in casts)
-        if top:
-            got = cost_readings(casts, price, top)
-            read.update(got[0])
-            free.update(got[1])
-        for t, g, d in P.db.rows([H], "heal", "done", w.lo, end, P.run):
-            oheal[d.get("spell")] += d.get("effective") or 0
-        for t, g, d in P.db.rows([H], "metrics", ("energize", "periodic_energize"), w.lo, end, P.run):
-            gain_rows += 1
-            if d.get("power") == 0 and top:
-                ogain[d.get("spell")] += (d.get("change") or 0) / top
-    sec.table(f"Mana, % of the most held, at the end of each {MANA_STEP_S} s (a party's column ends with its healer's death)",
-              ["s", "reference", *(P.suffix or P.group for P, _ in ours)],
-              [[f"{s:+d}", None if v is None else round(100 * v), *(None if x.get(s) is None else round(100 * x[s]) for _, x in ours)] for s, v in rs.items()])
-    dur = st.seconds(rw)
-    rows = []
-    for spell in set(rcasts) | set(ocasts):
-        rn, on = 60 * rcasts[spell] / dur, 60 * ocasts[spell] / lived if lived else None
-        pc = price.get(spell)
-        unpaid = free[spell] / read[spell] if read[spell] else 0
-        rows.append([ctx.spells.name(spell), spell, rn, on, None if pc is None else 100 * pc,
-                     None if pc is None else 100 * ratio(rfree[spell], rcasts[spell]) if rcasts[spell] else None,
-                     read[spell] or None, 100 * unpaid if read[spell] else None,
-                     None if pc is None else 60 * 100 * rspent[spell] / dur,
-                     None if pc is None or on is None else 100 * pc * on * (1 - unpaid), rheal[spell] / dur, oheal[spell] / lived if lived else None])
-    rows.sort(key=lambda r: -max(r[8] or 0, r[9] or 0, (r[2] + (r[3] or 0)) / 1000))
-    sec.table("Casts and mana a minute (cost: % of the full mana; no cost: free, or no cast of it in the reference)",
-              ["spell", "id", "ref casts", "our casts", "cost %", "ref free %", "our casts read", "our free %", "ref mana %", "our mana %",
-               "ref healing /s", "our healing /s"], rows)
-    sec.headline = {"mana spent % a minute ref": sum(r[8] or 0 for r in rows), "mana spent % a minute ours": sum(r[9] or 0 for r in rows)}
-    gains = ref_gains(ctx.ref, hs[0], rw.lo, max(st.cuts(rw)))
-    if gains is None:
-        sec.notes.append("no gains of the reference: no Resources page of its healer is cached (tools/wcl-ref/wcl-ref resources)")
-    rgain = Counter()
-    for t, spell, amount in gains or ():
-        rgain[spell] += amount / rmax * st.times(t) if rmax else 0
-    if wp and not gain_rows:
-        sec.notes.append("no gains of ours: the archive holds no `Combat.metrics.energize` row, written only under `Bot.Debug.SpellHits`")
-    if rgain or ogain:
-        sec.table("Mana gained by source, % of the full mana a minute (regeneration is in neither)", ["spell", "id", "reference", "ours"],
-                  [[ctx.spells.name(s), s, None if gains is None else 100 * 60 * rgain[s] / dur,
-                    100 * 60 * ogain[s] / lived if lived and gain_rows else None]
-                   for s in sorted(set(rgain) | set(ogain), key=lambda s: -(rgain[s] / dur + (ogain[s] / lived if lived else 0)))])
-    return sec
-
-
-def with_mana(casts):
-    return [c for c in casts if c[2] == "rotation" and (c[3].get("power_before") or 0) > 0]
-
-
-# ---------------------------------------------------------------- tank gather
-
-def tank_gather(ctx):
-    sec = Section("tank-gather", "The tank's gather: casts per category, walk speed, first damage to the stand")
-    ctx.win = ctx.win.stand_kind()
-    tanks = ctx.ref.by_role("tank")
-    if not tanks:
-        sec.notes.append("the reference has no tank")
-        return sec
-    T = tanks[0]
-    spec = ctx.ref.players()[T]["spec"]
-    sid = SPEC_ID.get(spec)
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    beg, st = gather_span(rw)
-    whole = st != rw.stand   # the window marks no begin ahead of its stand: all of it is measured
-    ends, at_end = ("window's start to its end", "end of the window") if whole else ("gather begin to stand", "stand")
-    allp = [(P, w) for P, w in window_parties(ctx) if P.tank()]
-    wp = [(P, w) for P, w in allp if P.members[P.tank()]["spec"] == spec]
-    if not wp and allp:   # no party has the reference tank's spec: the categories still compare one tank with another
-        wp = allp
-        sec.notes.append(f"no party's tank is {spec}: ours is every party's tank ("
-                         + ", ".join(sorted({P.members[P.tank()]['spec'] for P, w in allp})) + "), compared by role; the spells differ")
-    sec.sources += [f"reference {ctx.ref.label} {spec}: Casts/Friendlies {beg:g}-{st:g} s; positions from every cached page with "
-                    f"resources; {rw.label}",
-                    f"ours {ctx.ours_label()}: the tank's rotation, cooldown, walk (move_ability ok), kick, item and chain "
-                    f"(draw, tag_cast, ring) casts, the same spell within 0.35 s once; event x/y; {ends}; {len(wp)} parties",
-                    f"categories: the tool's spec table ({'present' if sid in SPEC_KIT else 'absent'}), DB2 spell effects for the rest; "
-                    "speed = distance per second between position samples, seconds under 40 yd/s"]
-    rc = [(t, s) for t, s, tg, e in ref_player_casts(ctx.ref, beg - 2, st + 2).get(T, [])]
-    rcat = Counter(ctx.spells.category(s, sid) for t, s in rc if beg <= t < st)
-    rdur = st - beg
-    spd = [v for v in (ctx.ref.speed(f"{T}.0", s + 0.5) for s in range(int(beg), int(st))) if v is not None and v < 40]
-    o_cat, o_spell, cat_of = Counter(), Counter(), {}
-    tot_s, o_spd, durs, hp_end, first_dmg = 0.0, [], [], [], []
-    for P, w in wp:
-        o, tank = P.db, P.tank()
-        b, end = gather_span(w)
-        durs.append((end - b) / 1000)
-        tot_s += (end - b) / 1000
-        cl = dedupe_casts([r for r in our_casts(P, tank, b - 3000, end + 3000, ("rotation", "cooldown", "walk", "kick", "item", "chain"))
-                           if b <= r[0] < end])
-        for t, s, src, d in cl:
-            cat_of[s] = ctx.spells.category(s, P.members[tank]["spec_id"])
-            o_cat[cat_of[s]] += 1
-            o_spell[s] += 1
-        pos = []
-        for p in o.track(tank, P.run, b - 3000, end + 3000):
-            if not pos or p[0] - pos[-1][0] >= 250:   # one sample per 0.25 s: a burst of rows at one spot is one position
-                pos.append(p)
-        ts = [p[0] for p in pos]
-        for s in range(int(b), int(end), 1000):
-            seg = pos[bisect.bisect_left(ts, s):bisect.bisect_right(ts, s + 1000)]
-            if len(seg) >= 2 and seg[-1][0] - seg[0][0] >= 400:
-                v = math.hypot(seg[-1][1] - seg[0][1], seg[-1][2] - seg[0][2]) / ((seg[-1][0] - seg[0][0]) / 1000)
-                if v < 40:
-                    o_spd.append(v)
-        hp = o.q("select json_extract(payload,'$.hp'), json_extract(payload,'$.max_hp') from event where guid=? and run_id=? and "
-                 "feature='damage' and type='taken' and t between ? and ? and json_extract(payload,'$.max_hp')>0 order by t desc, id desc limit 1",
-                 tank, P.run, b, end)
-        if hp:
-            hp_end.append(100.0 * hp[0][0] / hp[0][1])
-        ft = o.q("select min(t) from event where guid=? and run_id=? and feature='damage' and type='done' and t between ? and ? "
-                 "and json_extract(payload,'$.target_entry')>0", tank, P.run, b, end)[0][0]
-        if ft:
-            first_dmg.append((end - ft) / 1000)
-    ts_ = tot_s or None
-    rows = [[c, rcat.get(c, 0) / rdur, o_cat.get(c, 0) / ts_ if ts_ else None, ratio(o_cat.get(c, 0) / ts_, rcat.get(c, 0) / rdur) if ts_ else None]
-            for c in CATEGORIES]
-    sec.table(f"Casts per second of the {'window' if whole else 'gather'} by category (reference {rdur:g} s; ours {tot_s:.0f} party-s over {len(wp)} parties)",
-              ["category", "reference /s", "ours /s", "ratio"], rows)
-    sec.table("Walk", ["term", "reference", "ours (median)", "ratio"],
-              [["tank speed median yd/s", med(spd), med(o_spd), ratio(med(o_spd), med(spd))],
-               ["window length s" if whole else "gather length s (begin to stand)", rdur, med(durs), ratio(med(durs), rdur)],
-               [f"first damage to {at_end} s", None, med(first_dmg), None], [f"tank health % at the {at_end}", None, med(hp_end), None]])
-    sec.gap("tank walk speed", med(spd), med(o_spd), "tank walk", f"tank-gather: {rw.label}")
-    if ts_:
-        sec.gap("tank mitigation/control casts /s in the gather", rcat.get("mitigation/control", 0) / rdur,
-                o_cat.get("mitigation/control", 0) / ts_, "tank casts", "tank-gather category table", higher_is_better=False)
-    sec.headline = {"walk speed ref yd/s": med(spd), "walk speed ours yd/s": med(o_spd),
-                    "mitigation/control ref /s": rcat.get("mitigation/control", 0) / rdur,
-                    "mitigation/control ours /s": o_cat.get("mitigation/control", 0) / ts_ if ts_ else None}
-    rs = Counter(s for t, s in rc if beg <= t < st)
-    sec.table("Casts per second by spell", ["spell", "category", "reference /s", "ours /s", "ours per party"],
-              [[ctx.spells.name(s), cat_of.get(s) or ctx.spells.category(s, sid), rs.get(s, 0) / rdur, o_spell.get(s, 0) / ts_ if ts_ else None,
-                o_spell.get(s, 0) / len(wp) if wp else None]
-               for s in sorted(by_name(set(rs) | set(o_spell)), key=lambda s: -(rs.get(s, 0) / rdur + (o_spell.get(s, 0) / ts_ if ts_ else 0)))])
-    sec.table("Reference cast timeline (s of the log's clock)", ["t", "spell", "category"],
-              [[round(t, 2), ctx.spells.name(s), ctx.spells.category(s, sid)] for t, s in rc])
-    pergather.tables(sec, ctx)
-    return sec
-
-
-def gather_span(w):
-    """(begin, end) of the tank's figures: a window's begin to its stand, or all of a window whose stand is its begin (FROM-TO, a boss)."""
-    return (w.begin, w.stand) if w.stand > w.begin else (w.lo, w.hi)
-
-
 # ---------------------------------------------------------------- kicks
 
 # ---------------------------------------------------------------- census
@@ -2571,7 +1861,7 @@ def quantile(xs, p):
 # a cooldown: cast this often a minute at most, and at least so many times in the window
 COOLDOWN_CPM, COOLDOWN_CASTS = 1.25, 6
 
-ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tankposition.section, "kicks": kicks.section,
+ANALYSES = {"audit": audit.section, "survival": survival.section, "gather": gather.section, "healer": healer.section, "mana": mana.section, "tank-gather": tankgather.section, "tank-position": tankposition.section, "kicks": kicks.section,
             "census": census.section, "buffs": buffs.section, "healing": healing.section, "cooldowns": cooldowns.section, "targets": targets.section, "idle": idle.section, "leaves": fights.leaves, "follow": fights.follow}
 
 
@@ -2954,10 +2244,10 @@ def emit_pairs(secs, pairs, ours_specs, as_json, out):
 @click.option("--json", "as_json", is_flag=True, help="print the tables as JSON")
 @click.option("--out", type=click.Path(file_okay=False), help="write report.md and report.json here")
 def topped_(ours_specs, ref, party, level, cache, show, as_json, out):
-    pairs, notes = timeline.collect(ours_specs, ref, None, set(party.split(",")) if party else None, level, cache, (topped.read_key, topped.read_log))
+    pairs, notes = timeline.collect(ours_specs, ref, None, set(party.split(",")) if party else None, level, cache)
     if show:
         a, b = map(float, show.split("-"))
-        return render_text([topped.shown(key, a, b) for key, _ in pairs], sys.stdout)
+        return render_text(topped.shown([key for key, _ in pairs], a, b), sys.stdout)
     secs = topped.analyse(pairs)
     secs[0].notes += notes
     emit_pairs(secs, pairs, ours_specs, as_json, out)
