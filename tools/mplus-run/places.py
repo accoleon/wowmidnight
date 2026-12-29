@@ -64,28 +64,50 @@ def spans(times, gap):
     return out
 
 
+def side_plan(layout, hits, taken):
+    """The frames a `Side` is made of, for every `party` at once. `hits`: party, t, id, target, entry, killed; `taken`: party, t, source."""
+    import polars as pl
+    from frames import shared
+    from polars import col, lit, when
+    who, bosses = ["party", "target"], {c: e for e, c in layout.creature.items() if c}
+    at = pl.struct("t", "id")
+    creatures = hits.group_by(who).agg(first=col("t").min(), last=col("t").max(), entry=col("entry").sort_by(at).last(), killed=col("t").filter("killed").max(), begun=at.min(),
+                                       died=at.filter("killed").min()).pipe(shared)
+    early = when(col("entry").is_in(sorted(layout.afar))).then(0).otherwise(5)
+    alive = (col("t") <= col("killed")).fill_null(True)
+    dealt = taken.select("party", "t", target="source").join(creatures, on=who).filter(alive, col("t") >= col("first") - early).select(*who, "t")
+    every = pl.concat([hits.select(*who, "t"), dealt]).pipe(shared)
+
+    def stretches(rows, by, gap):
+        return (rows.sort(*by, "t").with_columns(n=((col("t") - col("t").shift(1)).over(by) > gap).fill_null(True).cum_sum()).group_by(*by, "n").agg(a=col("t").min(), b=col("t").max())
+                .sort(*by, "a").drop("n"))
+    return dict(creatures=creatures.sort("party", "begun").select(*who, "first", "last", "entry", "killed", dead=col("died").rank("ordinal").over("party")),
+                life=stretches(every.join(creatures.select(*who, "killed"), on=who).filter(alive).select(*who, "t"), who, LIFE_GAP_S), fights=stretches(every.select("party", "t"), ["party"], GAP_S),
+                bosses=hits.filter(col("entry").is_in(sorted(bosses))).group_by("party", "entry").agg(a=col("t").min(), b=col("t").max()).sort("party", "a").with_columns(
+                    encounter=col("entry").replace_strict(bosses or {0: 0}, return_dtype=pl.Int64, default=lit(None))))
+
+
+def sides_of(layout, got, ends):
+    """[`Side`] of the collected frames of `side_plan`, for the parties 0, 1, … that end at `ends`."""
+    of = lambda name, i: got[name].filter(got[name]["party"] == i).drop("party").rows(named=True)  # noqa: E731
+    return [Side(end, *(of(name, i) for name in ("creatures", "life", "fights", "bosses"))) for i, end in enumerate(ends)]
+
+
 class Side:
     """What stood in the fight in every second. A creature is in the fight from its first blow taken to its death or its last
     blow, in stretches when nothing passes between it and the party for over LIFE_GAP_S. A blow it deals counts from 5 s before
     the party first strikes it; the blow of a creature that strikes from afar counts only after that. A second is a fight
-    second when a blow falls in it, gaps up to GAP_S closed."""
+    second when a blow falls in it, gaps up to GAP_S closed. Made of the rows of `side_plan`'s frames."""
 
-    def __init__(self, dun, damage, taken, end):
+    def __init__(self, end, creatures, life, fights, bosses):
         self.n = int(end) + 1
-        self.entry, self.killed, times = {}, {}, defaultdict(list)
-        for x in damage:
-            times[x.target].append(x.t)
-            self.entry[x.target] = x.entry
-            if x.killed:
-                self.killed[x.target] = x.t
-        first, blows = {g: min(v) for g, v in times.items()}, [x.t for x in damage]
-        for x in taken:
-            if x.source in first and x.t <= self.killed.get(x.source, math.inf):
-                if x.t >= first[x.source] - (0 if self.entry[x.source] in dun.afar else 5):
-                    times[x.source].append(x.t)
-                    blows.append(x.t)
-        self.life = {g: spans([t for t in v if t <= self.killed.get(g, math.inf)], LIFE_GAP_S) for g, v in times.items()}
-        self.blows = spans(blows, GAP_S)
+        self.entry = {c["target"]: c["entry"] for c in creatures}
+        self.first, self.last = ({c["target"]: c[name] for c in creatures} for name in ("first", "last"))    # of the party's blows on it
+        self.killed = {c["target"]: c["killed"] for c in sorted((c for c in creatures if c["dead"]), key=lambda c: c["dead"])}
+        self.life = {g: [] for g in self.entry}
+        for x in life:
+            self.life[x["target"]].append([x["a"], x["b"]])
+        self.blows = [[x["a"], x["b"]] for x in fights]
         self.fight = [False] * self.n
         for a, b in self.blows:
             for i in range(int(a), min(self.n, int(b) + 1)):
@@ -95,12 +117,7 @@ class Side:
             for a, b in v:
                 for i in range(int(a), min(self.n, int(b) + 1)):
                     self.alive[i].add(g)
-        boss = {c: e for e, c in dun.creature.items() if c}
-        hits = defaultdict(list)
-        for x in damage:
-            if x.entry in boss:
-                hits[boss[x.entry]].append(x.t)
-        self.boss = {e: (min(v), max(v)) for e, v in hits.items()}
+        self.boss = {x["encounter"]: (x["a"], x["b"]) for x in bosses}
 
     def first_of(self, entries, after):
         return min((v[0][0] for g, v in self.life.items() if self.entry[g] in entries and v[0][0] > after), default=None)
@@ -109,7 +126,7 @@ class Side:
         return next(((a, b) for a, b in self.blows if a <= t <= b + over), None)
 
 
-def log_starts(layout, side, damage, near=None):
+def log_starts(layout, side, near=None):
     """({place: second}, {place: why it has none}) of the places a data file begins by a `LOG_RULES` field, from the party's first blow on each
     creature of one log. `near(creature, second)`: its (x, y) at that second, or None.
 
@@ -117,10 +134,7 @@ def log_starts(layout, side, damage, near=None):
     the log has to make as many of them as there are such places: counted over every creature, else over the kinds the guide's pulls name, for a
     creature summoned in a fight can end a pause. The others count from the boss before them: `log_new` the first blow on a
     creature not struck before, `log_creatures` on one of these entries, `log_area` = [x, y, yards] on one that stands there."""
-    first, entry = {}, {}
-    for x in damage:
-        if x.target not in first or x.t < first[x.target]:
-            first[x.target], entry[x.target] = x.t, x.entry
+    first, entry = side.first, side.entry
     bosses, names = set(layout.creature.values()), {e: f"boss {e}" for e in layout.creature}
     names.update({p["boss"]: p["name"] for p in layout.places if p.get("boss")})
     order = sorted((t, g) for g, t in first.items() if entry[g] not in bosses)
@@ -232,30 +246,52 @@ def stood_at(db, key, name, second):
     return f"{name} ({at[0]:.0f}, {at[1]:.0f})" if at else name
 
 
-def log_side(mc, layout, r):
-    """(damage, taken, Side) of one reference fight in key seconds; `mc` is the mplus-compare module."""
-    players, owner, (actors, _) = r.players(), r.owner(), r.master()
-    who = lambda e, side: f"{e[side + 'ID']}.{e.get(side + 'Instance', 0)}"
-    entry = lambda i: actors.get(i, {}).get("gameID", 0)
-    damage, taken = [], []
-    for e in mc.ref_damage_events(r, None, None):
-        src = e.get("sourceID")
-        if e["type"] == "damage" and (src in players or src in owner) and e.get("targetID") not in players and e.get("targetID") not in owner:
-            damage.append(arc.Damage(r.fs(e["timestamp"]), owner.get(src, src), 0, e.get("amount", 0) + e.get("absorbed", 0), False, who(e, "target"), entry(e["targetID"]), bool(e.get("overkill"))))
-    for e in r.events("DamageTaken"):
-        src = e.get("sourceID")
-        if e["type"] == "damage" and e.get("targetID") in players and src not in players and entry(src):
-            taken.append(arc.Taken(r.fs(e["timestamp"]), e["targetID"], who(e, "source"), entry(src), actors[src].get("name", ""),
-                                   0 if e.get("abilityGameID") == MELEE else e.get("abilityGameID", 0), 0, 1, 0, False, e.get("amount", 0) + e.get("absorbed", 0), e.get("absorbed", 0)))
-    return damage, taken, Side(layout, damage, taken, max(x.t for x in damage))
+def log_rows(mc, layout, r):
+    """What `read_log_rows` returns, read alone."""
+    import frames
+    return frames.finished(read_log_rows(mc, layout, r))[0]
 
 
-def log_bounds(layout, r, side, damage):
-    """(`place_bounds` of one reference fight, {place: why it has no start}) from what `log_side` read."""
+def read_log_rows(mc, layout, r):
+    """(the hits, the hits on members and the heals of one reference fight as `KeyRows` in key seconds, its `Side`), as a generator of its plan (`frames.attempted`);
+    `mc` is the mplus-compare module. The heals are None in a log without them."""
+    import frames
+    import polars as pl
+    from polars import col, lit, when
+    mc.ref_damage_events(r, None, None)      # raises where no page covers the fight
+    side, a = mc.sides.of(r, ()), frames.log_actors(r)
+    guid = lambda name: pl.format("{}.{}", name, frames.zero(name + "_instance"))  # noqa: E731
+    second, amount = frames.seconds(col("ts") - r.zero_ms), frames.zero("amount") + frames.zero("absorbed")
+    r.events("DamageTaken")
+    kind = side.log_kind(None)
+    hits = (frames.log_events(r, *kind).filter(col("type") == "damage", side.in_window(None)).join(a.filter(col("owner").is_not_null()).select(source="actor", guid="owner"), on="source")
+            .join(a.select(target="actor", entry="entry", friend="friend"), on="target", how="left").filter(~col("friend").fill_null(False)).select(
+                "id", party=lit(0, pl.Int64), t=second, guid="guid", spell=lit(0, pl.Int64), amount=amount, target=guid("target"), entry=frames.zero("entry"),
+                killed=frames.zero("overkill") != 0).pipe(frames.shared))
+    taken = (frames.log_events(r, "DamageTaken", "Friendlies").filter(col("type") == "damage", side.in_window(None)).join(a.filter("member").select(target="actor"), on="target")
+             .join(a.filter(~col("member"), col("entry") != 0).select("entry", "name", source="actor"), on="source").select(
+                 "id", party=lit(0, pl.Int64), t=second, guid="target", source=guid("source"), entry="entry", name=col("name").fill_null(""),
+                 spell=when(col("ability") == MELEE).then(0).otherwise(frames.zero("ability")), hp=lit(0, pl.Int64), max_hp=lit(1, pl.Int64), lost=lit(0, pl.Int64), killed=lit(False),
+                 original=amount, absorbed=frames.zero("absorbed")).pipe(frames.shared))
+    plan = dict(hits=hits.sort("id").select(arc.Damage._fields), blows=taken.sort("id").select(arc.Taken._fields), **side_plan(layout, hits, taken))
+    try:
+        r.events("Healing")
+        plan["heals"] = (frames.log_events(r, "Healing", "Friendlies").filter(col("type") == "heal", side.in_window(None)).join(a.filter("member").select(target="actor"), on="target")
+                         .join(a.select(source="actor", owner="owner"), on="source", how="left").select(
+                             t=second, target="target", effective=frames.zero("amount"), guid=pl.coalesce("owner", "source"), spell=frames.zero("ability")).sort("t", "guid", "effective", "spell"))
+    except mc.Fail:
+        pass
+    got = yield plan
+    rows = arc.KeyRows(None, hits=got["hits"], blows=got["blows"], heals=got.get("heals"))
+    return rows, sides_of(layout, got, [got["hits"]["t"].max()])[0]
+
+
+def log_bounds(layout, r, side):
+    """(`place_bounds` of one reference fight, {place: why it has no start}) from what `log_rows` read."""
     def near(key, t):
         at = r.near(key, t, NEAR_S)
         return (at[1], at[2]) if at else None
-    starts, why = log_starts(layout, side, damage, near)
+    starts, why = log_starts(layout, side, near)
     return place_bounds(layout.places, side, {b["encounter"] for b in layout.bosses}, log=starts), why
 
 

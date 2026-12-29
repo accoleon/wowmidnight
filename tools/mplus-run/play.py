@@ -673,8 +673,8 @@ class Plan:
         if (quiet := db.no_fight(k, end)) and quiet["long"]:
             at = (k.label, quiet["from_s"])
             if at not in self.quiet_places:
-                rows = db.read(k, max(quiet["from_s"], 1))
-                side = places.Side(self.dun, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+                rows = db.read(k, max(quiet["from_s"], 1), self.dun)
+                side = rows.side
                 self.quiet_places[at] = places.place_namer(places.key_bounds(self.dun, rows, side))(quiet["from_s"])
             quiet["place"] = places.stood_at(db, k, self.quiet_places[at], quiet["to_s"])
         return quiet

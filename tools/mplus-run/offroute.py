@@ -6,6 +6,7 @@ import math
 import re
 from collections import Counter, defaultdict, namedtuple
 
+import polars as pl
 from ways import AGGRO_YD, JUMP_YD, segment_distance
 
 Woken = namedtuple("Woken", "t spawn entry name creature x y")    # a creature begins to fight, where it stands
@@ -161,9 +162,9 @@ def walk_rows(positions, corridor, left_out, ways=None, own=False):
     return dict(walked=walked, off=off, outside=outside, unknown=unknown, share=share(off), outside_share=share(outside), stretches=out)
 
 
-def wake_rows(woken, near, damage, area_hits, patrols, chosen=()):
+def wake_rows(woken, near, hits_on, area_hits, patrols, chosen=()):
     """One row per pack on no pull that began to fight: when, how near each member was to it, and what woke it. `near(t)` gives
-    {member guid: (x, y)}; `damage` the party's hits; `area_hits` [(t, member guid, spell, spawn)] of creatures at rest; `patrols` the
+    {member guid: (x, y)}; `hits_on` the frame of the party's hits; `area_hits` [(t, member guid, spell, spawn)] of creatures at rest; `patrols` the
     spawns that walk; `chosen` [(t, spawn)] of the packs the tank went to pull: one on no pull shut its way."""
     packs = []
     for w in sorted(woken):
@@ -173,6 +174,7 @@ def wake_rows(woken, near, damage, area_hits, patrols, chosen=()):
         else:
             pack.append(w)
     out = []
+    first_hit = dict(hits_on.group_by("target").agg(pl.col("t").min()).rows()) if packs else {}
     for pack in packs:
         t, own, spawns = pack[0].t, {w.creature for w in pack}, {w.spawn for w in pack}
         yards = {g: min(math.dist(p, (w.x, w.y)) for w in pack) for g, p in near(t).items()}
@@ -180,14 +182,14 @@ def wake_rows(woken, near, damage, area_hits, patrols, chosen=()):
         row = dict(t=t, spawns=sorted(spawns), names=dict(Counter(w.name for w in pack)), x=pack[0].x, y=pack[0].y, yards=yards,
                    why="unknown", member=None, spell=None, beside=None)
         hits = [(abs(s - t), s, g, spell) for s, g, spell, spawn in area_hits if spawn in spawns and -HIT_BEFORE_S <= s - t <= HIT_AFTER_S]
-        hits = hits or [(abs(x.t - t), x.t, x.guid, x.spell) for x in damage if x.target in own and -HIT_BEFORE_S <= x.t - t <= HIT_AFTER_S]
+        around = hits_on.filter(pl.col("t").is_between(t - HIT_BEFORE_S - 1, t + HIT_AFTER_S + 1)).select("t", "guid", "spell", "target").rows()
+        hits = hits or [(abs(s - t), s, g, spell) for s, g, spell, target in around if target in own and -HIT_BEFORE_S <= s - t <= HIT_AFTER_S]
         if any(spawn in spawns and 0 <= t - s <= PULLED_S for s, spawn in chosen):
             row.update(why="pulled")
         elif hits:
             _, at, member, spell = min(hits)
-            others = {x.target for x in damage if x.guid == member and x.spell == spell and abs(x.t - at) <= .1 and x.target not in own}
-            fought = {x.target for x in damage if x.t < at - .1}
-            row.update(why="hit", member=member, spell=spell, beside=len(others & fought))
+            others = {target for s, g, x, target in around if g == member and x == spell and abs(s - at) <= .1 and target not in own}
+            row.update(why="hit", member=member, spell=spell, beside=sum(first_hit[x] < at - .1 for x in others))
         elif first is not None and yards[first] <= AGGRO_YD + SAMPLE_YD:
             row.update(why="patrol" if spawns & patrols else "near", member=first)
         out.append(row)

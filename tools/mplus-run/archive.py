@@ -4,6 +4,7 @@
 key's start. `Archive.scan` returns the raw rows of one feature and type, for `mplus-run changes`. `cut_copy` writes an
 archive that ends every key at the same second.
 """
+import functools
 import json
 import math
 import re
@@ -13,8 +14,10 @@ import sys
 from collections import defaultdict, namedtuple
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
+COMPARE = ROOT / "tools" / "mplus-compare"      # its `frames` read an archive into Polars
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import wcl as wcllib  # noqa: E402
 import zstcache  # noqa: E402
@@ -32,7 +35,7 @@ STALL_MS = 1000                    # a party without a row for this long stood i
 STALL_BEFORE_S, STALL_AFTER_S = 6, .3   # a death follows a stall that ended this long before it; its row can be stamped just before the stall's last one
 OTHERS_PAD_MS = 10_000             # how far around a stall the rows of the other parties are read
 
-Damage = namedtuple("Damage", "t guid spell amount crit target entry killed")
+Damage = namedtuple("Damage", "t guid spell amount target entry killed")
 Taken = namedtuple("Taken", "t guid source entry name spell hp max_hp lost killed original absorbed", defaults=(0, 0))   # original: before absorbs, 0 when avoided
 Engaged = namedtuple("Engaged", "t creature spawn entry name x y", defaults=(None, None))
 Chain = namedtuple("Chain", "t guid result chain pack alive")
@@ -40,9 +43,9 @@ Decision = namedtuple("Decision", "t chain seq creatures chance limit forced rea
 Encounter = namedtuple("Encounter", "encounter name start end result health_left")
 Row = namedtuple("Row", "t guid feature type d")
 
-# The features `read` decodes. A row of any other feature counts only as a sign that the server ran in that second.
-FEATURES = ("damage", "heal", "death", "wipe", "run", "pull", "rotation", "cooldown", "controller", "shelter", "passage", "gate",
-            "navlink", "recovery", "prep", "travel", "way", "carry")
+# The features whose rows `_take` reads, and of these the types it reads alone.
+FEATURES = ("death", "wipe", "run", "pull", "controller", "shelter", "passage", "gate", "navlink", "recovery", "prep", "travel", "way", "carry")
+CASTS = {"cooldown": ("cast",), "rotation": ("cast_verified", "cast_unverified", "defensive_order", "after_tank_cast", "external_cast")}
 
 
 # The tables of an archive whose hits and heals are typed columns: `event` is then a view over them. Each has run_id, t, guid.
@@ -69,6 +72,11 @@ def next_pull_answer(d):
 def payloads(texts):
     """[dict] of payload texts, {} for one without. Read as one JSON list, which is faster than one by one and holds the name of a key once."""
     return json.loads("[" + ",".join(p if p and p.startswith("{") else "{}" for p in texts) + "]")
+
+
+def names_instance(text, instance):
+    """Whether a payload can be a row of this instance: most rows without a member are other parties', and are not parsed."""
+    return instance is None or f'"instance_id":{instance}' in text.replace(" ", "")
 
 
 def event_tables(con):
@@ -118,16 +126,17 @@ class Key:
 
 @dataclass
 class KeyRows:
-    key: Key
+    key: Key | None                  # None for a log
     end: float = 0.0                 # the second the key is read to
     last: float = 0.0                # the last row of the party in the archive
     complete: dict = None            # {t, elapsed_s, in_time, limit_s}
     run_end: dict = None             # {t, why}: the run's own end row
     forces: list = field(default_factory=list)      # (t, total, added, creature entry)
     forces_need: int = 0
-    damage: list = field(default_factory=list)      # Damage on creatures, reflected damage left out
-    taken: list = field(default_factory=list)       # Taken
-    healed: list = field(default_factory=list)      # (t, target guid, effective, healer guid, spell)
+    hits: object = None              # the frame of `Damage` rows on creatures, reflected damage left out
+    blows: object = None             # the frame of `Taken` rows
+    side: object = None              # its places.Side, where it was read for a dungeon
+    heals: object = None             # the frame of heals: t, target guid, effective, guid (the healer), spell
     died: list = field(default_factory=list)        # (t, guid)
     revived: list = field(default_factory=list)     # (t, guid)
     wipes: list = field(default_factory=list)       # seconds
@@ -147,6 +156,34 @@ class KeyRows:
     seconds: set = field(default_factory=set)       # whole seconds in which the party wrote a row
     pulled: list = field(default_factory=list)      # (t, spawn, added) of the route's pull rows
     approaches: list = field(default_factory=list)  # (t, "blocked" or "way_pull", the creature on the way, its spawn)
+
+    @functools.cached_property
+    def damage(self):
+        return [Damage(*x) for x in self.hits.rows()]
+
+    @functools.cached_property
+    def taken(self):
+        return [Taken(*x) for x in self.blows.rows()]
+
+    @functools.cached_property
+    def healed(self):
+        return self.heals.rows()
+
+
+def silences(asked):
+    """[[(from, to)] in ms of the STALL_MS or more without a row of the party] of [(archive, key, end second)], None where they cannot be told: a plan generator (tables.py)."""
+    import frames
+    import polars as pl
+    from polars import col
+    spans = [db.stall_span(key, key.start_ms + round(end_s * 1000)) for db, key, end_s in asked]
+    queries = [(dict(key=i), db, f"select t from {table} where guid in ({', '.join(str(int(g)) for g in key.members)}) and t between {span[0]} and {span[1]} and run_id = {int(key.run)}")
+               for i, ((db, key, _), span) in enumerate(zip(asked, spans)) if span for table in STALL_ROWS]
+    rows = frames.source(dict(key=pl.Int64, t=pl.Int64), lambda columns: queries)
+    got = yield dict(silent=rows.unique().sort("key", "t").with_columns(before=col("t").shift(1).over("key")).filter(col("t") - col("before") >= STALL_MS).select("key", "before", "t"))
+    out = [[] if span else None for span in spans]
+    for i, x, y in got["silent"].rows():
+        out[i].append((x, y))
+    return out
 
 
 def stall_before(stalls, second):
@@ -178,8 +215,64 @@ def pull_numbers(text):
     return sorted({int(float(x)) for x in str(text or "").split(",") if x not in ("", "-")})
 
 
-def guid_low(text):
-    return int(text.rsplit("-", 1)[1], 16) if text and "-" in text else 0
+def read_keys(asked, layout=None):
+    """The `KeyRows` of [(archive, key, span_s)], their queries side by side, with a `places.Layout` the `side` of each too. A key is read up to the first of: its completion, `span_s`, one second after the run's
+    end row, the party's last row."""
+    if str(COMPARE) not in sys.path:
+        sys.path.append(str(COMPARE))
+    import frames
+    import places
+    import polars as pl
+    from polars import col
+    out = [db._ends(key, span_s) for db, key, span_s in asked]
+    parties = [SimpleNamespace(db=db, run=key.run, members=key.members) for db, key, _ in asked]
+    spans = {i: (o.key.start_ms, o.key.start_ms + int(o.end * 1000)) for i, o in enumerate(out)}
+    at = pl.LazyFrame([(i, a) for i, (a, _) in spans.items()], schema=dict(party=pl.Int64, start=pl.Int64), orient="row")
+    typed = pl.LazyFrame([(i, db.typed) for i, (db, _, _) in enumerate(asked)], schema=dict(party=pl.Int64, typed=pl.Boolean), orient="row")
+    second = lambda rows: rows.join(at, on="party").sort("party", "t", "id").with_columns(ms="t", t=frames.seconds(col("t") - col("start")))  # noqa: E731
+    low = col("target_guid").str.split("-").list.last().str.to_integer(base=16, strict=False).fill_null(0)
+    # A hit the target's shields ate whole is a row of a typed archive alone: left out, as older sets have none.
+    whole = col("typed") & (col("dealt") <= 0) & (col("amount") != col("dealt"))
+    names = " or ".join(f"feature='{f}'" + (""" and type='order' and payload like '%"prep"%'""" if f == "controller" else "") for f in FEATURES)
+    struck = second(frames.hits(parties, spans).join(typed, on="party").filter(~col("reflected") & ~whole)).pipe(frames.shared)
+    taken = second(frames.taken(parties, spans).join(typed, on="party")).pipe(frames.shared)
+    plan = dict(hits=struck.select(
+            "party", "t", "guid", spell="own_spell", amount="dealt", target="target", entry="entry", killed="killed"),
+        blows=taken.select(
+            "party", "t", "guid", source="source_guid", entry=frames.zero("source_entry"), name=col("source").fill_null(""), spell=frames.zero("spell"), hp=frames.zero("hp"),
+            max_hp=pl.when(frames.zero("max_hp") == 0).then(1).otherwise("max_hp"), lost=frames.zero("health_removed"), killed=col("killed").fill_null(False),
+            original=pl.when(~col("typed") & col("outcome").is_in(AVOIDED)).then(0).otherwise(frames.zero("original")), absorbed=frames.zero("absorbed")),
+        heals=second(frames.heals(parties, spans)).select("party", "t", target=low, effective=frames.zero("effective"), guid="guid", spell=frames.zero("spell")),
+        casts=second(frames.payload(parties, CASTS, dict(spell=pl.String, result=pl.String, what=pl.String), spans)).with_columns(spell=col("spell").cast(pl.Int64, strict=False)).filter(
+            frames.zero("spell") != 0, col("result").ne_missing("refused"), col("what").ne_missing("refused")).group_by("party", "guid", "spell").agg("t"),
+        ran=frames.source(dict(party=pl.Int64, second=pl.Int64), lambda _: [(dict(party=i), P.db, " union ".join(
+            f"select (t - {spans[i][0]}) / 1000 as second from {table} where {frames.members_of(P, spans[i])}" for table in P.db.tables)) for i, P in enumerate(parties) if P.members]),
+        rows=frames.of_parties(parties, spans, {**frames.ROW, **dict.fromkeys(("feature", "type", "payload"), pl.String)},
+                               lambda P, columns, mine: f"select {', '.join(columns)} from {P.db.tables[0]} where {mine} and ({names})"))
+    if layout:
+        plan.update(places.side_plan(layout, struck, taken.filter(frames.zero("source_entry") != 0).select("party", "t", source="source_guid")))
+    got = frames.results(plan)
+    if layout:
+        for o, side in zip(out, places.sides_of(layout, got, [o.end for o in out])):
+            o.side = side
+    part = lambda rows, i: rows.filter(col("party") == i).drop("party")  # noqa: E731
+    for i, o in enumerate(out):
+        db, start = asked[i][0], o.key.start_ms
+        o.hits, o.blows, o.heals = (part(got[name], i) for name in ("hits", "blows", "heals"))
+        o.casts = {(g, spell): times for g, spell, times in part(got["casts"], i).select("guid", "spell", "t").rows()}
+        o.seconds = set(part(got["ran"], i)["second"])
+        o.positions = db._positions(o.key, o.end)
+        orders, mine = {}, part(got["rows"], i).select("t", "id", "guid", "feature", "type", "payload").rows()
+        mine += [(t, n, None, f, y, p) for t, n, f, y, p in db.con.execute(
+            f"select t, id, feature, type, payload from {db.tables[0]} where guid is null and run_id=? and t between ? and ? and ({names})", (o.key.run, *spans[i])) if names_instance(p, o.key.instance)]
+        mine.sort(key=lambda x: x[:2])
+        for (t, _, g, f, y, _), d in zip(mine, payloads([x[5] for x in mine])):
+            if g is not None or d.get("instance_id") == o.key.instance:
+                Archive._take(o, orders, (t - start) / 1000, g, f, y, d)
+        o.holds += [(a, o.end, cause) for a, cause in orders.values()]
+        o.holds.sort()
+        o.encounters = db._encounters(o.key, o.end)
+    return out
 
 
 class Archive:
@@ -195,8 +288,12 @@ class Archive:
         self.label, self.source = label_of(path), path
         self.path = zstcache.materialize(path, runtime) if zstcache.is_zst(path) else path
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro{'' if live else '&immutable=1'}", uri=True)
-        self.tables = event_tables(self.con)
+        if not live:
+            self.con.execute(f"pragma mmap_size={1 << 40}")      # a read of a page is then no system call
+        self.tables, self.live = event_tables(self.con), live
+        self.run_ends = {}     # server run -> `_run_ends`
         self.typed = len(self.tables) > 1
+        self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.con.execute("pragma table_info(damage_done)")}
         self._parties = {}
 
     @property
@@ -246,9 +343,8 @@ class Archive:
                 silences.append(max((y - x for x, y in zip(times, times[1:]) if x < b and y > a), default=0))
         return not silences or max(silences) >= (b - a) / 2
 
-    def stalls(self, key, until_ms, since_ms=None):
-        """([(start ms, length ms)], the time of the last row read) of the server stalls a key's party stood in, from `since_ms` (default:
-        the key's start) to `until_ms`. None where the archive does not sample the members, whose rows alone are too sparse to tell."""
+    def stall_span(self, key, until_ms, since_ms=None):
+        """(from, to) in ms of the part of a key whose stalls can be told; None where the archive does not sample its members."""
         if not self.typed or not self.con.execute("select 1 from sqlite_master where name='member_sample'").fetchone():
             return None
         marks = ",".join(str(g) for g in key.members)
@@ -256,14 +352,23 @@ class Archive:
             return None
         over = self.con.execute("select ended_ms from keystone_run where run_id=? and instance_id=? and started_ms=?",
                                 (key.run, key.instance, key.start_ms)).fetchone()
-        until_ms = min(until_ms, over[0]) if over and over[0] else until_ms   # after its key a party is moved and logs out
-        since = max(key.start_ms, since_ms or 0)
+        return max(key.start_ms, since_ms or 0), min(until_ms, over[0]) if over and over[0] else until_ms   # after its key a party is moved and logs out
+
+    def stalls(self, key, until_ms, since_ms=None):
+        """([(start ms, length ms)], the time of the last row read) of the server stalls a key's party stood in, from `since_ms` (default:
+        the key's start) to `until_ms`. None where the archive does not sample the members, whose rows alone are too sparse to tell."""
+        if (span := self.stall_span(key, until_ms, since_ms)) is None:
+            return None
+        since, until_ms = span
         times = sorted({t for got in self._times(key.run, key.members, since, until_ms).values() for t in got})
         found = [(x, y - x) for x, y in zip(times, times[1:]) if y - x >= STALL_MS and self._shared(key, x, y)]
         return found, times[-1] if times else since
 
-    def key_stalls(self, key, end_s):
-        """[(start, length)] in seconds of the key's clock of the stalls up to second `end_s`; None where they cannot be told."""
+    def key_stalls(self, key, end_s, silent=None):
+        """[(start, length)] in seconds of the key's clock of the stalls up to second `end_s`; None where they cannot be told. `silent`: the key's
+        `silences`, when they are read."""
+        if silent is not None:
+            return [((x - key.start_ms) / 1000, (y - x) / 1000) for x, y in silent if self._shared(key, x, y)]
         got = self.stalls(key, key.start_ms + round(end_s * 1000))
         return None if got is None else [((x - key.start_ms) / 1000, ms / 1000) for x, ms in got[0]]
 
@@ -388,14 +493,27 @@ class Archive:
             if d.get("instance_id") == key.instance:
                 yield (t - key.start_ms) / 1000, i, g, f, y, d, px, py
 
-    def read(self, key, span_s=None):
-        """One key up to the first of: its completion, `span_s`, one second after the run's end row, the party's last row."""
-        kinds = (("run", "keystone_complete"), ("run", "end"))
-        ends = sorted(self.rows(key, kinds=kinds, table=self.tables[0]), key=lambda r: (r[0], r[1]))
+    def read(self, key, span_s=None, layout=None):
+        """`read_keys` of one key."""
+        return read_keys([(self, key, span_s)], layout)[0]
+
+    def _run_ends(self, run):
+        """[(t, id, guid, type, payload)] of the rows that end a key of a server run, read once from a finished archive: those of every party lie together in the index of
+        the kinds."""
+        if run not in self.run_ends or self.live:
+            within = ",".join("?" * len(subsystems := self.subsystems()))
+            got = self.con.execute(f"select t, id, guid, type, payload from {self.tables[0]} where subsystem in ({within}) and feature='run' and type in ('keystone_complete', 'end') "
+                                   "and run_id=? order by t, id", (*subsystems, run)).fetchall()
+            self.run_ends[run] = [(*r[:4], d) for r, d in zip(got, payloads([r[4] for r in got]))]
+        return self.run_ends[run]
+
+    def _ends(self, key, span_s):
+        """The key's `KeyRows` with the second it ends at."""
+        ends = [((t - key.start_ms) / 1000, kind, d) for t, _, g, kind, d in self._run_ends(key.run) if t >= key.start_ms and (g in key.members if g is not None else d.get("instance_id") == key.instance)]
         out = KeyRows(key)
         out.last = (self.last_ms(key.run, key.members) - key.start_ms) / 1000
         limits = [out.last] + ([span_s] if span_s else [])
-        for t, _, _, _, kind, d, _, _ in ends:
+        for t, kind, d in ends:
             if span_s and t > span_s:
                 break
             if kind == "keystone_complete" and not out.complete:
@@ -405,70 +523,22 @@ class Archive:
                 out.run_end = dict(t=t, why=d.get("ended_by") or "")
                 limits.append(t + 1)
         out.end = min(limits)
-        tank, orders = key.role("tank"), {}
-        rows = sorted(self.rows(key, out.end, FEATURES, table=self.tables[0]), key=lambda r: (r[0], r[1]))
-        for t, _, g, f, y, d, x, py in rows:
-            if g is not None:
-                out.seconds.add(int(t))
-            if g == tank and x is not None:
-                out.positions.append((t, x, py))
-            if d is not None:
-                self._take(out, orders, t, g, f, y, d)
-        for a, cause in orders.values():
-            out.holds.append((a, out.end, cause))
-        if self.typed:
-            self._read_typed(out)
-        out.holds.sort()
-        out.encounters = self._encounters(key, out.end)
         return out
 
-    def _read_typed(self, o):
-        """The hits and heals of a typed archive, and the tank's positions: its samples where the archive has them."""
-        key, tank = o.key, o.key.role("tank")
-        guids = ",".join(str(g) for g in key.members)
-        span = (key.run, key.start_ms, key.start_ms + int(o.end * 1000))
-        where = f"d.run_id=? and d.t between ? and ? and d.guid in ({guids})"
-        # Python sorts the members' rows, each in the order of time already, faster than SQLite: they begin with the time and the row's id.
-        ordered = lambda sql: sorted(self.con.execute(sql, span))  # noqa: E731
-        # A hit the target's shields ate whole (amount 0) is a row of a typed archive alone: left out, as older sets have none.
-        for t, _, g, spell, amount, flags, target, entry in ordered(
-                "select d.t, d.id, d.guid, d.spell, d.amount, d.flags, u.guid, u.entry from damage_done d left join unit u on u.id=d.target "
-                f"where (d.amount>0 or d.absorbed=0) and {where}"):
-            if entry and not flags & 4:
-                o.damage.append(Damage((t - key.start_ms) / 1000, g, spell, amount, bool(flags & 2), target, entry, bool(flags & 1)))
-        for t, _, g, source, entry, name, spell, hp, max_hp, lost, killed, original, absorbed in ordered(
-                "select d.t, d.id, d.guid, u.guid, u.entry, u.name, d.spell, d.hp, d.max_hp, d.health_removed, d.killed, "
-                "d.original, d.absorbed from damage_taken d "
-                f"left join unit u on u.id=d.source where {where}"):
-            o.taken.append(Taken((t - key.start_ms) / 1000, g, source or "", entry or 0, name or "", spell, hp, max_hp or 1, lost, bool(killed),
-                                 original or 0, absorbed or 0))
-        for t, _, g, target, effective, spell in ordered(
-                f"select d.t, d.id, d.guid, u.guid, d.effective, d.spell from heal_done d left join unit u on u.id=d.target where {where}"):
-            o.healed.append(((t - key.start_ms) / 1000, guid_low(target), effective, g, spell or 0))
-        for table in self.tables[1:]:
-            o.seconds.update(s for s, in self.con.execute(f"select distinct (d.t-?)/1000 from {table} d where {where}", (key.start_ms, *span)))
-        samples = [((t - key.start_ms) / 1000, x, y) for t, x, y in self.con.execute(
-            "select t, x/100.0, y/100.0 from member_sample where guid=? and run_id=? and t between ? and ? order by t", (tank, *span))]
-        if not samples:
-            places = o.positions + [((t - key.start_ms) / 1000, x, y) for table in self.tables[1:] for t, _, g, x, y in ordered(
-                f"select d.t, d.id, d.guid, d.x/100.0, d.y/100.0 from {table} d where {where}") if g == tank and x is not None]
-            samples = sorted(places, key=lambda p: p[0])
-        o.positions = samples
+    def _positions(self, key, end):
+        """The tank's [t, x, y]: its samples where the archive has them, else the places its rows were written at."""
+        span = dict(g=key.role("tank"), r=key.run, a=key.start_ms, b=key.start_ms + int(end * 1000))
+        where = "guid=:g and run_id=:r and t between :a and :b"
+        got = self.con.execute(f"select t, x/100.0, y/100.0 from member_sample where {where} order by t", span).fetchall() if self.typed else []
+        if not got:
+            written = [f"select t, {i} as part, id, {'x, y' if i == 0 else 'x/100.0 as x, y/100.0 as y'} from {table} where {where} and x is not null" for i, table in enumerate(self.tables)]
+            got = self.con.execute(f"select t, x, y from ({' union all '.join(written)}) order by t, part, id", span)
+        return [[(t - key.start_ms) / 1000, x, y] for t, x, y in got]
 
     @staticmethod
     def _take(o, orders, t, g, f, y, d):
         result = d.get("result")
-        if f == "damage" and y == "done":
-            if d.get("target_entry") and not d.get("reflected"):
-                o.damage.append(Damage(t, g, d.get("spell") or 0, d.get("amount") or 0, bool(d.get("crit")), d.get("target_guid"),
-                                       d["target_entry"], bool(d.get("killed"))))
-        elif f == "damage" and y == "taken":
-            o.taken.append(Taken(t, g, d.get("source_guid") or "", d.get("source_entry") or 0, d.get("source") or "", d.get("spell") or 0,
-                                 d.get("hp") or 0, d.get("max_hp") or 1, d.get("health_removed") or 0, bool(d.get("killed")),
-                                 0 if d.get("outcome") in AVOIDED else d.get("original") or 0, d.get("absorbed") or 0))
-        elif f == "heal" and y == "done":
-            o.healed.append((t, guid_low(d.get("target_guid")), d.get("effective") or 0, g, d.get("spell") or 0))
-        elif f == "death" and y in ("died", "revived"):
+        if f == "death" and y in ("died", "revived"):
             (o.died if y == "died" else o.revived).append((t, g))
         elif f == "wipe" and result == "detected":
             if not o.wipes or t - o.wipes[-1] > 15:
@@ -498,11 +568,6 @@ class Archive:
             o.patrols.add(d.get("spawn_id") or 0)
         if f == "pull" and y == "patrol_pass":
             o.patrols.update(pull_numbers(d.get("patrols")))
-        spell = d.get("spell")
-        if spell and result != "refused" and d.get("what") != "refused" and (
-                (f, y) == ("cooldown", "cast") or f == "rotation" and y in (
-                    "cast_verified", "cast_unverified", "defensive_order", "after_tank_cast", "external_cast")):
-            o.casts.setdefault((g, int(spell)), []).append(t)
         if f == "controller" and y == "order" and d.get("kind") == "prep" and d.get("step") == "hold":
             if d["state"] == "issued":
                 orders[d["order_id"]] = (t, "hold: " + d["detail"])
@@ -650,8 +715,10 @@ class Archive:
     def first_blow(self, key, guid, second, within_s=60):
         """Seconds from `second` to the member's next damage on a creature, or None within `within_s`."""
         at = key.start_ms + int(second * 1000)
-        row = self.con.execute("select t from event where guid=? and t>? and t<=? and feature='damage' and type='done' and run_id=? "
-                               "and json_extract(payload,'$.target_entry')>0 order by t limit 1",
+        blow = ("select d.t from damage_done d join unit u on u.id=d.target where d.guid=? and d.t>? and d.t<=? and d.run_id=? and u.entry>0 order by d.t limit 1" if self.typed
+                else "select t from event where guid=? and t>? and t<=? and feature='damage' and type='done' and run_id=? "
+                     "and json_extract(payload,'$.target_entry')>0 order by t limit 1")
+        row = self.con.execute(blow,
                                (guid, at, at + within_s * 1000, key.run)).fetchone()
         return (row[0] - at) / 1000 if row else None
 

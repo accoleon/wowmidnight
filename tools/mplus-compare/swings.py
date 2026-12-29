@@ -11,6 +11,11 @@ import json
 import re
 from collections import Counter
 
+import frames
+import polars as pl
+from frames import seconds
+from polars import col
+
 MC = None
 STRIKE_S = 0.1      # a swing on another creature this soon after one is an extra strike
 GAP_S = 4           # the most seconds between two swings that count as swinging
@@ -107,10 +112,13 @@ def first_wipe(deaths, revived, members, end):
 def log_side(ref, member, spec, end):
     """A log's swings and interrupts of one player to second `end`: ([(second, creature)], [(second, creature)])."""
     swings = [(t, key) for t, spell, _, pet, _, key in MC.ref_player_damage(ref, 0, end).get(member, []) if spell == 0 and not pet]
+    return swings, log_kicks(MC.ref_player_casts(ref, 0, end).get(member, []), spec)
+
+
+def log_kicks(casts, spec):
+    """The interrupts [(second, creature)] among a player's casts, as `ref_player_casts` lists them."""
     kick = MC.SPEC_KIT.get(MC.SPEC_ID.get(spec), {}).get("kick")
-    kicks = [(t, f'{e.get("targetID")}.{e.get("targetInstance", 0)}') for t, spell, _, e in MC.ref_player_casts(ref, 0, end).get(member, [])
-             if spell == kick]
-    return swings, kicks
+    return [(t, f'{e.get("targetID")}.{e.get("targetInstance", 0)}') for t, spell, _, e in casts if spell == kick]
 
 
 def our_side(q, run, guid, start_ms, end):
@@ -127,6 +135,38 @@ def our_side(q, run, guid, start_ms, end):
     kicks = [(t, d.get("victim_guid")) for t, d in rows("rotation", "interrupt") if d.get("what") == "kick"]
     assist = [(t, d.get("what"), d.get("reason") or "") for t, d in rows("target", "assist")]
     return swings, kicks, assist
+
+
+def our_sides(parties, ends):
+    """What `our_side` answers, of every member of the parties, as frames {swings, kicks, assist} of rows (party, guid, ...) in the order of time, a
+    party's rows read with one query. `ends`: {party: the second to read it to}."""
+    spans = {i: (P.start, P.start + int(ends[P] * 1000)) for i, P in enumerate(parties)}
+    white = {P.db.path: bool(P.db.q("select 1 from sqlite_master where name='damage_white'")) for P in parties}
+    shape = pl.Struct(dict(what=pl.String, victim_guid=pl.Int64, reason=pl.String))
+    starts = pl.LazyFrame([(i, P.start) for i, P in enumerate(parties)], schema=dict(party=pl.Int64, start=pl.Int64), orient="row")
+
+    def timed(x, *columns):
+        return x.join(starts, on="party").sort("party", "guid", "t", "id").select("party", "guid", seconds(col("t") - col("start")).alias("s"), *columns)
+    low = frames.of_parties(parties, spans, {**frames.ROW, "low": pl.Int64}, lambda P, columns, mine: (
+        f"select {', '.join(('u.' if c == 'low' else 'd.') + c for c in columns)} from (select * from damage_white where {mine}) d "
+        "join unit u on u.id=d.target") if white[P.db.path] else None)
+    told = (frames.of_parties(parties, spans, {**frames.ROW, "feature": pl.String, "payload": pl.String}, lambda P, columns, mine: (
+        f"select {', '.join(columns)} from event where {mine} and subsystem='Combat' and ((feature='rotation' and type='interrupt') "
+        "or (feature='target' and type='assist'))") if white[P.db.path] else None)
+        .with_columns(col("payload").str.json_decode(shape)).unnest("payload").pipe(frames.shared))
+    return dict(swings=timed(low, "low"), kicks=timed(told.filter(col("feature") == "rotation", col("what") == "kick"), "victim_guid"),
+                assist=timed(told.filter(col("feature") == "target"), "what", col("reason").fill_null("")))
+
+
+def log_frames(S, member, spec, end):
+    """What `log_side` answers, as frames (swings, kicks), from the log's frames of `S` (a sides.Sides), which every member of a report reads."""
+    window = MC.Win(0, end)
+    blows = S.log_blows(window).filter(col("actor") == member, col("spell") == 0, col("pet") == 0).sort("id")
+    kick = MC.SPEC_KIT.get(MC.SPEC_ID.get(spec), {}).get("kick")
+    instance = frames.log_events(S.ref, "Casts", "Friendlies").select("id", "target_instance")
+    casts = S.log_casts(window).filter(col("actor") == member, col("spell") == (kick or -1)).join(instance, on="id").sort("id")
+    named = pl.format("{}.{}", col("target").cast(pl.String).fill_null("None"), col("target_instance").fill_null(0))
+    return blows.select("s", key=pl.format("{}.{}", col("creature") // 1000, col("creature") % 1000)), casts.select("s", key=named)
 
 
 def summed(measures):
