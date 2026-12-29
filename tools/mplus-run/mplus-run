@@ -260,11 +260,13 @@ def place_rows(bounds, side, forces):
 
 
 def summed(fights, bosses):
-    """`tables.summed` of [(rows, side, bounds, boss spans)]: over their places and the phases of these."""
+    """`tables.summed` of [(rows, side, bounds, boss spans)]: over their places and the phases of these, a phase also to its start and seconds added up, which
+    `behind.walked` reads and which can lie a last bit from its end."""
     asked = []
     for rows, side, bounds, spans_ in fights:
         parts = [(a, b) for _, a, b, _ in reached(bounds, side.n) if b > a]
-        asked.append((rows, list(dict.fromkeys([*parts, *(p[1:] for name, a, b, _ in reached(bounds, side.n) if b > a for p in phase_parts(name, a, b, side, bosses))])), spans_))
+        phases = [p[1:] for name, a, b, _ in reached(bounds, side.n) if b > a for p in phase_parts(name, a, b, side, bosses)]
+        asked.append((rows, list(dict.fromkeys([*parts, *phases, *((a, a + (b - a)) for a, b in phases)])), spans_))
     return functools.partial(tables.summed, asked, IDLE_GAP_S, SHARES)
 
 

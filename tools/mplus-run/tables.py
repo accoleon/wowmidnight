@@ -54,14 +54,14 @@ def summed(fights, idle_gap_s, shares):
         mine = {name: x.filter(x["fight"] == i).drop("fight").rows() for name, x in got.items()}
 
         def by_interval(name):
-            held = defaultdict(list)
+            held = {interval: [] for interval in intervals}       # noqa: B023  (one never asked for is an error, not nothing)
             for n, *row in mine.get(name, ()):      # noqa: B023
                 held[intervals[n]].append(tuple(row))       # noqa: B023
             return held
         strikes = defaultdict(list)
         for g, a, b in mine["strikes"]:
             strikes[g].append((a, b))
-        one = lambda name: {k: v[0] for k, v in by_interval(name).items()}  # noqa: B023, E731
+        one = lambda name: {k: v[0] for k, v in by_interval(name).items() if v}  # noqa: B023, E731
         out.append(SimpleNamespace(seconds=dict(mine["seconds"]), took=dict(mine["took"]), strikes=strikes, windows=[n for n, in mine["windows"]], struck={k: n for k, (n,) in one("struck").items()},
                                    curve={k: (total, last, at_) for k, (total, last, *at_) in one("curve").items()}, lost=one("lost"),
                                    **{name: by_interval(name) for name in ("dealt", "on", "taken", "healed")}))
