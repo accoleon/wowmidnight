@@ -291,6 +291,7 @@ class Archive:
         if not live:
             self.con.execute(f"pragma mmap_size={1 << 40}")      # a read of a page is then no system call
         self.tables, self.live = event_tables(self.con), live
+        self.run_ends = {}     # server run -> `_run_ends`
         self.typed = len(self.tables) > 1
         self.typed_damage = {"absorbed", "flags", "source"} <= {r[1] for r in self.con.execute("pragma table_info(damage_done)")}
         self._parties = {}
@@ -496,14 +497,23 @@ class Archive:
         """`read_keys` of one key."""
         return read_keys([(self, key, span_s)], layout)[0]
 
+    def _run_ends(self, run):
+        """[(t, id, guid, type, payload)] of the rows that end a key of a server run, read once from a finished archive: those of every party lie together in the index of
+        the kinds."""
+        if run not in self.run_ends or self.live:
+            within = ",".join("?" * len(subsystems := self.subsystems()))
+            got = self.con.execute(f"select t, id, guid, type, payload from {self.tables[0]} where subsystem in ({within}) and feature='run' and type in ('keystone_complete', 'end') "
+                                   "and run_id=? order by t, id", (*subsystems, run)).fetchall()
+            self.run_ends[run] = [(*r[:4], d) for r, d in zip(got, payloads([r[4] for r in got]))]
+        return self.run_ends[run]
+
     def _ends(self, key, span_s):
         """The key's `KeyRows` with the second it ends at."""
-        kinds = (("run", "keystone_complete"), ("run", "end"))
-        ends = sorted(self.rows(key, kinds=kinds, table=self.tables[0]), key=lambda r: (r[0], r[1]))
+        ends = [((t - key.start_ms) / 1000, kind, d) for t, _, g, kind, d in self._run_ends(key.run) if t >= key.start_ms and (g in key.members if g is not None else d.get("instance_id") == key.instance)]
         out = KeyRows(key)
         out.last = (self.last_ms(key.run, key.members) - key.start_ms) / 1000
         limits = [out.last] + ([span_s] if span_s else [])
-        for t, _, _, _, kind, d, _, _ in ends:
+        for t, kind, d in ends:
             if span_s and t > span_s:
                 break
             if kind == "keystone_complete" and not out.complete:
