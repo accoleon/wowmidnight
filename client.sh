@@ -85,7 +85,7 @@ CLIENT_OPS=(
     "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--enter] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first); --enter makes the carrier enter the world from the character list (again after every logout) and waits like enter-world"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366); the server's session of the character that was in the world is kicked, so it is offline when close returns"
     "ui-seed|<character> [--view raid, party, close]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording, no What's New panel (latestSplashScreen above every splash id), the camera view preset from tools/client-ui/recording/views.txt (default party) (tools/client-ui/seed); run it before launch or before enter-world"
-    "enter-world|[--wait SECS]|press Return until the client starts to load, then wait until its loading screen is gone (the server's CLIENT lines; characters.online on a server without them); exit 1 at once when the client is gone, and when the character is not the launch --character name"
+    "enter-world|[--wait SECS]|press Return until the client starts to load, then wait until its loading screen is gone (the server's ServerClient.log; characters.online on a server without them); exit 1 at once when the client is gone, and when the character is not the launch --character name"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); record start clears the damage meter's sessions through the secure carrier (.wth do meterreset, refused without it unless --force); prints the paths"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
@@ -767,25 +767,33 @@ wait_login() { # wait_login <seconds> - the character list (0), the launcher's r
 }
 
 # --- the client's state, as its server receives it -----------------------------------------------
-# The worldserver writes one CLIENT line in Server.log for each packet that reports the client's login
-# state (src/server/game/Bots/BotOpcodeTrace.cpp).  The client sends a loading-screen notice the moment
+# The worldserver writes one line in ServerClient.log for each packet that reports the client's login
+# state (src/server/game/Bots/BotOpcodeTrace.cpp; Logger.server.client in worldserver.conf).  The client sends a loading-screen notice the moment
 # it accepts Enter World, and another when the loading screen is gone.  Only the lines of the current
 # launch count: `launch` records its start as `since`, `close` moves it forward.
-client_state() { # client_state - sets CS_STATE (character-list, entering, in-world, or empty without lines) and CS_CHAR
-    local db acct target
-    read -r db acct <<<"$(world_probe)"
+client_state_line() { # client_state_line <line> - one line of ServerClient.log into CS_STATE and CS_CHAR
+    local acct char at event showing
+    read -r _ acct char at event showing _ <<<"$1"
+    [ "$acct" = "account=$CS_ACCT" ] && [[ ! "${at#at=}" < "$CS_SINCE" ]] || return 0
+    case "$event $showing" in
+        character-list*)            CS_STATE=character-list; CS_CHAR="" ;;
+        player-login*|*showing=1)   CS_STATE=entering ;;
+        *showing=0)
+            if [ "$char" = "char=-" ]; then CS_STATE=character-list
+            else CS_STATE=in-world; CS_CHAR="${char#char=}"; fi ;;
+    esac
+}
+client_state() { # client_state - sets CS_STATE (character-list, entering, in-world, or empty without lines), CS_CHAR, CS_LINES
+    local db target line
+    read -r db CS_ACCT <<<"$(world_probe)"
     target="${db#wow-}"; target="${target%-db}"
-    CS_STATE=""; CS_CHAR=""
-    read -r CS_STATE CS_CHAR < <(
-        grep -aF "CLIENT account=$acct " "$ACTIVE/$target/logs/worldserver/Server.log" 2>/dev/null |
-        awk -v since="$(launch_field since)" '
-            { sub(/^.*CLIENT account=/, ""); char = substr($2, 6); at = substr($3, 4) }
-            at < since                  { next }
-            $4 == "character-list"      { st = $4; who = "" }
-            $4 == "player-login"        { st = "entering" }
-            $4 == "loading-screen" && $5 == "showing=1" { st = "entering" }
-            $4 == "loading-screen" && $5 == "showing=0" { if (char != "-") { st = "in-world"; who = char } else st = "character-list" }
-            END { print st, who }') || true
+    CS_LOG="$ACTIVE/$target/logs/worldserver/ServerClient.log"
+    CS_SINCE="$(launch_field since)"; CS_STATE=""; CS_CHAR=""; CS_LINES=0
+    [ -f "$CS_LOG" ] || return 0
+    while IFS= read -r line; do
+        CS_LINES=$((CS_LINES + 1))
+        client_state_line "$line"
+    done < "$CS_LOG"
 }
 client_state_reset() { # the lines so far belong to a client that is gone
     [ -f "$SDIR/launch-mode" ] || return 0
@@ -796,39 +804,40 @@ client_state_reset() { # the lines so far belong to a client that is gone
 # Return is repeated because the character list drops a key that arrives before it is ready, and shows
 # no sign of it.  The client reports an accepted Return within milliseconds, so none follows that one.
 # A carrier launched with --enter enters by itself: no Return then.  A --character pick gets 2 s at the
-# list before the first Return.  A server without CLIENT lines is judged by characters.online.
+# list before the first Return.  A server without these lines is judged by characters.online.
 enter_wait() { # enter_wait <seconds> - 0 in world (EW_CHAR), 1 timeout, 2 the game is not running, 3 no world socket
-    local end=$((SECONDS + $1)) offline="" press_at=0 every=500 now keys=1 pick
+    local end=$((SECONDS + $1)) tick=0 hold=0 offline=0 keys=1 line lines db acct
     EW_CHAR=""
-    pick="$(launch_field pick)"
     [ "$MODE" != wayland ] && [ "$(launch_field enter)" != 1 ] || keys=0
-    [ -z "$pick" ] || press_at=$(( $(date +%s%3N) + 2000 ))
+    [ -z "$(launch_field pick)" ] || hold=4
+    client_state
+    # The server's new lines, as it writes them.  `read` returns with a line at once, or after half a
+    # second without one: that is the pace of the Returns and of the socket checks.
+    exec {lines}< <(exec tail -n "+$((CS_LINES + 1))" -F --pid=$$ "$CS_LOG" 2>/dev/null)
     while [ "$SECONDS" -lt "$end" ]; do
         if logged_in; then
-            offline=""
-            client_state
-            if [ "$CS_STATE" = in-world ]; then EW_CHAR="$CS_CHAR"; return 0; fi
-            if [ -z "$CS_STATE" ]; then
-                every=20000
-                if in_world; then
-                    read -r pdb pacct <<<"$(world_probe)"
-                    EW_CHAR="$(online_names "$pdb" "$pacct" 2>/dev/null)"
-                    return 0
-                fi
-            else
-                every=500
-            fi
-            now="$(date +%s%3N)"
-            if [ "$keys" = 1 ] && [ "$CS_STATE" != entering ] && [ "$now" -ge "$press_at" ]; then
-                inject_key Return >/dev/null
-                press_at=$((now + every))
-            fi
+            offline=0
+            case "$CS_STATE" in
+                in-world) EW_CHAR="$CS_CHAR"; return 0 ;;
+                entering) ;;
+                character-list) [ "$keys" = 0 ] || [ "$tick" -lt "$hold" ] || inject_key Return >/dev/null ;;
+                *)  if in_world; then
+                        read -r db acct <<<"$(world_probe)"
+                        EW_CHAR="$(online_names "$db" "$acct" 2>/dev/null)"
+                        return 0
+                    fi
+                    [ "$keys" = 0 ] || [ $((tick % 30)) != 0 ] || inject_key Return >/dev/null ;;
+            esac
+            tick=$((tick + 1))
         else
             [ -n "$(client_procs)" ] || return 2
-            : "${offline:=$SECONDS}"
-            [ $((SECONDS - offline)) -lt 10 ] || return 3
+            offline=$((offline + 1))
+            [ "$offline" -lt 20 ] || return 3
         fi
-        sleep 0.1
+        while IFS= read -r -t 0.5 -u "$lines" line; do
+            client_state_line "$line"
+            [ "$CS_STATE" != in-world ] || { EW_CHAR="$CS_CHAR"; return 0; }
+        done
     done
     return 1
 }
@@ -1158,7 +1167,7 @@ status)
         info "in world : ${online:-none of account ${pacct} is online}$([ "$pdb" = "wow-$slice-db" ] || printf '  (observer on %s)' "$pdb")"
     fi
     client_state
-    info "client   : ${CS_STATE:-no CLIENT line of this launch}${CS_CHAR:+ as $CS_CHAR}  (Server.log)"
+    info "client   : ${CS_STATE:-no line of this launch}${CS_CHAR:+ as $CS_CHAR}  (ServerClient.log)"
     info "screen   : $(screen_now)   launcher log: $SDIR/launcher.log"
     ;;
 
