@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.5,<9"]
+# dependencies = ["click>=8.5,<9", "polars>=2.2,<3", "pyarrow>=20", "adbc-driver-sqlite>=1.13,<2", "adbc-driver-manager>=1.13,<2"]
 # ///
 """mplus-compare - offline reference-vs-ours analyses of a retail Mythic+ fight against bot telemetry (tools/mplus-compare/README.md).
 
@@ -86,6 +86,11 @@ import topped  # noqa: E402  (how full the healer keeps its party)
 import taken  # noqa: E402  (the damage the members take, split into its factors)
 import castclock  # noqa: E402  (when creatures cast)
 import stretch  # noqa: E402  (which keys count, and over what stretch of the route)
+import frames  # noqa: E402  (the archive and the log as Polars frames)
+import sides  # noqa: E402  (casts and hits of both sides over windows)
+import audit  # noqa: E402
+import census  # noqa: E402
+import targets  # noqa: E402
 
 
 class _Self:
@@ -95,7 +100,7 @@ class _Self:
         return globals()[name]
 
 
-byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = waves.MC = taken.MC = castclock.MC = _Self()
+byplace.MC = align.MC = swings.MC = timeline.MC = gathers.MC = phases.MC = pergather.MC = kills.MC = stretch.MC = heals.MC = topped.MC = waves.MC = taken.MC = castclock.MC = frames.MC = sides.MC = audit.MC = census.MC = targets.MC = _Self()
 
 MPLUS_STORE = Path(os.environ.get("MPLUS_COMPARE_STORE") or ROOT / "docs" / "reference" / "mplus")
 TOOL = "mplus-compare"
@@ -1285,6 +1290,10 @@ class Ctx:
         self.ref, self.ours, self.parties, self.win, self.spells, self.level = ref, ours, parties, windows, spells, level
         self.pair = self.cut = False   # stretch.compared: only the keys of the reference's run; each side ends where the key did
 
+    def sides(self, ref=None):
+        """The frames of a log, this context's own by default, and of the parties beside it."""
+        return sides.of(ref or self.ref, tuple(self.parties))
+
     def clocks(self):
         """The line of each keystone log of the context that states its clock."""
         return [line for r in dict.fromkeys([self.ref, *self.more_refs]) if (line := r.clock())]
@@ -1793,101 +1802,6 @@ def creature_table(spells, ref_players, ours_players):
             cols = [[s / n if s else None, d / s if s else None, h / s if s else None, d / h if h else None] for (d, h, s), n in zip(got, players)]
             rows.append(["all damage" if key is None else names[key][:40], label, *cols[0], *cols[1], *shortfall(*got)])
     return rows
-
-
-def audit(ctx):
-    sec = Section("audit", "Damage per in-combat second per spec and ability")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    st = stretch.compared(ctx, sec, rw)
-    wp = st.parties
-    both, ref_only, ours_only = ctx.specs()
-    sec.sources += [f"reference {ctx.ref.label} DamageDone/Friendlies and Casts/Friendlies events, {rw.label}",
-                    f"ours {ctx.ours_label()}: Combat.damage.done (target_entry > 0), Combat.rotation.cast_verified / cast_unverified "
-                    f"(not-cast reasons out), Combat.heal.cast of unverified spells; {len(wp)} parties, window {ctx.win.describe()}",
-                    f"in-combat seconds: a player's damage and cast times merged where <= {GAP_S:g} s apart, +1 s per interval (both sides)",
-                    "damage = amount plus absorbed on both sides", PRESSED_NOTE]
-    rdmg = ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    rcast = ref_player_casts(ctx.ref, rw.lo, rw.hi)
-    ref_struck = struck_by_second(*rdmg.values())
-
-    def ref_players(spec, end):
-        """The log's players of a spec up to its second `end`."""
-        return [{"damage": [d for d in rdmg.get(a, []) if d[0] <= end], "casts": [(t, s) for t, s, _, _ in rcast.get(a, []) if t <= end],
-                 "crit": True, "struck": ref_struck} for a in ctx.ref_spec(spec)]
-    # one copy of each log player for every compared key, cut at that key's stretch
-    ref_p = {spec: [p for end in st.cuts(rw) for p in ref_players(spec, end)] for spec in both}
-    ours_p, per_party = defaultdict(list), []
-    for P, w in wp:
-        row = {"party": P.label, "window_s": (w.hi - w.lo) / 1000, "end": w.label, "specs": {}}
-        damage, crits = {}, {}
-        for g in P.members:
-            hits, crits[g] = our_damage(P, g, w.lo, w.hi), our_crits(P, g, w.lo, w.hi)
-            damage[g] = [((t - w.lo) / 1000, s, a, pet, c, tg) for (t, s, a, pet, tg, te), c in zip(hits, crits[g] or [False] * len(hits))]
-        struck = struck_by_second(*damage.values())
-        for g, m in P.members.items():
-            if m["spec"] not in both:
-                continue
-            p = {"damage": damage[g],
-                 "casts": [((t - w.lo) / 1000, s) for t, s, src, d in our_casts(P, g, w.lo, w.hi)], "crit": crits[g] is not None, "struck": struck}
-            ours_p[m["spec"]].append(p)
-            _, tot, secs = summarize([p])
-            row["specs"][m["spec"]] = tot / secs if secs else 0
-        if P in st.rows:
-            row["log_s"] = st.rows[P][0]
-            row["ref"] = sum(ratio(*summarize(ref_players(spec, row["log_s"]))[1:]) or 0 for spec in both)
-        per_party.append(row)
-    rows, party_ref, party_ours = [], 0.0, 0.0
-    for spec in both:
-        _, rtot, rsecs = summarize(ref_p[spec])
-        _, otot, osecs = summarize(ours_p[spec])
-        r_cs, o_cs = ratio(rtot, rsecs), ratio(otot, osecs)
-        _, rt7, rs7 = summarize(ref_p[spec], 7)
-        _, ot7, os7 = summarize(ours_p[spec], 7)
-        party_ref += r_cs or 0
-        party_ours += o_cs or 0
-        n = max(1, len(ours_p[spec]))
-        rows.append([spec, rtot / st.copies, rsecs / st.copies, r_cs, otot / n, osecs / n, o_cs, ratio(o_cs, r_cs), targets_per_bin(ref_p[spec]),
-                     targets_per_bin(ours_p[spec]), ratio(rt7, rs7), ratio(ot7, os7), ratio(ratio(ot7, os7), ratio(rt7, rs7))])
-        sec.gap(f"{spec} damage per in-combat second", r_cs, o_cs, "spec /cs", f"audit: {rw.label}")
-    rows.append(["party (sum of /cs)", None, None, party_ref, None, None, party_ours or None, ratio(party_ours, party_ref)] + [None] * 5)
-    if ctx.ours:
-        # A wipe ends a party's window, so the plain ratio also moves with the place the wipes stand at; the one on packs does so less.
-        packs = [(r[10], r[11]) for r in rows[:-1] if r[10] and r[11]]
-        sec.headline = {"party ratio": ratio(party_ours, party_ref),
-                        "party ratio 7+ tgt": ratio(sum(o for _, o in packs), sum(r for r, _ in packs)) if packs else None, **{f"{r[0]} ratio": r[7] for r in rows[:-1]}}
-    else:
-        sec.headline = {"party /cs": party_ref, **{f"{r[0]} /cs": r[3] for r in rows[:-1]}}
-    sec.table("Per spec, reference against ours pooled over the parties",
-              ["spec", "ref dmg", "ref cs", "ref /cs", "ours dmg/party", "ours cs/party", "ours /cs", "ratio /cs", "tgt/s ref",
-               "tgt/s ours", "ref /s 7+ tgt", "ours /s 7+ tgt", "ratio 7+ tgt"], rows,
-              "tgt/s = distinct hostile targets damaged per 1-s bin with damage; 7+ tgt = only the 1-s bins with 7 or more targets")
-    if ref_only or ours_only:
-        sec.notes.append(f"unmatched specs (left out of the party sum): reference only {ref_only or '-'}, ours only {ours_only or '-'}")
-    if per_party:
-        pp = sorted(per_party, key=lambda r: -sum(r["specs"].values()))
-        log_s = ["log s"] if st.rows else []
-        sec.table("Per party: damage per in-combat second, sum of the matched specs",
-                  ["party", "window s", "ends", *log_s, "sum /cs", "of ref"] + [s.split("-")[1][:6] for s in both],
-                  [[r["party"], r["window_s"], r["end"], *([r["log_s"]] if st.rows else []), sum(r["specs"].values()),
-                    ratio(sum(r["specs"].values()), r.get("ref", party_ref))] + [r["specs"].get(s) for s in both] for r in pp],
-                  "of ref = against the log over the party's own log seconds" if st.rows else None)
-    for spec in both:
-        ab_rows = ability_rows(ctx.spells, ref_p[spec], ours_p[spec])
-        sec.table(f"{spec}: abilities, reference against ours (pooled)",
-                  ["spell", "ability", "ref cpm", "ref hit/c", "ref %", "ref dmg/hit", "ref crit%", "ref /cs", "ours cpm", "ours hit/c",
-                   "ours %", "ours dmg/hit", "ours /cs", "ratio", "lost /cs", "flag", "ours crit%", "ref plain hit", "ours plain hit", "plain ratio"], ab_rows,
-                  "cpm = casts per in-combat minute; hit/c = damage events per cast; plain hit = the mean of the hits that are not critical")
-        sec.table(f"{spec}: damage a second by the number of creatures struck, all and the {CREATURE_ABILITIES} largest abilities",
-                  ["ability", "creatures", "ref s", "ref /s", "ref hits/s", "ref per hit", "ours s", "ours /s", "ours hits/s", "ours per hit",
-                   "short /s", "fewer hits", "smaller hits"], creature_table(ctx.spells, ref_p[spec], ours_p[spec]),
-                  "creatures = those the whole party of the side strikes in a 1-s bin; s = the player's in-combat seconds of the class (mean a player), "
-                  "a second with no creature struck is in none; short = reference - ours /s, fewer hits = the missing hits/s at the reference's "
-                  "damage a hit, smaller hits = the rest")
-        if ctx.ours:
-            for r in ab_rows:
-                if r[7]:
-                    sec.gap(f"{spec} {r[1]} /cs", r[7], r[12] or 0.0, f"{spec} ability /cs", "audit ability table")
-    return sec
 
 
 # ---------------------------------------------------------------- survival
@@ -2857,64 +2771,6 @@ def cast_gap(rcpm, ocpm, rhits, ohits):
     return rcpm, ocpm
 
 
-def census(ctx):
-    sec = Section("census", "Every ability's casts per minute per spec, reference against ours")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = window_parties(ctx)
-    both, ref_only, ours_only = ctx.specs()
-    sec.sources += [f"reference {ctx.ref.label}: Casts/Friendlies (type cast, the same ability within 250 ms once), {rw.label}",
-                    f"ours {ctx.ours_label()}: rotation, heal, cooldown, kick, item, lust, chain and walk casts (the same spell within 0.35 s "
-                    f"once); {len(wp)} parties, {ctx.win.describe()}",
-                    "cpm = casts per minute of the window; never cast = the reference casts it and ours never does; abilities of "
-                    "the same name merge; hits = its damage events a minute; triggered = the log's casts hold those a talent triggers, the hits compare", PRESSED_NOTE]
-    rc = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250)
-    rmin = (rw.hi - rw.lo) / 60
-    name = ctx.spells.name
-    try:
-        rd = ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    except Fail as e:
-        rd = {}
-        sec.notes.append(f"no damage events of the reference, casts alone compared: {e}")
-    oc, oh, omin, ids = defaultdict(Counter), defaultdict(Counter), defaultdict(float), {}
-    for P, w in wp:
-        for g, m in P.members.items():
-            if m["spec"] in both:
-                omin[m["spec"]] += (w.hi - w.lo) / 60000
-                casts = [(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))]
-                ids.update((name(s).lower(), s) for _, s in casts)
-                oc[m["spec"]].update(named_casts(casts, name, 1000))
-                if rd:
-                    oh[m["spec"]].update(name(d[1]).lower() for d in our_damage(P, g, w.lo, w.hi) if d[1] and not d[3])
-    never = 0
-    for spec in both:
-        r, hits = Counter(), Counter()
-        n_ref = max(1, len(ctx.ref_spec(spec)))
-        for a in ctx.ref_spec(spec):
-            casts = [(t, s) for t, s, _, _ in rc.get(a, [])]
-            for _, s in casts:
-                ids[name(s).lower()] = s
-            r.update(named_casts(casts, name, 1))
-            hits.update(name(d[1]).lower() for d in rd.get(a, []) if d[1] and not d[3])
-        rows, ours = [], omin[spec] or 1e9
-        for n in sorted(by_name(set(r) | set(oc[spec])), key=lambda n: -(r[n] / (rmin * n_ref) + oc[spec][n] / ours)):
-            rcpm, rhits = r[n] / (rmin * n_ref), hits[n] / (rmin * n_ref)
-            ocpm, ohits = (oc[spec][n] / omin[spec], oh[spec][n] / omin[spec]) if omin[spec] else (None, None)
-            flag = ""
-            if ctx.ours:
-                rv, ov = cast_gap(rcpm, ocpm or 0.0, rhits, ohits or 0.0)
-                flag = "triggered" if (rv, ov) != (rcpm, ocpm or 0.0) else "never cast" if r[n] and not oc[spec][n] else "ours-only" if not r[n] else ""
-                sec.gap(f"{spec} {name(ids[n])} {'hits a minute' if flag == 'triggered' else 'cpm'}", rv, ov, f"{spec} cpm", "census")
-            never += flag == "never cast"
-            rows.append([ids[n], name(ids[n])[:36], rcpm, ocpm, ratio(ocpm, rcpm), rhits, ohits, flag])
-        sec.table(f"{spec}: casts per minute (reference {rmin:.1f} min; ours {omin[spec]:.1f} party-min)",
-                  ["spell", "ability", "ref cpm", "ours cpm", "ratio", "ref hits", "ours hits", "flag"], rows)
-    if ref_only or ours_only:
-        sec.notes.append(f"unmatched specs: reference only {ref_only or '-'}, ours only {ours_only or '-'}")
-    if ctx.ours:
-        sec.headline = {"abilities the reference casts and ours never does": never}
-    return sec
-
-
 def aura_spans(rows, lo, hi):
     """(applications, seconds up) of [(t, kind)] in the order of t, kind `on`, `change` or `off`, within lo..hi: an aura whose first row is a
     change or an end was up from `lo` on, one that never ends is up to `hi`; a row before `lo` only says what stands at `lo`."""
@@ -3200,187 +3056,9 @@ def by_targets(casts, own, party, member):
     return out
 
 
-def aims(lives, casts):
-    """What the dealers' targeted casts name while creatures of several entries live. `lives` [(entry, first hit, last hit)] per creature,
-    `casts` [(t, member, entry)] on hostile creatures, times in seconds. Two results: {entry: {"n": casts while it lives beside another
-    entry, "on": those on it, "even": the sum of its share of the living creatures at each}} and {(entry, other): [casts on entry, casts on
-    other]} over the casts at which both live, the lower entry first. A cast at a creature that is not among the living is left out."""
-    by_entry, pairs = {}, {}
-    for t, _, target in casts:
-        alive = Counter([e for e, a, b in lives if a <= t <= b])
-        if target not in alive or len(alive) < 2:
-            continue
-        total = sum(alive.values())
-        for e, count in alive.items():
-            row = by_entry.setdefault(e, {"n": 0, "on": 0, "even": 0.0})
-            row["n"] += 1
-            row["on"] += e == target
-            row["even"] += count / total
-            if e != target:
-                pair = pairs.setdefault((min(e, target), max(e, target)), [0, 0])
-                pair[0 if target < e else 1] += 1
-    return by_entry, pairs
-
-
-def ref_aims(ref):
-    """(`lives`, `casts`, {entry: name}) of a whole logged fight, damage dealers only."""
-    actors, _ = ref.master()
-    pl, owner = ref.players(), ref.owner()
-    dealers = {a for a, p in pl.items() if p["role"] not in ("tank", "healer")}
-    entry = lambda a: (actors.get(a) or {}).get("gameID")
-    lives, names = {}, {}
-    for e in ref_damage_events(ref, None, None):
-        target = e.get("targetID")
-        if e["type"] != "damage" or target in pl or target in owner or (actors.get(target) or {}).get("type") == "Player" or not entry(target):
-            continue
-        if e.get("sourceID") not in pl and e.get("sourceID") not in owner:
-            continue
-        t, key = ref.fs(e["timestamp"]), (target, e.get("targetInstance"))
-        names[entry(target)] = actors[target].get("name")
-        lives[key] = (entry(target), min(t, lives.get(key, (0, t))[1]), t)
-    casts = [(t, a, entry(target)) for a, rows in ref_player_casts(ref, None, None, check=False).items() if a in dealers
-             for t, _, target, _ in rows if target in actors and entry(target) in names]
-    return list(lives.values()), casts, names
-
-
-def our_aims(P, w):
-    """The same of one party in its window."""
-    lives, names, casts = {}, {}, []
-    for g, m in P.members.items():
-        for t, _, _, _, guid, entry in our_damage(P, g, w.lo, w.hi):
-            s = t / 1000
-            have = lives.get(guid, (entry, s, s))
-            lives[guid] = (entry, min(have[1], s), max(have[2], s))
-        if m["role"] in ("tank", "healer"):
-            continue
-        for t, _, _, d in our_casts(P, g, w.lo, w.hi, ("rotation",)):
-            if d.get("target_entry"):
-                casts.append((t / 1000, g, d["target_entry"]))
-                names[d["target_entry"]] = d.get("target")
-    return list(lives.values()), casts, names
-
-
-def add_aims(into, got):
-    for e, row in got[0].items():
-        have = into[0].setdefault(e, {"n": 0, "on": 0, "even": 0.0})
-        for k, v in row.items():
-            have[k] += v
-    for key, (a, b) in got[1].items():
-        have = into[1].setdefault(key, [0, 0])
-        have[0] += a
-        have[1] += b
-
-
 def agrees(values):
     """Whether every log puts the first of a pair on the same side of an even split by `AIM_MARGIN`."""
     return len(values) >= AIM_LOGS and (min(values) >= 0.5 + AIM_MARGIN or max(values) <= 0.5 - AIM_MARGIN)
-
-
-def aim_tables(ctx, sec, wp):
-    """What the damage dealers aim at while creatures of several entries live: a share per log, and ours beside it."""
-    logs, names, ours = [], {}, ({}, {})
-    for ref in [ctx.ref, *ctx.more_refs]:
-        try:
-            lives, casts, named = ref_aims(ref)
-        except Fail as e:
-            sec.notes.append(f"aims: {ref.label} left out: {e}")
-            continue
-        names.update(named)
-        logs.append((ref, aims(lives, casts)))
-    for P, w in wp:
-        lives, casts, named = our_aims(P, w)
-        names = {**named, **names}
-        add_aims(ours, aims(lives, casts))
-    if not logs:
-        return
-    label = lambda e: f"{names.get(e) or '?'} {e}"
-    share = lambda row: f"{100 * row['on'] / row['n']:.0f}" if row and row["n"] >= AIM_CASTS else "-"
-    even = lambda row: f"{100 * row['even'] / row['n']:.0f}" if row and row["n"] >= AIM_CASTS else "-"
-    cols = [r.selector for r, _ in logs]
-    rows = []
-    for e in by_name({e for _, (by, _) in logs for e in by} | set(ours[0])):
-        got = [by.get(e) for _, (by, _) in logs]
-        if sum(r is not None and r["n"] >= AIM_CASTS for r in got) < min(AIM_LOGS, len(logs)):
-            continue
-        known = [r for r in got if r and r["n"] >= AIM_CASTS]
-        rows.append((med([r["on"] / r["n"] for r in known]), [label(e)] + [share(r) for r in got]
-                     + [f"{100 * med([r['even'] / r['n'] for r in known]):.0f}", share(ours[0].get(e)), even(ours[0].get(e))]))
-    sec.table("the dealers' targeted casts on a creature's entry while it lives beside another, % per log and ours", ["creature"] + cols
-              + ["even split", "ours", "even split, ours"], [r for _, r in sorted(rows, key=lambda r: -r[0])],
-              source="an even split: its share of the living creatures")
-    rows = []
-    for key in by_name({k for _, (_, pairs) in logs for k in pairs}):
-        got = [pairs.get(key) for _, (_, pairs) in logs]
-        values = [a / (a + b) for a, b in (p for p in got if p) if a + b >= AIM_CASTS]
-        if not agrees(values):
-            continue
-        first, second = key if med(values) > 0.5 else key[::-1]
-        side = 0 if first == key[0] else 1
-        cell_ = lambda p: f"{100 * p[side] / sum(p):.0f} ({sum(p)})" if p and sum(p) >= AIM_CASTS else "-"
-        rows.append([label(first), label(second)] + [cell_(p) for p in got] + [cell_(ours[1].get(key))])
-    sec.table(f"pairs the logs agree on: of the casts on either while both live, % on the first (casts); {AIM_LOGS} logs or more, each "
-              f"{100 * AIM_MARGIN:.0f} points off an even split", ["aimed at", "beside"] + cols + ["ours"], sorted(rows))
-
-
-def targets(ctx):
-    sec = Section("targets", "What each spec casts by the number of creatures in the fight, and what a cast deals there")
-    rw = ctx.win.ref(ctx.ref, ctx.parties)
-    wp = window_parties(ctx)
-    both, _, _ = ctx.specs()
-    name = ctx.spells.name
-    sec.sources += [f"reference {ctx.ref.label}: Casts and DamageDone/Friendlies, {rw.label}", f"ours {ctx.ours_label()}: every cast and "
-                    f"Combat.damage.done; {len(wp)} parties, {ctx.win.describe()}",
-                    f"creatures = those the other four strike within {TARGETS_S:g} s of the cast; share = of the spec's listed casts at that number; "
-                    f"listed = damages, and cast {TARGETS_CPM:g} times a minute or more by either side; another id of an ability's name within "
-                    "1.5 s of its cast is that cast", PRESSED_NOTE]
-    rc, rd = ref_player_casts(ctx.ref, rw.lo, rw.hi, dedupe_ms=250), ref_player_damage(ctx.ref, rw.lo, rw.hi)
-    names = [n for _, n in TARGET_GROUPS]
-    ref_party = sorted((d[0], d[5], k) for k, hits in rd.items() for d in hits)
-    our_party = {P: sorted((d[0] / 1000, d[4], k) for k in P.members for d in our_damage(P, k, w.lo, w.hi)) for P, w in wp}
-
-    def add(into, got):
-        for n, groups in got.items():
-            row = into.setdefault(n, [[0, 0] for _ in TARGET_GROUPS])
-            for have, more in zip(row, groups):
-                have[0] += more[0]
-                have[1] += more[1]
-    for spec in both:
-        a = ctx.ref_spec(spec)[0]
-        ref, ours, minutes = {}, {}, [(rw.hi - rw.lo) / 60, 0]
-        add(ref, by_targets([(t, name(s)) for t, s in merged_casts([(t, s) for t, s, _, _ in rc.get(a, [])], name, 1)],
-                            [(d[0], name(d[1]), d[2]) for d in rd.get(a, [])],
-                            ref_party, a))
-        for P, w in wp:
-            for g, m in P.members.items():
-                if m["spec"] != spec:
-                    continue
-                minutes[1] += (w.hi - w.lo) / 60000
-                casts = [(t, s) for t, s, _, _ in dedupe_casts(our_casts(P, g, w.lo, w.hi, ALL_SOURCES))]
-                add(ours, by_targets([(t / 1000, name(s)) for t, s in merged_casts(casts, name, 1000)],
-                                     [(d[0] / 1000, name(d[1]), d[2]) for d in our_damage(P, g, w.lo, w.hi)],
-                                     our_party[P], g))
-        count = lambda side, n: sum(c for c, _ in side.get(n, []))
-        listed = [n for n in {**ref, **ours} if any(d for side in (ref, ours) for _, d in side.get(n, []))
-                  and any(mins and count(side, n) / mins >= TARGETS_CPM for side, mins in zip((ref, ours), minutes))]
-        listed.sort(key=lambda n: -count(ref, n))
-        share_rows, deal_rows = [], []
-        for n in listed:
-            shares, deals = [n], [n]
-            for i, group in enumerate(names):
-                pair, dealt = [], []
-                for side in (ref, ours):
-                    total = sum(side[x][i][0] for x in listed if x in side)
-                    c, d = side[n][i] if n in side else (0, 0)
-                    pair.append(f"{c / total:.2f}" if total else "-")
-                    dealt.append(f"{d / c / 1000:.0f}k" if c >= 5 else "-")
-                shares.append(" / ".join(pair))
-                deals.append(" / ".join(dealt))
-            share_rows.append(shares)
-            deal_rows.append(deals)
-        sec.table(f"{spec}: share of the casts by creatures in the fight, reference / ours", ["ability"] + names, share_rows)
-        sec.table(f"{spec}: damage a cast by creatures in the fight, reference / ours", ["ability"] + names, deal_rows)
-    aim_tables(ctx, sec, wp)
-    return sec
 
 
 # idle: a member in neither a global cooldown nor a cast bar; the party's combat is the seconds anybody strikes, gaps up to
@@ -3733,8 +3411,8 @@ def follow(ctx):
     return sec
 
 
-ANALYSES = {"audit": audit, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
-            "census": census, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets, "idle": idle, "leaves": leaves, "follow": follow}
+ANALYSES = {"audit": audit.section, "survival": survival, "gather": gather, "healer": healer, "mana": mana, "tank-gather": tank_gather, "tank-position": tank_position, "kicks": kicks,
+            "census": census.section, "buffs": buffs, "healing": healing, "cooldowns": cooldowns, "targets": targets.section, "idle": idle, "leaves": leaves, "follow": follow}
 DEFAULT_WINDOW = {"audit": "run", "survival": "gather:1", "gather": "gather:1", "healer": "gather:1", "mana": "run", "tank-gather": "gather:1",
                   "tank-position": "gather:1", "kicks": "run", "census": "run", "buffs": "run", "healing": "run", "cooldowns": "run",
                   "targets": "run", "idle": "run", "leaves": "run", "follow": "run"}
