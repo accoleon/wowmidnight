@@ -142,7 +142,7 @@ def read_log(selector, layout_path, cache_dir):
     units = struck(layout, fight, damage, hits, killed, ended)
     name = str(r.record.get("run_id") or r.selector)
     notes, rows = [], []
-    read, _, why = phases.of_log(layout, r, (damage, fight))
+    read, _, why = phases.of_log(layout, r, fight)
     if why:
         notes.append(f"log {name} is in no table by phase: {why}")
     else:
@@ -168,13 +168,13 @@ def our_hits(db, key, rows):
 def read_key(path, run, instance, layout_path, label):
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     key = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    rows, ours = db.read(key), MC.Ours(str(path))
+    rows, ours = db.read(key, layout=layout), MC.Ours(str(path))
     P = MC.Party(ours, key.run, key.group, key.start_ms, key.level, key.instance)
     P.members = key.members
     lo, hi, second = key.start_ms, key.start_ms + int(rows.end * 1000), lambda t: (t - key.start_ms) / 1000
     P.chain = [(t, g, json.loads(p)) for g in key.members for t, p in ours.q(
         "select t, payload from event where guid=? and run_id=? and feature='pull' and type='chain' and t between ? and ? order by t", g, run, lo, hi)]
-    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    fight = rows.side
     killed, combat = dict(fight.killed), {}
     if ours.q("select 1 from sqlite_master where name='creature_combat'"):
         for guid, a, b, how in ours.q("select u.guid, c.begin_ms, c.end_ms, c.end_by from creature_combat c join unit u on u.id=c.unit "
