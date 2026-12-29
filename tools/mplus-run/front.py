@@ -12,23 +12,20 @@ EXACT = 20000        # up to this many splits of the keys are all counted
 KINDS = {"wiped": "wipes", "out": "out of combat", "fight": "fight"}
 
 
-def split_rows(bounds, side, damage, wipes=()):
+def split_rows(bounds, side, dealt, wipes=()):
     """The seconds of each place in three parts: in a wipe (from the first blow of its fight to the next gather or boss), out of combat, and
-    in the fight; and the damage dealt in the last."""
+    in the fight; and the damage dealt in the last. `dealt`: {second: damage}."""
     lost = [False] * side.n
     for w in wipes:
         for i in range(max(0, int(w["from"])), min(side.n, math.ceil(w["until"]))):
             lost[i] = True
-    dealt = Counter()
-    for x in damage:
-        dealt[min(int(x.t), side.n - 1)] += x.amount
     out = []
     for name, a, b in bounds:
         if a is None or b is not None and b < a or b is None and any(s is not None and s > a for _, s, _ in bounds):
             continue
         r = range(int(a), min(side.n, int(b) if b is not None else side.n))
         row = dict(place=name, finished=b is not None, wiped=sum(lost[i] for i in r), out=sum(not lost[i] and not side.fight[i] for i in r),
-                   fight=sum(not lost[i] and side.fight[i] for i in r), damage=sum(dealt[i] for i in r if not lost[i] and side.fight[i]))
+                   fight=sum(not lost[i] and side.fight[i] for i in r), damage=sum(dealt.get(i, 0) for i in r if not lost[i] and side.fight[i]))
         out.append(row)
     return out
 

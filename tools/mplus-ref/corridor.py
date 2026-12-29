@@ -5,6 +5,7 @@ pulls are found in each log by the creatures' spawns, so logs that fight the pul
 No file, network or database is read here.
 """
 import bisect
+import functools
 import math
 import statistics
 from collections import defaultdict, namedtuple
@@ -63,8 +64,8 @@ def walked(logs, gates=()):
 
 def walked_without(logs, names, gates=()):
     """{name: `walked` of the logs but the one of that name}. A log's own way is cut, and each other way searched for a hole's bridge, once for all."""
-    tanks = {log.name: Way(p[1:] for p in log.track) for log in logs}
-    party = {log.name: [Way(p[1:] for p in track) for track in log.party] for log in logs}
+    tanks = {log.name: log.way for log in logs}
+    party = {log.name: log.party_ways for log in logs}
     own = {log.name: [[p[1:] for p in piece] for piece in pieces(log.track, gates) if piece] for log in logs}
     out = {}
     for left_out in names:
@@ -82,6 +83,14 @@ class Log:
         self.name, self.track, self.party = name, sorted(track), [sorted(p) for p in party]
         self.times = [p[0] for p in self.track]
         self.spawn = match_spawns(contacts, spawns)       # spawn id -> Contact
+
+    @functools.cached_property
+    def way(self):
+        return Way(p[1:] for p in self.track)
+
+    @functools.cached_property
+    def party_ways(self):
+        return [Way(p[1:] for p in track) for track in self.party]
 
     def at(self, t):
         """The tank's place at second t: the sample nearest to it."""

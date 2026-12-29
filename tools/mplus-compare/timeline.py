@@ -166,8 +166,6 @@ SIDE_ROWS = {"raw": RAW, "track": dict(member=pl.Int64, t=pl.Float64, x=pl.Float
              "names": dict(spell=pl.Int64, name=pl.String, seq=pl.Int64)}
 ORDERS = {"raw": ("member", "grp", "t", "rank", "nth", "id"), "track": ("member", "t"), "applied": ("seq",), "clicks": ("seq",), "asked": ("seq",), "names": ("seq",),
           "enemy": ("seq",), "hits": ("t", "member", "spell"), "stops": ("t", "caster", "spell", "who", "kick"), "auras": ("member", "spell"), "freed": ("member", "t", "spell")}
-TAKEN = dict(t=pl.Float64, guid=pl.Int64, source=pl.String, entry=pl.Int64, name=pl.String, spell=pl.Int64, hp=pl.Int64, max_hp=pl.Int64, lost=pl.Int64, killed=pl.Boolean,
-             original=pl.Int64, absorbed=pl.Int64)
 ENEMY_TYPES = ("enemy_cast_begin", "enemy_cast")
 ORDERED = ("dispel_cast", "external_cast", "after_tank_cast", "stop_cast")
 
@@ -265,7 +263,7 @@ def log_side(selector, layout_path, cache_dir):
     second = frames.seconds(col("ts") - r.zero_ms)
     kind, ts, spell = ("type", str_), ("timestamp", int_), ("abilityGameID", int_)
     try:
-        damage, taken, fight = places.log_side(MC, layout, r)
+        theirs, fight = places.log_rows(MC, layout, r)
         tank = next(iter(r.by_role("tank")), None)
         made = pl.LazyFrame(sorted(made_of(r)), schema=dict(ts=int_, member=int_, spell=int_), orient="row").unique().with_columns(made=lit(True))
         place = dict(kind=kind, member=("sourceID", int_), ts=ts, spell=spell, target=("targetID", int_), x=("x", pl.Float64), y=("y", pl.Float64),
@@ -296,11 +294,11 @@ def log_side(selector, layout_path, cache_dir):
     for g, t in got["deaths"].iter_rows():
         later = placed.filter((col("member") == g) & (col("t") > t + 1))["t"]
         dead[g].append((t, later[0] if later.len() else fight.n))
-    read, _, why = route_phases.of_log(layout, r, (damage, fight))
+    read, _, why = route_phases.of_log(layout, r, fight)
     if why:
         raise MC.Fail(f"log {selector} has no phases: {why}")
     phases, events = cut_phases(read, fight.n)
-    hits = pl.LazyFrame(taken, schema=TAKEN, orient="row").filter(col("spell") != 0, col("original") != 0).select("t", member="guid", spell="spell")
+    hits = theirs.blows.lazy().filter(col("spell") != 0, col("original") != 0).select("t", member="guid", spell="spell")
     rows = {**{name: empty(shape) for name, shape in SIDE_ROWS.items()}, "raw": raw, "track": track, "hits": hits, "enemy": enemy, "stops": stops}
     return dict(label=str(selector), log=True, end=fight.n, tank=tank, members={g: dict(spec=p["spec"], role=p["role"]) for g, p in players.items()},
                 dead=dict(dead), phases=phases, events=events, notes=route_phases.said(read, f"log {selector}"), clock=r.clock(),
@@ -313,7 +311,7 @@ def key_side(db, ours, k, rows, layout, label):
     """One key of `archive.read_keys`: what `read_key` gives without its rows, which `key_frames` reads for all keys together."""
     P = MC.Party(ours, k.run, k.group, k.start_ms, k.level, k.instance)
     P.members = k.members
-    fight = places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end)
+    fight = rows.side
     dead = {}
     for g in k.members:
         back = sorted(t for t, who in rows.revived if who == g)
@@ -461,7 +459,7 @@ def one_key(path, run, instance, layout_path, label):
     """(one key as `key_side` has it, its rows as the frames `plain` takes)."""
     layout, db = places.Layout(Path(layout_path)), arc.Archive(f"{path}:{run}")
     k = next(k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == instance)
-    side = key_side(db, MC.Ours(str(path)), k, db.read(k), layout, label)
+    side = key_side(db, MC.Ours(str(path)), k, db.read(k, layout=layout), layout, label)
     return side, {name: x.drop("k") for name, x in key_frames([side]).items()}
 
 
@@ -1120,7 +1118,7 @@ def collect(specs, ref=None, dungeon=None, party=None, level=None, cache=None, r
         read_logs(lambda run: deferred(log_side, run, str(layout), cache))
         route_layout, ours = places.Layout(Path(layout)), {}
         sides_ = [key_side(db, ours.get(db.path) or ours.setdefault(db.path, MC.Ours(str(db.path))), k, rows, route_layout, label(db, k))
-                  for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found]))]
+                  for (db, k), rows in zip(found, arc.read_keys([(db, k, None) for db, k in found], route_layout))]
     pairs = [(s, logs[c]) for s, (_, k) in zip(sides_, found) if (c := chosen(k))]
     if not pairs:
         raise MC.Fail("no stored log to compare these keys with: " + "; ".join(notes or ["mplus-ref list"]))

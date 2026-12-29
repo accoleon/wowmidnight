@@ -120,9 +120,9 @@ def ref_side(layout_path, selector, cache_dir):
 
 def read_ref(layout, r):
     players, owner, (_, abilities) = r.players(), r.owner(), r.master()
-    damage, _, side = places.log_side(MC, layout, r)
+    side = places.log_rows(MC, layout, r)[1]
     selector = str(r.record.get("run_id") or r.selector)
-    read, _, why = phases.of_log(layout, r, (damage, side))
+    read, _, why = phases.of_log(layout, r, side)
     if why:
         raise places.Fail(f"log {selector} has no phases: {why}")
     bounds = phases.bounds(read)
@@ -234,19 +234,35 @@ def log_sides(selectors, layout_path, cache_dir):
     return out
 
 
+_READ = {}      # (data file, archive, run, instance) -> (archive, mplus-run `Key`, `KeyRows`, `phases.of_key`), None without such a key
+
+
+def read_parties(layout, parties):
+    """The entries of `_READ` of these parties, those not read before in one read."""
+    names, asked = {P: (str(layout.file), str(P.db.path), P.run, P.instance) for P in parties}, {}
+    for name in names.values():
+        if name not in _READ and name not in asked:
+            db = arc.Archive(f"{name[1]}:{name[2]}", MC.runtime_root())
+            key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == name[3]), None)
+            if key is None:
+                _READ[name] = None
+            else:
+                asked[name] = db, key, None
+    for (name, (db, key, _)), rows in zip(asked.items(), arc.read_keys(list(asked.values()), layout) if asked else ()):
+        _READ[name] = str(db.path), key, rows, phases.of_key(layout, db.path, key, rows)
+    return [_READ[name] for name in names.values()]
+
+
 def collect(ctx, dungeon=None):
     """(log sides, key sides)."""
     layout = places.Layout(dungeon_file(ctx.ref, dungeon))
-    refs = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)]))
-    logs, found, names = log_sides(refs, str(layout.file), str(ctx.ref.cache.dir)), [], {}
-    for i, (P, label) in enumerate(labels(ctx).items()):
-        db = arc.Archive(f"{P.db.path}:{P.run}")
-        key = next((k for k in db.keys(MC.SPEC_NAMES, layout.mode) if k.instance == P.instance), None)
-        if key is None:
+    refs, names = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)])), labels(ctx)
+    logs, found = log_sides(refs, str(layout.file), str(ctx.ref.cache.dir)), read_parties(layout, list(names))
+    for P, got in zip(names, found):
+        if got is None:
             raise MC.Fail(f"{P.db.path} run {P.run} holds no keystone of instance {P.instance} in {layout.name}")
-        rows = db.read(key)
-        found.append((P.db.path, key, rows, places.Side(layout, rows.damage, [x for x in rows.taken if x.entry], rows.end), None))
-        names[i] = label
+    found = [(path, key, rows, rows.side, read) for path, key, rows, read in found]
+    names = dict(enumerate(names.values()))
     return logs, key_sides(layout, found, names) if found else []
 
 

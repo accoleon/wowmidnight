@@ -31,20 +31,22 @@ for path in sys.argv[3:]:
     keys = db.keys(M.SPEC_NAMES, layout.mode)
     for span in (None, 300):
         a = time.perf_counter()
-        got = arc.read_keys([(db, k, span) for k in keys])
+        got = arc.read_keys([(db, k, span) for k in keys], layout)
         b = time.perf_counter()
         want = [odb.read(k, span) for k in odb.keys(M.SPEC_NAMES, layout.mode)]
         c, bad = time.perf_counter(), []
         for g, w in zip(got, want):
             for name in vars(w):
                 x, y = getattr(g, name), getattr(w, name)
+                if name == "damage":
+                    y = [(*v[:4], *v[5:]) for v in y]
                 if name in ("damage", "taken", "healed"):
                     x, y = [tuple(v) for v in x], [tuple(v) for v in y]
                 if name != "key" and x != y:
                     where = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), None) if isinstance(x, list) else None
                     bad.append(f"{g.key.label} {name}" + (f" {len(x)}/{len(y)} at {where}: {x[where]} {y[where]}" if where is not None else f" {len(x) if hasattr(x, '__len__') else x}/{len(y) if hasattr(y, '__len__') else y}"))
         d = time.perf_counter()
-        sides = [places.Side(layout, g.damage, [x for x in g.taken if x.entry], g.end) for g in got]
+        sides = [g.side for g in got]
         e = time.perf_counter()
         for g, s, w in zip(got, sides, want):
             o = oplaces.Side(layout, w.damage, [x for x in w.taken if x.entry], w.end)
