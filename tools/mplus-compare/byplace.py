@@ -24,7 +24,7 @@ import places  # noqa: E402
 import phases  # noqa: E402  (the phases of a side by its route's `phase` lines)
 import polars as pl  # noqa: E402
 from frames import seconds, zero  # noqa: E402
-from polars import col, lit  # noqa: E402
+from polars import col, lit, when  # noqa: E402
 
 MC = None
 NAMES = ("abilities", "uptime", "presses")
@@ -182,7 +182,7 @@ def key_sides(layout, keys, labels=None):
     ours = MC.sides.Ours(parties)
     blows, casts = ours.our_hits(wins).filter(col("amount") != 0), ours.casts(wins, ("rotation", "heal", "cooldown", "item", "lust"))
     second = (seconds(col("t")) - seconds(col("start"))).cast(pl.Int64)      # the whole second of the key
-    struck = blows.filter(~col("by_pet")).join(ours.members(wins).select("party", "guid", "start"), on=["party", "guid"]).select("party", "guid", "t", second=second).sort("t").collect().lazy()
+    struck = blows.filter(~col("by_pet")).join(ours.members(wins).select("party", "guid", "start"), on=["party", "guid"]).select("party", "guid", "t", second=second).sort("t").pipe(frames.shared)
     held = frames.held(parties, {i: int(w.hi) for i, (_, w) in enumerate(wins)}).with_columns(a=col("a").fill_null(0), b=col("b").fill_null(1 << 60))
     who = ["party", "guid"]
     # the seconds of the first and the last blow under an aura, and every second with a blow between
@@ -191,22 +191,21 @@ def key_sides(layout, keys, labels=None):
              .select(*who, "spell", second=pl.int_ranges("first", col("last") + 1)).explode("second").unique())
     potion = frames.payload(parties, {"consumable": ("used",)}, dict(spell=pl.Int64, category=pl.String), {i: (w.lo, w.hi) for i, (_, w) in enumerate(wins)}).filter(
         col("category") == "damage_potion", zero("spell") != 0)
-    seen = struck.select(*who, "second").unique()
+    seen = struck.select(*who, "second").unique().pipe(frames.shared)
     member = col("guid").cast(pl.String).alias("member")
     at = seconds(col("t") - col("start")).round(3)
     start = ours.members(wins).select(*who, "start")
-    got = dict(zip(("dmg", "active", "struck", "casts", "potions"), pl.collect_all([
-        blows.join(start, on=who).select("party", member, t=at, spell="own_spell", amount="amount", mark="reflected"),
-        under.join(seen, on=[*who, "second"], how="semi").select("party", member, "second", "spell"), seen.select("party", member, "second"),
-        casts.join(start, on=who).sort("party", "place", "t", "rank", "nth", "id").select("party", member, t=at, spell="spell"),
-        potion.join(ours.members(wins).select(*who, "lo", "hi"), on=who).filter(col("t").is_between("lo", "hi")).select("party", "spell").unique().sort("party", "spell")])))
+    got = dict(
+        dmg=blows.join(start, on=who).select("party", member, t=at, spell="own_spell", amount="amount", mark="reflected"),
+        active=under.join(seen, on=[*who, "second"], how="semi").select("party", member, "second", "spell"), struck=seen.select("party", member, "second"),
+        casts=casts.join(start, on=who).select("party", member, t=at, spell="spell", rank="rank", nth="nth", id="id"),
+        potions=potion.join(ours.members(wins).select(*who, "lo", "hi"), on=who).filter(col("t").is_between("lo", "hi")).select("party", "spell").unique())
     out = []
     for i, (path, key, rows, _, _) in enumerate(keys):
-        mine = {kind: x.filter(col("party") == i).drop("party") for kind, x in got.items()}
         between, why = bounds[i]
         out.append(dict(label=(labels or {}).get(i) or key.label, log=False, places=intervals(between, rows.end, False), order=[n for n, _, _ in between], wipes=sorted(rows.wipes),
-                        members=[[str(g), m["spec"]] for g, m in sorted(key.members.items())], potions=mine.pop("potions")["spell"].to_list(), recorded=[], names={},
-                        auras="member_aura" in parties[i].db.names, frames=mine) | ({"unplaced": why} if why else {}))
+                        members=[[str(g), m["spec"]] for g, m in sorted(key.members.items())], recorded=[], names={},
+                        auras="member_aura" in parties[i].db.names, party=i, frames=got) | ({"unplaced": why} if why else {}))
     return out
 
 
@@ -221,12 +220,16 @@ def log_sides(selectors, layout_path, cache_dir):
     for selector in selectors:
         side = dict(ref_side(layout_path, selector, cache_dir))
         rows = lambda kind: [(g, *x) for g, v in side.pop(kind).items() for x in v]  # noqa: B023, E731
-        dmg, casts, active = rows("dmg"), rows("casts"), rows("active")
+        dmg, casts, active, potions = rows("dmg"), rows("casts"), rows("active"), side.pop("potions")
         shape = dict(member=pl.String, t=pl.Float64, spell=pl.Int64)
-        side["frames"] = dict(
-            dmg=pl.DataFrame(dmg, schema={**shape, "amount": pl.Int64, "mark": pl.Int64}, orient="row").with_columns(col("mark") != 0), casts=pl.DataFrame(casts, schema=shape, orient="row"),
-            struck=pl.DataFrame([x[:2] for x in active], schema=dict(member=pl.String, second=pl.Int64), orient="row"),
-            active=pl.DataFrame(active, schema=dict(member=pl.String, second=pl.Int64, spell=pl.List(pl.Int64)), orient="row").explode("spell").drop_nulls())
+        order = [lit(0, pl.Int64).alias(name) for name in ("rank", "nth")]
+        found = dict(
+            dmg=pl.LazyFrame(dmg, schema={**shape, "amount": pl.Int64, "mark": pl.Int64}, orient="row").with_columns(col("mark") != 0),
+            casts=pl.LazyFrame(casts, schema=shape, orient="row").with_row_index("id").with_columns(col("id").cast(pl.Int64), *order),
+            struck=pl.LazyFrame([x[:2] for x in active], schema=dict(member=pl.String, second=pl.Int64), orient="row"),
+            active=pl.LazyFrame(active, schema=dict(member=pl.String, second=pl.Int64, spell=pl.List(pl.Int64)), orient="row").explode("spell").drop_nulls(),
+            potions=pl.LazyFrame({"spell": potions}, schema=dict(spell=pl.Int64)))
+        side.update(party=0, frames={kind: x.with_columns(party=lit(0, pl.Int64)) for kind, x in found.items()})
         out.append(side)
     return out
 
@@ -249,9 +252,16 @@ def collect(ctx, dungeon=None):
 
 # ---------------------------------------------------------------- counting
 
+COLUMNS = dict(dmg=("member", "t", "spell", "amount", "mark"), casts=("member", "t", "spell", "rank", "nth", "id"), struck=("member", "second"), active=("member", "second", "spell"),
+               potions=("spell",))
+
+
 def table(sides, kind):
-    """The rows of a kind of every side, `side` its number among them."""
-    return pl.concat([s["frames"][kind].lazy().with_columns(side=lit(i, pl.Int64)) for i, s in enumerate(sides)])
+    """The rows of a kind of every side, `side` its number among them. Sides read together share a frame, each its `party`."""
+    held = {}
+    for i, s in enumerate(sides):
+        held.setdefault(id(s["frames"][kind]), (s["frames"][kind].lazy(), []))[1].append((s["party"], i))
+    return pl.concat([x.join(pl.LazyFrame(at, schema=dict(party=pl.Int64, side=pl.Int64), orient="row"), on="party").select("side", *COLUMNS[kind]) for x, at in held.values()])
 
 
 class Book:
@@ -259,21 +269,19 @@ class Book:
     name."""
 
     def __init__(self, sides):
-        self.spells = MC.Spells(extra={int(i): n for s in sides for i, n in s["names"].items()}, db2=False)
-        found = pl.concat([table(sides, kind).select("spell").unique() for kind in ("dmg", "casts", "active")]).unique().drop_nulls().collect().to_series().to_list()
-        self.want = {*found, *(x for s in sides for x in (*s["recorded"], *s["potions"]))}
-        missing = self.want - set(self.spells.names) - {0, 1}
-        if missing:
-            named = spell_table()
-            self.spells.names.update({i: named[i] for i in missing if named.get(i)})
+        self.sides, self.spells = sides, MC.Spells(extra={int(i): n for s in sides for i, n in s["names"].items()}, db2=False)
 
     def name(self, spell):
-        return "Melee" if spell in (0, 1) else self.spells.name(spell)
+        if spell in (0, 1):
+            return "Melee"
+        if spell not in self.spells.names and (found := spell_table().get(spell)):
+            self.spells.names[spell] = found
+        return self.spells.name(spell)
 
-    def frame(self, of=lambda name: name):
-        """`of` the name of every spell of the sides."""
-        ids = sorted(self.want)
-        return pl.LazyFrame({"spell": ids, "name": [of(self.name(i)) for i in ids]}, schema=dict(spell=pl.Int64, name=pl.String))
+    def frame(self, kind, of=lambda name: name):
+        """`of` the name of every spell in the sides' rows of a kind."""
+        shape = dict(spell=pl.Int64, name=pl.String)
+        return frames.deferred(table(self.sides, kind).select("spell").unique(), lambda x: pl.DataFrame({"spell": x["spell"], "name": [of(self.name(i)) for i in x["spell"]]}, schema=shape), shape)
 
 
 @functools.cache
@@ -371,10 +379,10 @@ def abilities(logs, keys, length=LENGTH_S):
         "missing = reference - ours; creature's spell = damage a member deals with a spell the creatures use on the party"])
     sides, specs, places_ = logs + keys, both_specs(logs, keys), order_of(logs + keys)
     found, windows = compared(logs, keys, length, specs)
-    hits = inside(windows, table(sides, "dmg"), "t").join(Book(sides).frame(), on="spell")
+    hits = inside(windows, table(sides, "dmg"), "t").join(Book(sides).frame("dmg"), on="spell")
+    got = yield dict(hits=hits.group_by("place", "spec", "i", "name").agg((col("amount") * col("pairs")).sum(), n=col("pairs").sum(), mark=col("mark").any()))
     summed, marks = defaultdict(lambda: ({}, {})), defaultdict(set)
-    for place, spec, i, name, amount, n, mark in hits.group_by("place", "spec", "i", "name").agg(
-            (col("amount") * col("pairs")).sum(), n=col("pairs").sum(), mark=col("mark").any()).collect().rows():
+    for place, spec, i, name, amount, n, mark in got["hits"].rows():
         summed[place, spec][i][name] = amount, n
         if mark:
             marks[place, spec].add(name)
@@ -429,16 +437,16 @@ def uptime(logs, keys, length=LENGTH_S):
     one = lambda n: POTION if n in POTIONS else HASTE if n in HASTES else n  # noqa: E731
     book = Book(sides)
     recorded = {one(book.name(s)) for x in logs for s in x["recorded"]}
-    up = table(sides, "active").join(book.frame(one), on="spell")
+    up = table(sides, "active").join(book.frame("active", one), on="spell").pipe(frames.shared)
     specs = both_specs(logs, keys)
     found, windows = compared(logs, keys, length, specs)
     windows = windows.with_columns(a=col("a").floor())
-    blows, under, ever = pl.collect_all([
-        inside(windows, table(sides, "struck"), "second").group_by("place", "spec", "i").agg(col("pairs").sum()),
-        inside(windows, up.select("side", "member", "second", "name").unique(), "second").group_by("place", "spec", "i", "name").agg(col("pairs").sum()),
-        up.filter(col("side") >= len(logs)).select("name").unique()])
-    counts, helds = {x[:3]: x[3] for x in blows.rows()}, defaultdict(Counter)
-    for place, spec, i, name, n in under.rows():
+    got = yield dict(
+        blows=inside(windows, table(sides, "struck"), "second").group_by("place", "spec", "i").agg(col("pairs").sum()),
+        under=inside(windows, up.select("side", "member", "second", "name").unique(), "second").group_by("place", "spec", "i", "name").agg(col("pairs").sum()),
+        ever=up.filter(col("side") >= len(logs)).select("name").unique())
+    counts, helds = {x[:3]: x[3] for x in got["blows"].rows()}, defaultdict(Counter)
+    for place, spec, i, name, n in got["under"].rows():
         helds[place, spec, i][name] = n
     rows, unrecorded = [], set()
     for place in order_of(sides):
@@ -452,7 +460,7 @@ def uptime(logs, keys, length=LENGTH_S):
                 if abs(r - o) >= UPTIME_GAP:
                     rows.append((place, spec, buff, r, o, "not in these windows of ours" if not held[1][buff] else "not in these windows of the logs" if not held[0][buff] else ""))
     at = order_of(logs + keys)
-    ever = set(ever["name"])
+    ever = set(got["ever"]["name"])
     never = defaultdict(set)
     for place, spec, buff, r, o, _ in rows:
         if buff not in ever:
@@ -469,20 +477,19 @@ def uptime(logs, keys, length=LENGTH_S):
     return sec, rows
 
 
-def uses(sides, book, potions):
-    """[[(t, spec, what, spell name)] of each side, in the order of t]. A cast within USE_GAP_S of the one before it of the same thing is that use."""
-    things = [(spec, name, spec, POTION) for spec in specs_of(sides) for name in potions]
-    things += [(spec, name, PARTY, HASTE) for spec in specs_of(sides) for name in HASTES - potions]
-    things += [(spec, name, spec, name) for spec in specs_of(sides) for name in set(MAJOR.get(spec, ())) - potions - HASTES]
-    named = pl.LazyFrame(things, schema=dict(spec=pl.String, name=pl.String, who=pl.String, what=pl.String), orient="row")
+def uses(sides, book):
+    """The uses (side, t, who, what, spell name) of the damage potions, the raid haste and each specialization's major cooldowns. A cast within USE_GAP_S of the one
+    before it of the same thing is that use."""
     members = pl.LazyFrame([(i, g, spec) for i, s in enumerate(sides) for g, spec in s["members"]], schema=dict(side=pl.Int64, member=pl.String, spec=pl.String), orient="row")
+    major = pl.LazyFrame([(spec, name, True) for spec in sorted(specs_of(sides)) for name in sorted(set(MAJOR.get(spec, ())))], schema=dict(spec=pl.String, name=pl.String, major=pl.Boolean), orient="row")
+    drunk = pl.concat([table(sides, "potions").join(book.frame("potions"), on="spell").select("name"), pl.LazyFrame({"name": sorted(POTIONS)})]).unique().with_columns(potion=lit(True))
+    haste, potion = col("name").is_in(sorted(HASTES)), col("potion").is_not_null()
     one = ["side", "member", "what"]
-    rows = (table(sides, "casts").join(book.frame(), on="spell").join(members, on=["side", "member"]).join(named, on=["spec", "name"]).sort("t", maintain_order=True)
-            .filter((col("t") - col("t").shift(1).over(one) >= USE_GAP_S).fill_null(True)).select("side", "t", "who", "what", "name").collect().rows())
-    out = [[] for _ in sides]
-    for i, *use in rows:
-        out[i].append(tuple(use))
-    return [sorted(x) for x in out]
+    return (table(sides, "casts").join(book.frame("casts"), on="spell").join(members, on=["side", "member"]).join(drunk, on="name", how="left").join(major, on=["spec", "name"], how="left")
+            .filter(potion | haste | col("major")).with_columns(who=when(~potion & haste).then(lit(PARTY)).otherwise("spec"),
+                                                               what=when(potion).then(lit(POTION)).when(haste).then(lit(HASTE)).otherwise("name"))
+            .sort(*one, "t", "rank", "nth", "id").filter((col("t") - col("t").shift(1).over(one) >= USE_GAP_S).fill_null(True)).select("side", "t", "who", "what", "name")
+            .sort("side", "t", "who", "what", "name"))
 
 
 def presses(logs, keys):
@@ -496,8 +503,10 @@ def presses(logs, keys):
         "than half on the other"])
     sides = logs + keys
     book = Book(sides)
-    potions = POTIONS | {book.name(s) for k in keys for s in k["potions"]}
-    used = uses(sides, book, potions)
+    got = yield dict(uses=uses(sides, book))
+    used = [[] for _ in sides]
+    for i, *use in got["uses"].rows():
+        used[i].append(tuple(use))
     at = order_of(sides)
     things = sorted({(who, what) for u in used for _, who, what, _ in u}, key=lambda x: (x[0] != PARTY, x[0], x[1] != POTION, x[1]))
     place_of = lambda side, t: next((p for p, (a, b) in side["places"].items() if a <= t < b), "-")
@@ -534,17 +543,15 @@ def presses(logs, keys):
     return sec, [x for x in table if x["flag"]]
 
 
-def sections(name, logs, keys, length=LENGTH_S):
-    """One of NAMES as a section; it names the logs that have places without a start."""
-    sec = one_section(name, logs, keys, length)
-    return sec
-
-
-def one_section(name, logs, keys, length):
-    if name != "presses" and not keys:
-        sec = MC.Section(name, f"{name}: not run")
-        sec.notes.append("it compares our keys with the logs: no --ours party")
-        return sec
+def section(name, logs, keys, length=LENGTH_S):
+    """One of NAMES: a generator as the other analyses are, of (its Section, its rows)."""
     if name == "presses":
-        return presses(logs, keys)[0]
-    return (abilities if name == "abilities" else uptime)(logs, keys, length)[0]
+        return presses(logs, keys)
+    return (abilities if name == "abilities" else uptime)(logs, keys, length) if keys else none(name)
+
+
+def none(name):
+    sec = MC.Section(name, f"{name}: not run")
+    sec.notes.append("it compares our keys with the logs: no --ours party")
+    yield {}
+    return sec, None

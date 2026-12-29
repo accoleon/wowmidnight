@@ -4283,7 +4283,7 @@ def place_options(f):
 def run_places(names, kw, ctx):
     """The sections of byplace.NAMES asked for, from one read of the logs and keys."""
     logs, keys = byplace.collect(ctx, kw["dungeon"])
-    return [byplace.sections(n, logs, keys, kw["length"]) for n in names]
+    return [sec for sec, _ in frames.finished([byplace.section(n, logs, keys, kw["length"]) for n in names])]
 
 
 def make_place_command(name):
