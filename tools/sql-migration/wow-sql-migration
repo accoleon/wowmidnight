@@ -29,6 +29,7 @@ See tools/sql-migration/README.md for the full contract.
 """
 
 import argparse
+import gc
 import hashlib
 import json
 import os
@@ -37,7 +38,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 sys.dont_write_bytecode = True
+import landing_lock  # noqa: E402
 import sqlrows  # noqa: E402
 
 PROG = "wow-sql-migration"
@@ -410,40 +413,70 @@ def read_text(path):
         return ""
 
 
+def parsed_store():
+    """The parsed writes shared by every checkout: $RUNTIME_ROOT/cache/sql-writes."""
+    return sqlrows.ParsedStore(str(landing_lock.runtime_root() / "cache" / "sql-writes"))
+
+
 class Files:
     """The scanned files of one database: text and parsed writes, read once."""
 
     def __init__(self, by_name, schema):
         self.by_name = by_name
         self.schema = schema
+        self.store = parsed_store()
         self._text = {}
-        self._writes = {}
+        self._tables = {}       # name -> {table: encoded writes}
+        self._writes = {}       # (name, table) -> writes
 
     def text(self, name):
         if name not in self._text:
             self._text[name] = read_text(sorted(self.by_name[name])[0][1])
         return self._text[name]
 
-    def writes(self, name):
-        if name not in self._writes:
-            self._writes[name] = sqlrows.file_writes(self.text(name), self.schema)
-        return self._writes[name]
+    def _load(self, names):
+        """Read the parsed writes of the files, parsing the ones the store does not have."""
+        missing = []
+        for name in names:
+            if name not in self._tables:
+                self._tables[name] = self.store.get(self.text(name), self.schema)
+                if self._tables[name] is None:
+                    missing.append(name)
+        for name, tables in zip(missing, self.store.parse_all([self.text(n) for n in missing], self.schema)):
+            self._tables[name] = tables
+
+    def writes(self, name, tables=None):
+        """The writes of a file, or those in some tables."""
+        self._load([name])
+        out = []
+        for table, encoded in self._tables[name].items():
+            if tables is None or table in tables:
+                if (name, table) not in self._writes:
+                    self._writes[name, table] = self.store.decode(encoded)
+                out.extend(self._writes[name, table])
+        return out
+
+    def other_writes(self, text):
+        """The writes of a text that is not one of the scanned files."""
+        tables = self.store.get(text, self.schema)
+        if tables is None:
+            tables = self.store.parse(text, self.schema)
+        return [w for encoded in tables.values() for w in self.store.decode(encoded)]
 
     def index(self, names, against):
         """The rows ``names`` write in the tables ``against`` write."""
-        tables = {w.table for name in against for w in self.writes(name)}
+        self._load(sorted(set(names) | set(against)))
+        tables = {table for name in against for table in self._tables[name]}
         index = sqlrows.RowIndex()
         for name in names:
-            low = self.text(name).lower()
-            if any(table in low for table in tables):
-                index.add(name, [w for w in self.writes(name) if w.table in tables])
+            index.add(name, self.writes(name, tables))
         return index
 
     def shared(self, first, second):
         """The tables in which the two files write one row."""
-        low = self.text(second).lower()
-        mine = [w for w in self.writes(first) if w.table in low]
-        return sqlrows.shared_tables(mine, self.writes(second)) if mine else []
+        self._load([first, second])
+        tables = self._tables[first].keys() & self._tables[second].keys()
+        return sqlrows.shared_tables(self.writes(first, tables), self.writes(second, tables)) if tables else []
 
 
 def order_conflicts(files, running, applied_names, ours):
@@ -749,7 +782,7 @@ def cmd_check(args):
             if old is not None and old != files.text(name):
                 # A row that moved to another subject file of the same boot has an owner.
                 remade = remade_tables(files.text(name))
-                before = [w for w in sqlrows.file_writes(old, files.schema) if w.table.lower() not in remade]
+                before = [w for w in files.other_writes(old) if w.table.lower() not in remade]
                 dropped = dropped_rows(before, files.writes(name))
                 if dropped:
                     dropped = dropped_rows(before, files.writes(name), [files.writes(n) for n in moving if n != name])
@@ -1091,6 +1124,7 @@ def build_parser():
 
 def main(argv=None):
     global _json_mode
+    gc.disable()        # millions of small values that live until the exit: a collection only costs time
     words = sys.argv[1:] if argv is None else argv
     if words[:1] == ["next"]:
         err("the fork's SQL files carry no date: `owner <table> <column>=<value>` names the file to edit, "

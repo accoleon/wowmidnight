@@ -113,6 +113,8 @@ make_root() {
     cp "$repo/tools/stack/readiness.sh" "$root/tools/stack/readiness.sh"
     # The real migration tool (guards delegates to it); it reads the stub docker's empty updates table.
     cp -R "$repo/tools/sql-migration" "$root/tools/"
+    mkdir -p "$root/tools/lib"
+    cp "$repo/tools/lib/landing_lock.py" "$root/tools/lib/"
     write_fixture_stubs "$root" "$bin"
 
     # --- the live-surface inputs the promotion/conf gates read ----------------------------

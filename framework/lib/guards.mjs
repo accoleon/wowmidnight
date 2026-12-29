@@ -1913,28 +1913,25 @@ function scanConfKeys(runner) {
   // The vocabulary is the branch's own `worldserver.conf.dist`: a dotted literal is a config key when the
   // dist documents it, or when it is in our `Bot.*` namespace. That rule keeps the scan honest both ways -
   // a logger name (`lfg.teleport`), a DB2 file or a DLL is not documented and is not policed, while a
-  // documented key this conf lacks is a real per-read WARN. The vocabulary goes *into the pattern* rather
-  // than being filtered afterwards: the unfiltered tree sweep is 765 KB of logger and DB2 lines, and what
-  // this scan misses it misses silently. `(sv)?` carries the string-view literals; POSIX ERE, so it is a
-  // capturing group - `(?:…)` makes GNU grep warn and drop the pattern.
-  const callPattern = (key) => `[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"${key.replace(/\./g, "\\.")}"\\s*(sv)?\\s*,`;
-  const vocabArgs = [...dist.keys()].map((k) => ["-e", callPattern(k)]).flat();
-  const ourArgs = ["-e", '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"Bot\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,'];
+  // documented key this conf lacks is a real per-read WARN. The sweep finds every call with
+  // a dotted literal and the vocabulary filters its lines here: one pattern on `git grep`'s threads is several
+  // times faster than one pattern per key. `(sv)?` carries the string-view literals (POSIX ERE).
+  const callPattern = '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"[A-Za-z][A-Za-z0-9_.]*\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,';
   const callRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"([A-Za-z][A-Za-z0-9_.]*\.[A-Za-z0-9_.]+)"\s*(sv)?\s*,/g;
   const diffCallRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"([A-Za-z][A-Za-z0-9_.]*)"\s*(sv)?\s*,/g;
 
   // Pass one: every dotted literal the current tree passes to a call. No call-name filter: our own helpers
   // wrap the getter (`ConfigSecondsToMs("Bot.Questing.KillTimeout", …)`).
-  const r = run("grep", ["-rnE", "--include=*.cpp", "--include=*.h", ...vocabArgs, ...ourArgs, `${cfg.tree}/src`]);
+  const r = gitc(["grep", "--untracked", "-nE", "-e", callPattern, "--", "src/*.cpp", "src/*.h"]);
   if (r.code !== 0 && r.code !== 1)
-    return { read: new Map(), series: 0, undocumented: [], error: r.err || `grep exited ${r.code}` };
+    return { read: new Map(), series: 0, undocumented: [], error: r.err || `git grep exited ${r.code}` };
   for (const line of lines(r.out)) {
     const m = /^([^:]+):(\d+):(.+)$/.exec(line);
     if (!m) continue;
     const content = m[3];
     for (const hit of content.matchAll(callRe))
       if (dist.has(hit[1]) || hit[1].startsWith("Bot."))
-        add(hit[1], defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${m[1]}:${m[2]}`);
+        add(hit[1], defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${cfg.tree}/${m[1]}:${m[2]}`);
   }
 
   // Pass two: what the framework branch adds - provenance, plus the one thing the vocabulary cannot see

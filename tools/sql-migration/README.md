@@ -163,6 +163,9 @@ The live query is exactly
 
 ## Deliberate behaviours (read before filing a bug)
 
+* **A file is parsed once per content.** `check` and `restamp` keep the rows each file writes in
+  `$RUNTIME_ROOT/cache/sql-writes`; a changed file, table definition or parser is parsed again, and an
+  entry unused for 14 days is deleted. The folder can be deleted at any time.
 * **Errors go to stderr in every mode.** `--json` guarantees exactly one JSON
   document on stdout; the report itself is the only thing on stdout.
 * **Ledger unavailable → exit 2, even if blockers were also found.** A check that
