@@ -37,7 +37,7 @@ def summed(fights, idle_gap_s, shares):
     plan = dict(
         seconds=hits.group_by("fight", second=second).agg(col("amount").sum()), took=hits.group_by("fight", "target").agg(col("amount").sum()),
         strikes=hits.filter(dealt).sort("fight", "guid", "t").with_columns(k=((col("t") - col("t").shift(1)).over("fight", "guid") > idle_gap_s).fill_null(True).cum_sum())
-        .group_by("fight", "guid", "k").agg(a=col("t").min(), b=col("t").max()).sort("fight", "guid", "a").drop("k"),
+        .group_by("fight", "guid", "k").agg(a=col("t").min(), b=col("t").max(), id=col("id").min()).sort("fight", col("id").min().over("fight", "guid"), "a").drop("k", "id"),
         windows=hits.join(in_boss, on=["fight", "id"], how="anti").group_by("fight", w=(col("t") / WINDOW_S).floor()).agg(creatures=col("target").n_unique()).sort("fight", "w").drop("w"),
         dealt=first(there, [*at, "guid"], col("amount").sum()), on=first(there.filter(dealt), [*at, "target", "entry"], col("amount").sum()),
         struck=there.filter(dealt).group_by(at).agg(struck=pl.struct(second.alias("second"), "target").n_unique()),

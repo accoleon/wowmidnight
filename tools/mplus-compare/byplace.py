@@ -2,12 +2,10 @@
 raid haste, major cooldowns). A place and where it begins are `mplus-run`'s (`tools/mplus-run/places.py` and the dungeon's data
 file).
 
-Each side, a log or a key of ours, is read into one plain dictionary (`ref_side`, `ours_side`); the sections are counted from those.
+Each side, a log or a key of ours, is a dictionary with its rows as lazy frames (`log_side`, `key_sides`); the sections are counted from those.
 Times are key seconds. `MC` is the mplus-compare module, set by whoever loads this one.
 """
 import functools
-import hashlib
-import json
 import os
 import sys
 from collections import Counter, defaultdict
@@ -90,63 +88,31 @@ def intervals(bounds, end, log):
     return out
 
 
-def ref_side(layout_path, selector, cache_dir):
-    """One log, kept under $RUNTIME_ROOT/cache/mplus-compare until the tools, the data file or the log's pages change."""
-    layout = places.Layout(Path(layout_path))
-    r = MC.resolve_ref(selector, MC.WclCache(cache_dir))
-    state = hashlib.sha256()
-    for f in (HERE / "mplus-compare", HERE / "byplace.py", HERE / "phases.py", HERE / "timeline.py", RUN_DIR / "places.py", HERE.parent / "lib" / "wcl.py",
-              *(p for p in phases.files(layout) if p)):
-        state.update(f.read_bytes())
-    state.update(json.dumps([layout.data, r.record, sorted(r.pages)], sort_keys=True, default=str).encode())
-    kept = MC.runtime_root() / "cache" / "mplus-compare" / f"places-{selector.replace('#', '-')}-{state.hexdigest()[:16]}.json"
-    try:
-        return json.loads(kept.read_text())
-    except (OSError, ValueError):
-        pass
-    try:
-        out = read_ref(layout, r)
-    except places.Fail as e:
-        raise MC.Fail(str(e))
-    try:
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        part = kept.with_suffix(f".{os.getpid()}")
-        part.write_text(json.dumps(out))
-        part.replace(kept)
-    except OSError:
-        pass
-    return out
-
-
-def read_ref(layout, r):
-    players, owner, (_, abilities) = r.players(), r.owner(), r.master()
-    side = places.log_rows(MC, layout, r)[1]
-    selector = str(r.record.get("run_id") or r.selector)
+def log_side(layout, r):
+    """The side of one log, its rows as lazy frames."""
+    side, selector = places.log_rows(MC, layout, r)[1], str(r.record.get("run_id") or r.selector)
     read, _, why = phases.of_log(layout, r, side)
     if why:
         raise places.Fail(f"log {selector} has no phases: {why}")
-    bounds = phases.bounds(read)
-    creature = {e.get("abilityGameID") for e in r.events("DamageTaken") if e.get("targetID") in players and e.get("sourceID") not in players
-                and e.get("sourceID") not in owner} - {places.MELEE}
-    dmg, active, recorded = defaultdict(list), defaultdict(lambda: defaultdict(set)), set()
-    for e in MC.ref_damage_events(r, None, None):
-        src = e.get("sourceID")
-        own = src if src in players else owner.get(src)
-        if e["type"] != "damage" or own is None or e.get("targetID") in players or e.get("targetID") in owner:
-            continue
-        t = r.fs(e["timestamp"])
-        spell = e.get("abilityGameID") or 0
-        dmg[str(own)].append([round(t, 3), spell, e.get("amount", 0) + e.get("absorbed", 0), int(spell in creature)])
-        if src == own:
-            held = {int(x) for x in (e.get("buffs") or "").split(".") if x}
-            active[str(own)][int(t)] |= held
-            recorded |= held
-    casts = {str(a): [[round(t, 3), spell] for t, spell, _, _ in rows] for a, rows in MC.ref_player_casts(r, None, None).items()}
-    return dict(label=selector, log=True, places=intervals(bounds, side.n, True), order=[x["name"] for x in read], wipes=[],
-                members=[[str(a), p["spec"]] for a, p in sorted(players.items())], dmg={g: sorted(v) for g, v in dmg.items()},
-                active={g: [[s, sorted(v)] for s, v in sorted(by.items())] for g, by in active.items()},
-                casts={g: sorted(v) for g, v in casts.items()}, recorded=sorted(recorded), potions=[],
-                names={str(i): n for i, n in sorted(abilities.items()) if n})
+    r.events("Casts", "Friendlies")     # raises where no page covers the fight
+    of, a = MC.sides.of(r, ()), frames.log_actors(r)
+    member, second, kind = col("owner").cast(pl.String).alias("member"), seconds(col("ts") - r.zero_ms), of.log_kind(None)
+    creature = (frames.log_events(r, "DamageTaken", "Friendlies").filter(of.in_window(None), zero("ability") != places.MELEE).join(a.filter("member").select(target="actor"), on="target", how="semi")
+                .join(a.filter("friend").select(source="actor"), on="source", how="anti").select("ability").unique().with_columns(mark=lit(True)))
+    blows = (frames.log_events(r, *kind).filter(col("type") == "damage", of.in_window(None)).join(a.filter(col("owner").is_not_null()).select("owner", source="actor"), on="source")
+             .join(a.filter("friend").select(target="actor"), on="target", how="anti")).pipe(frames.shared)
+    own = blows.filter(col("source") == col("owner")).select("id", member, second=second.cast(pl.Int64)).pipe(frames.shared)
+    held = frames.log_fields(r, *kind, dict(buffs=("buffs", pl.String))).filter(col("buffs") != "").join(own, on="id").select("member", "second", "buffs").unique()
+    shown = dict(
+        dmg=blows.join(creature, on="ability", how="left").select(member, t=second.round(3), spell=zero("ability"), amount=zero("amount") + zero("absorbed"), mark=col("mark").fill_null(False)),
+        casts=of.log_casts(None).select(member=col("actor").cast(pl.String), t=col("s").round(3), spell="spell").sort("member", "t", "spell").with_row_index("id").with_columns(
+            col("id").cast(pl.Int64), rank=lit(0, pl.Int64), nth=lit(0, pl.Int64)),
+        struck=own.select("member", "second").unique(),
+        active=held.with_columns(spell=col("buffs").str.split(".")).explode("spell").filter(col("spell") != "").select("member", "second", col("spell").cast(pl.Int64)).unique(),
+        potions=pl.LazyFrame(schema=dict(spell=pl.Int64)))
+    return dict(label=selector, log=True, party=0, places=intervals(phases.bounds(read), side.n, True), order=[x["name"] for x in read], wipes=[],
+                members=[[str(g), p["spec"]] for g, p in sorted(r.players().items())], names={str(i): n for i, n in sorted(r.master()[1].items()) if n},
+                frames={name: x.with_columns(party=lit(0, pl.Int64)) for name, x in shown.items()})
 
 
 def aura_up(rows):
@@ -204,7 +170,7 @@ def key_sides(layout, keys, labels=None):
     for i, (path, key, rows, _, _) in enumerate(keys):
         between, why = bounds[i]
         out.append(dict(label=(labels or {}).get(i) or key.label, log=False, places=intervals(between, rows.end, False), order=[n for n, _, _ in between], wipes=sorted(rows.wipes),
-                        members=[[str(g), m["spec"]] for g, m in sorted(key.members.items())], recorded=[], names={},
+                        members=[[str(g), m["spec"]] for g, m in sorted(key.members.items())], names={},
                         auras="member_aura" in parties[i].db.names, party=i, frames=got) | ({"unplaced": why} if why else {}))
     return out
 
@@ -214,24 +180,12 @@ def labels(ctx):
     return {P: f"{P.db.label} {P.suffix}" if len(ctx.ours) > 1 else P.suffix for P in ctx.parties}
 
 
-def log_sides(selectors, layout_path, cache_dir):
-    """The sides of these logs, their rows as frames."""
-    out = []
-    for selector in selectors:
-        side = dict(ref_side(layout_path, selector, cache_dir))
-        rows = lambda kind: [(g, *x) for g, v in side.pop(kind).items() for x in v]  # noqa: B023, E731
-        dmg, casts, active, potions = rows("dmg"), rows("casts"), rows("active"), side.pop("potions")
-        shape = dict(member=pl.String, t=pl.Float64, spell=pl.Int64)
-        order = [lit(0, pl.Int64).alias(name) for name in ("rank", "nth")]
-        found = dict(
-            dmg=pl.LazyFrame(dmg, schema={**shape, "amount": pl.Int64, "mark": pl.Int64}, orient="row").with_columns(col("mark") != 0),
-            casts=pl.LazyFrame(casts, schema=shape, orient="row").with_row_index("id").with_columns(col("id").cast(pl.Int64), *order),
-            struck=pl.LazyFrame([x[:2] for x in active], schema=dict(member=pl.String, second=pl.Int64), orient="row"),
-            active=pl.LazyFrame(active, schema=dict(member=pl.String, second=pl.Int64, spell=pl.List(pl.Int64)), orient="row").explode("spell").drop_nulls(),
-            potions=pl.LazyFrame({"spell": potions}, schema=dict(spell=pl.Int64)))
-        side.update(party=0, frames={kind: x.with_columns(party=lit(0, pl.Int64)) for kind, x in found.items()})
-        out.append(side)
-    return out
+def log_sides(layout, refs):
+    """The sides of these logs (`RefFight`s)."""
+    try:
+        return [log_side(layout, r) for r in refs]
+    except places.Fail as e:
+        raise MC.Fail(str(e))
 
 
 _READ = {}      # (data file, archive, run, instance) -> (archive, mplus-run `Key`, `KeyRows`, `phases.of_key`), None without such a key
@@ -256,8 +210,8 @@ def read_parties(layout, parties):
 def collect(ctx, dungeon=None):
     """(log sides, key sides)."""
     layout = places.Layout(dungeon_file(ctx.ref, dungeon))
-    refs, names = list(dict.fromkeys([ctx.ref.selector, *(r.selector for r in ctx.more_refs)])), labels(ctx)
-    logs, found = log_sides(refs, str(layout.file), str(ctx.ref.cache.dir)), read_parties(layout, list(names))
+    names = labels(ctx)
+    logs, found = log_sides(layout, {r.selector: r for r in (ctx.ref, *ctx.more_refs)}.values()), read_parties(layout, list(names))
     for P, got in zip(names, found):
         if got is None:
             raise MC.Fail(f"{P.db.path} run {P.run} holds no keystone of instance {P.instance} in {layout.name}")
@@ -452,7 +406,6 @@ def uptime(logs, keys, length=LENGTH_S):
     # one buff for the potions and one for the raid haste: the sides drink and cast different ones
     one = lambda n: POTION if n in POTIONS else HASTE if n in HASTES else n  # noqa: E731
     book = Book(sides)
-    recorded = {one(book.name(s)) for x in logs for s in x["recorded"]}
     up = table(sides, "active").join(book.frame("active", one), on="spell").pipe(frames.shared)
     specs = both_specs(logs, keys)
     found, windows = compared(logs, keys, length, specs)
@@ -460,7 +413,9 @@ def uptime(logs, keys, length=LENGTH_S):
     got = yield dict(
         blows=inside(windows, table(sides, "struck"), "second").group_by("place", "spec", "i").agg(col("pairs").sum()),
         under=inside(windows, up.select("side", "member", "second", "name").unique(), "second").group_by("place", "spec", "i", "name").agg(col("pairs").sum()),
+        recorded=up.filter(col("side") < len(logs)).select("name").unique(),
         ever=up.filter(col("side") >= len(logs)).select("name").unique())
+    recorded = set(got["recorded"]["name"])
     counts, helds = {x[:3]: x[3] for x in got["blows"].rows()}, defaultdict(Counter)
     for place, spec, i, name, n in got["under"].rows():
         helds[place, spec, i][name] = n

@@ -2187,7 +2187,7 @@ def build_report(dun, main, against, out, span_s, compare=True, give_up=True, ca
         log_sides = {}
         for r in side_refs:
             try:
-                log_sides[r], = mpc.byplace.log_sides([r], str(dun.file), str(runtime / "cache" / "warcraftlogs"))
+                log_sides[r], = mpc.byplace.log_sides(dun, [stored_log(r)])
             except mpc.Fail as e:
                 notes.append(f"log {r} is left out of abilities, uptime and presses: {e}")
         by_place, gaps, steps, main_keys = {}, {}, {}, opened[main_name][1]
