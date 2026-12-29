@@ -134,6 +134,7 @@ def deferred(frame, function, schema=None):
 # ---------------------------------------------------------------- the archive
 
 MAPPED = 1 << 40     # as much of an archive as SQLite can map
+WAIT_MS = 5000       # as long as Python's own sqlite3 waits for a locked database
 
 
 _OPEN = threading.local()       # .found: {path: connection} of a reading thread
@@ -143,6 +144,7 @@ def query(path, sql, live=False):
     """`live`: a database the server still writes. A finished one is mapped into memory: a read of a page is then no system call."""
     if live:
         with adbc.connect(f"file:{path}?mode=ro") as con:
+            fetched(con, f"pragma busy_timeout={WAIT_MS}")      # the server, or another reader, can hold the file for a moment
             return fetched(con, sql)
     found = _OPEN.__dict__.setdefault("found", {})
     if path not in found:

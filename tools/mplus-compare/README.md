@@ -37,7 +37,7 @@ tools/mplus-compare/mplus-compare accept      --ref 26582959 --ours ARCHIVE[:RUN
 | `abilities`, `uptime`, `presses` | by place of the dungeon: damage per spec and ability, buffs, potion and cooldown use ([By place](#by-place)) | DamageDone, DamageTaken and Casts/Friendlies of the whole fight |
 | `timeline` | each member of our keys beside the logged member of its specialization, by phase, its log chosen by route; the largest differences ranked ([By phase](#by-phase)) | Casts, Interrupts and Deaths/Friendlies, Casts/Enemies, DamageDone and DamageTaken/Friendlies of the whole fight |
 | `kills` | whole key, every stored log of about the keys' level beside every key: how long each creature lives, when each role first damages it, the damage on it by specialization, its finished casts, the kill order of each gather, and the creatures that live longer with us ranked ([Kills](#kills)) | DamageDone, DamageTaken and Casts/Friendlies, Casts/Enemies of the whole fight; Deaths and summon events where cached |
-| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It runs its reads and analyses in up to 8 processes at nice 10, on the CPUs its caller may use | all of the above |
+| `all` | every analysis above (`tank-position` only when a cached page carries positions; the three by place only when a dungeon data file names the reference); `--out DIR` writes a markdown report with the ranked gaps. It is one process at nice 10 and one plan ([How it is counted](#how-it-is-counted)); `POLARS_MAX_THREADS` (8) sets its threads | all of the above |
 | `anchors` | the cached reference pages, the reference players and gathers, which of our chains hold the creatures of each, every party's chains | - |
 | `accept` | pass or fail per acceptance point of our keystone runs ([Acceptance](#acceptance)) | a stored run with boss pulls and `enemies`; Casts/Enemies, DamageTaken and DamageDone/Friendlies of the whole fight |
 
@@ -54,6 +54,19 @@ carries the attack row's reason beside it). Healers, the Elemental Shaman and a 
 Paladin) have no row. Both sides are read over the same key seconds: `align` from the window's start to `--until`, else to our party's
 first wipe (the first death of the run of deaths that leaves no member alive), else to the window's end; `mplus-run report` per key
 to its span or its party's first wipe.
+
+## How it is counted
+
+Every analysis is one Polars plan over lazy frames; Python lays out the plan and prints its results.
+
+- `frames.py` holds the sources and the one collect. A source of an archive is one SQLite query a party over ADBC, each read by a thread of
+  its own from the file mapped into memory; one of a log is the Arrow file beside its merged events (`logtables.py`).
+- `sides.py` holds what several analyses read of a log and of our parties in the same words: hits, casts, windows.
+- An analysis is a generator: it yields `{name: LazyFrame}`, is sent the collected frames and returns its section. `frames.attempted` collects the
+  plans of all the analyses that run together at once, so that a source two of them read is read once.
+- `frames.shared` marks a step several branches start from. Polars merges only the branches that stay equal once it has pushed each one's
+  columns and filters down; without the mark every branch reads the archive again.
+- The streaming engine keeps no order: a frame whose order counts is sorted last, by a full key.
 
 ## Inputs
 
@@ -149,7 +162,7 @@ A window the cached pages do not cover stops the command with exit 2 and names t
 
 A place here is a [phase](#phases-and-gathers) of the side's route, from its begin to the next phase's begin (`--dungeon KEY` names the
 data file whose guide marks them; default: the file whose `reference` directory holds the `--ref` run). A log without phases of its own
-route is refused. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`; logs and keys are read in parallel.
+route is refused. A log's reading is kept under `$RUNTIME_ROOT/cache/mplus-compare`; logs and keys are read in one plan each.
 
 The same directory holds what takes long to read and changes seldom. Each file is named by the state of what it is made from, so none is
 read once that changes, and any of them can be deleted:
@@ -157,12 +170,9 @@ read once that changes, and any of them can be deleted:
 | file | holds | named by |
 |---|---|---|
 | `events-CODE-FIGHT-…` | the merged events of one kind of a log (`logevents.py`) | the pages, their files' size and time, `logevents.py`, the Python version |
+| `….arrow`, `….spans` beside it | the columns the plans read of those events, and the spans the pages cover (`logtables.py`) | the same, and the columns |
 | `route-…` | a route of the dungeon guide as the phases read it (`phases.py`) | the guide, the spawns, the code that reads them |
 | `db2-TABLE-…` | the spell names and effects of the game data | the table's file, the columns, the function that makes it |
-
-`all` and `mplus-run report` read the logs' events, the gathers and the keys' rows once and run each analysis in a process forked after that
-(`share` in `mplus-compare`, `forks.py`), which begins with all of it. `Ours.rows` answers from those rows for the kinds in `AHEAD` and asks
-the archive for any other: a kind that several analyses ask for belongs there.
 
 Ratios are taken over a window that begins at the place's first blow on both sides and is equally long on both: `--length`
 seconds (100), cut at the end of the shorter side (its next place, the first wipe of ours in the place, or the end of the
