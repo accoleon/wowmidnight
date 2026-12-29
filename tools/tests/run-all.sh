@@ -27,6 +27,7 @@ SUITES=(
     "tools/framework/tests/land.test.ts | tools/framework/*"
     "tools/framework/tests/squash.test.ts | tools/framework/*"
     "tools/hooks/tests/claude-pretooluse.ts | tools/hooks/*.ts"
+    "tools/hooks/tests/session-sweep.sh | tools/hooks/session-sweep.sh"
     "tools/hooks/tests/slice-rules.ts | tools/hooks/*.ts"
     "tools/isolate/tests/isolate.test.ts | tools/isolate/*"
     "tools/publish/tests/selftest.sh | tools/publish/*"

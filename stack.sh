@@ -1979,6 +1979,13 @@ worktree_dirty() { # worktree_dirty <stack-dir>
     [ -n "$(git -C "$1/tree" status --porcelain 2>/dev/null || true)" ]
 }
 
+# cherry_rows <repo dir> <upstream> <branch> - the `+`/`-` rows of `git cherry`, from the patch-id cache. Nonzero when
+# they could not be read: no rows then prove nothing.
+cherry_rows() {
+    if command -v bun >/dev/null 2>&1; then bun "$ROOT/tools/stack/cherry.mjs" "$@" 2>/dev/null
+    else git -C "$1" cherry "$2" "$3" 2>/dev/null; fi
+}
+
 # branch_in_bots <branch>: true when the branch carries no work `bots` lacks. Either it is an ancestor
 # of `bots`, or every commit on it that `bots` cannot reach is already in `bots` by patch-id: the queue
 # and `work.sh integrate` replay a slice's commits onto `bots` under new hashes, so ancestry alone
@@ -1988,7 +1995,7 @@ branch_in_bots() {
     local br="$1" cherry
     git -C "$TREE" merge-base --is-ancestor "$br" bots 2>/dev/null && return 0
     [ -z "$(git -C "$TREE" rev-list --merges "bots..$br" 2>/dev/null)" ] || return 1
-    cherry="$(git -C "$TREE" cherry bots "$br" 2>/dev/null)" || return 1
+    cherry="$(cherry_rows "$TREE" bots "$br")" || return 1
     [ -n "$cherry" ] && ! grep -q '^+' <<<"$cherry"
 }
 
@@ -2047,6 +2054,54 @@ item_rows() {
 # the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
 # the stack and the marker with it.
 is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
+# squashed_tips <repo dir> - fills SQUASHED_TIPS with the commits the promoted revision's `Squashed-Slice` trailers name,
+# read once per sweep and repository. A squashed slice can itself hold squash commits, so the tips' own trailers are
+# followed until no new tip appears. A tip whose commit git has already pruned is left out.
+SQUASHED_TIPS=""; SQUASHED_TIPS_OF=""
+squashed_tips() {
+    local repo next i
+    repo="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { SQUASHED_TIPS=""; return 0; }
+    [ "$repo" != "$SQUASHED_TIPS_OF" ] || return 0
+    SQUASHED_TIPS=""; SQUASHED_TIPS_OF="$repo"
+    for i in 1 2 3 4 5; do
+        # shellcheck disable=SC2086  # a list of shas
+        next="$(git -C "$1" log --grep='^Squashed-Slice: ' --format='%(trailers:key=Squashed-Slice,valueonly)' \
+                "$PROMOTED_REF" $SQUASHED_TIPS 2>/dev/null | awk 'NF >= 2 {print $2}' | sort -u \
+            | git -C "$1" cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null \
+            | awk '$2 == "commit" {print $1}' | tr '\n' ' ')"
+        [ "$next" != "$SQUASHED_TIPS" ] || break
+        SQUASHED_TIPS="$next"
+    done
+}
+# in_squashed_tip <repo dir> <branch> - every commit of the branch is reachable from the promoted revision and the
+# squashed tips.
+in_squashed_tip() {
+    local left
+    squashed_tips "$1"
+    [ -n "$SQUASHED_TIPS" ] || return 1
+    # shellcheck disable=SC2086  # a list of shas
+    left="$(git -C "$1" rev-list --count "$2" --not "$PROMOTED_REF" $SQUASHED_TIPS 2>/dev/null)" || return 1
+    [ "$left" = 0 ]
+}
+# tip_landed <stack-dir> - the merge queue landed exactly this branch tip, or the promoted revision names it in a
+# `Squashed-Slice` trailer. The test for a stack nobody holds: ancestry and patch-ids also match a slice that has no
+# commit of its own yet, so neither counts here, nor does a tip that is itself in the promoted revision.
+tip_landed() {
+    local br sha
+    br="$(git -C "$1/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+    case "$br" in slice/*) ;; *) return 1 ;; esac
+    sha="$(git -C "$1/tree" rev-parse HEAD 2>/dev/null)" || return 1
+    git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null || return 1
+    ! git -C "$1/tree" merge-base --is-ancestor "$sha" "$PROMOTED_REF" 2>/dev/null || return 1
+    if git -C "$1/tree" log --format=%h -1 --fixed-strings --grep="Squashed-Slice: $br $sha" "$PROMOTED_REF" 2>/dev/null \
+            | grep -q .; then
+        HELD_LANDED_WHY="its tip was squashed into the promoted revision"
+        return 0
+    fi
+    queue_rows >/dev/null   # fills the cache in this shell
+    printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-landed --branch "$br" --sha "$sha" 2>/dev/null || return 1
+    HELD_LANDED_WHY="the merge queue landed its tip"
+}
 # held_landed <stack-dir> - the held stack's work has landed, so the hold has nothing left to protect. Four
 # proofs, tried in order; the one that applied is left in HELD_LANDED_WHY:
 #   1. the branch is an ancestor of the promoted revision;
@@ -2057,7 +2112,8 @@ is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
 #      starts from the stack), and every commit of the branch is in
 #      the promoted revision (`bots` when that ref is absent) by patch-id, with at least one commit of its own.
 #      This covers an item that landed through another branch; a branch with no commit of its own stays held.
-#   4. a commit of the promoted revision names the branch's tip in a `Squashed-Slice` trailer (`framework squash`).
+#   4. a commit of the promoted revision names the branch's tip in a `Squashed-Slice` trailer (`framework squash`), or
+#      every commit of the branch is in a tip so named (the branch is an earlier step of a squashed slice).
 # An unreadable queue or roadmap proves nothing.
 HELD_LANDED_WHY=""
 held_landed() {
@@ -2075,9 +2131,13 @@ held_landed() {
         HELD_LANDED_WHY="its tip was squashed into the promoted revision"
         return 0
     fi
+    if in_squashed_tip "$1/tree" "$br"; then
+        HELD_LANDED_WHY="its commits are in a slice that was squashed into the promoted revision"
+        return 0
+    fi
     queue_rows >/dev/null   # fills the cache in this shell: a pipeline or $(...) would fill a subshell's copy
     state="$(printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || state=""
-    if [ "$state" = landed ] && ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'; then
+    if [ "$state" = landed ] && cherry="$(cherry_rows "$1/tree" bots "$br")" && ! grep -q '^+' <<<"$cherry"; then
         HELD_LANDED_WHY="the merge queue landed its branch and its commits are in bots"
         return 0
     fi
@@ -2088,7 +2148,7 @@ held_landed() {
     case "$lc" in ''|auto-verify-failed) return 1 ;; esac
     up=bots
     git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null && up="$PROMOTED_REF"
-    cherry="$(git -C "$1/tree" cherry "$up" "$br" 2>/dev/null)" || return 1
+    cherry="$(cherry_rows "$1/tree" "$up" "$br")" || return 1
     ! printf '%s\n' "$cherry" | grep -q '^+' || return 1
     printf '%s\n' "$cherry" | grep -q '^-' || return 1
     HELD_LANDED_WHY="item $item is $lc and its commits are in the promoted revision"
@@ -2171,8 +2231,9 @@ reap_build_leftovers() {
 # run - it is reported and skipped, never destroyed; a held stack is the
 # orchestrator's to review - skipped too, until held_landed proves its work landed (its branch, or the item
 # named in its hold reason through another branch).
-# A held stack whose work has landed is reaped at any age and without the creating-run guard: the merge
-# queue never reaps the stack it lands, and the session that created it may live for hours. The bots-online,
+# A held stack whose work has landed is reaped at any age and without the creating-run guard: the session that
+# created it may live for hours. So is a stack nobody holds whose worldserver is not running and whose exact tip
+# landed (tip_landed). The bots-online,
 # recent-start, released and dirty-worktree guards still apply. A run_held stack whose creating run is alive is
 # not judged landed: its branch may hold no commit of its own yet while the run still uses it.
 reap_stale_stacks() {
@@ -2185,7 +2246,7 @@ reap_stale_stacks() {
         return 0
     fi
     reap_build_leftovers "$stale_h"
-    QUEUE_ROWS_READ=0; ITEM_ROWS_READ=0
+    QUEUE_ROWS_READ=0; ITEM_ROWS_READ=0; SQUASHED_TIPS_OF=""
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
     local d n created cs age_h reaped=0 kept=0 held=0 online started ss landed
     for d in "${sdirs[@]}"; do
@@ -2199,10 +2260,12 @@ reap_stale_stacks() {
         landed=0
         if is_held "$n" && ! { run_held "$d" && run_alive "$d"; }; then
             held_landed "$d" && landed=1
+        elif ! is_held "$n" && [ "$(docker inspect -f '{{.State.Running}}' "wow-$n-worldserver" 2>/dev/null || true)" != true ]; then
+            tip_landed "$d" && landed=1
         fi
         [ "$landed" = 0 ] && [ "$age_h" -lt "$stale_h" ] && continue
         if [ "$landed" = 1 ]; then
-            info "'$n' is held but landed ($HELD_LANDED_WHY) - reaping"
+            info "'$n' has landed ($HELD_LANDED_WHY) - reaping"
         elif is_held "$n"; then
             info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"
             held=$(( held + 1 )); continue

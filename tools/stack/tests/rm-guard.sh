@@ -285,6 +285,67 @@ rm -rf "$TMP/repo/stacks/active/b2" "$TMP/repo/stacks/active/b3"
 ok "stale sweep removes an old build leftover only"
 }
 
+t_squash_steps_and_unheld() {
+# 5i. an earlier step of a squashed slice is landed: directly, and through a slice that was itself squashed. A branch
+# with one more commit is not.
+g() { git -C "$ts" -c user.email=t@t -c user.name=t "$@"; }
+echo '[]' > "$ROWS"
+for n in e1 e2 e3; do
+    mkheld "$n" unlanded
+    ts="$TMP/repo/stacks/active/$n/tree"
+    g checkout -q -b later; g commit -q --allow-empty -m next
+    if [ "$n" = e2 ]; then   # `later` goes into `outer` as a squash, and only `outer` is named by the promoted revision
+        g checkout -q -b outer bots
+        g commit -q --allow-empty -m inner -m "Squashed-Slice: slice/later $(g rev-parse later)"
+    fi
+    last="$(g rev-parse HEAD)"
+    g checkout -q bots; g commit -q --allow-empty -m squash -m "Squashed-Slice: slice/last $last"
+    g update-ref refs/promoted/bots bots
+    g checkout -q "slice/$n"
+    [ "$n" != e3 ] || g commit -q --allow-empty -m own
+done
+sweep_other
+[ -d "$TMP/repo/stacks/active/e1" ] && fail "sweep kept an earlier step of a squashed slice: $out"
+[ -d "$TMP/repo/stacks/active/e2" ] && fail "sweep kept an earlier step of a slice squashed twice over: $out"
+[ -d "$TMP/repo/stacks/active/e3" ] || fail "sweep reaped a held stack with a commit no squash took: $out"
+rm -rf "$TMP/repo/stacks/active/e3"
+ok "held-stack sweep: an earlier step of a squashed slice reaps, a commit of its own keeps"
+
+# 5j. a young stack nobody holds: reaped when the queue landed its exact tip, kept when the tip moved on, the row is
+# not `landed`, the worktree is dirty, the worldserver runs, or the branch has no commit of its own
+rows=""
+for n in u1 u2 u3 u4 u5 u6; do
+    mkheld "$n" landed; rm "$TMP/repo/stacks/active/$n/.hold"
+    ts="$TMP/repo/stacks/active/$n/tree"
+    g commit -q --amend -m "work $n"   # the replayed copy on bots has another sha
+    [ "$n" != u6 ] || g reset -q --hard bots
+    g update-ref refs/promoted/bots bots
+    st=landed; [ "$n" != u3 ] || st=failed
+    rows+="${rows:+,}{\"id\":1,\"num\":1,\"branch\":\"slice/$n\",\"sha\":\"$(g rev-parse HEAD)\",\"state\":\"$st\"}"
+    [ "$n" != u2 ] || g commit -q --allow-empty -m later
+    [ "$n" != u4 ] || touch "$ts/uncommitted"
+done
+echo "[$rows]" > "$ROWS"
+cat > "$TMP/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in "inspect -f {{.State.Running}} wow-u5-worldserver") echo true ;; esac
+exit 0
+FAKE
+sweep_other
+[ -d "$TMP/repo/stacks/active/u1" ] && fail "sweep kept an unheld stack whose tip the queue landed: $out"
+for n in u2 u3 u4 u5 u6; do [ -d "$TMP/repo/stacks/active/$n" ] || fail "sweep reaped the unheld stack $n: $out"; done
+ok "unheld-stack sweep: the queue's landed tip reaps; moved, failed, dirty, running, empty keep"
+
+# 5k. a comparison that cannot be read proves nothing
+mkheld k1 landed
+printf '[{"id":1,"num":1,"branch":"slice/k1","state":"landed"}]\n' > "$ROWS"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/bin/bun"; chmod +x "$TMP/bin/bun"
+sweep_other
+rm "$TMP/bin/bun"
+[ -d "$TMP/repo/stacks/active/k1" ] || fail "sweep reaped a held stack whose commits could not be compared: $out"
+ok "held-stack sweep: an unreadable comparison keeps"
+}
+
 t_landing_lock_and_reset_db() {
 # 5e. `rm` keeps an in-bots branch while the landing lock is held; --drop-branch still drops; a free lock deletes
 mkslicetree() { # mkslicetree <name> - a worktree of the real TrinityCore repo on slice/<name>, its commit cherry-picked into bots
@@ -351,4 +412,4 @@ compgen -G "$R1/logs/worldserver/bots-events.sqlite*" >/dev/null && fail "reset-
 ok "reset-db replaces the datadir and the event archive, keeps the build directory"
 }
 
-run_sections t_rm t_held t_held_other_branch t_squashed t_landing_lock_and_reset_db
+run_sections t_rm t_held t_held_other_branch t_squashed t_squash_steps_and_unheld t_landing_lock_and_reset_db
