@@ -53,7 +53,7 @@ ok(addedMarkers("see item 571", "see item 571 now").length === 0, "selftest: an 
 ok(addedMarkers("see item 571", "see item 571 and item 600").join() === "item 600", "selftest: an added marker is named");
 
 // Which paths are guidance: an evidence set is exempt at the repo root and inside a slice's release tree.
-const GUIDANCE = ["AGENTS.md", ".claude/skills/wow-roadmap/SKILL.md", "tools/traps/registry.jsonl", "stacks/active/s1/tree/README.md", "stacks/active/s1/docs/evidence/x/a.md"];
+const GUIDANCE = ["AGENTS.md", ".claude/skills/wow-roadmap/SKILL.md", "stacks/active/s1/tree/README.md", "stacks/active/s1/docs/evidence/x/a.md"];
 const NOT_GUIDANCE = [
   "docs/evidence/x/RAW-WINDOWS.md",
   "stacks/active/s1/tree/docs/evidence/x/RAW-WINDOWS.md",

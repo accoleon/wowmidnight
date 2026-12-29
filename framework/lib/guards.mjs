@@ -209,6 +209,13 @@ function quote(arg) {
 }
 
 /** A command runner rooted at `root`; every command it runs is recorded once, for `--diagnostics`. */
+/** Append a command that took a second or more to `$WOW_GUARDS_SLOW_LOG`, when set (the merge queue records it). */
+function noteSlow(command, ms) {
+  const log = process.env.WOW_GUARDS_SLOW_LOG;
+  if (!log || ms < 1000) return;
+  try { appendFileSync(log, `${(ms / 1000).toFixed(1)}\t${command.slice(0, 160)}\n`); } catch { /* a measurement only */ }
+}
+
 export function makeRunner(root, cfg = DEFAULTS) {
   const commands = [];
   const seen = new Set();
@@ -218,6 +225,7 @@ export function makeRunner(root, cfg = DEFAULTS) {
       seen.add(printable);
       commands.push(printable);
     }
+    const began = performance.now();
     const r = spawnSync(file, args, {
       cwd: opts.cwd ?? root,
       encoding: "utf8",
@@ -225,6 +233,7 @@ export function makeRunner(root, cfg = DEFAULTS) {
       input: opts.input,
       env: opts.env ? { ...process.env, ...opts.env } : undefined,
     });
+    noteSlow(printable, performance.now() - began);
     return {
       code: r.status ?? 127,
       out: (r.stdout ?? "").replace(/\n+$/, ""),

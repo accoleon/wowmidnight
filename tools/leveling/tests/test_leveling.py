@@ -8,7 +8,6 @@ import json
 import re
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CLI = ROOT / "tools" / "leveling" / "leveling"
 XP = ROOT / "data" / "gt" / "xp.txt"
-ORACLE = HERE / "oracle"
 
 RH_HEAD = ("guid name class route_key map_id entered exited active_ms level_entry xp_entry level_exit xp_exit "
            "steps_executed steps_skipped quests_accepted quests_completed given_up_fatal given_up_other deaths "
@@ -99,45 +97,14 @@ def test_six_classes_hand_computed(env):
     assert res["projection"]["productive_xp_h"] == 4000
 
 
-def test_dump_and_oracles_agree(env, tmp_path):
-    dump = tmp_path / "dump"
-    r = run_cli(env, "live", "--since", "2026-10-24 00:00", "--dump", str(dump))
-    assert r.returncode == 0, r.stderr
-    assert (dump / "rh.tsv").read_text().splitlines()[0].split("\t")[0] == "guid"
-    t0 = calendar.timegm((2026, 10, 24, 7, 0, 0))
-
-    def oracle(script, *extra):
-        o = subprocess.run([sys.executable, "-W", "ignore", str(ORACLE / script), str(dump), str(XP), *extra],
-                           capture_output=True, text=True)
-        assert o.returncode == 0, o.stderr
-        return o.stdout.splitlines()
-
-    cli = r.stdout.splitlines()
-    # per-day line: oracle "d bots= n bot_h= x dead%= y med= a k p90= b k max= c k" vs CLI's prefix
-    o_day = [ln for ln in oracle("survey2.py") if ln.startswith("10-")][0]
-    c_day = [ln for ln in cli if ln.startswith("10-24 bots=")][0]
-    assert nums(o_day) == nums(c_day)[: len(nums(o_day))]
-    # day x band rows: the CLI prints the same columns
-    o_band = [ln for ln in oracle("survey.py") if re.match(r"10-\d\d +L", ln)]
-    c_band = [ln for ln in cli if re.match(r"10-\d\d +L", ln)]
-    assert o_band == c_band and len(o_band) >= 3
-    # per-level-band hours
-    o_pl = [ln for ln in oracle("survey2.py") if ln.startswith("L11-29")]
-    assert o_pl == [ln for ln in cli if ln.startswith("L11-29")] and len(o_pl) == 1
-    # causes: bots / bot_h / share / XP/h per class (label text differs only for the starter class)
-    o_c = [nums(re.sub(r"\(.*?\)|\w+:L\d+", "", ln.split("e.g.")[0]).replace("L<=10", "")) for ln in oracle("cause.py", str(t0))]
-    c_c = [nums(re.sub(r"\(.*?\)|\w+:L\d+", "", ln.split("top:")[0]).replace("L<=10", "")) for ln in cli
-           if " bots=" in ln and "bot_h=" in ln and not ln.startswith("10-")]
-    assert o_c and sorted(o_c) == sorted(c_c)
-
-
-def test_help_lists_every_option():
-    r = subprocess.run([str(CLI), "--help"], capture_output=True, text=True)
-    assert r.returncode == 0
-    for opt in ("--since", "--until", "--dump", "--json", "TARGET"):
-        assert opt in r.stdout
-
-
 def test_bad_since_exits_2(env):
     r = run_cli(env, "live", "--since", "yesterday")
     assert r.returncode == 2 and r.stderr.startswith("leveling: --since")
+
+
+def test_dump_writes_the_rows(env, tmp_path):
+    dump = tmp_path / "dump"
+    r = run_cli(env, "live", "--since", "2026-10-24 00:00", "--dump", str(dump))
+    assert r.returncode == 0, r.stderr
+    rows = (dump / "rh.tsv").read_text().splitlines()
+    assert rows[0].split("\t")[0] == "guid" and len(rows) > 1

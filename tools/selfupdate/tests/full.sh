@@ -182,7 +182,5 @@ ck "8: promote and template did not run" "$(grep -cE '^(framework|stack template
 
 # without --full the plan still ends in the manual remainder, now pointing at --full
 out="$(run --dry-run)"
-has "no --full: the remainder points at --full" "$out" "selfupdate --full"
 hasnt "no --full: step 7 is not run" "$out" "tables commit"
-has "--help documents --full" "$("$R/tools/selfupdate/selfupdate" --help)" "--full          also run steps 7-12"
 exit "$fail"

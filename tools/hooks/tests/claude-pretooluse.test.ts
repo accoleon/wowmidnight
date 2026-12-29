@@ -5,10 +5,8 @@
  * (the `./` matters: a bare path is a name filter, so bun scans the whole checkout, runtime symlinks
  * included, and hangs).
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import { decide, render } from "../claude-pretooluse.ts";
 
@@ -76,15 +74,6 @@ describe("run guard (roadmap 423)", () => {
     expect(agent({ subagent_type: "Explore", description: "find callers", prompt: "search" })).toBeUndefined();
   });
 
-  test("a wow_slice run on any model passes the run guard", () => {
-    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" })).toBeUndefined();
-    expect(agent({ subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" })).toBeUndefined();
-    expect(agent({ subagent_type: "wow_slice", description: "item 12 run", prompt: "x" })).toBeUndefined();
-    expect(agent({ subagent_type: "wow_tooling", model: "opus", description: "item 12 run", prompt: "x" })).toBeUndefined();
-    const miss = agent({ subagent_type: "wow_slice", model: "opus", description: "run", prompt: "x" });
-    expect(miss !== undefined && "deny" in miss).toBe(true);
-  });
-
   test("an attributed Agent run passes unmarked", () => {
     expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toBeUndefined();
     expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "cause" })).toBeUndefined();
@@ -94,45 +83,6 @@ describe("run guard (roadmap 423)", () => {
   test("a prompt naming several items is not attributed", () => {
     const d = agent({ subagent_type: "wow_tooling", description: "tooling", prompt: "item 383 then item 384" });
     expect(d !== undefined && "deny" in d).toBe(true);
-  });
-});
-
-describe("oversize read rule", () => {
-  test("exempts images, still refuses a big text file", async () => {
-    const { mkdtempSync, writeFileSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { oversizeBytes } = await import("../noise-rules.ts");
-    const dir = mkdtempSync(`${tmpdir()}/noise-`);
-    try {
-      const big = "x".repeat(200 * 1024);
-      for (const name of ["shot.png", "shot.JPG", "shot.jpeg", "shot.webp"]) {
-        writeFileSync(`${dir}/${name}`, big);
-        expect(oversizeBytes(`${dir}/${name}`)).toBeUndefined();
-      }
-      writeFileSync(`${dir}/log.md`, big);
-      expect(oversizeBytes(`${dir}/log.md`)).toBe(200 * 1024);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("source reads are not refused", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bigread-"));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "big.cpp"), Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n") + "\n");
-  test("long sed spans, whole-file cat and recursive grep pass", () => {
-    expect(verdict("sed -n 2820,2920p a.cpp")).toBe("allow");
-    expect(verdict(`cat ${dir}/big.cpp`)).toBe("allow");
-    expect(verdict('grep -rn "Foo" .')).toBe("allow");
-  });
-});
-
-describe("in-session re-runs", () => {
-  const root = process.cwd();
-  test("a wow_* Agent call for an item that already ran is not refused", () => {
-    const d = decide({ cwd: root, tool_name: "Agent", tool_input: { subagent_type: "wow_slice", description: "item 471 rerun", prompt: "x" } }, root);
-    expect(d).toBeUndefined();
   });
 });
 

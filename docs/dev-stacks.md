@@ -565,7 +565,7 @@ role id.
 The client-side traps that the skill owns - empty `Logs/*.log` as readiness evidence, `docker exec`
 needing `-i`, the i386 loader, the non-relocatable prefix, the glibc floor, the launcher's consent
 prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are in
-the `wow-client-slice` skill; the rest are in `tools/traps/traps list --anchor 'Client slice'`. One is
+the `wow-client-slice` skill; the rest are in `tools/traps/traps search 'Client slice'`. One is
 this container's own:
 
 * **Never pipe into `head`/`grep -q` under `pipefail`** in this container's own scripts: SIGPIPE

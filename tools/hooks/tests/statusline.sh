@@ -60,11 +60,6 @@ sl "$(json_no_reset 20)"
 contains "wk no resets_at: 20% level-green" "${ESC}[32m20%" "$OUT"
 absent "no resets_at shows no expected" "%${ESC}[0m${ESC}[2m/" "$OUT"
 
-# ---- the plan has no 5-hour window: a five_hour block, if sent, is not shown; the history still records wk
-rm -f "$WOW_STATE_DIR/usage-history.jsonl"
-sl '{"rate_limits":{"five_hour":{"used_percentage":77,"resets_at":'"$((NOW + 600))"'},"seven_day":{"used_percentage":12,"resets_at":'"$((NOW + 86400))"'}}}'
-absent "no 5h segment" "5h" "$OUT"
-absent "the five_hour percentage is not shown" "77%" "$OUT"
 sl "$(json 13 "$((NOW + 86400))")"
 check "history records a seven_day-only reading with a null h5" "null 13" \
   "$(tail -1 "$WOW_STATE_DIR/usage-history.jsonl" | jq -r '"\(.h5) \(.wk)"')"

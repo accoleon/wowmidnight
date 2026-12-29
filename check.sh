@@ -7,6 +7,5 @@
 #   ./check.sh -j N       suites at once (default min(nproc/2, 8)); --serial = -j 1
 #   ./check.sh --list     print the suites
 #
-# The suites are the executable half of docs/traps.md: each one asserts a guard that a trap paid for.
 # A suite that cannot run (missing bun) fails, it never passes silently.
 exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tools/tests/run-all.sh" "$@"

@@ -43,7 +43,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
 | `tidy/` | `tools/tidy/tidy gate --base REV --tip REV` | clang-tidy on a diff, in containers of the builder image; the merge queue starts `tidy after` on what it landed, and a new finding opens a roadmap item; its configure, build and clang-tidy run at nice 19 (`WOW_TIDY_NICE`), as the compile service's builds do |
 | `travel-compiler/` | `python3 tools/travel-compiler/compile_travel.py --help` | LibRover instant-travel data -> the `bot_travel_edge` + gate `bot_condition` migration |
-| `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
+| `traps/` | `tools/traps/traps show <id>` | reads one trap of `docs/traps.md` (`list`/`search`/`show`) |
 | `usage/` | `tools/usage/usage now` | Claude plan quota meter and router (`now`, `mark`, `delta`, `route`) |
 | `video-recon/` | `tools/video-recon/video-recon run VIDEO --start 453 --broadcast-sql tdb/TDB_full_hotfixes_*.sql` | retail gameplay video -> reconstruction timeline: whisper speech + OCR of tracker/chat/gossip/zone, matched to `broadcast_text` and `ScenarioStep` |
 | `youtube-upload/` | `tools/youtube-upload/youtube-upload --help` | upload recorded videos to a YouTube channel through the YouTube Data API v3 (`auth`, `whoami`, `upload`, `status`, `videos`); setup in its README |

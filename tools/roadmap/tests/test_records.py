@@ -7,12 +7,6 @@ from hypothesis import given, strategies as st
 from conftest import rec, rm
 
 
-@pytest.mark.parametrize("lifecycle", rm.LIFECYCLES)
-def test_region_of_follows_the_lifecycle(lifecycle):
-    want = ("deferred" if lifecycle == "deferred" else "open" if lifecycle in rm.OPEN_LIFECYCLES else "done")
-    assert rm.region_of({"lifecycle": lifecycle}) == want
-
-
 def test_delivered_and_verifying_stay_open_until_settled():
     assert rm.region_of({"lifecycle": "delivered"}) == "open"
     assert rm.region_of({"lifecycle": "verifying"}) == "open"

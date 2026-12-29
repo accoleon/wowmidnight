@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SETTLE = 0.7
+SETTLE = float(os.environ.get("COMPILE_SETTLE", "0.7"))
 RELEASE, REQUEST, AHEAD, MERGE = range(4)
 KIND = ["release", "request", "ahead", "merge"]
 SLOTS = os.environ.get("COMPILE_SLOTS", "/run/compile-slots.sock")

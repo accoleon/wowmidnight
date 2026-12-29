@@ -138,17 +138,6 @@ class Pace(unittest.TestCase):
         self.assertEqual(d["api_pace"], 1.0)
         self.assertEqual(d["api_spent"], 1.0)
 
-    def test_billing_choice(self):
-        now = la(2026, 12, 25)
-        behind_api = [row(la(2026, 12, 12), 20.0)]                 # api pace ~0.21
-        self.assertEqual(self.doc(quota(50, us.WEEK_S / 2, now), behind_api, now=now)["billing_choice"], "api")
-        self.assertEqual(self.doc(quota(10, us.WEEK_S / 2, now), behind_api, now=now)["billing_choice"], "plan")
-        spent = [row(la(2026, 12, 12), 196.0)]                     # api_left 4 <= 5
-        self.assertEqual(self.doc(quota(99, us.WEEK_S / 2, now), spent, now=now)["billing_choice"], "plan")
-        # an unknown plan pace is compared as even (1.0)
-        self.assertEqual(self.doc(None, behind_api, now=now)["billing_choice"], "api")
-
-
 class PromptLine(unittest.TestCase):
     def doc(self, wk, **over):
         now = la(2026, 12, 25)

@@ -203,10 +203,6 @@ def test_where_and_vocab_need_no_master(cli, root):
     assert rc == 0 and '"region_map"' in out
 
 
-def test_removed_subcommands_are_usage_errors(cli):
-    assert cli("render")[0] == 2 and cli("import-legacy")[0] == 2
-
-
 def test_root_is_honoured_before_and_after_the_subcommand(master, root, capsys):
     master([rec(1)])
     for argv in (["--root", str(root), "ids"], ["ids", "--root", str(root)]):

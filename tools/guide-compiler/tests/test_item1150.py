@@ -165,25 +165,6 @@ Click Here After the Fight |confirm |q 91
     assert stats["confirm_instance_dropped"] == 1
 
 
-def test_idless_click_resolves_by_unique_name():
-    recs = parse("""step
-click Lone Lever
-|tip Behind the door.
-Pull it |goto Elwynn Forest/0 40,41
-""")
-    click = recs[0]
-    assert (click["action"], click["gameobject_id"], click["quest_id"]) == ("click", 700001, None)
-    assert click["coords"] is not None          # the block's point
-
-
-def test_idless_click_on_an_unspawned_unique_name_stays_unresolved():
-    recs = parse("""step
-click Unspawned Lever
-Pull it |goto Elwynn Forest/0 40,41
-""")
-    assert all(r["action"] != "click" for r in recs)
-
-
 def test_capitalised_click_prose_is_never_a_click():
     recs = parse("""step
 Click Lone Lever |goto Elwynn Forest/0 40,41

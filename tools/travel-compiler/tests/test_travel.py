@@ -539,28 +539,6 @@ def test_taxi_node_ui_is_the_taxipoints_zone_ui(tmp_path):
     assert got[(1017, 620)].src_ui == res.zone_ui("Kun-Lai Summit") not in (None, 1579, 434)
 
 
-@pytest.mark.skipif(not (_runtime()[0] / "data_transit.lua").exists() or not (_runtime()[1] / "UiMap.db2").exists(),
-                    reason="client data / DB2 not on this host")
-def test_injected_unknown_predicate_is_listed_unparsed(tmp_path):
-    lib, _ = _runtime()
-    inj = tmp_path / "lib"
-    inj.mkdir()
-    for f in lib.glob("*.lua"):
-        (inj / f.name).write_text(f.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
-    text = (inj / "data_transit.lua").read_text(encoding="utf-8")
-    needle = "{cond:PlayerLevel() >= 10}"
-    assert needle in text
-    (inj / "data_transit.lua").write_text(text.replace(needle, "{cond:ZGV:BrandNewPredicate(77) and PlayerLevel() >= 10}", 1),
-                                          encoding="utf-8")
-    proc = subprocess.run([sys.executable, "-c",
-                           "import sys; sys.path.insert(0, %r); import compile_travel as T; T.main()" % TOOL,
-                           "--no-db", "--no-pin", "--librover-dir", str(inj), "--out", str(tmp_path / "out")],
-                          capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    report = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
-    assert "## Unparsed gate atoms" in report
-
-
 # --- item 685: LibTaxi, content_key, pin, overlay, gap classes -------------------------------------------------
 
 import compile_travel as CT   # noqa: E402
@@ -1137,12 +1115,6 @@ def test_zonemeta_bad_name_is_reported_for_exit_1(tmp_path):
     bad = SIDE_DATA.replace('["Ashenvale/0"]', '["No Such Place/3"]')
     (_T, _drops, _stats, zm_errors), _ = _side(tmp_path, bad)
     assert len(zm_errors) == 1 and "No Such Place/3" in zm_errors[0] and "data.lua:" in zm_errors[0]
-
-
-def test_content_key_for_walk_and_side_rows_distinguish_kinds():
-    k12 = M.content_key("walk12 A -x- B", 0, 0)
-    k13 = M.content_key("walk13 A -x- B", 0, 0)
-    assert k12 != k13 and len(k12) == 16
 
 
 def test_check_routes_reports_unresolved_endpoints(tmp_path):

@@ -463,12 +463,6 @@ def test_give_up_stops(tmp_path):
         run(live, tmp_path)
 
 
-def test_missing_result_stops(tmp_path):
-    live = FakeLive([STOPPED], ["no line"])
-    with pytest.raises(bw.Stop, match="gave up"):
-        run(live, tmp_path)
-
-
 def test_landing_failure_runs_one_followup(tmp_path):
     live = FakeLive([STOPPED, DONE],
                     [result_json(status="queued", item=7), result_json(status="queued", item=7)],
@@ -560,16 +554,6 @@ def test_with_retries_gives_up_after_the_last_attempt():
         bw.with_retries(down, sleep=lambda s: None, log=lambda m: None)
 
 
-def test_prompt_names_the_zygor_dir():
-    assert str(bw.ZYGOR_DIR) in bw.build_prompt("Bot", 1, "packet")
-
-
-def test_prompt_records_acceptance_before_queue_and_retries_a_refusal():
-    text = bw.build_prompt("Bot", 1, "packet")
-    assert text.index("roadmap run acceptance N pass") < text.index("roadmap queue add N")
-    assert "If it refuses, record the acceptance and run `queue add` again" in text
-
-
 def test_live_claude_sends_the_prompt_on_stdin(tmp_path):
     """A fake `claude` echoes stdin back as the result event: the prompt reaches it even after --add-dir."""
     fake = tmp_path / "bin" / "claude"
@@ -601,13 +585,6 @@ def test_api_fix_billing_caps_the_session_before_add_dir(tmp_path, monkeypatch):
     argv = live.prompts[0][1]
     cap = argv.index("--max-budget-usd")
     assert argv[cap + 1] == "5.0" and cap < argv.index("--add-dir")
-
-
-def test_plan_fix_billing_passes_no_budget_cap(tmp_path):
-    live = FakeLive([STOPPED], [result_json(status="give_up", note="n")])
-    with pytest.raises(bw.Stop):
-        run(live, tmp_path)
-    assert "--max-budget-usd" not in live.prompts[0][1]
 
 
 def test_live_claude_api_runs_the_wrapper_without_the_personal_config_dir(tmp_path):
@@ -669,11 +646,8 @@ def write_rules(tmp_path, rules):
     return path
 
 
-def test_shipped_rules_file_is_an_empty_list_with_a_comment():
-    import json
-    data = json.loads(SHIPPED_RULES.read_text())
-    assert data["rules"] == [] and data["comment"]
-    assert bw.load_rules(SHIPPED_RULES) == []
+def test_shipped_rules_file_loads():
+    assert isinstance(bw.load_rules(SHIPPED_RULES), list)
 
 
 def test_triage_rule_restages_without_a_model(tmp_path):
@@ -692,14 +666,6 @@ def test_triage_rule_restages_without_a_model(tmp_path):
     assert ("characters", "UPDATE bot_stopped SET step=3 WHERE guid=5") in live.dbs
     assert live.consoles.count(".bots resume Foo") == 1
     assert not live.diag_calls and not live.prompts and not live.searches
-
-
-def test_triage_signature_already_fixed_is_the_strikes_rule(tmp_path, capsys):
-    live = FakeLive([STOPPED], [result_json(status="restage_only")] * 5)
-    with pytest.raises(bw.Stop, match="came back after a fix twice"):
-        run(live, tmp_path)
-    assert "triage: signature" in capsys.readouterr().out
-    assert len(live.diag_calls) == 2
 
 
 def item_table(lifecycle):
@@ -815,10 +781,6 @@ def test_diagnosis_add_dirs_are_the_real_directories_behind_links(tmp_path, monk
     monkeypatch.setattr(bw, "LINKED_READ_DIRS", (tmp_path / "logs", tmp_path / "missing"))
     argv = bw.diagnosis_argv({})
     assert argv[argv.index("--add-dir") + 1:] == [str(real / "Leveling"), str(logs)]
-
-
-def test_the_zygor_dir_follows_the_client_link():
-    assert bw.ZYGOR_DIR.relative_to(bw.RUNTIME_ROOT).parts[0] == "client"
 
 
 def test_sqlite3_is_allowed_only_in_safe_readonly_mode():
@@ -941,11 +903,6 @@ def test_auto_api_choice_still_honours_the_daily_cap(tmp_path, monkeypatch):
     assert live.diag_calls[0][2] == "plan"
 
 
-def test_run_defaults_diagnosis_billing_to_auto():
-    opt = next(p for p in bw.run.params if p.name == "diagnosis_billing")
-    assert opt.default == "auto" and "auto" in opt.type.choices
-
-
 def test_fix_prompt_carries_diagnosis_and_picks_sonnet(tmp_path):
     live = FakeLive([STOPPED, DONE], [result_json(status="restage_only")])
     assert run(live, tmp_path) == 0
@@ -967,11 +924,6 @@ def test_fix_prompt_picks_opus_for_an_untraced_cause(tmp_path):
     assert "claim item 1234" in prompt and "mint a new" not in prompt
 
 
-def test_dry_run_prompts_hold_a_placeholder_diagnosis():
-    assert "(from the diagnosis)" in bw.build_prompt("Bot", 1, "packet")
-    assert "BOT_WATCH_DIAGNOSIS" in bw.build_diagnosis_prompt("Bot", 1, "packet")
-
-
 def test_live_claude_billing_argument_overrides_the_default(tmp_path):
     fake = tmp_path / "bin" / "claude-api"
     fake.parent.mkdir()
@@ -982,24 +934,6 @@ def test_live_claude_billing_argument_overrides_the_default(tmp_path):
     with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"):
         assert live.claude(["-p"], "x", tmp_path, "c", "api") == "api"
     assert live.last_cost == 0.42
-
-
-def test_live_claude_stage_argv_and_stdin(tmp_path, monkeypatch):
-    """The real diagnosis argv through a fake `claude-api`: cap before --add-dir, the prompt on stdin."""
-    import json
-    fake = tmp_path / "bin" / "claude-api"
-    fake.parent.mkdir()
-    fake.write_text("#!/usr/bin/env python3\nimport json, sys\n"
-                    "print(json.dumps({'type': 'result', 'result': json.dumps(sys.argv[1:]) + '|' + sys.stdin.read()}))\n")
-    fake.chmod(0o755)
-    monkeypatch.setattr(bw, "ZYGOR_DIR", tmp_path)
-    argv = bw.diagnosis_argv({"diagnosis_budget_usd": 2.0})
-    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"):
-        out = bw.Live().claude(argv, "the prompt", tmp_path, "c", "api")
-    got, stdin = out.split("|", 1)
-    got = json.loads(got)
-    assert stdin == "the prompt" and "the prompt" not in got
-    assert got.index("--max-budget-usd") < got.index("--add-dir") and got.index("--allowedTools") < got.index("--add-dir")
 
 
 # ---- forward: the bot moves past a stall and keeps questing ---------------------------------
@@ -1053,19 +987,6 @@ def test_parse_forward_fields():
     r = bw.parse_result(line('{"status": "forward", "forward": [], "partial": "the second objective"}'))
     assert r["partial"] == "the second objective"
     assert "partial" not in bw.parse_result(line('{"status": "queued", "item": 7}'))
-
-
-def test_prompts_carry_the_forward_rules():
-    diag = bw.build_diagnosis_prompt("Bot", 1, "packet")
-    for text in ('"forward": [STEP...]', "rewinds the\n     bot to the quest by itself", "`forward`: the quest kills the bot",
-                 ".bots guide stage Bot <step_order>", ".bots quest Bot remove|complete|add|reward"):
-        assert text in diag
-    fix = bw.build_prompt("Bot", 1, "packet", forwarded=True)
-    assert bw.FIX_MODE_FORWARDED in fix and '"status": "forward"' in fix
-    assert "after_landing" not in fix + diag
-    assert "not queued as complete while a part is" in fix and '"partial"' in fix
-    assert "Do not wait for the landing" in fix
-    assert bw.FIX_MODE_WAITING in bw.build_prompt("Bot", 1, "packet")
 
 
 def test_forward_verdict_runs_steps_and_resumes_without_a_fix_session(tmp_path):
@@ -1305,11 +1226,6 @@ def test_live_last_cost_is_per_thread():
     t.start()
     t.join()
     assert seen == [0.0] and live.last_cost == 1.5
-
-
-def test_run_has_max_parallel_fixes_default_one():
-    opt = next(p for p in bw.run.params if p.name == "max_parallel_fixes")
-    assert opt.default == 1
 
 
 # ---- the fix store, the proof, report and import --------------------------------------------

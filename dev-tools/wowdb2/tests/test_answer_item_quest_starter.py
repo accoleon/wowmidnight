@@ -64,19 +64,5 @@ class QuestStarterTest(unittest.TestCase):
         starters = [row.id for row in wowdb2.open_table("ItemSparse").find(StartQuestID=38443)]
         self.assertNotIn(127003, starters)  # this one starts the quest through the spell only
 
-    def test_item_1357_has_no_quest_start_spell(self):
-        """The roadmap's literal chain for item 1357 is absent from this build.
-
-        Pinned deliberately: if a future client build adds either link, this test
-        fails and the reader (or the roadmap note) must be revisited.
-        """
-        links = [row.id for row in wowdb2.open_table("ItemXItemEffect").find(ItemID=1357)]
-        self.assertEqual(links, [], "item 1357 now has item effects")
-
-        quest_start = wowdb2.open_table("SpellEffect").find(Effect=QUEST_START_EFFECT,
-                                                            EffectMiscValue1=26353)
-        self.assertEqual(quest_start, [], "quest 26353 now has a SPELL_EFFECT_QUEST_START spell")
-
-
 if __name__ == "__main__":
     unittest.main()

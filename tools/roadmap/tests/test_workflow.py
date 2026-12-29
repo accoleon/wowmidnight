@@ -39,13 +39,6 @@ def prompt(monkeypatch, text):
 
 # ---- the closed set
 
-def test_the_dispatch_lifecycles_are_gone():
-    assert not set(GONE) & set(rm.LIFECYCLES)
-    assert rm.WORK_LIFECYCLES == ("open", "in-progress", "integrating", "integrated", "promoting")
-    assert set(rm.LEGACY_LIFECYCLES) == set(GONE)
-    assert not any(g in rm.LIFECYCLE_FLOW for g in GONE)
-
-
 # ---- prompt context / claims
 
 def test_prompt_item_names_one_open_item_or_none():

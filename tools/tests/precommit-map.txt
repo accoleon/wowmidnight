@@ -1,62 +1,46 @@
-# precommit-map.txt - which fast-tier suites a commit runs, by the paths it stages (item 536 F4).
+# precommit-map.txt - what a staged path runs beside the suites of its own directory (tools/tests/run-all.sh --staged).
 #
-# Read by tools/tests/run-all.sh under `--staged` (the pre-commit hook) and `--select PATH...` (print the
-# selection). One rule per line: `glob | suite ; suite ; ...`. The glob is a bash `case` pattern over the
-# repo-relative path (`*` crosses `/`). For each staged path the FIRST matching rule applies; the commit
-# runs the union of the matched rules' suites. FAIL SAFE: a staged path no rule matches runs the whole
-# --fast tier, so a new area is gated until someone maps it. A suite is named exactly as in run-all.sh
-# (any tier). Pseudo-suites: `-` = no suite (narrative-only paths), `@roadmap-check` = `roadmap check`
-# (the master's record + run-table validation, 0.05 s), `@cross` = the cross-cutting group below.
-# A manual `./check.sh --fast` ignores this file and runs the full tier.
+# One rule per line: `glob | suite ; suite`. The glob is a bash `case` pattern over the repo-relative path (`*` crosses
+# `/`), and every matching rule applies. A suite is named exactly as `./check.sh --list` prints it. `@full` = every
+# --fast suite, `@roadmap-check` = `roadmap check`. A path with no rule and no suites of its own runs no suite.
 
-@cross = tools/tests/shellcheck.sh ; tools/tests/cli-contract.sh ; tools/tests/arg-guard.sh ; tools/tests/hooks-path.sh ; tools/tests/doc-recipes.sh
+* | tools/tests/no-home-paths.sh
+*.md | tools/tests/guidance-prose.ts ; tools/tests/doc-recipes.sh
 
-# The suites under tools/roadmap/tests test the CLI, not the data; `roadmap check` is the data gate. (The master
-# itself left git in item 721 - $RUNTIME_ROOT/roadmap/items.sqlite - so roadmap/ has no row.)
-CLAUDE.md | tools/tests/guidance-prose.ts ; @cross
-AGENTS.md | tools/tests/guidance-prose.ts ; @cross
-.claude/skills/* | tools/tests/guidance-prose.ts ; @cross
-tools/tests/guidance-prose.ts | tools/tests/guidance-prose.ts
-tools/tests/code-comment-markers.ts | tools/tests/code-comment-markers-fixtures.ts
-tools/tests/code-comment-markers-fixtures.ts | tools/tests/code-comment-markers-fixtures.ts
-tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py --fixtures ; @cross
-tools/tests/bot-state-teardown.py | python3 tools/tests/bot-state-teardown.py --fixtures ; @cross
-tools/tests/guide-action-sync.py | python3 tools/tests/guide-action-sync.py --fixtures ; @cross
-tools/tests/bot-conf-keys.py | python3 tools/tests/bot-conf-keys.py --fixtures ; @cross
+check.sh | @full
+.githooks/* | @full
+tools/tests/run-all.sh | @full
+tools/tests/harness.sh | @full
+tools/tests/precommit-map.txt | tools/tests/precommit-scope.sh
+tools/lib/* | @full
 
-tools/roadmap/* | @roadmap-check ; @cross
-tools/queue/* | tools/queue/tests/selftest.py ; @cross
-tools/progress/* | tools/progress/tests/selftest.sh ; @cross
-tools/mplus-ref/* | tools/mplus-ref/tests/selftest.sh ; @cross
-tools/mplus-compare/* | tools/mplus-compare/tests/selftest.sh ; @cross
-tools/mplus-run/* | tools/mplus-run/tests/selftest.sh ; @cross
-tools/usage/* | tools/usage/tests/selftest.sh ; tools/usage/tests/transcript-audit.sh ; @cross
-tools/hooks/* | tools/hooks/tests/statusline.sh ; tools/hooks/tests/sweep-attn.sh ; tools/hooks/tests/claude-pretooluse.ts ; tools/hooks/tests/noise-rules.ts ; tools/tests/guidance-prose.ts ; tools/hooks/tests/slice-rules.ts ; tools/hooks/tests/subagent-acceptance.sh ; tools/hooks/tests/worktree-hooks.sh ; @cross
-tools/traps/* | tools/traps/tests/selftest.sh ; tools/traps/tests/registry.mjs ; @cross
-tools/bot-config/* | tools/bot-config/tests/selftest.sh ; @cross
-tools/status/* | tools/status/tests/selftest.sh ; tools/tests/status-bounded.sh ; @cross
-.claude/agents/* | tools/tests/guidance-prose.ts ; @cross
-tools/framework/* | tools/framework/tests/wow_prune_slices.ts ; tools/framework/tests/wow_update_third_party_cores.ts ; @cross
-tools/build/* | tools/build/tests/selftest.sh ; tools/build/tests/compile-cpus.sh ; tools/build/tests/compile-service.py ; tools/tests/build-bounded.sh ; tools/stack/tests/slice-deploy-rev.sh ; @cross
-tools/stack/* | tools/stack/tests/rm-guard.sh ; tools/stack/tests/new-base.sh ; tools/stack/tests/list-align.sh ; tools/stack/tests/relocate-selftest.sh ; tools/stack/tests/slice-rev-guard.sh ; tools/stack/tests/client-setup-on-up.sh ; tools/stack/tests/networks.sh ; tools/stack/tests/stage.sh ; tools/stack/tests/slice-deploy-rev.sh ; tools/stack/tests/parse-selftest.sh ; @cross
-tools/tdb-port/* | tools/tdb-port/tests/selftest.sh ; @cross
-tools/boss-event-compiler/* | tools/boss-event-compiler/tests/selftest.sh ; python3 tools/tests/boss-event-ref.py ; @cross
-tools/guide-compiler/* | tools/guide-compiler/tests/selftest.sh ; python3 tools/tests/guide-action-sync.py --fixtures ; @cross
-tools/research/* | tools/research/tests/selftest.sh ; @cross
-tools/dispatch/* | tools/dispatch/tests/selftest.sh ; @cross
-tools/capacity/* | tools/capacity/tests/selftest.sh ; @cross
-tools/leveling/* | tools/leveling/tests/selftest.sh ; @cross
-tools/quest-audit/* | tools/quest-audit/tests/selftest.sh ; @cross
-tools/publish/* | tools/publish/tests/selftest.sh ; @cross
-tools/youtube-upload/* | tools/youtube-upload/tests/selftest.sh ; @cross
-tools/take/* | tools/take/tests/selftest.sh ; @cross
-tools/video-recon/* | python3 tools/tests/video-recon.py ; @cross
-tools/tests/video-recon.py | python3 tools/tests/video-recon.py
-tools/travel-compiler/* | tools/travel-compiler/tests/selftest.sh ; @cross
-tools/tc-probe/* | tools/tc-probe/tests/selftest.sh ; tools/guide-compiler/tests/selftest.sh ; tools/travel-compiler/tests/selftest.sh ; @cross
-tools/client-testing/* | tools/client-testing/tests/selftest.sh ; @cross
-tools/client/* | python3 tools/tests/addon-dump.py ; tools/stack/tests/parse-selftest.sh ; @cross
-tools/stage-library/* | python3 tools/stage-library/tests/test_stage_library.py ; @cross
-stage-library/* | python3 tools/stage-library/tests/test_stage_library.py
-tools/observe/* | tools/tests/observe-console-eof.sh ; tools/observe/tests/selftest.sh ; @cross
+stack.sh | tools/stack/tests/rm-guard.sh ; tools/stack/tests/new-base.sh ; tools/stack/tests/run-alive.sh ; tools/stack/tests/networks.sh ; tools/stack/tests/stage.sh ; tools/stack/tests/list-align.sh ; tools/stack/tests/slice-rev-guard.sh ; tools/stack/tests/server-room.sh ; tools/stack/tests/client-setup-on-up.sh ; tools/stack/tests/parse-selftest.sh ; tools/stack/tests/autohold.sh ; tools/tests/arg-guard.sh
+dev-loop.sh | tools/stack/tests/slice-deploy-rev.sh ; tools/stack/tests/dev-loop-boss-event.sh ; tools/stack/tests/server-room.sh ; tools/tests/arg-guard.sh
+client.sh | tools/client-testing/tests/selftest.sh ; tools/client-testing/tests/compositor-liveness.sh ; tools/client-testing/tests/launch-world-used.sh ; tools/client-testing/tests/camera-seed.sh ; tools/stack/tests/parse-selftest.sh ; framework/tests/guards-fixes.sh ; tools/tests/arg-guard.sh
+bootstrap.sh | tools/stack/tests/bootstrap.sh
+build-trinitycore.sh | tools/build/tests/selftest.sh ; tools/tests/build-bounded.sh ; tools/tests/arg-guard.sh
+update-trinitycore.sh | tools/selfupdate/tests/rebase.sh ; tools/tests/arg-guard.sh
+configs/bots.d/* | python3 tools/tests/bot-conf-keys.py ; tools/bot-config/tests/selftest.sh
+local_sql_fixes/* | tools/sql-migration/tests/selftest.sh
+dungeon_guides/* | uv run --quiet --script tools/dungeon-guide/tests/test_dungeon_guide.py
+stage-library/* | python3 tools/stage-library/tests/test_stage_library.py ; python3 tools/tests/stage-check.py
+
+tools/roadmap/* | @roadmap-check
+tools/build/* | tools/tests/build-bounded.sh ; tools/stack/tests/slice-deploy-rev.sh
+tools/status/* | tools/tests/status-bounded.sh
+tools/observe/* | tools/tests/observe-console-eof.sh
+tools/tidy/* | tools/tests/tidy.sh
+tools/tsan/* | tools/tests/tsan.sh
+tools/boss-event-compiler/* | python3 tools/tests/boss-event-ref.py
+tools/guide-compiler/* | python3 tools/tests/guide-action-sync.py --fixtures ; uv run --quiet --script tools/dungeon-guide/tests/test_dungeon_guide.py
+tools/tc-probe/* | tools/guide-compiler/tests/selftest.sh ; tools/travel-compiler/tests/selftest.sh
 tools/rotation-dsl/* | python3 tools/tests/rotation-dsl-tree.py ; python3 tools/tests/dslview-kits.py
+tools/client/* | python3 tools/tests/addon-dump.py ; tools/stack/tests/parse-selftest.sh
+tools/stage-library/* | python3 tools/tests/stage-check.py
+tools/video-recon/* | python3 tools/tests/video-recon.py
+tools/spawn-recon/* | python3 tools/tests/spawn-recon.py
+tools/spec-recon/* | python3 tools/tests/spec-recon.py
+tools/dungeon-recon/* | python3 tools/tests/dungeon-recon.py
+tools/dungeon-scout/* | python3 tools/tests/dungeon-scout.py
+tools/quest-prereqs/* | python3 tools/tests/quest-prereqs.py
+tools/mmapbench/* | python3 tools/tests/mmapbench.py

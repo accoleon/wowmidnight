@@ -344,11 +344,5 @@ def test_zygor_only_output_has_no_rxp_statement():
     assert not any("source = 'rxp'" in l for l in cg.routes_sql_lines([z], {}, [], []))
 
 
-def test_import_script_compiles_both_sources():
-    sh = open(os.path.join(HERE, "..", "import-routes.sh")).read()
-    assert "--source all" in sh
-    assert sh.index("--source all") < sh.index("--out \"$out\" --coverage --sql")
-
-
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"] + sys.argv[1:]))

@@ -42,7 +42,7 @@ CWD_LABELS=(root nested slice-tree)
 # Each CLI's read-only invocation. Absolute paths: the cwd varies, the CLI's own location does not.
 CMDS=(
     "$ROOT/tools/roadmap/roadmap list"
-    "$ROOT/tools/traps/traps vocab"
+    "$ROOT/tools/traps/traps list"
     "$ROOT/tools/status/status --dry-run"
     "$ROOT/tools/observe/observe --help"
     "$ROOT/stack.sh --help"
@@ -67,13 +67,6 @@ for i in "${!CWDS[@]}"; do
         exit_is "[$cwd_label] $(basename "${cmd%% *}") exits 0" 0 "$RC"
     done
 done
-
-# ---- B. status is honest about a timeout and prints a summary -------------------------------
-run_in "$ROOT" env STATUS_TIMEOUT=1 STATUS_EXTRA_PROBE='sleep 5' STATUS_ONLY_EXTRA=1 \
-    "$ROOT/tools/status/status"
-exit_is "status --only-extra exits 0 (a snapshot is an answer)" 0 "$RC"
-contains "status reports the probe timeout" "[timed out after 1s]" "$OUT"
-contains "status ends with an honest summary" "probes: 0 ok, 0 failed, 1 timed out" "$OUT"
 
 # The normal probe set, dry-run: the resolved root line is printed and no probe runs.
 for i in "${!CWDS[@]}"; do

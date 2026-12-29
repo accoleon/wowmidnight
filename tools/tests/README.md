@@ -1,44 +1,37 @@
 # tools/tests — the guard suite
 
-The executable half of [`docs/traps.md`](../../docs/traps.md). A trap is a failure this repo paid for;
-each guard has a selftest that proves the guard still runs.
+The repository's test suites and the runner. A test belongs here when a plausible edit breaks real behaviour and the
+test catches it; one that restates a constant, a help text or its own fixture does not.
 
 ## Entry points
 
 | command | what it runs |
 |---|---|
 | `./check.sh` | every suite (shell + bun) |
-| `./check.sh --fast` | the docker-free tier (no runtime trees) — what the pre-commit hook runs |
+| `./check.sh --fast` | every suite outside the runner's `SLOW` list |
+| `./check.sh --staged` | the suites the staged paths can break: their own directory's, plus `precommit-map.txt` — what the pre-commit hook runs |
 | `./check.sh -j N` / `--serial` | suites in parallel (default min(nproc/2, 8)), output buffered and printed in list order |
-| `./check.sh --list` | the suites, and which tier runs them |
+| `./check.sh --list` | the suites, and which of them `--fast` leaves out |
 | `tools/tests/hooks-path.sh` | `core.hooksPath` is the relative `.githooks`, so each worktree runs its own hook + check.sh |
 | `tools/tests/doc-recipes.sh` | no tracked doc runs a multi-word command from `$VAR` (zsh does not word-split it) |
-| `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --fast --quiet --staged`) |
+| `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --quiet --staged`) |
 
 A suite that cannot run (missing `bun`) **fails**; it never passes silently. The run continues past a
 failure so one broken suite reports all of them.
 
 The commit hook is the tracked `.githooks/pre-commit`; bypass a commit that is itself the fix with
-`git commit --no-verify`. Automated path-scoped commits that must never be gated (the bundle re-export
-in `framework/work.sh`) pass `--no-verify` themselves.
+`git commit --no-verify`.
 
 ## Suites
 
-`./check.sh --list` is the list: every suite and the tier that runs it (`tools/tests/run-all.sh`
+`./check.sh --list` is the list: every suite (`tools/tests/run-all.sh`
 registers them). The bounded-output contract has twins in `tools/lib/bounded-out.sh`,
 `tools/lib/bounded-out.ts` and `tools/lib/bounded_out.py`, each with its own suite.
 
-`tools/tests/shellcheck.sh` (both tiers) runs shellcheck over every tracked bash file
+`tools/tests/shellcheck.sh` runs shellcheck over every tracked bash file
 outside `trinitycore/` and `docs/`, at `--severity=style` (every level), following sourced files (`-x`; the
 repo-root `.shellcheckrc` resolves `source` paths from the sourcing script). The binary is the pinned
 `shellcheck-py` wheel through `uvx` - no host package; `uv` is required, and the first run needs the
 network to cache it. `SHELLCHECK_SEVERITY=warning` narrows the level for a one-off look.
 Silence a finding only with `# shellcheck disable=SCxxxx  # <reason>` on the statement; the test
 suites carry one file-wide `SC2015` disable (`test && pass || fail` - their reporters always return 0).
-
-## The trap registry
-
-`tools/traps/registry.jsonl` is one record per trap: `enforced` (guard + test, the test must be in
-`run-all.sh`), `guard` (a code path removes the hazard, no test yet), `advisory` (no in-repo signal to
-guard — stays prose), `obsolete` (kept for the record). `tools/traps/tests/registry.mjs` validates it
-and renders [`docs/traps-index.md`](../../docs/traps-index.md); `--write` regenerates the index.

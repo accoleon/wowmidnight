@@ -76,10 +76,6 @@ class AddonDump(unittest.TestCase):
                 self.assertEqual(raw, addon_dump.extract_json(sv))
                 self.assertEqual(addon_dump.loads(raw), expect)
 
-    def test_strict_text_decode_rejects_the_raw_bytes(self):
-        with self.assertRaises(UnicodeDecodeError):
-            addon_dump.extract_json(sv_file(False)).decode("utf-8")
-
     def test_cli_both_modes(self):
         sv = self.tmp / "sv.lua"
         sv.write_bytes(sv_file(False))

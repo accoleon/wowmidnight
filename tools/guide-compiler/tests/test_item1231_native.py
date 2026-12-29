@@ -44,10 +44,6 @@ def test_native_dungeon_maps_reads_the_map_line_of_each_guide_file(tmp_path):
     assert cg.native_dungeon_maps(str(tmp_path / "missing")) == {}
 
 
-def test_the_repo_has_the_den_native_guide():
-    assert cg.native_dungeon_maps(os.path.join(REPO, "dungeon_guides")).get(2825) == "den-of-nalorakk.guide"
-
-
 def test_routes_sql_deletes_zygor_rows_only_and_keeps_native_maps_routes(native_maps):
     native_maps[2825] = "den-of-nalorakk.guide"
     head = lines(cg.routes_sql_lines([], {}, [], []))
@@ -89,16 +85,6 @@ def test_a_zygor_id_in_the_native_range_is_refused(monkeypatch):
     monkeypatch.setattr(cg, "NATIVE_STEP_ID_BASE", 3)
     with pytest.raises(SystemExit, match="must stay below 3"):
         lines(cg.routes_sql_lines([{}, {}, {}], {}, [], []))
-
-
-def test_the_den_override_blocks_are_gone():
-    tsv = open(os.path.join(HERE, "..", "step-path-overrides.tsv"), encoding="utf-8").read()
-    assert "Den of Nalorakk" not in tsv.replace("dungeon_guides/", "") or all(
-        l.startswith("#") for l in tsv.splitlines() if "Den of Nalorakk" in l)
-    rows = cg.load_step_path_overrides(os.path.join(HERE, "..", "step-path-overrides.tsv"))
-    assert not [r for r in rows if "Den of Nalorakk" in r[0]]
-    kill = open(os.path.join(HERE, "..", "kill-id-overrides.tsv"), encoding="utf-8").read()
-    assert not any(l.strip() and not l.startswith("#") and "Den of Nalorakk" in l for l in kill.splitlines())
 
 
 if __name__ == "__main__":

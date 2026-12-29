@@ -114,14 +114,6 @@ class BillingChoice(unittest.TestCase):
         d = us.pace_data(None, CFG, [row(MID - 10, 20)], 0, MID)
         self.assertEqual((d["billing_choice"], d["plan_resets_in_h"]), ("api", None))
 
-    def test_the_keys_are_in_the_document(self):
-        d = self.doc(wk=30, resets_in=us.WEEK_S / 2, spent=1)
-        for k in ("billing_choice", "billing_reason", "slice_cap", "slice_room", "api_slice_cap", "api_slice_room",
-                  "live_slices", "live_slices_plan", "live_slices_api", "billing_config"):
-            self.assertIn(k, d)
-        self.assertEqual(d["billing_config"]["sessions"], "plan")
-
-
 class SliceCaps(unittest.TestCase):
     def test_api_cap_uses_the_api_pace_and_api_bands(self):
         cfg = {**CFG, "api_bands": [[1.0, 4]], "base_slices": 3}

@@ -72,7 +72,7 @@ def until(cond, secs=10):
 
 
 def idle():
-    time.sleep(0.9)   # longer than SETTLE
+    time.sleep(0.4)   # longer than COMPILE_SETTLE
     return until(lambda: call(op="status")[0]["active"] == 0, 15)
 
 
@@ -105,7 +105,7 @@ try:
     service = subprocess.Popen(
         [sys.executable, str(T / "bin/compile-service.py"), "--root", str(ROOT), "--stacks", str(STACKS), "--gitdir",
          str(REPO / ".git"), "--uid", str(os.getuid()), "--gid", str(os.getgid()), "--jobs", "2", "--grace", "1.5"],
-        env={**os.environ, "COMPILE_SLOTS": str(T / "slots.sock"), "CCACHE_DIR": str(T), "CCACHE_SLOPPINESS": "x", "CCACHE_MAXSIZE": "1G"},
+        env={**os.environ, "COMPILE_SETTLE": "0.2", "COMPILE_SLOTS": str(T / "slots.sock"), "CCACHE_DIR": str(T), "CCACHE_SLOPPINESS": "x", "CCACHE_MAXSIZE": "1G"},
         stdout=open(T / "service.log", "w"), stderr=subprocess.STDOUT)
     until((ROOT / "compiler.sock").exists)
 

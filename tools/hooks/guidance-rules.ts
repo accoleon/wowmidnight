@@ -13,7 +13,7 @@
  * repo root and inside a slice's release tree (`stacks/active/<slice>/tree/docs/evidence/`).
  */
 export const GUIDANCE_PATH =
-  /^(?!(?:trinitycore|third-party-cores|client|(?:stacks\/active\/[^/]+\/tree\/)?docs\/evidence)\/)(?:.+\.md|tools\/traps\/registry\.jsonl)$/;
+  /^(?!(?:trinitycore|third-party-cores|client|(?:stacks\/active\/[^/]+\/tree\/)?docs\/evidence)\/).+\.md$/;
 
 /** The guidance files the lint holds to zero markers: all of them. */
 export const LINTED_PATH = GUIDANCE_PATH;
