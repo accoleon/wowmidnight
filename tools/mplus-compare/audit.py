@@ -5,7 +5,7 @@
 import math
 
 import polars as pl
-from frames import together, zero
+from frames import shared, zero
 from polars import col, lit, when
 from sides import over
 
@@ -13,7 +13,7 @@ MC = None
 
 
 def tables(side, st, rw, spells):
-    """{spec, party, abilities, creatures: finished rows}; `st` is the `stretch.Stretch` compared."""
+    """The plan {spec, party, abilities, creatures: the finished rows}; `st` is the `stretch.Stretch` compared."""
     w = dict(cuts=st.cuts(rw), copies=st.copies, ends=st.ends, cut=st.parties, specs=side.both)
     names, specs = side.names(spells, st.parties), side.specs
     casts, ours, log = side.casts(st.parties, ("rotation", "heal")), side.our_hits(st.parties), side.log_blows(rw)
@@ -30,7 +30,7 @@ def tables(side, st, rw, spells):
     n = col("creature").n_unique().cast(pl.Int64)
     struck = pl.concat([ours.filter(col("amount") > 0).group_by(copy="party", sec=second).agg(n=n).select("copy", "sec", "n", side=lit(1)),
                         log.filter(col("amount") > 0).group_by(sec=second).agg(n=n).join(cuts, how="cross").select("copy", "sec", "n", side=lit(0))])
-    h, c, struck = together([h, c, struck])
+    h, c, struck = h.pipe(shared), c.pipe(shared), struck.pipe(shared)
     fights = (pl.concat([h.select(*who, "s"), c.select(*who, "s")]).sort("side", "player", "s")
               .with_columns(fight=((col("s") - col("s").shift(1)).over("side", "player") > MC.GAP_S).fill_null(True).cum_sum())
               .group_by(*who, "fight").agg(a=col("s").min(), b=col("s").max()))
@@ -39,7 +39,7 @@ def tables(side, st, rw, spells):
     player = (fights.group_by(who).agg(secs=(col("b") - col("a") + 1).sum())
               .join(bins.group_by(who).agg(damage=col("amount").sum(), bins=pl.len().cast(pl.Int64), struck=col("n").sum(), damage7=col("amount").filter(seven).sum(), secs7=seven.sum().cast(pl.Int64)),
                     on=who, how="left").with_columns(pl.col("damage", "bins", "struck", "damage7", "secs7").fill_null(0)))
-    fights, player = together([fights, player])
+    fights, player = fights.pipe(shared), player.pipe(shared)
     total = player.group_by("side", "sp").agg(pl.col("damage", "secs", "damage7", "secs7").sum(), struck=over(col("struck").sum(), col("bins").sum()), players=pl.len().cast(pl.Int64))
     one = lambda x, i: x.filter(col("side") == i).drop("side")  # noqa: E731
     spec = (specs.join(one(total, 0), on="sp", how="left").join(one(total, 1), on="sp", how="left", suffix="_o").sort("sp")
@@ -53,7 +53,7 @@ def tables(side, st, rw, spells):
              .agg(col("rate").sum().alias("all"), *[col("rate").filter(col("sp") == i).sum().alias(f"s{i}") for i in range(len(w["specs"]))])
              .join(one(rate, 0).group_by("copy").agg(log=col("rate").sum()), on="copy", how="left").sort(-col("all"), "i")
              .select("i", "all", over(col("all"), col("log")).alias("of"), *[pl.col(f"s{i}") for i in range(len(w["specs"]))]))
-    return dict(zip(("spec", "party", "abilities", "creatures"), (x.rows() for x in pl.collect_all([spec, party, abilities(names, h, c, total), creatures(names, specs, h, struck, fights, total)]))))
+    return dict(spec=spec, party=party, abilities=abilities(names, h, c, total), creatures=creatures(names, specs, h, struck, fights, total))
 
 
 def abilities(names, h, c, total):
@@ -63,7 +63,7 @@ def abilities(names, h, c, total):
                    c.select("side", "sp", "player", "t", "id", "spell", amount=lit(0, pl.Int64), crit=lit(None, pl.Boolean), pet=lit(False), phase=lit(1), rank="rank", nth="nth")])
     key = ["sp", "pet", "spell"]
     a = (x.sort(first).with_row_index("seen").group_by("side", *key).agg(col("amount").sum(), hits=(col("phase") == 0).sum().cast(pl.Int64), crits=col("crit").sum().cast(pl.Int64), known=col("crit").is_not_null().sum().cast(pl.Int64),
-         plain=col("amount").filter(~col("crit")).sum(), casts=(col("phase") == 1).sum().cast(pl.Int64), seen=col("seen").min()).join(names, on="spell").collect().lazy())
+         plain=col("amount").filter(~col("crit")).sum(), casts=(col("phase") == 1).sum().cast(pl.Int64), seen=col("seen").min()).join(names, on="spell").pipe(shared))
     log, ours = a.filter(col("side") == 0), a.filter(col("side") == 1)
     # the same ability under another id on our side
     alias = log.sort("seen").group_by("sp", "lname").agg(to_pet=col("pet").last(), to_spell=col("spell").last())
@@ -132,7 +132,8 @@ def section(ctx):
                     f"(not-cast reasons out), Combat.heal.cast of unverified spells; {len(st.parties)} parties, window {ctx.win.describe()}",
                     f"in-combat seconds: a player's damage and cast times merged where <= {MC.GAP_S:g} s apart, +1 s per interval (both sides)",
                     "damage = amount plus absorbed on both sides", MC.PRESSED_NOTE]
-    out = tables(ctx.sides(), st, rw, ctx.spells)
+    got = yield tables(ctx.sides(), st, rw, ctx.spells)
+    out = {name: x.rows() for name, x in got.items()}
     rows = [list(r) for r in out["spec"]]
     for r in rows:
         sec.gap(f"{r[0]} damage per in-combat second", r[3], r[6], "spec /cs", f"audit: {rw.label}")
