@@ -1949,7 +1949,7 @@ def compare_options(args):
 
 
 def compare_analyses(wanted):
-    """[(section, the parties read)] of the analyses [(arguments, name)] of `mplus-compare all`, their plans collected together: a `not run` section when the cache does
+    """[(section, the parties read)] of the analyses [(arguments, name)] of `mplus-compare all`, the plans of one level and log collected together: a `not run` section when the cache does
     not cover one, None for the parties then."""
     loaded = {}
     mpc.sides.Ours.whole = True
@@ -1983,7 +1983,12 @@ def compare_analyses(wanted):
         sec.sources += sorted(f"reference: {f}" for f in met)
         return sec, dict(ref=ctx.ref.label, ours=[o.label for o in ctx.ours], parties=[p.label for p in ctx.parties], level=ctx.level, clock=ctx.clocks())
 
-    out = mpc.frames.attempted([functools.partial(one, *x) for x in wanted])
+    # a plan for each level and log: they share no source, and a plan of all of them takes longer than one after the other
+    out = [None] * len(wanted)
+    for args in dict.fromkeys(tuple(a) for a, _ in wanted):
+        mine = [i for i, (a, _) in enumerate(wanted) if tuple(a) == args]
+        for i, got in zip(mine, mpc.frames.attempted([functools.partial(one, *wanted[i]) for i in mine])):
+            out[i] = got
     for i, (_, name) in enumerate(wanted):
         if isinstance(out[i], mpc.Fail):
             sec = mpc.Section(name, f"{name}: not run")
@@ -2001,7 +2006,7 @@ def write_all(args, parts, where):
     gaps = mpc.ranked_gaps(sections)
     where.mkdir(exist_ok=True)
     (where / "report.md").write_text(mpc.render_markdown(sections, meta))
-    (where / "report.json").write_text(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections], "gaps": gaps}, indent=1, default=str))
+    (where / "report.json").write_text(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections], "gaps": mpc.steady(gaps)}, indent=1, default=str))
     return [{f: g[f] for f in ("section", "what", "ref", "ours", "ratio")} for g in gaps[:10]]
 
 
@@ -2553,4 +2558,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    mpc.leave(main)

@@ -1156,8 +1156,19 @@ class Section:
                           "source": source, "higher_is_better": higher_is_better})
 
     def as_dict(self):
-        return {"name": self.name, "title": self.title, "sources": self.sources, "headline": self.headline, "tables": self.tables,
-                "notes": self.notes, "gaps": self.gaps}
+        return steady({"name": self.name, "title": self.title, "sources": self.sources, "headline": self.headline, "tables": self.tables,
+                       "notes": self.notes, "gaps": self.gaps})
+
+
+def steady(x):
+    """Floats to nine digits: the last ones of a sum depend on the order in which the threads of a plan add up, and the same input writes the same bytes."""
+    if isinstance(x, float):
+        return float(f"{x:.9g}")
+    if isinstance(x, dict):
+        return {k: steady(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [steady(v) for v in x]
+    return x
 
 
 def cell(v):
@@ -1697,9 +1708,9 @@ def emit(sections, kw, ctx):
         d.mkdir(parents=True, exist_ok=True)
         (d / "report.md").write_text(render_markdown(sections, meta))
         (d / "report.json").write_text(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections],
-                                                   "gaps": ranked_gaps(sections)}, indent=1, default=str))
+                                                   "gaps": steady(ranked_gaps(sections))}, indent=1, default=str))
     if kw["as_json"]:
-        print(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections], "gaps": ranked_gaps(sections)}, indent=1, default=str))
+        print(json.dumps({"meta": meta, "sections": [s.as_dict() for s in sections], "gaps": steady(ranked_gaps(sections))}, indent=1, default=str))
     else:
         print("".join(f"{line}\n" for line in meta["clock"]), end="")
         render_text(sections, sys.stdout)
@@ -2129,7 +2140,7 @@ def main():
         sys.exit(2)
 
 
-def leave():
+def leave(main):
     """Ends the program with what `main()` ends it with, without freeing the gigabytes a report has read object by object, which takes seconds."""
     code = 0
     try:
@@ -2144,4 +2155,4 @@ def leave():
 
 
 if __name__ == "__main__":
-    leave()
+    leave(main)
