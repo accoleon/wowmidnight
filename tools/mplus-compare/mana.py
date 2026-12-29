@@ -126,7 +126,9 @@ def our_plan(ctx, rw, wp, full, price):
                             last=when(dies).then(pl.min_horizontal("full", "death")).otherwise("full"))
               .pipe(frames.shared))
     wins = [(P, MC.Win(w.lo, full[P].hi)) for P, w in wp]
-    power = (frames.payload(S.parties, {"rotation": ("cast_verified", "cast_unverified")}, {"power_before": pl.Int64}, spans)
+    # a cast's row is written when the cast is verified, so the rows of the window's last casts lie after its end
+    written = {i: (lo, hi + MC.VERIFY_MAX_MS) for i, (lo, hi) in spans.items()}
+    power = (frames.payload(S.parties, {"rotation": ("cast_verified", "cast_unverified")}, {"power_before": pl.Int64}, written)
              .select("party", "guid", "id", nth="t", power="power_before", source=lit("rotation")))
     casts = (S.casts(wins, ("rotation", "heal")).join(bounds.select("party", "guid", "end", "last", "stand", "n"), on=WHO).filter(col("t") <= col("last"))
              .join(power, on=["party", "guid", "source", "id", "nth"], how="left").pipe(frames.shared))
