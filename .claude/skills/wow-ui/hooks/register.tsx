@@ -14,7 +14,7 @@ import type { EngineInterface, PromptAutocompleteSuggestion, Register } from 'cl
 // The roadmap CLI's subcommands; any other first word that is not a flag reads as `show <key>`.
 const ROADMAP_COMMANDS = new Set([
   'list', 'search', 'ids', 'show', 'add', 'done', 'record', 'import', 'dump', 'check',
-  'next-id', 'stats', 'vocab', 'setup-git', 'verify',
+  'next-id', 'stats', 'vocab', 'verify',
 ])
 const TRAPS_COMMANDS = new Set(['list', 'search', 'show', 'vocab', 'check', 'render'])
 

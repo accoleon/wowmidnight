@@ -15,6 +15,7 @@ SQL fixes, the configs and the tooling around it. The server image is built from
   `./update-client.sh --check <client dir>` compares its build with `client/`.
 - Disk: the client copy (~126 GB), the extracted `data/` (~30 GB), the MySQL data directory, the
   TDB dumps (~1 GB) and the BuildKit cache of the C++ build.
+- `mise` only to build the roadmap tool (`tools/roadmap/build.sh`), which it needs for Rust.
 - `python3` and `bun` only for the gated tools (`./check.sh`, `tools/*`); the server does not need them.
 
 ## From clone to a running server

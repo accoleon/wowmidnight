@@ -5,7 +5,7 @@ uncommitted work. A test that feeds a tool made-up input and expects the output 
 
 | command | what it runs |
 |---|---|
-| `./check.sh` | every suite |
+| `./check.sh` | every suite, except those marked `+` in the list, which run only for a commit that touches their paths |
 | `./check.sh --staged` | the suites of the tools the staged paths belong to: the pre-commit hook |
 | `./check.sh --list` | nothing: prints each suite with the paths that select it (the table in `run-all.sh`) |
 | `tools/tests/install-git-hooks.sh` | sets `core.hooksPath=.githooks` in this clone |

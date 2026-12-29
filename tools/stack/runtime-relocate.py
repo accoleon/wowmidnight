@@ -47,8 +47,8 @@ from datetime import datetime
 
 NAMES = ["client", "data", "mysql", "tdb", "logs"]
 STACK_NAMES = ["active", "db-template", "client-template"]
-# File links (item 721): untracked masters that live in the runtime root by design. `roadmap relocate` moved
-# them; this tool only reports (--check) and relinks (--restore) them - --apply/--undo never move them, since
+# File links (item 721): untracked masters that live in the runtime root by design. This
+# tool only reports (--check) and relinks (--restore) them - --apply/--undo never move them, since
 # the roadmap CLI resolves $RUNTIME_ROOT/roadmap/items.sqlite whether or not the checkout link exists.
 FILE_NAMES = ["roadmap/items.sqlite", "framework/bots.bundle"]
 
@@ -289,7 +289,7 @@ class Relocator:
             elif os.path.islink(src):
                 info("%-28s -> %s (NOT the runtime root)" % (self.rel(src), os.readlink(src)))
             elif os.path.exists(src):
-                info("%-28s a real file in the checkout (`roadmap relocate` moves the roadmap master)" % self.rel(src))
+                info("%-28s a real file in the checkout; move it to the runtime root by hand" % self.rel(src))
             elif os.path.isfile(dst):
                 info("%-28s link missing (--restore relinks it)" % self.rel(src))
             else:

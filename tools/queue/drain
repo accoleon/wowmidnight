@@ -73,7 +73,7 @@ import click
 from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[2]
-SOCKET_DEFAULT = "wowmidnight-merge-queue"   # the client's QUEUE_SOCKET_DEFAULT in tools/roadmap/roadmap
+SOCKET_DEFAULT = "wowmidnight-merge-queue"   # the client's SOCKET in tools/roadmap/src/queue.rs
 IMAGE = "trinitycore/trinitycore"
 STEP_TIMEOUT = int(os.environ.get("WOW_QUEUE_STEP_TIMEOUT") or 600)   # seconds per vplan step; the selftest shortens it
 SCHEDULED_RE = re.compile(r"(>=|≥|at least)\s*24\s*h|24\s*h(ours)?\s+(later|after)|\b\d+\s*(days?|d)\s+(later|after)|next day",
