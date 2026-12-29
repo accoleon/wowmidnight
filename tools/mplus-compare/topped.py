@@ -212,7 +212,7 @@ def key_rows(keys):
                           for maker in makers or ()], schema=dict(k=INT, spell=INT, maker=INT), orient="row")
     triggers = (cast.join(specs, left_on=["k", "spell"], right_on=["k", "maker"]).join(K.select(k="party", start="start"), on="k")
                 .select("k", made="spell_right", at=second(col("ms")), trigger=second(col("ms"))))
-    own = (healed.join(K.select(k="party", healer="healer"), on="k").filter(col("member") == col("healer"), col("own") == col("healer"))
+    own = (healed.join(K.select(k="party", healer="healer"), on="k").filter(col("own") == col("healer"))
            .join(specs.select("k", "spell").unique(), on=["k", "spell"], how="semi").select("k", "spell", "t"))
     struck = timeline.walk(own, ["k", "spell"], ["t"], lambda prev: col("t") - prev("t") > MC.STRIKE_S, lambda last: col("t") - last("t") > MC.STRIKE_S)
     made = (struck.with_columns(at="t").sort("at").join_asof(triggers.sort("at"), on="at", by_left=["k", "spell"], by_right=["k", "made"], strategy="backward", check_sortedness=False)
@@ -522,18 +522,22 @@ def shown(keys, lo, hi):
     asked = M.join(B, how="cross").sort("at", "s", "member").join_asof(track, on="at", by=["s", "member"], strategy="backward", check_sortedness=False).filter(col("v").is_not_null())
     gone = asked.join(dead, on=["s", "member"]).filter(col("a") <= col("at"), col("at") < col("b")).select("s", "member", "n")
     got = frames.results(dict(
+        names=timeline.key_frames(keys)["names"].sort("k", "seq").select("k", "spell", "name"),
         now=asked.join(gone, on=["s", "member", "n"], how="anti").select("s", "member", "n", "v"),
         blows=binned(rows["taken"].filter(col("amount") >= 3), col("t")).sort("s", "idx").select("s", "n", "member", "spell", "amount"),
         casts=binned(rows["casts"], col("a")).sort("s", "a", "ci").select("s", "n", "a", "b", "spell", "target", "broken"),
         heals=binned(rows["healed"].join(S, on="s").filter(col("own") == col("healer")), col("t")).sort("s", "idx").select("s", "n", "member", "spell", "eff")))
     now = {(s, n, g): v for s, g, n, v in got["now"].iter_rows()}
+    said = defaultdict(dict)
+    for k, spell, text in got["names"].iter_rows():
+        said[k][spell] = text
     at = {name: defaultdict(list) for name in ("blows", "casts", "heals")}
     for name, found in at.items():
         for s, n, *rest in got[name].iter_rows():
             found[s, n].append(rest)
     out = []
     for i, side in enumerate(keys):
-        name = MC.Spells(extra={int(k): n for k, n in side.get("names", {}).items()}).name
+        name = MC.Spells(extra=said[i]).name
         sec = MC.Section("shown", f"{side['label']}, seconds {lo:g}-{hi:g}")
         who = sorted(side["members"], key=lambda g: (side["members"][g]["role"] != "tank", g != side["healer"]))
         spec = {g: side["members"][g]["spec"].split("-")[1] for g in who}
