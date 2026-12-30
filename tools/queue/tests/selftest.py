@@ -872,8 +872,14 @@ fi
         expect(s.add(n).returncode == 0, "add")
     out = s.drain(WOW_QUEUE_STACK_CMD=str(fake))
     expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, out)
-    calls = [ln for ln in s.lines("") if ln.startswith("stack ") or ln == "prune"]
+    roll = "stack template --roll-forward"   # detached: it may be recorded after the drain returned
+    calls = [ln for ln in s.lines("") if (ln.startswith("stack ") or ln == "prune") and ln != roll]
     expect(calls == ["stack rm i1 --keep-branch", "prune"], calls)
+    for _ in range(50):
+        if s.lines(roll):
+            break
+        time.sleep(0.1)
+    expect(s.lines(roll) == [roll], "one template roll-forward per landed batch")
     expect("stack i2 left: it is running" in out and "is not clean" in out, out)
     s.done()
 

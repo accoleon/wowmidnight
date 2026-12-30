@@ -82,7 +82,7 @@ CLIENT_OPS=(
     "down||stop the client container"
     "restart||restart the client container"
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
-    "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--enter] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first); --enter makes the carrier enter the world from the character list (again after every logout) and waits like enter-world"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--character NAME] [--enter] [--wait SECS] [--no-wait] [--hold] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560); --character NAME selects NAME in the character list through the secure carrier (implies --mods Interface; addon install --secure first); --enter makes the carrier enter the world from the character list (again after every logout) and waits like enter-world, and it logs in again by itself after a worldserver restart (enter-world waits for that); --hold (with --enter) starts the game with the slice's bnetserver stopped, so the login waits while a stage runs - the next launch with the same options lets it in"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366); the server's session of the character that was in the world is kicked, so it is offline when close returns"
     "ui-seed|<character> [--view raid, party, close]|give the camera character the recording UI before it logs in (written under the game account the client logs in with, so it holds after the character moves to that account; the account is recorded next to the name): the damage meter on, a Damage Done and a Healing Done window down the left side under the raid frames, Edit Mode layout recording, no What's New panel (latestSplashScreen above every splash id), the camera view preset from tools/client-ui/recording/views.txt (default party) (tools/client-ui/seed); run it before launch or before enter-world"
     "enter-world|[--wait SECS]|press Return until the client starts to load, then wait until its loading screen is gone (the server's ServerClient.log; characters.online on a server without them); exit 1 at once when the client is gone, and when the character is not the launch --character name"
@@ -298,6 +298,7 @@ carrier_pick() { # carrier_pick <name|""> <enter:0|1> - what the installed carri
         return 0
     fi
     /usr/bin/sed -i "s/^local WTH_ENTER = .*/local WTH_ENTER = $enter/" "$f"
+    /usr/bin/sed -i "s/^local WTH_ACCOUNT, WTH_PASSWORD = .*/local WTH_ACCOUNT, WTH_PASSWORD = \"$CLIENT_ACCOUNT_NAME\", \"$CLIENT_ACCOUNT_PASS\"/" "$f"
 }
 meter_reset() { # meter_reset <force:0|1> - clear the damage meter's sessions through the secure carrier
     local force="$1" pdb pacct who out cons sessions
@@ -503,6 +504,16 @@ client_never_presented() {
         ! grep -q 'Got [0-9]* swapchain images' "$SDIR/launcher.log" 2>/dev/null
 }
 
+# --- a held login ---------------------------------------------------------------------------------
+# `launch --hold` stops the slice's bnetserver before it starts the game: the carrier's login fails and is tried
+# again every few seconds, so the game loads up to its login screen while the caller prepares the server.  The
+# record is `held=1` in launch-mode; `launch` with the same options, and `close`, start the bnetserver again.
+login_release() { # login_release - start the bnetserver a held launch stopped; 1 when no login is held
+    [ "$(launch_field held)" = 1 ] || return 1
+    docker start "wow-$slice-bnetserver" >/dev/null || die "could not start wow-$slice-bnetserver (the held login needs it)"
+    /usr/bin/sed -i '/^held=/d' "$SDIR/launch-mode"
+}
+
 # Stop what `client_procs` found: SIGTERM the launcher and the game, wait up to <secs> (polled at 0.2 s
 # so a fast exit costs 0.2 s, not <secs>), SIGKILL whatever is left, then take the prefix's wineserver
 # down (`-k`, then `-w` to wait for it) so no wine session survives - a live one would write its
@@ -511,6 +522,7 @@ client_never_presented() {
 # returns 0 once the container has no client left, 1 when something outlived SIGKILL.
 client_stop() { # client_stop <secs>
     local secs="${1:-5}" pids left i
+    login_release || true
     case "$secs" in ''|*[!0-9]*) die "--wait must be a non-negative integer (got '$secs')" ;; esac
     if [ "$(state)" != running ]; then
         log "no client to close: container $CONTAINER is $(state)"
@@ -806,9 +818,11 @@ client_state_reset() { # the lines so far belong to a client that is gone
 # A carrier launched with --enter enters by itself: no Return then.  A --character pick gets 2 s at the
 # list before the first Return.  A server without these lines is judged by characters.online.
 enter_wait() { # enter_wait <seconds> - 0 in world (EW_CHAR), 1 timeout, 2 the game is not running, 3 no world socket
-    local end=$((SECONDS + $1)) tick=0 hold=0 offline=0 keys=1 line lines db acct
+    local end=$((SECONDS + $1)) tick=0 hold=0 offline=0 offline_max=20 keys=1 line lines db acct
     EW_CHAR=""
     [ "$MODE" != wayland ] && [ "$(launch_field enter)" != 1 ] || keys=0
+    # A carrier launched with --enter logs in again after its server restarted: wait for it.
+    [ "$(launch_field enter)" != 1 ] || offline_max=$(($1 * 2 + 2))
     [ -z "$(launch_field pick)" ] || hold=4
     client_state
     # The server's new lines, as it writes them.  `read` returns with a line at once, or after half a
@@ -832,7 +846,7 @@ enter_wait() { # enter_wait <seconds> - 0 in world (EW_CHAR), 1 timeout, 2 the g
         else
             [ -n "$(client_procs)" ] || return 2
             offline=$((offline + 1))
-            [ "$offline" -lt 20 ] || return 3
+            [ "$offline" -lt "$offline_max" ] || return 3
         fi
         while IFS= read -r -t 0.5 -u "$lines" line; do
             client_state_line "$line"
@@ -893,21 +907,12 @@ win_build_reg() { # the prefix's registry file, as the host sees it
 # (wine's prefix update would overwrite it) - `launch` applies it after the refusal instead, which is
 # the order the manual recipe proved: kill the prefix's wineserver (a live one writes its own registry
 # back over the file), stamp, start the launcher again.
-stamp_win_build() {
-    local reg; reg="$(win_build_reg)"
-    [ -f "$reg" ] || { info "no prefix registry at $reg"; return 1; }
-    awk '
-        /^\[/ { sec = (index($0, "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion]") == 1) \
-                     || (index($0, "[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows NT\\\\CurrentVersion]") == 1) }
-        sec && /^"CurrentBuild"/       { print "\"CurrentBuild\"=\"26100\"";                n++; next }
-        sec && /^"CurrentBuildNumber"/ { print "\"CurrentBuildNumber\"=\"26100\"";          n++; next }
-        sec && /^"ProductName"/        { print "\"ProductName\"=\"Microsoft Windows 11\"";  n++; next }
-        sec && /^"DisplayVersion"/     { print "\"DisplayVersion\"=\"24H2\"";               n++; next }
-        { print }
-        END { exit (n >= 8 ? 0 : 1) }
-    ' "$reg" > "$reg.stamp" || { rm -f "$reg.stamp"; return 1; }
-    chmod --reference="$reg" "$reg.stamp" 2>/dev/null || true
-    mv "$reg.stamp" "$reg"
+# The launcher asks burralis.io for the client's versions, a server that knows no private build, and waits over a
+# second for the refusal.  A refused connection gives the same fallback at once.  Blizzard's own hosts stay
+# reachable: the client streams an asset its tree lacks from them.
+launcher_offline() {
+    cx "grep -q ngdp.burralis.io /etc/hosts || printf '127.0.0.1 ngdp.burralis.io burralis.io\n' >> /etc/hosts" \
+        || info "warning: could not refuse burralis.io in the container - the launcher starts about a second later"
 }
 start_launcher() { # start the Burralis launcher; a stale launcher log must not satisfy wait_login
     rm -f "$SDIR/launcher.log"
@@ -915,6 +920,7 @@ start_launcher() { # start the Burralis launcher; a stale launcher log must not 
     # place a client is started - the build-stamp retry calls this a second time in a launch, and the
     # marker must already be set by then.
     mkdir -p "$SDIR"; : > "$WORLD_USED"
+    launcher_offline
     cx "cd /game/_retail_ && nohup ${launch_as} $PROTON_BIN/wine \
         'Burralis Game Launcher.exe' --portal $portal ${mods:+--mods $mods} </dev/null >/state/launcher.log 2>&1 & echo started"
 }
@@ -1250,7 +1256,7 @@ display)
 
 launch)
     shift || true
-    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""; pick=""; enter=0
+    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""; pick=""; enter=0; hold=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --portal)  portal="${2:?}"; shift ;;
@@ -1259,6 +1265,7 @@ launch)
             --account) IFS=: read -r CLIENT_ACCOUNT_NAME CLIENT_ACCOUNT_PASS <<<"${2:?}"; shift ;;
             --wait)    wait_s="${2:?}"; shift ;;
             --no-wait) wait_s=0 ;;
+            --hold)    hold=1; wait_s=0 ;;
             --no-harness) harness=off ;;
             --keep-existing) replace=0 ;;
             --mods)
@@ -1281,6 +1288,16 @@ launch)
     if [ "$enter" = 1 ]; then
         [ -z "$mods" ] && mods=Interface
         [ "$mods" = Interface ] || [ "$mods" = Full ] || die "launch --enter needs the secure carrier, which --mods $mods does not load"
+    fi
+    [ "$hold" = 0 ] || [ "$enter" = 1 ] || die "launch --hold needs --enter: the carrier is what logs in once the login is let through"
+    # A login held for these options: let it through instead of starting the game again.
+    if [ "$hold" = 0 ] && [ "$(launch_field held)" = 1 ] && [ -n "$(client_procs)" ] \
+        && [ "$(launch_field harness)/$(launch_field mods)/$(launch_field pick)/$(launch_field enter)/$(launch_field portal)" = "$harness/${mods:-Disable}/$pick/$enter/$portal" ]; then
+        log "Letting the held login through"
+        login_release
+        if enter_wait "$wait_s"; then rc=0; else rc=$?; fi
+        enter_report "$rc" "$wait_s" || exit 1
+        exit 0
     fi
     # The item 560 secure carrier shadows a real Blizzard file: never launch a copy built for another
     # client build into the mode that loads it.
@@ -1360,12 +1377,17 @@ launch)
     # file (never the addon tree) to say when a frame carries the harness overlay.
     mkdir -p "$SDIR"
     carrier_pick "$pick" "$enter"
-    printf 'harness=%s\nmods=%s\npick=%s\nenter=%s\nsince=%s\n' "$harness" "${mods:-Disable}" "$pick" "$enter" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" > "$SDIR/launch-mode"
+    printf 'harness=%s\nmods=%s\npick=%s\nenter=%s\nportal=%s\nsince=%s\n' "$harness" "${mods:-Disable}" "$pick" "$enter" "$portal" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" > "$SDIR/launch-mode"
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
     wr=0
+    if [ "$hold" = 1 ]; then
+        docker stop -t 5 "wow-$slice-bnetserver" >/dev/null || die "launch --hold: could not stop wow-$slice-bnetserver"
+        printf 'held=1\n' >> "$SDIR/launch-mode"
+    fi
     start_launcher
+    if [ "$hold" = 1 ]; then info "login held (bnetserver stopped) - the same launch without --hold lets it through"; exit 0; fi
     if [ "$wait_s" = 0 ]; then info "not waiting (--no-wait); watch with: ./client.sh $slice logs --which general"; exit 0; fi
     log "Waiting up to ${wait_s}s for the character screen"
     if wait_login "$wait_s"; then wr=0; else wr=$?; fi
@@ -1386,7 +1408,7 @@ launch)
         ws_msg="$(cx "${launch_as} $PROTON_BIN/wineserver -k; ${launch_as} timeout 15 $PROTON_BIN/wineserver -w" 2>&1)" \
             || info "the prefix's wineserver would not stop - the stamp may not stick"
         [ -z "$ws_msg" ] || info "$ws_msg"   # its own message already starts with "wineserver:"
-        stamp_win_build || info "could not stamp the prefix registry - the launcher may refuse again"
+        stamp_win_build "$(win_build_reg)" || info "could not stamp the prefix registry - the launcher may refuse again"
         rm -f "$LOGS"/*.log "$LOGS"/*.log.old
         start_launcher
         log "Waiting up to ${wait_s}s for the character screen (after the build stamp)"

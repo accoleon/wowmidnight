@@ -486,3 +486,23 @@ warn_slice_rev() {
     printf '         code - build it first:  ./dev-loop.sh --stack %s   (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2
     return 0
 }
+
+# --- the Windows build of a client prefix ---------------------------------------------------------
+# The client launcher refuses Windows build 22000, which Wine writes into a prefix it updates. Rewrites the build
+# keys of the two `Windows NT\CurrentVersion` stanzas; no wineserver may be running on the prefix.
+stamp_win_build() { # stamp_win_build <system.reg>
+    local reg="$1"
+    [ -f "$reg" ] || { info "no prefix registry at $reg"; return 1; }
+    awk '
+        /^\[/ { sec = (index($0, "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion]") == 1) \
+                     || (index($0, "[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows NT\\\\CurrentVersion]") == 1) }
+        sec && /^"CurrentBuild"/       { print "\"CurrentBuild\"=\"26100\"";                n++; next }
+        sec && /^"CurrentBuildNumber"/ { print "\"CurrentBuildNumber\"=\"26100\"";          n++; next }
+        sec && /^"ProductName"/        { print "\"ProductName\"=\"Microsoft Windows 11\"";  n++; next }
+        sec && /^"DisplayVersion"/     { print "\"DisplayVersion\"=\"24H2\"";               n++; next }
+        { print }
+        END { exit (n >= 8 ? 0 : 1) }
+    ' "$reg" > "$reg.stamp" || { rm -f "$reg.stamp"; return 1; }
+    chmod --reference="$reg" "$reg.stamp" 2>/dev/null || true
+    mv "$reg.stamp" "$reg"
+}

@@ -162,6 +162,11 @@ restart_server() { # restart_server <worldserver|bnetserver>
     fi
     if wait_for_marker "$container" "$marker" 180; then
         printf '%s ready again after %ss\n' "$container" "$(( $(date +%s) - started ))"
+        # A client started with launch --enter logs in again by itself: a new launch would only cost its start.
+        if [ "$bin" = worldserver ] && grep -qx 'enter=1' "$STACK_DIR/client-state/launch-mode" 2>/dev/null \
+            && docker exec "wow-$STACK-client" pgrep -f 'Wow.exe -config' >/dev/null 2>&1; then
+            printf 'client: it logs in again by itself - ./client.sh %s enter-world waits for it (no launch needed)\n' "$STACK"
+        fi
     else
         printf 'warning: %s did not report a new startup within 180s (check docker logs)\n' "$container" >&2
     fi
