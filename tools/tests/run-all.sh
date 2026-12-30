@@ -49,6 +49,7 @@ SUITES=(
     "tools/tests/bot-event-log-schema.py |"
     "tools/tests/guidance-prose.ts |"
     "tools/tests/guide-action-sync.py | tools/guide-compiler/*"
+    "tools/tests/guide-credit-givers.py | tools/guide-compiler/* tools/stack/lib.sh"
     "tools/tests/observe-console-eof.sh | tools/observe/*"
     "tools/tests/rotation-dsl-tree.py |"
     "tools/tests/rxp-step-objectives.py | tools/guide-compiler/*"
