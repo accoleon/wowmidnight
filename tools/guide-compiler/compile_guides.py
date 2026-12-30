@@ -23,6 +23,8 @@ Usage:
 
 Output:
     <out>/routes.jsonl     one JSON record per normalised guide step
+    <out>/targets.jsonl    what the leveling rows need from the world, one JSON record per target (with --db)
+    <out>/floor_unproven.jsonl  the leveling points whose floor nothing proves (with --db and a navmesh directory)
     <out>/routes.sql       optional import (bot_guide_step) if --sql
     <out>/routes_points.sql  with --sql: bot_guide_step_point (hunt points), imported only where the table exists
     <out>/routes_paths.sql   with --sql: bot_guide_step_path (Zygor dungeon `path` waypoints), imported only where the table exists
@@ -53,6 +55,9 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 from pycommon import atomic_write, parser, repo_root, sql_literal  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guide_heights  # noqa: E402
+import guide_targets  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tc-probe"))
 import defects as tcdefects  # noqa: E402
 import snapshot as tcsnapshot  # noqa: E402
@@ -1361,6 +1366,7 @@ def rxp_compile_guide(guide, index):
                 if later < len(expanded) and "completewith" not in expanded[later][0]["tags"]:
                     break
         lines, meta = rxp_lower_step(step, extra, ctx, fallback)
+        note_step_text("rxp", guide["key"], order, [rxp_clean(el["text"]) for el in step["elements"]])
         body.append("step")
         origins.append(origin)
         for ln in lines:
@@ -3037,6 +3043,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         # marks every record of its block).
         line_only = effective_only(lines)
         block_sticky = any(l.startswith("|") and ZYP_STICKY_RE.match(l) for l in lines)
+        if guide["source"] == "zygor":
+            note_step_text("zygor", guide["guide"], order, [re.sub(r"##\S+|\|goto [^|]*", "", l) for l in lines])
         # Item 757: a `home <inn>` line binds at the innkeeper the block's `talk ...##<id>`
         # line names (`talk Trader Yula##85968` / `home Highpass |goto ...`).
         block_talk_npc = None
@@ -4724,6 +4732,10 @@ def main():
     ap.add_argument("--sql", action="store_true", help="also emit routes.sql")
     ap.add_argument("--item-count-column", action="store_true",
                     help="routes.sql also writes bot_guide_step.item_count (item 1021; needs the column's migration)")
+    ap.add_argument("--world-z-column", action="store_true",
+                    help="routes.sql also writes bot_guide_step.world_z, the height of the row's point (needs the column: "
+                         "world_z FLOAT DEFAULT NULL)")
+    ap.add_argument("--mmaps", help="navmesh directory world_z is read from (default: mmaps beside --dbc's parent)")
     ap.add_argument("--pet-action-column", action="store_true",
                     help="routes.sql also writes bot_guide_step.pet_action (item 934; needs the column's migration)")
     ap.add_argument("--gossip-option-column", action="store_true",
@@ -8691,31 +8703,6 @@ def apply_objective_counts(records, amounts, stats):
         stats["count_no_objective_rows"] += 1 if missing else 0
 
 
-def load_spawn_times(db_cmd, table, entries):
-    """`entry -> [(map, x, y, spawntimesecs)]` from `world.creature` / `world.gameobject`, or None."""
-    spawns = defaultdict(list)
-    for chunk in _chunks(entries):
-        rows = _db_rows(db_cmd, "SELECT id, map, position_x, position_y, spawntimesecs FROM %s "
-                                "WHERE id IN (%s);" % (table, ",".join(str(e) for e in chunk)), 5)
-        if rows is None:
-            return None
-        for a, b, c, d, e in rows:
-            try:
-                spawns[int(a)].append((int(b), float(c), float(d), int(e)))
-            except ValueError:
-                continue
-    return dict(spawns)
-
-
-def respawn_wanted(records):
-    """`(quests, creature ids, object ids)` the bound rows' respawn lookup needs from the DB."""
-    bound = [r for r in records if r.get("respawn_target") or r.get("bound")]
-    quests = {r["quest_id"] for r in bound if r.get("quest_id")}
-    creatures = {t[1] for r in bound for t in [r.get("respawn_target")] if t and t[0] == "creature"}
-    objects = {t[1] for r in bound for t in [r.get("respawn_target")] if t and t[0] == "object"}
-    return quests, creatures, objects
-
-
 def respawn_seconds(spawns, map_id, x, y):
     """MAX `spawntimesecs` of the spawns on `map_id` within RESPAWN_NEAR_YARDS (2D) of `(x, y)`,
     else of all of them on the map; None when the entry has no spawn on the map."""
@@ -8732,7 +8719,8 @@ def apply_respawn(records, objectives, creature_spawns, object_spawns):
 
     The target is the creature / object the step names (`respawn_target`), else the ObjectID of
     the quest objective the row is bound to when that objective is a kill (Type 0) or a game
-    object (Type 2). Inputs are `load_quest_objective_targets` / `load_spawn_times` results.
+    object (Type 2). `objectives` is `load_quest_objective_targets`'s map, the spawns are `entry ->
+    [(map, x, y, spawntimesecs)]`.
     """
     got = 0
     for r in records:
@@ -8757,21 +8745,154 @@ def apply_respawn(records, objectives, creature_spawns, object_spawns):
 
 def load_and_apply_respawn(db_cmd, records):
     """The DB half of `apply_respawn`; returns the row count, or None when a query failed."""
-    quests, creatures, objects = respawn_wanted(records)
+    bound = [r for r in records if r.get("respawn_target") or r.get("bound")]
+    quests = {r["quest_id"] for r in bound if r.get("quest_id")}
     objectives = load_quest_objective_targets(db_cmd, quests) if quests else {}
-    if objectives is None:
+    w = tc_world(db_cmd)
+    if objectives is None or w is None:
         return None
-    for objs in objectives.values():
-        for typ, oid in objs:
-            if oid > 0 and typ == 0:
-                creatures.add(oid)
-            elif oid > 0 and typ == 2:
-                objects.add(oid)
-    cs = load_spawn_times(db_cmd, "creature", creatures) if creatures else {}
-    os_ = load_spawn_times(db_cmd, "gameobject", objects) if objects else {}
-    if cs is None or os_ is None:
+    targets = [tuple(t) for r in bound for t in [r.get("respawn_target")] if t]
+    targets += [("creature" if typ == 0 else "object", oid) for objs in objectives.values() for typ, oid in objs
+                if oid > 0 and typ in (0, 2)]
+    spawns = {"creature": {}, "object": {}}
+    for kind, entry in set(targets):
+        spawns[kind][entry] = [(s.map, s.x, s.y, s.respawn)
+                               for s in w.spawns("creature" if kind == "creature" else "gameobject", entry)]
+    return apply_respawn(records, objectives, spawns["creature"], spawns["object"])
+
+
+# What the addon's step says about a place: (source, guide, order) -> text, of the steps whose words can name a floor.
+STEP_TEXT = {}
+
+
+def note_step_text(source, guide, order, lines):
+    """Keep a step's display lines when one names a floor (`guide_heights.text_floor`)."""
+    text = " ".join(l for l in lines if l)
+    if guide_heights.LOW_WORDS.search(text) or guide_heights.HIGH_WORDS.search(text):
+        key = (source, guide, order)
+        STEP_TEXT[key] = text if STEP_TEXT.get(key, text) == text else STEP_TEXT[key] + " " + text
+
+
+def load_quest_poi_points(data, quests):
+    """quest -> [(ObjectiveIndex, map, [(x, y, z)])], the blobs of the client's quest POIs with their points."""
+    out = defaultdict(list)
+    for chunk in _chunks(quests):
+        blobs = {}
+        for q, objective, blob, m, x, y, z in data.q(
+                "SELECT p.QuestID, p.ObjectiveIndex, p.Idx1, p.MapID, q.X, q.Y, q.Z FROM quest_poi p JOIN quest_poi_points q "
+                "ON q.QuestID = p.QuestID AND q.Idx1 = p.Idx1 WHERE p.QuestID IN (%s) ORDER BY p.QuestID, p.Idx1, q.Idx2"
+                % ",".join(str(q) for q in chunk), 7):
+            blobs.setdefault((int(q), int(objective), int(blob), int(m)), []).append((float(x), float(y), float(z)))
+        for (q, objective, _blob, m), points in blobs.items():
+            out[q].append((objective, m, points))
+    return dict(out)
+
+
+def load_creature_moves(data):
+    """`guide_heights.movement_mark`'s tables: which creatures float, hover or swim, by entry and by spawn."""
+    def num(v):
+        return None if v in ("NULL", "") else int(v)
+    template, spawn = defaultdict(lambda: [0, 0, 0]), defaultdict(lambda: [None, None, None])
+    wanted = guide_heights.FLAG_AQUATIC | guide_heights.FLAG_CAN_SWIM | guide_heights.FLAG_FLOATING
+    for at, table, sql in (
+            (0, template, "SELECT Entry, BIT_OR(StaticFlags1) FROM creature_template_difficulty WHERE StaticFlags1 & %d GROUP BY Entry" % wanted),
+            (1, template, "SELECT CreatureId, HoverInitiallyEnabled FROM creature_template_movement WHERE HoverInitiallyEnabled > 0"),
+            (2, template, "SELECT entry, AnimTier FROM creature_template_addon WHERE AnimTier > 0"),
+            (0, spawn, "SELECT SpawnId, StaticFlags1 FROM creature_static_flags_override WHERE StaticFlags1 IS NOT NULL"),
+            (1, spawn, "SELECT SpawnId, HoverInitiallyEnabled FROM creature_movement_override WHERE HoverInitiallyEnabled IS NOT NULL"),
+            (2, spawn, "SELECT guid, AnimTier FROM creature_addon WHERE AnimTier > 0")):
+        for key, value in data.q(sql, 2):
+            table[int(key)][at] = num(value)
+    return {"template": {k: tuple(v) for k, v in template.items()}, "spawn": {k: tuple(v) for k, v in spawn.items()}}
+
+
+def load_trigger_places(data, facts):
+    """`(kind, entry) -> [(map, x, y, z)]` of the areatriggers that give a credit or that a quest objective names, the kind as
+    `CreditGiver.how`; `("areatrigger_quest", quest)` holds those of `areatrigger_involvedrelation`."""
+    wanted, out, quests = set(), defaultdict(list), defaultdict(list)
+    for own in facts.givers.values():
+        wanted |= {(k, e) for k, e, _a, _h in own if k.startswith("areatrigger")}
+    for own in facts.objectives.values():
+        wanted |= {key for o in own for key in guide_heights.objective_triggers(o)}
+    for trigger, quest in data.q("SELECT id, quest FROM areatrigger_involvedrelation", 2):
+        quests[int(trigger)].append(int(quest))
+    for r in data.table("AreaTrigger").records:
+        place = (r["ContinentID"], r["PosX"], r["PosY"], r["PosZ"])
+        if (key := ("areatrigger_%d" % SMART_AREATRIGGER, r.id)) in wanted:
+            out[key].append(place)
+        for quest in quests.get(r.id, ()):
+            out[("areatrigger_quest", quest)].append(place)
+    data.spawned_ats(0)
+    for m, own in data._tmpl["_spawned"].items():
+        for sp in own:
+            if (key := ("areatrigger_%d" % sp["smart_type"], sp["at_id"])) in wanted:
+                out[key].append((m, sp["x"], sp["y"], sp["z"]))
+    return dict(out)
+
+
+def apply_row_heights(args, records):
+    """`world_z` of the leveling rows (`guide_heights`). Returns `(counts, unproven)`, or None when something it reads is missing."""
+    mmaps = args.mmaps or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(args.dbc))), "mmaps")
+    if not os.path.isdir(mmaps):
+        print(f"world_z skipped: no navmesh directory {mmaps} (--mmaps)", file=sys.stderr)
         return None
-    return apply_respawn(records, objectives, cs, os_)
+    data = args.event_data
+    rows = [r for r in records if guide_heights.has_point(r)]
+    pois = load_quest_poi_points(data, {r["quest_id"] for r in rows if r.get("quest_id")})
+    moves, triggers = load_creature_moves(data), load_trigger_places(data, args.target_facts)
+    if data.failed:
+        print("world_z skipped: a --db query failed", file=sys.stderr)
+        return None
+    parents = {r.id: p for r in data.table("Map").records for p in (r["ParentMapID"], r["CosmeticParentMapID"]) if p >= 0}
+    floors = guide_heights.map_floors(mmaps, guide_heights.all_points(records), parents)
+    return guide_heights.apply_heights(records, guide_heights.Evidence(args.target_facts, floors, pois, moves, triggers, STEP_TEXT))
+
+
+def report_heights(args, counts, unproven):
+    """Write `floor_unproven.jsonl`, print the rows per evidence and return them for summary.json."""
+    path = os.path.join(args.out, "floor_unproven.jsonl")
+    atomic_write(path, (json.dumps(u, ensure_ascii=False) + "\n" for u in unproven))
+    by_source, by_action, marks = defaultdict(Counter), defaultdict(Counter), Counter()
+    for (source, action, how, mark, proven), n in counts.items():
+        how = how if proven else "NULL:" + how
+        by_source[source if action != guide_heights.HUNT_POINT else source + " hunt points"][how] += n
+        by_action[action][how] += n
+        if mark:
+            marks[mark] += n
+    for name, own in sorted(by_source.items()):
+        print(f"world_z {name}: " + ", ".join(f"{k}={v}" for k, v in own.most_common()))
+    print("world_z kept off the navmesh floors:", ", ".join(f"{k}={v}" for k, v in marks.most_common()) or "none")
+    print(f"wrote {path} ({len(unproven)} place(s))")
+    return {"by_source": {k: dict(v.most_common()) for k, v in sorted(by_source.items())},
+            "by_action": {k: dict(v.most_common()) for k, v in sorted(by_action.items())}, "marks": dict(marks.most_common())}
+
+
+def load_target_facts(args, records):
+    """`guide_targets.Facts` for this compile, or None when a query failed."""
+    w, data, credit = tc_world(args.db), getattr(args, "event_data", None), getattr(args, "credit_data", None)
+    if w is None or data is None or credit is None:
+        return None
+    objectives = data.quest_objectives({r["quest_id"] for r in records if r.get("quest_id") and r.get("objective_index")})
+    shown = {q: shown_objectives(o) for q, o in objectives.items()}
+    items = {r["item_id"] for r in records if r.get("item_id") and r["action"] in guide_targets.ITEM_ACTIONS}
+    items |= {o[1] for own in shown.values() for o in own if o[0] == QUEST_OBJECTIVE_ITEM and o[1] > 0}
+    loot = load_item_sources(args.db, items)
+    vendors = data.q("SELECT DISTINCT item, entry FROM npc_vendor WHERE type = 1", 2)
+    if data.failed or loot is None:
+        return None
+    sources = defaultdict(list)
+    for item, entries in loot[0].items():
+        sources[item] += [("creature", e, "loot") for e in sorted(entries)]
+    for item, entries in loot[1].items():
+        sources[item] += [("gameobject", e, "loot") for e in sorted(entries)]
+    for item, entry in vendors:
+        if int(item) in items:
+            sources[int(item)].append(("creature", int(entry), "vendor"))
+    givers = {c: sorted({(g.how if g.kind == "areatrigger" else g.kind, g.entry, g.action, g.how) for g in own})
+              for c, own in credit["givers"].items()}
+    credits = {c: [g for g in own if g[3].startswith("cpp_")] for c, own in givers.items()}
+    return guide_targets.Facts(w, shown, guide_targets.killers_of(credit["templates"]["creature"]), dict(sources),
+                               {c: own for c, own in credits.items() if own}, givers)
 
 
 def nearest_on_map(spawns, map_id, x, y):
@@ -10087,7 +10208,7 @@ def apply_locations(args, records, uimap_index):
             fallback = fallback_locations(records, *data)
         drop_gone_objective_rows(records)
         # After the fallback, whose places come from the addon's own points and not from a giver's.
-        credit_data = load_credit_givers(args.db, args.event_data)
+        credit_data = args.credit_data = load_credit_givers(args.db, args.event_data)
         if credit_data is None:
             print("credit giver pass skipped: a --db query failed", file=sys.stderr)
         else:
@@ -11357,12 +11478,13 @@ def route_copy_census(records):
 
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
-    global NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, GOSSIP_TEXT_COLUMN, ITEM_COUNT_COLUMN
+    global NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, GOSSIP_TEXT_COLUMN, ITEM_COUNT_COLUMN, WORLD_Z_COLUMN
     NPC_IDS_COLUMN = bool(getattr(args, "npc_ids_column", False))
     PET_ACTION_COLUMN = bool(getattr(args, "pet_action_column", False))
     GOSSIP_OPTION_COLUMN = bool(getattr(args, "gossip_option_column", False))
     GOSSIP_TEXT_COLUMN = bool(getattr(args, "gossip_option_text_column", False))
     ITEM_COUNT_COLUMN = bool(getattr(args, "item_count_column", False))
+    WORLD_Z_COLUMN = bool(getattr(args, "world_z_column", False))
     if not ITEM_COUNT_COLUMN:
         # Without the flag the outputs (routes.jsonl, summary.json) stay what they were before the count.
         for r in records:
@@ -11382,6 +11504,17 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
             print("respawn_s skipped: a --db query failed", file=sys.stderr)
         elif stats is not None:
             stats["respawn_rows"] = n
+        args.target_facts = load_target_facts(args, records)
+        if args.target_facts is None:
+            print("respawn_s of the unbound rows and targets.jsonl skipped: a --db query failed", file=sys.stderr)
+        else:
+            args.target_spawns = guide_targets.Spawns(args.target_facts)
+            n = guide_targets.fill_unbound_respawn(records, args.target_facts, args.target_spawns)
+            if stats is not None:
+                stats["respawn_unbound_rows"] = n
+            heights = apply_row_heights(args, records)
+            if heights is not None:
+                args.height_counts = report_heights(args, *heights)
     report_condition_names(args)
     # Item 1103: always runs, so no `count_goals` field stays on a row.
     amounts = None
@@ -11418,6 +11551,11 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     print(f"multi-id target rows (len(npc_ids) > 1, gameobject_ids for click): {multi}")
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    if getattr(args, "target_facts", None) is not None:
+        targets = guide_targets.build_targets(records, args.target_facts, args.target_spawns)
+        targets_path = os.path.join(args.out, "targets.jsonl")
+        atomic_write(targets_path, guide_targets.target_lines(targets))
+        print(f"wrote {targets_path} ({len(targets)} target(s); check them: tools/quest-audit/quest-audit targets)")
 
     by_action = Counter(r["action"] for r in records)
     by_source = Counter(r["source"] for r in records)
@@ -11451,6 +11589,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         "use_bound": dict(Counter(r["use_bound"] for r in records if r.get("use_bound")).most_common()),
         # Item 1054: `use <item>` rows completed by the aura of the same step's `|havebuff` goal.
         "use_havebuff_linked": (stats or {}).get("use_havebuff_linked", 0),
+        "world_z": getattr(args, "height_counts", None),
     }
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
@@ -11571,7 +11710,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f"{stats['bound_rows']} bound action row(s),"
               f" {stats['dropped_q_rows']} verb-less `|q` row(s) dropped,"
               f" {stats['dropped_text_goal_rows']} capitalised text-goal row(s) dropped,"
-              f" {stats['respawn_rows']} row(s) with respawn_s")
+              f" {stats['respawn_rows']} bound and {stats['respawn_unbound_rows']} unbound row(s) with respawn_s")
         print("item 1103:", f"{stats['count_rows']} row(s) done at a partial `|q Q/N |count K` (remaining <= Amount-K),",
               f"{stats['count_full_rows']} row(s) with K >= Amount (remaining == 0),",
               f"{stats['count_no_objective_rows']} row(s) left at their old condition: no objective row")
@@ -12326,6 +12465,7 @@ ITEM_COUNT_COLUMN = False   # item 1021: routes.sql writes bot_guide_step.item_c
 PET_ACTION_COLUMN = False   # item 934: routes.sql writes bot_guide_step.pet_action
 GOSSIP_OPTION_COLUMN = False   # item 761: routes.sql writes bot_guide_step.gossip_option_id
 GOSSIP_TEXT_COLUMN = False   # item 1167: routes.sql writes bot_guide_step.gossip_option_text
+WORLD_Z_COLUMN = False   # routes.sql writes bot_guide_step.world_z
 NPC_IDS_COLUMN = False   # item 916: routes.sql writes bot_guide_step.npc_ids (the migration lands in phase 2)
 
 
@@ -12370,7 +12510,7 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
             cond_sql += step_conditions(r, taken, emitted)
     for i, r in enumerate(records):
         yield step_insert_sql(i, r, NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, ITEM_COUNT_COLUMN,
-                              GOSSIP_TEXT_COLUMN)
+                              GOSSIP_TEXT_COLUMN, WORLD_Z_COLUMN)
     yield from cond_sql
     yield "TRUNCATE TABLE bot_guide_valid;\n"
     yield from valid_sql
@@ -12445,7 +12585,7 @@ def paths_sql_lines(records):
 
 
 def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_option_column=None,
-                    item_count_column=None, gossip_text_column=None):
+                    item_count_column=None, gossip_text_column=None, world_z_column=None):
     """One `bot_guide_step` INSERT.
 
     A leveling row (no `instance_map`) also carries item 505's resolved place - `map_id`,
@@ -12526,6 +12666,10 @@ def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_op
         cols += ",item_count"
         fmt += ",%s"
         vals += (sqlq(r.get("item_count")),)
+    if world_z_column and r.get("instance_map") is None:
+        cols += ",world_z"
+        fmt += ",%s"
+        vals += (sqlq(r.get("world_z")),)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

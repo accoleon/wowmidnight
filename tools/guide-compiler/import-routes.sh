@@ -108,6 +108,13 @@ if [ "$do_compile" = 1 ]; then
     else
         echo "bot_guide_step.item_count is absent: compiling without it"
     fi
+    # `bot_guide_step.world_z` (the height of a row's point) only when the target DB has the column.
+    has_world_z="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='world_z';" 2>/dev/null || echo 0)"
+    if [ "$has_world_z" = 1 ]; then
+        npc_ids_flag+=(--world-z-column)
+    else
+        echo "bot_guide_step.world_z is absent: compiling without it"
+    fi
     # Both addons are compiled: routes.sql empties every non-native bot_guide_step row, bot_guide_next, bot_guide_class
     # and the guide conditions, and re-inserts both sources' rows, so a one-source compile would lose the other's.
     echo "compiling guides..."

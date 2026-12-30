@@ -34,7 +34,7 @@ sources it compiled: the Zygor starter rows with a Zygor compile, every `source 
 `compile_guides.py --help` is the option reference (`--kind`, `--source`, `--dbc`, `--coverage`,
 `--sql`, `--allow-unresolved`, `--check-report`, `--scripted-events-report`, ...).
 
-**Speed.** A compile is one process. Each mysql call starts a client through `--db`, and a lookup by name scans
+**Speed.** A compile is one process, but for the navmesh tiles that `world_z` reads in a process pool. Each mysql call starts a client through `--db`, and a lookup by name scans
 the whole table, so a pass that asks per row or per guide reads the table once and indexes it (`table_read`,
 `EventData.smart_rows`, `EventData.creatures`), and a client DB2 is opened once (`dbc_table`). These reads live for
 one run; nothing is cached on disk. A new pass follows the same rule, and looks rows up in an index rather than
@@ -43,6 +43,9 @@ scanning all records per row.
 Outputs:
 
 * `routes.jsonl` — one normalized record per step.
+* `targets.jsonl` — (with `--db`) what the leveling rows need from the world ("The target list" below).
+* `floor_unproven.jsonl` — (with `--db` and a navmesh directory) the leveling points whose floor nothing proves
+  ("Heights" below).
 * `summary.json` — guide/step counts by source and action.
 * `coverage.txt` — (with `--coverage`) how much of the route exists in this DB.
 * `report.md`, `defects.tsv`, `characters_bot_guide_step_defect.sql` — (with `--db`) tc-probe's checks
@@ -410,8 +413,15 @@ binds them instead of emitting each line as its own row:
   2 (game object); the objective index is the position in `ORDER BY Order, StorageIndex`,
   the order the core lists `Quest::GetObjectives()`. The value is the maximum over that
   entry's spawns on the row's map within 300 yd of the row's point, else over all of its
-  spawns on the map. It needs `--db`; every other row, and a compile without `--db`, emits
-  NULL. The column is `bot_guide_step.respawn_s INT NULL`, added by the schema migration.
+  spawns on the map. It needs `--db`; a compile without it emits NULL. The column is
+  `bot_guide_step.respawn_s INT NULL`, added by the schema migration.
+
+  An unbound `kill`, `mob`, `talk`, `click`, `use` or `collect` row carries the **shortest** `spawntimesecs` of the
+  spawns near its point, since the bot goes on with the first one that is back: those within 120 yd, else within 300 yd,
+  else the nearest one on the map. Its target is the row's own creature or object, what drops or sells its item, else the
+  quest objective's creature (with those that name it in `KillCredit1/2`), object or item. A spawn of a game event does not count
+  beside a permanent one, an object with a negative `spawntimesecs` (it waits for a script) never. NULL: nothing stands on
+  the row's map. How many spawns stand near is `spawns_near` in `targets.jsonl`, not a column.
 * **`bound`.** `bot_guide_step.bound` is 1 on a bound row: the controller runs the row until
   its `complete` condition holds. It evaluates `complete` only on bound rows; the `|complete`
   of an unbound row is compiled but not evaluated.
@@ -419,6 +429,53 @@ binds them instead of emitting each line as its own row:
 The compile summary prints the bound rows, the dropped `|q` rows and the rows with
 `respawn_s`.
 
+
+## The target list
+
+`targets.jsonl` has one line per distinct (`role`, `kind`, `entry`, `map`, `quest`, `objective`) a leveling row of either
+source needs. `tools/quest-audit/quest-audit targets` checks it against a world.
+
+| field | meaning |
+|---|---|
+| `role` | `target` (killed, talked to, clicked, used, collected, or the objective's own), `starter`, `ender` |
+| `kind`, `entry`, `name` | `creature`, `gameobject` or `item`; `quest` for a giver neither the addon nor a relation row names. `name` is the addon's |
+| `any_of` | other `[kind, entry]` that do as well: the row's further ids, the other givers of the quest |
+| `named` | the addon names the entry; false when it comes from the quest objective or relation |
+| `quest`, `objective`, `objective_type`, `objective_id` | the row's quest objective |
+| `needs` | the guides that need it: `source`, `guide`, `faction`, step `orders`, `points` (hunt points included) |
+| `map`, `point`, `area` | the first point |
+| `spawns_near`, `nearest_yd`, `respawn_s` | spawns within the respawn rule's reach, yards to the nearest, the shortest respawn |
+| `from`, `from_count` | an item's creatures, objects and vendors, the nearest first (at most 12), and how many there are |
+| `script_credit` | the C++ scripts that credit the objective |
+| `exempt` | why the quest needs no giver |
+
+A number that `|scenariogoal ...##N` gives a row is a scenario criterion and no target.
+
+## Heights
+
+Each leveling row with a point has `world_z`, the height of the floor it means, and `z_source`, the evidence, best first
+(`guide_heights.py`). It needs `--db` and the navmesh (`--mmaps`, by default `mmaps` beside the parent of `--dbc`).
+
+| `z_source` | evidence |
+|---|---|
+| `spawn` | the target's nearest spawn within the row's arrive radius (at least 8, at most 40 yd): the row's own creature or object, the starter or ender, the objective's, what holds the item, the giver of the credit |
+| `areatrigger` | the areatrigger that gives the credit, or that the quest objective or `areatrigger_involvedrelation` names, within the same reach |
+| `poi` | the client's quest POI height, by the rules of `BotGuideMgr` (`QuestPoiHeight`, `QuestPoiPointHeight`), with a floor within 5 yd of it |
+| `spawn_wide` | all spawns of the target within 40 yd clearly stand on the same floor |
+| `navmesh`, `navmesh_water` | the point has one floor; the second: only a water surface |
+| `step_text` | the point has two floors and the step's text names one (cave, downstairs, underwater, at the top, on the ledge...) |
+
+The first four take the height of the navmesh floor next to them (a spawn's within 8 yd). A target that flies, swims or
+hovers away from every floor, or stands where the navmesh has no floor, keeps its own height; `z_mark` is `flying`, `swimming`,
+`hovering` or `off_mesh`. "Inside the building" and "upstairs" prove no floor: the navmesh counts a house's base and roof too.
+
+`world_z` is NULL when nothing proves a floor. `floor_unproven.jsonl` lists these places with the reason, the floors there and
+the rows with their text: `several_floors`, `no_floor` (the navmesh has none within 4 yd), `no_mesh` (the map has no tiles, as a
+transport) and `in_vehicle` (a ride; only a spawn or areatrigger proves its height). A `|notravel` row is treated like any other.
+
+`routes.sql` writes the column with `--world-z-column` (`import-routes.sh` passes it when the target DB has
+`bot_guide_step.world_z FLOAT DEFAULT NULL`). A Zygor hunt point without a height gets one by the same rules except the step's
+text, in its `z` (`bot_guide_step_point.z`, no flag: the column is part of the table).
 
 ## A `use` row linked to its step's `|havebuff` goal
 
@@ -472,7 +529,8 @@ z FLOAT NULL, source ENUM('zygor','spawns'), PRIMARY KEY (step_id, idx))
 ```
 
 `step_id` is the row's `bot_guide_step.id` (its index in `records`, as `step_insert_sql` numbers it). `z` is
-NULL for a zygor point (the runtime takes the ground height) and the spawn centroid's z for a spawns point.
+the spawn centroid's z for a spawns point and the proven floor for a zygor point ("Heights"), or NULL (the runtime
+takes the ground height).
 
 ## Importing into the server
 
