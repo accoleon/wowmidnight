@@ -1,8 +1,9 @@
 # quest-audit
 
-Finds the quest objectives of the leveling guides that a questing bot cannot credit, before a bot reaches them.
+Finds the quest objectives of the leveling guides that a questing bot cannot credit (`check`, `route`) and the creatures,
+objects, items and quest givers the guides need that the world does not have (`targets`), before a bot reaches them.
 Offline: `dump` reads the tables through `tools/observe/observe <target> db` (SELECT only) and a few
-client DB2 tables; `check` and `route` read the files. No server action, no model call.
+client DB2 tables; `check`, `route` and `targets` read the files. No server action, no model call.
 
 ```sh
 tools/quest-audit/quest-audit dump live DIR                      # the tables of live (or a slice) as TSV
@@ -10,6 +11,8 @@ tools/quest-audit/quest-audit check --from-dir DIR               # every guide, 
 tools/quest-audit/quest-audit check --from-dir DIR --source zygor --guide "Zul'Aman" --certain
 tools/quest-audit/quest-audit check --from-dir DIR --quest 86711 # one quest in every guide that accepts it
 tools/quest-audit/quest-audit route --from-dir DIR --race human --source zygor --details
+tools/quest-audit/quest-audit targets --from-dir DIR --priority --class missing    # what the first routes need and the world lacks
+tools/quest-audit/quest-audit targets --from-dir DIR --guide "Zul'Aman" --class far --certain
 ```
 
 `--target NAME` in place of `--from-dir` dumps to a temporary directory first. `--json` prints every finding.
@@ -57,6 +60,35 @@ all with a certain finding, `possible` those with only possible findings, `quest
 | `quest_missing` | the accepted quest has no `quest_template` row | - |
 | `prerequisite_undelivered` | PrevQuestID, or every quest whose NextQuestID leads here, is not turned in earlier in the guide or in a guide that leads to it | a class quest, a quest that completes by itself, one another guide or a later row delivers is `possible`; an exclusive group counts as delivered with one member |
 
+## Targets
+
+`targets` reads the guide compiler's `targets.jsonl` (`--targets FILE`, by default `build/guide-routes/targets.jsonl`) and
+gives each line one class with the reason. Without `--class` it prints every class but `ok` and `scripted`; `--class missing`
+is the four classes marked *missing*. Lines come in the order the leveling routes reach them: levels 1-10, then
+the Dragonflight zones, Val'sharah and Highmountain, the War Within recap, Midnight (`--priority` stops here), the other
+guides of `bot_guide_map`, the guides outside it; inside a group by the map's order and the step.
+
+| class | meaning |
+|---|---|
+| `no_giver` | *missing*: no `quest_template` row, or no relation row and nothing that offers the quest (item, player choice, adventure map, SmartAI, spell) |
+| `no_template` | *missing*: no template row, or no such item in the client or the hotfixes |
+| `no_spawn` | *missing*: no spawn on any map, and no script, summon, spell or credit brings it |
+| `no_source` | *missing*: no loot, vendor, quest, spell or script gives the item |
+| `no_credit` | the objective's creature is a credit marker and nothing gives the credit; `check --quest N` has the details |
+| `phased` | every spawn near the point is in a phase, spawn group or terrain swap, or behind a condition, that does not hold at that step |
+| `event` | every spawn near the point belongs to a game event |
+| `far` | the nearest spawn is over `--near` yards (300) from every point of the guides, or on another map |
+| `too_hard` | every one near is an elite with at least twice the normal health, or over 3 levels above the quest, area and route |
+| `long_respawn` | at most two spawns near (or fewer than needed) and a respawn over `--respawn-limit` seconds (300); not in an instance |
+| `scripted` | a script, summon or spell brings it or gives the credit: by what |
+| `ok` | it is there, or needs no spawn |
+
+An item takes the best class of what drops or sells it. **possible** marks a doubt the reason names: a C++ script names the
+number, a spell nothing known casts, a condition the audit cannot read, or another entry of the same name near the point.
+A quest's state at a step comes from the guide's own order and the PrevQuestID chain; a condition on class, race, gender or
+(in a guide for both) faction holds for some bots and counts as met. A dump made without these tables has to be made again;
+`check` and `route` read an older one.
+
 ## The reference
 
 `--reference-dir DIR` takes LoreWalker exports of the same tables (`<table>.tsv` or `lw_<table>.tsv`; a header line,
@@ -74,7 +106,7 @@ the bot: levels are counted from turn-ins (`--turnins-per-level`) and ding rows,
 
 ## Not seen
 
-Phases, the `conditions` table, unit flags (an immune target), `disables`, a creature that stands only on another map
+By `check` and `route`: phases, the `conditions` table, unit flags (an immune target), `disables`, a creature that stands only on another map
 than the guide row, distances and routes, drop chances, amounts that outnumber the spawns, sequenced objectives, quests
 that need an event completion flag without having an objective, and rewards or items a script removes. A source counts
 when it exists; whether it fires at the right moment is not checked.

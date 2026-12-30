@@ -3,10 +3,10 @@
 # requires-python = ">=3.12"
 # dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
 # ///
-"""quest-audit - find the quest objectives of the leveling guides that a questing bot cannot credit.
+"""quest-audit - find what the leveling guides need that a questing bot cannot credit or our world does not have.
 
 Read-only and offline: `dump` writes the tables it needs as TSV through `tools/observe/observe <target> db`
-(SELECT only) plus a few client DB2 tables; `check` and `route` read those files. No model, no server.
+(SELECT only) plus a few client DB2 tables; `check`, `route` and `targets` read those files. No model, no server.
 
 The credit rules are the controller's own (trinitycore/src/server/game/Bots: BotQuestMgrTravel.cpp
 MonsterObjectiveIsUndeliverable and the loot and credit indexes, BotQuestMgrActions.cpp DoKill and
@@ -28,6 +28,10 @@ import click
 from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / "tools" / "tc-probe")]
+import targets as audit_targets  # noqa: E402
+import world as tcworld  # noqa: E402
+
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 INCOMPLETE = "dump.incomplete"
 
@@ -159,6 +163,10 @@ SPELL_EFFECTS = {16, 24, 28, 50, 61, 76, 90, 104, 134, 171, 179, 189}
 AURA_FORCE_REACTION = 139
 FACTION_FRIENDLY = 31           # the faction of template 35, friendly to every player; one odd spell forces it
 FILES = (*QUERIES, *(name for name, _cols in DB2_TABLES.values()), "force_reaction")
+# What `targets` reads beside them: tc-probe's own tables, saved under `probe_`, and the queries of targets.py.
+TARGET_FILES = (*("probe_" + name for name in tcworld.LOAD_SQL), *audit_targets.TARGET_QUERIES,
+                *(name for name, _cols in audit_targets.TARGET_DB2.values()), audit_targets.PHASE_AURA_FILE,
+                audit_targets.QUEST_SPELL_FILE)
 
 # ---- the core's numbers -----------------------------------------------------------------------------------
 MONSTER, ITEM, GAMEOBJECT, TALKTO, AREATRIGGER, PROGRESS_BAR, AT_ENTER, AT_EXIT = 0, 1, 2, 3, 10, 15, 19, 20
@@ -216,7 +224,7 @@ class Tables:
         if (self.dir / INCOMPLETE).exists():
             raise AuditError("%s holds an unfinished dump; run `dump` again" % directory)
         if need_all:
-            missing = [n for n in FILES if not self.path(n)]
+            missing = [n for n in (FILES if need_all is True else need_all) if not self.path(n)]
             if missing:
                 raise AuditError("%s lacks %s; run `dump` again" % (directory, ", ".join(n + ".tsv" for n in missing)))
 
@@ -257,7 +265,7 @@ def default_dbc():
 def write_db2(out, dbc):
     sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
     import wowdb2
-    for table, (name, cols) in DB2_TABLES.items():
+    for table, (name, cols) in {**DB2_TABLES, **audit_targets.TARGET_DB2}.items():
         try:
             records = wowdb2.open_table(table, str(dbc)).records
         except (OSError, wowdb2.DB2Error, KeyError) as e:
@@ -265,20 +273,31 @@ def write_db2(out, dbc):
         if table == "SpellEffect":
             forced = sorted({r["EffectMiscValue1"] for r in records if r["EffectAura"] == AURA_FORCE_REACTION})
             (out / "force_reaction.tsv").write_text("Faction\n" + "".join("%d\n" % f for f in forced))
+            phases = sorted({(r["SpellID"], r["EffectAura"], r["EffectMiscValue2"]) for r in records
+                             if r["EffectAura"] in (audit_targets.AURA_PHASE, audit_targets.AURA_PHASE_GROUP)})
+            quests = sorted({(r["SpellID"], r["Effect"], r["EffectMiscValue1"]) for r in records if r["EffectMiscValue1"] > 0
+                             and r["Effect"] in (audit_targets.EFFECT_QUEST_START, audit_targets.EFFECT_QUEST_COMPLETE)})
+            (out / (audit_targets.QUEST_SPELL_FILE + ".tsv")).write_text(
+                "SpellID\tEffect\tEffectMiscValue1\n" + "".join("%d\t%d\t%d\n" % q for q in quests))
+            (out / (audit_targets.PHASE_AURA_FILE + ".tsv")).write_text(
+                "SpellID\tEffectAura\tEffectMiscValue2\n" + "".join("%d\t%d\t%d\n" % p for p in phases))
         with open(out / (name + ".tsv"), "w", encoding="utf-8") as fh:
             fh.write("\t".join(cols) + "\n")
             for r in records:
                 if table == "SpellEffect" and r["Effect"] not in SPELL_EFFECTS and r["EffectTriggerSpell"] <= 0:
                     continue
-                fh.write("\t".join(str(r.id if c == "ID" else int(r[c])) for c in cols) + "\n")
+                fh.write("\t".join(str(r.id if c == "ID" else " ".join((r[c] or "").replace("\\", "").split())
+                                       if c == "Display" else int(r[c])) for c in cols) + "\n")
 
 
 def write_dump(target, out, dbc):
     out.mkdir(parents=True, exist_ok=True)
     marker = out / INCOMPLETE
     marker.write_text("")
-    for name, sql in QUERIES.items():
-        proc = local[str(OBSERVE)][target, "db", sql].popen(
+    probe = {"probe_" + name: sql for name, sql in tcworld.LOAD_SQL.items()}
+    for name, sql in {**QUERIES, **audit_targets.TARGET_QUERIES, **probe}.items():
+        database = ["--database", "world"] if name in probe else []
+        proc = local[str(OBSERVE)][(target, "db", *database, sql)].popen(
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         data, err = proc.communicate()
         if proc.returncode != 0:
@@ -1297,6 +1316,16 @@ def in_band(level, lo, hi):
     return not hi or (level < hi if hi != lo and hi in EXPANSION_LEVELS else level <= hi)
 
 
+def tuning_levels(tables):
+    """ContentTuning id -> (lowest, highest level)."""
+    out, add = {}, {1: 1, 2: MAX_LEVEL, 3: PREV_MAX_LEVEL}
+    for ident, lo, hi, lo_type, hi_type in tables.rows("content_tuning", "ID MinLevel MaxLevel MinLevelType MaxLevelType"):
+        lo, hi = (max(1, v + add.get(k, 0)) for v, k in ((lo, lo_type), (hi, hi_type)))
+        if hi >= lo:
+            out[ident] = lo, hi
+    return out
+
+
 class Route:
     """BotGuideMgr's selection and successor order without a server (README: what it leaves out)."""
 
@@ -1312,13 +1341,7 @@ class Route:
         self.start = {g: m for m, g in tables.rows("bot_guide_start", "map_id", "guide")}
         self.ding = {g: n for n, g in tables.rows("bot_guide_ding", "ding_level", "guide")}
         self.valid = {g for (g,) in tables.rows("bot_guide_valid", "", "guide")}
-        self.levels = {}
-        for ident, lo, hi, lo_type, hi_type in tables.rows(
-                "content_tuning", "ID MinLevel MaxLevel MinLevelType MaxLevelType"):
-            add = {1: 1, 2: MAX_LEVEL, 3: PREV_MAX_LEVEL}
-            lo, hi = (max(1, v + add.get(k, 0)) for v, k in ((lo, lo_type), (hi, hi_type)))
-            if hi >= lo:
-                self.levels[ident] = lo
+        self.levels = {ident: lo for ident, (lo, _hi) in tuning_levels(tables).items()}
         dead = defaultdict(set)
         for quest, guide in tables.rows("bot_guide_dead", "quest_id", "guide"):
             dead[guide].add(quest)
@@ -1619,6 +1642,124 @@ def route(target, from_dir, reference_dir, tc_src, dbc, player, as_json_, race, 
             i, a, b, stops, n, maybe, quests[source, g], why, g, "  (has a condition_valid)" if g in r.valid else ""))
         if details:
             print_findings(by[g])
+
+
+# ---- targets ----------------------------------------------------------------------------------------------
+class DumpedDb:
+    """tc-probe's Db over the `probe_` files of a dump."""
+
+    def __init__(self, tables):
+        self.tables, self.names = tables, {sql: "probe_" + name for name, sql in tcworld.LOAD_SQL.items()}
+
+    def query(self, sql):
+        with open(self.tables.path(self.names[sql]), encoding="utf-8", errors="replace") as fh:
+            next(fh, None)
+            return [tuple(line.rstrip("\n").split("\t")) for line in fh]
+
+
+Records = namedtuple("Records", "records")
+
+
+def dumped_db2(tables):
+    """tc-probe's DB2 facts from a dump: the phase groups and the quests an item starts. Its summons are left out: the audit's
+    own rules ask whether something casts them."""
+    files = {name: spec for name, spec in audit_targets.TARGET_DB2.items() if name in ("PhaseXPhaseGroup", "ItemSparse")}
+
+    def open_table(name, _dir):
+        if name not in files:
+            return Records(())
+        path, cols = files[name]
+        cols = [c for c in cols if c != "Display"]
+        return Records([dict(zip(cols, r)) for r in tables.rows(path, " ".join(cols))])
+    return tcworld.load_db2(None, open_table)
+
+
+def target_row(line, found, rank):
+    cls, level, why = found
+    return {"class": cls, "level": level, "why": why, "tier": audit_targets.ROUTE_TIERS[rank[0]],
+            "first": {"source": rank[2][0], "guide": rank[2][1], "step_order": rank[3]}, **line}
+
+
+@cli.command()
+@input_options
+@click.option("--targets", "targets_file", type=click.Path(dir_okay=False),
+              default=str(ROOT / "build" / "guide-routes" / "targets.jsonl"), help="The guide compiler's targets.jsonl "
+              "(default: build/guide-routes/targets.jsonl).")
+@click.option("--guide", "pattern", help="Targets a guide whose name matches this regular expression needs.")
+@click.option("--source", type=click.Choice(["zygor", "rxp"]))
+@click.option("--quest", type=int, default=0, help="Only the targets of this quest.")
+@click.option("--class", "classes", multiple=True, type=click.Choice([*audit_targets.CLASSES, "missing"]),
+              help="Only this class (repeatable); missing = %s." % ", ".join(audit_targets.MISSING))
+@click.option("--priority", is_flag=True, help="Only targets of the priority routes (the first four of the route order).")
+@click.option("--certain", is_flag=True, help="Drop the possible findings.")
+@click.option("--limit", type=click.IntRange(0), default=0, help="Print this many targets at most (0: all).")
+@click.option("--near", type=click.FloatRange(1), default=audit_targets.Limits().near, show_default=True,
+              help="Yards from the point within which a spawn counts as there.")
+@click.option("--respawn-limit", type=click.IntRange(1), default=audit_targets.Limits().respawn, show_default=True,
+              help="Seconds of respawn above which a few spawns are long_respawn.")
+def targets(target, from_dir, reference_dir, tc_src, dbc, player, as_json_, targets_file, pattern, source, quest, classes,
+            priority, certain, limit, near, respawn_limit):
+    """Check what the guides need from the world: one class per target, in the order the leveling routes reach them."""
+    if reference_dir or player:
+        raise AuditError("targets takes neither --reference-dir nor --player")
+    try:
+        wanted = re.compile(pattern or "", re.I)
+    except re.error as e:
+        raise AuditError("bad --guide expression: %s" % e)
+    if not Path(targets_file).is_file():
+        raise AuditError("no target list %s; run tools/guide-compiler/compile_guides.py with --db" % targets_file)
+    lines = audit_targets.read_targets(targets_file)
+    s = Session(target, from_dir, tc_src, None, dbc)
+    Tables(s.tables.dir, TARGET_FILES)
+    check_ = audit_targets.TargetCheck(
+        s.world, s.audit.scripts, tcworld.World.load(DumpedDb(s.tables), dumped_db2(s.tables)), s.tables,
+        tuning_levels(s.tables), audit_targets.ScriptSummons(s.audit.scripts.dir), lines,
+        audit_targets.Limits(near=near, respawn=respawn_limit))
+    order = audit_targets.RouteOrder(Route(s.tables, s.world, s.guides).rows)
+    rows = []
+    for line in lines:
+        needs = [n for n in line["needs"] if (not source or n["source"] == source) and wanted.search(n["guide"])]
+        if not needs or quest and line["quest"] != quest:
+            continue
+        rank = min(order.of(n) for n in needs)
+        if not priority or rank[0] < 4:
+            line = {**line, "needs": sorted(needs, key=order.of)}
+            rows.append((rank, line, check_.classify(line, order.level(line["needs"][0]))))
+    if not rows:
+        raise AuditError("no target matches")
+    rows.sort(key=lambda r: (r[0], r[1]["quest"] or 0, r[1]["entry"]))
+    counts = Counter((rank[0], found[0], found[1]) for rank, _line, found in rows)
+    asked = {c for k in classes for c in (audit_targets.MISSING if k == "missing" else (k,))} or set(audit_targets.CLASSES) - {
+        "ok", "scripted"}
+    shown = [r for r in rows if r[2][0] in asked and (not certain or r[2][1] == "certain")]
+    shown = shown[:limit] if limit else shown
+    if as_json_:
+        click.echo(json.dumps({
+            "targets": len(rows),
+            "counts": [{"tier": audit_targets.ROUTE_TIERS[t], "class": c, "level": lv, "targets": n}
+                       for (t, c, lv), n in sorted(counts.items())],
+            "rows": [target_row(line, found, rank) for rank, line, found in shown]}, ensure_ascii=False))
+        return
+    used = [t for t in range(len(audit_targets.ROUTE_TIERS)) if any(k[0] == t for k in counts)]
+    click.echo("%d targets; per class certain+possible" % len(rows))
+    for t in used:
+        click.echo("  %s: %s" % (audit_targets.ROUTE_TIERS[t], ", ".join("%s %d+%d" % (
+            c, counts[t, c, "certain"], counts[t, c, "possible"]) for c in audit_targets.CLASSES
+            if counts[t, c, "certain"] or counts[t, c, "possible"])))
+    tier = None
+    for rank, line, (cls, level, why) in shown:
+        if rank[0] != tier:
+            tier = rank[0]
+            click.echo("== %s" % audit_targets.ROUTE_TIERS[tier])
+        x, y = line["point"] or (None, None)
+        click.echo("%-12s %-8s %s | %s | map %s %s | quest %s%s | %s" % (
+            cls, level, "quest %d" % line["entry"] if line["kind"] == "quest" else check_.name(line["kind"], line["entry"]),
+            line["role"] if line["role"] != "target" else "/".join(line["actions"]), line["map"],
+            "(%.0f, %.0f)" % (x, y) if x is not None else "no point", line["quest"],
+            "/%d" % line["objective"] if line["objective"] else "", why))
+        first = line["needs"][0]
+        click.echo("    %s %s step %s%s" % (first["source"], first["guide"], ",".join(map(str, first["orders"][:4])),
+                                            "; and %d more guides" % (len(line["needs"]) - 1) if len(line["needs"]) > 1 else ""))
 
 
 def main():

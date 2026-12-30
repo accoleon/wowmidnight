@@ -41,6 +41,19 @@ RUNTIME_SQL = " UNION ALL ".join((
     "SELECT 'gameobject', hordeGameObjectId, 'garrison_plot_finalize_info' FROM garrison_plot_finalize_info",
     "SELECT 'gameobject', allianceGameObjectId, 'garrison_plot_finalize_info' FROM garrison_plot_finalize_info"))
 
+# Every query `World.load` sends, by name: a tool that keeps a copy of the tables saves these results.
+LOAD_SQL = {
+    **{f"{kind}_spawns": f"SELECT guid, id, map, position_x, position_y, position_z, PhaseId, PhaseGroup, spawntimesecs "
+                         f"FROM {kind}" for kind in KINDS},
+    **{f"{kind}_events": f"SELECT eventEntry, guid FROM game_event_{kind}" for kind in KINDS},
+    "relations": " UNION ALL ".join(f"SELECT '{role}', '{kind}', quest, id FROM {kind}_quest{role}"
+                                    for kind in KINDS for role in ROLES),
+    "phase_areas": "SELECT AreaId, PhaseId FROM phase_area",
+    "areatriggers": "SELECT id, quest FROM areatrigger_involvedrelation",
+    "quests": QUEST_SQL,
+    "runtime": RUNTIME_SQL,
+    **ID_SETS}
+
 
 class DbError(RuntimeError):
     pass
@@ -70,6 +83,7 @@ class Spawn:
     phase_id: int
     phase_group: int
     events: tuple[int, ...]       # game_event ids; a negative id = despawned during that event
+    respawn: int = 0              # spawntimesecs; negative on a gameobject that does not stand there by default
 
 
 @dataclass(frozen=True)
@@ -112,7 +126,7 @@ class World:
 
     def __init__(self, spawn_rows, event_rows, relation_rows, phase_area_rows, areatrigger_rows,
                  db2=None, id_rows=None, quest_rows=None, runtime_rows=()):
-        """`spawn_rows` {kind: [(guid, id, map, x, y, z, PhaseId, PhaseGroup)]}, `event_rows` {kind: [(eventEntry,
+        """`spawn_rows` {kind: [(guid, id, map, x, y, z, PhaseId, PhaseGroup[, spawntimesecs])]}, `event_rows` {kind: [(eventEntry,
         guid)]}, `relation_rows` [(role, kind, quest, entry)], `phase_area_rows` [(AreaId, PhaseId)],
         `areatrigger_rows` [(trigger, quest)], `db2` a Db2Facts, `id_rows` {ID_SETS name: [(id,)]},
         `quest_rows` QUEST_SQL rows [(ID, Flags, QuestType, SpecialFlags)] (None = unknown: no quest is missing),
@@ -122,10 +136,11 @@ class World:
             events = defaultdict(list)
             for entry, guid in event_rows.get(kind, ()):
                 events[_int(guid)].append(_int(entry))
-            for guid, entry, mp, x, y, z, phase, group in spawn_rows.get(kind, ()):
+            for guid, entry, mp, x, y, z, phase, group, *respawn in spawn_rows.get(kind, ()):
                 g = _int(guid)
                 self._spawns[kind][_int(entry)].append(Spawn(g, _int(mp), float(x), float(y), float(z), _int(phase),
-                                                             _int(group), tuple(sorted(events.get(g, ())))))
+                                                             _int(group), tuple(sorted(events.get(g, ()))),
+                                                             _int(respawn[0]) if respawn else 0))
         self._relations = defaultdict(lambda: {role: [] for role in ROLES})
         for role, kind, quest, entry in relation_rows:
             self._relations[_int(quest)][role].append((kind, _int(entry)))
@@ -154,17 +169,10 @@ class World:
         tables (`creature_queststarter/ender`, `gameobject_queststarter/ender`), `phase_area`,
         `areatrigger_involvedrelation`, `quest_template` (+ `quest_template_addon`), the RUNTIME_SQL tables once
         each, and the ID_SETS ids. `db2` is the Db2Facts from `load_db2` (None: no DB2 facts)."""
-        spawns, events = {}, {}
-        for kind in KINDS:
-            spawns[kind] = db.query(f"SELECT guid, id, map, position_x, position_y, position_z, PhaseId, PhaseGroup "
-                                    f"FROM {kind}")
-            events[kind] = db.query(f"SELECT eventEntry, guid FROM game_event_{kind}")
-        relations = db.query(" UNION ALL ".join(
-            f"SELECT '{role}', '{kind}', quest, id FROM {kind}_quest{role}" for kind in KINDS for role in ROLES))
-        return cls(spawns, events, relations, db.query("SELECT AreaId, PhaseId FROM phase_area"),
-                   db.query("SELECT id, quest FROM areatrigger_involvedrelation"), db2,
-                   {name: db.query(sql) for name, sql in ID_SETS.items()}, db.query(QUEST_SQL),
-                   db.query(RUNTIME_SQL))
+        rows = {name: db.query(sql) for name, sql in LOAD_SQL.items()}
+        return cls({kind: rows[f"{kind}_spawns"] for kind in KINDS}, {kind: rows[f"{kind}_events"] for kind in KINDS},
+                   rows["relations"], rows["phase_areas"], rows["areatriggers"], db2, {name: rows[name] for name in ID_SETS},
+                   rows["quests"], rows["runtime"])
 
     # --- probes -------------------------------------------------------------------------------------------
 
@@ -216,6 +224,11 @@ class World:
         named = ids | {p for g in groups for p in self._group_phases.get(g, ())}
         areas = sorted((a, p) for p in named for a in self._phase_areas.get(p, ()))
         return PhaseReach(kind, entry, tuple(sorted(ids)), tuple(sorted(groups)), tuple(areas))
+
+    def phases(self, spawn):
+        """The phase ids of a Spawn, its PhaseGroup expanded through DB2 PhaseXPhaseGroup; empty = unphased."""
+        return {spawn.phase_id} if spawn.phase_id else set(self._group_phases.get(spawn.phase_group, ())) \
+            if spawn.phase_group else set()
 
     def ids(self, name):
         """The ID_SETS id set `name` (quest_template IDs, quests with objectives, creature_template entries)."""
