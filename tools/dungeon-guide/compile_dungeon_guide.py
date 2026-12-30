@@ -1970,7 +1970,7 @@ LUST_SQL = (
     "  PRIMARY KEY (`map_id`, `difficulty_id`, `pull`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the keystone route pulls a party lusts on (dungeon guide)';\n")
 
-# `bot_dungeon_chain_stand`: where a chained pull's gather ends (BotPullApproachOrders::Advance, BotDungeonMgr::ChainPartyWait).
+# `bot_dungeon_chain_stand`: where a chained pull's gather ends (BotPullApproachOrders::Advance, BotPullChainOrders::PartyWait).
 CHAIN_STAND_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_chain_stand` (\n"
     "  `map_id` INT UNSIGNED NOT NULL,\n"
@@ -1984,7 +1984,7 @@ CHAIN_STAND_SQL = (
     "  PRIMARY KEY (`map_id`, `chain`)\n"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the stand of a chained pull (dungeon guide)';\n")
 
-# `bot_dungeon_boon`: an object a member uses for a party aura while a boss's step is current (BotDungeonMgr::BoonEval).
+# `bot_dungeon_boon`: an object a member uses for a party aura while a boss's step is current (BotBoonOrders::Plan).
 BOON_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_boon` (\n"
     "  `map_id` INT UNSIGNED NOT NULL,\n"
@@ -1999,7 +1999,7 @@ BOON_SQL = (
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: objects a member uses for a party aura (dungeon guide)';\n")
 
 
-# `bot_dungeon_pull_chain`: the spawns one chained pull gathers (BotDungeonMgr::ChainBegin).
+# `bot_dungeon_pull_chain`: the spawns one chained pull gathers (BotPullChainOrders::PullChainSpawns).
 PULL_CHAIN_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_pull_chain` (\n"
     "  `map_id` INT UNSIGNED NOT NULL,\n"
@@ -2012,7 +2012,7 @@ PULL_CHAIN_SQL = (
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bots: the spawns one chained pull gathers (dungeon guide)';\n")
 
 
-# `bot_dungeon_route_pull`: the pull route of a map and difficulty (BotDungeonMgr::PickRoutePull, RouteWalksPast).
+# `bot_dungeon_route_pull`: the pull route of a map and difficulty (BotPullerOrders::PickRoutePull, RouteWalksPast).
 ROUTE_PULL_SQL = (
     "CREATE TABLE IF NOT EXISTS `bot_dungeon_route_pull` (\n"
     "  `map_id` INT UNSIGNED NOT NULL,\n"

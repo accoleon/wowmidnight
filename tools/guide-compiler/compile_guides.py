@@ -2583,7 +2583,7 @@ def resolve_dungeon_npc_ids(recs, instance_map, db_cmd, stats, cache):
     `world.creature` row, and appears only as `Defeat Grubbis |scenariogoal
     24958`.
 
-    A NULL `npc_id` makes the row un-killable: `BotDungeonMgr::GuideStepDone`
+    A NULL `npc_id` makes the row un-killable: `BotGuideWalkOrders::GuideStepDone`
     kill-gates a step only through `run.GuideKilled` and `step.NpcId`, so the
     row is retired by the 25 s arrive-hold instead of by the boss dying. Resolve
     the name the way `resolve_click_object` resolves a gameobject:
@@ -2658,7 +2658,7 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
     (601.8, 30.6, 59 yd from the row's own point); eight imported rows
     (2651/2652/2661/2830) carried such a phantom and `resolve_dungeon_npc_ids`
     never looked at them: it fills a *missing* `npc_id`, and these rows have one.
-    A phantom id is worse than a NULL one - `BotDungeonMgr::GuideStepDone`
+    A phantom id is worse than a NULL one - `BotGuideWalkOrders::GuideStepDone`
     kill-gates through `run.GuideKilled`, so the step is retired by the 25 s
     arrive-hold instead of by the boss dying, and the whole point of the fill
     above is lost.
@@ -3932,7 +3932,7 @@ def dungeon_lead_in(lines, xpct, ypct):
 
 # --- Roadmap item 252: the guide's human-facing sentences --------------------
 #
-# A dungeon run says its guide rows out loud (`BotDungeonMgr::GuideChat`, gated by
+# A dungeon run says its guide rows out loud (`BotGuideWalkOrders::GuideChat`, gated by
 # `Bot.Dungeon.GuideChat`): the step's own `guide_text` in the puller's voice, and
 # every `tip` row in the voice of the member holding its role. Some of those rows
 # are not written for the game at all - they tell the *reader* to look at a
@@ -3952,7 +3952,7 @@ def dungeon_lead_in(lines, xpct, ypct):
 # What happens to a matched row: it loses its *sentence*.
 #
 #   * a `tip` row is only that sentence (`action = 'tip'` carries no target, and
-#     `BotDungeonMgr::IsActionableGuideStep` returns false for `Tip`, so it is
+#     `IsActionableGuideStep` (`BotGuideWalkOrders.cpp`) returns false for `Tip`, so it is
 #     never the run's cursor or a walk target): the row is dropped;
 #   * a row the run *acts on* - an `objective` waypoint with coordinates, or a
 #     `kill` - keeps its row, its target and its point, and only loses the
@@ -4380,7 +4380,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                 gameobject_id, _found = resolve_click_object(go_index, name, hash_id)
 
             # The guide's own words on the row, directives stripped: what the run's
-            # chat voice can say to the party (`BotDungeonMgr::GuideChat`). Roadmap
+            # chat voice can say to the party (`BotGuideWalkOrders::GuideChat`). Roadmap
             # item 252: a sentence written for a person looking at the addon's own
             # UI is cleared here - the row keeps its action, its target and its
             # point (it is a walk target or a kill), only the sentence goes.
@@ -4519,7 +4519,7 @@ def coverage_report(db_cmd, records, out_path):
                  f"({100 * len(npc_ids & db_creatures) / max(1, len(npc_ids)):.1f}%)")
 
     # The dungeon kill rows that still name no entry: the runtime cannot
-    # kill-gate one (`BotDungeonMgr::GuideStepDone`), so it is retired by the
+    # kill-gate one (`BotGuideWalkOrders::GuideStepDone`), so it is retired by the
     # arrive-hold. Named here, because the fix is a name in this list.
     unnamed = [r for r in records if r.get("action") == "kill" and not r.get("npc_id") and r.get("npc_name")]
     names = sorted({r["npc_name"] for r in unnamed})

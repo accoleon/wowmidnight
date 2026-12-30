@@ -70,7 +70,7 @@ out of combat, a living member without the aura (or, with `refresh`, holding it 
 the nearest spawn of the entry that still has its spellclick flag (a gameobject: selectable). The member nearest it
 that meets the creature's spellclick conditions uses it; when none does, the nearest member that knows the `form`
 spell walks to it, casts the spell on itself and then uses it. The step goes on once every member has the aura or no
-usable spawn or able member is left. Table `bot_dungeon_boon`; `BotDungeonMgr::BoonEval` / `BoonAct`.
+usable spawn or able member is left. Table `bot_dungeon_boon`; `BotBoonOrders::Plan` / `Execute`.
 
 A `kill_first` line lists creature entries the damage dealers kill before the rest of a fight, in priority order across
 the lines (an entry once per guide). While one of them lives and fights the party (in combat with a member, or summoned
