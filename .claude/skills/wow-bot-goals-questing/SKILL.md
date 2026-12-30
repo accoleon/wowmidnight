@@ -11,7 +11,7 @@ decides what its AI does; `BotAI::UpdateAI()` consults it each tick. The enum is
 - `None` — idle (e.g. max level, until another goal is selected).
 - `Leveling` — gain experience; follows the group leader.
 - `Raiding`, `PvPing` — selectable, with no dedicated activity.
-- `Dungeoning` — dungeon content, driven by `BotDungeonMgr` (see "Dungeon guides").
+- `Dungeoning` — dungeon content, driven by `BotInstanceController` (see "Dungeon guides").
 - `Questing` — the guide-route controller `BotQuestMgr`, gated by `Bot.Questing.Enabled`.
 - `Archaeology` — the dig loop (`BotArchaeologyMgr`).
 
@@ -90,14 +90,14 @@ The Zygor **dungeon** bodies (`Dungeon Guides\...`, parsed from every guide file
 `bot_dungeon_guide(instance_map, source, guide)` key, plus the dungeon-only columns
 (`instance_map`, `floor`, `world_x/world_y` resolved from the `|goto` percentage through the client's
 `UiMapAssignment`, `arrive_radius`, `role`, `tip`, `outcome_id`, `guide_text`). `BotGuideMgr` loads a
-guide by the *instance map* the party stands on, not by the leveling route; `BotDungeonMgr` drives it.
+guide by the *instance map* the party stands on, not by the leveling route; `BotInstanceController` drives it.
 
 Data contract for the compiler:
 
 - **A boss row's `npc_id` is resolved from its name where Zygor names none.** `kill 1 X##<npc>` carries
   the entry verbatim, but the outcome line `Defeat X |scenariogoal <id>` carries none and a
   summon-only event boss has no id-bearing line at all. A NULL `npc_id` makes the row un-killable
-  (`BotDungeonMgr::GuideStepDone` kill-gates only through `run.GuideKilled` + `step.NpcId`), so
+  (`BotGuideWalkOrders::GuideStepDone` kill-gates only through `run.GuideKilled` + `step.NpcId`), so
   `resolve_dungeon_npc_ids` fills it: a name exactly one `creature_template` entry carries wins, a name
   several carry is decided by its spawn on the instance map, anything still ambiguous is left NULL and
   named in `coverage.txt` rather than guessed at.

@@ -29,7 +29,7 @@ boot's lines are in the copy stamped at that restart.
 |---|---|
 | Lifecycle, sessions, goals, accounts, roster | `BotMgr`, `BotPoolMgr` (auto-login pool `Bot.AutoLogin.Min/Max`) |
 | Per-bot tick | `BotAI` and the managers it calls |
-| Questing, guide routes, dungeons | `BotQuestMgr`, `BotGuideMgr`, `BotDungeonMgr` (`wow-bot-goals-questing`) |
+| Questing, guide routes, dungeons | `BotQuestMgr`, `BotGuideMgr`, `BotInstanceController` (`wow-bot-goals-questing`) |
 | Combat, rotations, gear | `BotRotationMgr`, `BotFightMgr`, `BotGearMgr`, `BotSpecMgr`, `BotTalentMgr` |
 | Movement, travel, hazards | `BotTravelMgr`, `BotRouter`, `BotHazardMgr`, `BotGroupStuckMgr` |
 | Dungeon Finder, loot, vendors | `BotLfgMgr`, `BotLootMgr`, `BotVendorMgr` |

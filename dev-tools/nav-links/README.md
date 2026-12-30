@@ -158,8 +158,8 @@ validated set's rows there. A dungeon guide's `use` and `swim` links are in the 
 ## The runtime consumer
 
 The rows this tool writes are loaded and used by the framework itself:
-`Bots/BotDungeonMgr` reads `bot_nav_link` with **`verified = 1` only**
-(`LoadNavLinks`, called from `BotMgr::Initialize` and re-runnable at runtime with
+`Bots/BotNavLinks` reads `bot_nav_link` with **`verified = 1` only**
+(`BotNavLinks::Load`, called from `BotMgr::Initialize` and re-runnable at runtime with
 `.bots navlinks list|reload`), and commits the hop when a bot standing inside a
 link mouth (3D radius; mouth A always, B only when `bidirectional`) has a target
 its pathfinder refuses — `NOPATH` commits, `INCOMPLETE` only when the truncated

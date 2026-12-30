@@ -652,7 +652,7 @@ and keeps everything else verbatim — so `Click here to skip Bael'Gar` and a `|
 payload survive (except the human-facing sentences the quest-text rule below removes,
 `Follow the path` and `Press _I_ and queue for The Stockade` among them). The count
 strip is limited to the acquisition verbs on purpose: `Phase 2 will start` and
-`WAVE 3` are prose. `BotDungeonMgr::GuideChat` says it (`Bot.Dungeon.GuideChat`).
+`WAVE 3` are prose. `BotGuideWalkOrders::GuideChat` says it (`Bot.Dungeon.GuideChat`).
 
 **The guide's human-facing rows are removed at compile time.**
 `GuideChat` says a step's `guide_text` and every `tip` row out loud, and some of
@@ -673,7 +673,7 @@ runtime and not behind a switch: the data is what should not exist. `human_facin
 | `path-prose` | the bare "follow the path" navigation sentence the addon's arrow carries (names no creature, spell or mechanic) |
 
 A matched `tip` row is **dropped**: `action = 'tip'` carries no target, and
-`BotDungeonMgr::IsActionableGuideStep` returns false for `Tip`, so the row is only
+`IsActionableGuideStep` (`BotGuideWalkOrders.cpp`) returns false for `Tip`, so the row is only
 its sentence. A matched row the run *acts on* — an `objective` waypoint with
 coordinates, or a `kill` — keeps its row, its target and its point and only loses
 `guide_text`, because the guide walk is not this rule's surface. `finish()` prints the coverage line (`tip rows dropped: N`),
