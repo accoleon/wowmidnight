@@ -220,7 +220,13 @@ guideMap="$repo/trinitycore/sql/updates/characters/bots/bots_2_data_guide_map.sq
 for derived in "$corrections" "$guideMap"; do
     if [ -s "$derived" ]; then
         echo "applying $(basename "$derived")..."
-        dbq -i "$container" "$db" < "$derived"
+        if [ "$derived" = "$corrections" ]; then
+            # A correction whose row the compiler no longer writes that way matches nothing: name it, and go on.
+            # shellcheck disable=SC2094  # both ends only read the file
+            dbq -i "$container" -vv "$db" < "$derived" | "$repo/tools/guide-compiler/unmatched-statements.py" "$derived"
+        else
+            dbq -i "$container" "$db" < "$derived"
+        fi
     else
         echo "skipped $(basename "$derived"): not in this checkout"
     fi

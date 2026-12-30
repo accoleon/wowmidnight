@@ -483,7 +483,9 @@ auto-updater); the **data is not**. After the rows, `import-routes.sh` applies t
 committed files: `sql/updates/characters/bots/bots_2_data_guide_step_corrections.sql`
 (framework tree), the corrections the addons' data needs, and
 `trinitycore/sql/updates/characters/bots/bots_2_data_guide_map.sql`, which derives the selection rows
-(`bot_guide_map`) from the steps.
+(`bot_guide_map`) from the steps. The import names each statement of the corrections file that matched no row, by line and
+quest (`unmatched-statements.py`); it goes on, since such a statement is only out of date. A DELETE that precedes the INSERT
+of the same rows, and one of a step's points, path or jumps, is not named.
 
 ```bash
 # recompile + apply schema + import (one shot)
@@ -641,6 +643,43 @@ only). A row neither rule resolves keeps its id and carries `kill_credit_unresol
 (`kill_credit_unresolved:nearest_creditor_<N>_yd`, `creditor_off_map`, `no_point`) and only counts the
 rest (`no_spawned_creditor`, `not_a_kill_objective`, `no_objective`, `event_step`: mostly creatures only a
 script summons). stdout prints every count on the `kill rows off an unspawned npc:` line.
+
+**A kill/mob row on a kill-credit entry becomes the action that gives the credit** (`resolve_credit_givers`, with `--db`,
+after the location fallback). The addon names a MONSTER objective's ObjectID, often an invisible credit creature. A row
+qualifies when no creature of its entry that can be fought spawns within 120 yd of its point (a trigger, an uninteractible
+creature, and a faction 35 or immune one without a script cannot be fought) and its step has no `use` row of an item whose spell
+gives the credit. `load_credit_givers` reads what gives each credit:
+
+| source | row |
+|---|---|
+| SmartAI gossip select / hello, spell click, an `npc_spellclick_spells` spell, a C++ `OnGossipSelect` / `OnGossipHello` / `OnSpellClick` | `talk` |
+| a gameobject's SmartAI, use spell (goober, chest, spellcaster) or C++ hook | `click` |
+| SmartAI out-of-combat sight or a timer that credits players near, an areatrigger's SmartAI | `objective` at the place |
+| a creature that names the entry in `KillCredit1/2`, SmartAI death or health, a C++ `JustDied` | `kill` |
+
+SmartAI credits by action 33 or by casting a spell with a KILL_CREDIT effect (through trigger and force cast effects two
+levels deep); its links and action lists are followed back to the event that starts them. The givers with the row's own
+creature name come first, unless only another one stands at the point itself; then the nearest within 300 yd. Same-named
+givers become `npc_ids`. The addon's point stays unless the giver's spawn lies farther from it than a walk to it ends.
+`credit_giver` names the source and `npc_id_zygor` keeps the entry (routes.jsonl only).
+
+The row stays, with the reason in `credit_giver_unresolved`, when the runtime finds the giver of a kill row by itself
+(`runtime`: a gossip hello within 40 yd, a spell click within 400, a point inside the range of a sight, timer or
+areatrigger credit; a gossip option and an object are always named), when its step uses the item that credits
+(`step_item`), when the nearest giver is a creature to kill (`creature_dies`), and for `giver_ambiguous` (another kind of
+giver within 10 yd of the nearest, or an unnamed one of several beyond 60 yd), `giver_far`, `giver_unspawned`, `no_giver` and `no_point`. `coverage.txt` counts every reason and
+lists the last five kinds, one line per objective and creature.
+
+**A talk row takes the gossip option that credits its objective** (`fix_talk_options`) when no menu of its npc offers the
+addon's, or when SmartAI credits by another option of the npc's own menu. An option that credits another objective of
+the quest, one the guide has no row for, moves the row to that objective.
+
+**A row's `|q Q/N` follows the quest's present objectives** (`fix_objective_numbers`). Past the last objective, the row
+takes the number of the one objective its creature, object or item is, or it is dropped when its guide has a row for a
+present objective (`use` and `cast` rows stay). A `collect` row also takes its item's number when N is another item's.
+
+**A click row of an item objective names the object that holds the item** (`fix_click_item_objects`): the holder of the same
+name nearest the point within 300 yd, when the row's own object neither holds it nor has a spell or script.
 
 A prose kill line whose own text names no id takes its ids from its `|kill` segment
 (`Kill Deeps enemies around this area |kill Deeps Larva##215733,Deeps Spitter##215735`).

@@ -36,6 +36,7 @@ Output:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import glob
 import fnmatch
 import json
@@ -4577,6 +4578,15 @@ def coverage_report(db_cmd, records, out_path):
         if r["kill_credit_unresolved"] not in KILL_CREDIT_COUNTED_ONLY:
             lines.append(f"kill_credit_unresolved:{r['kill_credit_unresolved']}\t{r['guide']}\t"
                          f"{r.get('quest_id')}/{r.get('objective_index')}\t{r['npc_id']}\t{r.get('npc_name') or ''}")
+    left = [r for r in records if r.get("credit_giver_unresolved")]
+    by_reason = Counter(r["credit_giver_unresolved"] for r in left)
+    lines.append("kill rows left on a credit entry, by what is known of its giver (reason=rows): "
+                 + (", ".join(f"{k}={n}" for k, n in sorted(by_reason.items())) or "none"))
+    # One line per quest objective and creature: the same objective recurs in many guides.
+    seen = Counter((r["credit_giver_unresolved"], r["quest_id"], r["objective_index"], r["npc_id"], r.get("npc_name") or "")
+                   for r in left if r["credit_giver_unresolved"] not in ("runtime", "step_item", "creature_dies"))
+    for (why, quest, index, npc, name), n in sorted(seen.items()):
+        lines.append(f"credit_giver_unresolved:{why}\t{quest}/{index}\t{npc}\t{name}\t{n} row(s)")
     flagged = [r for r in records if r.get("npc_id_unspawned")]
     flag_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in flagged})
     lines.append(f"kill steps kept on an unspawned entry (flagged, not guessed): {len(flagged)} step(s), "
@@ -5837,6 +5847,745 @@ def resolve_credit_caster_kill_ids(records, data):
             done += 1
             break
     return done
+
+
+# A kill/mob row on a kill-credit entry that stands nowhere near its point, when the server data names what gives the
+# credit: an npc that is talked to or clicked, an object that is used, a creature that dies, a place that is entered.
+# `resolve_credit_givers` turns the row into that action, unless the runtime finds the giver of a kill row by itself.
+CREDIT_CHAIN_EFFECTS = (64, 140, 142, 151, 160)      # trigger spell and force cast effects: the spell they cast counts too
+CREDIT_CHAIN_DEPTH = 2
+CREDIT_CREATURE_REACH = 120.0            # yd: a kill row's own creature is looked for this far (BOT_CREATURE_SEARCH_RANGE)
+CREDIT_UNNAMED_REACH = 60.0              # yd: a giver the row does not name is sure this near, farther only as the one giver
+CREDIT_KIND_MARGIN = 10.0                # yd: another kind of giver this close behind the nearest one is ambiguous
+CREDIT_ARRIVE_RADIUS = 4.0               # yd a walk ends from its point when the row has no radius of its own
+CREATURE_FLAG_EXTRA_TRIGGER = 0x80
+UNIT_FLAG_UNINTERACTIBLE = 0x2000000
+UNIT_FLAGS_NOT_FOUGHT = 0x2 | 0x100      # NON_ATTACKABLE, IMMUNE_TO_PC: until a script takes them off
+FACTION_FRIENDLY = 35                    # creature_template.faction no player can fight
+UNIT_NPC_FLAG_GOSSIP = 0x1
+SMART_CREATURE, SMART_GAMEOBJECT, SMART_AREATRIGGER, SMART_ACTION_LIST = 0, 1, 2, 9
+SMART_SPAWNED_AREATRIGGERS = (11, 12)
+SMART_KILL_CREDIT_ACTION = 33
+SMART_LINK_EVENT = 61
+SMART_PLAYER_TARGETS = (7, 16, 17, 18, 21)           # the invoker, its party, players in range, the closest player
+SMART_NEAR_PLAYER_TARGETS = (17, 18, 21)
+SMART_CREATURE_EVENTS = {62: ("talk", "smart_gossip"), 64: ("talk", "smart_hello"), 73: ("talk", "spellclick"),
+                         6: ("kill", "smart_death"), 2: ("kill", "smart_health"), 10: ("objective", "smart_sight"),
+                         1: ("objective", "smart_timer"), 60: ("objective", "smart_timer")}
+SMART_GAMEOBJECT_EVENTS = {62: ("click", "object_gossip"), 64: ("click", "object_script"), 70: ("click", "object_script")}
+CPP_CREATURE_HOOKS = {"OnGossipSelect": ("talk", "cpp_gossip"), "OnGossipHello": ("talk", "cpp_hello"),
+                      "OnSpellClick": ("talk", "cpp_spellclick"), "JustDied": ("kill", "cpp_death")}
+CPP_GAMEOBJECT_HOOKS = {"OnGossipSelect": ("click", "cpp_object"), "OnGossipHello": ("click", "cpp_object"),
+                        "OnReportUse": ("click", "cpp_object"), "OnLootStateChanged": ("click", "cpp_object")}
+CPP_CREDIT_RE = re.compile(r"\b(?:KilledMonsterCredit|RewardPlayerAndGroupAtEvent)\s*\(")
+# Why a row on a credit entry is left, in the order the compile prints them (`resolve_credit_givers`).
+CREDIT_GIVER_REASONS = ("runtime", "step_item", "creature_dies", "giver_ambiguous", "giver_far", "giver_unspawned", "no_giver", "no_point")
+# The givers the runtime uses for a kill row even when the credit entry itself has a spawn somewhere: what the walk to the
+# point sets off, and a spell click.
+CREDIT_REACH_ANY_ENTRY = ("spellclick", "smart_sight", "smart_timer", "areatrigger_2", "areatrigger_11", "areatrigger_12",
+                          "smart_death")
+GO_USE_SPELL_COLUMN = {10: 0, 22: 1, 3: 2}           # goober Data10, spellcaster Data0, chest Data26
+
+
+# What a giver has the player do -> the action of the row that does it.
+CREDIT_GIVER_ACTIONS = {"talk": "talk", "click": "click", "kill": "kill", "objective": "objective"}
+
+
+@dataclasses.dataclass(frozen=True)
+class CreditGiver:
+    """What gives the credit of one entry: a `kind` (creature / gameobject / areatrigger) of `entry`, the spawn `guid`
+    when its script is one spawn's own, and the row `action` that makes it do so. `how` names the source, `reach` the
+    yards from a kill row's point within which the runtime uses the giver by itself (0: never), `menu` the SmartAI gossip
+    `(menu, option index)` and `options` the option constants a C++ gossip hook names before the credit, last first."""
+    kind: str
+    entry: int
+    action: str
+    how: str
+    reach: float = 0.0
+    guid: int = 0
+    menu: tuple = ()
+    options: tuple = ()
+
+
+def credit_spell_map(effects):
+    """spell -> the entries it credits, itself or through the spells it triggers. `effects`: spell -> [(effect,
+    MiscValue1, trigger spell)]."""
+    out = {}
+
+    def entries(spell, depth):
+        found = set()
+        for eff, misc, trigger in effects.get(spell, ()):
+            if eff in CREDIT_EFFECTS and misc > 0:
+                found.add(misc)
+            elif eff in CREDIT_CHAIN_EFFECTS and trigger and trigger != spell and depth < CREDIT_CHAIN_DEPTH:
+                found |= entries(trigger, depth + 1)
+        return found
+    for spell in effects:
+        if got := entries(spell, 0):
+            out[spell] = got
+    return out
+
+
+def smart_credit_givers(rows, credit_spells, guid_entry, templates, ats):
+    """`(credit entry, CreditGiver)` pairs of the SmartAI scripts.
+
+    `rows`: (owner, source type) -> [(id, link, event, p1, p2, action, a1..a6, target, target p1, target p2)]; a negative owner is
+    the script of one spawn, `guid_entry[(kind, guid)]` its entry. The row that credits is followed back over its links
+    and over the action lists that run it to the event that starts them. `templates[kind][entry]` has `ai`, and a
+    creature's `npcflag` and `menus`; `ats`: (source type, id) of an areatrigger that has a
+    place -> the yards from its centre that lie inside it."""
+    starters = defaultdict(list)
+    for (owner, stype), own in rows.items():
+        for row in own:
+            act, args = row[5], row[6:12]
+            lists = ([args[0]] if act == 80 else [a for a in args if a] if act == 87 else
+                     range(args[0], min(args[1], args[0] + 50) + 1) if act == 88 else ())
+            for lst in lists:
+                starters[lst].append((owner, stype, row))
+
+    def heads(owner, stype, row, seen):
+        """The `(owner, source type, row)` whose events start `row`."""
+        key = (owner, stype, row[0])
+        if key in seen:
+            return []
+        seen = seen | {key}
+        if stype == SMART_ACTION_LIST:
+            return [h for o, t, r in starters.get(owner, ()) for h in heads(o, t, r, seen)]
+        if row[2] == SMART_LINK_EVENT:
+            return [h for r in rows[(owner, stype)] if r[1] == row[0] and r[0] != row[0] for h in heads(owner, stype, r, seen)]
+        return [(owner, stype, row)]
+
+    for (owner, stype), own in rows.items():
+        for row in own:
+            act, target = row[5], row[12]
+            if target not in SMART_PLAYER_TARGETS:
+                continue
+            direct = act == SMART_KILL_CREDIT_ACTION
+            credits = {row[6]} if direct else credit_spells.get(row[6], ()) if act in SMART_CAST_ACTIONS else ()
+            if not credits:
+                continue
+            for howner, htype, head in heads(owner, stype, row, frozenset()):
+                event, p1, p2 = head[2:5]
+                if htype == SMART_AREATRIGGER or htype in SMART_SPAWNED_AREATRIGGERS:
+                    if (htype, howner) in ats:
+                        for c in credits:
+                            yield c, CreditGiver("areatrigger", howner, "objective", "areatrigger_%d" % htype, ats[(htype, howner)])
+                    continue
+                kind = {SMART_CREATURE: "creature", SMART_GAMEOBJECT: "gameobject"}.get(htype)
+                action, how = (SMART_CREATURE_EVENTS if kind == "creature" else SMART_GAMEOBJECT_EVENTS).get(event, (None, None))
+                entry = howner if howner > 0 else guid_entry.get((kind, -howner))
+                info = templates.get(kind, {}).get(entry)
+                if action is None or info is None or info["ai"] != {"creature": "SmartAI", "gameobject": "SmartGameObjectAI"}[kind]:
+                    continue
+                if how == "smart_timer" and target not in SMART_NEAR_PLAYER_TARGETS:
+                    continue
+                keyed, listed = howner > 0, stype == SMART_ACTION_LIST
+                reach = 0.0
+                if how == "smart_timer":
+                    reach = float(row[14] if target == 17 else row[13])
+                elif how == "smart_hello" and direct and keyed and not listed and info["npcflag"] & UNIT_NPC_FLAG_GOSSIP:
+                    reach = 40.0
+                elif how == "spellclick" and not listed:
+                    reach = 400.0
+                elif how in ("smart_death", "smart_health"):
+                    reach = CREDIT_CREATURE_REACH
+                elif how == "smart_sight":
+                    reach = float(p2)
+                menu = (p1, p2) if event == 62 else ()
+                for c in credits:
+                    yield c, CreditGiver(kind, entry, action, how, reach, max(-howner, 0), menu)
+
+
+CPP_SCOPE_NAME_RE = re.compile(r"\b(?:namespace|class|struct|enum(?:\s+(?:class|struct))?)\s+(\w+)")
+CPP_FUNCTION_RE = re.compile(r"(\w+)\s*\(")
+CPP_NOT_FUNCTIONS = {"if", "for", "while", "switch", "catch", "return", "sizeof", "static_assert"}
+
+
+class CppCreditFile:
+    """One script source read as nested `{}` scopes: its classes, its functions and its named constants."""
+
+    def __init__(self, text):
+        self.text = text
+        self.scopes = []                 # [start, end, scope name, function name, parameter names, whether an enum]
+        self._constants = {}
+        self._using = [(m.start(), m.group(1)) for m in re.finditer(r"\busing\s+namespace\s+(?:\w+::)*(\w+)\s*;", text)]
+        self.structs, self.functions = {}, defaultdict(list)
+        stack, last = [], 0
+        for m in re.finditer(r"[{};]", text):
+            c, pos = m.group(0), m.start()
+            if c == "{":
+                head = text[last:pos]
+                name = CPP_SCOPE_NAME_RE.search(head)
+                fn = None if name and "(" not in head[:name.start()] else CPP_FUNCTION_RE.search(head)
+                func = fn.group(1) if fn and fn.group(1) not in CPP_NOT_FUNCTIONS else None
+                params = []
+                if func:
+                    j = self._close(head, fn.end())
+                    params = [w[-1] if (w := re.findall(r"\w+", a.split("=")[0])) else "" for a in cpp_split_args(head[fn.end():j])]
+                stack.append(len(self.scopes))
+                self.scopes.append([pos, len(text), name.group(1) if name and not func else None, func, params,
+                                    not func and re.search(r"\benum\b[^()]*$", head) is not None])
+                if name and not func:
+                    self.structs.setdefault(name.group(1), stack[-1])
+                elif func:
+                    self.functions[func].append(stack[-1])
+            elif c == "}" and stack:
+                self.scopes[stack.pop()][1] = pos + 1
+            last = pos + 1
+
+    @staticmethod
+    def _close(text, pos):
+        """The offset of the `)` that closes the `(` before `pos`."""
+        depth = 1
+        for m in re.compile(r"[()]").finditer(text, pos):
+            depth += 1 if m.group(0) == "(" else -1
+            if not depth:
+                return m.start()
+        return len(text)
+
+    def _scope_at(self, pos):
+        """The scopes that hold `pos`, innermost first."""
+        return sorted((i for i, s in enumerate(self.scopes) if s[0] < pos < s[1]), key=lambda i: -self.scopes[i][0])
+
+    def _encloses(self, at, pos):
+        """Whether the innermost scope of offset `at` also holds `pos`."""
+        scope = next(iter(self._scope_at(at)), None)
+        return scope is None or self.scopes[scope][0] <= pos <= self.scopes[scope][1]
+
+    def constant(self, name, pos):
+        """The value of `[A::]NAME` as the code at `pos` sees it, or None (no numeric constant, or two that fit)."""
+        *quals, ident = name.split("::")
+        if ident not in self._constants:
+            self._constants[ident] = [
+                ([i for i in self._scope_at(m.start()) if self.scopes[i][3] is None], int(m.group(1)))
+                for m in re.finditer(r"\b%s\s*(?:=\s*|\{\s*)(-?\d+)\b" % re.escape(ident), self.text)]
+        found = []
+        imported = {n for at, n in self._using if at < pos and self._encloses(at, pos)}
+        for chain, value in self._constants[ident]:
+            if quals:
+                at = next((n for n, i in enumerate(chain) if self.scopes[i][2] == quals[-1]), None)
+                if at is None or any(at + k >= len(chain) or self.scopes[chain[at + k]][2] != q
+                                     for k, q in enumerate(reversed(quals))):
+                    continue
+                chain = chain[at + len(quals):]
+            elif chain and self.scopes[chain[0]][5]:
+                chain = chain[1:]        # an enum's names are seen in the scope around it
+            while chain and self.scopes[chain[0]][2] in imported:
+                chain = chain[1:]
+            outer = self.scopes[chain[0]] if chain else [0, len(self.text)]
+            if outer[0] <= pos <= outer[1]:
+                found.append((outer[0], value))
+        best = {v for at, v in found if at == max(found)[0]}
+        return best.pop() if len(best) == 1 else None
+
+    def methods(self, struct, name):
+        """The bodies `(start, end, parameter names)` of the functions `name` inside `struct`."""
+        top = self.structs[struct]
+        a, b = self.scopes[top][:2]
+        return [(self.scopes[i][0], self.scopes[i][1], self.scopes[i][4]) for i in self.functions.get(name, ())
+                if a < self.scopes[i][0] < b]
+
+    def _values(self, expr, body, args, owner):
+        """The numbers an argument stands for: a literal, a constant, the script's own entry, a parameter of the helper
+        that holds it (`args`), or a local variable's assignments."""
+        expr = expr.strip()
+        if re.fullmatch(r"-?\d+u?", expr):
+            return {int(expr.rstrip("u"))}
+        if re.fullmatch(r"(?:\w+(?:->|\.))?GetEntry\(\)", expr):
+            return {owner}
+        if not re.fullmatch(r"\w+(?:::\w+)*", expr):
+            return set()
+        if expr in args:
+            return args[expr]
+        value = self.constant(expr, body[1] - 1)
+        if value is not None:
+            return {value}
+        out = set()
+        for m in re.finditer(r"\b%s\s*=(?!=)([^;]+);" % re.escape(expr), self.text[body[0]:body[1]]):
+            for tok in re.findall(r"\b[A-Za-z_]\w*(?:::\w+)+|\b[A-Z]\w+", m.group(1)):
+                if (value := self.constant(tok, body[1] - 1)) is not None:
+                    out.add(value)
+        return out
+
+    def _calls(self, regex, body):
+        for m in regex.finditer(self.text, body[0], body[1]):
+            yield m, cpp_split_args(self.text[m.end():self._close(self.text, m.end())])
+
+    def _for_owner(self, body, at, owner):
+        """Whether the code at `at` runs for the entry `owner` in a body that asks which entry it is: it stands under the
+        owner's `case` of a switch over the entry. Any other test of the entry is not read."""
+        for m in re.finditer(r"\bswitch\s*\([^;{}]*GetEntry\(\)\s*\)\s*\{", self.text[body[0]:body[1]]):
+            lo = body[0] + m.end()
+            if lo <= at < cpp_match_brace(self.text, lo - 1):
+                labels = re.search(r"((?:\b(?:case\s+[\w:]+?|default)\s*:(?!:)\s*)+)(?:(?!\bcase\b|\bdefault\b).)*$",
+                                   self.text[lo:at], re.S)
+                return bool(labels) and any(owner in self._values(v, body, {}, owner)
+                                            for v in re.findall(r"case\s+([\w:]+?)\s*:(?!:)", labels.group(1)))
+        return False
+
+    def credits(self, body, credit_spells, owner, shared, args=None):
+        """`{credit entry: offset}` of what the body gives the player, one level of the file's own helpers included.
+        `shared`: other entries use the script too, so a body that asks for the entry counts only where it answers."""
+        out, blk = {}, self.text[body[0]:body[1]]
+        asks = shared and re.search(r"GetEntry\(\)\s*[=!]=|[=!]=\s*[\w>.-]*GetEntry\(\)|\bswitch\s*\([^;{}]*GetEntry\(\)", blk)
+
+        def give(entry, at):
+            if not asks or self._for_owner(body, at, owner):
+                out.setdefault(entry, at)
+        for m, call in self._calls(CPP_CREDIT_RE, body):
+            values = self._values(call[0], body, args or {}, owner)
+            if len(values) == 1 or not shared:
+                for v in values:
+                    give(v, m.start())
+        for m, call in self._calls(CPP_CAST_RE, body):
+            for a in call:
+                for v in self._values(a, body, args or {}, owner):
+                    for c in credit_spells.get(v, ()):
+                        give(c, m.start())
+        if args is None:
+            for m, call in self._calls(CPP_FUNCTION_RE, body):
+                for i in self.functions.get(m.group(1), ()):
+                    s = self.scopes[i]
+                    if body[0] <= s[0] < body[1] or len(call) > len(s[4]):
+                        continue
+                    given = {p: self._values(a, body, {}, owner) for p, a in zip(s[4], call)}
+                    for c in self.credits((s[0], s[1]), credit_spells, owner, shared, given):
+                        give(c, m.start())
+        return out
+
+    def option_constants(self, body, end):
+        """The constants the body names before offset `end`, the last first."""
+        out = []
+        for m in re.finditer(r"\b[A-Za-z_]\w*(?:::\w+)+|\b[A-Z]\w+|(?<===\s)-?\d+", self.text[body[0]:end]):
+            tok = m.group(0)
+            value = int(tok) if re.fullmatch(r"-?\d+", tok) else self.constant(tok, body[1] - 1)
+            if value is not None:
+                out.append(value)
+        return tuple(dict.fromkeys(reversed(out)))
+
+
+def cpp_credit_givers(files, scripts, credit_spells):
+    """`(credit entry, CreditGiver)` pairs of the C++ scripts. `files`: path -> text without comments; `scripts`:
+    (kind, ScriptName) -> [entries]."""
+    wanted = {name for _kind, name in scripts}
+    for _path, text in sorted(files.items()):
+        if not (CPP_CREDIT_RE.search(text) or CPP_CAST_RE.search(text)):
+            continue
+        if not wanted & set(CPP_SCOPE_NAME_RE.findall(text)):
+            continue
+        src = CppCreditFile(text)
+        for (kind, name), entries in scripts.items():
+            struct = name if name in src.structs else name + "AI"
+            if struct not in src.structs:
+                continue
+            for hook, (action, how) in (CPP_CREATURE_HOOKS if kind == "creature" else CPP_GAMEOBJECT_HOOKS).items():
+                for lo, hi, _params in src.methods(struct, hook):
+                    for entry in entries:
+                        for c, at in src.credits((lo, hi), credit_spells, entry, len(entries) > 1).items():
+                            options = src.option_constants((lo, hi), at) if hook == "OnGossipSelect" else ()
+                            yield c, CreditGiver(kind, entry, action, how, options=options)
+
+
+def load_credit_givers(db_cmd, data):
+    """The tables `resolve_credit_givers` reads, or None when one cannot be read: `givers` (credit entry ->
+    [CreditGiver]), `places` (`(kind, entry)` -> [(map, x, y, guid)]), `templates`, `options` (menu -> {index:
+    GossipOptionID}), `submenus` (menu -> the menus its options open) and `item_credits` (item -> the entries its spells credit)."""
+    w = tc_world(db_cmd)
+    if w is None:
+        return None
+    smart = data.q("SELECT entryorguid, source_type, id, link, event_type, event_param1, event_param2, action_type, action_param1, "
+                   "action_param2, action_param3, action_param4, action_param5, action_param6, target_type, target_param1, target_param2 "
+                   "FROM smart_scripts WHERE source_type IN (0, 1, 2, 9, 11, 12)", 17)
+    rows = defaultdict(list)
+    for owner, stype, *row in smart:
+        rows[(int(owner), int(stype))].append(tuple(int(v) if v not in ("NULL", "") else 0 for v in row))
+    menus, options, submenus = defaultdict(set), defaultdict(dict), defaultdict(set)
+    for c, m in data.q("SELECT CreatureID, MenuID FROM creature_template_gossip", 2):
+        menus[int(c)].add(int(m))
+    for m, o, i, sub in data.q("SELECT MenuID, GossipOptionID, OptionID, ActionMenuID FROM gossip_menu_option", 4):
+        options[int(m)][int(i)] = int(o)
+        if int(sub):
+            submenus[int(m)].add(int(sub))
+    creatures = {}
+    for e, name, flag, uflag, extra, faction, ai, script, k1, k2 in data.q(
+            "SELECT entry, name, npcflag, unit_flags, flags_extra, faction, AIName, ScriptName, KillCredit1, KillCredit2 "
+            "FROM creature_template", 10):
+        creatures[int(e)] = {"name": name, "npcflag": int(flag), "ai": ai, "script": script if script != "NULL" else "",
+                             "marker": bool(int(uflag) & UNIT_FLAG_UNINTERACTIBLE or int(extra) & CREATURE_FLAG_EXTRA_TRIGGER
+                                            or (int(faction) == FACTION_FRIENDLY or int(uflag) & UNIT_FLAGS_NOT_FOUGHT) and ai in ("", "NULL") and script in ("", "NULL")),
+                             "kc": {int(k1), int(k2)} - {0}, "menus": menus.get(int(e), set())}
+    objects = {}
+    for e, name, typ, d10, d0, d26, ai, script in data.q(
+            "SELECT entry, name, type, Data10, Data0, Data26, AIName, ScriptName FROM gameobject_template", 8):
+        column = GO_USE_SPELL_COLUMN.get(int(typ))
+        objects[int(e)] = {"name": name, "ai": ai, "script": script if script != "NULL" else "", "menus": set(),
+                           "spell": int((d10, d0, d26)[column]) if column is not None else 0}
+    clicks = data.q("SELECT npc_entry, spell_id FROM npc_spellclick_spells", 2)
+    if data.failed:
+        return None
+    templates = {"creature": creatures, "gameobject": objects}
+    places, guid_entry = defaultdict(list), {}
+    for kind, table in templates.items():
+        for e in table:
+            for s in w.spawns(kind, e):
+                places[(kind, e)].append((s.map, s.x, s.y, s.guid))
+                guid_entry[(kind, s.guid)] = e
+    effects = defaultdict(list)
+    for r in data.table("SpellEffect").records:
+        if r["Effect"] in CREDIT_EFFECTS + CREDIT_CHAIN_EFFECTS:
+            effects[r["SpellID"]].append((r["Effect"], r["EffectMiscValue1"], r["EffectTriggerSpell"]))
+    spells = credit_spell_map(effects)
+    ats, at_ids = {}, {(t, o) for o, t in rows if t == SMART_AREATRIGGER or t in SMART_SPAWNED_AREATRIGGERS}
+    for r in data.table("AreaTrigger").records:
+        if (key := (SMART_AREATRIGGER, r.id)) in at_ids:
+            places[("areatrigger_%d" % key[0], key[1])].append((r["ContinentID"], r["PosX"], r["PosY"], 0))
+            ats[key] = r["Radius"] or min(r["BoxLength"], r["BoxWidth"]) / 2
+    for m in sorted({s[0] for v in places.values() for s in v}):
+        for sp in data.spawned_ats(m):
+            if (key := (sp["smart_type"], sp["at_id"])) in at_ids:
+                places[("areatrigger_%d" % key[0], key[1])].append((m, sp["x"], sp["y"], sp["spawn"]))
+                inside = sp["sd0"] if sp["shape"] == 0 else min(sp["sd0"], sp["sd1"]) if sp["shape"] == 1 else 0.0
+                ats[key] = min(inside, ats.get(key, inside))
+    givers = defaultdict(set)
+    for c, g in smart_credit_givers(rows, spells, guid_entry, templates, ats):
+        givers[c].add(g)
+    for npc, spell in clicks:
+        for c in spells.get(int(spell), ()):
+            givers[c].add(CreditGiver("creature", int(npc), "talk", "spellclick", 400.0))
+    for e, info in objects.items():
+        for c in spells.get(info["spell"], ()):
+            givers[c].add(CreditGiver("gameobject", e, "click", "object_spell"))
+    for e, info in creatures.items():
+        for c in info["kc"]:
+            givers[c].add(CreditGiver("creature", e, "kill", "kill_credit", CREDIT_CREATURE_REACH))
+    scripts = defaultdict(list)
+    for kind, table in templates.items():
+        for e, info in table.items():
+            if info["script"] and (kind, e) in places:
+                scripts[(kind, info["script"])].append(e)
+    for c, g in cpp_credit_givers(data.cpp.files(), scripts, spells):
+        givers[c].add(g)
+    item_credits = {}
+
+    def item(i):
+        if i not in item_credits:
+            item_credits[i] = {c for s in data.item_spells(i) for c in spells.get(s, ())}
+        return item_credits[i]
+    return {"givers": {c: sorted(g, key=dataclasses.astuple) for c, g in givers.items()}, "places": dict(places),
+            "templates": templates, "options": dict(options), "submenus": dict(submenus),
+            "item_credits": item}
+
+
+def reachable_gossip_options(menus, options, submenus):
+    """The positive GossipOptionIDs of `menus` and of the menus their options open (`submenus`: menu -> {menus})."""
+    seen, todo = set(), list(menus)
+    while todo:
+        if (m := todo.pop()) not in seen:
+            seen.add(m)
+            todo.extend(submenus.get(m, ()))
+    return {o for m in seen for o in options.get(m, {}).values() if o > 0}
+
+
+def credit_giver_option(same, info, data, given):
+    """The gossip option of a row that talks to or clicks a giver: the addon's own `given`, or the GossipOptionID the
+    server data shows (None: neither). `same` are the givers of the credit that are this npc or object.
+
+    SmartAI names its menu and option index. When that menu is one the npc opens with, its option replaces any other
+    one; else only an addon's option that no menu of the npc leads to. A C++ hook gives the last option constant before
+    the credit that a menu of the npc offers, or for a row without an option the only one there is."""
+    offered = reachable_gossip_options(info["menus"], data["options"], data["submenus"])
+    known = [(g.menu[0], o) for g in same if g.menu and (o := data["options"].get(g.menu[0], {}).get(g.menu[1], 0)) > 0]
+    if known:
+        if given and (given in {o for _m, o in known} or given in offered and any(m not in info["menus"] for m, _o in known)):
+            return given
+        return known[0][1]
+    named = [o for g in same if g.how == "cpp_gossip" for o in g.options if o in offered]
+    if named and given not in offered:
+        return named[0]
+    if not given and len(offered) == 1 and any(g.how == "cpp_gossip" for g in same):
+        return next(iter(offered))
+    return given
+
+
+def fix_talk_options(records, objectives, data):
+    """Give the leveling talk rows of a MONSTER objective the gossip option that credits it (`credit_giver_option`).
+
+    A row whose option is the npc's option for another open objective of the quest belongs to that objective when no other
+    row of its guide has it: the row's number and its `complete` test follow the option. Returns a Counter."""
+    counts, templates, options = Counter(), data["templates"]["creature"], data["options"]
+    rows = [r for r in records if r.get("action") == "talk" and is_leveling_step(r) and r.get("npc_id") and r.get("quest_id")
+            and r.get("objective_index")]
+    have = {(r["source"], r["guide"], r["quest_id"], r["objective_index"]) for r in records
+            if r.get("quest_id") and r.get("objective_index")}
+
+    def own(credit, npc):
+        return [g for g in data["givers"].get(credit, ()) if (g.kind, g.entry, g.action) == ("creature", npc, "talk")]
+    for r in rows:
+        shown = shown_objectives(objectives.get(r["quest_id"], ()))
+        given, n = r.get("gossip_option_id"), r["objective_index"]
+        if not given or n > len(shown) or shown[n - 1][0] != QUEST_OBJECTIVE_MONSTER or r["npc_id"] not in templates:
+            continue
+        gives = [i for i, o in enumerate(shown, 1) if o[0] == QUEST_OBJECTIVE_MONSTER and any(
+            g.menu and options.get(g.menu[0], {}).get(g.menu[1]) == given for g in own(o[1], r["npc_id"]))]
+        if gives and n not in gives and not any((r["source"], r["guide"], r["quest_id"], i) in have for i in gives):
+            for c in r.get("conditions") or ():
+                if c["role"] == "complete" and c["kind"] == "objective_remaining" and (c["arg1"], c["arg2"]) == (r["quest_id"], n):
+                    c["arg2"] = gives[0]
+            r["objective_index"] = gives[0]
+            counts["objective"] += 1
+            continue
+        if not (same := own(shown[n - 1][1], r["npc_id"])):
+            continue
+        option = credit_giver_option(same, templates[r["npc_id"]], data, given)
+        if option != given:
+            r["gossip_option_id"] = option
+            counts["option"] += 1
+    return counts
+
+
+def shown_objectives(objectives):
+    """The `[(Type, ObjectID, Flags)]` a guide's 1-based objective number counts: the ones that are not HIDDEN."""
+    return [o for o in objectives if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
+
+
+def fix_objective_numbers(records, objectives):
+    """Settle the leveling rows whose `|q Q/N` the quest's present objectives do not have or number otherwise.
+
+    A row past the last objective takes the number of the one objective its own creature, object or item is (the
+    addon counts an objective that is gone); a `collect` row also when N is another item's objective. The other bound
+    rows of its step for the same `|q Q/N` go with it. Any other row past the last objective can never be done: it is
+    marked `objective_gone` (`drop_gone_objective_rows`) when its guide has a row for an objective the quest does have; a
+    `use` or `cast` row stays, since what it does can serve another objective. The `complete` tests of the step's rows
+    follow. Returns a Counter."""
+    counts, moved, gone = Counter(), {}, set()
+
+    def guide(r):
+        return r.get("source"), r["guide"], r.get("faction")
+    rows = [r for r in records if is_leveling_step(r) and r.get("quest_id") and r.get("objective_index")]
+    shown = {q: shown_objectives(objectives.get(q, ())) for q in {r["quest_id"] for r in rows}}
+
+    def hits(r):
+        """The numbers of the objectives the row's own targets are."""
+        targets = {(QUEST_OBJECTIVE_ITEM, r.get("item_id")), (QUEST_OBJECTIVE_GAMEOBJECT, r.get("gameobject_id")),
+                   (QUEST_OBJECTIVE_MONSTER, r.get("npc_id")), (QUEST_OBJECTIVE_TALKTO, r.get("npc_id"))}
+        return [i for i, o in enumerate(shown[r["quest_id"]], 1) if o[1] and (o[0], o[1]) in targets
+                and (r["action"] != "collect" or o[0] == QUEST_OBJECTIVE_ITEM)]
+    for r in rows:
+        q, n = r["quest_id"], r["objective_index"]
+        past = n > len(shown[q])
+        if not shown[q] or not past and (r["action"] != "collect" or shown[q][n - 1][0] != QUEST_OBJECTIVE_ITEM):
+            continue
+        own, key = hits(r), (guide(r), r.get("order"), q, n)
+        if len(own) == 1 and own[0] != n:
+            r["objective_index"] = moved[key] = own[0]
+            counts["renumbered"] += 1
+    served = {(guide(r), r["quest_id"]) for r in rows if r["objective_index"] <= len(shown[r["quest_id"]])}
+    for r in rows:
+        q, n = r["quest_id"], r["objective_index"]
+        if not shown[q] or n <= len(shown[q]):
+            continue
+        if r["action"] not in ("use", "cast") and (guide(r), q) in served:
+            r["objective_gone"] = True
+            gone.add((guide(r), r.get("order"), q, n))
+            counts["dropped"] += 1
+        else:
+            counts["kept"] += 1
+    for r in rows:
+        key = (guide(r), r.get("order"), r["quest_id"], r["objective_index"])
+        if r.get("bound") and key in moved and r["action"] != "collect" and r["objective_index"] not in hits(r):
+            r["objective_index"] = moved[key]
+            counts["renumbered"] += 1
+    for r in records:
+        for c in list(r.get("conditions") or ()):
+            if c["role"] != "complete" or c["kind"] != "objective_remaining":
+                continue
+            key = (guide(r), r.get("order"), c["arg1"], c["arg2"])
+            if key in moved:
+                c["arg2"] = moved[key]
+            elif key in gone:
+                r["conditions"].remove(c)
+    return counts
+
+
+def drop_gone_objective_rows(records):
+    """Remove the rows `fix_objective_numbers` marked. It runs after the rows without a point took their place from the
+    located rows around them, which these still are."""
+    if any(r.get("objective_gone") for r in records):
+        records[:] = [r for r in records if not r.get("objective_gone")]
+
+
+def fix_click_item_objects(records, objectives, objects, holders, spawns):
+    """Point a click row of an ITEM objective at the object that holds the item.
+
+    The addon's name can stand on several objects. When the row's own object neither holds the item nor has a spell or a
+    script that could give it, the holder of the same name that spawns nearest the row's point, within
+    KILL_CREDIT_RADIUS yd, takes its place. `objects`: entry -> (name, whether a spell or script may give items);
+    `holders`: item -> {entries}; `spawns(entry)` -> [(map, x, y)]. Returns the number of rows changed."""
+    by_name, done = defaultdict(set), 0
+    for e, (name, _acts) in objects.items():
+        by_name[name.casefold()].add(e)
+    for r in records:
+        if r.get("action") != "click" or not is_leveling_step(r) or r.get("gameobject_id") not in objects or r.get("world_x") is None:
+            continue
+        shown, n = shown_objectives(objectives.get(r.get("quest_id"), ())), r.get("objective_index")
+        if not n or n > len(shown) or shown[n - 1][0] != QUEST_OBJECTIVE_ITEM:
+            continue
+        holding, (name, acts) = holders.get(shown[n - 1][1], set()), objects[r["gameobject_id"]]
+        if acts or holding & {r["gameobject_id"], *(r.get("gameobject_ids") or ())}:
+            continue
+        near = sorted((d, e) for e in holding & by_name[name.casefold()]
+                      if (d := _nearest_spawn(spawns(e), r["map_id"], r["world_x"], r["world_y"])) is not None
+                      and d <= KILL_CREDIT_RADIUS)
+        if near:
+            r["gameobject_id"] = near[0][1]
+            r.pop("gameobject_ids", None)
+            if len(near) > 1:
+                r["gameobject_ids"] = [e for _d, e in near]
+            done += 1
+    return done
+
+
+def load_click_item_data(db_cmd, data):
+    """`(objects, holders, spawns)` for `fix_click_item_objects`, or None when a table cannot be read."""
+    w = tc_world(db_cmd)
+    if w is None:
+        return None
+    holders, by_loot, objects = defaultdict(set), defaultdict(set), {}
+    for e, item in data.q("SELECT GameObjectEntry, ItemId FROM gameobject_questitem", 2):
+        holders[int(item)].add(int(e))
+    rows = data.q("SELECT entry, name, type, Data1, Data30, Data33, Data10, AIName, ScriptName FROM gameobject_template", 9)
+    for e, name, typ, l1, l2, l3, spell, ai, script in rows:
+        objects[int(e)] = (name, bool(ai or script or typ == "10" and spell != "0"))
+        if typ == "3":
+            for loot in {l1, l2, l3} - {"0"}:
+                by_loot[loot].add(int(e))
+    for loot, item in data.q("SELECT Entry, Item FROM gameobject_loot_template", 2):
+        holders[int(item)] |= by_loot.get(loot, set())
+    if data.failed:
+        return None
+    return objects, holders, lambda e: [(s.map, s.x, s.y) for s in w.spawns("gameobject", e)]
+
+
+def resolve_credit_givers(records, objectives, data):
+    """Turn a leveling kill/mob row on a kill-credit entry into the action that gives the credit.
+
+    A row qualifies when its objective is a MONSTER one, `resolve_unspawned_kill_ids` did not repoint it, no creature of
+    its entry that can be fought (no trigger, no friendly
+    or immune creature without a script) spawns within CREDIT_CREATURE_REACH yd of its point, and its step has no use row of an
+    item that credits the entry. The givers of the credit (`data["givers"]`) that spawn within KILL_CREDIT_RADIUS yd
+    decide it: the ones with the row's own creature name before the others, unless only another one stands at the point
+    itself, then the nearest. The row stays as it is
+      `runtime`         the runtime reaches a giver from the kill row by itself (`reach`),
+      `creature_dies`   the nearest giver is a creature that names the entry in KillCredit1/2: the row is a hunt already,
+      `giver_ambiguous` a giver of another kind of action stands within CREDIT_KIND_MARGIN yd of the nearest one, or
+                        the nearest is beyond CREDIT_UNNAMED_REACH yd, not named by the row and one of several,
+      `giver_far` / `giver_unspawned` / `no_giver`  none is near, spawned or known.
+    A changed row names the giver (same-named givers of the same action in `npc_ids`), keeps the credit entry as
+    `npc_id_zygor` and the source as `credit_giver`, and moves to the giver's spawn when that lies farther from its
+    point than a walk to the point ends (a hunt: than its creatures are looked for). A hunt takes every creature near that
+    credits a spawned entry nobody can fight; a script of that entry itself makes the row an `objective` at its place. The rows left are marked `credit_giver_unresolved`. Returns a Counter."""
+    counts, givers, places, templates = Counter(), data["givers"], data["places"], data["templates"]
+
+    def step(r):
+        return r.get("source"), r["guide"], r.get("order"), r.get("quest_id")
+    used = defaultdict(set)
+    for r in records:
+        if r.get("action") == "use" and r.get("item_id") and r.get("quest_id"):
+            used[step(r)].add(r["item_id"])
+
+    def spots(g):
+        """The giver's spawns as `(map, x, y)`."""
+        own = places.get((g.how if g.kind == "areatrigger" else g.kind, g.entry), ())
+        return [p[:3] for p in own if not g.guid or p[3] == g.guid]
+
+    for r in records:
+        if r.get("action") not in ("kill", "mob") or not r.get("npc_id") or not is_leveling_step(r) or r.get("kill_id_how"):
+            continue
+        shown = shown_objectives(objectives.get(r.get("quest_id"), ()))
+        index = r.get("objective_index")
+        if not index or index > len(shown) or shown[index - 1][0] != QUEST_OBJECTIVE_MONSTER:
+            continue
+        credit = shown[index - 1][1]
+        m, x, y = r.get("map_id"), r.get("world_x"), r.get("world_y")
+        located = m is not None and x is not None and y is not None
+        own = [p[:3] for e in {r["npc_id"], *(r.get("npc_ids") or ())} for p in places.get(("creature", e), ())
+               if not templates["creature"][e]["marker"]]
+        if own and (not located or ((d := _nearest_spawn(own, m, x, y)) is not None and d <= CREDIT_CREATURE_REACH)):
+            continue
+
+        def leave(why):
+            r["credit_giver_unresolved"] = why
+            counts[why] += 1
+        if any(credit in data["item_credits"](i) for i in used.get(step(r), ())):
+            leave("step_item")
+            continue
+        known = givers.get(credit, ())
+        if not known:
+            leave("no_giver")
+            continue
+        if not located:
+            leave("no_point")
+            continue
+        at = {g: spots(g) for g in known}
+        near = sorted((d, dataclasses.astuple(g), g) for g in known
+                      if not (g.action == "kill" and templates["creature"][g.entry]["marker"]) and (d := _nearest_spawn(at[g], m, x, y)) is not None and d <= KILL_CREDIT_RADIUS)
+        if not near:
+            leave("giver_far" if any(at.values()) else "giver_unspawned")
+            continue
+
+        def info(g):
+            return templates[g.kind][g.entry] if g.kind != "areatrigger" else {"name": "", "menus": set()}
+        label = (r.get("npc_name") or "").casefold()
+        named = [n for n in near if label and info(n[2])["name"].casefold() == label]
+        # A credit entry that stands in the world and cannot be fought: the bot would wait for it, not for what credits it.
+        marker = bool(places.get(("creature", credit))) and templates["creature"][credit]["marker"]
+        # The runtime looks for the giver of an entry with neither a spawn nor a creature that dies for it.
+        alone = not places.get(("creature", credit)) and not any(g.action == "kill" and at[g] for g in known)
+        if any(d <= g.reach and (alone or g.how in CREDIT_REACH_ANY_ENTRY)
+                            and not (marker and (g.action == "kill" or g.entry == credit))
+                            for d, _k, g in near):
+            leave("runtime")
+            continue
+        # A giver at the point is the row's own, whatever name the addon gives its creature.
+        pool = named if named and (named[0][0] <= CREDIT_KIND_MARGIN or near[0][0] > CREDIT_KIND_MARGIN) else near
+        dist, _key, best = pool[0]
+        if (best.how == "kill_credit" or best.action == "kill" and best.entry == credit) and not marker:
+            leave("creature_dies")
+            continue
+        same_name = {info(g)["name"] for g in known if at[g]}
+        if any(g.action != best.action and d <= dist + CREDIT_KIND_MARGIN for d, _k, g in pool) or (
+                not named and best.entry != credit and dist > CREDIT_UNNAMED_REACH and len(same_name) > 1):
+            leave("giver_ambiguous")
+            continue
+        name = info(best)["name"]
+        ids = list(dict.fromkeys(g.entry for _d, _k, g in pool if (g.kind, g.action) == (best.kind, best.action)
+                                 and (best.action == "kill" or info(g)["name"] == name)))
+        r["npc_id_zygor"], r["credit_giver"] = r["npc_id"], best.how
+        r["action"] = CREDIT_GIVER_ACTIONS.get(best.action)
+        r.pop("npc_ids", None)
+        r.pop("kill_credit_unresolved", None)
+        if best.kind == "creature" and best.action != "objective":
+            r["npc_id"], r["npc_name"] = best.entry, name
+            if len(ids) > 1:
+                r["npc_ids"] = ids
+        else:
+            r["npc_id"] = r["npc_name"] = None
+            if best.kind == "gameobject":
+                r["gameobject_id"] = best.entry
+                if len(ids) > 1:
+                    r["gameobject_ids"] = ids
+        if best.action in ("talk", "click"):
+            option = credit_giver_option([g for g in known if (g.kind, g.entry) == (best.kind, best.entry)], info(best),
+                                         data, r.get("gossip_option_id"))
+            if option != r.get("gossip_option_id"):
+                r["gossip_option_id"] = option
+                counts["options"] += 1
+        if dist > (CREDIT_CREATURE_REACH if best.action == "kill" else max(r.get("arrive_radius") or 0, CREDIT_ARRIVE_RADIUS)):
+            _m, gx, gy = min((p for p in at[best] if p[0] == m), key=lambda p: (math.hypot(p[1] - x, p[2] - y), p))
+            r.update({"world_x": round(gx, 3), "world_y": round(gy, 3), "area_id": None, "floor": 0, "loc_source": "npc"})
+            counts["moved"] += 1
+        counts[best.action] += 1
+    return counts
 
 
 def load_unspawned_kill_data(db_cmd, records):
@@ -9285,6 +10034,14 @@ def apply_locations(args, records, uimap_index):
             else:
                 print("rxp sticky windows of steps typed as kills by their objective:", rxp_extend_sticky(records))
                 print("rxp rows by quest objective / name:", ", ".join(f"{k}={v}" for k, v in sorted(rxp_ids.items())) or "none")
+        numbered = args.event_data.quest_objectives({r["quest_id"] for r in records if r.get("quest_id") and r.get("objective_index")})
+        clicks = load_click_item_data(args.db, args.event_data)
+        if args.event_data.failed or clicks is None:
+            print("objective number and click object passes skipped: a --db query failed", file=sys.stderr)
+        else:
+            fixed = fix_objective_numbers(records, numbered)
+            print("rows by the quest's present objectives:", ", ".join(f"{k}={fixed[k]}" for k in ("renumbered", "dropped", "kept")))
+            print("click rows moved to the object that holds the item:", fix_click_item_objects(records, numbered, *clicks))
         credit_caster = resolve_credit_caster_kill_ids(records, args.event_data)
         kdata = load_unspawned_kill_data(args.db, records)
         if kdata is None:
@@ -9316,6 +10073,18 @@ def apply_locations(args, records, uimap_index):
             print("location fallback skipped: a --db query failed", file=sys.stderr)
         else:
             fallback = fallback_locations(records, *data)
+        drop_gone_objective_rows(records)
+        # After the fallback, whose places come from the addon's own points and not from a giver's.
+        credit_data = load_credit_givers(args.db, args.event_data)
+        if credit_data is None:
+            print("credit giver pass skipped: a --db query failed", file=sys.stderr)
+        else:
+            talk = fix_talk_options(records, numbered, credit_data)
+            print("talk rows by the option that credits:", ", ".join(f"{k}={talk[k]}" for k in ("option", "objective")))
+            cg = resolve_credit_givers(records, numbered, credit_data)
+            print("kill rows on a credit entry by its giver:",
+                  ", ".join(f"{k}={cg[k]}" for k in ("talk", "click", "kill", "objective", "options", "moved")) + "; left:",
+                  ", ".join(f"{k}={cg[k]}" for k in CREDIT_GIVER_REASONS))
     hunt = apply_hunt_points(records, uimap_index, librover, overrides,
                              args.db if getattr(args, "db_given", False) else None, used)
     print(f"hunt points: zygor={hunt['zygor']} spawns={hunt['spawns']} unresolved={hunt['unresolved']} "
