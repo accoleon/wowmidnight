@@ -302,7 +302,7 @@ report_template_age() {
         info "warning:   $base_full. The clone's characters roster, applied-update rows and compiled"
         info "warning:   guides come from the capture, not from $base (only the *schema* travels with"
         info "warning:   the branch's sql/), so a conclusion that depends on the live world needs a"
-        info "warning:   refresh: ./stack.sh template   (it quiesces the live stack for ~20 s)"
+        info "warning:   refresh: ./stack.sh template --roll-forward (live keeps running; the roster needs a full ./stack.sh template)"
     fi
 }
 # clone_db_template <name> [subdir] - a slice's MySQL datadir: a reflink of the DB template under
