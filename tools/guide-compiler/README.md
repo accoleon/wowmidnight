@@ -459,7 +459,7 @@ Each leveling row with a point has `world_z`, the height of the floor it means, 
 | `z_source` | evidence |
 |---|---|
 | `spawn` | the target's nearest spawn within the row's arrive radius (at least 8, at most 40 yd): the row's own creature or object, the starter or ender, the objective's, what holds the item, the giver of the credit |
-| `areatrigger` | the areatrigger that gives the credit, within the same reach |
+| `areatrigger` | the areatrigger that gives the credit, or that the quest objective or `areatrigger_involvedrelation` names, within the same reach |
 | `poi` | the client's quest POI height, by the rules of `BotGuideMgr` (`QuestPoiHeight`, `QuestPoiPointHeight`), with a floor within 5 yd of it |
 | `spawn_wide` | all spawns of the target within 40 yd clearly stand on the same floor |
 | `navmesh`, `navmesh_water` | the point has one floor; the second: only a water surface |

@@ -8806,12 +8806,22 @@ def load_creature_moves(data):
     return {"template": {k: tuple(v) for k, v in template.items()}, "spawn": {k: tuple(v) for k, v in spawn.items()}}
 
 
-def load_trigger_places(data, givers):
-    """`(kind, entry) -> [(map, x, y, z)]` of the areatriggers that give a credit; the kinds are `load_credit_givers`'s."""
-    wanted, out = {(k, e) for own in givers.values() for k, e, _a, _h in own if k.startswith("areatrigger")}, defaultdict(list)
+def load_trigger_places(data, facts):
+    """`(kind, entry) -> [(map, x, y, z)]` of the areatriggers that give a credit or that a quest objective names, the kind as
+    `CreditGiver.how`; `("areatrigger_quest", quest)` holds those of `areatrigger_involvedrelation`."""
+    wanted, out, quests = set(), defaultdict(list), defaultdict(list)
+    for own in facts.givers.values():
+        wanted |= {(k, e) for k, e, _a, _h in own if k.startswith("areatrigger")}
+    for own in facts.objectives.values():
+        wanted |= {key for o in own for key in guide_heights.objective_triggers(o)}
+    for trigger, quest in data.q("SELECT id, quest FROM areatrigger_involvedrelation", 2):
+        quests[int(trigger)].append(int(quest))
     for r in data.table("AreaTrigger").records:
+        place = (r["ContinentID"], r["PosX"], r["PosY"], r["PosZ"])
         if (key := ("areatrigger_%d" % SMART_AREATRIGGER, r.id)) in wanted:
-            out[key].append((r["ContinentID"], r["PosX"], r["PosY"], r["PosZ"]))
+            out[key].append(place)
+        for quest in quests.get(r.id, ()):
+            out[("areatrigger_quest", quest)].append(place)
     data.spawned_ats(0)
     for m, own in data._tmpl["_spawned"].items():
         for sp in own:
@@ -8829,7 +8839,7 @@ def apply_row_heights(args, records):
     data = args.event_data
     rows = [r for r in records if guide_heights.has_point(r)]
     pois = load_quest_poi_points(data, {r["quest_id"] for r in rows if r.get("quest_id")})
-    moves, triggers = load_creature_moves(data), load_trigger_places(data, args.target_facts.givers)
+    moves, triggers = load_creature_moves(data), load_trigger_places(data, args.target_facts)
     if data.failed:
         print("world_z skipped: a --db query failed", file=sys.stderr)
         return None
@@ -8878,7 +8888,8 @@ def load_target_facts(args, records):
     for item, entry in vendors:
         if int(item) in items:
             sources[int(item)].append(("creature", int(entry), "vendor"))
-    givers = {c: sorted({(g.kind, g.entry, g.action, g.how) for g in own}) for c, own in credit["givers"].items()}
+    givers = {c: sorted({(g.how if g.kind == "areatrigger" else g.kind, g.entry, g.action, g.how) for g in own})
+              for c, own in credit["givers"].items()}
     credits = {c: [g for g in own if g[3].startswith("cpp_")] for c, own in givers.items()}
     return guide_targets.Facts(w, shown, guide_targets.killers_of(credit["templates"]["creature"]), dict(sources),
                                {c: own for c, own in credits.items() if own}, givers)

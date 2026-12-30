@@ -63,15 +63,16 @@ LOOT = {70: [10], 71: [11]}
 def world():
     creatures = {e: Creature("Creature %d" % e) for e in (*range(10, 32), 60)}
     creatures[21] = Creature("[DNT] Kill Credit: Done")
+    creatures[32] = Creature("Kill Credit: Used")
     creatures[23] = Creature("Creature 22")
     return SimpleNamespace(
         creatures=creatures, objects={}, quests={q: Quest(1, 0, ()) for q in (90, 100, 101, 102, 103, 104)},
         addon={100: (0, 90, 0, "")}, objectives={100: [Objective(0, 10, 8)]},
         killers={}, vendors={}, other_loot={}, reward_quest={73: 90}, start_items=set(), creature_questitem={}, go_questitem={},
-        summons={("creature", 18): [(("creature", 10), "smart_scripts of 10")]}, summon_spells={}, credits={20: [(None, "event_scripts 5")]},
+        summons={("creature", 18): [(("creature", 10), "smart_scripts of 10")]}, summon_spells={}, credits={20: [(None, "event_scripts 5")], 32: [(("gameobject", 50), "use of gameobject 50")]},
         credit_spells={}, gives={}, item_spells={}, go_loot={}, loot_id_creatures={e: [e] for e in range(10, 32)},
         loot_ids=lambda store, item: LOOT.get(item, []) if store == "creature" else [],
-        sources=lambda direct, spells: (list(direct), [], set()), script=lambda kind, entry: "",
+        sources=lambda direct, spells: ([s for s in direct if s[0] != ("gameobject", 50)], [s for s in direct if s[0] == ("gameobject", 50)], set()), script=lambda kind, entry: "",
         name=lambda kind, entry: "%s %d" % (kind, entry))
 
 
@@ -151,6 +152,7 @@ for name, got, want in (
         ("quest a script names", found(103, role="starter", kind="quest", quest=103), ("no_giver", "possible")),
         ("quest missing", found(105, role="starter", kind="quest", quest=105), ("no_giver", "certain"))):
     check(name, got, want)
+check("the object that gives the credit", "gameobject 50, which has no spawn, gives the credit" in CHECK.classify(line(32))[2], True)
 check("the same name near", "creature 23 of the same name stands 5 yd" in CHECK.classify(line(22, typ=3))[2], True)
 check("horde phase, alliance guide", CHECK.classify({**line(28), "needs": [{**line(28)["needs"][0], "faction": "Alliance"}]})[0], "phased")
 

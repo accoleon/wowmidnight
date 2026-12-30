@@ -621,8 +621,10 @@ class TargetCheck:
         level = "possible" if doubts or twin else "certain"
         if kind == "creature" and credit and line["objective_type"] == MONSTER and (
                 extra & FLAG_EXTRA_TRIGGER or unit & UNIT_FLAG_UNINTERACTIBLE or MARKER_NAME.search(self.w.creatures[entry].name)):
-            uncast = sorted(self.w.sources((), self.w.credit_spells.get(line["objective_id"], ()))[2])
-            if uncast:
+            _live, dead, uncast = self.w.sources(self.w.credits.get(line["objective_id"], ()), self.w.credit_spells.get(line["objective_id"], ()))
+            if owners := sorted({(own, text) for own, text in dead if own}):
+                why += "; %s, which has no spawn, gives the credit (%s)" % (self.name(*owners[0][0]), owners[0][1])
+            elif uncast := sorted(uncast):
                 level, why = "possible", why + "; spell %d gives the credit and nothing known casts it" % uncast[0]
             return "no_credit", level, why + "; a credit marker nothing credits (`quest-audit check --quest %s`)" % line["quest"]
         return "no_spawn", level, why

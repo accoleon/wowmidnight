@@ -37,6 +37,7 @@ POI_POINT, POI_MEAN, POI_SPREAD = 2.0, 1.0, 10.0
 AT_FLOOR = 3.0                           # a flyer or swimmer this near a floor stands on it
 SAME_FLOOR = 1.5                         # surfaces closer than this are one floor
 EDGE_STEPS = (2.0, 4.0)                  # yd round a point outside every polygon where its floor is looked for
+AREATRIGGER, AREA_TRIGGER_ENTER, AREA_TRIGGER_EXIT = 10, 19, 20    # QuestObjectiveType
 WATER_AREAS = (8, 9)                     # NavArea MAGMA_SLIME, WATER
 FLAG_AQUATIC, FLAG_CAN_SWIM, FLAG_FLOATING = 0x40000, 0x10000000, 0x20000000    # creature StaticFlags1
 ANIM_TIERS = {1: "swimming", 2: "hovering", 3: "flying", 4: "swimming"}
@@ -272,6 +273,15 @@ def text_floor(text, floors):
     return floors[0] if low else floors[1]
 
 
+def objective_triggers(objective):
+    """The `(kind, entry)` of the areatrigger a quest objective `(Type, ObjectID, ...)` names: a client one or a spawned one."""
+    typ, entry = objective[:2]
+    if entry <= 0:
+        return []
+    return [("areatrigger_2", entry)] if typ == AREATRIGGER else \
+        [("areatrigger_11", entry), ("areatrigger_12", entry)] if typ in (AREA_TRIGGER_ENTER, AREA_TRIGGER_EXIT) else []
+
+
 class Evidence:
     """`facts` / `spawns`: guide_targets' Facts and Spawns. `floors`: `map_floors`. `pois`: quest -> blobs of `poi_height`.
     `moves`: see `movement_mark`. `triggers`: (kind, entry) -> [(map, x, y, z)] of areatriggers. `texts`: (source, guide,
@@ -299,6 +309,8 @@ class Evidence:
         obj = guide_targets.objective_of(r, self.facts)
         if obj and obj[0] == guide_targets.MONSTER:
             out.append([(k, e) for k, e, _action, _how in self.facts.givers.get(obj[1], ())])
+        elif obj:
+            out.append(objective_triggers(obj) + ([("areatrigger_quest", r["quest_id"])] if obj[0] == AREATRIGGER else []))
         return out
 
     def height(self, r, shared_text):

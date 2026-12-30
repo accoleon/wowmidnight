@@ -1552,7 +1552,7 @@ def cli():
 def dump(target, directory, dbc):
     """Write the tables of TARGET (live or a slice) to DIRECTORY as TSV; SELECT only."""
     write_dump(target, Path(directory), Path(dbc or default_dbc()))
-    click.echo("%d tables -> %s" % (len(FILES), directory))
+    click.echo("%d tables -> %s" % (len(FILES) + len(TARGET_FILES), directory))
 
 
 @cli.command()

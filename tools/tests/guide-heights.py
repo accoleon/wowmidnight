@@ -10,6 +10,7 @@ Exit 1 on any failure.
 import struct
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,11 +72,35 @@ WORLD = tcworld.World(
     {"creature": [spawn(1, 10, 5, 29), spawn(2, 11, 5, 90), spawn(3, 12, 5, 31), spawn(4, 13, 30, 9), spawn(5, 13, 35, 11),
                   spawn(6, 14, 30, 9), spawn(7, 14, 35, 31), spawn(8, 15, 5, 60), spawn(9, 16, 5, 10, map_id=1)], "gameobject": []},
     {}, [("ender", "creature", 100, 10)], [], [], tcworld.Db2Facts({}, frozenset(), {}))
-FACTS = gt.Facts(WORLD, objectives={100: [(0, 20, 0), (0, 21, 0)]}, givers={20: [("areatrigger_2", 5, "objective", "at")]})
+FACTS = gt.Facts(WORLD, objectives={100: [(0, 20, 0), (0, 21, 0)], 101: [(10, -1, 0), (19, 6, 0)]}, givers={20: [("areatrigger_2", 5, "objective", "areatrigger_2")]})
 FLOORS = {(0, 0.0, 0.0): TWO, (0, 1.0, 0.0): ((10.0, False),), (0, 2.0, 0.0): ((5.0, True),), (0, 3.0, 0.0): (), (0, 0.5, 0.0): (*TWO, (50.0, False))}
 POIS = {100: [(0, 0, [(0.0, 0.0, 28.0)]), (1, 0, [(0.5, 0.0, 11.0), (-0.5, 0.0, 11.0)]), (-1, 0, [(0.0, 0.0, 0.0)])]}
+
+
+class Data:
+    """The compile's client and world data, as far as `load_trigger_places` reads it."""
+
+    class Row(dict):
+        id = property(lambda self: self["ID"])
+
+    def __init__(self):
+        self._tmpl = {"_spawned": {0: [{"smart_type": 11, "at_id": 6, "x": 1.0, "y": 0.0, "z": 29.0}]}}
+
+    def table(self, _name):
+        return types.SimpleNamespace(records=[self.Row(ID=i, ContinentID=0, PosX=x, PosY=0.0, PosZ=z) for i, x, z in ((5, 3.0, 11.0), (7, 4.0, 31.0), (8, 0.0, 0.0))])
+
+    def q(self, _sql, _columns):
+        return [("7", "101")]
+
+    def spawned_ats(self, _map_id):
+        return []
+
+
+TRIGGERS = cg.load_trigger_places(Data(), FACTS)
+check("areatrigger places", TRIGGERS, {("areatrigger_2", 5): [(0, 3.0, 0.0, 11.0)], ("areatrigger_quest", 101): [(0, 4.0, 0.0, 31.0)],
+                                       ("areatrigger_11", 6): [(0, 1.0, 0.0, 29.0)]})
 EVIDENCE = gh.Evidence(FACTS, FLOORS, POIS, {"template": {11: (gh.FLAG_FLOATING, 0, 0), 12: (0, 0, 3)}, "spawn": {}},
-                       {("areatrigger_2", 5): [(0, 3.0, 0.0, 11.0)]}, {})
+                       TRIGGERS, {})
 
 
 def row(action="talk", x=0.0, **more):
@@ -89,6 +114,8 @@ for name, r, text, want in (
         ("a flyer at a floor stands on it", row(npc_id=12), "", (30.0, "spawn", None)),
         ("a target off every floor", row(npc_id=15), "", (60.0, "spawn", "off_mesh")),
         ("an areatrigger", row("objective", quest_id=100, objective_index=1), "", (10.0, "areatrigger", None)),
+        ("the quest's areatrigger", row("objective", quest_id=101, objective_index=1), "", (30.0, "areatrigger", None)),
+        ("the areatrigger an objective names", row("objective", quest_id=101, objective_index=2), "", (30.0, "areatrigger", None)),
         ("the quest POI of the row's objective", row("objective", quest_id=100, objective_index=2), "", (10.0, "poi", None)),
         ("spawns farther off on one floor", row("kill", npc_id=13), "", (10.0, "spawn_wide", None)),
         ("spawns farther off on two floors", row("kill", npc_id=14), "", (None, "several_floors", None)),
