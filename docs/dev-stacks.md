@@ -95,9 +95,9 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
 ./stack.sh new slice-foo --bots 2   # worktree + branch slice/slice-foo + reflinked DB + stack up
 ./stack.sh new slice-foo --bots 2 --no-wait            # …without waiting for the worldserver's
                                     # first boot: the next `dev-loop --stack` boot is the gate
-                                    # (saves ~12 s; the DB gate and the guide checksum still run)
-./stack.sh new slice-foo --with-client --launch        # …and drive its client to the character
-                                    # list in the same call (one call instead of two)
+                                    # (saves ~12 s; the DB gate still runs)
+./stack.sh new slice-foo --with-client --launch        # …and bring its client into the world in
+                                    # the same call
 ./stack.sh new slice-bar --from slice/slice-foo        # base the NEW branch slice/slice-bar on an
                                     # existing one (a WIP tip).  `--branch B` *names* the branch and
                                     # is not "base on B"; `--from` is the base. An
@@ -153,18 +153,21 @@ stops every stack the transcript's Bash calls created (`stack.sh new <name>`) th
 already held. The SubagentStop hook `tools/hooks/subagent-autohold.sh` runs it for a `wow_slice` subagent. Test: `tools/stack/tests/autohold.sh`.
 
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
-`next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
-the worldserver's first boot: the slice's guide tables (every table `tools/guide-compiler/import-routes.sh` loads, among them `bot_guide_step`,
-`bot_guide_step_point`, `bot_guide_step_path`, `bot_guide_map`, `bot_guide_next`, `bot_guide_class`,
-`bot_dungeon_guide`, `bot_instance_route` and `bot_condition`; `GUIDE_TABLES` in `stack.sh`) are compared with
-the live DB's by `CHECKSUM TABLE` and the dump+import only runs when they differ. The import
-**replaces** the slice's rows (DELETE + insert in one transaction), so a corrected map_id/area_id
-reaches the slice.
+`next : edit <dir>/tree, …`) instead of a full `status` probe.
 
-`--no-wait` and `--launch` are the two trims for slice standup cost: a slice that is about to be
-rebuilt should not pay the first boot, and a slice that needs a client should not need a second call
-for it. `--launch` is explicit and requires `--with-client`; it always launches the slice's client in
-that same call.
+A slice keeps the compiled guides of the DB template it is cloned from. `new --live-guides` replaces them
+with the live DB's before the worldserver's first boot, for a slice that works on guide compilation or
+import; `reset-db` followed by `up` follows the same choice.
+
+`--no-wait` skips the first boot of a slice that is about to be rebuilt.
+
+`new --with-client --launch` starts the client while the worldserver boots and returns with the character in
+the world. With `--stage` its login is held until the stage run is over. `client.sh launch --hold --enter`
+starts the game with the slice's bnetserver stopped; the next `launch` with the same options starts the
+bnetserver and lets the login through.
+
+A client launched with `--enter` logs in again by itself after a worldserver restart: use `enter-world`,
+which waits for it, instead of a new `launch`.
 
 Driving the console (a slice or the live stack): `tools/observe/observe <slice> console '<line>'`; the
 channel, its credentials and the stdin hazard are in [`operations.md`](operations.md), *GM / console*.
@@ -174,10 +177,9 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
 
 1. **Stand up.** `./stack.sh new slice-<task> --bots 2`. You get a worktree on
    `slice/slice-<task>`, a reflinked DB cloned from the same template the live stack uses (same
-   schemas, same applied updates, same roster/characters, and the compiled guides - `new` compares them
-   with the live DB by checksum and imports only if they drifted), and a portless stack already running.
+   schemas, same applied updates, same roster/characters, and the compiled guides), and a portless stack already running.
    `--no-wait` skips the worldserver's first boot when the slice is about to be built anyway, and
-   `--with-client --launch` reaches the client's character list in the same call (see *Commands*).
+   `--with-client --launch` brings the client into the world in the same call (see *Commands*).
    The slice is isolated (nothing is shared with the live stack or any other slice), so staging a scenario
    is free - but stage it **through the server**: a stage file for the bots (`./stack.sh stage`, the `wow-bot-staging`
    skill), the GM commands the task lists, the client. The
@@ -591,6 +593,9 @@ this container's own:
   `--with-db-stop`, the live db) while reflink-cloning `./mysql`. Refresh the template whenever the
   slice needs a *newer* starting state (new roster, new applied updates); old templates still work,
   they are just older snapshots.
+* `stack.sh template --roll-forward` brings the DB template to the last promoted revision without stopping
+  live: the SQL updates and live's compiled guides are applied to a copy, which then replaces the template.
+  The merge queue starts it after a landing. The roster stays the one of the last full capture.
 * **A slice stack does not need `bnetserver`**: bots log in server-side through `BotMgr` (no network
   handshake), and nothing else is reachable. `--with-bnetserver` exists for a test that needs the auth
   endpoint; without `--with-client` its `realmlist` row keeps the live stack's address (only
@@ -624,8 +629,8 @@ this container's own:
   records the pid and start time of the Claude Code session it runs under in `<stack>/.run` (a background
   daemon or pty host above the session is skipped, never recorded), and the stale sweeps keep a stack while
   that session lives, except a held stack whose work has landed (its branch, or the item named in its hold reason through another branch), which is reaped regardless.
-* **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
-  them *before* the first boot (checksum-compared against the live DB), so the slice boots once.
+* **A fresh slice's cloned `characters` DB carries the DB template's compiled guides** (`new --live-guides`
+  imports the live DB's before the first boot).
 
 ## The workflow backend (`framework/work.sh` + `framework/lib/guards.mjs`)
 

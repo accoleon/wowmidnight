@@ -9,9 +9,13 @@
 #   ./stack.sh template --client-only [--force]
 #                                          refresh ONLY stacks/client-template/client from ./client
 #                                          (reflink; skipped when the build already matches; no DB, no stop)
+#   ./stack.sh template --roll-forward     bring the DB template to the last promoted revision without
+#                                          stopping live: its SQL updates and live's compiled guides are
+#                                          applied to a copy, which then replaces the template (the merge
+#                                          queue runs it after a landing; the roster stays the capture's)
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
-#                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch --force
+#                   --no-wait --no-start --launch --hold-client OPTIONS --live-guides --reuse --fresh --no-sweep --allow-build-mismatch --force
 #                   --stage FILE [--suffix X]   |   --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN ... [--suffix X]
 #                   --bots N          the pool size (default 2): sets Bot.AutoLogin.Min, and
 #                                     Bot.AutoLogin.Max too unless --max overrides it. It sets a
@@ -35,6 +39,13 @@
 #                                     Saves the 12 s boot gate of a `new` whose slice is about to be
 #                                     rebuilt anyway: `./dev-loop.sh --stack <name>` boots it again at
 #                                     the end of that build, and that boot is the real gate
+#                   --hold-client OPTIONS
+#                                     start the client while the slice boots and stages, its login held;
+#                                     `./client.sh <name> launch OPTIONS` lets it in (OPTIONS has --enter)
+#                   --live-guides     replace the slice's compiled guides with the live DB's (about 20 s), for a
+#                                     slice that works on guide compilation or import. Without it the
+#                                     slice keeps the guides of the DB template it is cloned from;
+#                                     `reset-db` + `up` follow the choice made here
 #                   --no-start        create the worktree, DB clone, configs and .env, but start no
 #                                     container (./stack.sh up <name> does that later, with the
 #                                     --with-client realm repoint and client account it skipped)
@@ -291,7 +302,7 @@ report_template_age() {
         info "warning:   $base_full. The clone's characters roster, applied-update rows and compiled"
         info "warning:   guides come from the capture, not from $base (only the *schema* travels with"
         info "warning:   the branch's sql/), so a conclusion that depends on the live world needs a"
-        info "warning:   refresh: ./stack.sh template   (it quiesces the live stack for ~20 s)"
+        info "warning:   refresh: ./stack.sh template --roll-forward (live keeps running; the roster needs a full ./stack.sh template)"
     fi
 }
 # clone_db_template <name> [subdir] - a slice's MySQL datadir: a reflink of the DB template under
@@ -300,7 +311,7 @@ clone_db_template() {
     local name="$1" sub="${2:-mysql}" used_before used_after clone_kib
     log "Reflink-cloning the DB template"
     used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
-    copy_reflink stacks/db-template/mysql "stacks/active/$name/$sub"
+    { flock -s 9; reflink_copy "$DB_TEMPLATE/mysql" "$(stack_dir "$name")/$sub"; } 9>"$DB_TEMPLATE/.lock"
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
     # The clone's CoW share is the filesystem delta / (a second helper container measuring the
     # datadir with `du`) used to say it as a percentage - a whole extra `docker run` per `new` for
@@ -329,6 +340,38 @@ require_client_image() {
 }
 
 client_template_ready() { [ -d "$CLIENT_TEMPLATE/client/_retail_" ] && [ -d "$CLIENT_TEMPLATE/prefix/pfx" ]; }
+
+# client_template_update_prefix - bring the template's Wine prefix up to the Wine tool that is installed.
+# Wine updates a prefix on its first start when the prefix's .update-timestamp is not wine.inf's mtime, and that
+# update writes Windows build 22000, which the client launcher refuses (client.sh stamp_win_build). A slice cloned
+# from an old prefix pays the update, the refusal and a second launcher start at its first launch, so the template
+# is updated and stamped once, in a copy that replaces it when it is whole.
+client_template_prefix_current() {
+    [ "$(tr -dc 0-9 < "$CLIENT_TEMPLATE/prefix/pfx/.update-timestamp" 2>/dev/null)" = "$(stat -Lc %Y "$PROTON_TOOL/files/share/wine/wine.inf" 2>/dev/null)" ]
+}
+client_template_update_prefix() {
+    client_template_prefix_current && return 0
+    local new="$CLIENT_TEMPLATE/prefix.new" wine="$PROTON_TOOL/files/bin"
+    (
+        flock -w 120 9 || die "another run holds the client template's prefix ($CLIENT_TEMPLATE/.prefix.lock)"
+        if client_template_prefix_current; then exit 0; fi
+        log "Updating the client template's Wine prefix to the installed Wine tool"
+        copy_reflink_user "$CLIENT_TEMPLATE/prefix" "$new"
+        if docker run --rm -i --network none --user "$(id -u):$(id -g)" --entrypoint bash \
+                -e HOME=/tmp -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all -e DISPLAY= -e WINEDLLOVERRIDES="winex11.drv=d" \
+                -v "$new:/prefix" -v "$PROTON_TOOL:$PROTON_TOOL:ro" "$CLIENT_IMAGE" \
+                -c "timeout 90 '$wine/wine' cmd /c exit; timeout 30 '$wine/wineserver' -w" >/dev/null 2>&1 \
+            && stamp_win_build "$new/pfx/system.reg"; then
+            rm -rf "$CLIENT_TEMPLATE/prefix.old"
+            mv "$CLIENT_TEMPLATE/prefix" "$CLIENT_TEMPLATE/prefix.old"
+            mv "$new" "$CLIENT_TEMPLATE/prefix"
+            rm -rf "$CLIENT_TEMPLATE/prefix.old"
+        else
+            rm -rf "$new"
+            info "warning: the template's prefix was not updated - the slice's first launch updates its own copy"
+        fi
+    ) 9>"$CLIENT_TEMPLATE/.prefix.lock"
+}
 
 snapshot_client_template() {
     [ -d "$CLIENT_SRC/_retail_" ] || die "no game client at $CLIENT_SRC (run ./update-client.sh)"
@@ -421,7 +464,7 @@ refresh_client_template_only() {
 slice_client_addressing() { # slice_client_addressing <name>
     local name="$1" port=8185
     wtf_set "$(stack_dir "$name")/client/_retail_/WTF/Config.wtf" portal 127.0.0.1
-    sed -i -E "s|^LoginREST\.ExternalAddress=.*|LoginREST.ExternalAddress=127.0.0.1|;s|^LoginREST\.LocalAddress=.*|LoginREST.LocalAddress=127.0.0.1|" \
+    sed -i -E "s|^LoginREST\.ExternalAddress=.*|LoginREST.ExternalAddress=127.0.0.1|;s|^LoginREST\.LocalAddress=.*|LoginREST.LocalAddress=127.0.0.1|;s|^RealmsStateUpdateDelay *=.*|RealmsStateUpdateDelay = 1|" \
         "$(stack_dir "$name")/configs/bnetserver.conf"
     sed -i -E "s/^WorldServerPort *=.*/WorldServerPort = $port/" "$(stack_dir "$name")/configs/worldserver.conf"
     info "client target: portal=127.0.0.1 (bnet 1119 + LoginREST 8181), world=127.0.0.1:$port"
@@ -478,6 +521,9 @@ install_client_addons() { # install_client_addons <name> - the agent-facing test
     [ -d "$CLIENT_ADDONS_SRC" ] || return 0
     [ -d "$dst" ] || return 0
     cp -a "$CLIENT_ADDONS_SRC/." "$dst/" && info "test addons installed in $dst"
+    # The secure carrier behind launch --character/--enter; only those launches load it.
+    "$ROOT/tools/client-testing/secure/wth-carrier" build "$(dirname "$(dirname "$dst")")" >/dev/null \
+        || info "warning: no secure carrier for this client build - launch --character/--enter need ./client.sh $name addon install --secure"
 }
 
 usage() { usage_from 3 "${BASH_SOURCE[0]}"; }
@@ -608,8 +654,70 @@ wait_world_ready() { # wait_world_ready <name> [timeout]
 # ---------------------------------------------------------------------------
 # template: a btrfs reflink snapshot of the live DB datadir
 # ---------------------------------------------------------------------------
+# template_roll_forward - the SQL updates of the last promoted revision and live's compiled guides, applied to a copy
+# of the template that replaces it when both succeeded. Each slice cloned from a template that is behind applies the
+# same updates at its first boot. Its own database container and the live image's updater do the work: the live
+# stack is only read (the guides).
+TEMPLATE_ROLL=template          # ensure_slice_guides addresses the database as wow-<name>-db
+template_roll_forward() {
+    [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
+    local rev next="$DB_TEMPLATE/next" db="wow-$TEMPLATE_ROLL-db" rc=0
+    rev="$(git -C "$TREE" rev-parse --verify --quiet "$PROMOTED_REF^{commit}")" || die "no $PROMOTED_REF: nothing to roll the template forward to"
+    exec 8>"$DB_TEMPLATE/.roll.lock"
+    flock -n 8 || { info "another roll-forward is running"; return 0; }
+    if [ "$(sed -n 's/^rolled_revision=//p' "$DB_TEMPLATE/REVISION")" = "$rev" ]; then
+        info "the DB template is already at ${rev:0:12}"
+        return 0
+    fi
+    log "Rolling the DB template forward to ${rev:0:12}"
+    template_roll_cleanup() { docker rm -f "$db" >/dev/null 2>&1 || true; rm -rf "$next"; }
+    trap template_roll_cleanup EXIT
+    template_roll_cleanup
+    mkdir -p "$next/logs"
+    git -C "$TREE" archive "$rev" sql | tar -x -C "$next"
+    { flock -s 9; reflink_copy "$DB_TEMPLATE/mysql" "$next/mysql"; } 9>"$DB_TEMPLATE/.lock"
+    docker run -d --name "$db" --network none --add-host db:127.0.0.1 --user "$(id -u):$(id -g)" \
+        -v "$next/mysql:/var/lib/mysql" mysql:8.4 \
+        --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --max_allowed_packet=64M \
+        --innodb-buffer-pool-size=1G --innodb-flush-log-at-trx-commit=2 --skip-log-bin --performance-schema=OFF >/dev/null
+    wait_for_mysql "$db" 60 || die "the template's database did not start - the template is unchanged"
+    docker run --rm --network "container:$db" --user "$(id -u):$(id -g)" --entrypoint worldserver -w /home/circleci \
+        -v "$ROOT/configs:/configs:ro" -v "$next/sql:/home/circleci/project/sql:ro" -v "$next/logs:/logs" \
+        trinitycore/trinitycore:local -c /configs/worldserver.conf --config-dir /configs/bots.d --update-databases-only \
+        > "$next/logs/update.log" 2>&1 || rc=$?
+    if [ "$rc" != 0 ]; then tail -20 "$next/logs/update.log" >&2; die "the updater exited $rc - the template is unchanged"; fi
+    info "SQL updates applied: $(grep -cE 'pplying update' "$next/logs/update.log" || true)"
+    ensure_slice_guides "$TEMPLATE_ROLL" || die "the guide import failed - the template is unchanged"
+    docker stop -t 120 "$db" >/dev/null       # a clean shutdown: the redo log of the copy is empty
+    rm -f "$next"/mysql/binlog.*
+    (
+        flock 9
+        mv "$DB_TEMPLATE/mysql" "$next/mysql.old"
+        mv "$next/mysql" "$DB_TEMPLATE/mysql"
+        sed -i -E "/^(revision|rolled|rolled_revision)=/d" "$DB_TEMPLATE/REVISION"
+        printf 'revision=%s\nrolled=%s\nrolled_revision=%s\n' "${rev:0:12}" "$(date -Iseconds)" "$rev" >> "$DB_TEMPLATE/REVISION"
+    ) 9>"$DB_TEMPLATE/.lock"
+    template_roll_cleanup
+    trap - EXIT
+    info "the DB template is at ${rev:0:12}"
+}
+
+wait_for_mysql() { # wait_for_mysql <container> <seconds> - TCP answers, so the entrypoint's own start is over
+    local i
+    for i in $(seq 1 $(($2 * 4))); do
+        docker exec "$1" mysqladmin ping -h 127.0.0.1 -ptrinitycore >/dev/null 2>&1 && return 0
+        sleep 0.25
+    done
+    return 1
+}
+
 cmd_template() {
     local with_db_stop=0 with_client=0 client_only=0 force=0
+    if [ "${1:-}" = --roll-forward ]; then
+        [ $# = 1 ] || die "--roll-forward takes no other option"
+        template_roll_forward
+        return 0
+    fi
     while [ $# -gt 0 ]; do
         case "$1" in
             --with-db-stop) with_db_stop=1 ;;
@@ -629,6 +737,11 @@ cmd_template() {
     [ -d "$ROOT/mysql" ] || die "$ROOT/mysql does not exist (run the live stack once)"
     [ "$(stat -f -c %T "$ROOT")" = "btrfs" ] || \
         printf 'warning: %s is not btrfs; reflink cloning will copy every byte\n' "$ROOT" >&2
+
+    # A roll-forward that ends after this capture would replace it with an older state.
+    mkdir -p "$DB_TEMPLATE"
+    exec 8>"$DB_TEMPLATE/.roll.lock"
+    flock -w 300 8 || die "a roll-forward of the DB template is still running ($DB_TEMPLATE/.roll.lock)"
 
     # Whatever happens below (including a failed copy), the source stack must be
     # running again when this function returns - the live stack is shared with
@@ -655,11 +768,9 @@ cmd_template() {
     "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # live:down on the status line now, not a minute later (item 539)
 
     log "Reflink-cloning mysql -> stacks/db-template/mysql"
-    rm -rf "$DB_TEMPLATE/mysql"
-    mkdir -p "$DB_TEMPLATE"
     local used_before used_after
     used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
-    copy_reflink mysql stacks/db-template/mysql \
+    { flock 9; rm -rf "$DB_TEMPLATE/mysql"; copy_reflink mysql stacks/db-template/mysql; } 9>"$DB_TEMPLATE/.lock" \
         || die "reflink clone failed (is $ROOT on btrfs? see docs/dev-stacks.md)"
     prune_template_binlogs
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
@@ -710,14 +821,14 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--force] [--stage FILE | --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN... [--suffix X]]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--hold-client OPTIONS] [--live-guides] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--force] [--stage FILE | --ref ENCOUNTER[@D][:CODE#FIGHT]|run:RUN... [--suffix X]]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
     # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
-    local bots=2 max="" branch="slice/$name" from="" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
+    local bots=2 max="" branch="slice/$name" from="" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0 live_guides=0 hold_client=""
     local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0 force=0 stage_file="" stage_suffix="" new_t0 stage_refs=()
     new_t0="$(date +%s)"
     while [ $# -gt 0 ]; do
@@ -733,6 +844,8 @@ cmd_new() {
             --no-start)        no_start=1 ;;
             --allow-build-mismatch) allow_mismatch=1 ;;
             --launch)          launch=1 ;;
+            --live-guides)     live_guides=1 ;;
+            --hold-client)     hold_client="${2:?--hold-client needs the client.sh launch options}"; shift ;;
             --reuse)           fresh=0 ;;   # the default; accepted for symmetry with --fresh
             --fresh)           fresh=1 ;;
             --no-sweep)        do_sweep=0 ;;
@@ -757,8 +870,9 @@ cmd_new() {
     # `--launch` is the second half of `--with-client`: without a client container there is nothing
     # to launch, and only the slice's own client has the .env/namespace a launch drives. Die here,
     # before the worktree and DB clone, rather than silently skip the launch after the stack is up.
-    if [ "$launch" = 1 ] && [ "$with_client" != 1 ]; then
-        die "--launch requires --with-client - there is no client container to launch without it"
+    if [ "$launch" = 1 ] || [ -n "$hold_client" ]; then
+        [ "$with_client" = 1 ] || die "--launch and --hold-client require --with-client - there is no client container to launch without it"
+        [ "$launch" = 0 ] || [ -z "$hold_client" ] || die "--launch and --hold-client are two launches: give one"
     fi
     # `--max` defaults to `--bots`, because the number of bots a slice actually runs is
     # `min(Bot.AutoLogin.Max, enabled roster entries)` (`BotPoolMgr::TargetOnline`,
@@ -858,6 +972,20 @@ cmd_new() {
     fi
     info "worktree: $dir/tree"
 
+    # The client tree and its prefix are cloned beside the database (awaited in 3b).
+    local client_clone=""
+    if [ "$with_client" = 1 ]; then
+        if ! client_template_ready; then
+            info "no client template yet ($CLIENT_TEMPLATE) - snapshotting it once"
+            snapshot_client_template
+        fi
+        require_client_image
+        client_template_update_prefix
+        { flock -s 9; copy_reflink_user "$CLIENT_TEMPLATE/prefix" "$dir/client-prefix" \
+            && copy_reflink_user "$CLIENT_TEMPLATE/client" "$dir/client"; } 9>"$CLIENT_TEMPLATE/.prefix.lock" &
+        client_clone=$!
+    fi
+
     # 2. the data: a reflink clone of the DB template (~1 s, no extra bytes)
     clone_db_template "$name"
 
@@ -897,14 +1025,8 @@ cmd_new() {
     #     stacks/client-template (created once by `stack.sh template --with-client`), so a slice
     #     starts from the same tree the live stack's own client uses at 0 new bytes (~2 s).
     if [ "$with_client" = 1 ]; then
-        if ! client_template_ready; then
-            info "no client template yet ($CLIENT_TEMPLATE) - snapshotting it once"
-            snapshot_client_template
-        fi
-        require_client_image
         log "Reflink-cloning the client template into the slice"
-        copy_reflink_user "$CLIENT_TEMPLATE/client" "$dir/client"
-        copy_reflink_user "$CLIENT_TEMPLATE/prefix" "$dir/client-prefix"
+        wait "$client_clone" || die "the client template did not clone into $dir (the lines above)"
         # The client's own auto-login file (line 1 email, line 2 password): the launcher reads it,
         # which is why no GUI login is ever needed.
         printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$dir/client/_retail_/login.txt"
@@ -971,6 +1093,8 @@ CLIENT_ACCOUNT_NAME=$CLIENT_ACCOUNT_NAME
 CLIENT_ACCOUNT_PASS=$CLIENT_ACCOUNT_PASS
 CLIENT_PORTAL=127.0.0.1
 PROTON_TOOL=$PROTON_TOOL
+# 1: \`up\` after \`reset-db\` imports the live DB's compiled guides (stack.sh new --live-guides)
+LIVE_GUIDES=$live_guides
 # --- the container-local compositor's config (mounted read-only by compose) ---
 CLIENT_SWAY_CONFIG=./etc/sway/config
 EOF
@@ -1002,32 +1126,31 @@ EOF
         # (client.sh seeds it too, but the first `up` of a fresh host is this one).
         ensure_machine_id "$(machine_id_path)"
     fi
+    # The guides are the template's, unless --live-guides asks for the live DB's: BotGuideMgr reads them at
+    # startup, so the import runs with only the database up.
+    if [ "$live_guides" = 1 ]; then
+        compose "$name" up -d db >/dev/null
+        wait_healthy "$name"
+        log "Importing the live DB's compiled guides"
+        ensure_slice_guides "$name" || true
+    fi
     compose_up_tolerant "$name"
     wait_healthy "$name"
-
-    # The compiled guides (roadmap item 238) go in BEFORE the worldserver's first boot, not after it.
-    # BotGuideMgr and the rotation manager read them at startup, so importing after the boot costs a
-    # whole second boot to make them re-read: measured 2026-09-30, the create path paid 12.2 s + 10.9 s
-    # in two wait_world_ready gates plus a 1.4 s restart - 26 s of a 32 s `stack.sh new`.
-    #
-    # This used to be ordered after the boot because "the DB template carries none of the guide
-    # tables, so an import before the first boot fails with `Table 'characters.bot_dungeon_guide'
-    # doesn't exist`" (measured 2026-09-29 on slice entrance242). That premise is now false: the
-    # template is a snapshot of the live datadir, which has carried bot_guide_* since 2026-09-25, and
-    # the template's copies are byte-identical to the live DB's (verified 2026-09-30 over all five:
-    # bot_guide_step 83886080 B f85a6096cc09, bot_dungeon_guide d1f337b08b89, bot_guide_map
-    # 6b8b6549b292, bot_guide_next 1717534edfbe, bot_guide_class 84a7c6dc1818).
-    #
-    # So the import is only needed when the live guides have moved on since the template was
-    # snapshotted - `ensure_slice_guides` decides that with one `CHECKSUM TABLE` on each side
-    # (0.23 s, measured 2026-10-01) instead of dumping and re-inserting 83 MB of rows (1.5-2.9 s)
-    # on every `new`. The dump path stays, unchanged, for the cases that need it.
-    log "Checking the compiled guides"
-    ensure_slice_guides "$name" || true
 
     if [ "$with_client" = 1 ]; then
         slice_client_setup "$name"
         info "client is up (nothing runs in it until ./client.sh $name launch)"
+    fi
+    # The game needs about 12 s before it first talks to a server, so --launch starts it while the worldserver
+    # boots.  Its carrier logs in again until the realm is up, so an early client is not lost.
+    # With --stage the login is held until the stage run is over: a stage's camera line refuses a connected client.
+    if [ "$launch" = 1 ]; then
+        log "Launching the slice's client (--launch)"
+        if [ -n "$stage_file" ] && [ "$no_wait" = 0 ]; then hold_client="--enter"; else "$ROOT/client.sh" "$name" launch --enter --no-wait; fi
+    fi
+    if [ -n "$hold_client" ]; then
+        # shellcheck disable=SC2086  # the options are words
+        "$ROOT/client.sh" "$name" launch --hold $hold_client
     fi
     # `--no-wait` skips only the worldserver gate: the DB gate above (wait_healthy) and the guide
     # checksum still ran, and the caller's next `./dev-loop.sh --stack $name` boots the worldserver
@@ -1045,13 +1168,6 @@ EOF
     # caller's next step - but it says so, and `stack.sh up` refuses outright (trap
     # slice-stale-seeded-build).
     warn_slice_rev "$name"
-
-    # `--launch` (explicit, always honored - see the header) starts the client the caller just
-    # stood up, so a slice is drivable in one `stack.sh new` instead of a second `client.sh launch`.
-    if [ "$launch" = 1 ]; then
-        log "Launching the slice's client (--launch)"
-        "$ROOT/client.sh" "$name" launch
-    fi
 
     # `--stage`: the worldserver runs the file at startup (Bot.Stage.File); the set is staged when
     # Bots.log carries the done line. A failed line is reported, not fatal to the slice; a run that
@@ -1078,6 +1194,9 @@ EOF
     # a 48 MB binary and `du -sh /var/lib/mysql` over the whole 5.5 GiB datadir, on containers the
     # two gates above had just proven ready. What a caller needs is the one thing neither gate says:
     # where the tree is and what to do next.
+    if [ "$launch" = 1 ] && [ "$no_wait" = 0 ]; then
+        if [ -n "$hold_client" ]; then "$ROOT/client.sh" "$name" launch --enter; else "$ROOT/client.sh" "$name" enter-world; fi
+    fi
     info "stack '$name' is up - containers: $(docker ps --filter "name=^wow-$name-" --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')"
     info "next    : edit $dir/tree, then ./dev-loop.sh --stack $name   (./stack.sh status $name for the detail)"
 }
@@ -1696,14 +1815,20 @@ compose_up_tolerant() {
 cmd_up() {
     local n="$1"; require_stack "$n"
     case "${2:-}" in ""|--force) require_server_room "$n" ${2:+"$2"} ;; *) die "unknown option for up: $2" ;; esac
-    seed_client_machine_id "$n"; ensure_stack_subnet "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
-    if slice_client_pending "$n"; then slice_client_setup "$n"; fi
-    # A datadir `reset-db` replaced gets the compiled guides `new` imports, before the worldserver reads them;
-    # the marker stays when the import fails, so the next `up` tries again.
+    seed_client_machine_id "$n"; ensure_stack_subnet "$n"
+    # A datadir `reset-db` replaced gets the live DB's compiled guides again when the slice was made with
+    # --live-guides, before the worldserver starts; the marker stays when the import fails, so the next `up` tries again.
     if [ -f "$(stack_dir "$n")/.fresh-db" ]; then
-        log "Checking the compiled guides"
-        if ensure_slice_guides "$n"; then rm -f "$(stack_dir "$n")/.fresh-db"; fi
+        if grep -qx 'LIVE_GUIDES=1' "$(env_file "$n")"; then
+            compose "$n" up -d db >/dev/null; wait_healthy "$n"
+            log "Importing the live DB's compiled guides"
+            if ensure_slice_guides "$n"; then rm -f "$(stack_dir "$n")/.fresh-db"; fi
+        else
+            rm -f "$(stack_dir "$n")/.fresh-db"
+        fi
     fi
+    compose_up_tolerant "$n"; wait_healthy "$n"
+    if slice_client_pending "$n"; then slice_client_setup "$n"; fi
     wait_world_ready "$n"; ensure_slice_rev "$n"
 }
 # down removes the stack's containers and its project network (the network holds an address pool slice for as long
@@ -1757,7 +1882,7 @@ cmd_reset_db() {
     rm -rf "$dir/mysql"
     mv "$dir/mysql.new" "$dir/mysql"
     rm -f "$dir/logs/worldserver/bots-events.sqlite"{,-wal,-shm}
-    # What `new` writes into a slice's database: the guides and, with a client, the realm row. `up` writes both
+    # What `new` writes into a slice's database: the guides of --live-guides and, with a client, the realm row. `up` writes both
     # again when it finds the marker and no CLIENT_ACCOUNT_ID.
     sed -i '/^CLIENT_ACCOUNT_ID=/d' "$(env_file "$name")"
     : > "$dir/.fresh-db"
@@ -1817,15 +1942,9 @@ cmd_client() { # cmd_client <name> <op...>
 # rm: tear a slice down completely
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
-# The compiled data a run needs (roadmap item 238). A fresh slice's characters DB is a clone of the
-# template, so `bot_dungeon_guide`/`bot_guide_*` are EMPTY there - and a run then silently falls back
-# to the proximity pack finder instead of the compiled guide (measured 2026-09-29: a fresh slice
-# booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live stack's DB, which is the
-# source. The rotations need no import since item 267 (2026-09-30): they arrive as
-# `bot_rotation_strategies` from the tree's generated migration (`bots_2_data_bot_rotation_generated.sql`,
-# which a slice's boot applies because the repo tree is at the tip), and tuning one is a `contrib/bots/rotations/` edit
-# compiled by `contrib/bots/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
-# the `bot_rotation`/`bot_rotation_condition` tables it wrote.
+# The compiled guides of a slice. They come with the DB template, a snapshot of the live datadir, and stay as
+# they are unless `new --live-guides` replaces them with the live DB's rows. The rotations need no import: the
+# tree's generated migration (`bots_2_data_bot_rotation_generated.sql`) writes them at the slice's boot.
 # The tables the guide compiler writes. `CHECKSUM TABLE` over all of them is one statement and
 # 0.23 s on this host's DB (measured 2026-10-01) - exact, and cheap enough to run on both sides of
 # every `new`. Row counts alone would miss a recompile that changed coordinates in place.
@@ -1841,9 +1960,7 @@ guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "
         | python3 "$ROOT/tools/stack/parse.py" guide-fingerprint || true
 }
 
-# ensure_slice_guides <name> - import the compiled guides only when the slice's copies differ from
-# the live DB's; otherwise say so and pay nothing. The reflinked template normally carries them
-# already (see the call site in cmd_new), so this is the common path.
+# ensure_slice_guides <name> - import the live DB's compiled guides when the slice's copies differ from them.
 ensure_slice_guides() { # -> the return of import_slice_data when it had to run
     local name="$1" live_p slice_p
     live_p="$(guide_fingerprint wowmidnight-db)"

@@ -924,6 +924,9 @@ class Run:
                                       f"{t.resolution} {t.fps} fps (a new slice: take run --slice <new name>)")
                 # A client logged in on the camera's game account fails the stage's camera line.
                 self.client("close", "--wait", "60", what="client.sh close")
+                # The game starts beside the stage run, its login held until phase_launch.
+                self.install_carrier()
+                self.client("launch", "--hold", *self.launch_args(), what="client.sh launch --hold")
                 # The stage's camera line refuses while the server still holds the closed client's session.
                 for left in reversed(range(CLIENT_GONE_TRIES)):
                     rc, out = self.stack("stage", self.slice, stage, "--timeout", "1200", what="stack.sh stage", ok=(0, 1) if left else (0,))
@@ -935,6 +938,7 @@ class Run:
                 how = "staged on the existing slice"
             else:
                 self.stack("new", self.slice, "--bots", t.pool, "--with-client", "--stage", stage,
+                           "--hold-client", " ".join(self.launch_args()),
                            env={"CLIENT_RESOLUTION": t.resolution, "CLIENT_MAXFPS": str(t.fps), "STAGE_TIMEOUT": "1200"},
                            what="stack.sh new")
                 how = f"new slice, {t.pool} pool bots"
@@ -956,15 +960,22 @@ class Run:
             raise PhaseFailed(f"{seed} names '{got}', not {t.camera}")
         return "pass", f"recording UI for {t.camera}, view {t.view}"
 
-    def phase_launch(self):
-        t = self.take
+    def launch_args(self):
+        return ["--no-harness", "--character", self.take.camera, "--enter"]
+
+    def install_carrier(self):
         # `addon install` also puts the harness back in Interface/AddOns, which every --no-harness launch parks again:
         # the carrier is installed once per client tree.
         carrier = self.client_files() / "Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"
-        if not (carrier.is_file() and "local WTH_ENTER = " in carrier.read_text(errors="replace")):
+        if not (carrier.is_file() and "local WTH_ACCOUNT, " in carrier.read_text(errors="replace")):
             self.client("addon", "install", "--secure", what="client.sh addon install --secure")
+
+    def phase_launch(self):
+        t = self.take
+        self.install_carrier()
         self.observe("mark", "--log", "Bots.log", self.take_dir / "bots.cursor", what="observe mark")
-        self.client("launch", "--no-harness", "--character", t.camera, "--enter", what="client.sh launch")
+        # The stack phase started the game with its login held: these options let it through.
+        self.client("launch", *self.launch_args(), what="client.sh launch")
         return "pass", f"client launched, {t.camera} entered the world (secure carrier, no harness)"
 
     def phase_enter_world(self):

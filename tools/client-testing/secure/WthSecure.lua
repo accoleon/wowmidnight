@@ -13,8 +13,12 @@
 -- runs at the glue screens.
 -- World entry: `client.sh launch --enter` sets WTH_ENTER in the installed copy. The block then enters the
 -- world as soon as the character list allows it, with the picked character when WTH_PICK_NAME names one.
+-- A client that lost its worldserver lands on the realm list, which shows the realm as it was when the list was
+-- fetched. While the realm is offline the block disconnects and logs in again with WTH_ACCOUNT, which fetches a
+-- new list, so a restarted worldserver gets its client back without a new game process.
 local WTH_PICK_NAME = ""
 local WTH_ENTER = false
+local WTH_ACCOUNT, WTH_PASSWORD = "", ""
 if C_Glue and C_Glue.IsOnGlueScreen and C_Glue.IsOnGlueScreen() then
 	if WTH_ENTER then
 		local entered = false
@@ -27,6 +31,23 @@ if C_Glue and C_Glue.IsOnGlueScreen and C_Glue.IsOnGlueScreen() then
 			end
 			entered = true
 			CharacterSelect_EnterWorld()
+		end)
+		local waited = 0
+		CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
+			local atRealms = RealmListUI and RealmListUI:IsVisible()
+			local atLogin = AccountLogin and AccountLogin:IsVisible() and WTH_ACCOUNT ~= ""
+				and C_Login.GetState().auroraState == LE_AURORA_STATE_NONE
+			if not atRealms and not atLogin then waited = 0 return end
+			waited = waited + elapsed
+			if waited < (atRealms and 1 or 3) then return end
+			waited = 0
+			if atRealms then
+				RealmList_OnCancel()
+			else
+				C_Login.ClearLastError()
+				AccountLogin.UI.PasswordEditBox:SetText(WTH_PASSWORD)
+				C_Login.Login(WTH_ACCOUNT, AccountLogin.UI.PasswordEditBox)
+			end
 		end)
 	end
 	if WTH_PICK_NAME ~= "" then

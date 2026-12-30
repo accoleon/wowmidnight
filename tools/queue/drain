@@ -741,6 +741,7 @@ class Drain:
         self.record_phases(good, pre, post, landed)
         self.note_log_lines(good, plog)
         self.tidy_after(good, pre, post)
+        self.roll_template()
         return good
 
     def merge_confs(self, heads):
@@ -796,6 +797,22 @@ class Drain:
             self.say(f"tidy: run on {pre[:12]}..{post[:12]} started after the landing ({log})")
         except OSError as exc:
             self.say(f"tidy: the run after the landing did not start: {exc}")
+
+    def roll_template(self):
+        """Roll the slices' DB template forward to the promoted revision, detached: a slice cloned from a template that is
+        behind applies the landed SQL at its first boot. Best effort, like the tidy run."""
+        if not self.stack:
+            return
+        log = runtime() / "queue" / "template-roll.log"
+        env = {k: v for k, v in os.environ.items() if k != landing_lock.HELD_ENV}   # it outlives this batch's lock
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "a") as f:
+                subprocess.Popen(self.stack + ["template", "--roll-forward"], cwd=str(ROOT), env=env,
+                                 stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
+            self.say(f"db template: roll-forward started ({log})")
+        except OSError as exc:
+            self.say(f"db template: the roll-forward did not start: {exc}")
 
     def settle_split(self, heads, pre):
         """The batch build already failed: split in half (the whole batch is not rebuilt again)."""
