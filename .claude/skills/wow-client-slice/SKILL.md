@@ -41,6 +41,14 @@ alone (it kicks the character that was in the world, so it is offline when `clos
 `client-world-used` marker is set - never start a second `Wow.exe` by hand. Mechanism: `docs/dev-stacks.md`
 -> *Driving it: `./client.sh`*.
 
+`new --with-client --launch` starts the client while the worldserver boots and returns with the character in
+the world. With `--stage` its login is held until the stage run is over. `client.sh launch --hold --enter`
+starts the game with the slice's bnetserver stopped; the next `launch` with the same options starts the
+bnetserver and lets the login through.
+
+A client launched with `--enter` logs in again by itself after a worldserver restart: use `enter-world`,
+which waits for it, instead of a new `launch`.
+
 Other ops worth knowing: `launch --no-harness` (parks the WowTestHarness overlay for clean shots),
 `launch --mods Interface` (Burralis custom files: `_retail_/mappings/*.txt` + `_retail_/files/<path>`
 replace Blizzard interface files), `addon install [--from <dir>] [--secure]`, `addon dump` (`/wth dump` +
