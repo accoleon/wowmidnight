@@ -102,7 +102,7 @@ GIVERS = {
     109: [Giver("gameobject", 5, "click", "object_script", guid=9)],
 }
 PLACES = {("creature", 1): [(0, 3.0, 0.0, 1)], ("creature", 2): [(0, 200.0, 0.0, 2)], ("creature", 3): [(0, 30.0, 0.0, 3)],
-          ("gameobject", 5): [(0, 6.0, 0.0, 8), (0, 50.0, 0.0, 9)], ("creature", 106): [(0, 1.0, 0.0, 4)],
+          ("gameobject", 5): [(0, 6.0, 0.0, 8), (0, 90.0, 0.0, 9)], ("creature", 106): [(0, 1.0, 0.0, 4)],
           ("creature", 107): [(0, 20.0, 0.0, 5)], ("creature", 108): [(0, 10.0, 0.0, 6)]}
 CREATURES = {1: template("One"), 2: template("Two"), 3: template("Three"), 106: template("Marker", marker=True),
              107: template("Timer", marker=True), 108: template("Wolf")}
@@ -120,7 +120,7 @@ check("rows", [(r["action"], r["npc_id"], r.get("gameobject_id"), r["world_x"], 
     ("kill", 3, None, 0.0, None),
     ("objective", None, None, 20.0, None),
     ("kill", 108, None, 0.0, None),
-    ("click", None, 5, 50.0, None),
+    ("click", None, 5, 90.0, None),
     ("kill", 101, None, 0.0, "step_item")])
 
 # Objective numbers: the row past the last objective is the present one its creature is, or goes when the guide has
@@ -154,18 +154,12 @@ DELETE p FROM `bot_guide_step_point` p LEFT JOIN `bot_guide_step` s ON s.`id` = 
 UPDATE `bot_guide_step` SET `action` = 'talk'
 WHERE `source` = 'rxp' AND `quest_id` IN (6, 7);
 """
-RESULTS = """Query OK, 0 rows affected
-Rows matched: 2  Changed: 0  Warnings: 0
-
-Query OK, 0 rows affected
-
-Query OK, 1 row affected
-
-Query OK, 0 rows affected
-
-Query OK, 0 rows affected
-Rows matched: 0  Changed: 0  Warnings: 0
-"""
+RULE = "-" * 14
+ANSWERS = ["Query OK, 0 rows affected\nRows matched: 2  Changed: 0  Warnings: 0", "Query OK, 0 rows affected", "Query OK, 1 row affected",
+           "Query OK, 0 rows affected", "Query OK, 0 rows affected\nRows matched: 0  Changed: 0  Warnings: 0"]
+# mysql -vv writes each statement between two rules before its result.
+RESULTS = "".join(f"{RULE}\n{sql.strip()}\n{RULE}\n\n{answer}\n\n" for sql, answer in zip(
+    ["UPDATE `bot_guide_step` SET 1", "DELETE FROM `bot_condition`", "INSERT INTO `bot_condition`", "DELETE p", "UPDATE `bot_guide_step` SET 2"], ANSWERS))
 WANT = "statements that matched no row: 1 of 5\n  line 10, quest 6,7: UPDATE `bot_guide_step` SET `action` = 'talk'\n"
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)

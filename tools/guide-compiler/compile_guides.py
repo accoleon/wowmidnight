@@ -5884,6 +5884,10 @@ CREDIT_GIVER_REASONS = ("runtime", "step_item", "creature_dies", "giver_ambiguou
 # point sets off, and a spell click.
 CREDIT_REACH_ANY_ENTRY = ("spellclick", "smart_sight", "smart_timer", "areatrigger_2", "areatrigger_11", "areatrigger_12",
                           "smart_death")
+# The givers a kill row's runtime looks for around its point: an npc's gossip option and an object that is used. It keeps at them until
+# the objective is full, which a talk or click row does not. Scripted objects that count once each are clicked one after the other instead.
+CREDIT_OFFERED_REACH = 60.0
+CREDIT_OFFERED = ("smart_gossip", "cpp_gossip", "object_gossip", "object_spell", "cpp_object")
 GO_USE_SPELL_COLUMN = {10: 0, 22: 1, 3: 2}           # goober Data10, spellcaster Data0, chest Data26
 
 
@@ -6493,6 +6497,9 @@ def resolve_credit_givers(records, objectives, data):
         if r.get("action") == "use" and r.get("item_id") and r.get("quest_id"):
             used[step(r)].add(r["item_id"])
 
+    rows_of = Counter((*step(r)[:2], r["quest_id"], r["objective_index"]) for r in records
+                      if r.get("quest_id") and r.get("objective_index"))
+
     def spots(g):
         """The giver's spawns as `(map, x, y)`."""
         own = places.get((g.how if g.kind == "areatrigger" else g.kind, g.entry), ())
@@ -6541,10 +6548,12 @@ def resolve_credit_givers(records, objectives, data):
         marker = bool(places.get(("creature", credit))) and templates["creature"][credit]["marker"]
         # The runtime looks for the giver of an entry with neither a spawn nor a creature that dies for it.
         alone = not places.get(("creature", credit)) and not any(g.action == "kill" and at[g] for g in known)
-        if any(d <= g.reach and (alone or g.how in CREDIT_REACH_ANY_ENTRY)
-                            and not (marker and (g.action == "kill" or g.entry == credit))
-                            for d, _k, g in near):
+        found = [g for d, _k, g in near
+                 if d <= max(g.reach, CREDIT_OFFERED_REACH if g.how in CREDIT_OFFERED else 0)
+                 and (alone or g.how in CREDIT_REACH_ANY_ENTRY) and not (marker and (g.action == "kill" or g.entry == credit))]
+        if found:
             leave("runtime")
+            r["credit_giver_offered"] = any(g.how in CREDIT_OFFERED for g in found)
             continue
         # A giver at the point is the row's own, whatever name the addon gives its creature.
         pool = named if named and (named[0][0] <= CREDIT_KIND_MARGIN or near[0][0] > CREDIT_KIND_MARGIN) else near
@@ -6574,6 +6583,9 @@ def resolve_credit_givers(records, objectives, data):
                 r["gameobject_id"] = best.entry
                 if len(ids) > 1:
                     r["gameobject_ids"] = ids
+        # An unbound talk row is passed after its first try: the only row of its objective stays until that is full.
+        if best.action == "talk" and rows_of[(*step(r)[:2], r["quest_id"], index)] == 1:
+            r["bound"] = True
         if best.action in ("talk", "click"):
             option = credit_giver_option([g for g in known if (g.kind, g.entry) == (best.kind, best.entry)], info(best),
                                          data, r.get("gossip_option_id"))
@@ -11204,9 +11216,12 @@ def apply_scripted_events(args, records):
         ev = cache[ck]
         if ev is None:
             continue
-        for r in c["rows"]:
+        # The giver of a `runtime` row waits for the player: a wait for a target to fight would keep the bot from it.
+        rows = [r for r in c["rows"] if not (r.get("credit_giver_offered") and ev["event_end"] == "targets_attackable")]
+        for r in rows:
             r.update(ev)
-        found.append((c, ev))
+        if rows:
+            found.append((c, ev))
     return found, data
 
 

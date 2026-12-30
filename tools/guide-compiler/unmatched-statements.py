@@ -14,6 +14,7 @@ import re
 import sys
 
 STEP_CHILD_TABLES = {"bot_guide_step_point", "bot_guide_step_path", "bot_guide_step_jump"}
+ECHO_RULE = "-" * 14
 RESULT_RE = re.compile(r"^Query OK, (\d+) rows? affected|^Rows matched: (\d+)|^Records: (\d+)")
 TOKEN_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'|`[^`]*`|--[^\n]*|;|[^';`-]+|-", re.S)
 TARGET_RE = re.compile(r"(UPDATE|DELETE\s+FROM|INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO)\s+`?(\w+)`?|DELETE\s+(\w+)\s+FROM\s", re.I)
@@ -55,10 +56,16 @@ def target(text):
 
 
 def matched_counts(output):
-    """The rows each statement matched, in order."""
-    counts = []
+    """The rows each statement matched, in order. mysql echoes what it sends between two lines of dashes, and sends a
+    comment line as a statement of its own: the result of an echo without SQL is left out."""
+    counts, echo, sql = [], False, True
     for line in output:
-        if m := RESULT_RE.match(line):
+        if line.rstrip("\n") == ECHO_RULE:
+            echo = not echo
+            sql = sql and not echo
+        elif echo:
+            sql = sql or bool(line.strip()) and not line.lstrip().startswith("--")
+        elif sql and (m := RESULT_RE.match(line)):
             if m.group(1) is not None:
                 counts.append(int(m.group(1)))
             elif counts:
